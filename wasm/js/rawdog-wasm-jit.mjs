@@ -11,6 +11,10 @@
 // native Apple Silicon ARM64 NEON / x86-64 AVX2 inside WebKit, V8, and
 // SpiderMonkey without requiring native mmap(PROT_EXEC) entitlements on iOS).
 
+/**
+ * Hash function names mapped to `PH_WASM_HASH_FUNCTION_ID` values.
+ * @type {Readonly<Record<string, number>>}
+ */
 export const PH_HASH_IDS = Object.freeze({
   MultiplyShiftR: 1,
   MultiplyShiftRX: 2,
@@ -20,6 +24,10 @@ export const PH_HASH_IDS = Object.freeze({
   MultiplyXorShiftMultiplyRX: 6,
 });
 
+/**
+ * Table flag names mapped to `PH_WASM_FLAG_*` bits.
+ * @type {Readonly<Record<string, number>>}
+ */
 export const PH_WASM_FLAGS = Object.freeze({
   Bipartite: 1 << 0,
   FastRange: 1 << 1,
@@ -174,6 +182,10 @@ function emitTableLoad(code, isAssigned16, staticByteOffset) {
 
 let cachedSimdSupport = null;
 
+/**
+ * Test whether this engine accepts WebAssembly SIMD128. The result is cached.
+ * @returns {boolean}
+ */
 export function supportsWasmSimd128() {
   if (cachedSimdSupport !== null) {
     return cachedSimdSupport;
@@ -694,14 +706,25 @@ function encodeFunctionBody(localGroups, instructions) {
 }
 
 /**
- * Compile a dynamic RawDog-WASM specialized module for any solved Chm01 table
- * descriptor living in `memory`.
+ * Compile a module specialized for one solved Chm01 table.
  *
- * Returns `{ bytes, byteLength, simdCompiled, compileMicroseconds, exports }`:
- *   - `exports.lookup(key)` (u32 or BigInt u64)
- *   - `exports.benchThroughput(queriesBytePtr, queryCount, rounds)`
- *   - `exports.benchLatency(queriesBytePtr, queryMask, steps)`
- *   - `exports.benchThroughputSimd128(queriesBytePtr, queryCount, rounds)` (for 32-bit keys when SIMD128 supported)
+ * The module imports the table's memory and reads its vertex array in place.
+ * Keep that allocation live while using the exports. Export results are signed
+ * i32 values, so apply `>>> 0`. Lookups do not check membership.
+ *
+ * - `lookup(key)` takes a Number for 32-bit keys or a BigInt for 64-bit keys.
+ * - `benchThroughput(queriesPtr, queryCount, rounds)` returns a checksum.
+ * - `benchLatency(queriesPtr, queryMask, steps)` returns the final chain state.
+ * - `benchThroughputSimd128(queriesPtr, queryCount, rounds)` returns the same
+ *   checksum using four lanes. It exists only for 32-bit keys with SIMD128.
+ *
+ * @param {object} tableDesc Descriptor from `readTableDescriptor`.
+ * @param {WebAssembly.Memory} memory Memory that contains the table.
+ * @param {{enableSimd?: boolean}} [options] Set `enableSimd` to false to omit
+ *   the SIMD128 export.
+ * @returns {{bytes: Uint8Array, byteLength: number, simdCompiled: boolean,
+ *   compileMicroseconds: number, exports: WebAssembly.Exports}}
+ * @throws {Error} The descriptor is missing or is not a Chm01 table.
  */
 export function compileRawDogWasmJit(tableDesc, memory, options = {}) {
   if (!tableDesc || tableDesc.algorithmId !== 1) {

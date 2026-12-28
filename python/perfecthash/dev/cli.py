@@ -1,0 +1,143 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+"""Developer commands for source trees, key sets and build artifacts."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+import typer
+
+from . import cfg_rvas, codegen, notices, tsa, wasm_build
+
+app = typer.Typer(no_args_is_help=True, help=__doc__)
+cfg_app = typer.Typer(no_args_is_help=True, help=cfg_rvas.__doc__)
+app.add_typer(cfg_app, name="cfg-rvas")
+
+InputFile = Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)]
+
+
+@contextmanager
+def _handle_errors() -> Iterator[None]:
+    try:
+        yield
+    except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+@app.command("tsa")
+def align(
+    paths: Annotated[list[Path], typer.Argument(exists=True)],
+    width: Annotated[
+        int | None,
+        typer.Option(
+            min=2,
+            help=(
+                "Minimum 1-based backslash column (defaults to tight per-macro "
+                "alignment one space past each macro's longest line)."
+            ),
+        ),
+    ] = None,
+    check: Annotated[
+        bool, typer.Option(help="Report drift without writing files.")
+    ] = False,
+    output_format: Annotated[
+        Literal["text", "json"], typer.Option("--format")
+    ] = "text",
+) -> None:
+    """Align multiline #define continuations in C/C++ and CUDA files or trees."""
+    with _handle_errors():
+        checked, changed = tsa.align_files(paths, width=width, check=check)
+    if output_format == "json":
+        typer.echo(
+            json.dumps({"checked": checked, "changed": [str(p) for p in changed]})
+        )
+    else:
+        for path in changed:
+            typer.echo(f"{'Would align' if check else 'Aligned'} {path}")
+    if check and changed:
+        raise typer.Exit(1)
+
+
+@cfg_app.command("dump")
+def dump(
+    pe_path: InputFile,
+    output_format: Annotated[cfg_rvas.OutputFormat, typer.Option("--format")] = "hex",
+    out: Annotated[Path | None, typer.Option(dir_okay=False)] = None,
+) -> None:
+    """Extract sorted, unique GuardCF RVAs from one PE32 or PE32+ image."""
+    with _handle_errors():
+        data = cfg_rvas.parse_guard_table(pe_path.read_bytes()).encode(output_format)
+        if out is None:
+            sys.stdout.buffer.write(data)
+        else:
+            if out.exists() and out.samefile(pe_path):
+                raise ValueError("Output would overwrite the input image")
+            out.write_bytes(data)
+
+
+@cfg_app.command("scan")
+def scan(
+    input_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    output_dir: Annotated[Path, typer.Option(file_okay=False)],
+) -> None:
+    """Recursively convert .dll, .exe and .sys images into .keys files."""
+    with _handle_errors():
+        typer.echo(json.dumps(cfg_rvas.scan(input_dir, output_dir)))
+
+
+@app.command("check-notices")
+def check_notices(
+    dist_paths: Annotated[list[Path], typer.Argument(exists=True)],
+    conda: Annotated[bool, typer.Option(help="Inspect only conda archives.")] = False,
+) -> None:
+    """Verify license and third-party notices in archives or distribution trees."""
+    with _handle_errors():
+        notices.check_notices(dist_paths, conda=conda)
+
+
+@app.command("build-wasm")
+def build_wasm(
+    output_dir: Annotated[
+        Path, typer.Option("--output-dir", "--output")
+    ] = wasm_build.DEFAULT_OUT_DIR,
+    skip_verify: bool = False,
+) -> None:
+    """Build WASM modules, AOT fixtures and JS assets, then check parity."""
+    with _handle_errors():
+        result = wasm_build.build_wasm_assets(output_dir, verify=not skip_verify)
+        typer.echo(f"Built PerfectHash WASM assets at {result}")
+
+
+@app.command("gen-message-table")
+def gen_message_table(
+    input_dbg: InputFile,
+    output_c: Path,
+    output_h: Annotated[
+        Path | None, typer.Option(help="Defaults to OUTPUT_C with .h suffix.")
+    ] = None,
+    symbol: str = codegen.MESSAGE_SYMBOL,
+) -> None:
+    """Embed a binary message table in a C source file and companion header."""
+    with _handle_errors():
+        codegen.generate_message_table(
+            input_dbg, output_c, output_h or output_c.with_suffix(".h"), symbol
+        )
+
+
+@app.command("gen-rawdog-header")
+def gen_rawdog_header(
+    input_bin: InputFile,
+    output_h: Path,
+    symbol: Annotated[str, typer.Option()],
+) -> None:
+    """Embed a RawDog JIT byte blob in a C header."""
+    with _handle_errors():
+        codegen.generate_rawdog_header(input_bin, output_h, symbol)

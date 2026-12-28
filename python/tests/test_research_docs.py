@@ -31,9 +31,7 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     disk_catalog = json.loads(
         (RESEARCH_DIR / "catalog.json").read_text(encoding="utf-8")
     )
-    assert (
-        catalog == disk_catalog
-    ), "catalog.json is out of sync; run `python3 scripts/build_docs.py --sync-only`"
+    assert catalog == disk_catalog, "catalog.json is out of sync; run `ph docs sync`"
 
     js_text = (GUIDE_DIR / "assets" / "research-data.js").read_text(encoding="utf-8")
     prefix = "globalThis.PERFECTHASH_RESEARCH_DATA = "

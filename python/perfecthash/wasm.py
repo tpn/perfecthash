@@ -55,7 +55,13 @@ _LAYOUT_FLAGS: dict[WasmLayoutMode, int] = {
 
 
 class WasmBundleMetadata(BaseModel):
-    """Parsed metadata from a 136-byte .phwasm1 binary table header."""
+    """Metadata decoded from a .phwasm1 bundle header.
+
+    ``table_bytes`` and ``bits_per_key`` measure the index without payload
+    padding or embedded keys. ``total_bundle_bytes`` is the input length. The
+    ``bank``, ``mask`` and ``seeds`` fields apply to Chm01. The shard fields,
+    from ``global_seed`` to ``remap_count``, apply to CompactPilot.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -104,7 +110,14 @@ def _align_up(value: int, alignment: int) -> int:
 def inspect_wasm_bundle(
     source: Path | bytes | bytearray | memoryview,
 ) -> WasmBundleMetadata:
-    """Validate and decode a .phwasm1 binary bundle header."""
+    """Validate and decode a .phwasm1 bundle header.
+
+    This checks the header and payload sizes without running any lookups. Pass
+    a :class:`~pathlib.Path` to read a file. String paths are not accepted.
+
+    Raises:
+        ValueError: The bundle is truncated, inconsistent or unsupported.
+    """
     raw = source.read_bytes() if isinstance(source, Path) else bytes(source)
     if len(raw) < PH_WASM_HEADER_STRUCT.size:
         msg = (
@@ -306,7 +319,7 @@ def inspect_wasm_bundle(
 
 
 def format_wasm_bundle_markdown(meta: WasmBundleMetadata) -> str:
-    """Render human-readable Markdown summary for a .phwasm1 bundle."""
+    """Return a Markdown summary of bundle metadata."""
     layout = (
         "CompactPilot"
         if meta.algorithm_id == 2
@@ -436,7 +449,19 @@ def pack_wasm_bundle_from_cpp_header(
     *,
     include_keys: bool = True,
 ) -> bytes:
-    """Convert a PerfectHashCreate *_CppHeaderOnly.hpp file into a .phwasm1 bundle."""
+    """Convert a generated ``*_CppHeaderOnly.hpp`` file to a .phwasm1 bundle.
+
+    The conversion copies the solved seeds and vertex array. If the header has
+    keys and the WASM core and Node.js are available, it also checks that every
+    key maps to a distinct slot.
+
+    Args:
+        header_path: Chm01 header written by ``PerfectHashCreate``.
+        include_keys: Embed the header's keys when it contains them.
+
+    Raises:
+        ValueError: The header is incomplete, unsupported or fails verification.
+    """
     text = header_path.read_text(encoding="utf-8")
     consts: dict[str, int] = {
         m.group(1): int(m.group(2), 0) for m in _CONST_RE.finditer(text)
@@ -584,7 +609,15 @@ def load_keys_file(
     *,
     key_size_bytes: Literal[4, 8] | None = None,
 ) -> tuple[list[int], Literal[4, 8]]:
-    """Read a binary .keys file or newline/comma-separated .txt/.csv key file."""
+    """Read a binary, .txt or .csv key file and return its keys and byte width.
+
+    Text accepts decimal and prefixed integers separated by whitespace or
+    commas, with ``#`` and ``//`` comments. An explicit width overrides
+    detection from the text values or a binary name ending in ``64.keys``.
+
+    Raises:
+        ValueError: The file is empty, malformed or exceeds the chosen width.
+    """
     raw = keys_path.read_bytes()
     suffix = keys_path.suffix.lower()
 
@@ -1035,7 +1068,7 @@ _HIGH_ATTEMPT_WASM_HASHES = frozenset(
 
 
 def default_wasm_max_solve_attempts(hash_function: GoodHashFunction) -> int:
-    """Return default Chm01 solve budget (4096 for MSR/Rotate, 512 for XorShift)."""
+    """Return the default Chm01 attempt limit, 512 for XorShift hashes or 4096."""
     return 4096 if hash_function in _HIGH_ATTEMPT_WASM_HASHES else 512
 
 
@@ -1050,7 +1083,33 @@ def pack_wasm_bundle(
     max_solve_attempts: int | None = None,
     rng_seed: int = 12345,
 ) -> bytes:
-    """Pack an offline PerfectHash output dir/header or raw key file into .phwasm1."""
+    """Pack a key file or generated C++ header into a .phwasm1 bundle.
+
+    Raw keys are solved with Node.js and ``perfecthash-core.wasm`` when both
+    are available. Otherwise a Python solver handles 32-bit Chm01 tables. A
+    directory uses its first ``*_CppHeaderOnly.hpp`` file by name. An existing
+    bundle is validated and copied. Solver options apply only to raw keys.
+
+    Args:
+        input_path: Key file, header, ``PerfectHashCreate`` output directory or
+            existing bundle.
+        algorithm: ``chm01`` or ``compact_pilot``.
+        hash_function: Chm01 hash function.
+        layout: ``fastrange``, ``fastrange_skew``, ``classic`` or ``bipartite``.
+        key_size_bytes: Input width, 4 or 8. ``None`` detects it.
+        include_keys: Embed the original keys. ``False`` also strips them from
+            an existing bundle.
+        max_solve_attempts: Attempt limit. ``None`` uses the hash default.
+        rng_seed: Starting seed for a repeatable search.
+
+    Returns:
+        The bundle bytes, ready to write to a file.
+
+    Raises:
+        FileNotFoundError: The input path does not exist.
+        ValueError: The input is malformed or unsupported.
+        RuntimeError: Solving fails or the input needs the WASM solver.
+    """
     effective_attempts = (
         max_solve_attempts
         if max_solve_attempts is not None
@@ -1140,7 +1199,7 @@ def pack_wasm_bundle(
 
 
 def emit_esm_loader_snippet(bundle_filename: str) -> str:
-    """Generate a self-contained ESM loader module for a packed .phwasm bundle."""
+    """Return an ES module that loads the named bundle through the hosted SDK."""
     return f"""// Auto-generated by `ph wasm pack --emit-mjs`
 const DEFAULT_SDK_URL = "https://perfecthash.trent.me/assets/wasm/perfecthash-wasm.mjs";
 const DEFAULT_CORE_URL = "https://perfecthash.trent.me/assets/wasm/perfecthash-core.wasm";

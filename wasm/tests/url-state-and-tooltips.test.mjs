@@ -1,0 +1,331 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+// The guide build runs Node without installing the separate UI project's npm
+// packages. Supply just the controls and browser events used by these scripts.
+function element(attrs = {}, textContent = "") {
+  const classes = new Set((attrs.class || "").split(" "));
+  const node = new EventTarget();
+  const children = new Map();
+  return Object.assign(node, {
+    textContent, id: attrs.id, dataset: {}, value: "",
+    classList: {
+      contains: (name) => classes.has(name),
+      add: (name) => classes.add(name),
+      toggle: (name, on) => on ? classes.add(name) : classes.delete(name),
+    },
+    getAttribute: (key) => attrs[key] ?? null,
+    setAttribute: (key, value) => { attrs[key] = value; },
+    hasAttribute: (key) => key in attrs,
+    include(selector, ...nodes) {
+      children.set(selector, nodes);
+      for (const child of nodes) child.parentElement = node;
+    },
+    querySelectorAll: (selector) => children.get(selector) || [],
+    querySelector: (selector) => children.get(selector)?.[0] || null,
+    matches(selector) {
+      return selector.startsWith(".") ? classes.has(selector.slice(1))
+        : selector.slice(1, -1) in attrs;
+    },
+    closest(selector) {
+      for (let el = node; el; el = el.parentElement) {
+        if (selector.split(", ").some((s) => el.matches(s))) return el;
+      }
+      return null;
+    },
+    contains(target) {
+      for (let el = target; el; el = el.parentElement) if (el === node) return true;
+      return false;
+    },
+    emit(type) { node.dispatchEvent(new Event(type, { cancelable: true })); },
+    getBoundingClientRect: () => ({ top: 200 }),
+    scrollIntoView() { node.scrolled = true; },
+  });
+}
+
+function page(search = "") {
+  const document = element();
+  document.readyState = "loading";
+  const ids = new Map();
+  document.getElementById = (id) => ids.get(id) || null;
+  const window = element();
+  const url = new URL("https://example.org/guide/" + search);
+  window.location = url;
+  window.history = {
+    state: { saved: 1 },
+    replaceState(state, _, href) {
+      assert.equal(state, this.state);
+      url.href = href;
+    },
+  };
+  window.requestAnimationFrame = (callback) => callback();
+  const context = vm.createContext({ document, window, URL, setTimeout, clearTimeout });
+  function load(...scripts) {
+    for (const script of scripts) {
+      const file = new URL("../../docs/guide/assets/" + script + ".js", import.meta.url);
+      vm.runInContext(readFileSync(file, "utf8"), context, { filename: file.pathname });
+    }
+  }
+  function ready() {
+    document.readyState = "interactive";
+    document.emit("DOMContentLoaded");
+  }
+  return { window, document, ids, url, context, load, ready };
+}
+
+test("glossary covers every research key and registers in either script order", () => {
+  for (const first of [true, false]) {
+    const { context, load, ready } = page();
+    const scripts = ["ph-tooltips", "ph-glossary-tips"];
+    load(...(first ? scripts : scripts.reverse()), "research-data");
+    ready();
+    const terms = context.PerfectHashTooltips.getRegistry();
+    assert.ok(Object.keys(terms).length >= 110);
+    assert.deepEqual(Object.keys(terms), Object.keys(context.PERFECTHASH_GLOSSARY_TOOLTIPS));
+    for (const key of Object.keys(context.PERFECTHASH_RESEARCH_DATA.tooltips)) {
+      assert.ok(terms[key], key);
+    }
+    for (const [key, { title, html }] of Object.entries(terms)) {
+      assert.match(key, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+      assert.ok(title.trim() && html.replace(/<[^>]*>/g, "").trim(), key);
+      const prose = title + " " + html;
+      assert.doesNotMatch(prose, /\u2014|&mdash;|\b(seamless|robust|leverage|delve)\b|it['’]s not\b/i, key);
+      assert.doesNotMatch(prose, /\b(nv\d+|trent\w+|dgx|spark|fuse|volt|bolt|tornado|viper|leopard|tiger|n1x)\b/i, key);
+      assert.doesNotMatch(prose, /\/(home|mnt)\/|\.nvidia\.com|\.tpn\.nyc|\b(nclsc|dlcluster|perfwg)\b/i, key);
+      assert.doesNotMatch(prose, /\b(gr100|(?:vera_)?rubin|olympus|nvl72|sm\s*10\.7)\b/i, key);
+    }
+  }
+});
+
+test("hydrates static and late terms while leaving unknown keys alone", () => {
+  const { document, context, load, ready } = page();
+  const tip = element({ class: "ph-term-tip", "data-ph-tip": "fastrange" }, "FastRange");
+  const late = element({ "data-ph-tip": "new" });
+  document.include("[data-ph-tip]", tip, late);
+  load("ph-glossary-tips", "ph-tooltips");
+  ready();
+  const api = context.PerfectHashTooltips;
+  api.hydrate(document);
+  assert.equal(tip.getAttribute("role"), "button");
+  assert.equal(tip.getAttribute("tabindex"), "0");
+  assert.equal(tip.getAttribute("aria-expanded"), "false");
+  assert.equal(late.getAttribute("role"), null);
+  api.register({ new: { title: "New", html: "<p>Added later</p>" } });
+  assert.ok(late.classList.contains("ph-term-tip"));
+  const detached = element({ "data-ph-tip": "mphf" });
+  api.hydrate(detached);
+  assert.equal(detached.getAttribute("role"), "button");
+});
+
+function tabset(ids, labels, group) {
+  const root = element({ class: "panel-tabset", "data-tab-group": group });
+  const tabs = labels.map((label, i) => {
+    const id = "pane-" + ids.size;
+    const classes = i ? "" : "active";
+    const pane = element({ id, class: "tab-pane " + classes });
+    const tab = element({ class: classes, "aria-controls": id }, label);
+    tab.pane = pane;
+    ids.set(id, pane);
+    return tab;
+  });
+  root.include('.nav-tabs [role="tab"]', ...tabs);
+  root.include(":scope > .tab-content > .tab-pane", ...tabs.map((tab) => tab.pane));
+  root.tabs = tabs;
+  return root;
+}
+
+function checkActive(root, index) {
+  root.tabs.forEach((tab, i) => {
+    assert.equal(tab.classList.contains("active"), i === index, tab.textContent);
+    assert.equal(tab.getAttribute("aria-selected"), String(i === index));
+    assert.equal(tab.pane.classList.contains("active"), i === index);
+    assert.equal(tab.pane.classList.contains("show"), i === index);
+  });
+}
+
+test("entrypoints synchronize, preserve the clicked tab's position and restore on navigation", () => {
+  const { document, ids, window, url, load, ready } = page("?keep=1&lang=python#example");
+  const a = tabset(ids, ["C (OnlineJit)", "C++17", "Python", "CUDA C++17", "CLI", "WebAssembly", "Rust"]);
+  const b = tabset(ids, ["C (RawDog)", "C++17", "Python", "CUDA", "ph CLI", "WASM / JS", "Rust"]);
+  const c = tabset(ids, ["C", "PerfectHashCreate"]);
+  document.include(".panel-tabset", a, b, c);
+  const target = element({ id: "example" });
+  a.tabs[2].pane.include("h3", target);
+  ids.set("example", target);
+  load("ph-url-state");
+  ready();
+  checkActive(a, 2);
+  checkActive(b, 2);
+  assert.ok(target.scrolled);
+  let scroll = 0;
+  window.scrollBy = ({ top }) => { scroll += top; };
+  b.tabs[0].getBoundingClientRect = () => ({ top: a.tabs[0].pane.classList.contains("active") ? 290 : 200 });
+  for (const [i, slug] of ["c", "cpp", "python", "cuda", "cli", "wasm", "rust"].entries()) {
+    b.tabs[i].emit("click");
+    checkActive(a, i);
+    checkActive(b, i);
+    assert.equal(url.searchParams.get("lang"), slug);
+    assert.equal(url.hash, "#example");
+    assert.equal(url.searchParams.get("keep"), "1");
+    if (i === 4) checkActive(c, 1);
+  }
+  assert.equal(scroll, 90);
+  url.search = "?lang=cli";
+  window.emit("popstate");
+  checkActive(b, 4);
+  url.search = "";
+  window.emit("popstate");
+  checkActive(a, 2); // The fragment alone unveils its pane.
+  checkActive(b, 0);
+});
+
+test("named groups and local tabs persist independently of language and app tabs", () => {
+  const { document, ids, window, url, load, ready } = page("?tab=python_api&lang=rust#chapter");
+  const a = tabset(ids, ["Linux", "Windows"], "os");
+  const b = tabset(ids, ["Windows", "Linux"], "os");
+  const arch = tabset(ids, ["Arm", "x64"], "arch");
+  const local = tabset(ids, ["Start", "Step 2: Generate!"]);
+  const other = tabset(ids, ["Alpha", "Beta"]);
+  document.include(".panel-tabset", a, b, arch, local, other);
+  load("ph-url-state");
+  ready();
+  arch.tabs[1].emit("click");
+  a.tabs[1].emit("click");
+  local.tabs[1].emit("click");
+  other.tabs[1].emit("click");
+  checkActive(b, 0);
+  assert.deepEqual(url.searchParams.getAll("tab"), ["python_api", "arch:x64", "os:windows"]);
+  assert.equal(url.searchParams.get("t0"), "step-2-generate");
+  assert.equal(url.searchParams.get("t1"), "beta");
+  assert.equal(url.searchParams.get("lang"), "rust");
+  assert.equal(url.hash, "#chapter");
+  const saved = url.search;
+  url.search = "?tab=os:linux";
+  window.emit("popstate");
+  checkActive(a, 0);
+  checkActive(b, 1);
+  checkActive(local, 0);
+  url.search = saved;
+  window.emit("popstate");
+  checkActive(a, 1);
+  checkActive(local, 1);
+  checkActive(other, 1);
+  checkActive(arch, 1);
+});
+
+test("language variants and tabsets with different options round-trip", () => {
+  const { document, ids, window, url, load, ready } = page();
+  const a = tabset(ids, ["C (OnlineJit)", "C (RawDog)", "Python"]);
+  const b = tabset(ids, ["C", "Rust"]);
+  document.include(".panel-tabset", a, b);
+  load("ph-url-state");
+  ready();
+  a.tabs[1].emit("click");
+  assert.equal(url.searchParams.get("lang"), "c");
+  window.emit("popstate");
+  checkActive(a, 1);
+  checkActive(b, 0);
+  b.tabs[1].emit("click");
+  assert.equal(url.searchParams.get("lang"), "rust");
+  window.emit("popstate");
+  checkActive(a, 1);
+  checkActive(b, 1);
+  b.tabs[0].emit("click");
+  assert.equal(url.search, "?lang=c");
+  checkActive(a, 0);
+});
+
+test("an incoming hex permalink reveals the filtered row below the pinned navbar", () => {
+  const { document, ids, window, url, load, ready } = page("?q=missing#0xE00400AB");
+  const root = element({ "data-ph-filter-root": "errors" });
+  const row = element({ "data-ph-filter-item": "" }, "Duplicate key");
+  const code = element({ id: "0xe00400ab" });
+  row.include("code", code);
+  root.include("[data-ph-filter-query]", element());
+  root.include("[data-ph-filter-item]", row);
+  document.include("[data-ph-filter-root]", root);
+  ids.set(code.id, code);
+  ids.set("quarto-header", { getBoundingClientRect: () => ({ bottom: 78 }) });
+  let offset = 0;
+  code.getBoundingClientRect = () => ({ top: 0 });
+  window.scrollBy = ({ top }) => { offset = -top; };
+  load("ph-url-state");
+  ready();
+  assert.ok(code.scrolled && !row.hidden);
+  assert.ok(offset >= 78);
+  assert.equal(url.search, "");
+  assert.equal(url.hash, "#0xE00400AB");
+});
+
+test("filters combine text, select and pill state, then unveil permalink targets", async () => {
+  const { document, ids, window, url, load, ready } = page("?q=Ok&group=Graph&keep=1#codes");
+  const root = element({ "data-ph-filter-root": "errors" });
+  const query = element();
+  const count = element();
+  const select = element();
+  select.dataset.phFilterField = "group";
+  select.options = ["all", "Graph", "Keys"].map((value) => ({ value }));
+  const fail = element();
+  fail.dataset = { phFilterBtn: "severity", phFilterVal: "Fail" };
+  const success = element({ "data-ph-filter-item": "", "data-group": "Graph", "data-severity": "Success" }, "OK");
+  const error = element({ id: "PH_E_KEYS", "data-ph-filter-item": "", "data-group": "Keys", "data-severity": "Fail" }, "Duplicate");
+  error.tagName = "DETAILS";
+  error.dataset.search = "0xE0040010";
+  const hex = element({ id: "0xE0040010" });
+  error.include("code", hex);
+  ids.set(hex.id, hex);
+  ids.set(error.id, error);
+  root.include("[data-ph-filter-item]", success, error);
+  root.include("[data-ph-filter-query]", query);
+  root.include("[data-ph-filter-count]", count);
+  root.include("[data-ph-filter-field]", select);
+  root.include("[data-ph-filter-btn]", fail);
+  document.include("[data-ph-filter-root]", root);
+  load("ph-url-state");
+  ready();
+  assert.equal(query.value, "Ok");
+  assert.equal(select.value, "Graph");
+  assert.ok(!success.hidden && error.hidden);
+  query.value = "duplicate 0xe004";
+  query.emit("input");
+  assert.equal(count.textContent, "0 of 2");
+  select.value = "Keys";
+  select.emit("change");
+  fail.emit("click");
+  assert.equal(count.textContent, "1 of 2");
+  assert.ok(success.hidden && !error.hidden);
+  assert.equal(fail.getAttribute("aria-pressed"), "true");
+  assert.equal(url.searchParams.get("q"), "Ok");
+  url.searchParams.set("lang", "rust");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(url.hash, "#codes");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    q: "duplicate 0xe004", group: "Keys", severity: "Fail", keep: "1", lang: "rust",
+  });
+  url.search = "?q=Ok&group=Graph&severity=Success&keep=1";
+  window.emit("popstate");
+  assert.equal(fail.getAttribute("aria-pressed"), "false");
+  assert.ok(error.hidden);
+  for (const target of [hex, error]) {
+    url.hash = target.id;
+    window.emit("hashchange");
+    assert.ok(target.scrolled && error.open && !error.hidden);
+    assert.equal(url.search, "?keep=1");
+    assert.equal(query.value, "");
+    assert.equal(select.value, "all");
+    assert.equal(count.textContent, "2 of 2");
+    url.hash = "";
+    url.search = "?q=OK&keep=1";
+    window.emit("popstate");
+    assert.ok(error.hidden);
+  }
+  query.value = "";
+  query.emit("input");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(url.search, "?keep=1");
+});

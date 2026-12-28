@@ -1,0 +1,635 @@
+# Rust API Reference {#sec-api-rust}
+
+Two crates in the repository's `rust/` workspace expose the online runtime to Rust. Use the [safe crate]{.ph-term-tip data-ph-tip="rust-perfecthash"}, `perfecthash`, to build a table from keys your program already holds, compile its lookup code in memory, and query it from any number of threads. Use the [binding crate]{.ph-term-tip data-ph-tip="perfecthash-sys"}, `perfecthash-sys`, when you need a C entry point that the safe crate does not wrap.
+
+| Task | API |
+|---|---|
+| Build from `&[u32]` or `&[u64]` | [`Context::new`](#sec-rust-context), [`Context::builder`](#sec-rust-context), [`TableBuilder::compile`](#sec-rust-compile) |
+| Look up keys known to be members | [`Table32::index`](#sec-rust-index), [`Table64::index64`](#sec-rust-index), [`index_many`](#sec-rust-index) |
+| Look up arbitrary keys | [`Table::lookup_one`](#sec-rust-lookup), [`Table::lookup_exact`](#sec-rust-lookup) |
+| Inspect the compiled code | [`Table::backend`](#sec-rust-introspection), [`Table::vector_width`](#sec-rust-introspection) |
+| Fix solver seeds, measure table bytes, hash 128-bit keys | [`perfecthash-sys`](#sec-rust-sys) |
+| Embed a table at build time with no native library | [Generated Rust source](#sec-rust-offline) |
+
+: Rust entry points by task. {#tbl-rust-tasks}
+
+## Crates and setup {#sec-rust-setup}
+
+| | `perfecthash` | `perfecthash-sys` |
+|---|---|---|
+| Interface | Safe types: `Context`, `TableBuilder`, `Table<K>`, `Table32`, `Table64`, `Error` | `unsafe extern "C"` functions, constants and `#[repr(C)]` structs from `PerfectHashOnlineJit.h` |
+| Ownership | Handles are released on drop | Caller pairs each open or create call with its release |
+| Failures | `Result<_, Error>` | `i32` [HRESULT]{.ph-term-tip data-ph-tip="hresult"} to check before reading any output |
+| Native library | Linked through `perfecthash-sys` | Built by `build.rs`, or selected from an installed SDK |
+
+: The two crates in the workspace. {#tbl-rust-crates}
+
+Both crates require Rust 1.85 or later (edition 2021). Add the safe crate as a Git dependency, pinned to a revision you have tested:
+
+```toml
+[dependencies]
+perfecthash = { git = "https://github.com/tpn/perfecthash", rev = "<commit>" }
+```
+
+Inside a checkout, use `perfecthash = { path = "<checkout>/rust/perfecthash" }`.
+
+### Quickstart {#sec-rust-quickstart}
+
+```rust
+use perfecthash::{Context, Error, MISS};
+
+fn main() -> Result<(), Error> {
+    let keys = [30u32, 0, 10, 20];
+    let table = Context::new()?.builder().compile(&keys)?;
+
+    let mut slots = [0; 4];
+    table.index_many(&keys, &mut slots)?;
+    assert_eq!(table.index(30), slots[0]);
+
+    let mut found = [0; 2];
+    table.lookup_exact(&[30, 42], &mut found)?;
+    assert_eq!(found, [slots[0], MISS]);
+    Ok(())
+}
+```
+
+Each of the four keys gets a different slot in `0..4`. The slot does not have to match the key's position in the input.
+
+### Bundled native build {#sec-rust-bundled}
+
+By default `build.rs` compiles the static `online-rawdog-jit` profile from the repository sources. It needs CMake 3.20 or later and a C/C++ toolchain. It uses neither LLVM nor CUDA and downloads no native sources. Lookup code comes from [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"}, which writes machine instructions into executable memory. A process that forbids executable mappings cannot use the default `Backend::RawDog`.
+
+| OS | Architectures | Toolchain notes |
+|---|---|---|
+| Linux | `x86_64`, `aarch64` | CI covers glibc. The bundled build uses `getentropy` (glibc 2.25 or later). |
+| macOS | `x86_64`, `aarch64` | Xcode command line tools and CMake |
+| Windows | `x86_64-pc-windows-msvc` | x64 Developer Command Prompt with the Windows SDK and MASM. `crt-static` is rejected. Use a short target path. |
+
+: Supported targets. `build.rs` stops with an error for any other target. {#tbl-rust-targets}
+
+### Prebuilt SDK overrides {#sec-rust-sdk}
+
+Set these environment variables to link an installed PerfectHash SDK. Paths must be absolute.
+
+| Variable | Effect |
+|---|---|
+| `PERFECTHASH_PREFIX` | Install prefix. Headers come from `include`. Libraries come from `lib`, `lib64` or the GNU multiarch directory. |
+| `PERFECTHASH_INCLUDE_DIR` and `PERFECTHASH_LIB_DIR` | Explicit header and library directories. The build stops if only one is set or if `PERFECTHASH_PREFIX` is also set. |
+| `PERFECTHASH_STATIC` | Windows only. `1` selects a static library and `0` an import library. |
+| `CXXSTDLIB` | C++ runtime for a static Unix SDK. Defaults to `stdc++` on Linux and `c++` on macOS. An empty value omits it. |
+
+: Environment variables read by `perfecthash-sys/build.rs`. {#tbl-rust-env}
+
+The build script links a probe against every host symbol in the bindings and never runs it. Older headers without `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` or `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` are rejected.
+
+::: {.callout-warning title="External Unix SDKs and Chm01"}
+An SDK built with the original C++ thread pool can abort the process when thread creation fails, even with a solver limit of one. The hash ABI version does not record this property. Use the bundled build unless you have checked the SDK's pool.
+:::
+
+## Choose an algorithm and key width {#sec-rust-modes}
+
+`TableMode` selects the solver. The key type is inferred from the slice passed to `compile`.
+
+| Property | `TableMode::Chm01` (default) | `TableMode::CompactPilot` |
+|---|---|---|
+| Structure | [Bipartite]{.ph-term-tip data-ph-tip="bipartite"} acyclic graph with two table reads per lookup | [Bucket and pilot MPHF]{.ph-term-tip data-ph-tip="compact-pilot"} |
+| Literal key `0` | Supported | Supported |
+| `u32` keys | Yes | Yes |
+| `u64` keys | Only if a [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"} of at most 32 bits separates the whole set | Any distinct values, hashed at full width |
+| Maximum keys | `1 << 30` | `u32::MAX` |
+| Index size | `4 * P` bytes through 32,768 keys, then `8 * P`, where `P` is the key count rounded up to a power of two (minimum 8) | About 2.68 [bits per key]{.ph-term-tip data-ph-tip="bpk"} for large sets |
+| `HashFunction` | Selects the lookup hash | Recorded, but the solver uses its own bucket hash |
+| Solver workers | Always 1 | Configurable with the bundled build |
+| Unchecked nonmember | May return a value of `len` or more | Returns some slot in `0..len` |
+| `DEEP_PREFETCH_BATCH` | Rejected | Supported |
+
+: `TableMode` comparison. `len` is the number of build keys. {#tbl-rust-modes}
+
+Start with `Chm01` for `u32` sets that fit in cache. Choose `CompactPilot` for large sets, or for `u64` values such as random hashes that need more than 32 separating bits. [Key Widths and Injective Downsizing](../key-widths.qmd) explains which 64-bit sets can be projected. The safe crate uses power-of-two CHM banks. Reach FastRange sizing through `perfecthash-sys`.
+
+The `Chm01` limit of one solver applies to construction. Parallel CHM workers can race on the winning graph and shared context state, so the crate fixes the count at one. Queries on the finished table have no such limit.
+
+Every `Table<K>` also stores the original keys for exact lookup. That costs 8 bytes per `u32` key or 16 bytes per `u64` key in either mode, and it dominates the memory of a `CompactPilot` table.
+
+### `PerfectHashKey`, `Table32` and `Table64` {#sec-rust-keys}
+
+```rust
+pub trait PerfectHashKey: /* private supertrait */ {}
+impl PerfectHashKey for u32 {}
+impl PerfectHashKey for u64 {}
+
+pub type Table32 = Table<u32>;
+pub type Table64 = Table<u64>;
+```
+
+`PerfectHashKey` is sealed. Its private supertrait ties each key type to the matching C functions and entry layout, so other crates cannot implement it. Convert signed integers with a cast such as `key as u32`, and apply the same cast to queries. For 128-bit keys, call `PhOnlineJitCreateTable128Ex` through [`perfecthash-sys`](#sec-rust-sys).
+
+## Factory and lifecycle {#sec-rust-context}
+
+```rust
+impl Context {
+    pub fn new() -> Result<Self, Error>;
+    pub fn builder(&mut self) -> TableBuilder<'_>;
+}
+```
+
+`Context::new` compares the native library's hash ABI with version 3 and opens a factory. A mismatch returns `Error::IncompatibleAbi(found)` before any factory is opened. This check matters mostly for external SDKs.
+
+`Context::builder` starts a table with these defaults: `TableMode::Chm01`, `HashFunction::MultiplyShiftRX`, `Backend::RawDog`, `VectorWidth::X16`, no compile flags, `max_concurrency(0)` and `max_solve_attempts(4096)`. The builder holds `&mut Context`, so one context cannot run two builds at once. After `compile` returns, reuse the context for the next table.
+
+### Ownership and threads {#sec-rust-threads}
+
+`Table<K>` holds an `Arc` to the native factory and owns its compiled code and verification entries. It has no borrow of the `Context` binding or the input slice, so both can go out of scope first.
+
+`Table<K>` implements `Send + Sync`. Its code and data never change after `compile` returns. Threads can share `&Table<K>` or an `Arc<Table<K>>`, with a separate output slice per call. Queries take no lock and allocate nothing. Because `Drop` needs exclusive ownership, the borrow checker prevents release during a query. The last owner can drop the table on any thread.
+
+Construction and teardown share one process-wide lock. Separate `Context` values do not build in parallel, and dropping a table on one thread can wait for a build on another. If a latency-sensitive thread must not wait, hand its retired tables to a background thread.
+
+The native library frees its shared components when the first factory it opened closes. The crate therefore keeps that first handle open until the last live `Context` or `Table` is gone, even if its own `Context` was dropped earlier. You can drop contexts and tables in any order.
+
+## Configure and compile {#sec-rust-builder}
+
+`TableBuilder` methods consume and return the builder. `compile` consumes it.
+
+| Method | Argument | Default | Effect |
+|---|---|---|---|
+| `TableBuilder::mode` | `TableMode` | `Chm01` | Selects the solver. |
+| `TableBuilder::hash_function` | `HashFunction` | `MultiplyShiftRX` | Selects the CHM hash. `CompactPilot` ignores it for hashing. |
+| `TableBuilder::backend` | `Backend` | `RawDog` | Selects the code generator. |
+| `TableBuilder::vector_width` | `VectorWidth` | `X16` | Requests the number of keys per batch step. |
+| `TableBuilder::compile_flags` | `CompileFlags` | empty | Replaces the whole flag set. A second call discards the first. |
+| `TableBuilder::max_concurrency` | `u32` | `0` | Caps `CompactPilot` construction workers. `0` selects the native default. |
+| `TableBuilder::max_solve_attempts` | `u32` | `4096` | Caps `Chm01` graph attempts. Must be positive. `CompactPilot` ignores it. |
+
+: `TableBuilder` configuration methods. {#tbl-rust-builder}
+
+`max_concurrency` has no effect on `Chm01` or on queries. With the bundled build, `CompactPilot` uses one worker below 262,144 keys and at most 64 above that. For `0`, it reads `PERFECT_HASH_ONLINE_MAX_CONCURRENCY` and otherwise uses the number of online processors. External Unix SDKs always get one worker, because older builds cannot safely join workers when the host changes the pthread defaults.
+
+### `TableBuilder::compile` {#sec-rust-compile}
+
+```rust
+pub fn compile<K: PerfectHashKey>(self, keys: &[K]) -> Result<Table<K>, Error>;
+```
+
+| Item | Contract |
+|---|---|
+| `keys` | One or more distinct keys in any order. Borrowed only for the call. |
+| Success | A compiled table with one slot per key in `0..keys.len()`. The crate has checked that every key maps to its own slot. |
+| Failure | An [`Error`](#sec-rust-errors). The context remains usable. |
+
+: `TableBuilder::compile` contract. {#tbl-rust-compile}
+
+Do not pass a key set with duplicates. Both solvers reject it with `HResult(0xe0040211)`.
+
+### `HashFunction` {#sec-rust-hash}
+
+| Variant | Seeds | When to try it |
+|---|---:|---|
+| `HashFunction::MultiplyShiftRX` | 3 | Default. One multiply and one shared shift per vertex. |
+| `HashFunction::MultiplyShiftR` | 3 | A separate shift for each vertex |
+| `HashFunction::Mulshrolate2RX` | 3 | Adds a rotation before the shared shift |
+| `HashFunction::XorShiftMultiplyRX` | 3 | Clustered addresses or offsets |
+| `HashFunction::Mulshrolate4RX` | 5 | Structured keys that need a second multiply after rotation |
+| `HashFunction::MultiplyXorShiftMultiplyRX` | 5 | Patterns that survive a single multiply |
+
+: `HashFunction` variants. See [Curated Hash Functions](../hash-functions.qmd) for the formulas. {#tbl-rust-hash}
+
+If `Chm01` exhausts its attempts, try a five-seed hash before raising the budget.
+
+### `Backend` {#sec-rust-backend}
+
+| Variant | Request | Reported by `Table::backend` |
+|---|---|---|
+| `Backend::RawDog` | Default. Fail if RawDog cannot compile the table. | RawDog code is installed. |
+| `Backend::Auto` | Let the native library choose. `CompactPilot` can fall back to portable C lookup if executable memory is unavailable. | Portable `CompactPilot` lookup is in use, with width `Scalar`. |
+| `Backend::Llvm` | Fails with `HResult(0xe0040230)` for both table modes in this crate. | Not returned for these modes. |
+
+: `Backend` variants as requests and results. {#tbl-rust-backend}
+
+### `VectorWidth` {#sec-rust-width}
+
+The width counts logical keys, or [lanes]{.ph-term-tip data-ph-tip="simd-lanes"}, per batch step. `X16` can run as one AVX-512 step or as several AVX2 or NEON instructions.
+
+| Variant | Keys | `Chm01` with RawDog | `CompactPilot` with RawDog |
+|---|---:|---|---|
+| `VectorWidth::Auto` | native default | Compiles `Scalar` | Compiles `X16` |
+| `VectorWidth::Scalar` | 1 | Supported | Supported |
+| `VectorWidth::X2` | 2 | No kernel. Falls back to `Scalar`, or fails with `STRICT_VECTOR_WIDTH`. | Supported |
+| `VectorWidth::X4` | 4 | Supported with CPU support | Supported |
+| `VectorWidth::X8` | 8 | Supported with CPU support | Supported |
+| `VectorWidth::X16` | 16 | Default request. Can fall back to 8, 4 or 1. | Supported |
+
+: `VectorWidth` requests. {#tbl-rust-width}
+
+Leave the builder at its `X16` default for batch work. `Auto` disables SIMD batches for `Chm01`. Any batch length is valid: a partial final step needs no padding.
+
+### `CompileFlags` {#sec-rust-flags}
+
+`CompileFlags::default()` is empty. Combine constants with the `|` operator:
+
+```rust
+let flags = CompileFlags::DEEP_PREFETCH_BATCH | CompileFlags::STRICT_VECTOR_WIDTH;
+```
+
+| Constant | Effect | Failure |
+|---|---|---|
+| `CompileFlags::STRICT_VECTOR_WIDTH` | Require the requested width. Without it the compiler may select a narrower one. | `HResult(0xe0040230)` if the width is unavailable |
+| `CompileFlags::PREFETCH_BATCH` | Request software prefetch in batch lookups. Large `CompactPilot` tables request it automatically. | None. Lookup proceeds without prefetch if unsupported. |
+| `CompileFlags::DEEP_PREFETCH_BATCH` | `CompactPilot` only. Compile a [32-key prefetch ring (D32)]{.ph-term-tip data-ph-tip="d32-prefetch"} for indexing and exact lookup. Implies `PREFETCH_BATCH`. | `HResult(0x80070057)` for `Chm01` or a width other than `X16` or `Auto`. `HResult(0xe0040230)` without AVX2, AVX-512 or NEON. |
+
+: `CompileFlags` constants. {#tbl-rust-flags}
+
+Use D32 when the index and verification entries are much larger than the last-level cache and queries arrive in long batches. For small tables, prefetch instructions add work without avoiding a cache miss. Measure both forms on your query stream.
+
+## Query a table {#sec-rust-query}
+
+| Method | Input | Nonmember result | Error channel |
+|---|---|---|---|
+| `Table32::index` | One `u32` | Arbitrary value | None |
+| `Table64::index64` | One `u64` | Arbitrary value | `Result` |
+| `Table32::index_many`, `Table64::index_many` | Slice | Arbitrary value in each output | `Result` |
+| `Table::lookup_one` | One key | `None` | `Result` |
+| `Table::lookup_exact` | Slice | `MISS` in the matching output | `Result` |
+
+: Query methods. A hit from exact lookup returns the same slot as indexing. {#tbl-rust-query}
+
+Batch methods write one `u32` to `out` for each key. The slices must have equal lengths, or the call returns `Error::LengthMismatch` and leaves `out` unchanged. Two empty slices succeed. Read `out` only after `Ok`.
+
+### Unchecked index {#sec-rust-index}
+
+```rust
+impl Table32 {
+    pub fn index(&self, key: u32) -> u32;
+    pub fn index_many(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error>;
+}
+impl Table64 {
+    pub fn index64(&self, key: u64) -> Result<u32, Error>;
+    pub fn index_many(&self, keys: &[u64], out: &mut [u32]) -> Result<(), Error>;
+}
+```
+
+An [unchecked index]{.ph-term-tip data-ph-tip="unchecked-index"} is correct only for a key from the build set. For any other key it can return a member's slot, and with `Chm01` a value past the end of your payload array. `Table32::index` has no error channel and returns `MISS` if the native call fails. Prefer `index_many` for more than a few keys. One native call covers the whole slice, so prefetch can look past each vector boundary.
+
+### Exact membership {#sec-rust-lookup}
+
+```rust
+pub const MISS: u32 = u32::MAX;
+
+impl<K: PerfectHashKey> Table<K> {
+    pub fn lookup_exact(&self, keys: &[K], out: &mut [u32]) -> Result<(), Error>;
+    pub fn lookup_one(&self, key: K) -> Result<Option<u32>, Error>;
+}
+```
+
+A [checked lookup]{.ph-term-tip data-ph-tip="checked-lookup"} finds the candidate slot and compares the original key stored there. It compares all 64 bits of a `u64` key, including bits that `Chm01` discarded when it downsized the set. No slot can equal `MISS`, because the largest valid slot is `len - 1`.
+
+`Table32::lookup_exact_32` and `Table64::lookup_exact_64` are width-specific names for `Table::lookup_exact`.
+
+### Introspection {#sec-rust-introspection}
+
+| Method | Returns |
+|---|---|
+| `Table::backend` | The `Backend` that compiled the table. `Auto` means portable `CompactPilot` lookup. |
+| `Table::vector_width` | The effective `VectorWidth`, which can be narrower than the request. |
+
+: `Table<K>` metadata. {#tbl-rust-introspection}
+
+The safe crate has no getters for key count, table bytes or bits per key. Keep `keys.len()` alongside the table. For index size and solver attempts, build the same configuration through [`perfecthash-sys`](#sec-rust-metrics) and read `PH_ONLINE_JIT_TABLE_METRICS`.
+
+## Examples {#sec-rust-examples}
+
+### Attach payloads to a 32-bit table {#sec-rust-example-chm}
+
+Place each payload at its key's slot after the build. Queries then read `prices[slot]` directly.
+
+```rust
+use perfecthash::{Backend, Context, Error, HashFunction, TableMode, VectorWidth, MISS};
+
+fn main() -> Result<(), Error> {
+    let items: Vec<(u32, u64)> = (0..5_000u32)
+        .map(|i| (i * 8 + 0x1000, u64::from(i) * 100))
+        .collect();
+    let keys: Vec<u32> = items.iter().map(|item| item.0).collect();
+
+    let table = Context::new()?
+        .builder()
+        .mode(TableMode::Chm01)
+        .hash_function(HashFunction::MultiplyShiftRX)
+        .backend(Backend::RawDog)
+        .vector_width(VectorWidth::X16)
+        .compile(&keys)?;
+    println!("{:?} {:?}", table.backend(), table.vector_width());
+
+    // Every key is a member, so unchecked indexing is valid here.
+    let mut slots = vec![0; keys.len()];
+    table.index_many(&keys, &mut slots)?;
+    let mut prices = vec![0; keys.len()];
+    for (&slot, &(_, price)) in slots.iter().zip(&items) {
+        prices[slot as usize] = price;
+    }
+
+    // These probes may be absent.
+    let probes = [0x1000, 0x1001, 0x1008, 0];
+    let mut found = [0; 4];
+    table.lookup_exact(&probes, &mut found)?;
+    let result = found.map(|slot| (slot != MISS).then(|| prices[slot as usize]));
+    assert_eq!(result, [Some(0), None, Some(100), None]);
+    Ok(())
+}
+```
+
+### Share a 64-bit table across threads {#sec-rust-example-d32}
+
+Each reader borrows the same table and writes to its own part of the output. The `Context` is a temporary that goes away before the queries begin.
+
+```rust
+use perfecthash::{CompileFlags, Context, Error, TableMode, MISS};
+
+fn main() -> Result<(), Error> {
+    let keys: Vec<u64> = (1..=500_000u64)
+        .map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        .collect();
+    let table = Context::new()?
+        .builder()
+        .mode(TableMode::CompactPilot)
+        .max_concurrency(8)
+        .compile_flags(CompileFlags::DEEP_PREFETCH_BATCH)
+        .compile(&keys)?;
+
+    // Flip the low bit of every fourth key to create misses.
+    let probes: Vec<u64> = keys
+        .iter()
+        .enumerate()
+        .map(|(i, &key)| if i % 4 == 0 { key ^ 1 } else { key })
+        .collect();
+    let mut slots = vec![0; probes.len()];
+    let chunk = probes.len().div_ceil(4);
+
+    std::thread::scope(|scope| {
+        let readers: Vec<_> = probes
+            .chunks(chunk)
+            .zip(slots.chunks_mut(chunk))
+            .map(|(input, output)| {
+                let table = &table;
+                scope.spawn(move || table.lookup_exact(input, output))
+            })
+            .collect();
+        readers
+            .into_iter()
+            .try_for_each(|reader| reader.join().unwrap())
+    })?;
+
+    let misses = slots.iter().filter(|&&slot| slot == MISS).count();
+    assert_eq!(misses, 125_000);
+    Ok(())
+}
+```
+
+Long input chunks keep the 32-key ring full. On a CPU without AVX2, AVX-512 or NEON, `compile` fails with `HResult(0xe0040230)`. Build again without the flag in that case.
+
+### Bound the search and handle errors {#sec-rust-example-errors}
+
+This helper tries `Chm01` with a small budget. It switches to `CompactPilot` when the 64-bit set has no 32-bit projection or the attempts run out. Other errors go back to the caller.
+
+```rust
+use perfecthash::{Context, Error, Table64, TableMode};
+
+const NOT_IMPLEMENTED: i32 = 0xe0040230u32 as i32;
+const ATTEMPTS_EXHAUSTED: i32 = 0xe0040082u32 as i32;
+const DUPLICATE_KEYS: i32 = 0xe0040211u32 as i32;
+
+fn build(context: &mut Context, keys: &[u64]) -> Result<Table64, Error> {
+    match context.builder().max_solve_attempts(128).compile(keys) {
+        Err(Error::HResult(NOT_IMPLEMENTED | ATTEMPTS_EXHAUSTED)) => context
+            .builder()
+            .mode(TableMode::CompactPilot)
+            .compile(keys),
+        result => result,
+    }
+}
+
+fn main() -> Result<(), Error> {
+    let mut context = Context::new()?;
+
+    // These 34 keys need more than 32 bits to tell them apart.
+    let mut keys = vec![0u64];
+    keys.extend((0..33).map(|bit| 1u64 << bit));
+    let table = build(&mut context, &keys)?;
+    assert!(table.lookup_one(1 << 32)?.is_some());
+    assert_eq!(table.lookup_one(3)?, None);
+
+    assert_eq!(build(&mut context, &[]).err(), Some(Error::EmptyKeys));
+    assert_eq!(
+        build(&mut context, &[7, 7]).err(),
+        Some(Error::HResult(DUPLICATE_KEYS))
+    );
+    assert_eq!(
+        table.lookup_exact(&keys, &mut []),
+        Err(Error::LengthMismatch)
+    );
+    Ok(())
+}
+```
+
+## Errors {#sec-rust-errors}
+
+`Error` implements `std::error::Error`, `Display`, `Copy` and `PartialEq`. It is `#[non_exhaustive]`, so a `match` in your crate needs a wildcard arm. `Error::description` returns the message as `&'static str`. `Display` appends the HRESULT or ABI version, for example `duplicate keys (HRESULT 0xe0040211)`.
+
+| Variant | Raised when | Response |
+|---|---|---|
+| `Error::EmptyKeys` | `compile` received an empty slice. | Skip the table for an empty set. |
+| `Error::TooManyKeys` | The count exceeds the mode's limit. | Use `CompactPilot` above `1 << 30` keys, or split the set. |
+| `Error::AllocationFailed` | Rust could not reserve the verification entries. | Free memory or split the set. |
+| `Error::LengthMismatch` | A batch query's key and output lengths differ. | Pass equal lengths. |
+| `Error::IncompatibleAbi(u32)` | The native library reports a hash ABI other than 3. | Rebuild with matching headers and library. |
+| `Error::WorkerUnavailable` | The thread that isolates `Chm01` creation for an external SDK could not start. | Raise the thread limit or use the bundled build. |
+| `Error::InvalidTable` | A native result was null, out of range or assigned two keys to one slot. | Report it with the key set and configuration. |
+| `Error::HResult(i32)` | A native call failed. The value is the original HRESULT. | See @tbl-rust-hresults. |
+
+: `Error` variants. {#tbl-rust-errors}
+
+| HRESULT | Common cause from Rust |
+|---|---|
+| `0x80070057` | `max_solve_attempts(0)`, or D32 with `Chm01` or an incompatible width. An invalid `PERFECT_HASH_ONLINE_MAX_CONCURRENCY` value also fails `Chm01` builds. |
+| `0xe0040082` | `Chm01` used its whole attempt budget. |
+| `0xe0040211` | The input contains duplicate keys. |
+| `0xe0040230` | A `u64` set cannot downsize for `Chm01`, or the backend, strict width or D32 schedule is unavailable. |
+
+: Frequent native failures. `Error::HResult` holds the same bits as a signed `i32`. See [Error Codes](errors.qmd) for the full list. {#tbl-rust-hresults}
+
+### Reproducible tests {#sec-rust-reproducible}
+
+Test properties that every correct build has: slots are distinct, they cover `0..len`, members round-trip through `lookup_one`, and chosen nonmembers return `None`. These checks hold for any seed.
+
+The crate does not promise a particular slot order. In the current native build, `Chm01` sorts its keys and returns each member's rank in ascending order. `CompactPilot` starts from a fixed seed, so the same input slice gives the same slots at any worker count. Reordering that slice can change them. Pin the crate revision before storing slots outside the process.
+
+The [Philox]{.ph-term-tip data-ph-tip="philox"} seed and explicit solver seeds are not part of the safe API. To replay one CHM search, use `PhOnlineJitSetDeterministicRngSeed` or `PhOnlineJitSetCreateSeeds` as shown below.
+
+## Low-level bindings: `perfecthash-sys` {#sec-rust-sys}
+
+Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C OnlineJit reference](c-online-jit.qmd) for each function's contract. The `i32` functions return an HRESULT, where a negative value means failure.
+
+`BUNDLED` is a `bool` constant. It is `true` for the bundled native build and `false` for an external SDK.
+
+| Group | Functions |
+|---|---|
+| Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
+| Create and release | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitReleaseTable` |
+| Compile | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
+| Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch` |
+| Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
+| 128-bit projection | `PhDownsizeKeys128`, `PhOnlineJitGetDownsizePlan128`, `PhFoldKey128` |
+| Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics` |
+| CUDA source, PTX and data export | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor` |
+| Raw core table | `PhOnlineCreateRawTableWithConcurrency` |
+
+: Functions exported by `perfecthash-sys`. {#tbl-rust-sys-functions}
+
+`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot` is present when the selected SDK header declares it. The bundled build always includes it.
+
+| Group | Types and constants |
+|---|---|
+| Opaque handles | `PH_ONLINE_JIT_CONTEXT`, `PH_ONLINE_JIT_TABLE` |
+| Verification | `PH_ONLINE_JIT_VERIFY`, `PH_ONLINE_JIT_ENTRY32` (8 bytes), `PH_ONLINE_JIT_ENTRY64` (16 bytes) |
+| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS` |
+| 128-bit keys | `PH_KEY128`, `PH_DOWNSIZE_PLAN128` |
+| Enumerations (as `u32`) | `PH_ONLINE_JIT_HASH_FUNCTION` with `PhOnlineJitHash*`, `PH_ONLINE_JIT_BACKEND` with `PhOnlineJitBackend*`, `PH_ONLINE_JIT_MAX_ISA` with `PhOnlineJitMaxIsa*` |
+| Create flags | `PH_ONLINE_JIT_CREATE_FLAG_*`: `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FASTRANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` |
+| Compile flags | `PH_ONLINE_JIT_COMPILE_FLAG_*`: `STRICT_VECTOR_WIDTH`, `PREFETCH_BATCH`, `DEEP_PREFETCH_BATCH` |
+| CUDA export flags | `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*`, `PH_ONLINE_JIT_CUDA_PTX_FLAG_*`, `PH_ONLINE_JIT_CUDA_DOWNSIZE_*` |
+| Limits and versions | `PH_ONLINE_JIT_HASH_ABI_VERSION` (3), `PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS` (4096), `PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS` (128), `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (100), `PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER` |
+| Status codes | `PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED` (`0xe0040082`), `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` (`0xe004041f`) |
+
+: Types and constants exported by `perfecthash-sys`. Structs also have `PPH_*` pointer aliases where the C header defines them. {#tbl-rust-sys-types}
+
+The bindings omit some of the C header: best-graph and FastRange bank options, large-page and cache-skew flags, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitGetScalarIndex32Function`, and tables created from device keys. The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` needs an external SDK built with CUDA.
+
+### Rules the safe crate normally enforces {#sec-rust-sys-rules}
+
+- Release every table before closing its context. When contexts overlap, close the first one last.
+- Serialize open, create, compile, release and close calls.
+- Finish all queries before recompiling or releasing a table.
+- Limit `Chm01` to one solver with `PhOnlineJitSetMaxConcurrency`. The bundled build enforces this limit itself.
+- With an external SDK that leaves stale thread-local state after a failed `Chm01` create, run creation on a fresh thread and join it.
+
+### Replay a seed and read table metrics {#sec-rust-metrics}
+
+Add `perfecthash-sys` from the same Git revision as `perfecthash`. Cargo permits only one version per build, because the crate declares `links = "PerfectHashOnlineCore"`.
+
+```rust
+use perfecthash_sys::*;
+use std::{mem::size_of, ptr::null_mut};
+
+fn metrics(keys: &[u32], flags: u32) -> Result<PH_ONLINE_JIT_TABLE_METRICS, i32> {
+    let mut context = null_mut();
+    let mut table = null_mut();
+    let mut metrics = PH_ONLINE_JIT_TABLE_METRICS {
+        SizeOfStruct: size_of::<PH_ONLINE_JIT_TABLE_METRICS>() as u32,
+        ..Default::default()
+    };
+    let check = |status: i32| if status < 0 { Err(status) } else { Ok(()) };
+
+    // SAFETY: this program uses one thread. The key slice and output pointers
+    // stay valid for each call, and the table is released before its context.
+    unsafe {
+        check(PhOnlineJitOpen(&mut context))?;
+        let result = check(PhOnlineJitSetMaxConcurrency(context, 1))
+            .and_then(|()| check(PhOnlineJitSetDeterministicRngSeed(context, 42, 1)))
+            .and_then(|()| {
+                check(PhOnlineJitCreateTable32Ex(
+                    context,
+                    PhOnlineJitHashMultiplyShiftRX,
+                    keys.as_ptr(),
+                    keys.len() as u64,
+                    flags,
+                    &mut table,
+                ))
+            })
+            .and_then(|()| check(PhOnlineJitGetTableMetrics(table, &mut metrics)));
+        PhOnlineJitReleaseTable(table);
+        PhOnlineJitClose(context);
+        result.map(|()| metrics)
+    }
+}
+
+fn main() -> Result<(), i32> {
+    let keys: Vec<u32> = (0..100_000u32).map(|i| i.wrapping_mul(2654435761)).collect();
+    for flags in [
+        PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+    ] {
+        let first = metrics(&keys, flags)?;
+        let again = metrics(&keys, flags)?;
+        assert_eq!(first.NumberOfAttempts, again.NumberOfAttempts);
+        println!(
+            "{} bytes, {:.2} bits/key, {} attempts",
+            first.TableDataSizeInBytes,
+            first.TableDataSizeInBytes as f64 * 8.0 / keys.len() as f64,
+            first.NumberOfAttempts,
+        );
+    }
+    Ok(())
+}
+```
+
+The two flag values are the ones the safe crate passes for `Chm01` and `CompactPilot`. `TableDataSizeInBytes` covers the index only. Add 8 bytes per `u32` key or 16 per `u64` key for the entries held by a safe `Table<K>`.
+
+## Generated Rust source {#sec-rust-offline}
+
+If the keys are known [ahead of time]{.ph-term-tip data-ph-tip="aot-vs-jit"}, `PerfectHashCreate` can emit the finished table as Rust source. The output has no dependencies, FFI calls or JIT compilation, and it needs no executable memory at run time.
+
+| | `perfecthash` crate | Generated source |
+|---|---|---|
+| Keys supplied | At run time | When you run `PerfectHashCreate` |
+| Native library | Linked `perfecthash-sys` | None |
+| Algorithms | `Chm01`, `CompactPilot` | CHM with the six curated hashes and the `And` mask |
+| Batch lookup | SIMD kernels | Scalar `index` only |
+| Exact lookup | `lookup_one`, `lookup_exact` | Compare against `KEYS_STORAGE` |
+
+: Runtime crate and generated source. {#tbl-rust-aot}
+
+```bash
+mkdir -p tables
+printf '0x100000007\n42\n3\n' > Sample.txt
+PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
+cargo test --manifest-path tables/Sample_Chm01_MultiplyShiftRX_And/Cargo.toml
+```
+
+The table directory contains `Cargo.toml`, `<Table>_RustLib.rs`, a test program and a benchmark program. Every generated package is named `perfecthash_generated`, so rename it in `Cargo.toml` if one build uses several tables.
+
+```toml
+[dependencies]
+sample = { package = "perfecthash_generated", path = "tables/Sample_Chm01_MultiplyShiftRX_And" }
+```
+
+`index(key)` is unchecked and takes `OriginalKeyType`, here `u64`. Compare the stored key to reject nonmembers, and use `get` because a nonmember's slot can be out of range:
+
+```rust
+fn lookup(key: u64) -> Option<u32> {
+    let slot = sample::index(key);
+    (sample::KEYS_STORAGE.get(slot as usize) == Some(&key)).then_some(slot)
+}
+
+fn main() {
+    assert_eq!(lookup(42), Some(1));
+    assert_eq!(lookup(43), None);
+}
+```
+
+The library file uses only `core` items outside its tests, but it does not declare `#![no_std]`. For an embedded target, include the file as a module of your own `no_std` crate with `#[path = "..."]`.
+
+`PerfectHashCreate` omits Rust output for native 64-bit CHM tables. See [Offline CLI and Generated Artifacts](../offline-codegen.qmd) for output modes, layouts and the other languages.
+
+## Verify a checkout {#sec-rust-verify}
+
+Run these commands from `rust/`:
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo doc --workspace --no-deps --open
+cargo run --release -p perfecthash --example timing
+```
+
+`examples/timing.rs` reports the effective backend, the vector width and the time per key for a 65,536-key `Chm01` batch. `perfecthash/tests/tables.rs` covers all six hashes in both modes and key widths, including batch tails, projection aliases and concurrent readers.

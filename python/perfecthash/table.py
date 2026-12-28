@@ -1,3 +1,5 @@
+"""Build perfect hash tables in process and look up keys through native code."""
+
 from __future__ import annotations
 
 from collections.abc import Buffer, Iterable, Sequence
@@ -19,12 +21,27 @@ from .online.jit import (
 
 
 class TableBackend(StrEnum):
+    """Code generator for a table's scalar and batch lookups.
+
+    ``Auto`` tries RawDog first and can fall back to portable lookup code.
+    ``RawdogJit`` and ``LlvmJit`` raise if that backend cannot compile the
+    table. ``LlvmJit`` needs a library built with LLVM and supports only
+    classic Chm01 tables.
+    """
+
     Auto = "auto"
     RawdogJit = "rawdog_jit"
     LlvmJit = "llvm_jit"
 
 
 class TableAlgorithm(StrEnum):
+    """Table construction algorithm.
+
+    ``Chm01`` returns the sorted rank of each build key, or its input position
+    with ``preserve_order=True``. ``PilotMphf`` (CompactPilot) stores about
+    2.7 bits per key for large sets and chooses its own slot order.
+    """
+
     Chm01 = "chm01"
     PilotMphf = "pilot_mphf"
 
@@ -41,6 +58,11 @@ _ALGORITHM_ALIASES: dict[str, TableAlgorithm] = {
 
 
 def normalize_table_algorithm(value: TableAlgorithm | str) -> TableAlgorithm:
+    """Resolve an algorithm name or alias such as ``chm``, ``pilot`` or ``ptrhash``.
+
+    Raises:
+        ValueError: The name is not a known algorithm or alias.
+    """
     if isinstance(value, TableAlgorithm):
         return value
     alias = _ALGORITHM_ALIASES.get(value.strip().lower())
@@ -63,6 +85,14 @@ _NATIVE_TO_BACKEND: dict[int, TableBackend] = {
 
 
 class BuildTableOptions(BaseModel):
+    """Frozen, validated set of :func:`build_table` keyword arguments.
+
+    Field names, types and defaults match :func:`build_table`. Pass a saved
+    configuration with ``build_table(keys, **options.model_dump())``. The
+    model checks individual fields. :func:`build_table` rejects incompatible
+    combinations.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     algorithm: TableAlgorithm = TableAlgorithm.Chm01
@@ -86,6 +116,26 @@ class BuildTableOptions(BaseModel):
 
 
 class Table:
+    """A solved table that owns its native context and compiled lookup code.
+
+    Create one with :func:`build_table` and close it with a ``with`` block or
+    :meth:`close`. Several threads may query one open table if each supplies
+    its own output buffer. Finish those queries before closing the table.
+
+    Attributes:
+        algorithm: Construction algorithm.
+        backend: Backend that compiled the lookup, or ``Auto`` if the table
+            uses portable lookup code.
+        hash_function: Requested Chm01 hash. CompactPilot ignores it.
+        library_path: Native library that built the table.
+        preserve_order: Whether slots follow the input order.
+        bipartite: Whether the two hashes use separate vertex banks.
+        fast_range: Whether FastRange maps hashes into those banks.
+        disable_odd_seeds: Whether the solver used raw random multipliers.
+        prefetch: Whether batch prefetch was requested.
+        vector_width: Effective logical batch width in keys.
+    """
+
     def __init__(
         self,
         impl: OnlineJitTable,
@@ -111,20 +161,30 @@ class Table:
 
     @property
     def key_count(self) -> int:
+        """Number of keys used to build the table."""
         return self._impl.key_count
 
     @property
     def table_size_bytes(self) -> int:
+        """Index size in bytes, excluding exact lookup entries and code."""
         return self._impl.table_size_bytes
 
     @property
     def bits_per_key(self) -> float:
+        """Index size in bits divided by :attr:`key_count`."""
         return self._impl.bits_per_key
 
     def close(self) -> None:
+        """Release the native table and context. Repeated calls have no effect."""
         self._impl.close()
 
     def index(self, key: int) -> int:
+        """Return the slot for one build key without checking membership.
+
+        A key outside the build set can return another key's slot or a value
+        outside ``range(key_count)``. Use :meth:`lookup_exact_many` when a key
+        may be absent.
+        """
         return self._impl.index(key)
 
     @overload
@@ -136,6 +196,19 @@ class Table:
     def index_many(
         self, keys: Keys, *, out: Buffer | None = None
     ) -> list[int] | Buffer:
+        """Return unchecked slots for a batch of build keys.
+
+        A buffer of keys must be one-dimensional, contiguous, aligned and
+        match the table's key width. An iterable of integers is packed first.
+
+        Args:
+            keys: Native uint32 or uint64 buffer, or an iterable of integers.
+            out: Writable uint32 buffer with at least one element per key. It
+                must not overlap ``keys``.
+
+        Returns:
+            A list of slots, or ``out`` itself when supplied.
+        """
         return self._impl.index_many(keys, out=out)
 
     @overload
@@ -147,6 +220,15 @@ class Table:
     def lookup_exact_many(
         self, keys: Keys, *, out: Buffer | None = None
     ) -> list[int] | Buffer:
+        """Return verified slots, with ``0xFFFFFFFF`` for each absent key.
+
+        The lookup compares the full original key. Buffer rules match
+        :meth:`index_many`.
+
+        Raises:
+            NotImplementedError: The table was built with ``exact=False`` or
+                the native library cannot verify this table.
+        """
         return self._impl.lookup_exact_many(keys, out=out)
 
     def index_into(
@@ -154,6 +236,11 @@ class Table:
         keys: Sequence[int] | Iterable[int] | Buffer,
         out: Buffer,
     ) -> int:
+        """Write unchecked slots to ``out`` and return the number of keys.
+
+        Buffer rules match :meth:`index_many`. Elements of ``out`` past the
+        returned count keep their previous values.
+        """
         return self._impl.index_into(keys, out)
 
     def __enter__(self) -> Table:
@@ -186,12 +273,43 @@ def build_table(
     key_size_bytes: Literal[4, 8] = 4,
     library_path: str | Path | None = None,
 ) -> Table:
-    """Build a table, optionally using FastRange bank ratios or a preset.
+    """Build a perfect hash table and compile its lookup code.
 
-    Use bank1_ratio and/or bank2_ratio for elements per key, or choose
-    asymmetry_preset="Auto", "L1", "L2" or "L3". Any of these options
-    enables FastRange and cache skew. Set cache_skew=False to disable
-    skew, or cache_skew=True alone for skewed symmetric FastRange.
+    Args:
+        keys: Distinct unsigned keys as a contiguous native buffer or an
+            iterable of integers.
+        algorithm: ``chm01`` or ``pilot_mphf`` (CompactPilot).
+        hash_function: Curated Chm01 hash. CompactPilot ignores it.
+        backend: ``auto``, ``rawdog_jit`` or ``llvm_jit``.
+        preserve_order: Return each key's input position. Chm01 only.
+        keys_are_sorted: Skip sorting input that is already ascending.
+        bipartite: Use two vertex banks. This also permits key zero.
+        fast_range: Use FastRange banks, which imply ``bipartite``.
+        bank1_ratio: First bank elements per key.
+        bank2_ratio: Second bank elements per key. The solver derives a
+            missing ratio from the other one.
+        asymmetry_preset: ``Auto``, ``L1``, ``L2`` or ``L3`` bank sizing.
+            Mutually exclusive with the bank ratios.
+        cache_skew: Override bank skew. By default skew is enabled with bank
+            ratios or a preset. Any explicit value selects FastRange.
+        disable_odd_seeds: Draw raw Chm01 multipliers.
+        prefetch: Request software prefetch for batch index calls.
+        deep_prefetch_batch: Try 32-key lookahead for CompactPilot when
+            ``vector_width`` is 0 or 16.
+        exact: Store key and slot entries for :meth:`Table.lookup_exact_many`,
+            using 8 bytes per 32-bit key or 16 bytes per 64-bit key.
+        vector_width: Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16.
+        key_size_bytes: Input key width, 4 or 8.
+        library_path: Native library to load in place of the default search.
+
+    Returns:
+        An open table. Close it after the last lookup.
+
+    Raises:
+        ValueError: A key, buffer or option combination is invalid.
+        NotImplementedError: The native library lacks a requested feature.
+        RuntimeError: The library is missing, or native construction or
+            compilation fails. Native failures include the HRESULT.
     """
     fast_range = fast_range or any(
         value is not None

@@ -1369,66 +1369,71 @@
     const questions = catalog.questions;
     const questionsById = Object.fromEntries(questions.map((q) => [q.id, q]));
 
-    const state = {
-      mode: "wizard", // "wizard" | "presets" | "matrix"
-      step: 0,
-      preset: null,
-      answers: {},
-      key_count: 31016,
-      tab: "python_cli",
-      inspectedNode: null,
-    };
-    for (const q of questions) state.answers[q.id] = q.default;
+    const defaultKeyCount = 31016;
+    const state = {};
+
+    function isSnippetTab(id) {
+      return tabsMeta.some((tab) => tab.id === id);
+    }
 
     function readUrl() {
       const params = new URL(window.location.href).searchParams;
-      const urlPreset = params.get("preset");
-      if (urlPreset && catalog.presets.some((p) => p.id === urlPreset)) {
-        const p = catalog.presets.find((item) => item.id === urlPreset);
-        state.preset = p.id;
-        Object.assign(state.answers, p.answers);
-        state.key_count = p.key_count;
-      }
+      const preset = catalog.presets.find((item) => item.id === params.get("preset"));
+      state.preset = preset?.id || null;
+      state.key_count = preset?.key_count ?? defaultKeyCount;
+      state.answers = {};
       for (const q of questions) {
         const v = params.get(q.id);
-        if (v && q.choices.some((c) => c.value === v)) {
-          state.answers[q.id] = v;
+        state.answers[q.id] = q.choices.some((c) => c.value === v)
+          ? v
+          : preset?.answers[q.id] ?? q.default;
+      }
+      const keys = Number(params.get("keys"));
+      if (Number.isFinite(keys) && keys >= 1 && keys <= 4294967295) {
+        state.key_count = Math.floor(keys);
+        if (!params.get("key_count_band")) {
+          state.answers.key_count_band = bandForCount(state.key_count);
         }
       }
-      const kParam = params.get("keys");
-      if (kParam !== null && kParam !== "") {
-        const kNum = Number(kParam);
-        if (Number.isFinite(kNum) && kNum >= 1 && kNum <= 4294967295) {
-          state.key_count = Math.floor(kNum);
-          if (!params.get("key_count_band")) {
-            state.answers.key_count_band = bandForCount(state.key_count);
-          }
-        }
-      }
-      const mParam = params.get("mode");
-      if (mParam === "wizard" || mParam === "presets" || mParam === "matrix") {
-        state.mode = mParam;
-      }
-      const tParam = params.get("tab");
-      if (
-        tParam &&
-        ["python_cli", "c_cli", "c_cpp", "python_api", "cuda_cpp", "cmake", "agent_json"].includes(
-          tParam
-        )
-      ) {
-        state.tab = tParam;
-      }
+      const mode = params.get("mode");
+      state.mode = ["wizard", "presets", "matrix"].includes(mode) ? mode : "wizard";
+      const step = Number(params.get("step"));
+      state.step = Number.isInteger(step) && step >= 0 && step < questions.length ? step : 0;
+      state.tab = params.getAll("tab").find(isSnippetTab) || tabsMeta[0].id;
+      const nodeId = params.get("node");
+      const stage = catalog.pipeline_stages.find((s) => s.nodes.some((n) => n.id === nodeId));
+      state.inspectedNode = stage ? { stageId: stage.id, nodeId } : null;
+      renderControls();
+      renderRecommendation();
     }
 
     function writeUrl() {
       const url = new URL(window.location.href);
-      if (state.preset) url.searchParams.set("preset", state.preset);
-      else url.searchParams.delete("preset");
+      const params = url.searchParams;
+      const preset = catalog.presets.find((item) => item.id === state.preset);
+      if (preset) params.set("preset", preset.id);
+      else params.delete("preset");
+      const customCount = state.key_count !== (preset?.key_count ?? defaultKeyCount);
+      if (customCount) params.set("keys", String(state.key_count));
+      else params.delete("keys");
       for (const q of questions) {
-        url.searchParams.set(q.id, state.answers[q.id]);
+        const implied = q.id === "key_count_band" && customCount
+          ? bandForCount(state.key_count)
+          : preset?.answers[q.id] ?? q.default;
+        if (state.answers[q.id] === implied) params.delete(q.id);
+        else params.set(q.id, state.answers[q.id]);
       }
-      url.searchParams.set("keys", String(state.key_count));
-      url.searchParams.set("mode", state.mode);
+      params.set("mode", state.mode);
+      if (state.step) params.set("step", String(state.step));
+      else params.delete("step");
+      if (state.inspectedNode) params.set("node", state.inspectedNode.nodeId);
+      else params.delete("node");
+      // Quarto groups also use tab=<group>:<slug>. Keep those entries intact.
+      const otherTabs = params.getAll("tab").filter((id) => !isSnippetTab(id));
+      params.delete("tab");
+      for (const id of otherTabs) params.append("tab", id);
+      if (state.tab !== tabsMeta[0].id) params.append("tab", state.tab);
+      if (url.href === window.location.href) return;
       try {
         window.history.replaceState(window.history.state, "", url);
       } catch {
@@ -2061,6 +2066,7 @@
           nodeId: svgNode.getAttribute("data-node-id"),
         };
         renderRecommendation();
+        writeUrl();
         return;
       }
       if (!btn) return;
@@ -2098,6 +2104,7 @@
       } else if (btn.dataset.tabId) {
         state.tab = btn.dataset.tabId;
         renderRecommendation();
+        writeUrl();
       } else if (btn.dataset.pivotNode) {
         const hint = NODE_SWITCH_HINTS[btn.dataset.pivotNode];
         if (hint) {
@@ -2126,7 +2133,7 @@
         state.preset = null;
         state.step = 0;
         for (const qItem of questions) state.answers[qItem.id] = qItem.default;
-        state.key_count = 31016;
+        state.key_count = defaultKeyCount;
         state.inspectedNode = null;
         refresh();
       } else if (btn.dataset.action === "copy-code") {
@@ -2148,6 +2155,7 @@
           nodeId: svgNode.getAttribute("data-node-id"),
         };
         renderRecommendation();
+        writeUrl();
       }
     });
 
@@ -2185,7 +2193,7 @@
     });
 
     readUrl();
-    refresh();
+    window.addEventListener("popstate", readUrl);
 
     mountedController = {
       getState: () => ({

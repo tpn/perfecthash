@@ -1,3 +1,5 @@
+"""Recommend a PerfectHash configuration for a described workload."""
+
 from __future__ import annotations
 
 import json
@@ -44,6 +46,8 @@ _CLUSTERED_OR_DOWNSIZED = {"u32-clustered", "u64-sparse", "u128-wide"}
 
 
 class PipelineNode(BaseModel):
+    """One selectable component within a pipeline stage."""
+
     model_config = ConfigDict(frozen=True)
 
     id: str
@@ -52,6 +56,8 @@ class PipelineNode(BaseModel):
 
 
 class PipelineStage(BaseModel):
+    """One stage of the build and lookup pipeline, with its components."""
+
     model_config = ConfigDict(frozen=True)
 
     id: str
@@ -60,6 +66,8 @@ class PipelineStage(BaseModel):
 
 
 class AdvisorChoice(BaseModel):
+    """One accepted answer to an advisor question."""
+
     model_config = ConfigDict(frozen=True)
 
     value: str
@@ -70,6 +78,12 @@ class AdvisorChoice(BaseModel):
 
 
 class AdvisorQuestion(BaseModel):
+    """One workload question, its default answer and its accepted choices.
+
+    Use ``id`` as the key and a choice's ``value`` as the value in the
+    ``answers`` argument of :func:`advise_configuration`.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     id: AdvisorQuestionId
@@ -81,6 +95,8 @@ class AdvisorQuestion(BaseModel):
 
 
 class AdvisorPreset(BaseModel):
+    """A named workload with a key count and prefilled answers."""
+
     model_config = ConfigDict(frozen=True)
 
     id: str
@@ -94,6 +110,12 @@ class AdvisorPreset(BaseModel):
 
 
 class ExitRampRule(BaseModel):
+    """Rule that sends a ``workload_fit`` answer to another data structure.
+
+    The catalog stores these rules by answer. A match sets the verdict to
+    ``prefer-alternative``.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     headline_prefix: str
@@ -103,6 +125,8 @@ class ExitRampRule(BaseModel):
 
 
 class AlternativeApproach(BaseModel):
+    """Another data structure and the workload that favors it."""
+
     model_config = ConfigDict(frozen=True)
 
     name: str
@@ -111,6 +135,8 @@ class AlternativeApproach(BaseModel):
 
 
 class AdvisorCatalog(BaseModel):
+    """Questions, presets and routing rules used by the advisor."""
+
     model_config = ConfigDict(frozen=True)
 
     schema_version: str
@@ -124,6 +150,12 @@ class AdvisorCatalog(BaseModel):
 
 
 class FootprintVariant(BaseModel):
+    """Estimated memory use of one table layout.
+
+    ``index_bytes`` covers the index and ``verify_bytes`` covers stored keys.
+    ``selected`` marks the recommended layout.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     id: str
@@ -138,6 +170,8 @@ class FootprintVariant(BaseModel):
 
 
 class AdvisorNote(BaseModel):
+    """An informational message or warning with a stable ``code``."""
+
     model_config = ConfigDict(frozen=True)
 
     severity: Literal["info", "warning"]
@@ -146,6 +180,8 @@ class AdvisorNote(BaseModel):
 
 
 class AdvisorSnippets(BaseModel):
+    """Generated commands and source snippets for a recommendation."""
+
     model_config = ConfigDict(frozen=True)
 
     c_cli: str
@@ -157,6 +193,14 @@ class AdvisorSnippets(BaseModel):
 
 
 class AdvisorRecommendation(BaseModel):
+    """A complete recommendation with its rationale, sizes and snippets.
+
+    Check ``fit_verdict`` before using the configuration. For
+    ``prefer-alternative``, ``better_alternatives`` names a better match and
+    the remaining fields describe a fallback. ``next_questions`` lists the
+    answers that came from defaults. Serialize with ``model_dump_json()``.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     schema_version: str
@@ -200,11 +244,17 @@ def _catalog_path() -> Path:
 
 @lru_cache(maxsize=1)
 def load_advisor_catalog() -> AdvisorCatalog:
+    """Return the packaged advisor catalog.
+
+    The result is cached for the process. Treat its lists and dictionaries as
+    read-only.
+    """
     raw = json.loads(_catalog_path().read_text(encoding="utf-8"))
     return AdvisorCatalog.model_validate(raw)
 
 
 def load_advisor_raw_dict() -> dict[str, Any]:
+    """Return a new dictionary parsed from the packaged catalog JSON."""
     data: dict[str, Any] = json.loads(_catalog_path().read_text(encoding="utf-8"))
     return data
 
@@ -376,6 +426,20 @@ def advise_configuration(
     answers: dict[str, str] | None = None,
     key_count: int | None = None,
 ) -> AdvisorRecommendation:
+    """Recommend a table configuration for a workload.
+
+    Explicit ``answers`` override the preset. Catalog defaults fill the rest.
+
+    Args:
+        preset: Preset ID from :func:`load_advisor_catalog`.
+        answers: Question IDs mapped to choice values.
+        key_count: Expected number of distinct keys, from 1 to 4,294,967,295.
+            Also selects ``key_count_band`` unless ``answers`` supplies it.
+
+    Raises:
+        ValueError: A name, answer or count is invalid, or the count exceeds
+            the limit of the selected CHM layout.
+    """
     catalog = load_advisor_catalog()
     questions_by_id = {q.id: q for q in catalog.questions}
     presets_by_id = {p.id: p for p in catalog.presets}

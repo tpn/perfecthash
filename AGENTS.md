@@ -7,6 +7,10 @@
   - **Top-of-block declarations**: Declare local variables at the top of their enclosing function or scope block before executable statements (keep `.c` files clean under `-Wdeclaration-after-statement` and avoid C99 `for (ULONG Index = 0; ...)` initial declarations).
   - **Function & control-flow formatting**: Place qualifiers and return type on their own lines above the function name (at column 0), indent parameters 4 spaces one per line with SAL annotations (`_In_`, `_Out_`, `_Inout_`, `_In_reads_`, `_Out_writes_`), put the closing `)` indented 4 spaces on its own line, and place `{` at column 0. Use 4-space indentation (spaces only, 80-column target width), always brace `if`/`else`/`for`/`while` bodies, use `/*++ ... --*/` file banners, and format multi-line comments with `//` border lines.
 
+## API documentation and developer tools
+- Follow `skills/api-docs/SKILL.md` when translating Cutler and binding contracts into Quarto chapters. Run `uv run ph docs inventory` and `uv run ph docs check-api` to compare source and guide coverage.
+- Use `uv run ph docs build` and `uv run ph docs check` for the guide. Use `uv run ph dev --help` for source alignment, key extraction, code generation, WASM builds and package notice checks.
+
 ## How to add new generated files
 - Add a new entry to `src/PerfectHash/PerfectHashFileWork.h` in the `VERB_FILE_WORK_TABLE` macro with the right suffix/extension/EOF size; keep invariants (streams follow their owning files, VC project entries stay contiguous, context file entries stay contiguous).
 - Implement the prepare/save callbacks in `src/PerfectHash/Chm01FileWork*.c`; if a stage is intentionally unused, add a `#define PrepareXxxChm01 NULL` or `#define SaveXxxChm01 NULL` in `src/PerfectHash/Chm01FileWork.h`.

@@ -1,0 +1,521 @@
+# C API: `PerfectHashOnlineRawdog.h` {#sec-api-c-online-rawdog}
+
+`PerfectHashOnlineRawdog.h` builds a perfect hash table over 32-bit keys at run time and compiles its lookup with the [RawDog]{.ph-term-tip data-ph-tip="rawdog-jit"} emitter. It is the smallest C entry point in the SDK: nine functions, two opaque handles, two enums and seven create flags. It never links LLVM and never touches CUDA.
+
+Reach for it when all of these hold:
+
+- Keys are distinct `uint32_t` values that the process already has in memory.
+- A [Chm01]{.ph-term-tip data-ph-tip="chm01"} table is enough. The header has no CompactPilot, no 64-bit or 128-bit keys, no best-graph search and no exact-membership helper.
+- You want the smallest link surface (`PerfectHash::PerfectHashOnlineCore` built with the `online-rawdog-jit` profile).
+
+For anything else, use [`PerfectHashOnlineJit.h`](c-online-jit.qmd#sec-api-c-online-jit). It is a superset with the same handle model.
+
+| Task | Call |
+|---|---|
+| Check the hash ABI | [`PhOnlineRawdogGetHashAbiVersion`](#sec-rawdog-abi) |
+| Open and close a context | [`PhOnlineRawdogOpen`](#sec-rawdog-open), [`PhOnlineRawdogClose`](#sec-rawdog-open) |
+| Build a table | [`PhOnlineRawdogCreateTable32`](#sec-rawdog-create), [`PhOnlineRawdogCreateTable32Ex`](#sec-rawdog-create) |
+| Compile native lookup code | [`PhOnlineRawdogCompileTable`](#sec-rawdog-compile) |
+| Look up one key or a batch | [`PhOnlineRawdogIndex32`](#sec-rawdog-index), [`PhOnlineRawdogIndex32Batch`](#sec-rawdog-index) |
+| Release a table | [`PhOnlineRawdogReleaseTable`](#sec-rawdog-release) |
+
+: Rawdog entry points by task. {#tbl-rawdog-tasks}
+
+## Conventions {#sec-rawdog-conventions}
+
+Every function that can fail returns an `int32_t` [HRESULT]{.ph-term-tip data-ph-tip="hresult"}. Zero is success. Negative values are failures. The implementation promotes informational solver codes to failures before it returns, so `Result < 0` is a complete failure test and `Result == 0` is a complete success test. See [status and error codes](errors.qmd#sec-errors) for the catalog.
+
+The header carries no [SAL annotations]{.ph-term-tip data-ph-tip="sal-annotations"}. The parameter tables below state direction, extent and nullability from the implementation.
+
+| Column | Meaning |
+|---|---|
+| In | The function reads the argument. |
+| Out | The function writes through the pointer. |
+| Extent | Element count that the function reads or writes. |
+| Null | Whether `NULL` is accepted, and what it does. |
+
+: How to read the parameter tables. {#tbl-rawdog-legend}
+
+Link with `-DPERFECT_HASH_ONLINE_RAWDOG_STATIC` when you use the static archive. Shared builds import through `PH_ONLINE_RAWDOG_API`.
+
+## Types and constants {#sec-rawdog-types}
+
+`PH_ONLINE_RAWDOG_CONTEXT` and `PH_ONLINE_RAWDOG_TABLE` are opaque. The caller holds pointers and never reads fields.
+
+### `PH_ONLINE_RAWDOG_HASH_FUNCTION` {#sec-rawdog-hash}
+
+| Enumerator | Value | Guide name |
+|---|---|---|
+| `PhOnlineRawdogHashMultiplyShiftR` | 0 | [MultiplyShiftR]{.ph-term-tip data-ph-tip="multiply-shift-r"} |
+| `PhOnlineRawdogHashMultiplyShiftRX` | 1 | MultiplyShiftRX |
+| `PhOnlineRawdogHashMulshrolate2RX` | 2 | Mulshrolate2RX |
+| `PhOnlineRawdogHashMulshrolate4RX` | 3 | Mulshrolate4RX |
+| `PhOnlineRawdogHashXorShiftMultiplyRX` | 4 | XorShiftMultiplyRX |
+| `PhOnlineRawdogHashMultiplyXorShiftMultiplyRX` | 5 | MultiplyXorShiftMultiplyRX |
+
+: Curated hash functions. Values match `PH_ONLINE_JIT_HASH_FUNCTION`. {#tbl-rawdog-hash}
+
+Start with `MultiplyShiftR`. Move down the table when a key set fails to solve. [Hash functions](../hash-functions.qmd#sec-hash-functions) describes each routine and its cost.
+
+### `PH_ONLINE_RAWDOG_JIT_MAX_ISA` {#sec-rawdog-max-isa}
+
+`JitMaxIsa` caps the instruction set that RawDog may emit. It never raises what the CPU supports.
+
+| Enumerator | Effect |
+|---|---|
+| `PhOnlineRawdogJitMaxIsaAuto` (0) | Use the widest supported set for the host. |
+| `PhOnlineRawdogJitMaxIsaAvx` | x64: limit to AVX. |
+| `PhOnlineRawdogJitMaxIsaAvx2` | x64: limit to AVX2. |
+| `PhOnlineRawdogJitMaxIsaAvx512` | x64: allow AVX-512. |
+| `PhOnlineRawdogJitMaxIsaNeon` | ARM64: limit to NEON. |
+| `PhOnlineRawdogJitMaxIsaSve` | ARM64: allow SVE. |
+| `PhOnlineRawdogJitMaxIsaSve2` | ARM64: allow SVE2. |
+
+: Instruction-set caps. {#tbl-rawdog-isa}
+
+### Create flags {#sec-rawdog-flags}
+
+| Flag | Bit | Effect |
+|---|---|---|
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS` | `1u << 0` | Sort a private copy of the keys. A key's index is its ascending rank. This is the default when no order flag is set. |
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER` | `1u << 1` | Keep the input order. A key's index is its input position. |
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED` | `1u << 2` | Promise that the input is already ascending and skip the sort. |
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16` | `1u << 3` | Force 32-bit assigned elements even when 16-bit elements would fit. See [Assigned16]{.ph-term-tip data-ph-tip="assigned16"}. |
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE` | `1u << 4` | Split the vertices into two banks. Required when key `0` can appear. See [bipartite graph]{.ph-term-tip data-ph-tip="bipartite-graph"}. |
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE` | `1u << 5` | Map each hash into its bank with [FastRange]{.ph-term-tip data-ph-tip="fastrange"}. Implies `BIPARTITE`. |
+| `PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS` | `1u << 6` | Let the solver draw raw random multipliers. By default it forces [odd seeds]{.ph-term-tip data-ph-tip="odd-seeds"}. |
+
+: Create flags for `PhOnlineRawdogCreateTable32Ex`. {#tbl-rawdog-flags}
+
+Rules:
+
+- Set at most one of `SORT_KEYS`, `PRESERVE_KEY_ORDER` and `KEYS_ARE_SORTED`. Two order flags return `E_INVALIDARG`.
+- Any bit outside the table returns `E_INVALIDARG`.
+- Without `BIPARTITE` or `FASTRANGE`, key `0` hashes both endpoints to vertex 0. That edge is a [self-loop]{.ph-term-tip data-ph-tip="self-loop"} for every seed, so the create fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`).
+
+### `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` {#sec-rawdog-abi}
+
+```c
+uint32_t PhOnlineRawdogGetHashAbiVersion(void);
+```
+
+Returns the hash ABI that the loaded library implements. The header constant `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` is `2u`. Compare the two once at startup when the library is loaded dynamically. A mismatch means the enum values in the header may name different hash routines in the library.
+
+## Context lifecycle {#sec-rawdog-open}
+
+A context owns the solver state that tables are created from. One context can create many tables.
+
+```c
+int32_t PhOnlineRawdogOpen(PH_ONLINE_RAWDOG_CONTEXT **ContextPointer);
+void    PhOnlineRawdogClose(PH_ONLINE_RAWDOG_CONTEXT *Context);
+```
+
+| Parameter | Type | Dir | Null | Effect |
+|---|---|---|---|---|
+| `ContextPointer` | `PH_ONLINE_RAWDOG_CONTEXT **` | Out | No (`E_POINTER`) | Receives the new context. Set to `NULL` before any work, so it is `NULL` on failure. |
+| `Context` | `PH_ONLINE_RAWDOG_CONTEXT *` | In | Yes (no-op) | Context to close. |
+
+: `PhOnlineRawdogOpen` and `PhOnlineRawdogClose` parameters. {#tbl-rawdog-open}
+
+`PhOnlineRawdogOpen` returns `E_POINTER` for a null output pointer and `E_OUTOFMEMORY` when allocation fails. Other failures pass through from library bootstrap.
+
+Ownership: the caller owns the context and closes it exactly once. Release every table before closing the context that created it.
+
+## Create a table {#sec-rawdog-create}
+
+Creation solves an acyclic graph for the key set and returns a table handle. The table works for lookups immediately. Compilation is optional.
+
+```c
+int32_t
+PhOnlineRawdogCreateTable32(
+    PH_ONLINE_RAWDOG_CONTEXT *Context,
+    PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    PH_ONLINE_RAWDOG_TABLE **TablePointer
+    );
+
+int32_t
+PhOnlineRawdogCreateTable32Ex(
+    PH_ONLINE_RAWDOG_CONTEXT *Context,
+    PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    PH_ONLINE_RAWDOG_TABLE **TablePointer
+    );
+```
+
+`PhOnlineRawdogCreateTable32` is `PhOnlineRawdogCreateTable32Ex` with `Flags` set to zero.
+
+| Parameter | Type | Dir | Extent | Null | Effect |
+|---|---|---|---|---|---|
+| `Context` | `PH_ONLINE_RAWDOG_CONTEXT *` | In | 1 | No | Context from `PhOnlineRawdogOpen`. |
+| `HashFunction` | `PH_ONLINE_RAWDOG_HASH_FUNCTION` | In | | | One of the six enumerators. Any other value is `E_INVALIDARG`. |
+| `Keys` | `const uint32_t *` | In | `NumberOfKeys` | No | Distinct keys. The table copies what it needs. The caller can free the array after the call returns. |
+| `NumberOfKeys` | `uint64_t` | In | | | Must be nonzero. |
+| `Flags` | `uint32_t` | In | | | Bitwise OR of [create flags](#sec-rawdog-flags). |
+| `TablePointer` | `PH_ONLINE_RAWDOG_TABLE **` | Out | 1 | No | Receives the table. `NULL` on failure. |
+
+: `PhOnlineRawdogCreateTable32Ex` parameters. {#tbl-rawdog-create}
+
+What the call fixes for you: the algorithm is Chm01, the mask is `And` (or FastRange with the flag), no files are written, and the solver hashes all keys first with AVX2 or AVX-512 on x64 when the CPU has them.
+
+| Result | Cause |
+|---|---|
+| `0` | Table created. |
+| `E_INVALIDARG` (`0x80070057`) | Null `Context`, `Keys` or `TablePointer`, zero keys, unknown flag, two order flags, or an unknown hash function. |
+| `E_OUTOFMEMORY` (`0x8007000E`) | Allocation failed. The solver's low-memory informational codes map here too. |
+| `PH_E_DUPLICATE_KEYS_DETECTED` (`0xE0040211`) | Two keys are equal. |
+| `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`) | A key hashes both endpoints to one vertex. Key `0` without `BIPARTITE` or `FASTRANGE` always does. |
+| Other negative values | Solver failure. An informational solver code is returned with its high bit set, so it tests as a failure. |
+
+: `PhOnlineRawdogCreateTable32Ex` results. {#tbl-rawdog-create-results}
+
+The index a table returns for a member is dense: with `N` keys, members map to `0` through `N - 1` with no repeats. The order flags decide which member gets which index. The table is an [order-preserving]{.ph-term-tip data-ph-tip="order-preserving"} function over whichever order you pick.
+
+## Compile native lookup code {#sec-rawdog-compile}
+
+Compilation emits machine code specialized to the table's seeds, masks and assigned array. Call it once per table when the table will serve more than a handful of lookups.
+
+```c
+int32_t
+PhOnlineRawdogCompileTable(
+    PH_ONLINE_RAWDOG_CONTEXT *Context,
+    PH_ONLINE_RAWDOG_TABLE *Table,
+    uint32_t VectorWidth,
+    PH_ONLINE_RAWDOG_JIT_MAX_ISA JitMaxIsa
+    );
+```
+
+| Parameter | Type | Dir | Null | Effect |
+|---|---|---|---|---|
+| `Context` | `PH_ONLINE_RAWDOG_CONTEXT *` | In | No | The context that created `Table`. |
+| `Table` | `PH_ONLINE_RAWDOG_TABLE *` | In, modified | No | Table to compile. |
+| `VectorWidth` | `uint32_t` | In | | Keys per native batch call: `0`, `1`, `2`, `4`, `8` or `16`. `0` and `1` request scalar code. Any other value is `E_INVALIDARG`. |
+| `JitMaxIsa` | `PH_ONLINE_RAWDOG_JIT_MAX_ISA` | In | | Instruction-set cap. Use `PhOnlineRawdogJitMaxIsaAuto` unless you are testing a narrower path. |
+
+: `PhOnlineRawdogCompileTable` parameters. {#tbl-rawdog-compile}
+
+Width fallback. When the emitter cannot produce the requested width for this hash function and CPU, the call retries narrower widths in a fixed order:
+
+| Requested | Order tried |
+|---|---|
+| 16 | 16, 8, 4, 1 |
+| 8 | 8, 4, 1 |
+| 4 | 4, 1 |
+| 2 | 2, 1 |
+
+: Width fallback chain. {#tbl-rawdog-fallback}
+
+Limits to know:
+
+- The function has no output parameter for the width it installed. If you need to know, or need to reject a downgrade, use `PhOnlineJitCompileTableEx` from [`PerfectHashOnlineJit.h`](c-online-jit.qmd#sec-jit-compile).
+- If every width fails, the call returns the last error. `PH_E_NOT_IMPLEMENTED` (`0xE0040230`) means RawDog has no emitter for this host. The table still answers lookups through the portable path, so treat this result as "continue without native code".
+- Finish every lookup on the table before you compile or recompile it. Compilation replaces executable code that a concurrent reader could be running.
+
+## Look up keys {#sec-rawdog-index}
+
+Lookups are [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. For a key from the build set the result is that key's unique index. For any other key the result is some value below the table size that carries no information. A returned index is never evidence of membership. To reject nonmembers, store the keys in index order and compare, as the [key-order example](#sec-rawdog-example-order) does.
+
+```c
+int32_t
+PhOnlineRawdogIndex32(
+    PH_ONLINE_RAWDOG_TABLE *Table,
+    uint32_t Key,
+    uint32_t *Index
+    );
+
+int32_t
+PhOnlineRawdogIndex32Batch(
+    PH_ONLINE_RAWDOG_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    );
+```
+
+| Parameter | Type | Dir | Extent | Null | Effect |
+|---|---|---|---|---|---|
+| `Table` | `PH_ONLINE_RAWDOG_TABLE *` | In | 1 | No | Table to query. Compiled or not. |
+| `Key` | `uint32_t` | In | | | Key to look up. |
+| `Index` | `uint32_t *` | Out | 1 | No | Receives the index. |
+| `Keys` | `const uint32_t *` | In | `NumberOfKeys` | Only when `NumberOfKeys` is 0 | Keys to look up. |
+| `NumberOfKeys` | `size_t` | In | | | Batch length. Zero is a successful no-op. |
+| `Indexes` | `uint32_t *` | Out | `NumberOfKeys` | Only when `NumberOfKeys` is 0 | Receives one index per key, in query order. |
+
+: Lookup parameters. {#tbl-rawdog-index}
+
+Both calls return `E_INVALIDARG` for a null table or a null required array. They work on an uncompiled table through the portable index routine.
+
+`PhOnlineRawdogIndex32Batch` picks the fastest installed path: the compiled batch routine when one exists, otherwise chunks of the compiled vector width, then a scalar tail for the remainder. `Keys` and `Indexes` must not overlap.
+
+Thread safety: any number of threads can call both lookup functions on the same table at the same time, as long as no thread is compiling or releasing it.
+
+## Release a table {#sec-rawdog-release}
+
+```c
+void PhOnlineRawdogReleaseTable(PH_ONLINE_RAWDOG_TABLE *Table);
+```
+
+Frees the table, its assigned array and any compiled code. `NULL` is a no-op. The caller must make sure no lookup is in flight. After release, the handle and any index results that were pending are invalid. Indexes already stored remain plain integers and stay meaningful only against data you keyed with them.
+
+## Examples {#sec-rawdog-examples}
+
+Each example is a complete C program. Build against an installed SDK:
+
+```cmake
+find_package(PerfectHash CONFIG REQUIRED)
+add_executable(rawdog_demo main.c)
+target_link_libraries(rawdog_demo PRIVATE PerfectHash::PerfectHashOnlineCore)
+```
+
+The repository's `examples/cpp-console-online-rawdog-jit` project is the tested C++ form of the first two examples.
+
+### Scalar lookups {#sec-rawdog-example-scalar}
+
+Build a table over 16 primes, compile scalar code, and check that the indexes form a permutation of `0..15`.
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+#include <PerfectHash/PerfectHashOnlineRawdog.h>
+
+int
+main(void)
+{
+    static const uint32_t Keys[16] = {
+        1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
+    };
+    PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
+    PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    uint32_t Seen = 0;
+    int32_t Result;
+
+    Result = PhOnlineRawdogOpen(&Context);
+    if (Result < 0) {
+        return 1;
+    }
+
+    Result = PhOnlineRawdogCreateTable32(Context,
+                                         PhOnlineRawdogHashMultiplyShiftR,
+                                         Keys,
+                                         16,
+                                         &Table);
+    if (Result < 0) {
+        fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
+        PhOnlineRawdogClose(Context);
+        return 1;
+    }
+
+    //
+    // 0xE0040230 (PH_E_NOT_IMPLEMENTED) means no emitter for this host.
+    // The portable path still works, so only other failures are fatal.
+    //
+
+    Result = PhOnlineRawdogCompileTable(Context,
+                                        Table,
+                                        1,
+                                        PhOnlineRawdogJitMaxIsaAuto);
+    if (Result < 0 && (uint32_t)Result != 0xE0040230u) {
+        fprintf(stderr, "compile failed: 0x%08x\n", (unsigned)Result);
+        PhOnlineRawdogReleaseTable(Table);
+        PhOnlineRawdogClose(Context);
+        return 1;
+    }
+
+    for (uint32_t i = 0; i < 16; i++) {
+        uint32_t Index;
+
+        Result = PhOnlineRawdogIndex32(Table, Keys[i], &Index);
+        if (Result < 0 || Index >= 16) {
+            return 1;
+        }
+        Seen |= 1u << Index;
+        printf("%2u -> %2u\n", Keys[i], Index);
+    }
+
+    PhOnlineRawdogReleaseTable(Table);
+    PhOnlineRawdogClose(Context);
+    return Seen == 0xFFFFu ? 0 : 1;
+}
+```
+
+The input is ascending and the default order is `SORT_KEYS`, so the program prints `1 -> 0`, `3 -> 1` through `53 -> 15`.
+
+### AVX2 or NEON batch lookups {#sec-rawdog-example-batch}
+
+Request 16 keys per native call and let RawDog choose the instruction set. The width is logical: one 16-key call can span several hardware vectors (two 8-lane AVX2 vectors, or four 4-lane NEON vectors). To pin the AVX2 path on an AVX-512 machine, pass `PhOnlineRawdogJitMaxIsaAvx2`.
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <PerfectHash/PerfectHashOnlineRawdog.h>
+
+#define KEY_COUNT 4096u
+
+int
+main(void)
+{
+    PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
+    PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    uint32_t *Keys = malloc(KEY_COUNT * sizeof(*Keys));
+    uint32_t *Indexes = malloc(KEY_COUNT * sizeof(*Indexes));
+    uint8_t *Seen = calloc(KEY_COUNT, 1);
+    int32_t Result;
+    int Failed = 1;
+
+    if (Keys == NULL || Indexes == NULL || Seen == NULL) {
+        goto End;
+    }
+
+    //
+    // Distinct keys that include zero, so the table needs two banks.
+    //
+
+    for (uint32_t i = 0; i < KEY_COUNT; i++) {
+        Keys[i] = i * 2654435761u;
+    }
+
+    if (PhOnlineRawdogOpen(&Context) < 0) {
+        goto End;
+    }
+
+    Result = PhOnlineRawdogCreateTable32Ex(
+        Context,
+        PhOnlineRawdogHashMultiplyShiftRX,
+        Keys,
+        KEY_COUNT,
+        PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE,
+        &Table);
+    if (Result < 0) {
+        fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
+        goto End;
+    }
+
+    Result = PhOnlineRawdogCompileTable(Context,
+                                        Table,
+                                        16,
+                                        PhOnlineRawdogJitMaxIsaAuto);
+    if (Result < 0 && (uint32_t)Result != 0xE0040230u) {
+        fprintf(stderr, "compile failed: 0x%08x\n", (unsigned)Result);
+        goto End;
+    }
+
+    //
+    // One call covers 256 full 16-key groups.  A length that is not a
+    // multiple of 16 finishes with a scalar tail.
+    //
+
+    Result = PhOnlineRawdogIndex32Batch(Table, Keys, KEY_COUNT, Indexes);
+    if (Result < 0) {
+        goto End;
+    }
+
+    for (uint32_t i = 0; i < KEY_COUNT; i++) {
+        if (Indexes[i] >= KEY_COUNT || Seen[Indexes[i]]++) {
+            goto End;
+        }
+    }
+    Failed = 0;
+
+End:
+    PhOnlineRawdogReleaseTable(Table);
+    PhOnlineRawdogClose(Context);
+    free(Seen);
+    free(Indexes);
+    free(Keys);
+    return Failed;
+}
+```
+
+The multiplier is odd, so the 4096 products are distinct modulo 2^32^ and `i == 0` yields key `0`. `FASTRANGE` supplies the two banks that key `0` needs.
+
+### Key-order preservation and a checked lookup {#sec-rawdog-example-order}
+
+`PRESERVE_KEY_ORDER` makes a key's index equal its input position. A parallel payload array can then stay in the order you already have, and the key array doubles as the verification column.
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+#include <PerfectHash/PerfectHashOnlineRawdog.h>
+
+#define OPCODE_COUNT 6u
+
+static const uint32_t Opcodes[OPCODE_COUNT] = {
+    0x9000, 0x0F05, 0x00C3, 0x0F0B, 0x00CC, 0x00F4,
+};
+
+static const char *const Names[OPCODE_COUNT] = {
+    "nop", "syscall", "ret", "ud2", "int3", "hlt",
+};
+
+static const char *
+NameOf(
+    PH_ONLINE_RAWDOG_TABLE *Table,
+    uint32_t Opcode
+    )
+{
+    uint32_t Index;
+
+    if (PhOnlineRawdogIndex32(Table, Opcode, &Index) < 0) {
+        return NULL;
+    }
+
+    //
+    // The index is meaningful only for members.  Bound it, then compare
+    // the stored key to reject everything else.
+    //
+
+    if (Index >= OPCODE_COUNT || Opcodes[Index] != Opcode) {
+        return NULL;
+    }
+    return Names[Index];
+}
+
+int
+main(void)
+{
+    PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
+    PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    const char *Name;
+    int32_t Result;
+
+    if (PhOnlineRawdogOpen(&Context) < 0) {
+        return 1;
+    }
+
+    Result = PhOnlineRawdogCreateTable32Ex(
+        Context,
+        PhOnlineRawdogHashMultiplyShiftR,
+        Opcodes,
+        OPCODE_COUNT,
+        PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER,
+        &Table);
+    if (Result < 0) {
+        PhOnlineRawdogClose(Context);
+        return 1;
+    }
+
+    Name = NameOf(Table, 0x0F05);
+    printf("0x0F05 -> %s\n", Name ? Name : "(miss)");   // syscall
+
+    Name = NameOf(Table, 0x1234);
+    printf("0x1234 -> %s\n", Name ? Name : "(miss)");   // (miss)
+
+    PhOnlineRawdogReleaseTable(Table);
+    PhOnlineRawdogClose(Context);
+    return 0;
+}
+```
+
+With `SORT_KEYS` the same program would need `Names` rearranged into ascending opcode order. With `KEYS_ARE_SORTED` the caller promises that order up front and the library skips its sort.
+
+## Limits {#sec-rawdog-limits}
+
+- 32-bit keys only. For 64-bit and 128-bit keys use `PhOnlineJitCreateTable64Ex` or `PhOnlineJitCreateTable128Ex`.
+- No solve-attempt limit, concurrency setting or fixed seed. The context uses library defaults. `PhOnlineJitSetMaxSolveAttempts` and its siblings exist only on the OnlineJit context.
+- No table introspection. `PhOnlineJitGetTableInfo` reports seeds, masks and element sizes for tables built through the OnlineJit header.
+- No fixed-width `x2`, `x4`, `x8` or `x16` entry points and no borrowed function pointer. `PhOnlineRawdogIndex32Batch` is the only vector entry.
+- The sources do not specify whether two threads may create tables on one context at the same time. Serialize creates on a context, or open one context per thread.

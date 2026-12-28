@@ -1,0 +1,1036 @@
+# WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK {#sec-api-wasm}
+
+The WebAssembly runtime solves, loads and queries perfect hash tables in browsers, Web Workers, JavaScript servers and embedded WASM hosts. It has a small C core with a flat ABI and a JavaScript SDK on top. A solved table can also travel as one `.phwasm1` file.
+
+| Task | API |
+|:---|:---|
+| Solve keys in the page and compile a specialized lookup | [`PerfectHashWasmEngine`](#sec-wasm-engine), [`compileRawDogWasmJit`](#sec-wasm-jit) |
+| Load a prebuilt table over `fetch()` | [`PhWasmLoadBundle`](#sec-wasm-abi-bundle), [bundle example](#sec-wasm-example-bundle) |
+| Read a bundle or a key file in JavaScript | [`parseKeysOrBundle`](#sec-wasm-parse), [`inspectBundleHeader`](#sec-wasm-inspect-header) |
+| Time lookups on a device | [`runBenchmarkSuite`](#sec-wasm-run-suite), [worker example](#sec-wasm-example-worker) |
+| Call the core from Rust, Go, Python or C | [C ABI](#sec-wasm-abi), [host examples](#sec-wasm-hosts) |
+| Write your own reader | [Binary format](#sec-wasm-format), [lookup formulas](#sec-wasm-formulas) |
+
+: WebAssembly entry points by task. {#tbl-wasm-tasks}
+
+To pack tables from Python or a shell, use [`pack_wasm_bundle`](python.qmd#sec-python-pack) or `ph wasm pack`.
+
+## Architecture {#sec-wasm-architecture}
+
+| File | Role |
+|:---|:---|
+| `perfecthash-core.wasm` | Solver, bundle reader and writer, lookups and benchmark loops. About 42 KB. Imports nothing and exports `memory` plus 36 functions. |
+| `perfecthash-wasm.mjs` | SDK: engine class, parsers, catalogs, benchmark suite and report formatters |
+| `rawdog-wasm-jit.mjs` | Writes a specialized WASM module for one solved table |
+| `benchmark-worker.mjs` | Module worker that runs the benchmark suite off the main thread |
+| `perfecthash-aot-fixtures.wasm` | Optional. Precompiled lookups for the benchmark page's fixed key sets. |
+
+: Runtime files. {#tbl-wasm-files}
+
+`ph dev build-wasm` builds these files in a source checkout. The [Developer Guide](../dev/testing-and-release.qmd) covers its toolchain.
+
+### Core module {#sec-wasm-core}
+
+The core is freestanding C11 with no libc, Emscripten or WASI. A host needs only the WebAssembly MVP, bulk memory operations and a way to call exports with `i32` and `i64` arguments. The core itself contains scalar code. [SIMD128]{.ph-term-tip data-ph-tip="wasm-simd128"} instructions appear only in the modules that the JIT writes and in the optional fixtures module.
+
+### Linear-memory arena {#sec-wasm-arena}
+
+All data lives in one linear memory that starts at 2 MiB. `PhWasmAlloc` moves a cursor forward and grows memory when needed. There is no per-object free. Take a mark with `PhWasmGetHeapMark`, then release everything allocated after it with `PhWasmRewindHeap`. `PhWasmResetHeap` discards every allocation.
+
+Solvers allocate the descriptor and table first, then their workspace. They rewind the workspace before returning, so only the table remains.
+
+::: {.callout-warning title="Memory growth detaches views"}
+When memory grows, JavaScript detaches every typed array made from the old `memory.buffer`. Any export that allocates can cause this, including the solvers, `PhWasmLoadBundle` and `PhWasmVerifyTable`. Create a new view from `memory.buffer` after each such call. Byte offsets stay valid.
+:::
+
+### Lookup code {#sec-wasm-modes}
+
+| Mode | Algorithms and keys | Output | Requirement |
+|:---|:---|:---|:---|
+| `PhWasmLookup32`, `PhWasmLookup64` | [Chm01]{.ph-term-tip data-ph-tip="chm01"} and [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, 32-bit and 64-bit | One slot per call | Core module |
+| JIT `lookup` | `Chm01`, 32-bit and 64-bit | One slot per call | Permission to compile WASM at run time |
+| JIT `benchThroughputSimd128` | `Chm01`, 32-bit | One checksum for a whole array | The same permission and SIMD128 |
+
+: Lookup modes. All are unchecked. {#tbl-wasm-modes}
+
+The [RawDog]{.ph-term-tip data-ph-tip="rawdog"} WASM JIT encodes table addresses, seeds, shifts and masks as constants in a new module of roughly 0.5 to 1 KB. That module imports the core's memory and reads the solved table in place.
+
+The SIMD128 export returns a checksum for throughput measurement. No export writes one slot per key from vector code. Use `lookup` when you need slots.
+
+Every mode is a perfect hash with [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} membership. An absent key still returns a value. Compare the original key before trusting a slot, as the [bundle example](#sec-wasm-example-bundle) does.
+
+### Hosts {#sec-wasm-environments}
+
+| Host | Notes |
+|:---|:---|
+| Browser page | Serve `.mjs` files with a JavaScript MIME type and `.wasm` files as `application/wasm`. Large solves block the page, so prefer a worker. |
+| Web Worker | Use `new Worker(url, { type: "module" })`. The worker script must come from the page's origin. |
+| Node.js | Read files with `node:fs/promises` and pass the bytes. The SDK tests run on Node.js. |
+| Deno, Bun | The Node.js examples on this page also run there. |
+| Other WASM hosts | Instantiate the core with no imports and call the [C ABI](#sec-wasm-abi). |
+
+: Host notes. {#tbl-wasm-hosts}
+
+A page with a Content Security Policy needs `'wasm-unsafe-eval'` in `script-src` to compile WebAssembly. The runtime uses no WASM threads or `SharedArrayBuffer`, so it does not need cross-origin isolation.
+
+## Examples {#sec-wasm-examples}
+
+Copy `perfecthash-core.wasm`, `perfecthash-wasm.mjs` and `rawdog-wasm-jit.mjs` into one directory and add the files below.
+
+### Solve keys and compile a lookup {#sec-wasm-example-solve}
+
+This module solves a `Chm01` table, verifies it, and compiles lookup code for it. It then compares the scalar and SIMD128 checksums over the build keys. Save it as `solve-and-jit.mjs`:
+
+```js
+import {
+  HASH_ID_BY_NAME,
+  LAYOUT_CATALOG,
+  PerfectHashWasmEngine,
+  compileRawDogWasmJit,
+  describeWasmStatus,
+  readTableDescriptor,
+} from "./perfecthash-wasm.mjs";
+
+function check(status) {
+  if (status !== 0) throw new Error(describeWasmStatus(status));
+}
+
+export async function solveAndCompile(coreWasmSource, keys) {
+  const engine = await PerfectHashWasmEngine.create({ coreWasmSource });
+  const { E, memory } = engine;
+
+  const keysPtr = E.PhWasmAlloc(keys.byteLength, 16);
+  const outPtr = E.PhWasmAlloc(4, 8);
+  if (!keysPtr || !outPtr) throw new Error("Out of WebAssembly memory");
+  new Uint32Array(memory.buffer, keysPtr, keys.length).set(keys);
+
+  check(
+    E.PhWasmSolveChm01(
+      keysPtr,
+      keys.length,
+      4, // bytes per key
+      HASH_ID_BY_NAME.XorShiftMultiplyRX,
+      LAYOUT_CATALOG.fastrange.flags,
+      512, // attempt limit
+      12345n, // RNG seed, an i64 and therefore a BigInt
+      outPtr
+    )
+  );
+  const tablePtr = new DataView(memory.buffer).getUint32(outPtr, true);
+  check(E.PhWasmVerifyTable(tablePtr, keysPtr, keys.length));
+
+  const descriptor = readTableDescriptor(memory.buffer, tablePtr);
+  const jit = compileRawDogWasmJit(descriptor, memory);
+
+  const scalar = jit.exports.benchThroughput(keysPtr, keys.length, 1) >>> 0;
+  if (jit.simdCompiled) {
+    const simd = jit.exports.benchThroughputSimd128(keysPtr, keys.length, 1) >>> 0;
+    if (simd !== scalar) throw new Error("SIMD128 checksum mismatch");
+  }
+
+  return {
+    engine, // owns the memory that the compiled code reads
+    descriptor,
+    jit,
+    lookup: (key) => jit.exports.lookup(key) >>> 0,
+  };
+}
+```
+
+::: {.panel-tabset}
+
+#### Browser
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>PerfectHash in the browser</title>
+<pre id="out">Solving...</pre>
+<script type="module">
+  import { solveAndCompile } from "./solve-and-jit.mjs";
+
+  const keys = Uint32Array.from({ length: 10000 }, (_, i) => i * 7919);
+  const table = await solveAndCompile("./perfecthash-core.wasm", keys);
+  document.querySelector("#out").textContent = [
+    `slot of keys[1234]: ${table.lookup(keys[1234])}`,
+    `bits per key: ${table.descriptor.bitsPerKey}`,
+    `SIMD128: ${table.jit.simdCompiled}`,
+    `module size: ${table.jit.byteLength} bytes`,
+  ].join("\n");
+</script>
+```
+
+#### Node.js
+
+```js
+import { readFile } from "node:fs/promises";
+import { solveAndCompile } from "./solve-and-jit.mjs";
+
+const keys = Uint32Array.from({ length: 10000 }, (_, i) => i * 7919);
+const table = await solveAndCompile(await readFile("perfecthash-core.wasm"), keys);
+
+console.log("slot of keys[1234]:", table.lookup(keys[1234])); // 1234
+console.log("bits per key:", table.descriptor.bitsPerKey);
+console.log("SIMD128:", table.jit.simdCompiled);
+console.log("module size:", table.jit.byteLength, "bytes");
+```
+
+:::
+
+The WASM `Chm01` solver assigns each key its input position, so `keys[1234]` maps to slot 1234. CompactPilot uses an order of its own.
+
+### Load a prebuilt bundle with exact membership {#sec-wasm-example-bundle}
+
+First create a bundle. Keys are embedded by default, and exact membership needs them:
+
+```bash
+ph wasm pack routes.txt -o routes.phwasm
+```
+
+The module below loads either algorithm and either key width. It stores each key at its slot in a JavaScript array. A query is a member only if the slot is in range and holds the same key. Save it as `bundle-table.mjs`:
+
+```js
+import { describeWasmStatus, readTableDescriptor } from "./perfecthash-wasm.mjs";
+
+function check(status) {
+  if (status !== 0) throw new Error(describeWasmStatus(status));
+}
+
+export function openBundle(engine, bytes) {
+  const { E, memory } = engine;
+  const bundlePtr = E.PhWasmAlloc(bytes.byteLength, 16);
+  const outPtr = E.PhWasmAlloc(8, 8);
+  if (!bundlePtr || !outPtr) throw new Error("Out of WebAssembly memory");
+  new Uint8Array(memory.buffer, bundlePtr, bytes.byteLength).set(bytes);
+
+  check(E.PhWasmLoadBundle(bundlePtr, bytes.byteLength, outPtr, outPtr + 4));
+  const out = new DataView(memory.buffer);
+  const tablePtr = out.getUint32(outPtr, true);
+  const keysPtr = out.getUint32(outPtr + 4, true);
+  if (!keysPtr) throw new Error("Bundle has no embedded keys");
+
+  const table = readTableDescriptor(memory.buffer, tablePtr);
+  const count = table.numberOfKeys;
+  check(E.PhWasmVerifyTable(tablePtr, keysPtr, count));
+
+  const wide = table.originalKeySizeInBytes === 8;
+  const Keys = wide ? BigUint64Array : Uint32Array;
+  const lookup = wide ? E.PhWasmLookup64 : E.PhWasmLookup32;
+
+  const slotKeys = new Keys(count);
+  for (const key of new Keys(memory.buffer, keysPtr, count)) {
+    slotKeys[lookup(tablePtr, key) >>> 0] = key;
+  }
+
+  return {
+    count,
+    // Pass a Number for 32-bit tables or a BigInt for 64-bit tables.
+    find(key) {
+      const slot = lookup(tablePtr, key) >>> 0;
+      return slot < count && slotKeys[slot] === key ? slot : -1;
+    },
+  };
+}
+```
+
+::: {.panel-tabset}
+
+#### Browser
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>PerfectHash bundle</title>
+<pre id="out">Loading...</pre>
+<script type="module">
+  import { PerfectHashWasmEngine } from "./perfecthash-wasm.mjs";
+  import { openBundle } from "./bundle-table.mjs";
+
+  const [engine, response] = await Promise.all([
+    PerfectHashWasmEngine.create({ coreWasmSource: "./perfecthash-core.wasm" }),
+    fetch("./routes.phwasm"),
+  ]);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+  const table = openBundle(engine, new Uint8Array(await response.arrayBuffer()));
+  document.querySelector("#out").textContent =
+    `50 -> ${table.find(50)}\n51 -> ${table.find(51)}`;
+</script>
+```
+
+#### Node.js
+
+```js
+import { readFile } from "node:fs/promises";
+import { PerfectHashWasmEngine } from "./perfecthash-wasm.mjs";
+import { openBundle } from "./bundle-table.mjs";
+
+const engine = await PerfectHashWasmEngine.create({
+  coreWasmSource: await readFile("perfecthash-core.wasm"),
+});
+const table = openBundle(engine, await readFile("routes.phwasm"));
+
+console.log(table.find(50)); // 2 when routes.txt holds 30, 10, 50, 20, 40
+console.log(table.find(51)); // -1
+```
+
+:::
+
+`PhWasmLoadBundle` validates sizes and geometry. `PhWasmVerifyTable` then proves that the embedded keys map to distinct slots, which detects a damaged table. Neither check authenticates the file. Use HTTPS and your usual integrity controls for that.
+
+### Benchmark in a Web Worker {#sec-wasm-example-worker}
+
+The suite times every lookup tier in short interleaved passes. It reverses the tier order on alternate passes (A to B, then B to A), so slow clock or temperature drift affects all tiers in a similar way. Calibration raises the iteration count until each sample reaches the preset's target duration, which limits the effect of coarse browser timers.
+
+Copy `benchmark-worker.mjs` beside the other files and serve this page from the same origin:
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<title>PerfectHash benchmark</title>
+<p id="status">Starting...</p>
+<pre id="report"></pre>
+<script type="module">
+  import { formatMarkdownSummary } from "./perfecthash-wasm.mjs";
+
+  const worker = new Worker("./benchmark-worker.mjs", { type: "module" });
+  const init = { coreWasmUrl: new URL("./perfecthash-core.wasm", import.meta.url).href };
+  const status = document.querySelector("#status");
+
+  worker.onmessage = ({ data: { type, payload } }) => {
+    if (type === "progress") {
+      status.textContent = `${payload.percent}% ${payload.detail}`;
+    } else if (type === "result") {
+      status.textContent = "Done";
+      document.querySelector("#report").textContent = formatMarkdownSummary(payload);
+      worker.terminate();
+    } else if (type === "error") {
+      status.textContent = payload.message;
+      worker.terminate();
+    }
+  };
+
+  worker.postMessage({
+    id: 1,
+    type: "runSuite",
+    payload: {
+      init,
+      config: {
+        datasetId: "demo-32k",
+        datasetLabel: "32,768 generated keys",
+        keyBits: 32,
+        syntheticCount: 32768,
+        hashFunctionId: 5,
+        layoutId: "fastrange",
+        presetId: "quick",
+        mode: "both",
+      },
+    },
+  });
+</script>
+```
+
+Before timing, the suite requires all `Chm01` tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The [benchmark page](../benchmark/index.qmd) uses this worker.
+
+#### Worker messages {#sec-wasm-worker-protocol}
+
+| Direction | `type` | `payload` |
+|:---|:---|:---|
+| To worker | `init` | `{ coreWasmUrl, aotWasmUrl?, aotManifestUrl? }` |
+| To worker | `runSuite` | `{ init, config }`. `config` follows @tbl-wasm-suite-config and may add `bundledFileUrl`, a key file for the worker to fetch. |
+| To worker | `abort` | None. The active run stops at its next phase or pass and reports an `error`. |
+| From worker | `ready` | `{ abiVersion, simd128Supported, hasAotFixtures, aotTableCount }` |
+| From worker | `progress` | `{ phase, percent, detail }` |
+| From worker | `result` | Benchmark report |
+| From worker | `error` | `{ message }` |
+
+: Messages for `benchmark-worker.mjs`. Replies carry the `id` of the request. {#tbl-wasm-worker}
+
+## JavaScript SDK {#sec-wasm-sdk}
+
+Import everything from `perfecthash-wasm.mjs`. It re-exports the public names of `rawdog-wasm-jit.mjs`.
+
+| Kind | Exports |
+|:---|:---|
+| Class | [`PerfectHashWasmEngine`](#sec-wasm-engine) |
+| Table functions | [`readTableDescriptor`](#sec-wasm-read-descriptor), [`compileRawDogWasmJit`](#sec-wasm-jit), [`supportsWasmSimd128`](#sec-wasm-simd-support), [`layoutFromFlags`](#sec-wasm-small-functions), [`describeWasmStatus`](#sec-wasm-small-functions), [`defaultMaxSolveAttemptsForHash`](#sec-wasm-small-functions) |
+| Input functions | [`parseKeysOrBundle`](#sec-wasm-parse), [`inspectBundleHeader`](#sec-wasm-inspect-header) |
+| Report functions | [`formatMarkdownSummary`, `formatLeaderboardCsv`](#sec-wasm-reports) |
+| Constants | [Catalogs and constants](#sec-wasm-constants) |
+
+: SDK exports. {#tbl-wasm-sdk}
+
+WebAssembly returns `u32` results to JavaScript as signed numbers. Apply `>>> 0` to slots and checksums. Pass BigInt values for `uint64_t` parameters.
+
+### `PerfectHashWasmEngine` {#sec-wasm-engine}
+
+Owns one core instance and its linear memory.
+
+| Property | Meaning |
+|:---|:---|
+| `E` | Core exports. Call the [C ABI](#sec-wasm-abi) through this object. |
+| `memory` | The core's `WebAssembly.Memory` |
+| `coreInstance` | Core `WebAssembly.Instance` |
+| `aotInstance`, `aotExports`, `aotManifest` | Optional fixture module, its exports and its manifest, or `null` |
+| `simdSupported` | Whether this JavaScript engine accepts SIMD128 |
+
+: Engine properties. {#tbl-wasm-engine}
+
+#### `create` {#sec-wasm-create}
+
+```js
+static async create({ coreWasmSource, aotWasmSource = null, aotManifest = null })
+```
+
+Compiles and instantiates the core and returns a `Promise<PerfectHashWasmEngine>`. This is the usual way to obtain an engine. The constructor accepts instances you created yourself, as `{ coreInstance, aotInstance, aotManifest }`.
+
+| Option | Meaning |
+|:---|:---|
+| `coreWasmSource` | URL string, `Response`, `ArrayBuffer`, `Uint8Array` or `WebAssembly.Module` |
+| `aotWasmSource` | Optional fixture module in any of the same forms. A load failure leaves `aotInstance` as `null`. |
+| `aotManifest` | Parsed manifest for that module |
+
+: `create` options. {#tbl-wasm-create}
+
+A string is always fetched as a URL. In Node.js, pass file contents instead.
+
+#### `reset` and `abort` {#sec-wasm-reset}
+
+`reset()` discards every allocation in the arena and clears any abort request. Existing table pointers, descriptors and compiled JIT exports must not be used afterward.
+
+`abort()` asks a running benchmark to stop. The suite throws at its next phase or pass.
+
+#### `runBenchmarkSuite` {#sec-wasm-run-suite}
+
+```js
+async runBenchmarkSuite(config, onProgress = () => {})
+```
+
+Solves or loads a table, compares tiers, times them and returns a JSON-compatible report. It calls `reset()` first, so use a separate engine for tables you want to keep. `onProgress` receives `{ phase, percent, detail }`.
+
+| `config` field | Default | Meaning |
+|:---|:---|:---|
+| `bundleBytes` | None | Complete bundle to load. Takes precedence over other key sources. |
+| `rawKeyBytes` | None | Little-endian key bytes to solve, or original keys for a bundle without embedded keys |
+| `syntheticCount`, `syntheticSeed` | `32768`, fixed seed | Generated keys, used when no other source is given |
+| `downsizeFriendly` | `false` | Generate 64-bit keys that a 32-bit mask can separate |
+| `keyBits` | `32` | Width of raw or generated keys, 32 or 64 |
+| `datasetId`, `datasetLabel` | `"custom"`, `"Custom"` | Names for the report |
+| `hashFunctionId` | `5` | `Chm01` hash ID |
+| `layoutId` | `"fastrange"` | Key in `LAYOUT_CATALOG` |
+| `maxSolveAttempts` | Hash default | `Chm01` attempt limit |
+| `rngSeed` | `12345` | Solver seed |
+| `pinnedSeedsByLayout`, `pinnedClassicSeeds` | None | Known seeds that replace the search |
+| `presetId` | `"standard"` | Key in `BENCHMARK_PRESETS` |
+| `mode` | `"both"` | `"throughput"`, `"latency"` or `"both"` |
+| `enableChm01`, `enableCompactPilot`, `enableRawDogJit`, `enableAot`, `enableBaselines` | `true` | Set to `false` to omit a group of tiers |
+| `pilotOnly` | `false` | Skip `Chm01` |
+
+: `runBenchmarkSuite` configuration. {#tbl-wasm-suite-config}
+
+If the `Chm01` solve fails and CompactPilot is enabled, the run continues and records the reason in `configuration.chmSkippedReason`.
+
+The report has `schemaVersion`, `timestampUtc`, `dataset`, `configuration`, `chmTable`, `compactPilotTable` and `results`. Either table entry can be `null`. Each entry in `results` describes one tier:
+
+| Tier `id` | Contents |
+|:---|:---|
+| `rawdog_wasm_simd128` | JIT, four keys at a time. Throughput only. |
+| `rawdog_wasm_scalar` | JIT, one key at a time |
+| `generic_wasm_chm01` | Core `Chm01` loop that reads the descriptor |
+| `compact_pilot_wasm` | Core CompactPilot loop |
+| `aot_c_wasm` | Precompiled fixture, when one matches the key set, hash and layout |
+| `baseline_wasm_flathash` | Linear-probing hash table at no more than 50% load |
+| `baseline_wasm_bsearch` | Binary search in a sorted array |
+| `baseline_js_map` | JavaScript `Map` |
+
+: Benchmark tiers. {#tbl-wasm-tiers}
+
+`throughput` fields measure independent lookups in nanoseconds per key. `latency` fields measure a [dependent chain]{.ph-term-tip data-ph-tip="dependent-chain"} in which each result selects the next query. The size reported for `Map` is an estimate, marked by `estimatedFootprint`.
+
+#### `findMatchingAotEntry` {#sec-wasm-find-aot}
+
+`findMatchingAotEntry(datasetId, hashId, flags)` returns the fixture manifest entry for a data set, hash and layout, or `null`. The suite calls it for you.
+
+### `readTableDescriptor` {#sec-wasm-read-descriptor}
+
+```js
+readTableDescriptor(memoryBuffer, ptr)
+```
+
+Copies the [120-byte descriptor](#sec-wasm-descriptor) at byte offset `ptr` into a plain object. Property names are the C field names in lower camel case, such as `numberOfKeys` and `tableDataByteOffset`. `downsizeBitmap` and `globalSeed` are BigInts. The object adds `ptr`, `hashName` and `bitsPerKey`.
+
+### `compileRawDogWasmJit` {#sec-wasm-jit}
+
+```js
+compileRawDogWasmJit(tableDesc, memory, options = {})
+```
+
+Writes, compiles and instantiates a module for one solved `Chm01` table. It throws for CompactPilot tables.
+
+| Parameter | Meaning |
+|:---|:---|
+| `tableDesc` | Object from `readTableDescriptor` |
+| `memory` | Memory that holds the table |
+| `options.enableSimd` | Set to `false` to omit the SIMD128 export |
+
+: `compileRawDogWasmJit` parameters. {#tbl-wasm-jit-params}
+
+The result has `bytes`, `byteLength`, `simdCompiled`, `compileMicroseconds` and `exports`:
+
+| Export | Returns |
+|:---|:---|
+| `lookup(key)` | Unchecked slot. Pass a Number for 32-bit keys or a BigInt for 64-bit keys. |
+| `benchThroughput(queriesPtr, queryCount, rounds)` | Checksum over all queries |
+| `benchLatency(queriesPtr, queryMask, steps)` | Final state of a dependent chain |
+| `benchThroughputSimd128(queriesPtr, queryCount, rounds)` | The `benchThroughput` checksum, computed four keys at a time. Present only when `simdCompiled` is `true`, which requires 32-bit keys. |
+
+: Exports of a compiled module. {#tbl-wasm-jit-exports}
+
+Compilation is synchronous. Keep the table allocated while you use the exports. Do not rewind past it or reset the engine.
+
+### `supportsWasmSimd128` {#sec-wasm-simd-support}
+
+`supportsWasmSimd128()` returns `true` if the JavaScript engine validates a SIMD128 module. The result is cached.
+
+### `parseKeysOrBundle` {#sec-wasm-parse}
+
+```js
+parseKeysOrBundle(inputBuffer, options = {})
+```
+
+Detects and parses a `.phwasm1` bundle or a key file held in an `ArrayBuffer` or `Uint8Array`. It recognizes bundles by their magic bytes, whatever the file name.
+
+| Option | Meaning |
+|:---|:---|
+| `fileName` | Selects the format. `.txt` and `.csv` are text, `.json` is JSON and `.keys` is binary. Other names are inspected. |
+| `keyBits` | 32 or 64. Overrides width detection. |
+| `format` | `"text"` forces text parsing |
+
+: `parseKeysOrBundle` options. {#tbl-wasm-parse}
+
+Key files return `{ kind: "keys", fileName, keyBits, count, rawBytes }`. Bundles return `{ kind: "bundle", fileName, bundleBytes, header, keyBits, count }`. Text accepts decimal and `0x` integers separated by whitespace or commas, with `#` and `//` comments. JSON numbers above 2^53 - 1 lose precision before parsing, so store such keys as text or binary.
+
+### `inspectBundleHeader` {#sec-wasm-inspect-header}
+
+`inspectBundleHeader(uint8Bytes)` decodes the [bundle header](#sec-wasm-header) into an object with lower camel case names. It checks the magic, version, algorithm, key width and payload lengths, and throws an `Error` on failure. `PhWasmLoadBundle` performs the full geometry check.
+
+### Status and layout helpers {#sec-wasm-small-functions}
+
+| Function | Returns |
+|:---|:---|
+| `describeWasmStatus(code)` | Message for a [`PH_WASM_STATUS`](#sec-wasm-status) value |
+| `layoutFromFlags(flags)` | `LAYOUT_CATALOG` entry for a table's flags |
+| `defaultMaxSolveAttemptsForHash(hashId)` | 4,096 for hash IDs 1 to 4. 512 for IDs 5 and 6 and for unknown IDs. |
+
+: Helper functions. {#tbl-wasm-helpers}
+
+### Report formatters {#sec-wasm-reports}
+
+| Function | Returns |
+|:---|:---|
+| `formatMarkdownSummary(report, { deviceName, browserEngine })` | Markdown heading and table |
+| `formatLeaderboardCsv(report, { deviceName, cpu, os })` | CSV with 19 columns and one row per tier and measurement type |
+
+: Report formatters. The second argument is optional. {#tbl-wasm-report-functions}
+
+### Catalogs and constants {#sec-wasm-constants}
+
+| Constant | Contents |
+|:---|:---|
+| `PH_BUNDLE_MAGIC` | `0x31574850`, the bytes `PHW1` |
+| `PH_BUNDLE_HEADER_BYTES` | `136` |
+| `PH_HASH_IDS`, `HASH_ID_BY_NAME` | Hash names mapped to IDs |
+| `HASH_NAME_BY_ID` | Hash IDs mapped to names |
+| `HASH_CATALOG` | One entry per hash with `id`, `name`, `shortName`, `seeds`, `defaultSolveAttempts` and `summary` |
+| `PH_WASM_FLAGS` | Flag names mapped to [`PH_WASM_FLAG_*`](#sec-wasm-flags) bits |
+| `LAYOUT_CATALOG` | `fastrange`, `fastrange_skew`, `classic` and `bipartite`, each with `id`, `label`, `graphName` and `flags` |
+| `STATUS_MESSAGES` | Status values mapped to messages |
+| `BENCHMARK_PRESETS` | `quick`, `standard` and `thorough` timing settings |
+| `BUNDLED_DATASETS` | Eight key sets offered by the benchmark page: two files and six generated sets |
+
+: SDK constants. {#tbl-wasm-constants}
+
+| Preset | Passes | Target per sample | Warmup | Minimum query ring |
+|:---|---:|---:|---:|---:|
+| `quick` | 5 | 35 ms | 200 ms | 32,768 |
+| `standard` | 7 | 55 ms | 240 ms | 65,536 |
+| `thorough` | 9 | 80 ms | 360 ms | 65,536 |
+
+: `BENCHMARK_PRESETS` settings. {#tbl-wasm-presets}
+
+## C ABI {#sec-wasm-abi}
+
+`include/PerfectHash/PerfectHashWasm.h` declares the core's exports with `PH_WASM_EXPORT`. The interface is ordinary WebAssembly, so any host can call it.
+
+| C type | WASM type | Host value |
+|:---|:---|:---|
+| `uint32_t` | `i32` | Unsigned 32-bit integer, reinterpreted as signed by some hosts |
+| `uint64_t` | `i64` | 64-bit integer, BigInt in JavaScript |
+| Any pointer | `i32` | Byte offset in the exported `memory`. `0` is null. |
+
+: ABI types. All memory contents are little-endian. {#tbl-wasm-types}
+
+Functions that can fail return a `PH_WASM_STATUS` value as `uint32_t`. Solvers and `PhWasmLoadBundle` write the table's byte offset to `OutTable`, or `0` on failure. Lookup and benchmark functions do not validate their arguments. Pass only a table that a successful solve or load produced.
+
+One instance must not be called from several threads at once. Create an instance per thread or guard it with a lock.
+
+### Instance and memory {#sec-wasm-abi-memory}
+
+```c
+uint32_t PhWasmGetAbiVersion(void);
+void     PhWasmResetHeap(void);
+uint32_t PhWasmGetHeapMark(void);
+void     PhWasmRewindHeap(uint32_t HeapMark);
+void    *PhWasmAlloc(uint32_t SizeInBytes, uint32_t Alignment);
+uint32_t PhWasmGetHeapUsedBytes(void);
+```
+
+| Function | Contract |
+|:---|:---|
+| `PhWasmGetAbiVersion` | Returns `1`. Check it before other calls. |
+| `PhWasmResetHeap` | Discards all allocations. Memory does not shrink. |
+| `PhWasmGetHeapMark` | Returns the current arena position |
+| `PhWasmRewindHeap` | Discards allocations made after `HeapMark`. Ignores a mark outside the used range. |
+| `PhWasmAlloc` | Returns an uninitialized block, or `0` if memory cannot grow or `Alignment` is not a power of two. Alignments below 8 are raised to 8. |
+| `PhWasmGetHeapUsedBytes` | Returns the bytes in use |
+
+: Memory functions. {#tbl-wasm-abi-memory}
+
+### Solvers {#sec-wasm-abi-solve}
+
+```c
+uint32_t PhWasmSolveChm01(
+    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
+    uint32_t HashFunctionId, uint32_t Flags, uint32_t MaxSolveAttempts,
+    uint64_t RngSeed, PH_WASM_TABLE_DESCRIPTOR **OutTable);
+
+uint32_t PhWasmBuildChm01FromSeeds(
+    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
+    uint32_t HashFunctionId, uint32_t Flags,
+    uint32_t Seed1, uint32_t Seed2, uint32_t Seed3, uint32_t Seed4,
+    uint32_t Seed5, PH_WASM_TABLE_DESCRIPTOR **OutTable);
+
+uint32_t PhWasmSolveCompactPilot(
+    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
+    uint32_t MaxSolveAttempts, uint64_t BaseSeed,
+    PH_WASM_TABLE_DESCRIPTOR **OutTable);
+```
+
+| Property | `PhWasmSolveChm01` | `PhWasmBuildChm01FromSeeds` | `PhWasmSolveCompactPilot` |
+|:---|:---|:---|:---|
+| Slot | Input position | Input position | Solver's own order |
+| 64-bit keys | Need a [separating mask]{.ph-term-tip data-ph-tip="downsize-bitmap"} of at most 32 bits | Same | Hashed at full width |
+| Key `0` | Needs a bipartite layout | Same | Accepted |
+| `0` attempts means | 256 | Always one attempt | 64 |
+| Zero seed means | A fixed default | Used as given | A fixed default |
+
+: Solver comparison. All accept 1 to 67,108,864 distinct keys of 4 or 8 bytes. {#tbl-wasm-solvers}
+
+Solving is deterministic for the same keys, options and seed. The key array is not needed after the call unless you verify or export with keys. `PhWasmBuildChm01FromSeeds` returns `PhWasmStatusSolveFailed` if the seeds do not give an [acyclic]{.ph-term-tip data-ph-tip="acyclic"} graph.
+
+### Lookup and verification {#sec-wasm-abi-lookup}
+
+```c
+uint32_t PhWasmLookup32(const PH_WASM_TABLE_DESCRIPTOR *Table, uint32_t Key);
+uint32_t PhWasmLookup64(const PH_WASM_TABLE_DESCRIPTOR *Table, uint64_t Key);
+uint32_t PhWasmVerifyTable(
+    const PH_WASM_TABLE_DESCRIPTOR *Table, const void *Keys,
+    uint32_t NumberOfKeys);
+```
+
+Choose the lookup that matches `OriginalKeySizeInBytes`. Both return an unchecked slot. For an absent key, `Chm01` can return a value of `NumberOfKeys` or more, so check the range before indexing an array.
+
+`PhWasmVerifyTable` looks up every key and requires distinct, in-range slots. It accepts slots below `NumberOfKeys` for FastRange and CompactPilot, and below `IndexMask + 1` for power-of-two layouts. It returns `PhWasmStatusVerifyFailed` otherwise. `NumberOfKeys` must equal the table's count.
+
+### Bundles {#sec-wasm-abi-bundle}
+
+```c
+uint32_t PhWasmLoadBundle(
+    const uint8_t *BundleBytes, uint32_t BundleSizeInBytes,
+    PH_WASM_TABLE_DESCRIPTOR **OutTable, uint32_t *OutEmbeddedKeysOffset);
+uint32_t PhWasmExportBundleSize(
+    const PH_WASM_TABLE_DESCRIPTOR *Table, uint32_t IncludeKeys);
+uint32_t PhWasmExportBundle(
+    const PH_WASM_TABLE_DESCRIPTOR *Table, const void *Keys,
+    uint32_t IncludeKeys, uint8_t *OutBuffer, uint32_t BufferSizeInBytes,
+    uint32_t *OutBytesWritten);
+```
+
+| Function | Contract |
+|:---|:---|
+| `PhWasmLoadBundle` | Validates the bundle and copies its table. Pass a nonnull `OutEmbeddedKeysOffset` to copy the keys too. It receives `0` if the bundle has none. The input buffer is not needed afterward. |
+| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for an invalid table |
+| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. |
+
+: Bundle functions. {#tbl-wasm-abi-bundles}
+
+The arena cannot free the input buffer while a table allocated after it is in use. Expect a loaded bundle to occupy its file size twice until the next reset.
+
+### Test data and benchmark loops {#sec-wasm-abi-bench}
+
+These functions support the benchmark suite. Applications that only look up keys do not need them. The `64` form of each function takes `uint64_t` keys and has the same meaning.
+
+```c
+uint32_t PhWasmGenerateKeys32(
+    uint64_t Seed, uint32_t NumberOfKeys, uint32_t AllowZero, uint32_t *OutKeys);
+uint32_t PhWasmGenerateKeys64(
+    uint64_t Seed, uint32_t NumberOfKeys, uint32_t DownsizeFriendly,
+    uint64_t *OutKeys);
+uint32_t PhWasmPrepareQueries32(
+    const uint32_t *Keys, uint32_t NumberOfKeys, uint32_t QueryCount,
+    uint64_t ShuffleSeed, uint32_t *OutQueries);
+
+uint32_t PhWasmBenchThroughput32(
+    const PH_WASM_TABLE_DESCRIPTOR *Table, const uint32_t *Queries,
+    uint32_t QueryCount, uint32_t Rounds);
+uint32_t PhWasmBenchLatency32(
+    const PH_WASM_TABLE_DESCRIPTOR *Table, const uint32_t *Queries,
+    uint32_t QueryMask, uint32_t Steps);
+
+uint32_t PhWasmBuildSortedBaseline32(
+    const uint32_t *Keys, uint32_t NumberOfKeys, uint32_t *OutSortedKeys);
+uint32_t PhWasmBenchBinarySearchThroughput32(
+    const uint32_t *SortedKeys, uint32_t NumberOfKeys, const uint32_t *Queries,
+    uint32_t QueryCount, uint32_t Rounds);
+uint32_t PhWasmBenchBinarySearchLatency32(
+    const uint32_t *SortedKeys, uint32_t NumberOfKeys, const uint32_t *Queries,
+    uint32_t QueryMask, uint32_t Steps);
+
+uint32_t PhWasmFlatHashCapacity(uint32_t NumberOfKeys);
+uint32_t PhWasmBuildFlatHash32(
+    const uint32_t *Keys, uint32_t NumberOfKeys, uint32_t Capacity,
+    uint32_t *OutSlotsKey, uint32_t *OutSlotsValue, uint8_t *OutOccupied);
+uint32_t PhWasmBenchFlatHashThroughput32(
+    const uint32_t *SlotsKey, const uint32_t *SlotsValue,
+    const uint8_t *Occupied, uint32_t Capacity, const uint32_t *Queries,
+    uint32_t QueryCount, uint32_t Rounds);
+uint32_t PhWasmBenchFlatHashLatency32(
+    const uint32_t *SlotsKey, const uint32_t *SlotsValue,
+    const uint8_t *Occupied, uint32_t Capacity, const uint32_t *Queries,
+    uint32_t QueryMask, uint32_t Steps);
+```
+
+| Functions | Result |
+|:---|:---|
+| `PhWasmGenerateKeys32`, `PhWasmGenerateKeys64` | Status. Writes distinct pseudorandom keys. A nonzero `DownsizeFriendly` varies only 32 bit positions of each 64-bit key. |
+| `PhWasmPrepareQueries32`, `PhWasmPrepareQueries64` | Status. Repeats or samples the keys to fill `QueryCount` entries, then shuffles them. |
+| `PhWasmBenchThroughput32`, `PhWasmBenchThroughput64` | Checksum. Adds every slot, then XORs the round number after each round. |
+| `PhWasmBenchLatency32`, `PhWasmBenchLatency64` | Final state of `State = Lookup(Queries[(State + Step) & QueryMask]) ^ (State >> 3)` |
+| `PhWasmBuildSortedBaseline32`, `PhWasmBuildSortedBaseline64` | Status. Writes sorted keys. |
+| `PhWasmBenchBinarySearchThroughput32`, `PhWasmBenchBinarySearchThroughput64` | Checksum over sorted ranks |
+| `PhWasmBenchBinarySearchLatency32`, `PhWasmBenchBinarySearchLatency64` | Final state of the dependent chain |
+| `PhWasmFlatHashCapacity` | Power-of-two capacity of at least twice the key count, minimum 16 |
+| `PhWasmBuildFlatHash32`, `PhWasmBuildFlatHash64` | Status. Fills three arrays of `Capacity` elements. Values are input positions. |
+| `PhWasmBenchFlatHashThroughput32`, `PhWasmBenchFlatHashThroughput64` | Checksum over stored values |
+| `PhWasmBenchFlatHashLatency32`, `PhWasmBenchFlatHashLatency64` | Final state of the dependent chain |
+
+: Test and benchmark functions. `QueryMask` is a power-of-two query count minus one. {#tbl-wasm-abi-bench}
+
+Checksums from `Chm01` and the baselines differ because their slots differ. Compare checksums only between lookup modes for the same table.
+
+### `PH_WASM_STATUS` {#sec-wasm-status}
+
+| Value | Name | Cause |
+|---:|:---|:---|
+| 0 | `PhWasmStatusOk` | Success |
+| 1 | `PhWasmStatusInvalidArg` | Null pointer, bad count, bad key width or undersized buffer |
+| 2 | `PhWasmStatusOutOfMemory` | Linear memory could not grow |
+| 3 | `PhWasmStatusDuplicateKeys` | The input repeats a key |
+| 4 | `PhWasmStatusZeroKeyUnsupported` | Key `0` in the classic layout |
+| 5 | `PhWasmStatusDownsizeFailed` | No mask of at most 32 bits was found for these 64-bit keys. Use CompactPilot. |
+| 6 | `PhWasmStatusSolveFailed` | Attempts exhausted. Raise the limit or change the hash. |
+| 7 | `PhWasmStatusCorruptBundle` | Truncated, inconsistent or unsupported bundle |
+| 8 | `PhWasmStatusVerifyFailed` | Two keys share a slot, or a slot is out of range |
+| 9 | `PhWasmStatusUnsupportedHash` | Unknown hash ID |
+
+: `PH_WASM_STATUS` values. {#tbl-wasm-status}
+
+### `PH_WASM_ALGORITHM_ID` {#sec-wasm-algorithm-id}
+
+| Value | Name |
+|---:|:---|
+| 0 | `PhWasmAlgorithmNull` |
+| 1 | `PhWasmAlgorithmChm01` |
+| 2 | `PhWasmAlgorithmCompactPilot` |
+
+: `PH_WASM_ALGORITHM_ID` values. {#tbl-wasm-algorithms}
+
+### `PH_WASM_HASH_FUNCTION_ID` {#sec-wasm-hash-id}
+
+| Value | Name | Seeds used |
+|---:|:---|:---|
+| 0 | `PhWasmHashNull` | None. CompactPilot tables use this value. |
+| 1 | `PhWasmHashMultiplyShiftR` | 1 to 3 |
+| 2 | `PhWasmHashMultiplyShiftRX` | 1 to 3 |
+| 3 | `PhWasmHashMulshrolate2RX` | 1 to 3 |
+| 4 | `PhWasmHashMulshrolate4RX` | 1 to 5 |
+| 5 | `PhWasmHashXorShiftMultiplyRX` | 1 to 3 |
+| 6 | `PhWasmHashMultiplyXorShiftMultiplyRX` | 1 to 5 |
+
+: `PH_WASM_HASH_FUNCTION_ID` values. {#tbl-wasm-hash-ids}
+
+### `PH_WASM_FLAG_*` {#sec-wasm-flags}
+
+| Bit | Name | Set by | Meaning |
+|---:|:---|:---|:---|
+| `0x01` | `PH_WASM_FLAG_BIPARTITE` | Caller | Separate vertex banks for the two hashes |
+| `0x02` | `PH_WASM_FLAG_FASTRANGE` | Caller | [FastRange]{.ph-term-tip data-ph-tip="fastrange"} bank sizes. Implies bipartite. |
+| `0x04` | `PH_WASM_FLAG_ASSIGNED16` | Core | Table elements are `uint16_t` |
+| `0x08` | `PH_WASM_FLAG_CACHE_SKEW` | Caller | [Skewed]{.ph-term-tip data-ph-tip="cache-skew"} bank boundary. Implies FastRange. |
+| `0x10` | `PH_WASM_FLAG_EMBEDDED_KEYS` | Core | The bundle contains original keys |
+| `0x20` | `PH_WASM_FLAG_KEYS_64BIT` | Core | The original keys are 64-bit |
+| `0x40` | `PH_WASM_FLAG_KEYS_DOWNSIZED` | Core | The table hashes 32-bit values extracted from 64-bit keys |
+| `0x80` | `PH_WASM_FLAG_DISABLE_ODD` | Caller | Draw raw multipliers, without forcing them odd |
+
+: Table flags. Pass only the caller flags to a solver. Zero selects the classic layout. {#tbl-wasm-flags}
+
+### Call the core from another host {#sec-wasm-hosts}
+
+Each program below loads `routes.phwasm` from the [bundle example](#sec-wasm-example-bundle) and prints `2`. The steps are the same everywhere: allocate, copy the bundle in, load it, read the table offset and call the lookup.
+
+::: {.panel-tabset}
+
+#### Python
+
+```python
+from pathlib import Path
+
+from wasmtime import Instance, Module, Store
+
+store = Store()
+module = Module.from_file(store.engine, "perfecthash-core.wasm")
+core = Instance(store, module, []).exports(store)
+memory = core["memory"]
+
+bundle = Path("routes.phwasm").read_bytes()
+bundle_ptr = core["PhWasmAlloc"](store, len(bundle), 16)
+out_ptr = core["PhWasmAlloc"](store, 4, 8)
+assert bundle_ptr and out_ptr
+memory.write(store, bundle, bundle_ptr)
+
+status = core["PhWasmLoadBundle"](store, bundle_ptr, len(bundle), out_ptr, 0)
+if status != 0:
+    raise RuntimeError(f"PhWasmLoadBundle returned {status}")
+table = int.from_bytes(memory.read(store, out_ptr, out_ptr + 4), "little")
+
+print(core["PhWasmLookup32"](store, table, 50) & 0xFFFFFFFF)
+```
+
+#### Rust
+
+```rust
+use anyhow::{ensure, Context, Result};
+use wasmtime::{Engine, Instance, Module, Store};
+
+fn main() -> Result<()> {
+    let engine = Engine::default();
+    let module = Module::from_file(&engine, "perfecthash-core.wasm")?;
+    let mut store = Store::new(&engine, ());
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let memory = instance.get_memory(&mut store, "memory").context("memory")?;
+
+    let alloc = instance.get_typed_func::<(u32, u32), u32>(&mut store, "PhWasmAlloc")?;
+    let load = instance
+        .get_typed_func::<(u32, u32, u32, u32), u32>(&mut store, "PhWasmLoadBundle")?;
+    let lookup = instance.get_typed_func::<(u32, u32), u32>(&mut store, "PhWasmLookup32")?;
+
+    let bundle = std::fs::read("routes.phwasm")?;
+    let size = u32::try_from(bundle.len())?;
+    let bundle_ptr = alloc.call(&mut store, (size, 16))?;
+    let out_ptr = alloc.call(&mut store, (4, 8))?;
+    ensure!(bundle_ptr != 0 && out_ptr != 0, "out of memory");
+    memory.write(&mut store, bundle_ptr as usize, &bundle)?;
+
+    let status = load.call(&mut store, (bundle_ptr, size, out_ptr, 0))?;
+    ensure!(status == 0, "PhWasmLoadBundle returned {status}");
+    let mut word = [0; 4];
+    memory.read(&store, out_ptr as usize, &mut word)?;
+    let table = u32::from_le_bytes(word);
+
+    println!("{}", lookup.call(&mut store, (table, 50))?);
+    Ok(())
+}
+```
+
+:::
+
+These examples use the `wasmtime` package and crate. The Rust program also needs `anyhow`. Go hosts and Wasmer make the same five calls. Treat every returned `i32` as unsigned.
+
+## Binary format {#sec-wasm-format}
+
+A `.phwasm1` file has three consecutive parts and no compression:
+
+| Part | Offset | Size |
+|:---|:---|:---|
+| Header | `0` | 136 bytes |
+| Table payload | `136` | `TablePayloadBytes`, padded to a multiple of 8 |
+| Keys payload | `136 + TablePayloadBytes` | `KeysPayloadBytes`, or `0` |
+
+: Bundle parts. {#tbl-wasm-parts}
+
+All integers are little-endian and naturally aligned within the file. The format has no checksum.
+
+### `PH_WASM_BUNDLE_HEADER` {#sec-wasm-header}
+
+| Offset | Type | Field | Meaning |
+|---:|:---|:---|:---|
+| 0 | `uint32_t` | `Magic` | `PH_WASM_BUNDLE_MAGIC`, `0x31574850` |
+| 4 | `uint32_t` | `Version` | `PH_WASM_BUNDLE_VERSION`, `1` |
+| 8 | `uint32_t` | `AlgorithmId` | [Algorithm](#sec-wasm-algorithm-id) |
+| 12 | `uint32_t` | `HashFunctionId` | [Hash](#sec-wasm-hash-id), `0` for CompactPilot |
+| 16 | `uint32_t` | `Flags` | [Flag bits](#sec-wasm-flags) |
+| 20 | `uint32_t` | `KeySizeInBytes` | Width hashed by the table. Always 4 for `Chm01`. |
+| 24 | `uint32_t` | `OriginalKeySizeInBytes` | Width of the caller's keys, 4 or 8 |
+| 28 | `uint32_t` | `AssignedElementSizeInBytes` | Bytes per table element: 2 or 4 for `Chm01`, 1 for CompactPilot |
+| 32 | `uint32_t` | `NumberOfKeys` | Build key count |
+| 36 | `uint32_t` | `NumberOfTableElements` | Vertices for `Chm01`, pilot bytes for CompactPilot |
+| 40 | `uint32_t` | `Bank1Elements` | First bank size |
+| 44 | `uint32_t` | `Bank2Elements` | Second bank size, `0` in the classic layout |
+| 48 | `uint32_t` | `HashMask` | Bank size minus one for power-of-two layouts, `0` for FastRange |
+| 52 | `uint32_t` | `IndexMask` | Mask applied to the sum of two elements |
+| 56 | `uint32_t` | `Seed1` | First multiplier |
+| 60 | `uint32_t` | `Seed2` | Second multiplier |
+| 64 | `uint32_t` | `Seed3` | Three shift counts, one per low byte |
+| 68 | `uint32_t` | `Seed4` | Third multiplier, for hashes 4 and 6 |
+| 72 | `uint32_t` | `Seed5` | Fourth multiplier, for hashes 4 and 6 |
+| 76 | `uint32_t` | `SolveAttempts` | Attempts used. Informational. |
+| 80 | `uint64_t` | `DownsizeBitmap` | Bits to extract from a 64-bit key |
+| 88 | `uint64_t` | `GlobalSeed` | CompactPilot hash seed |
+| 96 | `uint32_t` | `NumParts` | CompactPilot parts |
+| 100 | `uint32_t` | `BucketsPerPart` | Pilot bytes per part |
+| 104 | `uint32_t` | `SlotsPerPart` | Slots per part before remapping |
+| 108 | `uint32_t` | `RemapCount` | Remap entries, equal to `TotalSlots - NumberOfKeys` |
+| 112 | `uint64_t` | `TotalBuckets` | `NumParts * BucketsPerPart` |
+| 120 | `uint64_t` | `TotalSlots` | `NumParts * SlotsPerPart` |
+| 128 | `uint32_t` | `TablePayloadBytes` | Padded table size |
+| 132 | `uint32_t` | `KeysPayloadBytes` | `NumberOfKeys * OriginalKeySizeInBytes`, or `0` |
+
+: `PH_WASM_BUNDLE_HEADER`, 136 bytes. {#tbl-wasm-header}
+
+### Payloads {#sec-wasm-payloads}
+
+| Algorithm | Table payload |
+|:---|:---|
+| `Chm01` | `NumberOfTableElements` values of `uint16_t` or `uint32_t`. The first bank comes first. |
+| CompactPilot | `NumberOfTableElements` pilot bytes, zero padding to a multiple of 4, then `RemapCount` values of `uint32_t` |
+
+: Table payloads. {#tbl-wasm-payloads}
+
+`Chm01` tables use `uint16_t` for up to 65,536 keys with FastRange and up to 32,767 keys in the power-of-two layouts. The keys payload stores the original keys in input order.
+
+### `PH_WASM_TABLE_DESCRIPTOR` {#sec-wasm-descriptor}
+
+Solvers and `PhWasmLoadBundle` return the byte offset of this structure. It exists only in linear memory and is never written to a file. Its offsets differ from the bundle header.
+
+| Offset | Type | Field | Meaning |
+|---:|:---|:---|:---|
+| 0 | `uint32_t` | `AlgorithmId` | As in the header |
+| 4 | `uint32_t` | `HashFunctionId` | As in the header |
+| 8 | `uint32_t` | `Flags` | As in the header |
+| 12 | `uint32_t` | `KeySizeInBytes` | As in the header |
+| 16 | `uint32_t` | `OriginalKeySizeInBytes` | As in the header |
+| 20 | `uint32_t` | `AssignedElementSizeInBytes` | As in the header |
+| 24 | `uint32_t` | `NumberOfKeys` | As in the header |
+| 28 | `uint32_t` | `NumberOfTableElements` | As in the header |
+| 32 | `uint32_t` | `Bank1Elements` | As in the header |
+| 36 | `uint32_t` | `Bank2Elements` | As in the header |
+| 40 | `uint32_t` | `HashMask` | As in the header |
+| 44 | `uint32_t` | `IndexMask` | As in the header |
+| 48 | `uint32_t` | `Seed1` | As in the header |
+| 52 | `uint32_t` | `Seed2` | As in the header |
+| 56 | `uint32_t` | `Seed3` | As in the header |
+| 60 | `uint32_t` | `Seed4` | As in the header |
+| 64 | `uint32_t` | `Seed5` | As in the header |
+| 68 | `uint32_t` | `SolveAttempts` | As in the header |
+| 72 | `uint64_t` | `DownsizeBitmap` | As in the header |
+| 80 | `uint64_t` | `GlobalSeed` | As in the header |
+| 88 | `uint32_t` | `NumParts` | As in the header |
+| 92 | `uint32_t` | `BucketsPerPart` | As in the header |
+| 96 | `uint32_t` | `SlotsPerPart` | As in the header |
+| 100 | `uint32_t` | `RemapCount` | As in the header |
+| 104 | `uint32_t` | `TableDataByteOffset` | Linear-memory offset of the vertex array or pilot bytes |
+| 108 | `uint32_t` | `RemapDataByteOffset` | Linear-memory offset of the remap array, `0` for `Chm01` |
+| 112 | `uint32_t` | `TableBytes` | Index size without padding or keys |
+| 116 | `uint32_t` | `BitsPerKeyX100` | Bits per key times 100, rounded |
+
+: `PH_WASM_TABLE_DESCRIPTOR`, 120 bytes. {#tbl-wasm-descriptor}
+
+### Lookup formulas {#sec-wasm-formulas}
+
+A reader in another language can evaluate a bundle without the core. All 32-bit arithmetic wraps. These lookups do not check membership.
+
+#### `Chm01` {#sec-wasm-formula-chm01}
+
+1. For 64-bit keys, extract the bits selected by `DownsizeBitmap` and pack them from bit 0 upward (the x86 `PEXT` operation). If the bitmap is `0`, use the low 32 bits. Call the 32-bit result `K`.
+2. Split `Seed3` into shift counts: `R1 = Seed3 & 31`, `R2 = (Seed3 >> 8) & 31` and `R3 = (Seed3 >> 16) & 31`.
+3. Compute `V1` and `V2` from the tables below.
+4. Return `(T[V1] + T[V2]) & IndexMask`, where `T` is the vertex array.
+
+`Base` is `HashMask + 1` for the bipartite layout and `0` for the classic layout.
+
+| Hash | `V1` | `V2 - Base` |
+|:---|:---|:---|
+| `MultiplyShiftR` | `((K * Seed1) >> R1) & HashMask` | `((K * Seed2) >> R2) & HashMask` |
+| `MultiplyShiftRX` | `(K * Seed1) >> R1` | `(K * Seed2) >> R1` |
+| `Mulshrolate2RX` | `rotr(K * Seed1, R2) >> R1` | `rotr(K * Seed2, R3) >> R1` |
+| `Mulshrolate4RX` | `(rotr(K * Seed1, R2) * Seed4) >> R1` | `(rotr(K * Seed2, R3) * Seed5) >> R1` |
+| `XorShiftMultiplyRX` | `((K ^ (K >> R2)) * Seed1) >> R1` | `((K ^ (K >> R3)) * Seed2) >> R1` |
+| `MultiplyXorShiftMultiplyRX` | `((P1 ^ (P1 >> R2)) * Seed4) >> R1` | `((P2 ^ (P2 >> R3)) * Seed5) >> R1` |
+
+: Vertices for power-of-two layouts. `P1 = K * Seed1` and `P2 = K * Seed2`. {#tbl-wasm-vertices-pow2}
+
+With FastRange, compute two 32-bit values and scale each to its bank: `V1 = (U1 * Bank1Elements) >> 32` and `V2 = Bank1Elements + ((U2 * Bank2Elements) >> 32)`, using 64-bit products.
+
+| Hash | `U1` | `U2` |
+|:---|:---|:---|
+| `MultiplyShiftR` | `rotr(K * Seed1, R1)` | `rotr(K * Seed2, R2)` |
+| `MultiplyShiftRX` | `K * Seed1` | `K * Seed2` |
+| `Mulshrolate2RX` | `rotr(K * Seed1, R2)` | `rotr(K * Seed2, R3)` |
+| `Mulshrolate4RX` | `rotr(K * Seed1, R2) * Seed4` | `rotr(K * Seed2, R3) * Seed5` |
+| `XorShiftMultiplyRX` | `(K ^ (K >> R2)) * Seed1` | `(K ^ (K >> R3)) * Seed2` |
+| `MultiplyXorShiftMultiplyRX` | `(P1 ^ (P1 >> R2)) * Seed4` | `(P2 ^ (P2 >> R3)) * Seed5` |
+
+: Hash values for FastRange layouts. {#tbl-wasm-vertices-fastrange}
+
+#### CompactPilot {#sec-wasm-formula-pilot}
+
+This C function reads the pilot bytes and remap array described in @tbl-wasm-payloads. It needs a compiler with `unsigned __int128`.
+
+```c
+static uint64_t Mix(uint64_t X)
+{
+    X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
+    return X ^ (X >> 31);
+}
+
+uint32_t PilotLookup(const PH_WASM_BUNDLE_HEADER *H, const uint8_t *Pilots,
+                     const uint32_t *Remap, uint64_t Key)
+{
+    uint64_t Hash = Mix(Key ^ H->GlobalSeed);
+    uint64_t Scaled = (Hash >> 32) * H->NumParts;
+    uint32_t Part = (uint32_t)(Scaled >> 32);
+    uint32_t Low = (uint32_t)Scaled;
+    uint32_t Square = (uint32_t)(((uint64_t)Low * Low) >> 32);
+    uint32_t Skew = Square - (Square >> 2) + (Low >> 2);
+    uint32_t Bucket = (uint32_t)(((uint64_t)Skew * H->BucketsPerPart) >> 32);
+    uint8_t Pilot = Pilots[Part * H->BucketsPerPart + Bucket];
+
+    uint64_t C = (Pilot + 1ULL) * 0x9E3779B97F4A7C15ULL;
+    C = ((C ^ (C >> 30)) * 0xBF58476D1CE4E5B9ULL) | 1;
+    unsigned __int128 Product = (unsigned __int128)(Hash ^ C) * C;
+    uint64_t Fold = (uint64_t)Product ^ (uint64_t)(Product >> 64);
+    uint32_t Folded = (uint32_t)(Fold >> 32) ^ (uint32_t)Fold;
+    uint32_t Slot = Part * H->SlotsPerPart +
+                    (uint32_t)(((uint64_t)Folded * H->SlotsPerPart) >> 32);
+
+    return Slot < H->NumberOfKeys ? Slot : Remap[Slot - H->NumberOfKeys];
+}
+```
+
+## See also {#sec-wasm-see-also}
+
+- [Python API](python.qmd#sec-python-wasm) for packing and inspecting bundles
+- [Benchmark page](../benchmark/index.qmd) for a live run on your device
+- [Pure Perfect Hash vs. Exact Membership](../checked-lookups.qmd#sec-checked-lookups) for membership choices
+- [Curated Hash Functions](../hash-functions.qmd#sec-hash-functions) for seed rules and tradeoffs

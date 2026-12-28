@@ -1,44 +1,24 @@
 #!/usr/bin/env python3
-"""
-Generate a C header that embeds a raw byte blob as a static array.
-"""
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+"""Compatibility entry point for perfecthash.dev.codegen."""
 
-from __future__ import annotations
+import sys
+from importlib.util import find_spec
+from pathlib import Path
 
-import argparse
-import pathlib
+PYTHON_SRC = Path(__file__).resolve().parents[1] / "python"
 
+# Native builds use system Python without the parent package's dependencies.
+if __name__ == "__main__" or find_spec("pydantic") is None:
+    sys.path.insert(0, str(PYTHON_SRC / "perfecthash"))
+    from dev import codegen as _impl
+else:
+    sys.path.insert(0, str(PYTHON_SRC))
+    from perfecthash.dev import codegen as _impl
 
-def emit_array(data: bytes, symbol: str) -> str:
-    lines = [
-        "//",
-        "// Auto-generated. Do not edit.",
-        "//",
-        "#pragma once",
-        "",
-        f"static const unsigned char {symbol}[] = {{",
-    ]
-
-    for offset in range(0, len(data), 12):
-        chunk = data[offset : offset + 12]
-        hex_bytes = ", ".join(f"0x{b:02x}" for b in chunk)
-        lines.append(f"    {hex_bytes},")
-
-    lines.append("};")
-    lines.append("")
-    return "\n".join(lines)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--input", required=True, type=pathlib.Path)
-    parser.add_argument("--output", required=True, type=pathlib.Path)
-    parser.add_argument("--symbol", required=True)
-    args = parser.parse_args()
-
-    data = args.input.read_bytes()
-    args.output.write_text(emit_array(data, args.symbol), encoding="utf-8")
-    return 0
+main = _impl.rawdog_header_main
+emit_array = _impl.emit_array
 
 
 if __name__ == "__main__":

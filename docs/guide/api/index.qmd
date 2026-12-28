@@ -1,0 +1,334 @@
+# API Reference {#sec-api-index}
+
+PerfectHash has one solver and several ways to reach it. This page helps you pick an interface, shows the same small table built through six of them, and states the rules that hold across all of them: ABI versions, threading, ownership and error mapping.
+
+Every interface produces the same kind of object: a function that maps each key of a fixed set to its own slot in `0` through `N - 1`. The interfaces differ in when the table is built (at run time or at build time), what they return for a key outside the set, and what they need installed.
+
+## Choose an interface {#sec-api-choose}
+
+| Interface | Entry point | Keys | Built | Nonmember keys | Needs at run time | Reference |
+|---|---|---|---|---|---|---|
+| C, minimal | `PerfectHashOnlineRawdog.h` | `uint32_t` | Run time | Unchecked | `PerfectHashOnlineCore` | [Rawdog](c-online-rawdog.qmd#sec-api-c-online-rawdog) |
+| C, full | `PerfectHashOnlineJit.h` | 32, 64 and 128 bits | Run time | Unchecked, or exact with `PhOnlineJitLookupExact32`, `PhOnlineJitFind64`, `PhOnlineJitFind128` | `PerfectHashOnlineCore` (LLVM and CUDA optional) | [OnlineJit](c-online-jit.qmd#sec-api-c-online-jit) |
+| C and C++17 dictionary | `PhDict.h`, `PhDict.hpp` | `uint32_t`, `uint64_t` | Run time, then persisted and memory-mapped | Exact: `UINT32_MAX` | `PerfectHash::PhDict` | [C](c-dict-and-string.qmd#sec-phdict), [C++17](cpp-and-cuda.qmd#sec-cpp-phdict) |
+| C and C++17 strings | `PhString.h`, `PhString.hpp` | Byte strings, exact and prefix | Run time | Exact: `UINT32_MAX` | `PerfectHash::PhString` | [C](c-dict-and-string.qmd#sec-phstring), [C++17](cpp-and-cuda.qmd#sec-cpp-phstring) |
+| CUDA C++17 views | `PerfectHashCudaDeviceView.cuh` (`static_mphf_ref`, `device_view`) | 32, 64 and 128 bits | On the host or on the device | Unchecked `lookup`, exact `find` | CUDA toolkit. `PerfectHashCuda` for device builds | [CUDA views](cpp-and-cuda.qmd#sec-api-cuda-device-view) |
+| CUDA C++17 runtime | `PerfectHashOnlineJitCudaRuntime.cuh` (`Prepare`, `Launch`) | 32 and 64 bits | On the host | Unchecked, or exact with ordered keys | CUDA runtime | [CUDA runtime](cpp-and-cuda.qmd#sec-cuda-runtime) |
+| Generated C, C++17, Rust, SystemVerilog | `PerfectHashCreate` output, `CompiledPerfectHash.h` | 32 and 64 bits | Build time | Unchecked `Index`, checked `IndexBsearch` | Nothing | [Generated tables](c-compiled-and-com.qmd#sec-compiled) |
+| Python | `perfecthash` package | 32 and 64 bits | Run time | Unchecked `index`, exact `lookup_exact_many` | Native online library | [Python](python.qmd#sec-api-python) |
+| WebAssembly | `perfecthash-wasm.mjs`, `PerfectHashWasm.h` | 32 and 64 bits | In the browser or Node.js, or loaded from a `.phwasm1` bundle | Unchecked, or verified against bundled keys | `perfecthash-core.wasm` | [WebAssembly](wasm.qmd#sec-api-wasm) |
+| Rust | `perfecthash`, `perfecthash-sys` | `u32`, `u64` | Run time | Unchecked `index`, exact `lookup_one` | Bundled native build | [Rust](rust.qmd#sec-api-rust) |
+| Core COM | `PerfectHash.h` | 32 and 64 bits | Run time or from files | Unchecked | `PerfectHash` library | [COM ABI](c-compiled-and-com.qmd#sec-com) |
+
+: Public interfaces. "Unchecked" means the result is defined only for keys in the build set. {#tbl-api-matrix}
+
+Three questions settle most choices.
+
+Start with when the key set is known. If you have it when you compile your program, generate a table offline and ship plain source with no library. See [generated tables](c-compiled-and-com.qmd#sec-compiled). If the keys arrive at run time, use an online interface.
+
+Next, decide whether a query can be a key that was never in the set. If it can, use an exact interface: `PhDict`, `PhString`, the exact calls in `PerfectHashOnlineJit.h`, `lookup_exact_many` in Python, `lookup_one` in Rust, `find` on the GPU. An [unchecked index]{.ph-term-tip data-ph-tip="unchecked-index"} returns some slot for every input. That slot is never evidence of membership. [Pure perfect hash vs. exact membership](../checked-lookups.qmd#sec-checked-lookups) explains the cost of each.
+
+The last question is where lookups run. For CPU code in C, C++, Python or Rust, everything goes through one native library. For GPU kernels, build on either side and read through a device view. For a browser, the WebAssembly module carries its own solver.
+
+Supporting references: the [flags guide](cli-flags.qmd#sec-cli-flags) for the command-line tools, and [status and error codes](errors.qmd#sec-errors) for every `PH_*` value.
+
+## Build and query a table in 15 lines {#sec-api-fifteen-lines}
+
+Each tab builds a table over the same eight 32-bit keys and looks up `42`. The keys include `0`, which a single-bank graph cannot place, so each tab uses a layout that accepts it. Where the interface exposes [FastRange]{.ph-term-tip data-ph-tip="fastrange"}, the tab asks for it. Two interfaces choose the layout themselves, and their tabs say so.
+
+::: {.panel-tabset}
+
+## C (`OnlineJit`)
+
+```c
+#include <stdio.h>
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+int main(void)
+{
+    const uint32_t Keys[8] = { 0, 17, 42, 99, 256, 1024, 4096, 65535 };
+    PH_ONLINE_JIT_CONTEXT *Context = NULL;
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    uint32_t Slot = UINT32_MAX;
+
+    int Ok = PhOnlineJitOpen(&Context) == 0 &&
+             PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashMultiplyShiftR,
+                                        Keys, 8,
+                                        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                                        &Table) == 0 &&
+             PhOnlineJitCompileTable(Context, Table, PhOnlineJitBackendAuto, 1,
+                                     PhOnlineJitMaxIsaAuto) == 0 &&
+             PhOnlineJitIndex32(Table, 42, &Slot) == 0;
+
+    printf("%u\n", Slot);                       // 2: the ascending rank of 42
+    PhOnlineJitReleaseTable(Table);
+    PhOnlineJitClose(Context);
+    return !Ok;
+}
+```
+
+CHM tables are [order-preserving]{.ph-term-tip data-ph-tip="order-preserving"}: by default a key's slot is its rank in ascending order. Full reference: [`PerfectHashOnlineJit.h`](c-online-jit.qmd#sec-api-c-online-jit).
+
+## C++17 (`PhDict`)
+
+```cpp
+#include <cstdio>
+#include <PerfectHash/PhDict.hpp>
+
+int main()
+{
+    using perfect_hash::PhDict;
+
+    const uint32_t Keys[8] = {0, 17, 42, 99, 256, 1024, 4096, 65535};
+
+    try {
+        const auto Dict = PhDict::Build(Keys, 8);   // Rows default to positions.
+        std::printf("%u %u\n",
+                    Dict.Find(uint32_t{42}),        // 2
+                    Dict.Find(uint32_t{43}));       // 4294967295: PhDict::Miss
+    } catch (const PhDict::Error &Failure) {
+        return Failure.Status;
+    }
+    return 0;
+}
+```
+
+`PhDict` always builds a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} index and verifies the key on every query. It has no FastRange option. Full reference: [`perfect_hash::PhDict`](cpp-and-cuda.qmd#sec-cpp-phdict).
+
+## CUDA C++17
+
+```cpp
+#include <cuda_runtime.h>
+#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
+
+namespace ph = perfecthash::cuda;
+
+// Table: the FastRange table from the C tab.  DeviceTable: a device copy
+// of PhOnlineJitGetCudaTableData.  DeviceKeys and DeviceSlots hold Count
+// elements.
+cudaError_t
+LookupOnGpu(PH_ONLINE_JIT_TABLE *Table, const void *DeviceTable,
+            const uint32_t *DeviceKeys, uint32_t *DeviceSlots, size_t Count)
+{
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor = {};
+    ph::PLAN Plan = {};
+
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    if (PhOnlineJitGetCudaTableDescriptor(Table, &Descriptor) != 0) {
+        return cudaErrorInvalidValue;
+    }
+
+    cudaError_t Status = ph::Prepare(Plan, Descriptor, Count, false);
+    if (Status == cudaSuccess) {
+        Status = ph::Launch(Plan, DeviceTable, DeviceKeys, DeviceSlots);
+    }
+    return Status == cudaSuccess ? cudaDeviceSynchronize() : Status;
+}
+```
+
+The table is solved on the host. `Prepare` selects a precompiled kernel for its shape and `Launch` runs the batch. To build on the device and call lookups from your own kernels, use [`static_mphf_ref`](cpp-and-cuda.qmd#sec-cuda-static-mphf-ref).
+
+## Python
+
+```python
+from perfecthash import build_table
+
+keys = [0, 17, 42, 99, 256, 1024, 4096, 65535]
+
+with build_table(keys, hash_function="MultiplyShiftR", fast_range=True) as table:
+    print(table.index(42))                      # 2
+    print(table.index_many(keys))               # [0, 1, 2, 3, 4, 5, 6, 7]
+    print(table.lookup_exact_many([42, 43]))    # [2, 4294967295]
+```
+
+`build_table` calls the same native library as the C tab and compiles the lookup in memory. Full reference: [Python API](python.qmd#sec-api-python).
+
+## WebAssembly
+
+```js
+import {
+  HASH_ID_BY_NAME, LAYOUT_CATALOG, PerfectHashWasmEngine, describeWasmStatus,
+} from "./perfecthash-wasm.mjs";
+
+// coreWasmSource: the bytes or URL of perfecthash-core.wasm.
+const keys = Uint32Array.of(0, 17, 42, 99, 256, 1024, 4096, 65535);
+const { E, memory } = await PerfectHashWasmEngine.create({ coreWasmSource });
+const keysPtr = E.PhWasmAlloc(keys.byteLength, 16);
+const outPtr = E.PhWasmAlloc(4, 8);
+new Uint32Array(memory.buffer, keysPtr, keys.length).set(keys);
+
+const status = E.PhWasmSolveChm01(
+  keysPtr, keys.length, 4, HASH_ID_BY_NAME.MultiplyShiftR,
+  LAYOUT_CATALOG.fastrange.flags, 512, 1n, outPtr);
+if (status !== 0) throw new Error(describeWasmStatus(status));
+
+const table = new DataView(memory.buffer).getUint32(outPtr, true);
+console.log(E.PhWasmLookup32(table, 42) >>> 0);   // 2
+```
+
+The module solves inside its own linear memory. Nothing native is loaded. Full reference: [WebAssembly](wasm.qmd#sec-api-wasm).
+
+## Rust
+
+```rust
+use perfecthash::{Context, Error};
+
+fn main() -> Result<(), Error> {
+    let keys = [0u32, 17, 42, 99, 256, 1024, 4096, 65535];
+    let table = Context::new()?.builder().compile(&keys)?;
+
+    let mut slots = [0u32; 8];
+    table.index_many(&keys, &mut slots)?;
+
+    assert_eq!(table.index(42), slots[2]);
+    assert_eq!(table.lookup_one(42)?, Some(slots[2]));
+    assert_eq!(table.lookup_one(43)?, None);
+    Ok(())
+}
+```
+
+The default builder compiles a bipartite `Chm01` table, which accepts key `0`. The safe crate has no FastRange switch. Reach `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` through `perfecthash-sys`. Full reference: [Rust](rust.qmd#sec-api-rust).
+
+:::
+
+## Shared ABI and concurrency contract {#sec-api-contract}
+
+The rules in this section hold for every interface built on the native online library: both C headers, `PhDict`, `PhString`, Python and Rust. The WebAssembly module has its own ABI number and status enum, and the same threading and membership rules.
+
+### ABI versions {#sec-api-abi}
+
+| Call | Constant | Value | Covers |
+|---|---|---|---|
+| `PhOnlineJitGetHashAbiVersion()` | `PH_ONLINE_JIT_HASH_ABI_VERSION` | 3 | The meaning of `PH_ONLINE_JIT_HASH_FUNCTION` values, and of the seeds, masks and geometry in `PH_ONLINE_JIT_TABLE_INFO` and `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`. |
+| `PhOnlineRawdogGetHashAbiVersion()` | `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` | 2 | The meaning of `PH_ONLINE_RAWDOG_HASH_FUNCTION` values. |
+| `PhWasmGetAbiVersion()` | | 1 | The WebAssembly exports, `PH_WASM_TABLE_DESCRIPTOR` and the `.phwasm1` bundle layout. |
+
+: ABI version calls. {#tbl-api-abi}
+
+Compare the call's result with the header constant once, at load time, whenever the library and the caller can come from different builds: a dynamically loaded library, a prebuilt SDK, a foreign-language binding. A mismatch means a hash ID or a descriptor field can mean something different on the two sides. A table would still build and then return wrong slots.
+
+Several layers already perform this check:
+
+| Layer | Check |
+|---|-----|
+| Python package | Calls `PhOnlineJitGetHashAbiVersion` when it loads the library and refuses a library that lacks the call. |
+| Rust crate | Checks in `Context::new` and returns `Error::IncompatibleAbi`. |
+| `static_mphf_ref::make` | Rejects a descriptor whose `HashAbiVersion` differs from the header's. |
+| PhDict image | Records the hash ABI in its header. `PhDictOpenBuffer` and `PhDictOpenFile` return `PH_DICT_INVALID_IMAGE` for a different value. |
+
+: Built-in ABI checks. {#tbl-api-abi-checks}
+
+C and C++ callers that link statically against headers from the same build do not need the check.
+
+### Readers and writers {#sec-api-concurrency}
+
+A table has two kinds of operation.
+
+| Kind | Operations | Rule |
+|---|---|---|
+| Read | Every lookup: `PhOnlineJitIndex32`, the batch and exact calls, `PhDictFind32`, `PhStringFind`, `Table.index` in Python, `Table::index` in Rust, a call through a borrowed `PH_ONLINE_JIT_INDEX32_FN`. | Any number of threads, concurrently, with no locks. |
+| Exclusive | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx`, `PhOnlineJitReleaseTable`, `PhOnlineRawdogCompileTable`, `PhOnlineRawdogReleaseTable`, `PhDictCompile`, `PhDictClose`, `PhStringDestroy`. | No read may be in flight on that table. |
+
+: Read and exclusive operations. {#tbl-api-concurrency}
+
+The reason is concrete: compiling replaces the executable code a reader may be running, and releasing frees it along with the table data. The library takes no reader lock, so the caller provides the exclusion.
+
+Create the table, compile it, then hand it to reader threads. A table published in that order needs no further synchronization. To change the key set, build and compile a new table, publish its pointer, wait until every reader that could hold the old pointer has finished, then release the old table. [Swapping tables under readers](../online-jit.qmd#sec-online-scalar-swap) shows the protocol.
+
+Serialize compiles on one table, because two at once can return `PH_E_TABLE_LOCKED` (`0xE0040223`). Serialize option changes and creates on one context as well. Use one context per building thread when builds run in parallel.
+
+The language bindings apply the same rule for you where they can. A Rust `Table` is immutable after `compile` and frees itself on drop. A Python `Table` compiles inside `build_table`. Closing a Python table while another thread queries it is still the caller's race to prevent.
+
+### Memory ownership {#sec-api-ownership}
+
+| Object | Owner | Released by |
+|---|---|---|
+| Context | Caller | `PhOnlineJitClose`, `PhOnlineRawdogClose` |
+| Table | Caller | `PhOnlineJitReleaseTable`, `PhOnlineRawdogReleaseTable` |
+| Input key array | Caller | Free it once the create returns. The table keeps what it needs. |
+| Borrowed scalar function pointer | Table | Dies at recompile or release. |
+| CUDA source, PTX text, table payload | Caller | `PhOnlineJitFreeCudaSource`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitFreeCudaTableData` |
+| Descriptor snapshot | Caller (plain struct) | Nothing. It is independent of the table. |
+| Device table from a device build | Caller | `PhOnlineJitReleaseCudaTable`, after the last kernel that reads it |
+| Verification arrays for exact lookup | Caller | Keep them alive and unchanged while lookups run. |
+| `PH_DICT` | Caller | `PhDictClose`. A borrowed buffer must outlive it. |
+| `PH_STRING_TABLE` | Caller | `PhStringDestroy` |
+
+: Ownership across the C interfaces. {#tbl-api-ownership}
+
+Release functions accept `NULL`. Release every table before closing the context that created it. The C++ owners, the Python `Table` and the Rust `Table` hold these handles and release them in a destructor, `close()` or `Drop`.
+
+### Error mapping {#sec-api-errors}
+
+The native library reports every failure as a negative `int32_t` [HRESULT]{.ph-term-tip data-ph-tip="hresult"}. Each binding translates that number into its own idiom and keeps the number available.
+
+| Interface | Success | Failure | Where the code is |
+|---|---|---|---|
+| C (`OnlineJit`, `Rawdog`) | `0` | Negative `int32_t` | The return value. |
+| C (`PhDict`) | `PH_DICT_SUCCESS` | `PH_DICT_*`, -1 through -6 | The return value. These are not HRESULT values. |
+| C (`PhString`) | Non-null table | `NULL` from `PhStringCreate` | Not reported. |
+| C++17 | Normal return | `PhDict::Error` (a `std::runtime_error`). `PhString` throws `std::invalid_argument`, `std::length_error` or `std::runtime_error`. | `PhDict::Error::Status` holds the `PH_DICT_*` code. |
+| CUDA runtime | `cudaSuccess` | `cudaError_t` | The return value. Device builds return the `PH_ONLINE_JIT_CUDA_E_*` values. |
+| Python | Normal return | `ValueError` for arguments rejected before the native call, `NotImplementedError` for unsupported combinations, `RuntimeError` for native failures | The `RuntimeError` message ends with `HRESULT 0x........`. |
+| WebAssembly | `PhWasmStatusOk` (0) | `PH_WASM_STATUS` values 1 through 9 | The return value. `describeWasmStatus(code)` gives the text. |
+| Rust | `Ok(T)` | `Err(Error)` | `Error::HResult(i32)` holds the value. `Error::description()` decodes common ones. |
+
+: How each interface reports failure. {#tbl-api-error-idioms}
+
+The same condition under each interface:
+
+| Condition | C HRESULT | `PhDict` | Python | WebAssembly | Rust |
+|---|---|---|---|---|---|
+| Invalid argument | `E_INVALIDARG` (`0x80070057`) | `PH_DICT_INVALID_ARGUMENT` | `ValueError`, or `RuntimeError` with `0x80070057` | `PhWasmStatusInvalidArg` (1) | `Error::EmptyKeys`, `Error::LengthMismatch`, or `Error::HResult` |
+| Out of memory | `E_OUTOFMEMORY` (`0x8007000E`) | `PH_DICT_NO_MEMORY` | `RuntimeError` with `0x8007000E` | `PhWasmStatusOutOfMemory` (2) | `Error::AllocationFailed` or `Error::HResult` |
+| Duplicate keys | `PH_E_DUPLICATE_KEYS_DETECTED` (`0xE0040211`) | `PH_DICT_BUILD_FAILED` | `RuntimeError` with `0xE0040211` | `PhWasmStatusDuplicateKeys` (3) | `Error::HResult`, described as "duplicate keys" |
+| Attempt limit reached | `0xE0040082` | `PH_DICT_BUILD_FAILED` | `RuntimeError` with `0xE0040082` | `PhWasmStatusSolveFailed` (6) | `Error::HResult`, "maximum solve attempts reached" |
+| Search budget ended with no graph | `0xE0040081` | | `RuntimeError` with `0xE0040081` | `PhWasmStatusSolveFailed` (6) | `Error::HResult`, "no solution found" |
+| Key `0` in a single-bank graph | `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`) | Cannot occur | `RuntimeError` with `0xE004038F` | `PhWasmStatusZeroKeyUnsupported` (4) | Cannot occur with the default builder |
+| Table busy | `PH_E_TABLE_LOCKED` (`0xE0040223`) | | `RuntimeError` with `0xE0040223` | | `Error::HResult`, "table locked" |
+| Not supported | `PH_E_NOT_IMPLEMENTED` (`0xE0040230`) | `PH_DICT_JIT_UNAVAILABLE` from `PhDictCompile` | `NotImplementedError` or `RuntimeError` | `PhWasmStatusUnsupportedHash` (9) | `Error::HResult` |
+| Key not in the set (exact lookup) | Success, slot `UINT32_MAX` | `PH_DICT_MISS` | `4294967295` in the result | | `None` from `lookup_one`, `MISS` from `lookup_exact` |
+
+: One condition, six idioms. An empty cell means the interface has no such state. {#tbl-api-error-map}
+
+Two rules cut across the table.
+
+A miss is a result. Exact lookups succeed and report absence with the sentinel `UINT32_MAX` (`PH_DICT_MISS`, `PH_STRING_MISS`, `MISS`). Reserve that value. Do not use it as a row or payload.
+
+Informational codes become failures in the online C headers. Solver outcomes such as `PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION` (`0x60040081`) are positive numbers inside the library. The online headers return them with the high bit set (`0xE0040081`), so `Result < 0` catches every failure. The core COM ABI returns them unchanged. [How the online API normalizes results](errors.qmd#sec-errors-online-normalization) has the full list.
+
+## Architecture across languages {#sec-api-architecture}
+
+There are three implementation families. Knowing which one an interface belongs to tells you what it can and cannot do.
+
+| Family | Members | Solver | Lookup code |
+|---|---|---|---|
+| Native online library | `PerfectHashOnlineRawdog.h`, `PerfectHashOnlineJit.h`, `PhDict`, `PhString`, Python `perfecthash`, Rust `perfecthash` and its [raw FFI crate]{.ph-term-tip data-ph-tip="perfecthash-sys"} `perfecthash-sys` | The C library, in process | [RawDog]{.ph-term-tip data-ph-tip="rawdog-jit"} or LLVM machine code, or the portable C path |
+| Freestanding WebAssembly | `perfecthash-core.wasm`, `perfecthash-wasm.mjs`, `PerfectHashWasm.h` | A separate C solver compiled to WebAssembly | Generated WebAssembly, scalar and SIMD128 |
+| Generated source | `PerfectHashCreate` output for C, C++17, Rust and SystemVerilog, and CUDA source or PTX from a table | None at run time | Plain source or PTX with the table baked in |
+
+: Implementation families. {#tbl-api-families}
+
+The Python and Rust bindings are thin. The Python package loads the online library with `ctypes` and calls `PerfectHashOnlineJit.h` functions directly. The Rust `perfecthash-sys` crate declares the same functions as `extern "C"`, and the safe `perfecthash` crate wraps them in owning types. Neither reimplements a hash function or a solver. Both run the same solver and install the same lookup code as a C caller. A feature appears in a binding when someone wraps the corresponding C call, which is why the C header is always the superset: FastRange bank options, best-graph search, 128-bit keys and the CUDA exports are reachable from Rust today only through `perfecthash-sys`.
+
+WebAssembly and generated code stand alone. The WebAssembly core cannot load the native library, so it carries its own `Chm01` and CompactPilot solvers behind the C ABI in `PerfectHashWasm.h`, with its own status enum and ABI number. Generated tables need nothing at run time: the hash routine, the seeds and the table are constants in your binary. Both families use the same six hash functions and the same table layouts as the native library, so a table generated offline can be packed into a `.phwasm1` bundle with `pack_wasm_bundle_from_cpp_header`.
+
+GPU code reads tables and can also build them. Device views and the CUDA runtime consume a descriptor and a payload. Those come from a host table (`PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`) or from a device build in `PerfectHashCuda`. The descriptor carries `HashAbiVersion`, which ties a device view to the library that produced the table.
+
+### Binding a new language {#sec-api-new-binding}
+
+A binding for another language, Go for example, should follow the Python and Rust pattern and bind `PerfectHashOnlineJit.h`. The header uses only `<stdint.h>` types, opaque pointers and plain structs, so `cgo` or any C FFI can call it without the Windows-style types in `PerfectHash.h`. A binding that covers these points behaves like the existing ones:
+
+| Concern | What the binding does |
+|---|-----|
+| ABI check | Call `PhOnlineJitGetHashAbiVersion` at load and compare it with the constant the binding was written against. |
+| Ownership | Wrap each context and table in an owning type whose finalizer or `Close` calls the matching release function, and make the table type keep its context alive. |
+| Errors | Map negative results to the language's error type and keep the 32-bit value. |
+| Key arrays | Copy or pin them for the duration of a create call only. The table does not retain them. |
+| Compilation | Compile inside the constructor, before the table is visible to other threads, and expose no recompile on a shared table. |
+| Membership | Offer unchecked and exact lookups as separate methods, and return the language's "absent" value for `UINT32_MAX` from the exact ones. |
+| Batches | Expose batch calls over contiguous arrays. Per-key FFI calls cost more than the lookup. |
+
+: Contract for a new binding. {#tbl-api-new-binding}
+
+No such binding ships in the repository today. The table above is the contract the two existing bindings implement.

@@ -1,0 +1,832 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+"""Sync advisor assets, render the PerfectHash Quarto User Guide, and verify outputs."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import quote, urljoin
+
+from perfecthash.advisor import (
+    advise_configuration,
+    load_advisor_catalog,
+    load_advisor_raw_dict,
+)
+
+from .._repo import resolve_repo_root
+from ..dev.wasm_build import build_wasm_assets
+from .build_research_catalog import (
+    FORBIDDEN_PUBLIC_TERMS,
+    render_research_markdown_for_llms,
+    sync_research_catalog_files,
+)
+from .research_tooltips import RESEARCH_TOOLTIPS
+from .stage_research_assets import (
+    EXHIBITS_MANIFEST_PATH,
+    load_papers_manifest,
+    stage_all_research_assets,
+)
+
+REPO_ROOT = resolve_repo_root()
+GUIDE_DIR = REPO_ROOT / "docs" / "guide"
+PYTHON_SRC = REPO_ROOT / "python"
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+DEFAULT_OUTPUT = GUIDE_DIR / "_site"
+DEFAULT_SITE_URL = "https://perfecthash.trent.me"
+DEFAULT_CNAME = "perfecthash.trent.me"
+
+
+def sync_advisor_assets() -> Path:
+    """Write advisor-data.js from python/perfecthash/advisor_data.json."""
+    raw = load_advisor_raw_dict()
+    assets_dir = GUIDE_DIR / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    target = assets_dir / "advisor-data.js"
+    payload = json.dumps(raw, indent=2, sort_keys=False)
+    content = (
+        "// Auto-generated from advisor_data.json by perfecthash.docs.site.\n"
+        "// Run `ph docs sync` after updates.\n"
+        f"globalThis.PERFECTHASH_ADVISOR_CATALOG = {payload};\n"
+    )
+    target.write_text(content, encoding="utf-8")
+    return target
+
+
+_RAW_HTML_BLOCK_RE = re.compile(r"```\{=html\}\n.*?\n```\n?", re.DOTALL)
+_QUARTO_DIV_RE = re.compile(r"^:::+.*$", re.MULTILINE)
+_REL_LINK_RE = re.compile(r"\]\(([\w./-]+)\.(?:qmd|html)([?#][^)]+)?\)")
+
+
+def _clean_qmd_for_llm(text: str, base_url: str) -> str:
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            text = text[end + 5 :]
+    text = _RAW_HTML_BLOCK_RE.sub("", text)
+    text = _QUARTO_DIV_RE.sub("", text)
+    text = _REL_LINK_RE.sub(
+        lambda m: f"]({urljoin(base_url + '/', m[1] + '.html')}{m[2] or ''})",
+        text,
+    )
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+# Preserve the original reading order and task-oriented labels.
+_CURATED_TITLES = {
+    "index.qmd": "Home & Execution Model Overview",
+    "install.qmd": "Install and Build Profiles",
+    "quickstart.qmd": "Five-Minute Quickstart",
+    "advisor.qmd": "Interactive Configuration Advisor",
+    "benchmark/index.qmd": "Interactive Mobile & WebAssembly Benchmark Lab",
+    "research/index.qmd": "Research, Lineage & Novel Contributions Hub (1960-2026)",
+    "when-to-use.qmd": "When & When Not to Use PerfectHash (SOTA Wins & Alternatives)",
+    "algorithms.qmd": (
+        "Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)"
+    ),
+    "hash-functions.qmd": "Curated Hash Functions and Odd Seed Rules",
+    "key-widths.qmd": "Key Widths and Injective 64/128-bit Downsizing",
+    "checked-lookups.qmd": "Pure Perfect Hash vs. Exact Membership Verification",
+    "cache-locality.qmd": "Cache-Locality Search (--FindBestGraph)",
+    "offline-codegen.qmd": "Offline CLI and Generated C/C++17/Rust/Binary Artifacts",
+    "online-jit.qmd": "Online Runtime and RawDog / LLVM JIT (C & C++17)",
+    "python-guide.qmd": "Python CLI (ph) and Programmatic API (build_table)",
+    "cuda-gpu.qmd": "CUDA GPU Solving and Device Lookups",
+    "strings-and-prefixes.qmd": (
+        "Byte Strings and Prefix Matching (PhString & PhPrefix)"
+    ),
+    "playbooks.qmd": "Examples Overview & 18-Workload Matrix",
+    "examples-databases.qmd": "Examples: Databases & GPU Joins",
+    "examples-ai-llm.qmd": "Examples: LLM Tokenizers & Inference Kernels",
+    "examples-net-hft.qmd": "Examples: Networking (IPv6/XDP), HFT & FPGA RTL",
+    "examples-hpc-systems.qmd": (
+        "Examples: HPC Sparse/k-mers, Game Engines & Persistent Mmap"
+    ),
+    "agent-guide.qmd": "Agent & Automation Integration",
+    "reference.qmd": "CLI Flag, Header, and Error Reference",
+    "glossary.qmd": "Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation",
+}
+
+
+def _chapter_title(source: Path) -> str:
+    """Read a plain Quarto front-matter title or Markdown level-one heading."""
+    text = source.read_text(encoding="utf-8")
+    if text.startswith("---\n"):
+        meta, _, text = text[4:].partition("\n---")
+        for key in ("title", "pagetitle"):
+            match = re.search(rf"^{key}:[ \t]*(.+)$", meta, re.MULTILINE)
+            if match:
+                return match[1].strip().strip("\"'")
+    heading = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+    if heading:
+        return re.sub(r"\s+\{[^}]+\}\s*$", "", heading[1]).strip()
+    return source.stem.replace("-", " ").title()
+
+
+def _chapters() -> list[tuple[str, str, Path]]:
+    """Discover source chapters, excluding Quarto partials and build caches."""
+    sources = {}
+    for source in GUIDE_DIR.rglob("*.qmd"):
+        rel = source.relative_to(GUIDE_DIR)
+        if not any(part.startswith((".", "_")) for part in rel.parts):
+            sources[rel.as_posix()] = source
+    chapters = []
+    for name in [*_CURATED_TITLES, *sorted(sources.keys() - _CURATED_TITLES.keys())]:
+        if name not in sources:
+            continue
+        source = sources[name]
+        title = _CURATED_TITLES.get(name) or _chapter_title(source)
+        href = Path(name).with_suffix(".html").as_posix()
+        if href.endswith("/index.html"):
+            href = href.removesuffix("index.html")
+        chapters.append((href, title, source))
+    return chapters
+
+
+def _build_llms_txt(site_url: str) -> tuple[str, str]:
+    catalog = load_advisor_catalog()
+    base = site_url.rstrip("/")
+
+    chapters = _chapters()
+
+    llms_lines = [
+        "# PerfectHash User Guide & Configuration Advisor",
+        "",
+        (
+            "> High-performance static, online-JIT (RawDog & LLVM), "
+            "persistent-mmap, and CUDA GPU perfect hashing library for "
+            "32-bit, 64-bit, 128-bit, and byte-string/prefix key sets."
+        ),
+        "",
+        "## Machine-Readable Agent Endpoints",
+        (
+            f"- [Advisor Schema & Decision Tree JSON]({base}/advisor-schema.json): "
+            "Full 9-question decision tree, SOTA exit-ramps, pipeline stages, "
+            "and 12 presets."
+        ),
+        (
+            f"- [Preset Recommendations JSON]({base}/advisor-presets.json): "
+            "Complete recommendations, footprints, CLI flags, and code snippets."
+        ),
+        (
+            f"- [Full Single-File Documentation Corpus]({base}/llms-full.txt): "
+            "Concatenated user guide text for LLM context ingestion."
+        ),
+        (
+            "- Local CLI equivalent: `ph advise --schema` or "
+            "`ph advise --preset <id> --format json`"
+        ),
+        "",
+        "## Task Router & 6-Stage Architecture",
+        (
+            "- When & when not to use PerfectHash (SOTA wins, crossover K*, and "
+            "exit-ramps for mutable sets, dense IDs, one-shot joins, IPv6 LPM, "
+            "3D voxels, boolean filters): `ph advise --workload-fit ...` "
+            f"([When & When Not to Use PerfectHash]({base}/when-to-use.html))"
+        ),
+        (
+            "- Ahead-of-time C/C++17/Rust/binary/RTL codegen: "
+            "`PerfectHashCreate` / `ph create` "
+            f"([Offline CLI & Codegen]({base}/offline-codegen.html))"
+        ),
+        (
+            "- Runtime in-memory x86-64/ARM64 RawDog or LLVM JIT: "
+            "`PerfectHashOnlineJit.h` "
+            f"([Online Runtime & JIT]({base}/online-jit.html))"
+        ),
+        (
+            "- Python in-process native tables: `perfecthash.build_table()` "
+            f"([Python CLI & API]({base}/python-guide.html))"
+        ),
+        (
+            "- ~2.68 bits/key minimal perfect hashing & full-entropy 64-bit keys: "
+            "`CompactPilot` / `pilot_mphf` "
+            f"([Algorithms & Table Layouts]({base}/algorithms.html))"
+        ),
+        (
+            "- Smooth ~2.10N sizing without 4x power-of-two cliffs (zero-key safe): "
+            "`--UseFastRange` "
+            f"([Algorithms & Table Layouts]({base}/algorithms.html))"
+        ),
+        (
+            "- Rejecting non-member queries (`UINT32_MAX` on miss): slot-ordered "
+            "`OrderedKeys` & `PhOnlineJitLookupExact32/64` "
+            f"([Exact Membership]({base}/checked-lookups.html))"
+        ),
+        (
+            "- 64-bit & 128-bit UUID/IPv6/GUID projection: `PhDownsizeKeys128` "
+            f"([Key Widths & Downsizing]({base}/key-widths.html))"
+        ),
+        (
+            "- Byte strings & longest-prefix BPE tokenizers: `PhString` / `PhPrefix` "
+            f"([Strings & Prefixes]({base}/strings-and-prefixes.html))"
+        ),
+        (
+            "- GPU solving (`Chm02`) & zero-copy CUDA device tables: "
+            "`PerfectHashCudaDeviceView.cuh` "
+            f"([CUDA GPU Solving & Lookup]({base}/cuda-gpu.html))"
+        ),
+        (
+            "- Cache-line & GPU-sector graph search: `--FindBestGraph` "
+            f"([Cache-Locality Search]({base}/cache-locality.html))"
+        ),
+        (
+            "- Definitions of K* (break-even pass count), bpk, CHM peeling, "
+            "CompactPilot, RawDog JIT, and SOTA baselines: "
+            f"[Glossary & Notation]({base}/glossary.html)"
+        ),
+        (
+            "- 1960-2026 perfect hashing & fast hash function literature, "
+            "80 primary PDFs, CMPH/nbperf code autopsies, SOTA benchmarks, "
+            "and 8 novel PerfectHash contributions: "
+            f"[Research, Lineage & Novel Contributions]({base}/research/)"
+        ),
+        "",
+        "## Guide Chapters",
+    ]
+    for href, title, _ in chapters:
+        llms_lines.append(f"- [{title}]({base}/{href})")
+
+    llms_lines.extend(
+        ["", "## Workload Presets (`ph advise --preset <id> --format json`)"]
+    )
+    for p in catalog.presets:
+        llms_lines.append(
+            f"- `{p.id}` ({p.title}, ~{p.key_count:,} keys): {p.summary} "
+            f"[Preset link]({base}/advisor.html?preset={p.id})"
+        )
+
+    full_lines = [*llms_lines, "", "---", ""]
+    for href, title, qmd_path in chapters:
+        if href == "research/":
+            body = render_research_markdown_for_llms(base)
+        else:
+            chapter_base = (base + "/" + href).rsplit("/", 1)[0]
+            body = _clean_qmd_for_llm(
+                qmd_path.read_text(encoding="utf-8"), chapter_base
+            )
+        full_lines.extend([f"# {title} ({base}/{href})", "", body, "", "---", ""])
+
+    return "\n".join(llms_lines) + "\n", "\n".join(full_lines) + "\n"
+
+
+_RAW_GUIDE = "https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/"
+_APP_PAGES = {"advisor.html", "benchmark/index.html", "research/index.html"}
+_REDIRECT_RE = re.compile(r"""<meta\b[^>]*\bhttp-equiv\s*=\s*["']refresh["']""", re.I)
+_ASSET_RE = re.compile(r"""(<[a-z][^<>]*?\s(?:src|href)\s*=\s*["'])assets/""", re.I)
+_TITLE_RE = re.compile(
+    r"""<header\b[^>]*\bid=["']title-block-header["'][^>]*>.*?</header>""",
+    re.DOTALL,
+)
+_CALLOUT = '<div class="ph-agent-source-callout"'
+
+
+def _is_guide_page(text: str, rel_html: Path) -> bool:
+    return not (
+        rel_html.as_posix().startswith(("pdf-viewer/", "research/exhibits/"))
+        or _REDIRECT_RE.search(text)
+    )
+
+
+def _raw_source_url(rel_html: Path) -> str:
+    return _RAW_GUIDE + quote(rel_html.with_suffix(".qmd").as_posix())
+
+
+def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
+    """Fix nested asset URLs and add source links once, after Quarto renders."""
+    if not _is_guide_page(text, rel_html):
+        return text
+    prefix = "../" * (len(rel_html.parts) - 1)
+    if prefix:
+        text = _ASSET_RE.sub(lambda m: f"{m[1]}{prefix}assets/", text)
+
+    raw = _raw_source_url(rel_html)
+    base = html.escape(site_url.rstrip("/"), quote=True)
+    links = [
+        '<link rel="alternate" type="text/markdown" '
+        f'title="Raw Quarto Markdown Source" href="{raw}" />',
+        '<link rel="llms-txt" type="text/plain" '
+        f'title="PerfectHash LLM Index" href="{base}/llms.txt" />',
+        '<link rel="llms-full-txt" type="text/plain" '
+        f'title="PerfectHash Full Documentation Corpus" href="{base}/llms-full.txt" />',
+    ]
+    head, end, rest = text.partition("</head>")
+    if not end:
+        raise RuntimeError(f"{rel_html} has no closing head tag.")
+    text = (
+        head + "".join(link + "\n" for link in links if link not in head) + end + rest
+    )
+
+    if rel_html.as_posix() in _APP_PAGES or _CALLOUT in text:
+        return text
+    main = re.search(r"<main\b[^>]*>", text)
+    if not main:
+        raise RuntimeError(f"{rel_html} has no main content element.")
+    title = _TITLE_RE.search(text, main.end())
+    offset = (title or main).end()
+    note = (
+        f'\n{_CALLOUT} role="note" aria-label="Agent plain-text source">\n'
+        "  <strong>Agents:</strong> For a more token-efficient plain-text version "
+        f'of this page, fetch the <a href="{raw}">raw Quarto source</a> or read '
+        f'<a href="{prefix}llms.txt"><code>llms.txt</code></a>.\n'
+        "</div>\n"
+    )
+    return text[:offset] + note + text[offset:]
+
+
+def _check_guide_html(text: str, rel_html: Path) -> None:
+    """Verify a chapter's source links against the precise source path."""
+    if not _is_guide_page(text, rel_html):
+        return
+    source = GUIDE_DIR / rel_html.with_suffix(".qmd")
+    if not source.is_file():
+        raise RuntimeError(f"{rel_html} has no Quarto source at {source}.")
+    head = re.search(r"<head\b[^>]*>(.*?)</head>", text, re.DOTALL)
+    raw = _raw_source_url(rel_html)
+    if not head or re.findall(
+        r'<link rel="alternate" type="text/markdown"[^>]* href="([^"]+)"', head[1]
+    ) != [raw]:
+        raise RuntimeError(f"{rel_html} needs a Markdown alternate link to {raw}.")
+    for rel in ("llms-txt", "llms-full-txt"):
+        if head[1].count(f'<link rel="{rel}"') != 1:
+            raise RuntimeError(f"{rel_html} needs exactly one {rel} link.")
+    if rel_html.as_posix() not in _APP_PAGES and text.count(_CALLOUT) != 1:
+        raise RuntimeError(f"{rel_html} needs exactly one ph-agent-source-callout.")
+
+
+def _tooltip_keys(*, benchmark: bool = False) -> set[str]:
+    keys = set(RESEARCH_TOOLTIPS)
+    filenames = ["ph-glossary-tips.js"]
+    if benchmark:
+        # The benchmark registers its own terms only on its app page.
+        filenames.append("ph-benchmark.js")
+    for name in filenames:
+        source = GUIDE_DIR / "assets" / name
+        if not source.is_file():
+            continue
+        text = source.read_text(encoding="utf-8")
+        if name == "ph-benchmark.js":
+            text = text.partition("const TERM_TOOLTIPS = {")[2].partition("\n  };")[0]
+        keys.update(re.findall(r"""["']([\w.-]+)["']\s*:\s*\{""", text))
+    return keys
+
+
+def _write_redirect_stub(dest: Path, target_rel: str, title: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    safe_target = html.escape(target_rel, quote=True)
+    safe_title = html.escape(title)
+    dest.write_text(
+        f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Redirecting to {safe_title}</title>
+  <meta http-equiv="refresh" content="0; url={safe_target}" />
+  <link rel="canonical" href="{safe_target}" />
+  <script>location.replace({json.dumps(target_rel)});</script>
+</head>
+<body>
+  <p>Redirecting to <a href="{safe_target}">{safe_title}</a>...</p>
+</body>
+</html>
+""",
+        encoding="utf-8",
+    )
+
+
+def _validate_safe_output_dir(output_abs: Path) -> None:
+    """Refuse to delete repository source directories or unrelated non-empty paths."""
+    protected = (REPO_ROOT.resolve(), GUIDE_DIR.resolve(), PYTHON_SRC.resolve())
+    for p in protected:
+        if output_abs == p or p.is_relative_to(output_abs):
+            msg = f"Refusing unsafe output overlapping source tree: {output_abs}"
+            raise ValueError(msg)
+    if (output_abs / ".git").exists() or (output_abs / "_quarto.yml").exists():
+        msg = (
+            f"Refusing to overwrite repository or Quarto source directory: {output_abs}"
+        )
+        raise ValueError(msg)
+    if output_abs.exists():
+        if not output_abs.is_dir():
+            raise ValueError(f"Output path exists and is not a directory: {output_abs}")
+        entries = list(output_abs.iterdir())
+        has_site_marker = (
+            (output_abs / ".nojekyll").is_file()
+            or (output_abs / "advisor-schema.json").is_file()
+            or (output_abs / "search.json").is_file()
+        )
+        if entries and not has_site_marker:
+            msg = (
+                f"Refusing to delete non-empty directory without docs build markers: "
+                f"{output_abs}"
+            )
+            raise ValueError(msg)
+
+
+def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
+    output_abs = output_dir.resolve()
+    _validate_safe_output_dir(output_abs)
+    sync_advisor_assets()
+    sync_research_catalog_files()
+    wasm_dir = GUIDE_DIR / "assets" / "wasm"
+    build_wasm_assets(wasm_dir, verify=True)
+    quarto_bin = shutil.which("quarto")
+    if not quarto_bin:
+        raise RuntimeError("quarto CLI not found on PATH.")
+
+    if output_abs.exists():
+        shutil.rmtree(output_abs)
+    output_abs.parent.mkdir(parents=True, exist_ok=True)
+
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
+
+    cmd = [
+        quarto_bin,
+        "render",
+        str(GUIDE_DIR),
+        "--output-dir",
+        str(output_abs),
+    ]
+    subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=True)
+
+    # Emit machine-readable agent endpoints
+    raw_catalog = load_advisor_raw_dict()
+    (output_abs / "advisor-schema.json").write_text(
+        json.dumps(raw_catalog, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    catalog = load_advisor_catalog()
+    preset_bundle = {
+        "schema_version": catalog.schema_version,
+        "presets": [
+            advise_configuration(preset=p.id).model_dump() for p in catalog.presets
+        ],
+    }
+    (output_abs / "advisor-presets.json").write_text(
+        json.dumps(preset_bundle, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    llms_txt, llms_full_txt = _build_llms_txt(site_url)
+    (output_abs / "llms.txt").write_text(llms_txt, encoding="utf-8")
+    (output_abs / "llms-full.txt").write_text(llms_full_txt, encoding="utf-8")
+
+    # GitHub Pages markers & legacy route redirects
+    (output_abs / ".nojekyll").write_text("", encoding="utf-8")
+    if cname:
+        (output_abs / "CNAME").write_text(f"{cname.strip()}\n", encoding="utf-8")
+
+    _write_redirect_stub(
+        output_abs / "documentation" / "index.html",
+        "../index.html",
+        "PerfectHash User Guide",
+    )
+    _write_redirect_stub(
+        output_abs / "functions" / "index.html",
+        "../hash-functions.html",
+        "Curated Hash Functions",
+    )
+    _write_redirect_stub(
+        output_abs / "when-not-to-use.html",
+        "when-to-use.html#sec-when-not-to-use",
+        "When & When Not to Use PerfectHash",
+    )
+    _write_redirect_stub(
+        output_abs / "benchmark.html",
+        "benchmark/",
+        "Mobile & WebAssembly Benchmark",
+    )
+    _write_redirect_stub(
+        output_abs / "research.html",
+        "research/",
+        "Research, Lineage & Novel Contributions",
+    )
+
+    for page in sorted(output_abs.rglob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        updated = _prepare_guide_html(text, page.relative_to(output_abs), site_url)
+        if updated != text:
+            page.write_text(updated, encoding="utf-8")
+
+    stage_all_research_assets(output_abs)
+
+
+def check_site(output_dir: Path) -> None:
+    """Validate rendered HTML chapters, internal relative links, and JSON endpoints."""
+    output_abs = output_dir.resolve()
+    required_files = [
+        *(
+            source.relative_to(GUIDE_DIR).with_suffix(".html").as_posix()
+            for _, _, source in _chapters()
+        ),
+        "advisor-schema.json",
+        "advisor-presets.json",
+        "llms.txt",
+        "llms-full.txt",
+        ".nojekyll",
+        "assets/advisor-data.js",
+        "assets/comic-mono.css",
+        "assets/fonts/ComicMonoNerdFontComplete.woff2",
+        "assets/fonts/ComicMonoBoldNerdFontComplete.woff2",
+        "assets/fonts/ComicMonoNerdFontComplete.ttf",
+        "assets/fonts/ComicMonoBoldNerdFontComplete.ttf",
+        "assets/fonts/ibm-plex-sans-latin-wght-normal.woff2",
+        "assets/ph-advisor.js",
+        "assets/ph-advisor.css",
+        "assets/ph-benchmark.js",
+        "assets/ph-benchmark.css",
+        "assets/ph-tooltips.css",
+        "assets/ph-tooltips.js",
+        "assets/ph-research.css",
+        "assets/ph-research.js",
+        "assets/research-data.js",
+        "pdf-viewer/web/viewer.html",
+        "pdf-viewer/web/local-config.js",
+        "pdf-viewer/build/pdf.mjs",
+        "pdf-viewer/build/pdf.worker.mjs",
+        "assets/wasm/perfecthash-core.wasm",
+        "assets/wasm/perfecthash-aot-fixtures.wasm",
+        "assets/wasm/perfecthash-wasm.mjs",
+        "assets/wasm/rawdog-wasm-jit.mjs",
+        "assets/wasm/benchmark-worker.mjs",
+        "assets/wasm/fixtures/manifest.json",
+        "assets/wasm/fixtures/HologramWorld-31016.keys",
+        "assets/wasm/fixtures/mshtml-37209.keys",
+        "assets/site-analytics.js",
+    ]
+    missing = [rel for rel in required_files if not (output_abs / rel).is_file()]
+    if missing:
+        raise RuntimeError(f"Rendered site is missing required artifacts: {missing}")
+
+    # Validate JSON endpoints
+    schema = json.loads(
+        (output_abs / "advisor-schema.json").read_text(encoding="utf-8")
+    )
+    presets = json.loads(
+        (output_abs / "advisor-presets.json").read_text(encoding="utf-8")
+    )
+    if len(schema.get("questions", [])) != 9:
+        raise RuntimeError("advisor-schema.json does not contain 9 questions.")
+    if len(presets.get("presets", [])) < 12:
+        raise RuntimeError(
+            "advisor-presets.json has fewer than 12 preset recommendations."
+        )
+
+    # Validate advisor and benchmark host mount markers
+    advisor_html = (output_abs / "advisor.html").read_text(encoding="utf-8")
+    if "data-ph-advisor" not in advisor_html:
+        raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
+    bench_page_html = (output_abs / "benchmark" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    if "data-ph-benchmark" not in bench_page_html:
+        raise RuntimeError(
+            "benchmark/index.html is missing data-ph-benchmark mount container."
+        )
+    research_page_html = (output_abs / "research" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    if "data-ph-research" not in research_page_html:
+        raise RuntimeError(
+            "research/index.html is missing data-ph-research mount container."
+        )
+
+    # Validate hardened PDF.js viewer overlay, staged primary PDFs, and code exhibits
+    viewer_html = (output_abs / "pdf-viewer" / "web" / "viewer.html").read_text(
+        encoding="utf-8"
+    )
+    if 'src="local-config.js"' not in viewer_html:
+        raise RuntimeError("pdf-viewer/web/viewer.html is missing local-config.js.")
+    if "connect-src 'self' blob: data:;" not in viewer_html:
+        raise RuntimeError(
+            "pdf-viewer/web/viewer.html is missing self-only connect-src CSP."
+        )
+
+    papers_manifest = load_papers_manifest()
+    for paper_id in sorted(papers_manifest.get("papers", {})):
+        pdf_file = output_abs / "research" / "papers" / f"{paper_id}.pdf"
+        if not pdf_file.is_file() or not pdf_file.read_bytes()[:5].startswith(b"%PDF-"):
+            raise RuntimeError(f"Missing or invalid staged research PDF: {pdf_file}")
+
+    exhibits_raw = json.loads(EXHIBITS_MANIFEST_PATH.read_text(encoding="utf-8"))
+    exhibit_files: list[Path] = []
+    for ex in exhibits_raw.get("exhibits", []):
+        ex_file = output_abs / "research" / "exhibits" / f"{ex['id']}.html"
+        if not ex_file.is_file():
+            raise RuntimeError(f"Missing staged research code exhibit: {ex_file}")
+        exhibit_files.append(ex_file)
+
+    # Verify GA4 loader is included once on every guide page and omitted on redirects
+    analytics_pattern = re.compile(
+        r"""<script\b[^>]*\ssrc=["']([^"']*site-analytics\.js)["']"""
+    )
+    for ex_file in exhibit_files:
+        if analytics_pattern.findall(ex_file.read_text(encoding="utf-8")):
+            rel_ex = ex_file.relative_to(output_abs)
+            raise RuntimeError(
+                f"Standalone iframe exhibit {rel_ex} must not load tracker."
+            )
+
+    redirect_files = {
+        (output_abs / "when-not-to-use.html").resolve(),
+        (output_abs / "benchmark.html").resolve(),
+        (output_abs / "research.html").resolve(),
+        (output_abs / "documentation" / "index.html").resolve(),
+        (output_abs / "functions" / "index.html").resolve(),
+    }
+    for redir in sorted(redirect_files):
+        if not redir.is_file():
+            rel_redir = redir.relative_to(output_abs)
+            raise RuntimeError(f"Missing redirect stub: {rel_redir}")
+        if analytics_pattern.findall(redir.read_text(encoding="utf-8")):
+            rel_redir = redir.relative_to(output_abs)
+            raise RuntimeError(f"Redirect stub {rel_redir} must not load tracker.")
+
+    # Fail on any unresolved Quarto cross-references and index HTML anchor IDs
+    xref_pattern = re.compile(r"\?@(?:sec|tbl|fig|eq)-[A-Za-z0-9_-]+")
+    id_pattern = re.compile(r'\bid="([^"]+)"')
+    html_ids: dict[Path, set[str]] = {}
+    unresolved_xrefs: list[str] = []
+    all_html_files = sorted(output_abs.rglob("*.html"))
+    link_pages = []
+    tip_keys = _tooltip_keys()
+    tip_pattern = re.compile(r"""<[^<>]*\sdata-ph-tip\s*=\s*["']([^"']*)["']""")
+    for html_file in all_html_files:
+        text = html_file.read_text(encoding="utf-8")
+        rel_html = html_file.relative_to(output_abs)
+        registry = (
+            _tooltip_keys(benchmark=True)
+            if rel_html.as_posix() == "benchmark/index.html"
+            else tip_keys
+        )
+        missing_tips = set(tip_pattern.findall(text)) - registry
+        if missing_tips:
+            raise RuntimeError(
+                f"Unknown tooltip keys in {rel_html}: {sorted(missing_tips)}"
+            )
+        if html_file in redirect_files:
+            link_pages.append(html_file)
+            continue
+        if not _is_guide_page(text, rel_html):
+            continue
+        link_pages.append(html_file)
+        _check_guide_html(text, rel_html)
+        expected_analytics = (
+            "../" * (len(rel_html.parts) - 1) + "assets/site-analytics.js"
+        )
+        if analytics_pattern.findall(text) != [expected_analytics]:
+            raise RuntimeError(
+                f"{rel_html} must load {expected_analytics} exactly once."
+            )
+        html_ids[html_file.resolve()] = set(id_pattern.findall(text))
+        for xref in xref_pattern.findall(text):
+            unresolved_xrefs.append(f"{rel_html}: {xref}")
+    if unresolved_xrefs:
+        sample = ", ".join(unresolved_xrefs[:10])
+        raise RuntimeError(f"Unresolved Quarto cross-references: {sample}")
+
+    # Check internal relative hrefs and #fragment targets across rendered HTML files
+    href_pattern = re.compile(r'href="([^"]+)"')
+    broken: list[str] = []
+    for html_file in link_pages:
+        text = html_file.read_text(encoding="utf-8")
+        rel_html = html_file.relative_to(output_abs)
+        for match in href_pattern.finditer(text):
+            raw_href = match.group(1)
+            if raw_href.startswith(
+                ("http://", "https://", "mailto:", "javascript:", "data:")
+            ):
+                continue
+            path_and_query, _, frag = raw_href.partition("#")
+            href = path_and_query.partition("?")[0]
+            # Allow external gh-pages /create/ companion route
+            if href.rstrip("/") in {"create", "./create", "/create", "../create"}:
+                continue
+            resolved = (
+                html_file.resolve() if not href else (html_file.parent / href).resolve()
+            )
+            if resolved.is_dir():
+                resolved = (resolved / "index.html").resolve()
+            if not resolved.exists():
+                broken.append(f"{rel_html} -> {raw_href}")
+            elif frag and resolved in html_ids and frag not in html_ids[resolved]:
+                broken.append(f"{rel_html} -> {raw_href} (missing #{frag})")
+
+    # Verify advisor_data.json preset doc_path targets as well
+    for preset in schema.get("presets", []):
+        doc_path = preset.get("doc_path", "")
+        if not doc_path:
+            continue
+        rel_path, _, frag = doc_path.partition("#")
+        target = (output_abs / rel_path).resolve()
+        if not target.is_file():
+            broken.append(f"advisor-schema.json ({preset.get('id')}) -> {doc_path}")
+        elif frag and target in html_ids and frag not in html_ids[target]:
+            pid = preset.get("id")
+            broken.append(
+                f"advisor-schema.json ({pid}) -> {doc_path} (missing #{frag})"
+            )
+
+    if broken:
+        sample = ", ".join(broken[:10])
+        raise RuntimeError(
+            f"Broken relative links in rendered site ({len(broken)}): {sample}"
+        )
+
+    # All public HTML, including the standalone viewer, exhibits and redirects.
+    public_scan_targets = [
+        *all_html_files,
+        output_abs / "assets" / "research-data.js",
+        output_abs / "llms.txt",
+        output_abs / "llms-full.txt",
+    ]
+    for scan_path in public_scan_targets:
+        bad = FORBIDDEN_PUBLIC_TERMS.search(scan_path.read_text(encoding="utf-8"))
+        if bad:
+            rel_scan = scan_path.relative_to(output_abs)
+            raise RuntimeError(
+                f"Forbidden confidential term {bad.group(0)!r} in {rel_scan}"
+            )
+
+    if (GUIDE_DIR / "api").exists():
+        from .inventory import check_api_coverage
+
+        missing_api = check_api_coverage(GUIDE_DIR)
+        if missing_api:
+            raise RuntimeError(
+                f"Undocumented API symbols ({len(missing_api)}): "
+                + ", ".join(missing_api)
+            )
+
+
+def sync_assets() -> None:
+    target = sync_advisor_assets()
+    cat_path, js_path = sync_research_catalog_files()
+    print(
+        f"Synced {target.relative_to(REPO_ROOT)}, "
+        f"{cat_path.relative_to(REPO_ROOT)}, and "
+        f"{js_path.relative_to(REPO_ROOT)}"
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+        help="Destination directory for rendered HTML site.",
+    )
+    parser.add_argument(
+        "--site-url",
+        default=DEFAULT_SITE_URL,
+        help="Canonical public site URL for llms.txt links.",
+    )
+    parser.add_argument(
+        "--cname",
+        default=DEFAULT_CNAME,
+        help="Custom domain written to CNAME (pass empty string to omit).",
+    )
+    parser.add_argument(
+        "--sync-only",
+        action="store_true",
+        help="Regenerate advisor and research data without rendering Quarto.",
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Only validate an already-rendered output directory.",
+    )
+    args = parser.parse_args()
+
+    if args.sync_only:
+        sync_assets()
+        return 0
+
+    try:
+        if not args.check_only:
+            build_site(
+                args.output,
+                site_url=args.site_url,
+                cname=args.cname or None,
+            )
+        check_site(args.output)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    print(f"Verified PerfectHash docs site at {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -51,18 +51,62 @@ $code-block-border-left: #0b7285;
   }
 }
 
-@media (max-width: 575.98px) {
+// Keep both link lists, the brand and the tools on one row above
+// Quarto's navbar-expand-lg breakpoint.
+@media (min-width: 992px) {
+  #quarto-header .navbar {
+    .navbar-brand {
+      font-size: clamp(1.05rem, 1.46vw, 1.3rem);
+      margin-inline-end: clamp(0.6rem, 1vw, 1.25rem);
+    }
+
+    .navbar-nav {
+      align-items: center;
+      margin: 0;
+      padding: 0;
+      column-gap: clamp(0px, 0.95vw - 0.7rem, 0.45rem);
+
+      .nav-link {
+        white-space: nowrap;
+        font-size: clamp(0.77rem, 0.32rem + 0.72vw, 1.03rem);
+        padding-inline: clamp(0.24rem, 1vw - 0.35rem, 0.72rem);
+      }
+    }
+  }
+}
+
+@media (max-width: 1199.98px) {
   #quarto-header .navbar {
     padding-inline: 0.5rem;
 
     .navbar-container {
       padding-inline: 0;
     }
+  }
+}
 
-    .navbar-brand {
-      margin-right: 0.4rem;
-      font-size: 1.1rem;
+// Scroll both lists together so the last links remain reachable on short screens.
+@media (max-width: 991.98px) {
+  #quarto-header .navbar-collapse {
+    max-height: calc(100vh - 8rem);
+    max-height: calc(100dvh - 8rem);
+
+    &.show {
+      overflow-y: auto;
     }
+
+    .navbar-nav-scroll {
+      margin: 0;
+      max-height: none;
+      overflow: visible;
+    }
+  }
+}
+
+@media (max-width: 575.98px) {
+  #quarto-header .navbar .navbar-brand {
+    margin-right: 0.4rem;
+    font-size: 1.1rem;
   }
 }
 
@@ -138,6 +182,129 @@ main {
       white-space: nowrap;
       overflow-wrap: normal;
     }
+  }
+}
+
+.ph-agent-source-callout {
+  margin-bottom: 1.2rem;
+  padding: 0.45rem 0.75rem;
+  border-inline-start: 3px solid rgba($link-color, 0.55);
+  background: rgba($link-color, 0.06);
+  color: $ph-muted;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+  }
+
+  code,
+  a[href$="llms.txt"] {
+    font-family: $font-family-monospace;
+    white-space: nowrap;
+  }
+}
+
+.ph-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  border: 1px solid $border-color;
+  border-radius: 0.6rem;
+  background: $code-block-bg;
+}
+
+[data-ph-filter-root] {
+  [data-ph-filter-query],
+  [data-ph-filter-field],
+  [data-ph-filter-btn] {
+    max-width: 100%;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid $border-color;
+    border-radius: 0.4rem;
+    background-color: $body-bg;
+    color: $body-color;
+    font-size: 0.9rem;
+
+    &:focus-visible {
+      outline: 2px solid $link-color;
+      outline-offset: 2px;
+    }
+  }
+
+  [data-ph-filter-query] {
+    flex: 1 1 22rem;
+    min-width: 0;
+    text-overflow: ellipsis;
+
+    &::placeholder {
+      color: $ph-muted;
+    }
+  }
+
+  [data-ph-filter-btn] {
+    border-radius: 999px;
+
+    &:hover {
+      border-color: $link-color;
+    }
+
+    &.active,
+    &[aria-pressed="true"] {
+      border-color: $link-color;
+      background-color: $link-color;
+      color: $body-bg;
+    }
+  }
+
+  [data-ph-filter-count] {
+    color: $ph-muted;
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.ph-severity-badge,
+.ph-hresult-code {
+  display: inline-block;
+  padding: 0.12em 0.6em;
+  border-radius: 999px;
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.ph-severity-badge {
+  font-weight: 600;
+}
+
+@each $label, $tone in $ph-severity-colors {
+  [data-severity="#{$label}" i] .ph-severity-badge,
+  .ph-severity-badge[data-severity="#{$label}" i] {
+    color: $tone;
+    background-color: rgba($tone, 0.11);
+  }
+}
+
+.ph-hresult-code {
+  font-family: $font-family-monospace;
+  color: $code-color;
+  background-color: $code-bg;
+}
+
+.ph-anchor-link {
+  padding-inline: 0.25em;
+  color: $ph-muted;
+  text-decoration: none;
+
+  &:hover,
+  &:focus-visible {
+    color: $link-color;
+    text-decoration: underline;
   }
 }
 
@@ -421,4 +588,22 @@ html[data-bs-theme="dark"] .ph-card-meta {
   margin: 0.25rem 0 0;
   font-size: 0.88rem;
   color: var(--phl-muted);
+}
+
+
+/* Prevent display math and wide prose tables from overflowing narrow mobile viewports */
+mjx-container[display="true"],
+.math.display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+@media (max-width: 640px) {
+  main.content table.table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
 }

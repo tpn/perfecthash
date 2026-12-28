@@ -421,16 +421,21 @@
     }
 
     const params = new URLSearchParams(window.location.search);
-    const initialDataset =
-      BUNDLED_DATASETS.find((d) => d.id === params.get("dataset"))?.id ||
-      "hologram-31016";
-    const initialDsMeta = BUNDLED_DATASETS.find((d) => d.id === initialDataset);
-    const initialHashObj =
-      HASH_CATALOG.find(
+    // Each workload fixes its key count. Accept a count alone for direct links.
+    const initialDsMeta =
+      BUNDLED_DATASETS.find((d) => d.id === params.get("dataset")) ||
+      BUNDLED_DATASETS.find((d) => (d.expectedCount ?? d.count) === Number(params.get("keys"))) ||
+      BUNDLED_DATASETS[0];
+    const initialDataset = params.get("dataset") === "custom" ? "custom" : initialDsMeta.id;
+    function hashFromUrl(key) {
+      return HASH_CATALOG.find(
         (h) =>
-          h.name.toLowerCase() === (params.get("hash") || "").toLowerCase() ||
-          String(h.id) === params.get("hash")
-      ) ||
+          h.name.toLowerCase() === (params.get(key) || "").toLowerCase() ||
+          String(h.id) === params.get(key)
+      );
+    }
+    const initialHashObj =
+      hashFromUrl("hash") ||
       HASH_CATALOG.find((h) => h.id === (initialDsMeta?.defaultHashId || 5)) ||
       HASH_CATALOG.find((h) => h.id === 5);
     const initialLayout =
@@ -441,7 +446,7 @@
       BENCHMARK_PRESETS[params.get("preset")]?.id ||
       (envInfo.isMobile ? "quick" : "standard");
     const initialSuite =
-      params.get("suite") === "hash_sweep" ? "hash_sweep" : "tier_matrix";
+      params.get("suite") === "hash_sweep" && !initialDsMeta.pilotOnly ? "hash_sweep" : "tier_matrix";
     const parsedAttempts = Number(params.get("attempts"));
     const hasExplicitUrlAttempts =
       params.has("attempts") &&
@@ -450,6 +455,7 @@
       ? parsedAttempts
       : recommendedSolveAttempts(initialSuite, initialHashObj.id);
 
+    const defaultTier = supportsWasmSimd128() ? "rawdog_wasm_simd128" : "rawdog_wasm_scalar";
     const state = {
       suiteMode: initialSuite, // "tier_matrix" | "hash_sweep"
       datasetId: initialDataset,
@@ -458,9 +464,10 @@
       presetId: initialPreset,
       maxSolveAttempts: initialMaxAttempts,
       solveCapEditedByUser: hasExplicitUrlAttempts,
-      contractMode: "both", // "both" | "throughput" | "latency"
-      deviceName: params.get("device") || envInfo.suggestedName,
-      deviceEditedByUser: Boolean(params.get("device")),
+      contractMode: ["throughput", "latency"].includes(params.get("contract"))
+        ? params.get("contract") : "both",
+      deviceName: params.get("device") ?? envInfo.suggestedName,
+      deviceEditedByUser: params.has("device"),
       customUpload: null, // parsed output of parseKeysOrBundle
       running: false,
       progress: null,
@@ -468,13 +475,13 @@
       report: null,
       hashSweepReports: null,
       sweepChmTables: {},
-      codeTierId: supportsWasmSimd128()
-        ? "rawdog_wasm_simd128"
-        : "rawdog_wasm_scalar",
-      codeHashId: initialHashObj.id,
-      codeLayoutId: initialLayout,
-      rawdogView: "c_equiv", // "c_equiv" | "wat_flat" | "js_hex" | "wat_sexpr"
-      chartMetric: "throughput", // "throughput" | "latency" | "footprint"
+      codeTierId: CODE_TIER_SPECS.find((t) => t.id === params.get("tier"))?.id ||
+        (initialDsMeta.pilotOnly ? "compact_pilot_wasm" : defaultTier),
+      codeHashId: hashFromUrl("codeHash")?.id ?? initialHashObj.id,
+      codeLayoutId: LAYOUT_CATALOG[params.get("codeLayout")]?.id || initialLayout,
+      rawdogView: RAWDOG_VIEW_SPECS.find((v) => v.id === params.get("codeView"))?.id || "c_equiv",
+      chartMetric: ["latency", "footprint"].includes(params.get("metric"))
+        ? params.get("metric") : "throughput",
       toast: "",
       workerReady: false,
       simdSupported: supportsWasmSimd128(),
@@ -624,7 +631,13 @@
 
     function syncUrlQuery() {
       const next = new URL(window.location.href);
+      function setIfChanged(key, value, implied = null) {
+        if (value === implied) next.searchParams.delete(key);
+        else next.searchParams.set(key, value);
+      }
       next.searchParams.set("dataset", state.datasetId);
+      // Dataset ID captures both the key count and the key distribution.
+      next.searchParams.delete("keys");
       next.searchParams.set(
         "hash",
         HASH_CATALOG.find((h) => h.id === state.hashFunctionId)?.name || "XorShiftMultiplyRX"
@@ -632,12 +645,18 @@
       next.searchParams.set("layout", state.layoutId);
       next.searchParams.set("preset", state.presetId);
       next.searchParams.set("suite", state.suiteMode);
-      if (state.solveCapEditedByUser) {
-        next.searchParams.set("attempts", String(state.maxSolveAttempts));
-      } else {
-        next.searchParams.delete("attempts");
+      setIfChanged("attempts", state.solveCapEditedByUser ? state.maxSolveAttempts : null);
+      setIfChanged("contract", state.contractMode, "both");
+      setIfChanged("metric", state.chartMetric, "throughput");
+      setIfChanged("codeHash", state.codeHashId, state.hashFunctionId);
+      setIfChanged("codeLayout", state.codeLayoutId, state.layoutId);
+      setIfChanged("codeView", state.rawdogView, "c_equiv");
+      next.searchParams.set("tier", state.codeTierId);
+      // Share only a manually supplied label, never a detected device model.
+      if (state.deviceEditedByUser) next.searchParams.set("device", state.deviceName);
+      if (next.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", next);
       }
-      window.history.replaceState(null, "", next.toString());
     }
 
     function sweepUnavailableReason() {
@@ -734,8 +753,12 @@
       };
     }
 
+    function needsLocalFile() {
+      return state.datasetId === "custom" && !state.customUpload;
+    }
+
     async function handleRun() {
-      if (state.running) return;
+      if (state.running || needsLocalFile()) return;
       if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
         state.suiteMode = "tier_matrix";
       }
@@ -919,6 +942,7 @@
       } finally {
         state.running = false;
         state.progress = null;
+        syncUrlQuery();
         render();
       }
     }
@@ -979,6 +1003,7 @@
           );
         }
         state.error = null;
+        syncUrlQuery();
         state.toast = `Loaded ${file.name} (${parsed.count.toLocaleString()} × ${parsed.keyBits}-bit keys)`;
       } catch (err) {
         state.error = `File load error: ${err.message}`;
@@ -3359,6 +3384,7 @@
     }
 
     function updateCodeExplorerDom() {
+      syncUrlQuery();
       const box = host.querySelector("#phb-code-explorer");
       if (!box) return;
       box.innerHTML = renderCodeExplorerInner();
@@ -3638,6 +3664,7 @@
     }
 
     function describeWorkloadHintHtml(dsInfo) {
+      if (needsLocalFile()) return "Load the local file to preview its key count and layout.";
       const rawBytes = dsInfo.numberOfKeys * (dsInfo.keyBits / 8);
       if (dsInfo.id === "hologram-31016") {
         return `31,016 × <code>u32</code> (${formatBytes(
@@ -3747,6 +3774,7 @@
     }
 
     function renderSpecPaneInner() {
+      if (needsLocalFile()) return "";
       const g = resolveChmCodeGeometry(
         state.suiteMode === "hash_sweep"
           ? state.codeHashId || state.hashFunctionId
@@ -3946,7 +3974,6 @@
         const capEl = host.querySelector("#phb-solve-cap");
         if (capEl) capEl.value = String(state.maxSolveAttempts);
       }
-      syncUrlQuery();
       updateSpecPaneDom();
       updateCodeExplorerDom();
     }
@@ -3979,6 +4006,7 @@
 
     function render() {
       const activeDsInfo = resolveActiveDatasetInfo();
+      const needsFile = needsLocalFile();
       const datasetOptionsHtml = [
         ...BUNDLED_DATASETS.map(
           (d) =>
@@ -3990,7 +4018,7 @@
           ? `<option value="custom" ${
               state.datasetId === "custom" ? "selected" : ""
             }>Uploaded: ${escapeHtml(state.customUpload.fileName)} (${state.customUpload.count.toLocaleString()} keys)</option>`
-          : "",
+          : needsFile ? '<option value="custom" selected>Custom workload (reload file)</option>' : "",
       ].join("");
 
       const hashOptionsHtml = HASH_CATALOG.map(
@@ -4203,7 +4231,7 @@
                     Load .keys / .phwasm
                   </label>
                   <button type="button" class="ph-bench-run-btn" data-phb-action="run" ${
-                    state.running ? "disabled" : ""
+                    state.running || needsFile ? "disabled" : ""
                   }>
                     ${
                       state.running
@@ -4221,7 +4249,9 @@
                 </div>
                 <div class="ph-bench-file-status">
                   ${
-                    state.customUpload
+                    needsFile
+                      ? "This shared configuration uses a local file. Load the file again to run."
+                      : state.datasetId === "custom" && state.customUpload
                       ? `Active custom file: <strong>${escapeHtml(
                           state.customUpload.fileName
                         )}</strong> (${state.customUpload.count.toLocaleString()} × ${
@@ -4267,7 +4297,7 @@
           }
 
           ${renderResultsSection()}
-          ${renderCodeExplorerSection()}
+          ${needsFile ? "" : renderCodeExplorerSection()}
         </div>
       `;
 
@@ -4328,7 +4358,6 @@
         laySel.addEventListener("change", () => {
           state.layoutId = laySel.value;
           state.codeLayoutId = laySel.value;
-          syncUrlQuery();
           updateSpecPaneDom();
           updateCodeExplorerDom();
         });
@@ -4347,7 +4376,6 @@
             const capEl = host.querySelector("#phb-solve-cap");
             if (capEl) capEl.value = String(state.maxSolveAttempts);
           }
-          syncUrlQuery();
           updateSpecPaneDom();
           updateCodeExplorerDom();
         });
@@ -4365,6 +4393,7 @@
       if (conSel) {
         conSel.addEventListener("change", () => {
           state.contractMode = conSel.value;
+          syncUrlQuery();
         });
       }
 
@@ -4402,6 +4431,7 @@
         devInp.addEventListener("input", () => {
           state.deviceName = devInp.value;
           state.deviceEditedByUser = true;
+          syncUrlQuery();
         });
       }
 
@@ -4423,6 +4453,7 @@
       host.querySelectorAll("[data-phb-metric]").forEach((pill) => {
         pill.addEventListener("click", () => {
           state.chartMetric = pill.getAttribute("data-phb-metric");
+          syncUrlQuery();
           render();
         });
       });
@@ -4825,6 +4856,10 @@
   };
 
   function initTermTooltips() {
+    if (globalThis.PerfectHashTooltips) {
+      globalThis.PerfectHashTooltips.register(TERM_TOOLTIPS);
+      return;
+    }
     let popover = null;
     let activeTrigger = null;
     let hideTimer = null;
@@ -5075,7 +5110,9 @@
     });
   }
 
-  if (document.readyState === "loading") {
+  // A later deferred script can still install the shared tooltip controller.
+  if (document.readyState === "loading" ||
+      (document.readyState === "interactive" && document.currentScript?.defer)) {
     document.addEventListener("DOMContentLoaded", initAll);
   } else {
     initAll();
