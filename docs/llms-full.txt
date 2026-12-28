@@ -2199,6 +2199,14 @@ int32_t Hr = PhOnlineJitCompileTableEx(
 hardware vectors. Use `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` to
 reject a width downgrade. `JitMaxIsa` limits which instructions RawDog may use.
 
+### CHM batch prefetch
+
+For 32-bit CHM keys, `PhOnlineJitIndex32BatchPrefetch` normally prefetches
+both vertices 32 keys ahead. On asymmetric FastRange tables, try
+[`PhOnlineJitIndex32BatchStreaming`](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-lookup-streaming)
+for mostly distinct probes. It prefetches only Bank 2, 64 keys ahead,
+for one call. Both calls use direct loads below 64 keys.
+
 ### CompactPilot prefetch
 
 To prefetch pilot bytes 32 keys ahead (`D32`), set the flags argument
@@ -5431,7 +5439,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 | [Context lifecycle and solver tuning](#sec-jit-context) | `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | [Table creation](#sec-jit-create) | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhDownsizeKeys128`, `PhFoldKey128`, `PhOnlineJitGetDownsizePlan128`, `PhOnlineJitReleaseTable` |
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
-| [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitGetScalarIndex32Function` |
+| [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
 | [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
 | [CUDA source, PTX and device tables](#sec-jit-cuda) | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitCreateTableFromDeviceKeys32Ex`, `PhOnlineJitCreateTableFromDeviceKeys64Ex`, `PhOnlineJitCreateTableFromDeviceKeys128Ex`, `PhOnlineJitGetCudaDeviceTable`, `PhOnlineJitReleaseCudaTable` |
@@ -5982,6 +5990,49 @@ int32_t PhOnlineJitIndex64BatchPrefetch(PH_ONLINE_JIT_TABLE *Table,
 : Batch parameters. {#tbl-jit-batch}
 
 The plain batch calls use whatever the last compile installed and add prefetch when the compile asked for it or the table is large. The `BatchPrefetch` calls always request prefetch for that call, without changing installed code. Reach for them when one table serves both cache-resident and cache-missing workloads.
+
+### Stream 32-bit members {#sec-jit-lookup-streaming}
+
+Try this call when Bank 1 fits in cache and most probes are distinct.
+It prefetches only Bank 2, 64 keys ahead, even if Bank 2 is smaller.
+Batches shorter than 64 keys use direct loads. Compare with
+`PhOnlineJitIndex32BatchPrefetch`, which prefetches both vertices
+32 keys ahead on the same table. Repeated keys can favor that default.
+Neither call changes the table's batch policy or exact lookup.
+
+```c
+int32_t PhOnlineJitIndex32BatchStreaming(PH_ONLINE_JIT_TABLE *Table,
+                                         const uint32_t *Keys,
+                                         size_t NumberOfKeys,
+                                         uint32_t *Indexes);
+```
+
+| Parameter | Type | Direction and extent |
+|---|---|---|
+| `Table` | `PH_ONLINE_JIT_TABLE *` | Input. A live asymmetric FastRange CHM table built from 32-bit keys, with 16-bit or 32-bit assignments. |
+| `Keys` | `const uint32_t *` | Input. Readable array of `NumberOfKeys` known members. |
+| `NumberOfKeys` | `size_t` | Input. A count of zero permits two null buffers. |
+| `Indexes` | `uint32_t *` | Output. Space for `NumberOfKeys` slots in query order, separate from `Keys`. |
+
+: Streaming batch parameters. {#tbl-jit-batch-streaming}
+
+The caller owns both buffers. On `S_OK`, every output slot is valid for
+its input member. A null table or a missing buffer for a nonempty call
+returns `E_INVALIDARG`. Unsupported layouts and key widths return
+`PH_E_NOT_IMPLEMENTED`, even at count zero. If unequal ratios round to
+equal bank sizes, use `PhOnlineJitIndex32BatchPrefetch` instead.
+
+For example, suppose `Table` preserves the order of the keys 1 through
+257 and has unequal banks. Querying those keys in order returns slots 0
+through 256.
+
+```c
+uint32_t Indexes[257];
+int32_t Result = PhOnlineJitIndex32BatchStreaming(Table, Keys, 257, Indexes);
+```
+
+See [StreamingBatchAsymmetricRingBoundaries](https://github.com/tpn/perfecthash/blob/main/tests/PerfectHashOnlineJitTests.cpp)
+for examples with both bank orders.
 
 ### Borrowed scalar function pointer {#sec-jit-lookup-fnptr}
 
@@ -16793,6 +16844,7 @@ Batch software prefetch is a separate choice:
 
 - `PhOnlineJitSetFastRangeOptions` sets ratios or a preset on an online context before table creation. Three zeros after the context reset the options.
 - `PhOnlineJitIndex32BatchPrefetch` prefetches both vertices 32 keys ahead on supported CHM tables. Batches shorter than 64 keys use direct loads. `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` requests this portable pipeline for ordinary batch calls. To measure native RawDog batches, omit the flag and call `PhOnlineJitIndex32Batch`.
+- For a stream of mostly distinct 32-bit keys on asymmetric FastRange CHM, try [`PhOnlineJitIndex32BatchStreaming`](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-lookup-streaming). It prefetches only Bank 2, 64 keys ahead, even when Bank 1 is larger. Shorter batches use direct loads. Compare it with the default on your CPU. Repeated probes can favor the default.
 - The CHM exact-lookup block pipeline prefetches only Bank 2 when Bank 1 is smaller and at most 32 MiB and Bank 2 is at least 2 MiB. Otherwise it prefetches both.
 - The generated C++ `index_batch` uses a 32-key lookahead for Bank 2 when Bank 2 is larger than Bank 1 and at least 2 MiB.
 

@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -1006,6 +1006,7 @@ window.Quarto = {
 <ul>
 <li><code>PhOnlineJitSetFastRangeOptions</code> sets ratios or a preset on an online context before table creation. Three zeros after the context reset the options.</li>
 <li><code>PhOnlineJitIndex32BatchPrefetch</code> prefetches both vertices 32 keys ahead on supported CHM tables. Batches shorter than 64 keys use direct loads. <code>PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH</code> requests this portable pipeline for ordinary batch calls. To measure native RawDog batches, omit the flag and call <code>PhOnlineJitIndex32Batch</code>.</li>
+<li>For a stream of mostly distinct 32-bit keys on asymmetric FastRange CHM, try <a href="../api/c-online-jit.html#sec-jit-lookup-streaming"><code>PhOnlineJitIndex32BatchStreaming</code></a>. It prefetches only Bank 2, 64 keys ahead, even when Bank 1 is larger. Shorter batches use direct loads. Compare it with the default on your CPU. Repeated probes can favor the default.</li>
 <li>The CHM exact-lookup block pipeline prefetches only Bank 2 when Bank 1 is smaller and at most 32 MiB and Bank 2 is at least 2 MiB. Otherwise it prefetches both.</li>
 <li>The generated C++ <code>index_batch</code> uses a 32-key lookahead for Bank 2 when Bank 2 is larger than Bank 1 and at least 2 MiB.</li>
 </ul>
