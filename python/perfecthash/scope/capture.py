@@ -27,7 +27,7 @@ from .. import _telemetry as native
 from .._freethreading import ParallelChunkExecutor
 from ..ui.phscope_io import ScopeArtifact
 from . import symbols, windows
-from .live import Checkpoints, Display
+from .live import Checkpoints, Display, check_destination, save_capture
 from .perf import Perf, prepare, process_fd
 
 
@@ -475,7 +475,7 @@ def _hook(command: list[str], options: Options, display: Display) -> int:
             if not any(Path(m.name) == executable for m in trace.modules):
                 raise ValueError("no hook entries from the launched executable")
             if options.save:
-                trace.write(options.save)
+                save_capture(trace, options.save)
             print(
                 f"hook · {trace.meta(0).total_events:,} exact entries", file=sys.stderr
             )
@@ -518,14 +518,8 @@ def capture(
         raise ValueError("epoch period must be between 1 and 1000 ms")
     if not 2 <= options.banks <= 8:
         raise ValueError("expected between 2 and 8 banks")
-    if options.save is not None and options.save.exists():
-        # Permit a fresh empty destination or replacement of an old trace,
-        # never a workload executable, shared library or unrelated document.
-        if not options.save.is_file():
-            raise ValueError("expected a regular capture file")
-        with options.save.open("rb") as existing:
-            if existing.read(8) not in (b"", b"PHSCOPE1"):
-                raise ValueError("cannot overwrite a non-capture file")
+    if options.save is not None:
+        check_destination(options.save)
     if options.duration_s is not None and not 0 < options.duration_s < math.inf:
         raise ValueError("duration must be positive and finite")
     if options.mode == "hook":

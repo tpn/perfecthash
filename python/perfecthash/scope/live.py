@@ -14,7 +14,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.request import urlopen
 
 from ..ui.phscope_io import ScopeArtifact
@@ -151,6 +151,26 @@ class Display:
                 return
 
 
+def check_destination(path: Path) -> None:
+    if not path.exists():
+        return
+    if not path.is_file():
+        raise ValueError("expected a regular capture file")
+    with path.open("rb") as existing:
+        if existing.read(8) not in (b"", b"PHSCOPE1"):
+            raise ValueError("cannot overwrite a non-capture file")
+
+
+def save_capture(trace: ScopeArtifact, path: Path) -> None:
+    # The workload may have written its own output since preflight,
+    # including while a large symbol table was being serialized.
+    with TemporaryDirectory(dir=path.parent) as folder:
+        pending = Path(folder) / path.name
+        trace.write(pending)
+        check_destination(path)
+        pending.replace(path)
+
+
 class Checkpoints:
     """Coalesce disk snapshots, always publishing a complete readable v1 file.
 
@@ -179,7 +199,7 @@ class Checkpoints:
             if not final and not self.pending.done():
                 return
             self.pending.result()
-        self.pending = self.pool.submit(self.trace.write, self.path)
+        self.pending = self.pool.submit(save_capture, self.trace, self.path)
         self.deadline = now + max(0.5, (now - self.started) / 4)
         if final:
             self.pending.result()

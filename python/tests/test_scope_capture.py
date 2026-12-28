@@ -21,7 +21,7 @@ import pytest
 from perfecthash import _telemetry as native
 from perfecthash.scope import capture, perf, symbols
 from perfecthash.scope.capture import Options, Phases, Window
-from perfecthash.scope.live import Display
+from perfecthash.scope.live import Display, check_destination, save_capture
 from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord, ScopeArtifact
 
 
@@ -380,3 +380,17 @@ def test_lbr_overlap_is_per_thread_and_keeps_busy_loops() -> None:
     assert reader.overlap == 5
     assert read(3, 8, 8, 8) == (8, 8, 8)
     assert read(3, 8, 8, 8) == (8, 8, 8)
+
+
+def test_save_preserves_workload_output(tmp_path: Path) -> None:
+    output = tmp_path / "result"
+    check_destination(output)
+
+    def write(staging: Path) -> None:
+        staging.write_bytes(b"PHSCOPE1")
+        output.write_bytes(b"workload result")
+
+    with pytest.raises(ValueError, match="non-capture"):
+        save_capture(Mock(write=write), output)
+    assert output.read_bytes() == b"workload result"
+    assert list(tmp_path.iterdir()) == [output]
