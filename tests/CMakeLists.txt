@@ -15,6 +15,85 @@ if(MSVC AND POLICY CMP0091)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "${PERFECTHASH_MSVC_RUNTIME_LIBRARY}" CACHE STRING "" FORCE)
 endif()
 
+if(TARGET PerfectHashAlgebraic)
+    add_executable(perfecthash_algebraic_cpu AlgebraicCpuTest.c)
+    target_link_libraries(perfecthash_algebraic_cpu PRIVATE
+        PerfectHashAlgebraic)
+    if(NOT MSVC)
+        target_compile_options(perfecthash_algebraic_cpu PRIVATE
+            -Wall -Wextra -Werror=declaration-after-statement)
+    endif()
+    set_target_properties(perfecthash_algebraic_cpu PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED YES)
+    add_test(NAME perfecthash.algebraic.cpu
+             COMMAND perfecthash_algebraic_cpu)
+    add_test(NAME perfecthash.algebraic.cpu_large
+             COMMAND perfecthash_algebraic_cpu --large)
+    set_tests_properties(perfecthash.algebraic.cpu
+                         perfecthash.algebraic.cpu_large PROPERTIES
+        LABELS algebraic TIMEOUT 1200)
+
+    set_property(TEST perfecthash.algebraic.cpu APPEND PROPERTY LABELS fast)
+
+    # The schedule checker switches coroutines with ucontext.
+    if(PERFECTHASH_IS_LINUX)
+        find_package(Threads REQUIRED)
+        add_executable(perfecthash_algebraic_rot31_stress
+            AlgebraicRot31StressTest.cpp)
+        target_include_directories(perfecthash_algebraic_rot31_stress PRIVATE
+            "${PERFECTHASH_ROOT_DIR}/include"
+            "${PERFECTHASH_SRC_DIR}/PerfectHashAlgebraic")
+        target_compile_features(perfecthash_algebraic_rot31_stress
+            PRIVATE cxx_std_17)
+        target_compile_options(perfecthash_algebraic_rot31_stress PRIVATE
+            -Wall -Wextra $<$<CXX_COMPILER_ID:GNU>:-Wno-clobbered>)
+        target_link_libraries(perfecthash_algebraic_rot31_stress PRIVATE
+            Threads::Threads)
+        add_test(NAME perfecthash.algebraic.rot31_stress
+                 COMMAND perfecthash_algebraic_rot31_stress)
+        add_test(NAME perfecthash.algebraic.rot31_stress_inject
+                 COMMAND perfecthash_algebraic_rot31_stress --inject-bug
+                         --schedule-graphs 100 --thread-graphs 0)
+        set_tests_properties(perfecthash.algebraic.rot31_stress
+                             perfecthash.algebraic.rot31_stress_inject
+            PROPERTIES LABELS algebraic TIMEOUT 1200 PROCESSORS 8)
+    endif()
+endif()
+
+if(TARGET PerfectHashCudaAlgebraic)
+    add_executable(perfecthash_cuda_algebraic AlgebraicCudaTest.cu)
+    target_link_libraries(perfecthash_cuda_algebraic PRIVATE
+        PerfectHashAlgebraic PerfectHashCuda CUDA::cudart)
+    set_target_properties(perfecthash_cuda_algebraic PROPERTIES
+        CUDA_RUNTIME_LIBRARY Shared
+        CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+    add_test(NAME perfecthash.cuda.algebraic
+             COMMAND perfecthash_cuda_algebraic)
+    add_test(NAME perfecthash.cuda.algebraic_large
+             COMMAND perfecthash_cuda_algebraic --large)
+    add_test(NAME perfecthash.cuda.algebraic_recovery
+             COMMAND perfecthash_cuda_algebraic --error-recovery)
+    set_tests_properties(perfecthash.cuda.algebraic
+                         perfecthash.cuda.algebraic_recovery
+                         perfecthash.cuda.algebraic_large PROPERTIES
+        LABELS "cuda;algebraic" RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+        TIMEOUT 1200)
+
+    add_executable(perfecthash_cuda_algebraic_bench CudaAlgebraicBench.cu)
+    target_compile_definitions(perfecthash_cuda_algebraic_bench PRIVATE
+        _PERFECT_HASH_CUDA_INTERNAL_BUILD _PERFECT_HASH_INTERNAL_BUILD)
+    target_link_libraries(perfecthash_cuda_algebraic_bench PRIVATE
+        PerfectHashAlgebraic PerfectHashCuda CUDA::cudart)
+    set_target_properties(perfecthash_cuda_algebraic_bench PROPERTIES
+        CUDA_RUNTIME_LIBRARY Shared
+        CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+    add_test(NAME perfecthash.cuda.algebraic_bench
+             COMMAND perfecthash_cuda_algebraic_bench 20003 2 200007)
+    set_tests_properties(perfecthash.cuda.algebraic_bench PROPERTIES
+        LABELS "cuda;algebraic" RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+        TIMEOUT 600)
+endif()
+
 FetchContent_Declare(
     googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
@@ -787,6 +866,19 @@ if(PERFECTHASH_HAS_CUDA)
             add_test(NAME perfecthash.cuda.pilot_device
                      COMMAND perfecthash_cuda_pilot_device)
             set_tests_properties(perfecthash.cuda.pilot_device PROPERTIES
+                LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
+
+            add_executable(perfecthash_cuda_pilot_persistence
+                CudaPilotPersistence.cu)
+            perfecthash_apply_cuda_settings(perfecthash_cuda_pilot_persistence)
+            set_target_properties(perfecthash_cuda_pilot_persistence PROPERTIES
+                CUDA_RUNTIME_LIBRARY Shared
+                CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+            target_link_libraries(perfecthash_cuda_pilot_persistence PRIVATE
+                PerfectHashCuda CUDA::cudart)
+            add_test(NAME perfecthash.cuda.pilot_persistence
+                     COMMAND perfecthash_cuda_pilot_persistence)
+            set_tests_properties(perfecthash.cuda.pilot_persistence PROPERTIES
                 LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
         endif()
 

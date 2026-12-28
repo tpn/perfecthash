@@ -64,3 +64,28 @@ Include `<PerfectHash/PerfectHashCudaLocality.h>`. `PhCuLocalityQuery(DeviceOrdi
 | `PhCuStreamSetPersistingWindow(Info, Stream, Base, Bytes, SavedLimit)` | Saves the context limit, reserves cache and sets a window. On multiple domains the window is at most half the L2 size. Pass zero bytes with the saved limit after work completes. Reset affects the entire context, so serialize window changes. |
 
 A missing driver facility can return `PH_E_NOT_IMPLEMENTED`. Use ordinary allocation or a full-device stream in that case. The helpers leave context selection to the caller.
+
+## Build and query an algebraic table {#sec-api-algebraic-cuda}
+
+Include `<PerfectHash/PerfectHashAlgebraicCuda.h>` and link `PerfectHash::PerfectHashCuda` for device operations. Also link `PerfectHash::PerfectHashAlgebraic` for the host builder, `PhAlgebraicVerify` and the host batch lookups. When using the Visual Studio projects directly, compile `src/PerfectHashAlgebraic/Algebraic.c` into the host application for those calls.
+
+Zero a `PH_ALGEBRAIC_CUDA_BUILD`. Fill its `Build` member as for the [host builder](c-core.qmd#sec-api-algebraic-build). Set `Build.SizeOfStruct` to the size of the inner descriptor. Call `PhCudaAlgebraicBuild` once with a null table to size it and again with the allocated table. Check both results for `PhAlgebraicSuccess`.
+
+| Field | Use |
+|---|---|
+| `DevicePointers` | Zero for host keys and table, one for device keys and table. Do not mix address spaces. |
+| `Stream` | An optional stream on the current device. Construction synchronizes it. Stream capture is unsupported. |
+| `LocalityDomainPlusOne` | Zero uses the whole device. To request domain $d$, pass $d+1$, host buffers and a null stream. The builder must place both the stream and its allocation in that domain or fail. |
+| `Workspace` | Optional reusable scratch from `PhCudaAlgebraicCreateWorkspace`. The first build fixes its device and domain. Use it for one build at a time and call `PhCudaAlgebraicDestroyWorkspace` on that device. |
+| `Stages` | Optional `PH_ALGEBRAIC_CUDA_STAGES` output. It accumulates initialization, insertion, peeling, assignment, verification and transfer times in milliseconds across attempts. Each measurement adds a synchronization. |
+
+For lookup, pass a view of the **device** table to `PhCudaRot31Lookup` or `PhCudaTwoEq64Lookup`. Supply device keys, their width in bytes, a count up to `UINT32_MAX`, a separate device output array of 32-bit indexes and an optional stream. Align each array to its element width. These calls return after launch. Keep the buffers alive and check stream completion before using the results. A custom kernel can call `PhRot31Index` or `PhTwoEq64Index` directly.
+
+## Keep CompactPilot data in L2 {#sec-api-pilot-policy}
+
+In a CUDA C++17 translation unit with CUDA 11 or later, include `<PerfectHash/PerfectHashCudaDeviceView.cuh>`. Use `perfecthash::cuda::LaunchPilot` with a `static_mphf_ref` built for `staging::none`. Supply aligned, disjoint device arrays for known keys and 32-bit outputs, a positive query count and a dedicated non-default stream outside graph capture. The count can differ from the table size. By default the result is a slot. Pass a device array of one row ID per slot as `SlotToRowId` to gather row IDs instead.
+
+- `pilot_policy::normal` uses ordinary loads.
+- `pilot_policy::persist_keys` streams the input keys and reserves an L2 window for the pilot bytes. Serialize this policy with other users of the context's cache reservation. If it returns `cudaErrorNotSupported`, retry with `normal`.
+
+The call synchronizes the stream and restores the previous stream window and context reservation. Check the returned `cudaError_t`, including restoration failures. `PilotWindowBudget` bounds the window by the pilot size, device limits and the requested fraction of L2. Zero selects the largest allowed fraction. Multiple locality domains limit the window to half of L2. See [the cache policy](../dev/cuda-internals.qmd#sec-cuda-pilot-persist) for the access pattern.

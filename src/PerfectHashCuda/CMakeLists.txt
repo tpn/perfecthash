@@ -52,6 +52,11 @@ endif()
 # pilot-only build does not initialize the graph device runtime.
 add_library(PerfectHashCudaPilot OBJECT PilotMphfCuda.cu)
 perfecthash_apply_cuda_settings(PerfectHashCudaPilot)
+if(PERFECTHASH_IS_LINUX)
+    target_compile_definitions(PerfectHashCudaPilot PRIVATE
+        PH_CUDA_PILOT_LOCALITY _PERFECT_HASH_INTERNAL_BUILD
+        _PERFECT_HASH_CUDA_INTERNAL_BUILD)
+endif()
 set_target_properties(PerfectHashCudaPilot PROPERTIES
     CUDA_SEPARABLE_COMPILATION OFF
     CUDA_STANDARD 17
@@ -138,6 +143,27 @@ add_library(${target} SHARED ${ALL_FILES}
     $<TARGET_OBJECTS:PerfectHashCudaContraction>
     $<TARGET_OBJECTS:PerfectHashCudaLink64>
     $<TARGET_OBJECTS:PerfectHashCudaLocality>)
+
+# The algebraic solvers are independent of the graph device runtime.
+add_library(PerfectHashCudaAlgebraic OBJECT AlgebraicCuda.cu)
+perfecthash_apply_cuda_settings(PerfectHashCudaAlgebraic)
+target_compile_definitions(PerfectHashCudaAlgebraic PRIVATE
+    _PERFECT_HASH_CUDA_INTERNAL_BUILD _PERFECT_HASH_INTERNAL_BUILD)
+set_target_properties(PerfectHashCudaAlgebraic PROPERTIES
+    CUDA_SEPARABLE_COMPILATION OFF
+    CUDA_STANDARD 17
+    CUDA_STANDARD_REQUIRED YES
+    POSITION_INDEPENDENT_CODE ON
+)
+if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+    target_compile_options(PerfectHashCudaAlgebraic PRIVATE
+        -maxrregcount=32
+        $<$<CONFIG:Debug>:-G>
+        $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+    )
+endif()
+target_sources(${target} PRIVATE $<TARGET_OBJECTS:PerfectHashCudaAlgebraic>)
+target_link_libraries(${target} PRIVATE PerfectHashAlgebraic)
 
 option(PERFECTHASH_USE_NVCOMP "Enable optional nvCOMP 5.3 SM decompression" OFF)
 if(PERFECTHASH_USE_NVCOMP)

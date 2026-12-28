@@ -211,25 +211,6 @@ Load(const T *Address)
     return __ldg(Address);
 }
 
-template<class Key>
-__device__ __forceinline__ Key
-LoadStreaming(const Key *Address)
-{
-#if defined(__clang__) && defined(__CUDA__)
-    Key Value;
-    if constexpr (sizeof(Key) == 4) {
-        asm("ld.global.cs.u32 %0, [%1];"
-            : "=r"(Value) : "l"(Address) : "memory");
-    } else {
-        asm("ld.global.cs.u64 %0, [%1];"
-            : "=l"(Value) : "l"(Address) : "memory");
-    }
-    return Value;
-#else
-    return __ldcs(Address);
-#endif
-}
-
 __device__ __forceinline__ void
 StoreStreaming(uint32_t *Address, uint32_t Value)
 {

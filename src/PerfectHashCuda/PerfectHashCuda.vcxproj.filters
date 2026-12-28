@@ -20,6 +20,9 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
+    <CudaCompile Include="AlgebraicCuda.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
     <CudaCompile Include="Coverage.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
@@ -49,6 +52,9 @@
     </CudaCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\PerfectHashAlgebraic\Algebraic.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Random.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -67,6 +73,18 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashAlgebraic.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashAlgebraicCuda.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\PerfectHashAlgebraic\AlgebraicRot31.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\PerfectHashAlgebraic\AlgebraicTwoEq64.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Coverage.cuh">
