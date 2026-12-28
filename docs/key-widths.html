@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -531,6 +531,7 @@ window.Quarto = {
   <li><a href="#bit-wide-keys-ph_key128-and-phdownsizekeys128" id="toc-bit-wide-keys-ph_key128-and-phdownsizekeys128" class="nav-link" data-scroll-target="#bit-wide-keys-ph_key128-and-phdownsizekeys128">128-bit wide keys (<code>PH_KEY128</code> and <code>PhDownsizeKeys128</code>)</a>
   <ul class="collapse">
   <li><a href="#sec-pilot-first-attempt" id="toc-sec-pilot-first-attempt" class="nav-link" data-scroll-target="#sec-pilot-first-attempt">Skipping the initial sort for CompactPilot</a></li>
+  <li><a href="#sec-pilot-aes-128" id="toc-sec-pilot-aes-128" class="nav-link" data-scroll-target="#sec-pilot-aes-128">Direct 128-bit CPU hashing (<code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>)</a></li>
   </ul></li>
   </ul></li>
   </ul>
@@ -619,9 +620,15 @@ window.Quarto = {
 </tr>
 <tr class="odd">
 <td><code>PH_KEY128</code> (16 B)</td>
-<td>UUIDs, IPv6 routes, 128-bit asset GUIDs</td>
+<td>UUIDs, IPv6 routes, 128-bit asset GUIDs (CPU, CUDA, or RTL)</td>
 <td><code>PhDownsizeKeys128</code> onto 32 bits (CHM) or 64 bits (<code>CompactPilot</code>)</td>
 <td><code>PhDownsizeKeys128</code> + <code>OrderedKeys128</code> check</td>
+</tr>
+<tr class="even">
+<td><code>PH_KEY128</code> (16 B)</td>
+<td>CPU-only 128-bit <code>CompactPilot</code> dictionaries</td>
+<td>Direct 128-bit 2-round AES hashing (lossless projection fallback on collision)</td>
+<td><code>COMPACT_PILOT \| PILOT_AES</code> + <code>PhOnlineJitFind128Batch</code></td>
 </tr>
 </tbody>
 </table>
@@ -712,6 +719,12 @@ Note
 </table>
 <p>CompactPilot checks for duplicate projected words while building. If it finds one, the constructor retries once with the standard planner on the original keys. Distinct keys can then receive different projected words. Repeated original keys still return <code>PH_E_DUPLICATE_KEYS_DETECTED</code>. Other failures propagate directly. The default planner remains useful for already sorted input and for structured keys likely to collide on the first attempt.</p>
 <p>Use <code>PhOnlineJitFind128</code> or <code>PhOnlineJitFind128Batch</code> for exact membership. To reuse a projection, get the <strong>actual</strong> plan with <code>PhOnlineJitGetDownsizePlan128</code>. Both first attempts use <code>Mask.Low == UINT64_MAX</code>, <code>Mask.High == 0</code> and <code>LowBits == OutputBits == 64</code>. The low-word plan has <code>Seed == 0</code>. The multiply-XOR plan stores the multiplier in <code>Seed</code>. A nonzero seed with <strong>zero masks</strong> still selects <code>PhFoldKey128</code>. Pass the returned plan unchanged to the matching CUDA device builder.</p>
+</section>
+<section id="sec-pilot-aes-128" class="level3">
+<h3 class="anchored" data-anchor-id="sec-pilot-aes-128">Direct 128-bit CPU hashing (<code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>)</h3>
+<p>When a 128-bit <code>CompactPilot</code> table runs exclusively on the CPU, passing <code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> to <code>PhOnlineJitCreateTable128Ex</code> hashes both 64-bit limbs directly inside one 128-bit <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round AES state</span>. This avoids sorting and <code>PhDownsizeKeys128</code> bit-extraction planning at construction time and removes the per-lookup projection step before bucket hashing.</p>
+<p>If two distinct build keys produce the same 64-bit folded AES word, the builder verifies the original <code>PH_KEY128</code> limbs for duplicates and automatically plans a lossless projection that still hashes with AES. Direct tables report <code>KeySizeInBytes == 16</code> in <code>PhOnlineJitGetTableInfo</code> and return <code>PH_E_NOT_IMPLEMENTED</code> from <code>PhOnlineJitGetDownsizePlan128</code>.</p>
+<p>Call <a href="./api/c-online-jit.html#sec-jit-lookup"><code>PhOnlineJitIndex128Batch</code></a> for unchecked <code>C1</code> member batches when every input belongs to the build set, or <code>PhOnlineJitFind128</code> and <code>PhOnlineJitFind128Batch</code> (<code>C3</code>) to verify both original 64-bit limbs against the table’s internal <code>OrderedKeys</code> array (<code>UINT32_MAX</code> on miss). <code>PILOT_AES</code> cannot be combined with <code>PILOT_TRY_LOW64</code> or <code>PILOT_TRY_FOLD</code> (<code>E_INVALIDARG</code>), and CUDA exports return <code>PH_E_NOT_IMPLEMENTED</code>. Across 100K to 50M 128-bit keys on Broadwell Xeon (AVX2), Arm Cortex-X925 (SVE2), and AMD Zen 4 (Linux and Windows), direct <code>PILOT_AES</code> reduced <code>D32</code> lookup time in 47 of 48 cases (<code>1.18×</code> to <code>2.80×</code>; see <a href="./online-jit.html#sec-online-pilot-aes">Online Runtime &amp; JIT</a>).</p>
 
 
 </section>

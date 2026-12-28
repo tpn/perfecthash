@@ -44,8 +44,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -501,6 +501,7 @@ window.Quarto = {
   <li><a href="#miss-heavy-lookups-cache-unconstrained-open-addressing" id="toc-miss-heavy-lookups-cache-unconstrained-open-addressing" class="nav-link" data-scroll-target="#miss-heavy-lookups-cache-unconstrained-open-addressing">3. Miss-Heavy Lookups &amp; Cache-Unconstrained Open Addressing</a></li>
   <li><a href="#structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers" id="toc-structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers" class="nav-link" data-scroll-target="#structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers">4. Structural Keys: Hierarchical Prefixes, 3D Space, and Biological <span class="math inline">\(k\)</span>-mers</a></li>
   <li><a href="#cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic" id="toc-cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic" class="nav-link" data-scroll-target="#cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic">5. CPU-Only MPHF Trade-Offs (<code>PtrHash</code>, <code>PTHash</code>, <code>SIMDRecSplit</code>, <code>PHOBIC</code>)</a></li>
+  <li><a href="#sec-when-to-use-cpu-aes" id="toc-sec-when-to-use-cpu-aes" class="nav-link" data-scroll-target="#sec-when-to-use-cpu-aes">6. Portable Projection vs.&nbsp;CPU-Only Hardware AES (<code>PILOT_AES</code> &amp; <code>PH_STRING_CREATE_FLAG_AES</code>)</a></li>
   </ul></li>
   </ul></li>
   </ul>
@@ -749,6 +750,61 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
 <li><strong>Pure-Rust CPU-only codebases (<code>PtrHash</code>)</strong>: Under matched 2-stage software prefetching and packed <code>{Key, Row}</code> slots at 50M–500M keys, Rust <code>PtrHash</code> and PerfectHash <code>CompactPilot D32</code> perform in a virtual dead heat on x86-64 and ARM64 (<code>~9.2–12.4 ns/key</code> checked DRAM probes). If your stack is 100% Rust on CPU and you do not need order-preserving CHM, C/C++ RawDog JIT, or CUDA GPU construction/probing, <code>PtrHash</code> is an idiomatic native Rust choice.</li>
 <li><strong>Minimum space near <span class="math inline">\(1.44\text{ bits/key}\)</span> (<code>SIMDRecSplit</code>, <code>PHOBIC</code>, <code>PTHash</code>, <code>MorphisHash</code>)</strong>: <code>CompactPilot</code> targets fast construction (<code>170+ Mkeys/s</code> 64T CPU, <code>430–948 Mkeys/s</code> GPU) and fast probes at <strong>~2.65–2.68 bits/key</strong>. If archival index size between <code>1.56</code> and <code>2.10 bits/key</code> matters more than lookup latency or build throughput, splitting/bijection schemes like <code>SIMDRecSplit</code> or <code>PHOBIC</code> pack closer to the information-theoretic <span class="math inline">\(1.44\text{ bpk}\)</span> lower bound.</li>
 </ul>
+</section>
+<section id="sec-when-to-use-cpu-aes" class="level3">
+<h3 class="anchored" data-anchor-id="sec-when-to-use-cpu-aes">6. Portable Projection vs.&nbsp;CPU-Only Hardware AES (<code>PILOT_AES</code> &amp; <code>PH_STRING_CREATE_FLAG_AES</code>)</h3>
+<p>PerfectHash keeps portable integer mixing (<code>SplitMix64</code> in <code>CompactPilot</code>, six multiplicative hashes in <code>Chm01</code>/<code>Chm02</code>, and 8-byte offset sampling in <code>PhString</code>) as the default so tables serialize cleanly across CPU, CUDA, WebAssembly, SystemVerilog RTL, and eBPF/XDP. Two opt-in flags trade cross-device portability for <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round hardware AES</span> on x86-64 (<code>AES-NI</code> / <code>VAES</code>) and ARM64 (<code>AESE</code> + <code>AESMC</code>):</p>
+<div id="tbl-when-to-use-cpu-aes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Choosing between the portable default mapping and opt-in CPU hardware AES (<a href="./online-jit.html#sec-online-pilot-aes">Online Runtime</a>, <a href="./strings-and-prefixes.html#sec-phstring-aes">Strings &amp; Prefixes</a>).
+</figcaption>
+<div aria-describedby="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Workload &amp; target</th>
+<th>Recommended flag</th>
+<th>Measured effect vs.&nbsp;portable default</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CPU-only 128-bit <code>CompactPilot</code> (<code>PH_KEY128</code> UUIDs, asset GUIDs, <code>/128</code> hosts)</td>
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></td>
+<td>Faster <code>D32</code> probes in 47 / 48 cases (<code>100K..50M</code>): <code>2.80×</code> slots / <code>1.55×</code> hits on Cortex-X925, <code>1.52×</code> / <code>1.18×</code> on Broadwell Xeon AVX2, <code>1.19×–1.75×</code> / <code>1.18×–1.25×</code> on Zen 4; <code>1.48×–1.61×</code> faster median build</td>
+<td>Hashes both 64-bit limbs in one 128-bit AES state, skipping <code>PhDownsizeKeys128</code> sorting and per-probe bit extraction unless a 64-bit hash collision occurs</td>
+</tr>
+<tr class="even">
+<td>CPU-only 64-bit <code>CompactPilot</code> on ARMv9 or AVX2-only x86-64 (<code>pilot_aes=True</code>)</td>
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></td>
+<td><code>1.83×</code> faster compiled dependent chain and <code>1.05×</code> <code>D32</code> slots on Cortex-X925; <code>1.04×–1.08×</code> faster <code>D32</code> probes on Broadwell Xeon AVX2</td>
+<td>Replaces 3 cross-product <code>vpmuludq</code> 64-bit multiplies on AVX2 and drops the 256-entry pilot coefficient gather on SVE2</td>
+</tr>
+<tr class="odd">
+<td>64-bit <code>CompactPilot</code> on AVX-512 x86-64, or any CUDA / WASM / <code>PhDict</code> table</td>
+<td>Default <em>(omit <code>PILOT_AES</code>)</em></td>
+<td>Default <code>SplitMix64</code> is <code>1.05×–1.17×</code> faster on Zen 4 <code>D32</code> and chain probes, and exports directly to GPU, <code>.phwasm1</code>, and <code>PhDict</code></td>
+<td>AVX-512DQ executes native 64-bit <code>vpmullq</code> for <code>SplitMix64</code>; <code>PILOT_AES</code> disables CUDA descriptor/PTX export (<code>PH_E_NOT_IMPLEMENTED</code>)</td>
+</tr>
+<tr class="even">
+<td>Long shared-prefix byte strings (<code>&gt;= 16 B</code> mangled symbols, routes, URLs)</td>
+<td><code>PhStringCreateEx(..., PH_STRING_CREATE_FLAG_AES)</code></td>
+<td><code>2.02×–3.06×</code> faster 95%-miss <code>PhStringFindBatch</code> and <code>1.67×–7.20×</code> faster build on 50K LLVM <code>_ZN...</code> symbols (<code>Excess</code> collisions <code>3,615 -&gt; 6</code> and <code>2,991 -&gt; 0</code>)</td>
+<td>16-byte AES windows separate long shared-prefix identifiers better than 8 byte offsets; keep <code>0</code> for <code>&lt; 16 B</code> keys or hit-heavy long-prefix Xeon scans</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
 
 
 </section>

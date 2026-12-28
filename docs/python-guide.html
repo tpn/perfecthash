@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -671,6 +671,20 @@ Table&nbsp;2: Comparing <code>chm01</code> and <code>pilot_mphf</code> in <code>
 </figure>
 </div>
 <p>The figures in <a href="#tbl-python-guide-algorithms" class="quarto-xref">Table&nbsp;2</a> and the <code>table_size_bytes</code> and <code>bits_per_key</code> properties measure the index alone. By default Python also stores packed verification entries for <code>lookup_exact_many</code>: budget an extra 8 bytes per <code>uint32</code> key or 16 bytes per <code>uint64</code> key, or pass <code>exact=False</code> when all queries are guaranteed members.</p>
+<p>For CPU-only <code>pilot_mphf</code> tables on ARM64 or AVX2-only x86-64 hosts, pass <code>pilot_aes=True</code> to <code>build_table</code> (or <code>compact_pilot=True, pilot_aes=True</code> to <code>perfecthash.online.jit.build_jit_table</code>) to enable <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round AES hashing</span> and arithmetic pilot coefficients (<code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>):</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>keys64 <span class="op">=</span> np.arange(<span class="dv">1</span>, <span class="dv">200_001</span>, dtype<span class="op">=</span>np.uint64) <span class="op">*</span> np.uint64(<span class="bn">0x9E3779B97F4A7C15</span>)</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    keys64,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    key_size_bytes<span class="op">=</span><span class="dv">8</span>,</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    pilot_aes<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> table:</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    out <span class="op">=</span> np.empty(<span class="bu">len</span>(keys64), dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    table.index_many(keys64, out<span class="op">=</span>out)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>pilot_aes=True</code> raises <code>ValueError</code> unless <code>algorithm="pilot_mphf"</code>, changes the <code>[0, key_count)</code> slot permutation relative to the default <code>SplitMix64</code> mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback. Python <code>build_table</code> accepts 4-byte (<code>uint32</code>) and 8-byte (<code>uint64</code>) keys; use the <a href="./online-jit.html#sec-online-pilot-aes">C or C++17 online API</a> for direct 16-byte <code>PH_KEY128</code> tables.</p>
 </section>
 <section id="sec-python-guide-metadata" class="level3">
 <h3 class="anchored" data-anchor-id="sec-python-guide-metadata">Table metadata properties</h3>
@@ -734,16 +748,16 @@ Table&nbsp;3: Metadata properties on an open <code>Table</code>.
 <section id="sec-python-guide-scope-bolt" class="level2">
 <h2 class="anchored" data-anchor-id="sec-python-guide-scope-bolt">Free-threaded waterfalls, <code>perfecthash.ui</code> and <code>ph bolt</code></h2>
 <p>On free-threaded CPython <code>3.14t</code> and <code>3.15t</code> (<code>-X gil=0</code>), <code>perfecthash._freethreading</code> scales parallel epoch reductions, WebGL2 + RFC 6455 WebSocket streaming (<code>ScopeLiveServer</code>), 60 Hz ANSI/Braille rendering (<code>ScopeTuiRunner</code>), <code>perf.data</code> LBR ingestion (<code>perfecthash._telemetry</code>), and linker ordering across up to 16 worker threads by default (and up to 64 explicit <code>--workers</code> in <code>ph bolt</code>). Pass <code>--require-nogil</code> to assert at startup that the GIL is disabled.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.phscope_io <span class="im">import</span> diff_phscope, generate_synthetic_phscope</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> (</span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">False</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> before,</span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">True</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> after,</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>):</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    report <span class="op">=</span> diff_phscope(before, after, rows<span class="op">=</span><span class="dv">32</span>)</span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    top <span class="op">=</span> before.spikes(<span class="dv">36</span>, top<span class="op">=</span><span class="dv">1</span>)[<span class="dv">0</span>]</span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>top<span class="sc">.</span>symbol<span class="sc">}</span><span class="ss">: delta=</span><span class="sc">{</span>top<span class="sc">.</span>delta<span class="sc">:.1f}</span><span class="ss">, scatter </span><span class="sc">{</span>report<span class="sc">.</span>before<span class="sc">.</span>mean_scatter_ratio<span class="sc">:.2f}</span><span class="ss">x -&gt; </span><span class="sc">{</span>report<span class="sc">.</span>after<span class="sc">.</span>mean_scatter_ratio<span class="sc">:.2f}</span><span class="ss">x"</span>)</span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Hitch_0077: delta=50000.0, scatter 26.17x -&gt; 1.50x</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.phscope_io <span class="im">import</span> diff_phscope, generate_synthetic_phscope</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> (</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">False</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> before,</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">True</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> after,</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>):</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    report <span class="op">=</span> diff_phscope(before, after, rows<span class="op">=</span><span class="dv">32</span>)</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    top <span class="op">=</span> before.spikes(<span class="dv">36</span>, top<span class="op">=</span><span class="dv">1</span>)[<span class="dv">0</span>]</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>top<span class="sc">.</span>symbol<span class="sc">}</span><span class="ss">: delta=</span><span class="sc">{</span>top<span class="sc">.</span>delta<span class="sc">:.1f}</span><span class="ss">, scatter </span><span class="sc">{</span>report<span class="sc">.</span>before<span class="sc">.</span>mean_scatter_ratio<span class="sc">:.2f}</span><span class="ss">x -&gt; </span><span class="sc">{</span>report<span class="sc">.</span>after<span class="sc">.</span>mean_scatter_ratio<span class="sc">:.2f}</span><span class="ss">x"</span>)</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Hitch_0077: delta=50000.0, scatter 26.17x -&gt; 1.50x</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>See <a href="./scope-and-bolt.html#sec-scope-and-bolt">Live Execution Waterfalls &amp; Temporal Code Layout</a> for end-to-end architecture diagrams, <code>ph scope</code> and <code>ph bolt</code> workflows, and benchmark caveats, and <a href="./api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code></a> for the underlying C ABI and <code>.phscope</code> v1 binary format.</p>
 </section>
 <section id="sec-python-guide-cli" class="level2">
@@ -753,48 +767,48 @@ Table&nbsp;3: Metadata properties on an open <code>Table</code>.
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>ph advise</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>ph build-online</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>ph create</code> &amp; <code>ph bulk-create</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href=""><code>ph scope</code> &amp; <code>ph bolt</code></a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># List all 12 workload presets</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--list-presets</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Get Markdown or JSON configuration advice</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--preset</span> hpc-kmer-sparse <span class="at">--key-count</span> 10000000</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--lifecycle</span> online-jit <span class="at">--key-domain</span> u64-dense <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># List all 12 workload presets</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--list-presets</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Get Markdown or JSON configuration advice</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--preset</span> hpc-kmer-sparse <span class="at">--key-count</span> 10000000</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--lifecycle</span> online-jit <span class="at">--key-domain</span> u64-dense <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Build, verify bijectivity, and print byte size &amp; bits/key on a .keys file</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/HologramWorld-31016.keys <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--algorithm</span> chm01 <span class="dt">\</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/random64.keys <span class="dt">\</span></span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">--algorithm</span> pilot_mphf <span class="dt">\</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-size-bytes</span> 8 <span class="dt">\</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--prefetch</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Build, verify bijectivity, and print byte size &amp; bits/key on a .keys file</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/HologramWorld-31016.keys <span class="dt">\</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--algorithm</span> chm01 <span class="dt">\</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/random64.keys <span class="dt">\</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">--algorithm</span> pilot_mphf <span class="dt">\</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-size-bytes</span> 8 <span class="dt">\</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--prefetch</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span> <span class="dt">\</span></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--graph-impl</span> 3 <span class="dt">\</span></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--dry-run</span></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bulk-create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span> <span class="dt">\</span></span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--skip-test-after-create</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span> <span class="dt">\</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--graph-impl</span> 3 <span class="dt">\</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--dry-run</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bulk-create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span> <span class="dt">\</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--skip-test-after-create</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--both</span> <span class="at">--require-nogil</span> <span class="at">--save</span> run.phscope <span class="at">--</span> ./my_app</span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata</span></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order run.phscope <span class="dt">\</span></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> symbols.order <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> lld</span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run <span class="at">--python</span> 3.14t python <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash bolt fdata perf.data <span class="dt">\</span></span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> my_app.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--both</span> <span class="at">--require-nogil</span> <span class="at">--save</span> run.phscope <span class="at">--</span> ./my_app</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order run.phscope <span class="dt">\</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> symbols.order <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> lld</span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run <span class="at">--python</span> 3.14t python <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash bolt fdata perf.data <span class="dt">\</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> my_app.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>

@@ -1080,6 +1080,19 @@ Even when an MPHF *is* the right abstraction, compare PerfectHash against peer M
 - **Pure-Rust CPU-only codebases (`PtrHash`)**: Under matched 2-stage software prefetching and packed `{Key, Row}` slots at 50M–500M keys, Rust `PtrHash` and PerfectHash `CompactPilot D32` perform in a virtual dead heat on x86-64 and ARM64 (`~9.2–12.4 ns/key` checked DRAM probes). If your stack is 100% Rust on CPU and you do not need order-preserving CHM, C/C++ RawDog JIT, or CUDA GPU construction/probing, `PtrHash` is an idiomatic native Rust choice.
 - **Minimum space near $1.44\text{ bits/key}$ (`SIMDRecSplit`, `PHOBIC`, `PTHash`, `MorphisHash`)**: `CompactPilot` targets fast construction (`170+ Mkeys/s` 64T CPU, `430–948 Mkeys/s` GPU) and fast probes at **~2.65–2.68 bits/key**. If archival index size between `1.56` and `2.10 bits/key` matters more than lookup latency or build throughput, splitting/bijection schemes like `SIMDRecSplit` or `PHOBIC` pack closer to the information-theoretic $1.44\text{ bpk}$ lower bound.
 
+### 6. Portable Projection vs. CPU-Only Hardware AES (`PILOT_AES` & `PH_STRING_CREATE_FLAG_AES`) {#sec-when-to-use-cpu-aes}
+
+PerfectHash keeps portable integer mixing (`SplitMix64` in `CompactPilot`, six multiplicative hashes in `Chm01`/`Chm02`, and 8-byte offset sampling in `PhString`) as the default so tables serialize cleanly across CPU, CUDA, WebAssembly, SystemVerilog RTL, and eBPF/XDP. Two opt-in flags trade cross-device portability for [two-round hardware AES]{.ph-term-tip data-ph-tip="pilot-aes"} on x86-64 (`AES-NI` / `VAES`) and ARM64 (`AESE` + `AESMC`):
+
+| Workload & target | Recommended flag | Measured effect vs. portable default | Why |
+|---|---|---|---|
+| CPU-only 128-bit `CompactPilot` (`PH_KEY128` UUIDs, asset GUIDs, `/128` hosts) | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` | Faster `D32` probes in 47 / 48 cases (`100K..50M`): `2.80×` slots / `1.55×` hits on Cortex-X925, `1.52×` / `1.18×` on Broadwell Xeon AVX2, `1.19×–1.75×` / `1.18×–1.25×` on Zen 4; `1.48×–1.61×` faster median build | Hashes both 64-bit limbs in one 128-bit AES state, skipping `PhDownsizeKeys128` sorting and per-probe bit extraction unless a 64-bit hash collision occurs |
+| CPU-only 64-bit `CompactPilot` on ARMv9 or AVX2-only x86-64 (`pilot_aes=True`) | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` | `1.83×` faster compiled dependent chain and `1.05×` `D32` slots on Cortex-X925; `1.04×–1.08×` faster `D32` probes on Broadwell Xeon AVX2 | Replaces 3 cross-product `vpmuludq` 64-bit multiplies on AVX2 and drops the 256-entry pilot coefficient gather on SVE2 |
+| 64-bit `CompactPilot` on AVX-512 x86-64, or any CUDA / WASM / `PhDict` table | Default *(omit `PILOT_AES`)* | Default `SplitMix64` is `1.05×–1.17×` faster on Zen 4 `D32` and chain probes, and exports directly to GPU, `.phwasm1`, and `PhDict` | AVX-512DQ executes native 64-bit `vpmullq` for `SplitMix64`; `PILOT_AES` disables CUDA descriptor/PTX export (`PH_E_NOT_IMPLEMENTED`) |
+| Long shared-prefix byte strings (`>= 16 B` mangled symbols, routes, URLs) | `PhStringCreateEx(..., PH_STRING_CREATE_FLAG_AES)` | `2.02×–3.06×` faster 95%-miss `PhStringFindBatch` and `1.67×–7.20×` faster build on 50K LLVM `_ZN...` symbols (`Excess` collisions `3,615 -> 6` and `2,991 -> 0`) | 16-byte AES windows separate long shared-prefix identifiers better than 8 byte offsets; keep `0` for `< 16 B` keys or hit-heavy long-prefix Xeon scans |
+
+: Choosing between the portable default mapping and opt-in CPU hardware AES ([Online Runtime](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes), [Strings & Prefixes](https://perfecthash.trent.me/strings-and-prefixes.html#sec-phstring-aes)). {#tbl-when-to-use-cpu-aes}
+
 ---
 
 # Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot) (https://perfecthash.trent.me/algorithms.html)
@@ -1473,7 +1486,8 @@ An injective projection guarantees $p(k_1) \neq p(k_2)$ for all distinct build k
 | `uint64_t` (8 B) | $\le 32$ separating bits (pointers, packed tickers, structured IDs) | Automatic 64→32 bit-run or parallel-prefix downsizing into CHM | `--KeySizeInBytes=8` / `PhOnlineJitCreateTable64Ex` |
 | `uint64_t` (8 B) | Full-width offline C lookups | Chm01 with `MultiplyShiftR` or `MultiplyShiftRX` | `--KeySizeInBytes=8 --DisableImplicitKeyDownsizing` |
 | `uint64_t` (8 B) | $> 32$ separating bits (random 64-bit hashes, k-mers, dense IDs) | Native full-width 64-bit **`CompactPilot`** (no downsizing needed!) | `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `PhOnlineJitCreateTableFromDeviceKeys64Ex` |
-| `PH_KEY128` (16 B) | UUIDs, IPv6 routes, 128-bit asset GUIDs | `PhDownsizeKeys128` onto 32 bits (CHM) or 64 bits (`CompactPilot`) | `PhDownsizeKeys128` + `OrderedKeys128` check |
+| `PH_KEY128` (16 B) | UUIDs, IPv6 routes, 128-bit asset GUIDs (CPU, CUDA, or RTL) | `PhDownsizeKeys128` onto 32 bits (CHM) or 64 bits (`CompactPilot`) | `PhDownsizeKeys128` + `OrderedKeys128` check |
+| `PH_KEY128` (16 B) | CPU-only 128-bit `CompactPilot` dictionaries | Direct 128-bit 2-round AES hashing (lossless projection fallback on collision) | `COMPACT_PILOT \| PILOT_AES` + `PhOnlineJitFind128Batch` |
 
 ## Automatic 64-bit to 32-bit downsizing
 
@@ -1540,6 +1554,14 @@ For unsorted keys such as random UUIDv4s, `PhOnlineJitCreateTable128Ex` can try 
 CompactPilot checks for duplicate projected words while building. If it finds one, the constructor retries once with the standard planner on the original keys. Distinct keys can then receive different projected words. Repeated original keys still return `PH_E_DUPLICATE_KEYS_DETECTED`. Other failures propagate directly. The default planner remains useful for already sorted input and for structured keys likely to collide on the first attempt.
 
 Use `PhOnlineJitFind128` or `PhOnlineJitFind128Batch` for exact membership. To reuse a projection, get the **actual** plan with `PhOnlineJitGetDownsizePlan128`. Both first attempts use `Mask.Low == UINT64_MAX`, `Mask.High == 0` and `LowBits == OutputBits == 64`. The low-word plan has `Seed == 0`. The multiply-XOR plan stores the multiplier in `Seed`. A nonzero seed with **zero masks** still selects `PhFoldKey128`. Pass the returned plan unchanged to the matching CUDA device builder.
+
+### Direct 128-bit CPU hashing (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`) {#sec-pilot-aes-128}
+
+When a 128-bit `CompactPilot` table runs exclusively on the CPU, passing `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` to `PhOnlineJitCreateTable128Ex` hashes both 64-bit limbs directly inside one 128-bit [two-round AES state]{.ph-term-tip data-ph-tip="pilot-aes"}. This avoids sorting and `PhDownsizeKeys128` bit-extraction planning at construction time and removes the per-lookup projection step before bucket hashing.
+
+If two distinct build keys produce the same 64-bit folded AES word, the builder verifies the original `PH_KEY128` limbs for duplicates and automatically plans a lossless projection that still hashes with AES. Direct tables report `KeySizeInBytes == 16` in `PhOnlineJitGetTableInfo` and return `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetDownsizePlan128`.
+
+Call [`PhOnlineJitIndex128Batch`](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-lookup) for unchecked `C1` member batches when every input belongs to the build set, or `PhOnlineJitFind128` and `PhOnlineJitFind128Batch` (`C3`) to verify both original 64-bit limbs against the table's internal `OrderedKeys` array (`UINT32_MAX` on miss). `PILOT_AES` cannot be combined with `PILOT_TRY_LOW64` or `PILOT_TRY_FOLD` (`E_INVALIDARG`), and CUDA exports return `PH_E_NOT_IMPLEMENTED`. Across 100K to 50M 128-bit keys on Broadwell Xeon (AVX2), Arm Cortex-X925 (SVE2), and AMD Zen 4 (Linux and Windows), direct `PILOT_AES` reduced `D32` lookup time in 47 of 48 cases (`1.18×` to `2.80×`; see [Online Runtime & JIT](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes)).
 
 ---
 
@@ -2171,7 +2193,7 @@ search without CPU finalist timing.
 
 | Backend | Dependencies | Supported tables | Architecture highlights |
 |---|---|---|---|
-| `PhOnlineJitBackendRawDogJit` *(recommended)* | No external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
+| `PhOnlineJitBackendRawDogJit` *(recommended)* | No external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected & direct-AES 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 + AES-NI/VAES in-register vector gather, ARM64 NEON + AdvSIMD AES + `UBFX`/FastRange + opt-in SVE2, 17-page-stride rotating executable pages, 32-key software prefetch ring |
 | `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
 | `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64. CompactPilot can use portable lookup if executable pages are unavailable and the request allows fallback. |
 
@@ -2226,16 +2248,20 @@ request it automatically when the pilot and remap arrays together occupy
 at least 256 KiB. `PhOnlineJitIndex32BatchPrefetch` and
 `PhOnlineJitIndex64BatchPrefetch` always request it.
 
-For index calls that request prefetch, the SDK switches to the portable
-loop at 64 keys per call if the installed producer lacks prefetch
-instructions or prefetches just one SVE2 vector ahead. Without a prefetch
-request, indexing keeps the installed producer.
+For 32-bit and 64-bit index calls that request prefetch, the SDK switches
+to the portable loop at 64 keys per call if the installed producer lacks
+prefetch instructions. When an SVE2 producer prefetches just one vector
+ahead, `SplitMix64` also switches to the portable loop at 64 keys, while
+[`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`](#sec-online-pilot-aes) keeps its
+native SVE2 probe. Direct 128-bit `PILOT_AES` tables always use their
+installed native probe when present. Without a prefetch request, indexing
+keeps the installed producer.
 
-For a compiled SVE2 table, a `BatchPrefetch` call requests prefetch
-without changing the installed code. A short call can therefore run
-without hints if the table was compiled without them.
+For a compiled `SplitMix64` SVE2 table, a `BatchPrefetch` call requests
+prefetch without changing the installed code. A short call can therefore
+run without hints if the table was compiled without them.
 
-| Operation | 1–63 keys | 64 or more keys |
+| Operation (`SplitMix64` SVE2) | 1–63 keys | 64 or more keys |
 |---|---|---|
 | Index with ordinary prefetch compiled in | SVE2, up to one vector ahead | Portable prefetch loop, 32 keys ahead |
 | `BatchPrefetch` without compiled hints | SVE2 without hints | Portable prefetch loop, 32 keys ahead |
@@ -2265,6 +2291,81 @@ PERFECT_HASH_PILOT_CUDA=0 ./build/sparse/sparse-bench pipeline 262145 8193 50
 
 Only `pilot-packed-2` calls `PhOnlineJitLookupExact64`. The other three
 controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
+
+## CPU-only CompactPilot AES hashing (`PILOT_AES`) {#sec-online-pilot-aes}
+
+By default, `CompactPilot` hashes keys with `SplitMix64` and looks up pilot multipliers from a 256-entry table so the same solved image runs across CPU, CUDA, WebAssembly, and [`PhDict`](https://perfecthash.trent.me/api/c-dict-and-string.html#sec-phdict). For tables that stay on the CPU, combine `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` with [`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`]{.ph-term-tip data-ph-tip="pilot-aes"} (`1u << 16`).
+
+`PILOT_AES` replaces `SplitMix64` with two pre-whitened AES rounds per key (`AESENC` / `VAESENC` on x86-64, `AESE` + `AESMC` on ARM64, or a bit-identical portable C fallback when uncompiled) and computes odd pilot multipliers arithmetically as `((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL`. On 128-bit keys (`PhOnlineJitCreateTable128Ex`), it loads both 64-bit limbs directly into one 128-bit AES state, skipping the initial `O(N log N)` sort and [`PhDownsizeKeys128`](https://perfecthash.trent.me/key-widths.html#sec-pilot-aes-128) projection search unless two distinct build keys collide in their 64-bit folded hash.
+
+### C
+
+```c
+PH_ONLINE_JIT_TABLE *Table = NULL;
+PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
+uint32_t Width = 0;
+
+int32_t Hr = PhOnlineJitCreateTable128Ex(
+    Ctx,
+    PhOnlineJitHashMultiplyShiftR,
+    Keys128,
+    KeyCount,
+    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+        PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES,
+    &Table
+);
+if (Hr != 0) {
+    return Hr;
+}
+
+Hr = PhOnlineJitCompileTableEx(
+    Ctx,
+    Table,
+    PhOnlineJitBackendRawDogJit,
+    16,
+    PhOnlineJitMaxIsaAuto,
+    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
+    &Backend,
+    &Width
+);
+if (Hr == 0) {
+    // Unchecked slots for known members (C1 contract):
+    Hr = PhOnlineJitIndex128Batch(Table, Keys128, KeyCount, MemberSlots);
+}
+if (Hr == 0) {
+    // Exact verification against both 64-bit limbs (UINT32_MAX on miss):
+    Hr = PhOnlineJitFind128Batch(Table, Queries128, QueryCount, ExactSlots);
+}
+```
+
+### Python
+
+```python
+import numpy as np
+from perfecthash import build_table
+
+keys64 = np.arange(0x7E00_0000_0000, 0x7E00_0000_0000 + 4096 * 100_000, 4096, dtype=np.uint64)
+with build_table(
+    keys64,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    pilot_aes=True,
+) as table:
+    slots = np.empty(len(keys64), dtype=np.uint32)
+    table.index_many(keys64, out=slots)
+    table.lookup_exact_many(keys64[:64], out=slots[:64])
+```
+
+Keep four boundaries in mind when enabling `PILOT_AES`:
+
+| Constraint | Behavior |
+|---|---|
+| Slot order | Changing between `SplitMix64` and `PILOT_AES` changes the solved `[0, N)` slot permutation. Rebuild any slot-ordered `OrderedKeys` or `SlotToRowId` arrays with the table. |
+| Create flags | Requires `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` (`algorithm="pilot_mphf"` in Python) and returns `E_INVALIDARG` if combined with `PILOT_TRY_LOW64` or `PILOT_TRY_FOLD`. On a direct 128-bit `PILOT_AES` table, `PhOnlineJitGetDownsizePlan128` returns `PH_E_NOT_IMPLEMENTED` unless a hash collision required a lossless projection. |
+| Target scope | `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, and `PhOnlineJitGetCudaPtxEx` return `PH_E_NOT_IMPLEMENTED`. Omit `PILOT_AES` when exporting to CUDA, `.phwasm1`, or `PhDict`. |
+| Hardware AES | Compiling a RawDog JIT kernel for `PILOT_AES` requires host hardware AES (`AES-NI` on x86-64 or `FEAT_AES` on ARM64). Without hardware AES, uncompiled lookups and `PhOnlineJitBackendAuto` (without `STRICT_VECTOR_WIDTH` above `1` or `DEEP_PREFETCH_BATCH`) execute the bit-identical software reference. |
+
+See [When & When Not to Use](https://perfecthash.trent.me/when-to-use.html#sec-when-to-use-cpu-aes) for cross-CPU crossover measurements.
 
 ## Large-page and Linux THP lookup table backing {#sec-online-large-pages}
 
@@ -2305,7 +2406,7 @@ Linux may still promote the mapping.
 
 On Linux, the allocator tries explicit `MAP_HUGETLB` pages first. When no `HugeTLB` pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing `2 MiB` alignment slop, and calls `madvise(..., MADV_HUGEPAGE)` so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect `AnonHugePages` in `/proc/self/smaps` to confirm physical `2 MiB` residency. Hosts with restrictive `HugeTLB` quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks `SeLockMemoryPrivilege` (`Lock pages in memory`) for `MEM_LARGE_PAGES` and falls back to standard `VirtualAlloc` pages when that privilege or contiguous physical memory is unavailable.
 
-Passing both `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` and `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` returns `E_INVALIDARG` across all key widths. Projected 128-bit `CompactPilot` (`PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) uses automatic mode and rejects explicit page-flag overrides with `E_INVALIDARG`. `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` manages its own retained `Chm02` buffer and rejects `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` with `E_INVALIDARG`. On 16-bit `Chm01` tables (`Assigned16`), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above `2 MiB`.
+Passing both `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` and `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` returns `E_INVALIDARG` across all key widths. 128-bit `CompactPilot` (`PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) uses automatic mode and rejects explicit page-flag overrides with `E_INVALIDARG`. `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` manages its own retained `Chm02` buffer and rejects `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` with `E_INVALIDARG`. On 16-bit `Chm01` tables (`Assigned16`), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above `2 MiB`.
 
 ### Measured Linux THP impact (zero reserved `HugeTLB` pages)
 
@@ -2443,6 +2544,25 @@ Use `index_many` when every probe belongs to the build set. When probes can miss
 : Comparing `chm01` and `pilot_mphf` in `build_table`. {#tbl-python-guide-algorithms}
 
 The figures in @tbl-python-guide-algorithms and the `table_size_bytes` and `bits_per_key` properties measure the index alone. By default Python also stores packed verification entries for `lookup_exact_many`: budget an extra 8 bytes per `uint32` key or 16 bytes per `uint64` key, or pass `exact=False` when all queries are guaranteed members.
+
+For CPU-only `pilot_mphf` tables on ARM64 or AVX2-only x86-64 hosts, pass `pilot_aes=True` to `build_table` (or `compact_pilot=True, pilot_aes=True` to `perfecthash.online.jit.build_jit_table`) to enable [two-round AES hashing]{.ph-term-tip data-ph-tip="pilot-aes"} and arithmetic pilot coefficients (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`):
+
+```python
+import numpy as np
+from perfecthash import build_table
+
+keys64 = np.arange(1, 200_001, dtype=np.uint64) * np.uint64(0x9E3779B97F4A7C15)
+with build_table(
+    keys64,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    pilot_aes=True,
+) as table:
+    out = np.empty(len(keys64), dtype=np.uint32)
+    table.index_many(keys64, out=out)
+```
+
+`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback. Python `build_table` accepts 4-byte (`uint32`) and 8-byte (`uint64`) keys; use the [C or C++17 online API](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes) for direct 16-byte `PH_KEY128` tables.
 
 ### Table metadata properties {#sec-python-guide-metadata}
 
@@ -2713,6 +2833,53 @@ uint32_t ShortestId = PhPrefixShortest(Table, Input); // returns 0 ("a")
 as `PhStringFindBatch`. Use a separate output array with one result per
 query. The prefix filter skips lengths that cannot match, then the lookup
 checks the candidate bytes.
+
+## Long shared-prefix strings (`PH_STRING_CREATE_FLAG_AES`) {#sec-phstring-aes}
+
+By default, `PhStringCreate(Keys, Count)` (equivalent to `PhStringCreateEx(Keys, Count, 0)`) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (`Excess` rows). Every probe that lands on a shared 32-bit code must scan that slot's candidate row range, even though full-byte comparison still prevents false hits.
+
+Pass `PH_STRING_CREATE_FLAG_AES` (`0x1u`) to [`PhStringCreateEx`](https://perfecthash.trent.me/api/c-dict-and-string.html#sec-phstring-create) or the two-argument C++17 `PhString` constructor to project keys of 16 bytes or longer through [two pre-whitened AES rounds]{.ph-term-tip data-ph-tip="pilot-aes"}:
+
+### C
+
+```c
+PPH_STRING_TABLE Symbols = PhStringCreateEx(
+    Keys,
+    Count,
+    PH_STRING_CREATE_FLAG_AES
+);
+if (!Symbols) {
+    return 1;
+}
+PhStringFindBatch(Symbols, Queries, QueryCount, Results);
+PhStringDestroy(Symbols);
+```
+
+### C++17
+
+```cpp
+#include <PerfectHash/PhString.hpp>
+
+perfecthash::PhString Symbols(Keys, PH_STRING_CREATE_FLAG_AES);
+uint32_t Id = Symbols.Find({"_ZN4llvm12DenseMapBaseE", 23});
+```
+
+Length groups shorter than 16 bytes keep the default byte-offset selector unchanged. For each length group of 16 bytes or longer, the builder locates the first and last varying columns across a sample of keys, hashes one 16-byte window at the start of the varying span (plus a second seeded 16-byte window at `Length - 16` when differences span wider than 16 bytes), and folds intervening blocks with a 13-bit rotate-and-XOR if sampled codes still collide. All reads stay bounded within `[0, Length)`, and hardware AES (`AES-NI` on x86-64, `AESE` + `AESMC` on ARM64) matches the portable software fallback bit for bit.
+
+| CPU and OS | 50K LLVM `_ZN...` band | Build (`ms`, default -> AES) | Batch hits (`ns`, default -> AES) | Batch 95% miss (`ns`, default -> AES) | Longest 95% miss (`ns`, default -> AES) |
+|:---|---:|---:|---:|---:|---:|
+| Intel Xeon E5-2698 v4 (Broadwell), Linux | `16–64 B` | `45.24 -> 19.51` | `101.74 -> 85.26` | `97.57 -> 44.62` | `743.95 -> 605.60` |
+| Intel Xeon E5-2698 v4 (Broadwell), Linux | `65–256 B` | `204.09 -> 28.36` | `116.30 -> 130.34` | `115.52 -> 57.10` | `1551.88 -> 1609.95` |
+| Arm Cortex-X925, Linux | `16–64 B` | `14.88 -> 8.06` | `60.32 -> 59.18` | `57.27 -> 27.07` | `201.82 -> 147.44` |
+| Arm Cortex-X925, Linux | `65–256 B` | `46.68 -> 13.28` | `134.47 -> 108.30` | `92.97 -> 39.61` | `427.43 -> 424.04` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Linux | `16–64 B` | `24.60 -> 12.21` | `59.39 -> 43.28` | `57.62 -> 21.69` | `351.64 -> 171.55` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Linux | `65–256 B` | `113.86 -> 17.12` | `104.75 -> 82.22` | `95.38 -> 38.14` | `636.76 -> 443.48` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Windows | `16–64 B` | `26.92 -> 16.12` | `107.29 -> 85.63` | `122.17 -> 39.93` | `388.75 -> 283.37` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Windows | `65–256 B` | `73.29 -> 21.42` | `169.13 -> 123.75` | `181.86 -> 66.97` | `820.54 -> 705.20` |
+
+: Median construction and query times on two 50,000-symbol LLVM `_ZN...` corpora (`Excess` collision rows dropped from `3,615 -> 6` at `16–64 B` and `2,991 -> 0` at `65–256 B`). {#tbl-phstring-aes}
+
+Benchmark both `0` and `PH_STRING_CREATE_FLAG_AES` on your own corpus. Wider AES projections cut 95%-miss `PhStringFindBatch` latency by `2.02×` to `3.06×` and build time by `1.67×` to `7.20×` on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.
 
 ## Build and test the SDK and example
 
@@ -3755,6 +3922,19 @@ The six two-vertex hashes that PerfectHash recommends and tests on every backend
 
 The counter-based random number generator Philox 4x32 with 10 rounds. The name packs the parameters together. A block of four 32-bit words depends only on a seed and a counter, so any CPU thread or GPU can compute attempt number `n` without generating the ones before it. That property makes `--CuAttemptShard` [deterministic](https://perfecthash.trent.me/faqs.html#faq-cuda-attempt-sharding).
 
+### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAG_AES`) {#sec-glossary-pilot-aes}
+
+An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (`PhStringCreateEx` with `PH_STRING_CREATE_FLAG_AES` for length groups of 16 bytes or longer).
+
+Block layout
+:   A 128-bit `PH_KEY128` fills the state directly. A 32-bit or 64-bit integer key $K$ places $K$ in the low 64 bits and $\operatorname{rotr}_{64}(K, 32)$ in the high 64 bits.
+
+Round schedule
+:   Six `SplitMix64` words derived from the attempt seed form three 128-bit round keys $(K_0, K_1, K_2)$: pre-whiten with $K_0$, run two AES rounds with $K_1$ and $K_2$, and XOR the resulting 64-bit halves. x86 `AESENC` / `VAESENC`, ARM64 `AESE + AESMC` plus final `EOR`, and the portable C fallback `PhAesHashSoftware` produce identical bits.
+
+Arithmetic pilot mixing
+:   `PILOT_AES` replaces the 256-entry `PhPilotCoeff64` lookup table with `((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL`. Keep the default `SplitMix64` mapping when exporting to CUDA, `.phwasm1`, or `PhDict`. See [why pre-whitening and two rounds matter](https://perfecthash.trent.me/faqs.html#faq-why-prewhitened-aes-works).
+
 ## Cache, TLB & Processor Locality {#sec-glossary-cache-locality}
 
 ### Endpoint-True Locality & `+33` Cache-Line Skew (`--FindBestGraph`) {#sec-glossary-locality}
@@ -3794,6 +3974,10 @@ $$
 $$
 
 The `+33` line skew (`--UseCacheSkew`) avoids the aligned case with no extra instructions.
+
+### 17-Page Co-Prime JIT Virtual-Address Ring {#sec-glossary-va-ring}
+
+RawDog's POSIX executable-memory hint ring for CHM emitters, sentinel-patched blobs, and `CompactPilot` kernels under 17 OS pages. Stepping non-fixed `mmap` hints by 17 runtime pages across up to 2,048 slots (clamped to 64 slots under tight `RLIMIT_AS` limits) visits all 16 page colors of a 16-page branch-target-buffer and instruction-cache window ($\gcd(17, 16) = 1$). See [why 17 pages](https://perfecthash.trent.me/faqs.html#faq-rawdog-17-page-va-ring).
 
 ### Target-CPU Shortlist Micro-Timing (`--TuneBestGraph`) {#sec-glossary-tune-best-graph}
 
@@ -18204,6 +18388,24 @@ v2 = mulhi32(rotr32(Key * Seed2, R2), B2) + B1;
 
 That is the same formula `Mulshrolate2RX` uses. The two IDs differ only in which bytes of `Seed3` hold the rotate counts: bytes 1 and 2 for `MultiplyShiftR`, bytes 2 and 3 for `Mulshrolate2RX`. Pick either one. There is no speed reason to benchmark both.
 
+### Why did the old AES hash fail graph solving while `PILOT_AES` succeeds? {#faq-why-prewhitened-aes-works}
+
+Because the retired CHM `Scratch` hash XORed the seed *after* a single AES round without pre-whitening, whereas [`PILOT_AES`]{.ph-term-tip data-ph-tip="pilot-aes"} XORs a derived 128-bit key *before* two AES rounds and spreads narrow keys across both 64-bit halves.
+
+One x86 `AESENC(State, RoundKey)` instruction applies `SubBytes`, `ShiftRows`, and `MixColumns` to `State` first, and only XORs `RoundKey` at the end:
+
+```text
+Legacy Scratch:  AESENC(Key, Seed)  =  MixColumns(ShiftRows(SubBytes(Key))) ^ Seed
+PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)
+```
+
+Without `Block ^ K0` ahead of the S-box, drawing a new `Seed` merely post-XORed a constant into a fixed nonlinear permutation of `Key`, leaving retry graphs nearly isomorphic. Fixing pre-whitening exposed two subtler requirements during cross-platform testing:
+
+1. **Two rounds**: A single pre-whitened round does not diffuse a one-byte difference across all 16 state bytes, leaving thousands of excess collisions on structured 16-byte routes and 108-byte file paths. Two rounds eliminated those collisions and solved all 336 `CompactPilot` fleet builds on the first attempt.
+2. **Rotated high limb for 32/64-bit inputs**: Zero-extending a 64-bit key into the upper half of the 128-bit block failed at 50 million 4 KiB-strided virtual addresses (`0x7e0000000000 + 4096 * i`). Placing `rotr64(K, 32)` in the high 64-bit word solved the same 50M-key set on attempt 1.
+
+x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and `PH_STRING_CREATE_FLAG_AES` are opt-in CPU modes ([Online Runtime & JIT](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes)).
+
 ### What happens if I pass a non-build key to `Index()`? {#faq-non-member-unchecked-index}
 
 You get a plausible-looking wrong answer, and for `Chm01` it can be larger than `N - 1`. Never use it as an array subscript without a check.
@@ -18592,6 +18794,21 @@ struct Factories {
 - When `live` reaches zero, the parked handle is closed.
 
 Each `Table` holds an `Arc` to its context, so `let table = Context::new()?.builder().compile(&keys)?;` is sound even though the context looks like a temporary. A mutex covers construction and teardown. Lookups never take it. See the [Rust API](https://perfecthash.trent.me/api/rust.html).
+
+### Why does RawDog step executable pages by 17 pages on POSIX? {#faq-rawdog-17-page-va-ring}
+
+To cycle consecutive JIT compiles through all 16 virtual page colors of common instruction-cache and branch-target-buffer windows instead of hammering one recycled address.
+
+When an application repeatedly compiles and releases short-lived tables in a loop, the kernel's `mmap` allocator often returns the exact page that `munmap` just freed. Putting freshly emitted lookup code at the same virtual address disturbs branch-target-buffer predictions and concentrates code lines into one set of a virtually indexed instruction cache.
+
+On Linux and macOS, RawDog maps CHM kernels, sentinel-patched template blobs, and `CompactPilot` kernels smaller than 17 runtime OS pages using non-fixed address hints across a shared [2,048-slot ring]{.ph-term-tip data-ph-tip="va-hint-ring"} (clamped to 64 slots under restrictive `RLIMIT_AS` caps) with a stride of 17 pages:
+
+```text
+gcd(17, 16) == 1  ->  visits all 16 page colors before repeating
+  4 KiB pages:  64 KiB window    16 KiB pages: 256 KiB window    64 KiB pages: 1 MiB window
+```
+
+The hint never sets `MAP_FIXED`. If another mapping occupies the hinted range, the kernel chooses a free address and RawDog atomically reprobes a fresh ring base. Kernels of 17 or more pages omit the hint. See [Codegen & RawDog](https://perfecthash.trent.me/dev/codegen-and-rawdog.html#sec-rawdog-memory).
 
 ### Why is my Python lookup loop slow? {#faq-python-zero-copy-batch}
 

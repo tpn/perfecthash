@@ -101,6 +101,7 @@
     "crit-bit": { title: "Critical bits", html: "<p>The most significant differing bit of each pair of sorted neighbors distinguishes them. Keeping those positions across the set can produce a shorter key while preserving sorted order.</p>" },
     "fold128": { title: "Seeded 128-bit key fold", html: "<p>When bit extraction needs too many positions, the planner can mix both halves of a wide key with a seed. It accepts a fold only after checking that every build key projects to a distinct value.</p>" },
     "injective-projection": { title: "Injective key projection", html: "<p>Maps distinct wide keys to distinct narrower words on the build set so no two build keys collide before graph or pilot solving starts.</p>" },
+    "pilot-aes": { title: "Pre-whitened two-round CPU AES mapping", html: "<p>An opt-in CPU mode for CompactPilot and PhString (&ge; 16 B). It runs two pre-whitened AES rounds with a bit-exact C fallback and computes CompactPilot multipliers arithmetically.</p>" },
 
     // Bucket placement, compressed indexes and retrieval
     "compact-pilot": { title: "CompactPilot", html: "<p>This minimal perfect hash stores one pilot byte per bucket. A remap array redirects overflow slots to unused positions below N. Slot order depends on bucket placement.</p>" },
@@ -143,6 +144,7 @@
     "l1d-set-conflict": { title: "L1 data cache set conflict", html: "<p>Only a limited number of lines fit in each cache set. Lines mapped to the same set can evict each other while other sets still have space.</p>" },
     "mlp-mshr": { title: "Memory-level parallelism", html: "<p>A processor can wait for several independent cache misses at once. Miss status holding registers (MSHRs) track outstanding line requests until the data arrives.</p>" },
     "btb-icache": { title: "Branch targets and instruction cache", html: "<p>The branch target buffer predicts where execution will jump. The instruction cache holds code bytes. Reusing the same address for different JIT functions can disturb both.</p>" },
+    "va-hint-ring": { title: "17-page JIT virtual-address ring", html: "<p>On POSIX, RawDog steps small executable-page mmap hints by 17 OS pages across a rotating ring so consecutive JIT compiles cycle through all 16 page colors.</p>" },
     "simd-lanes": { title: "SIMD lanes", html: "<p>A vector instruction applies one operation to several data elements, called lanes. A 256-bit vector can multiply eight pairs of 32-bit words in parallel.</p>" },
     "d32-prefetch": { title: "32-key prefetch distance", html: "<p>While finishing one lookup, a batch loop requests table data for a key 32 positions ahead. Independent queries give those memory requests time to complete.</p>" },
     "tag8-filter": { title: "Eight-bit miss filter", html: "<p>Store a one-byte fingerprint per slot. A differing tag rejects a query early. Matching tags still require a full key comparison for exact lookup.</p>" },

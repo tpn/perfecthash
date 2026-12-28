@@ -43,8 +43,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -411,6 +411,7 @@ window.Quarto = {
   <li><a href="#sec-glossary-equal-sum" id="toc-sec-glossary-equal-sum" class="nav-link" data-scroll-target="#sec-glossary-equal-sum">Equal-Sum <code>1/B^2</code> Collision</a></li>
   <li><a href="#sec-glossary-curated-hashes" id="toc-sec-glossary-curated-hashes" class="nav-link" data-scroll-target="#sec-glossary-curated-hashes">Curated Hash Functions</a></li>
   <li><a href="#sec-glossary-philox" id="toc-sec-glossary-philox" class="nav-link" data-scroll-target="#sec-glossary-philox"><code>Philox43210</code></a></li>
+  <li><a href="#sec-glossary-pilot-aes" id="toc-sec-glossary-pilot-aes" class="nav-link" data-scroll-target="#sec-glossary-pilot-aes">Pre-Whitened 2-Round Hardware AES (<code>PILOT_AES</code>, <code>PH_STRING_CREATE_FLAG_AES</code>)</a></li>
   </ul></li>
   <li><a href="#sec-glossary-cache-locality" id="toc-sec-glossary-cache-locality" class="nav-link" data-scroll-target="#sec-glossary-cache-locality">Cache, TLB &amp; Processor Locality</a>
   <ul class="collapse">
@@ -418,6 +419,7 @@ window.Quarto = {
   <li><a href="#sec-glossary-w256-p256" id="toc-sec-glossary-w256-p256" class="nav-link" data-scroll-target="#sec-glossary-w256-p256"><code>W256</code> &amp; <code>P256</code> (Sliding-Window Endpoint Lines &amp; Pages)</a></li>
   <li><a href="#sec-glossary-color-shift" id="toc-sec-glossary-color-shift" class="nav-link" data-scroll-target="#sec-glossary-color-shift">Zero-Read Blindness &amp; <span class="math inline">\(+t/-t\)</span> Color-Shift Invariance</a></li>
   <li><a href="#sec-glossary-utag" id="toc-sec-glossary-utag" class="nav-link" data-scroll-target="#sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</a></li>
+  <li><a href="#sec-glossary-va-ring" id="toc-sec-glossary-va-ring" class="nav-link" data-scroll-target="#sec-glossary-va-ring">17-Page Co-Prime JIT Virtual-Address Ring</a></li>
   <li><a href="#sec-glossary-tune-best-graph" id="toc-sec-glossary-tune-best-graph" class="nav-link" data-scroll-target="#sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</a></li>
   <li><a href="#sec-glossary-x3d-ccd" id="toc-sec-glossary-x3d-ccd" class="nav-link" data-scroll-target="#sec-glossary-x3d-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) Dual-CCD Steering (<code>--ccd=auto|vcache|freq</code>)</a></li>
   <li><a href="#sec-glossary-dtlb-reach" id="toc-sec-glossary-dtlb-reach" class="nav-link" data-scroll-target="#sec-glossary-dtlb-reach">DTLB Reach</a></li>
@@ -798,6 +800,24 @@ Flat arrays and XOR-edge peeling. Required for bipartite, FastRange, 16-bit solv
 <h3 class="anchored" data-anchor-id="sec-glossary-philox"><code>Philox43210</code></h3>
 <p>The counter-based random number generator Philox 4x32 with 10 rounds. The name packs the parameters together. A block of four 32-bit words depends only on a seed and a counter, so any CPU thread or GPU can compute attempt number <code>n</code> without generating the ones before it. That property makes <code>--CuAttemptShard</code> <a href="./faqs.html#faq-cuda-attempt-sharding">deterministic</a>.</p>
 </section>
+<section id="sec-glossary-pilot-aes" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-pilot-aes">Pre-Whitened 2-Round Hardware AES (<code>PILOT_AES</code>, <code>PH_STRING_CREATE_FLAG_AES</code>)</h3>
+<p>An opt-in CPU-only non-cryptographic mapping used by <code>CompactPilot</code> (<code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>, <code>pilot_aes=True</code> in Python) and <code>PhString</code> (<code>PhStringCreateEx</code> with <code>PH_STRING_CREATE_FLAG_AES</code> for length groups of 16 bytes or longer).</p>
+<dl>
+<dt>Block layout</dt>
+<dd>
+A 128-bit <code>PH_KEY128</code> fills the state directly. A 32-bit or 64-bit integer key <span class="math inline">\(K\)</span> places <span class="math inline">\(K\)</span> in the low 64 bits and <span class="math inline">\(\operatorname{rotr}_{64}(K, 32)\)</span> in the high 64 bits.
+</dd>
+<dt>Round schedule</dt>
+<dd>
+Six <code>SplitMix64</code> words derived from the attempt seed form three 128-bit round keys <span class="math inline">\((K_0, K_1, K_2)\)</span>: pre-whiten with <span class="math inline">\(K_0\)</span>, run two AES rounds with <span class="math inline">\(K_1\)</span> and <span class="math inline">\(K_2\)</span>, and XOR the resulting 64-bit halves. x86 <code>AESENC</code> / <code>VAESENC</code>, ARM64 <code>AESE + AESMC</code> plus final <code>EOR</code>, and the portable C fallback <code>PhAesHashSoftware</code> produce identical bits.
+</dd>
+<dt>Arithmetic pilot mixing</dt>
+<dd>
+<code>PILOT_AES</code> replaces the 256-entry <code>PhPilotCoeff64</code> lookup table with <code>((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL</code>. Keep the default <code>SplitMix64</code> mapping when exporting to CUDA, <code>.phwasm1</code>, or <code>PhDict</code>. See <a href="./faqs.html#faq-why-prewhitened-aes-works">why pre-whitening and two rounds matter</a>.
+</dd>
+</dl>
+</section>
 </section>
 <section id="sec-glossary-cache-locality" class="level2">
 <h2 class="anchored" data-anchor-id="sec-glossary-cache-locality">Cache, TLB &amp; Processor Locality</h2>
@@ -842,6 +862,10 @@ Add <span class="math inline">\(t\)</span> to every vertex on one side of a tree
 \operatorname{uTag}(\text{VA}) = \text{VA}[19{:}12] \oplus (\text{VA}[24{:}20] \ll 3)
 \]</span></p>
 <p>The <code>+33</code> line skew (<code>--UseCacheSkew</code>) avoids the aligned case with no extra instructions.</p>
+</section>
+<section id="sec-glossary-va-ring" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-va-ring">17-Page Co-Prime JIT Virtual-Address Ring</h3>
+<p>RawDog’s POSIX executable-memory hint ring for CHM emitters, sentinel-patched blobs, and <code>CompactPilot</code> kernels under 17 OS pages. Stepping non-fixed <code>mmap</code> hints by 17 runtime pages across up to 2,048 slots (clamped to 64 slots under tight <code>RLIMIT_AS</code> limits) visits all 16 page colors of a 16-page branch-target-buffer and instruction-cache window (<span class="math inline">\(\gcd(17, 16) = 1\)</span>). See <a href="./faqs.html#faq-rawdog-17-page-va-ring">why 17 pages</a>.</p>
 </section>
 <section id="sec-glossary-tune-best-graph" class="level3" data-ph-filter-item="" data-group="cache">
 <h3 class="anchored" data-anchor-id="sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</h3>

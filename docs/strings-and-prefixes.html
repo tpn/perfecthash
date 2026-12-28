@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -498,6 +498,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#capabilities-and-guarantees" id="toc-capabilities-and-guarantees" class="nav-link" data-scroll-target="#capabilities-and-guarantees">Capabilities and guarantees</a></li>
   <li><a href="#exact-string-lookup-phstringfind" id="toc-exact-string-lookup-phstringfind" class="nav-link" data-scroll-target="#exact-string-lookup-phstringfind">Exact string lookup (<code>PhStringFind</code>)</a></li>
   <li><a href="#longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest" id="toc-longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest" class="nav-link" data-scroll-target="#longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>PhPrefixShortest</code>)</a></li>
+  <li><a href="#sec-phstring-aes" id="toc-sec-phstring-aes" class="nav-link" data-scroll-target="#sec-phstring-aes">Long shared-prefix strings (<code>PH_STRING_CREATE_FLAG_AES</code>)</a></li>
   <li><a href="#build-and-test-the-sdk-and-example" id="toc-build-and-test-the-sdk-and-example" class="nav-link" data-scroll-target="#build-and-test-the-sdk-and-example">Build and test the SDK and example</a></li>
   </ul></li>
   </ul>
@@ -566,21 +567,146 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> ShortestId <span class="op">=</span> PhPrefixShortest<span class="op">(</span>Table<span class="op">,</span> Input<span class="op">);</span> <span class="co">// returns 0 ("a")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>PhPrefixLongestBatch</code> and <code>PhPrefixShortestBatch</code> take the same arguments as <code>PhStringFindBatch</code>. Use a separate output array with one result per query. The prefix filter skips lengths that cannot match, then the lookup checks the candidate bytes.</p>
 </section>
+<section id="sec-phstring-aes" class="level2">
+<h2 class="anchored" data-anchor-id="sec-phstring-aes">Long shared-prefix strings (<code>PH_STRING_CREATE_FLAG_AES</code>)</h2>
+<p>By default, <code>PhStringCreate(Keys, Count)</code> (equivalent to <code>PhStringCreateEx(Keys, Count, 0)</code>) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (<code>Excess</code> rows). Every probe that lands on a shared 32-bit code must scan that slot’s candidate row range, even though full-byte comparison still prevents false hits.</p>
+<p>Pass <code>PH_STRING_CREATE_FLAG_AES</code> (<code>0x1u</code>) to <a href="./api/c-dict-and-string.html#sec-phstring-create"><code>PhStringCreateEx</code></a> or the two-argument C++17 <code>PhString</code> constructor to project keys of 16 bytes or longer through <span class="ph-term-tip" data-ph-tip="pilot-aes">two pre-whitened AES rounds</span>:</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">C++17</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>PPH_STRING_TABLE Symbols <span class="op">=</span> PhStringCreateEx<span class="op">(</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    Keys<span class="op">,</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    Count<span class="op">,</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    PH_STRING_CREATE_FLAG_AES</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(!</span>Symbols<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>PhStringFindBatch<span class="op">(</span>Symbols<span class="op">,</span> Queries<span class="op">,</span> QueryCount<span class="op">,</span> Results<span class="op">);</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>PhStringDestroy<span class="op">(</span>Symbols<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.hpp&gt;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>perfecthash<span class="op">::</span>PhString Symbols<span class="op">(</span>Keys<span class="op">,</span> PH_STRING_CREATE_FLAG_AES<span class="op">);</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> Id <span class="op">=</span> Symbols<span class="op">.</span>Find<span class="op">({</span><span class="st">"_ZN4llvm12DenseMapBaseE"</span><span class="op">,</span> <span class="dv">23</span><span class="op">});</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+<p>Length groups shorter than 16 bytes keep the default byte-offset selector unchanged. For each length group of 16 bytes or longer, the builder locates the first and last varying columns across a sample of keys, hashes one 16-byte window at the start of the varying span (plus a second seeded 16-byte window at <code>Length - 16</code> when differences span wider than 16 bytes), and folds intervening blocks with a 13-bit rotate-and-XOR if sampled codes still collide. All reads stay bounded within <code>[0, Length)</code>, and hardware AES (<code>AES-NI</code> on x86-64, <code>AESE</code> + <code>AESMC</code> on ARM64) matches the portable software fallback bit for bit.</p>
+<div id="tbl-phstring-aes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-phstring-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Median construction and query times on two 50,000-symbol LLVM <code>_ZN...</code> corpora (<code>Excess</code> collision rows dropped from <code>3,615 -&gt; 6</code> at <code>16–64 B</code> and <code>2,991 -&gt; 0</code> at <code>65–256 B</code>).
+</figcaption>
+<div aria-describedby="tbl-phstring-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">CPU and OS</th>
+<th style="text-align: right;">50K LLVM <code>_ZN...</code> band</th>
+<th style="text-align: right;">Build (<code>ms</code>, default -&gt; AES)</th>
+<th style="text-align: right;">Batch hits (<code>ns</code>, default -&gt; AES)</th>
+<th style="text-align: right;">Batch 95% miss (<code>ns</code>, default -&gt; AES)</th>
+<th style="text-align: right;">Longest 95% miss (<code>ns</code>, default -&gt; AES)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Intel Xeon E5-2698 v4 (Broadwell), Linux</td>
+<td style="text-align: right;"><code>16–64 B</code></td>
+<td style="text-align: right;"><code>45.24 -&gt; 19.51</code></td>
+<td style="text-align: right;"><code>101.74 -&gt; 85.26</code></td>
+<td style="text-align: right;"><code>97.57 -&gt; 44.62</code></td>
+<td style="text-align: right;"><code>743.95 -&gt; 605.60</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Intel Xeon E5-2698 v4 (Broadwell), Linux</td>
+<td style="text-align: right;"><code>65–256 B</code></td>
+<td style="text-align: right;"><code>204.09 -&gt; 28.36</code></td>
+<td style="text-align: right;"><code>116.30 -&gt; 130.34</code></td>
+<td style="text-align: right;"><code>115.52 -&gt; 57.10</code></td>
+<td style="text-align: right;"><code>1551.88 -&gt; 1609.95</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Arm Cortex-X925, Linux</td>
+<td style="text-align: right;"><code>16–64 B</code></td>
+<td style="text-align: right;"><code>14.88 -&gt; 8.06</code></td>
+<td style="text-align: right;"><code>60.32 -&gt; 59.18</code></td>
+<td style="text-align: right;"><code>57.27 -&gt; 27.07</code></td>
+<td style="text-align: right;"><code>201.82 -&gt; 147.44</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Arm Cortex-X925, Linux</td>
+<td style="text-align: right;"><code>65–256 B</code></td>
+<td style="text-align: right;"><code>46.68 -&gt; 13.28</code></td>
+<td style="text-align: right;"><code>134.47 -&gt; 108.30</code></td>
+<td style="text-align: right;"><code>92.97 -&gt; 39.61</code></td>
+<td style="text-align: right;"><code>427.43 -&gt; 424.04</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">AMD Ryzen Threadripper PRO 7975WX (Zen 4), Linux</td>
+<td style="text-align: right;"><code>16–64 B</code></td>
+<td style="text-align: right;"><code>24.60 -&gt; 12.21</code></td>
+<td style="text-align: right;"><code>59.39 -&gt; 43.28</code></td>
+<td style="text-align: right;"><code>57.62 -&gt; 21.69</code></td>
+<td style="text-align: right;"><code>351.64 -&gt; 171.55</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">AMD Ryzen Threadripper PRO 7975WX (Zen 4), Linux</td>
+<td style="text-align: right;"><code>65–256 B</code></td>
+<td style="text-align: right;"><code>113.86 -&gt; 17.12</code></td>
+<td style="text-align: right;"><code>104.75 -&gt; 82.22</code></td>
+<td style="text-align: right;"><code>95.38 -&gt; 38.14</code></td>
+<td style="text-align: right;"><code>636.76 -&gt; 443.48</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">AMD Ryzen Threadripper PRO 7975WX (Zen 4), Windows</td>
+<td style="text-align: right;"><code>16–64 B</code></td>
+<td style="text-align: right;"><code>26.92 -&gt; 16.12</code></td>
+<td style="text-align: right;"><code>107.29 -&gt; 85.63</code></td>
+<td style="text-align: right;"><code>122.17 -&gt; 39.93</code></td>
+<td style="text-align: right;"><code>388.75 -&gt; 283.37</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">AMD Ryzen Threadripper PRO 7975WX (Zen 4), Windows</td>
+<td style="text-align: right;"><code>65–256 B</code></td>
+<td style="text-align: right;"><code>73.29 -&gt; 21.42</code></td>
+<td style="text-align: right;"><code>169.13 -&gt; 123.75</code></td>
+<td style="text-align: right;"><code>181.86 -&gt; 66.97</code></td>
+<td style="text-align: right;"><code>820.54 -&gt; 705.20</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Benchmark both <code>0</code> and <code>PH_STRING_CREATE_FLAG_AES</code> on your own corpus. Wider AES projections cut 95%-miss <code>PhStringFindBatch</code> latency by <code>2.02×</code> to <code>3.06×</code> and build time by <code>1.67×</code> to <code>7.20×</code> on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.</p>
+</section>
 <section id="build-and-test-the-sdk-and-example" class="level2">
 <h2 class="anchored" data-anchor-id="build-and-test-the-sdk-and-example">Build and test the SDK and example</h2>
 <p>Run these commands from the repository root. The SDK runs the C and C++ lookup tests. The example tests require Python 3.8 or newer. See <a href="./examples-ai-llm.html">LLM tokenizers</a> for the separate BPE benchmark.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-online <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>ON <span class="at">-DBUILD_TESTING</span><span class="op">=</span>ON</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-online <span class="at">--config</span> Release <span class="at">--parallel</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-online <span class="at">-C</span> Release <span class="at">-R</span> <span class="st">'^perfecthash[.]phstring'</span> <span class="at">--output-on-failure</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-online <span class="at">--config</span> Release <span class="at">--prefix</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> examples/string-prefix-perfecthash <span class="at">-B</span> build-strings <span class="dt">\</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_PREFIX_PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span> <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_CONFIGURATION_TYPES</span><span class="op">=</span>Release</span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-strings <span class="at">--config</span> Release <span class="at">--parallel</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-strings <span class="at">-C</span> Release <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-online <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>ON <span class="at">-DBUILD_TESTING</span><span class="op">=</span>ON</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-online <span class="at">--config</span> Release <span class="at">--parallel</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-online <span class="at">-C</span> Release <span class="at">-R</span> <span class="st">'^perfecthash[.]phstring'</span> <span class="at">--output-on-failure</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-online <span class="at">--config</span> Release <span class="at">--prefix</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> examples/string-prefix-perfecthash <span class="at">-B</span> build-strings <span class="dt">\</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_PREFIX_PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span> <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_CONFIGURATION_TYPES</span><span class="op">=</span>Release</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-strings <span class="at">--config</span> Release <span class="at">--parallel</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-strings <span class="at">-C</span> Release <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>
