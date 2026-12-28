@@ -11,8 +11,18 @@ from typing import Annotated
 
 import typer
 
-from .inventory import GUIDE_DIR, SURFACES, check_api_coverage, inventory
 from .site_cli import register_site_commands
+
+GUIDE_DIR = Path(__file__).resolve().parents[3] / "docs" / "guide"
+SURFACE_NAMES = (
+    "c_headers",
+    "errors",
+    "flags",
+    "etw",
+    "python",
+    "wasm",
+    "rust",
+)
 
 app = typer.Typer(no_args_is_help=True, help=__doc__)
 register_site_commands(app)
@@ -21,13 +31,15 @@ register_site_commands(app)
 @app.command("inventory")
 def inventory_command(
     surface: Annotated[
-        str, typer.Option(help="Select all or " + ", ".join(SURFACES))
+        str, typer.Option(help="Select all or " + ", ".join(SURFACE_NAMES))
     ] = "all",
     out: Annotated[
         Path | None, typer.Option(help="JSON output file (default stdout).")
     ] = None,
 ) -> None:
     """Read public declarations and documentation from the source checkout."""
+    from .inventory import SURFACES, inventory
+
     if surface != "all" and surface not in SURFACES:
         raise typer.BadParameter(
             f"Expected all or {', '.join(SURFACES)}", param_hint="--surface"
@@ -63,6 +75,8 @@ def check_api(
     ] = False,
 ) -> None:
     """Report all undocumented public symbols in the guide's API chapters."""
+    from .inventory import check_api_coverage
+
     api = guide_dir / "api"
     if allow_missing_api_dir and not strict and not api.exists():
         typer.echo(

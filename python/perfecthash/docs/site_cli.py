@@ -12,7 +12,9 @@ from typing import Annotated
 
 import typer
 
-from . import site, stage_research_assets
+DEFAULT_OUTPUT = Path(__file__).resolve().parents[3] / "docs" / "guide" / "_site"
+DEFAULT_SITE_URL = "https://perfecthash.trent.me"
+DEFAULT_CNAME = "perfecthash.trent.me"
 
 Output = Annotated[Path, typer.Option("--output", help="Rendered site directory.")]
 
@@ -29,22 +31,26 @@ def _report_errors() -> Iterator[None]:
 def register_site_commands(app: typer.Typer) -> None:
     @app.command("build")
     def build(
-        output: Output = site.DEFAULT_OUTPUT,
+        output: Output = DEFAULT_OUTPUT,
         site_url: Annotated[
             str, typer.Option(help="Canonical URL for guide and LLM links.")
-        ] = site.DEFAULT_SITE_URL,
+        ] = DEFAULT_SITE_URL,
         cname: Annotated[
             str, typer.Option(help="Custom domain. Pass an empty string to omit.")
-        ] = site.DEFAULT_CNAME,
+        ] = DEFAULT_CNAME,
     ) -> None:
         """Sync assets, render the Quarto guide and check the resulting site."""
+        from . import site
+
         with _report_errors():
             site.build_site(output, site_url=site_url, cname=cname or None)
         check(output)
 
     @app.command("check")
-    def check(output: Output = site.DEFAULT_OUTPUT) -> None:
+    def check(output: Output = DEFAULT_OUTPUT) -> None:
         """Verify an existing site, including links, tooltips and API coverage."""
+        from . import site
+
         with _report_errors():
             site.check_site(output)
         typer.echo(f"Verified PerfectHash docs site at {output}")
@@ -52,6 +58,8 @@ def register_site_commands(app: typer.Typer) -> None:
     @app.command("sync")
     def sync() -> None:
         """Regenerate the advisor and research data without rendering."""
+        from . import site
+
         with _report_errors():
             site.sync_assets()
 
@@ -73,6 +81,8 @@ def register_site_commands(app: typer.Typer) -> None:
         ] = False,
     ) -> None:
         """Stage research PDFs, the PDF.js viewer and code exhibits."""
+        from . import stage_research_assets
+
         with _report_errors():
             stage_research_assets.run(
                 output=output,

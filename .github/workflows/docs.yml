@@ -93,11 +93,16 @@ jobs:
             "$RUNNER_TEMP/quarto.deb" | sha256sum --check
           sudo dpkg --install "$RUNNER_TEMP/quarto.deb"
 
-      - name: Verify advisor and research catalog schemas
+      - name: Verify advisor, research catalog, and docs inventory schemas
         run: >-
           env -u PYTHONPATH uv run pytest
           python/tests/test_advisor.py
           python/tests/test_research_docs.py
+          python/tests/test_dev_cli.py
+          python/tests/test_docs_inventory.py
+
+      - name: Verify URL state and tooltip controllers
+        run: node --test wasm/tests/url-state-and-tooltips.test.mjs
 
       - name: Render and verify Quarto user guide
         run: >-
