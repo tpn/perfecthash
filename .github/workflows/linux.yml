@@ -260,6 +260,16 @@ jobs:
             "${{ matrix.build_dir }}/examples/sqlite-online-jit/sqlite-online-jit" \
             --matrix --dim-size 512 --fact-size 4096 --iterations 1
 
+      - name: Free-threaded Python 3.14t (-X gil=0)
+        if: matrix.name == 'linux-x86_64-py314'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv-tools"
+          export PATH="$RUNNER_TEMP/uv-tools/bin:$PATH"
+          python -m pip install uv
+          uv python install cpython-3.14+freethreaded
+          uv run --python 3.14t python -X gil=0 -c 'import sys; assert not sys._is_gil_enabled()'
+          uv run --python 3.14t python -X gil=0 -m pytest -q python/tests
+
       - name: Install Python package test prefix
         if: matrix.name == 'linux-x86_64-py313'
         shell: bash -l {0}

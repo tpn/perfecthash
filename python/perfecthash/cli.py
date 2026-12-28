@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import shlex
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -51,6 +52,18 @@ wasm_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(wasm_app, name="wasm")
+
+for _name, _module in (
+    ("scope", "perfecthash.scope.cli"),
+    ("bolt", "perfecthash.bolt.cli"),
+):
+    try:
+        _commands = importlib.import_module(_module)
+    except ModuleNotFoundError as _error:
+        if _error.name not in {_module, _module.rpartition(".")[0]}:
+            raise
+    else:
+        app.add_typer(_commands.app, name=_name)
 
 
 def _version_callback(value: bool) -> None:
