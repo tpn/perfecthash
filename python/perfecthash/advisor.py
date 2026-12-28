@@ -1531,6 +1531,11 @@ def _build_snippets(
             py_flags.append("--prefetch")
         online_keys = "keys/projected64.keys" if wide_pilot else keys_file
         online_cli = f"ph build-online {online_keys} {' '.join(py_flags)}"
+        if platform == "portable":
+            online_cli = (
+                "# This command requests JIT compilation. For portable lookup, "
+                "use the Python API with compile_jit=False.\n" + online_cli
+            )
         if best_coverage_type:
             python_cli = f"{online_cli}\n# Ranked offline alternative\n# {python_cli}"
         else:
@@ -1766,8 +1771,7 @@ def _build_snippets(
             f"{compile_call}{lookup_tail}"
         )
 
-    portable_wide = native_wide and platform == "portable"
-    if portable_wide:
+    if platform == "portable":
         py_module, py_builder = "perfecthash.online", "build_jit_table"
         py_kwargs = ["compile_jit=False"]
         if compact_pilot:
@@ -1789,7 +1793,9 @@ def _build_snippets(
             )
     elif is_64:
         py_kwargs.append("key_size_bytes=8")
-    if not portable_wide and (probe_pattern == "vector-batch" or key_count >= 250_000):
+    if platform != "portable" and (
+        probe_pattern == "vector-batch" or key_count >= 250_000
+    ):
         py_kwargs.append("prefetch=True")
     if checked and native_wide:
         query = "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss"

@@ -342,8 +342,8 @@ def build_table(
             missing ratio from the other one.
         asymmetry_preset: ``Auto``, ``L1``, ``L2`` or ``L3`` bank sizing.
             Mutually exclusive with the bank ratios.
-        cache_skew: Override bank skew. By default skew is enabled with bank
-            ratios or a preset. Any explicit value selects FastRange.
+        cache_skew: Override automatic skew for custom sizing or a first
+            bank larger than 32 KiB. Any explicit value selects FastRange.
         disable_odd_seeds: Draw raw Chm01 multipliers.
         prefetch: Request software prefetch for batch index calls.
         pilot_aes: Select the CPU-only AES mapping for CompactPilot.

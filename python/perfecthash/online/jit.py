@@ -915,8 +915,8 @@ def build_jit_table(
     """Build a CHM or compact pilot table.
 
     Either bank ratio (elements per key) or a preset selects FastRange.
-    The solver derives a missing ratio. Set cache_skew to override the
-    default, enabled for custom bank sizing and disabled otherwise.
+    The solver derives a missing ratio. Set cache_skew to override automatic
+    skew for custom sizing or a first FastRange bank larger than 32 KiB.
     max_solve_attempts caps the first-winner CHM search (default 4096).
     With compact_pilot=True, pilot_aes selects CPU-only AES hashing.
     """

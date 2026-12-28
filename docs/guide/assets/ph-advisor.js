@@ -411,7 +411,9 @@
       if (is64 || widePilot) pyFlags.push("--key-size-bytes 8");
       if (probe_pattern === "vector-batch" || key_count >= 250000) pyFlags.push("--prefetch");
       const onlineKeys = widePilot ? "keys/projected64.keys" : keysFile;
-      const onlineCli = `ph build-online ${onlineKeys} ${pyFlags.join(" ")}`;
+      const onlineCli = (platform === "portable"
+        ? "# This command requests JIT compilation. For portable lookup, use the Python API with compile_jit=False.\n"
+        : "") + `ph build-online ${onlineKeys} ${pyFlags.join(" ")}`;
       pythonCli = best_coverage_type
         ? `${onlineCli}\n# Ranked offline alternative\n# ${pythonCli}`
         : onlineCli;
@@ -589,13 +591,13 @@
         lookupTail;
     }
 
-    const portableWide = nativeWide && platform === "portable";
-    const pyModule = portableWide ? "perfecthash.online" : "perfecthash";
-    const pyBuilder = portableWide ? "build_jit_table" : "build_table";
-    const pyKwargs = portableWide
+    const portable = platform === "portable";
+    const pyModule = portable ? "perfecthash.online" : "perfecthash";
+    const pyBuilder = portable ? "build_jit_table" : "build_table";
+    const pyKwargs = portable
       ? ["compile_jit=False"]
       : [compact_pilot ? 'algorithm="pilot_mphf"' : 'algorithm="chm01"'];
-    if (portableWide && compact_pilot) pyKwargs.push("compact_pilot=True");
+    if (portable && compact_pilot) pyKwargs.push("compact_pilot=True");
     if (!compact_pilot) {
       pyKwargs.push(`hash_function="${hash_function}"`);
       if (fast_range) pyKwargs.push("fast_range=True");
@@ -607,7 +609,7 @@
         pyKwargs.push(platform === "portable" ? "pilot_try_low64=True" : "pilot_aes=True");
       }
     } else if (is64) pyKwargs.push("key_size_bytes=8");
-    if (!portableWide && (probe_pattern === "vector-batch" || key_count >= 250000)) pyKwargs.push("prefetch=True");
+    if (!portable && (probe_pattern === "vector-batch" || key_count >= 250000)) pyKwargs.push("prefetch=True");
     let query;
     if (checked && nativeWide) {
       query = "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss";

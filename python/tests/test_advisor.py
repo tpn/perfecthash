@@ -785,9 +785,9 @@ def test_portable_chm_uses_uncompiled_lookup(domain: str) -> None:
     assert "PhOnlineJitHashXorShiftMultiplyRX" in rec.snippets.c_cpp
     assert "PhOnlineJitCompileTable" not in rec.snippets.c_cpp
     assert any(note.code == "portable-no-jit" for note in rec.notes)
-    if domain == "u128-wide":
-        assert "build_jit_table(keys, compile_jit=False" in rec.snippets.python_api
-        assert 'hash_function="XorShiftMultiplyRX"' in rec.snippets.python_api
+    assert "build_jit_table(keys, compile_jit=False" in rec.snippets.python_api
+    assert 'hash_function="XorShiftMultiplyRX"' in rec.snippets.python_api
+    assert "requests JIT compilation" in rec.snippets.python_cli
 
 
 def test_cache_locality_objectives_select_valid_predicates() -> None:

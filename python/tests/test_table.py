@@ -537,6 +537,13 @@ def test_sorted_legacy_constructor(
         build_table(reversed(keys), keys_are_sorted=True, key_size_bytes=width)
     with pytest.raises(NotImplementedError, match=name):
         build_table(keys, key_size_bytes=width, large_pages=False)
+    if width != 16:
+        buf = array("I" if width == 4 else "Q", keys)
+        with build_table(buf, keys_are_sorted=True, key_size_bytes=width) as table:
+            assert table.index_many(buf) == list(range(len(keys)))
+        buf[1] = buf[0]
+        with pytest.raises(ValueError, match="ascending"):
+            build_table(buf, keys_are_sorted=True, key_size_bytes=width)
 
 
 def test_wide_optional_symbols(monkeypatch: pytest.MonkeyPatch) -> None:

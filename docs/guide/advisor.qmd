@@ -46,7 +46,7 @@ table or compiling it.
       <tr>
         <td>Static 32-bit IDs / keywords (&le;16K keys, non-zero)</td>
         <td>Offline <code>Chm01</code> + <code>MultiplyShiftRX</code> + <code>And</code></td>
-        <td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly --MaxSolveAttempts=4096</code></td>
+        <td><code>PerfectHashCreate "$PWD/keys.keys" "$PWD/out" Chm01 MultiplyShiftRX And 0 --IndexOnly --MaxSolveAttempts=4096</code></td>
       </tr>
       <tr>
         <td>32-bit keys including <code>0</code> or &gt;16K keys to avoid power-of-two rounding</td>
