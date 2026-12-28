@@ -113,6 +113,7 @@ class LiveScopeTargetController:
         self.workers = workers
         self._fixed = fixed_target
         self._pdbs: dict[tuple[int, str], tuple[str, bool]] = {}
+        self._created: dict[int, int] = {}
         self._control = Lock()
         self._state = Lock()
         self._status = LiveCaptureStatus(False, platform=sys.platform)
@@ -134,8 +135,9 @@ class LiveScopeTargetController:
         }
 
     def list_processes(self, query: str = "") -> list[ProcessSummary]:
+        key = query.strip().casefold()
         if sys.platform == "win32":
-            processes = [
+            return [
                 ProcessSummary(
                     p.pid,
                     p.image_name,
@@ -151,18 +153,30 @@ class LiveScopeTargetController:
                     p.is_attachable,
                 )
                 for p in native.enum_processes()
+                if key in f"{p.pid} {p.image_name} {p.executable_path}".casefold()
             ]
         elif sys.platform == "linux":
             processes = _linux_processes()
         else:
             raise OSError("live discovery requires Windows or Linux")
-        key = query.strip().casefold()
         return [
             p for p in processes if key in f"{p.pid} {p.name} {p.exe_path}".casefold()
         ]
 
+    def _forget(self, pid: int) -> None:
+        self._created.pop(pid, None)
+        for key in tuple(self._pdbs):
+            if key[0] == pid:
+                del self._pdbs[key]
+
     def _overrides(self, pid: int) -> symbols.PdbMap:
         with self._state:
+            if pid not in self._created:
+                return {}
+            with windows.open_process(pid) as process:
+                if process.creation_time() != self._created[pid]:
+                    self._forget(pid)
+                    return {}
             return {k: v for (target, k), v in self._pdbs.items() if target == pid}
 
     def list_modules(self, pid: int) -> tuple[ModuleSummary, ...]:
@@ -175,6 +189,8 @@ class LiveScopeTargetController:
     ) -> ModuleSummary:
         if sys.platform != "win32":
             raise ValueError("PDB association requires Windows")
+        with windows.open_process(pid) as process:
+            created = process.creation_time()
         images = symbols.snapshot(pid)
         selected = symbols.select(images, (module_path,), exact=True)
         path = symbols.norm_path(module_path)
@@ -186,6 +202,9 @@ class LiveScopeTargetController:
         if summary[0].pdb_status not in ("matched", "forced"):
             raise ValueError(f"PDB {summary[0].pdb_status} for {module_path}")
         with self._state:
+            if self._created.get(pid) != created:
+                self._forget(pid)
+                self._created[pid] = created
             self._pdbs[pid, path] = (pdb_path, force)
         return replace(summary[0], module_index=images.index(selected[0]))
 
@@ -225,6 +244,8 @@ class LiveScopeTargetController:
     ) -> LiveCaptureStatus:
         if self._fixed:
             raise RuntimeError("use scope studio to choose a different target")
+        if request.capture_backend != "hook" and request.max_functions != 16384:
+            raise ValueError("Studio max_functions is a hook limit")
         options = capture.Options(
             mode=request.capture_backend,
             modules=request.module_paths,
@@ -313,7 +334,9 @@ class LiveScopeTargetController:
                             pdbs=self._overrides(pid),
                         )
                         trace = _hook_trace(table, options)
-                    self._record_hooks(pid, options, process, trace, server, ready)
+                    exited = self._record_hooks(
+                        pid, options, process, trace, server, ready
+                    )
             else:
                 assert server is not None
                 studio = capture.StudioSampling(
@@ -332,7 +355,7 @@ class LiveScopeTargetController:
                         Display(workers=self.workers),
                         studio=studio,
                     )
-            exited = not self._stop.is_set()
+                exited = not self._stop.is_set()
             message = "Target exited" if exited else "Detached"
         except Exception as exc:
             self.error = exc
@@ -345,9 +368,7 @@ class LiveScopeTargetController:
                     # Keep acquisition errors independent of a retryable stop.
                     message = f"Detach failed, retry stop: {exc}"
                 if exited:
-                    for key in tuple(self._pdbs):
-                        if key[0] == pid:
-                            del self._pdbs[key]
+                    self._forget(pid)
                 if not ready.done() and self._hook is None:
                     self._status, self._trace, self._durations = previous
                 else:
@@ -369,7 +390,8 @@ class LiveScopeTargetController:
         trace: ScopeArtifact,
         server: ScopeLiveServer | None,
         ready: Future[None],
-    ) -> None:
+    ) -> bool:
+        """Return whether the process exited, even if a stop raced the poll."""
         entries = ((f.entry_va, f.byte_size, i) for i, f in enumerate(trace.functions))
         hook = native.start_win_live_hook_capture(
             pid,
@@ -389,7 +411,7 @@ class LiveScopeTargetController:
                 poll = hook.poll()
             except OSError:
                 if not process.alive(timeout_ms=50):
-                    return
+                    return True
                 # A suspended producer can temporarily prevent bank retirement.
                 poll = hook.poll()
             now = time.perf_counter_ns()
@@ -430,8 +452,10 @@ class LiveScopeTargetController:
                 )
             if not ready.done():
                 ready.set_result(None)
-            if stopping or not process.alive():
-                break
+            if not process.alive():
+                return True
+            if stopping:
+                return False
             last = now
             delay = now + options.period_ns - time.perf_counter_ns()
             # Event.wait rounds short waits to the Windows scheduler tick.
@@ -508,6 +532,7 @@ def run_hook(
     controller = LiveScopeTargetController(display.workers, fixed_target=True)
     with windows.open_process(pid) as target, ExitStack() as stack:
         deadline = time.monotonic() + 2
+        wildcard = any(c in pattern for pattern in options.modules for c in "*?[")
         while True:
             try:
                 mappings = symbols.snapshot(pid)
@@ -517,10 +542,12 @@ def run_hook(
                         selected = symbols.select(mappings, options.modules)
                         if options.pdb:
                             # A glob may already match a different DLL.
-                            symbols.pdb_overrides(selected, options.pdb)
+                            symbols.pdb_overrides(
+                                selected, options.pdb, allow_renamed=not wildcard
+                            )
                     break
             except (OSError, ValueError):
-                if child is None or time.monotonic() >= deadline:
+                if child is None or time.monotonic() >= deadline or not target.alive():
                     raise
             if not target.alive() or time.monotonic() >= deadline:
                 raise RuntimeError("no live executable available for hooks")
@@ -549,10 +576,15 @@ def run_hook(
         except KeyboardInterrupt:
             interrupted = True
         finally:
-            status = controller.stop_capture()
+            # A failed detach can be retried after the producer has joined.
+            # Save the retired banks even if cleanup still reports an error.
+            try:
+                status = controller.stop_capture()
+            finally:
+                if len(trace):
+                    checkpoints.update(final=True)
         if controller.error:
             raise controller.error
-        checkpoints.update(final=True)
         print(
             f"{len(trace)} epochs · {status.total_events:,} entries · "
             f"{status.ring_drops:,} ring drops · "

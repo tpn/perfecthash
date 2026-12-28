@@ -607,7 +607,7 @@ function placeholder(table, message) {
 }
 
 async function selectProcess(process, button) {
-  const selected = target = process;
+  const selected = target = {...process};
   notice("");
   for (const b of $("#processes").querySelectorAll("button")) b.setAttribute("aria-pressed", b === button);
   set($("#selected-process"), `${process.name} · PID ${process.pid}`);
@@ -737,6 +737,14 @@ async function command(action, body = {}) {
     if (action === "start") dialog.close();
     else if (revision === statusRevision) receiveStatus(status);
   } catch (error) {
+    // A failed first poll can leave a native handle awaiting a stop retry.
+    if (action === "start") {
+      const result = await api("/api/capture/status").catch(() => null);
+      if (revision === statusRevision && result?.status.active) {
+        dialog.close();
+        receiveStatus(result.status);
+      }
+    }
     notice(error);
   } finally {
     busy = false;

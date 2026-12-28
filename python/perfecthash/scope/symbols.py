@@ -41,6 +41,7 @@ class Symbols:
     _bases: tuple[int, ...]
     _order: tuple[int, ...]
     _bias: tuple[int, ...]
+    unfiltered: Symbols | None = None
 
     def normalize(self, va: int) -> int:
         """Map a process PC to the equivalent index key, or zero if unmapped."""
@@ -128,7 +129,11 @@ type PdbMap = dict[str, tuple[str, bool]]
 
 
 def pdb_overrides(
-    mappings: tuple[Mapping, ...], specs: tuple[str, ...], *, force: bool = False
+    mappings: tuple[Mapping, ...],
+    specs: tuple[str, ...],
+    *,
+    force: bool = False,
+    allow_renamed: bool = True,
 ) -> PdbMap:
     """Map each [MODULE=]PATH to exactly one loaded image."""
     paths = {norm_path(m.path): m.path for m in mappings}
@@ -149,7 +154,7 @@ def pdb_overrides(
         else:
             stem = norm_path(Path(pdb).stem)
             matches = [p for p, path in paths.items() if norm_path(path.stem) == stem]
-            if not matches:
+            if not matches and allow_renamed:
                 matches = [
                     p for p in paths if len(paths) == 1 or p.lower().endswith(".exe")
                 ]
@@ -393,7 +398,12 @@ def resolve(
                 "forced",
             ):
                 raise ValueError(f"PDB {module.pdb_status} for {module.name}")
-    return _assemble(images, symbol_filter, max_functions)
+    result = _assemble(images, symbol_filter, max_functions)
+    if not hook and (symbol_filter or max_functions):
+        # Interior PCs must still resolve to the innermost entry, even
+        # when that function was excluded from the displayed recording.
+        result = replace(result, unfiltered=_assemble(images))
+    return result
 
 
 def discover(pid: int, workers: int | None = None) -> Symbols:

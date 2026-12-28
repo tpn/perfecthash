@@ -64,7 +64,11 @@ Pdb = Annotated[
     typer.Option("--pdb", help="Windows symbols: [MODULE=]PATH (repeatable)."),
 ]
 Modules = Annotated[
-    list[str] | None, typer.Option("--module", help="Module name or glob (repeatable).")
+    list[str] | None,
+    typer.Option(
+        "--module",
+        help="Name or glob (repeatable). On Windows use --module=*.dll for globs.",
+    ),
 ]
 MaxFunctions = Annotated[
     int | None,
@@ -192,6 +196,7 @@ def run(
     Windows x64 hook mode attaches at startup, after the loader publishes
     the main executable. Early calls can be missed. Use --module to select
     startup DLLs (up to two seconds). A PDB only labels a selected image.
+    With a module glob, qualify renamed PDBs as --pdb MODULE=PATH.
     Keep selected modules loaded until detach. Use --symbol-filter for
     a substring or glob.
 

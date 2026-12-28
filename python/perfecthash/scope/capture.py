@@ -166,12 +166,18 @@ def _consume(
     )
     if len(table.modules) > 1:
         flags |= native.MULTI_MODULE_64
+    source = table.unfiltered or table
+    selected = (
+        {fn.entry_va: i for i, fn in enumerate(table.functions)}
+        if table.unfiltered
+        else None
+    )
     with ExitStack() as stack:
         indexed = time.monotonic()
-        index = stack.enter_context(table.normalized_index())
+        index = stack.enter_context(source.normalized_index())
         ready = time.monotonic()
         print(
-            f"{len(table.modules)} images, {index.function_count} functions · "
+            f"{len(table.modules)} images, {len(table.functions)} functions · "
             f"symbols {(indexed-start)*1000:.2f} ms · .phtbl "
             f"{'hit' if index.cache_hit else 'miss'} {(ready-indexed)*1000:.2f} ms",
             file=sys.stderr,
@@ -200,7 +206,16 @@ def _consume(
         )
 
         def count(window: Window) -> Counter[int]:
-            return _resolve(table, index, window)
+            hits = _resolve(source, index, window)
+            if selected is None:
+                return hits
+            return Counter(
+                {
+                    selected[va]: n
+                    for ordinal, n in hits.items()
+                    if (va := source.functions[ordinal].entry_va) in selected
+                }
+            )
 
         phases = Phases()
         total = 0
@@ -341,7 +356,12 @@ def _sample(
                     studio,
                 )
             while True:
+                # Perf defers records newer than the start of a poll. A
+                # detach during that poll needs one more drain to this cutoff.
+                stopping = stop.is_set()
                 now = clock()
+                if stopping:
+                    limit = min(limit, now) if limit else now
                 if target is not None:
                     alive = target.alive()
                     if alive and (limit is None or now < limit):
@@ -357,9 +377,7 @@ def _sample(
                             observed += len(addresses)
                 else:
                     raise RuntimeError("capture source unavailable")
-                finished = (
-                    not alive or stop.is_set() or (limit is not None and now >= limit)
-                )
+                finished = not alive or stopping or (limit is not None and now >= limit)
                 if (
                     target is not None
                     and alive

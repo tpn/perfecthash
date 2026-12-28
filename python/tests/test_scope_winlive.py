@@ -12,6 +12,7 @@ import time
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
+from queue import SimpleQueue
 from threading import Event, Timer
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -81,6 +82,10 @@ def test_studio_sampling_uses_all_symbols(
     monkeypatch.setattr(controller, "_start", start)
     controller.start_capture(CaptureConfigRequest(42, backend), Mock())
     assert start.call_args.args[1].max_functions is None
+    with pytest.raises(ValueError, match="hook limit"):
+        controller.start_capture(
+            CaptureConfigRequest(42, backend, max_functions=3), Mock()
+        )
 
 
 @pytest.mark.parametrize("command", ["run", "attach"])
@@ -187,6 +192,36 @@ def test_windows_selection_and_pe_fallback(
     assert hooked.modules[0].name == "app.exe"
 
 
+@pytest.mark.skipif(native.find_telemetry_library_path() is None, reason="native index")
+def test_filtered_sampling_excludes_nested_function(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PERFECTHASH_CACHE_DIR", str(tmp_path))
+    resolution = native.ModuleSymbolResolution(
+        native.PDB_STATUS_MATCHED,
+        "app.pdb",
+        (
+            native.ResolvedSymbol(0x1030, 64, "Outer"),
+            native.ResolvedSymbol(0x1040, 16, "Inner"),
+        ),
+    )
+    monkeypatch.setattr(
+        native, "resolve_module_symbols_win", Mock(return_value=resolution)
+    )
+    stream: capture.Stream = SimpleQueue()
+    pcs = tuple(images[0].start + rva for rva in (0x1030, 0x1040, 0x1045, 0x1060))
+    stream.put(capture.Window(0, 100, pcs))
+    stream.put(None)
+    output = tmp_path / "filtered.phscope"
+    options = capture.Options("pss", symbol_filter="Outer", save=output)
+    total = capture._consume(
+        stream, Event(), images[:1], native.PSS_SAMPLED, options, Display()
+    )
+    assert total == 2
+    with ScopeArtifact.open(output) as trace:
+        assert len(trace.functions) == 1 and trace.counts(0) == {0: 2}
+
+
 def test_identity_mismatch_cannot_add_hook_sites(
     images: tuple[symbols.Mapping, ...],
     monkeypatch: pytest.MonkeyPatch,
@@ -248,7 +283,7 @@ def test_live_hook_controller(
     monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
     exited = Event()
     target = Mock()
-    target.alive.side_effect = lambda: not exited.is_set()
+    target.alive.side_effect = lambda timeout_ms=0: not exited.is_set()
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
     process = replace(process, is_attachable=False)
     row = controller.list_processes()[0]
@@ -338,6 +373,14 @@ def test_live_hook_controller(
         )
         assert server.artifact is replay and controller.top_durations(1) == [stat]
         poll = hook.poll.return_value
+        hook.poll.side_effect = OSError("poll")
+        hook.stop.side_effect = [OSError("busy"), None]
+        _api(server, "capture/start", request, expected=500)
+        pending = _api(server, "capture/status")["status"]
+        assert pending["active"] and not pending["supports_live_toggle"]
+        assert not _api(server, "capture/stop", {})["status"]["active"]
+        assert server.artifact is replay
+        hook.poll.side_effect = hook.stop.side_effect = None
         hook.poll.return_value = replace(poll, hooked_functions=0)
         failed = _api(server, "capture/start", request, expected=409)
         assert "too_small" in failed["error"] and server.artifact is replay
@@ -353,6 +396,10 @@ def test_live_hook_controller(
         assert hook.stop.call_count == 1
         assert controller.list_modules(pid)[0].pdb_status == "missing"
         exited.clear()
+        target.creation_time.return_value = 1
+        controller.associate_pdb(pid, path, "manual.pdb", force=True)
+        target.creation_time.return_value = 2
+        assert controller.list_modules(pid)[0].pdb_status == "missing"
         controller.associate_pdb(pid, path, "manual.pdb", force=True)
         controller.start_capture(
             CaptureConfigRequest(pid, symbol_filter="Render", max_functions=1), server
@@ -361,10 +408,12 @@ def test_live_hook_controller(
     assert not controller.capture_status().active and hook.stop.call_count == 2
 
 
+@pytest.mark.parametrize("persistent", [False, True])
 def test_launch_delayed_module_and_detach_retry(
     images: tuple[symbols.Mapping, ...],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    persistent: bool,
 ) -> None:
     monkeypatch.setattr(
         studio, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
@@ -386,19 +435,23 @@ def test_launch_delayed_module_and_detach_retry(
     hook.poll.return_value = native.WinHookStatus(
         0, 0, 2, 1, 0, (0, 1, 0, 0, 0, 0, 0, 0), 1, 5, 0, 10, 0, 1, 1, 0, 0, (5, 0)
     )
-    hook.stop.side_effect = [OSError("retry"), None]
+    hook.stop.side_effect = [OSError("retry"), OSError("busy") if persistent else None]
     monkeypatch.setattr(native, "start_win_live_hook_capture", Mock(return_value=hook))
     path = tmp_path / "saved.phscope"
     opts = capture.Options(
         "hook",
         modules=("*.dll",),
-        pdb=("plugin.dll=private.pdb",),
+        pdb=("plugin.pdb" if persistent else "plugin.dll=private.pdb",),
         duration_s=0.05,
         save=path,
     )
     child = Mock()
     child.poll.return_value = None
-    assert studio.run_hook(os.getpid() + 1, opts, Display(), child) == 0
+    if persistent:
+        with pytest.raises(OSError, match="busy"):
+            studio.run_hook(os.getpid() + 1, opts, Display(), child)
+    else:
+        assert studio.run_hook(os.getpid() + 1, opts, Display(), child) == 0
     assert hook.stop.call_count == 2
     with ScopeArtifact.open(path) as trace:
         assert trace.modules[0].name == "plugin.dll"
@@ -425,6 +478,34 @@ def test_detached_launch_keeps_deadline(
     opts = capture.Options("hook", duration_s=10)
     assert studio.run_hook(os.getpid() + 1, opts, Display("web", port=0), child) == 0
     assert 0 < child.wait.call_args.args[0] <= 10
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux perf")
+def test_detach_during_perf_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    stop = Event()
+    source = Mock(flags=native.PMU_IP_SAMPLED, start_ns=time.monotonic_ns(), lost=0)
+
+    def poll(*, exited: bool) -> list[tuple[int, tuple[int, ...]]]:
+        if not stop.is_set():
+            stop.set()
+            return []
+        return [(source.start_ns, (42,))]
+
+    source.poll.side_effect = poll
+    reader, writer = os.pipe()
+    monkeypatch.setattr(capture, "process_fd", lambda pid: reader)
+    monkeypatch.setattr(capture, "Perf", Mock(return_value=source))
+    retire = Mock(return_value=1)
+    monkeypatch.setattr(capture, "_consume", retire)
+    studio_config = capture.StudioSampling(Mock(), stop, Mock(), {}, Mock())
+    try:
+        capture._sample(
+            os.getpid(), None, "pmu", capture.Options(), Display(), studio=studio_config
+        )
+    finally:
+        os.close(writer)
+    stream = retire.call_args.args[0]
+    assert [pc for w in iter(stream.get, None) for pc in w.addresses] == [42]
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux perf")
