@@ -828,7 +828,7 @@ PerfectHashCreate ./keys/msedge-283263.keys ./out Chm02 MultiplyShiftRX And 4 \
     --UseFixedSeed1Contraction --GraphImpl=3 --BinaryOnly
 ```
 
-`--UseFixedSeed1Contraction` requires `Chm02`, `MultiplyShiftRX`, `And` masking, 32-bit (or downsized 32-bit) non-zero keys, and first-winner mode without `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--DisableOddSeeds`, `--Seeds`, weighted seed masks, or `--CuAttemptShard`.
+`--UseFixedSeed1Contraction` requires `Chm02`, `MultiplyShiftRX`, `And` masking, 32-bit (or downsized 32-bit) non-zero keys, and first-winner mode. It rejects `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--TuneBestGraph`, `--DisableOddSeeds`, `--UseOriginalSeededHashRoutines`, `--Seeds`, `--MaxAttempts`, `--FixedAttempts`, weighted seed masks, and `--CuAttemptShard`.
 
 #### Sharding, validation and seeding
 
@@ -868,7 +868,7 @@ Tables of a few thousand keys belong on the CPU solver. The remaining cautions c
 | `--CuRng` with an unknown name | [`PH_E_INVALID_CU_RNG_NAME`](errors.qmd#PH_E_INVALID_CU_RNG_NAME) (`0xE00403B7`) |
 | `--WaitForGdb --WaitForCudaGdb` | Incompatible. Choose one debugger. |
 | `--TuneBestGraph` with `Chm02` | [`PH_E_NOT_IMPLEMENTED`](errors.qmd#PH_E_NOT_IMPLEMENTED) (`0xE0040230`) |
-| `--UseFixedSeed1Contraction` with `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--TuneBestGraph`, `--DisableOddSeeds`, or `--UseOriginalSeededHashRoutines` | [`PH_E_INVALID_TABLE_CREATE_FLAGS`](errors.qmd#PH_E_INVALID_TABLE_CREATE_FLAGS) (`0xE004025C`) |
+| `--UseFixedSeed1Contraction` with `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--TuneBestGraph`, `--DisableOddSeeds`, or `--UseOriginalSeededHashRoutines` (checked during flag validation before algorithm dispatch) | [`PH_E_INVALID_TABLE_CREATE_FLAGS`](errors.qmd#PH_E_INVALID_TABLE_CREATE_FLAGS) (`0xE004025C`) |
 | `--UseFixedSeed1Contraction` outside `Chm02 MultiplyShiftRX And`, with 64-bit keys, or with a key set containing `0` | [`PH_E_NOT_IMPLEMENTED`](errors.qmd#PH_E_NOT_IMPLEMENTED) (`0xE0040230`) |
 | `--UseFixedSeed1Contraction` with `--Seeds`, `--MaxAttempts`, `--FixedAttempts`, `--CuAttemptShard`, or weighted seed masks | [`PH_E_INVALID_TABLE_CREATE_PARAMETERS`](errors.qmd#PH_E_INVALID_TABLE_CREATE_PARAMETERS) (`0xE0040360`) |
 

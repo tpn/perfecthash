@@ -2137,7 +2137,10 @@ def _build_novel() -> list[dict[str, Any]]:
             "source_links": [
                 {
                     "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
-                    "url": f"{base_blob}/src/PerfectHashCuda/FixedSeed1Contraction.cu",
+                    "url": (
+                        "https://github.com/tpn/perfecthash/blob/main/"
+                        "src/PerfectHashCuda/FixedSeed1Contraction.cu"
+                    ),
                 },
                 {
                     "label": "src/PerfectHash/Graph.c",

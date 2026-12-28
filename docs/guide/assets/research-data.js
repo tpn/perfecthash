@@ -6575,7 +6575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "source_links": [
         {
           "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/FixedSeed1Contraction.cu"
+          "url": "https://github.com/tpn/perfecthash/blob/main/src/PerfectHashCuda/FixedSeed1Contraction.cu"
         },
         {
           "label": "src/PerfectHash/Graph.c",
