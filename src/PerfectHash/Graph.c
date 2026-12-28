@@ -551,8 +551,23 @@ Return Value:
     // factory has released the global cache. Its allocator is private.
     //
 
-    Graph->Rtl = Table->Rtl;
-    Graph->Rtl->Vtbl->AddRef(Graph->Rtl);
+    if (Table->Rtl) {
+        Graph->Rtl = Table->Rtl;
+        Graph->Rtl->Vtbl->AddRef(Graph->Rtl);
+    } else {
+
+        //
+        // A standalone graph can use a table without a bound runtime.
+        //
+
+        Result = Graph->Vtbl->CreateInstance(Graph,
+                                             NULL,
+                                             &IID_PERFECT_HASH_RTL,
+                                             PPV(&Graph->Rtl));
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
 
     Result = Graph->Vtbl->CreateInstance(Graph,
                                          NULL,
