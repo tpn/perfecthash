@@ -668,6 +668,43 @@ describe("Create command controls", () => {
     expect(error(pages + " " + remove)).toBe("");
   });
 
+  it("shows the Windows table compiler and who controls compilation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("win32")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.click(screen.getByText("Advanced options"));
+    const extra = screen.getByLabelText("Extra arguments");
+    const preview = screen.getByTestId("command-preview");
+    const msbuild = "Compile outputs with MSBuild";
+    const llvm = "Compile in memory with LLVM JIT";
+    expect(screen.getByLabelText(msbuild)).not.toBeChecked();
+    await user.type(extra, "--jit");
+    expect(screen.getByLabelText(llvm)).not.toBeChecked();
+    expect(preview).not.toHaveTextContent("--Compile");
+    await user.click(screen.getByLabelText(llvm));
+    expect(preview).toHaveTextContent("--Compile --Jit");
+    expect(screen.getByText(/MSBuild will be skipped/)).toBeVisible();
+    await user.clear(extra);
+    expect(screen.getByLabelText(msbuild)).toBeChecked();
+    expect(screen.queryByText(/MSBuild will be skipped/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Bulk Create" }));
+    await user.type(extra, "--compile --jitrawdog --Jit");
+    const forced = screen.getByLabelText(/RawDog JIT.*Extra arguments/);
+    expect(forced).toBeChecked();
+    expect(forced).toBeDisabled();
+    expect(preview.textContent.match(/--Compile\b/g)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Run locally" })).toBeEnabled();
+    await user.clear(extra);
+    expect(screen.getByLabelText(msbuild)).toBeEnabled();
+    await user.click(screen.getByLabelText(msbuild));
+    await user.type(extra, "--Compile");
+    expect(screen.getByLabelText(/MSBuild.*Extra arguments/)).toBeChecked();
+    await user.clear(extra);
+    expect(screen.getByLabelText(msbuild)).not.toBeChecked();
+  });
+
   it("allows binary-only compilation only with a native JIT compile option", () => {
     const form = { ...defaults, keys: "sample.keys", artifacts: "--BinaryOnly" };
     const parser = readFileSync("../src/PerfectHash/ExtractArg.c", "utf8");
@@ -682,7 +719,9 @@ describe("Create command controls", () => {
       for (const name of jit) {
         const flag = "--" + name + (name === "JitMaxIsa" ? "=Auto" : "");
         const width = name === "JitIndex64" ? "64" : "32";
-        expect(createCommand({ ...form, mode, width, extra: flag + " --Compile" }).error, flag).toBe("");
+        const command = createCommand({ ...form, mode, width, extra: flag + " --Compile" });
+        expect(command.error, flag).toBe("");
+        expect(command.jitBackend, flag).toBe(name === "JitRawDog" ? "RawDog" : "LLVM");
       }
       expect(error("--Compile --jitmaxisa=Avx2")).toBe("");
       expect(error("--Compile --JitMaxIsa=invalid")).toMatch(/JitMaxIsa/);

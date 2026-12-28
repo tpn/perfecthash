@@ -64,6 +64,27 @@ test("Create checks hash flag order and binary compilation before copy or run", 
   await check("--Compile --Jit", true);
 });
 
+test("PowerShell keeps Compile checked as the table compiler changes", async ({ page }) => {
+  await page.goto("/user/create");
+  await page.getByLabel("Command shell").selectOption("powershell");
+  await page.getByLabel("Keys path").fill("keys/HologramWorld-31016.keys");
+  await page.getByText("Advanced options", { exact: true }).click();
+  const msbuild = "Compile outputs with MSBuild";
+  await page.getByRole("checkbox", { name: msbuild }).check();
+  const preview = page.getByTestId("command-preview");
+  await expect(preview).toContainText("--Compile");
+  for (const [flag, name] of [
+    ["--JitRawDog", "Compile in memory with RawDog JIT"],
+    ["--JitMaxIsa=Auto", "Compile in memory with LLVM JIT"],
+    ["--TryUseJitHashFunction", msbuild]
+  ]) {
+    await page.getByLabel("Extra arguments").fill(flag);
+    await expect(page.getByRole("checkbox", { name })).toBeChecked();
+    await expect(preview).toContainText("--Compile " + flag);
+    await expect(page.getByRole("button", { name: "Copy command" })).toBeEnabled();
+  }
+});
+
 for (const mode of ["create", "bulk", "tuned"]) {
   const bulk = mode === "bulk";
   const tuned = mode === "tuned";
