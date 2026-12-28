@@ -422,6 +422,7 @@ Solves or loads a table, compares tiers, times them and returns a JSON-compatibl
 | `maxSolveAttempts` | Hash default | `Chm01` attempt limit |
 | `rngSeed` | `12345` | Solver seed |
 | `pinnedSeedsByLayout`, `pinnedBankOverridesByLayout`, `pinnedClassicSeeds` | None | Known seeds and optional `[bank1Elements, bank2Elements]` overrides used when a solve budget falls below 99% confidence or matches a fixture |
+| `forceFixedSeed`, `forceLiveSolve` | `false` | Override the budget policy to require or bypass a pinned seed |
 | `presetId` | `"standard"` | Key in `BENCHMARK_PRESETS` |
 | `mode` | `"both"` | `"throughput"`, `"latency"` or `"both"` |
 | `enableChm01`, `enableCompactPilot`, `enableRawDogJit`, `enableAot`, `enableBaselines` | `true` | Set to `false` to omit a group of tiers |

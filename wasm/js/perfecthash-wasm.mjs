@@ -1680,19 +1680,24 @@ export class PerfectHashWasmEngine {
         );
       };
 
-      const tSolve0 = performance.now();
+      let tSolve0 = performance.now();
       let st;
       const aotMatch =
         config.enableAot !== false
           ? this.findMatchingAotEntry(fixtureSlug, hashId, layoutInfo.flags)
           : null;
-      if (shouldUseFixedSeed && Array.isArray(solvePolicy.pinnedSeeds)) {
-        usedFixedSeed = true;
-        st = buildFromPinned(solvePolicy.pinnedSeeds, solvePolicy.resizedBanks);
-      } else if (aotMatch && Array.isArray(aotMatch.seeds)) {
+      if (
+        aotMatch &&
+        Array.isArray(aotMatch.seeds) &&
+        config.forceLiveSolve !== true
+      ) {
         // Use exact AOT seeds so AOT C->WASM, RawDog-WASM JIT, and Generic WASM
-        // evaluate the EXACT same solved vertex table and produce identical checksums!
+        // evaluate the EXACT same solved vertex table and produce identical checksums.
         st = buildFromPinned(aotMatch.seeds, null);
+        usedFixedSeed = Boolean(shouldUseFixedSeed && st === 0);
+      } else if (shouldUseFixedSeed && Array.isArray(solvePolicy.pinnedSeeds)) {
+        st = buildFromPinned(solvePolicy.pinnedSeeds, solvePolicy.resizedBanks);
+        usedFixedSeed = st === 0;
       } else {
         st = this.E.PhWasmSolveChm01(
           keysPtr,
@@ -1710,11 +1715,15 @@ export class PerfectHashWasmEngine {
           solvePolicy.hasPinnedSeeds &&
           Array.isArray(solvePolicy.pinnedSeeds)
         ) {
-          usedFixedSeed = true;
+          const tFallback0 = performance.now();
           st = buildFromPinned(
             solvePolicy.pinnedSeeds,
             solvePolicy.resizedBanks
           );
+          if (st === 0) {
+            usedFixedSeed = true;
+            tSolve0 = tFallback0;
+          }
         }
       }
       chmSolveMs = performance.now() - tSolve0;
