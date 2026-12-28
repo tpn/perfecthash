@@ -43,13 +43,12 @@
     trap 'ssh -x -o BatchMode=yes air "rm -rf $REMOTE_TMP" >/dev/null 2>&1 || true' EXIT
     git archive --format=tar HEAD | gzip -1 | ssh -x -o BatchMode=yes air "mkdir -p $REMOTE_TMP/src && tar -xzf - -C $REMOTE_TMP/src"
     ```
-  - **Baseline native `arm64` gate (~55s, required for all non-excluded PRs)**: Activate the matching Conda toolchain (`dev-macos_os-macos_arch-arm64_py-313_cuda-none_compiler-llvm`), pass `-D_LIBCPP_DISABLE_AVAILABILITY` for LLVM 21 `libc++` `<charconv>` under `MACOSX_DEPLOYMENT_TARGET=14.0`, build Release, and run `fast` CTests:
+  - **Baseline native `arm64` gate (~55s, required for all non-excluded PRs)**: Activate the matching Conda toolchain, target macOS 14.0, build Release, and run `fast` CTests.
     ```bash
     ssh -x -o BatchMode=yes air "set -euo pipefail
       source \"\$HOME/mambaforge/etc/profile.d/conda.sh\"
       conda activate dev-macos_os-macos_arch-arm64_py-313_cuda-none_compiler-llvm
       export MACOSX_DEPLOYMENT_TARGET=14.0
-      export CXXFLAGS=\"\${CXXFLAGS:-} -D_LIBCPP_DISABLE_AVAILABILITY\"
       cd $REMOTE_TMP/src
       cmake --preset ninja-multi -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF
       cmake --build build --config Release -j 6

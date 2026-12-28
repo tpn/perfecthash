@@ -107,7 +107,16 @@ jobs:
       - name: Test (Release)
         shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "${{ matrix.build_dir }}" --output-on-failure -C Release
+          # Each codegen case builds in its own directory. Keep other tests
+          # serial and run both groups even when the first reports a failure.
+          tests=(micromamba run -n "${{ matrix.env_name }}" ctest
+                 --test-dir "${{ matrix.build_dir }}" -C Release
+                 --output-on-failure --no-tests=error)
+          codegen='^perfecthash\.cli\.codegen($|\.)'
+          status=0
+          "${tests[@]}" -E "$codegen" -j 1 || status=$?
+          "${tests[@]}" -R "$codegen" -j 3 || status=$?
+          exit "$status"
 
       - name: Repair and test bundled Python wheel
         shell: bash -l {0}
