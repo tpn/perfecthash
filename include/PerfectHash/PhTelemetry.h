@@ -54,6 +54,31 @@ extern "C" {
 #define PH_SCOPE_FLAG_PMU_IP_SAMPLED    4u
 #define PH_SCOPE_FLAG_MULTI_MODULE_64   8u
 #define PH_SCOPE_FLAG_SYNTHETIC        16u
+#define PH_SCOPE_FLAG_PSS_SAMPLED       32u
+#define PH_SCOPE_FLAG_DURATION_RDTSC    64u
+
+#define PH_WIN_COUNTER_INTERLOCKED      0u
+#define PH_WIN_COUNTER_TEB_STRIPED      1u
+#define PH_WIN_COUNTER_RING_SIMD        2u
+
+#define PH_WIN_GRANULARITY_ENTRY_ONLY   0u
+#define PH_WIN_GRANULARITY_ENTRY_EXIT   1u
+
+#define PH_PDB_STATUS_NONE              0u
+#define PH_PDB_STATUS_MATCHED           1u
+#define PH_PDB_STATUS_MISSING           2u
+#define PH_PDB_STATUS_MISMATCH          3u
+#define PH_PDB_STATUS_FORCED            4u
+
+#define PH_HOOK_SKIP_NONE               0u
+#define PH_HOOK_SKIP_TOO_SMALL          1u
+#define PH_HOOK_SKIP_EARLY_RET_OR_TRAP  2u
+#define PH_HOOK_SKIP_INTERIOR_BRANCH    3u
+#define PH_HOOK_SKIP_RIP_OUT_OF_RANGE   4u
+#define PH_HOOK_SKIP_UNSUPPORTED_INSN   5u
+#define PH_HOOK_SKIP_ACTIVE_THREAD_RIP  6u
+#define PH_HOOK_SKIP_NO_SLAB            7u
+
 #define PH_SCOPE_ENCODING_DENSE_U32             0u
 #define PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32  1u
 
@@ -388,6 +413,221 @@ PH_TELEMETRY_API
 void
 PhTelemetryFreeEdges(
     _In_opt_ PPH_TELEMETRY_EDGE Edges
+    );
+
+//
+// The planner is portable and never reads target memory. Supply the known
+// function extent and optional contiguous bytes immediately before entry.
+// A successful call may report a nonzero SkipReason. Only PH_HOOK_SKIP_NONE
+// produces executable code. StolenBytes covers whole instructions. With a
+// usable five-byte pre-pad only two entry bytes need patching. The relocated
+// prefix still executes in full before the jump back.
+//
+
+typedef struct _PH_X64_PROLOGUE_PLAN {
+    uint32_t StolenBytes;
+    uint32_t RelocatedBytes;
+    uint32_t UsesHotpatchPrePad;
+    uint32_t SkipReason;
+    uint8_t RelocatedCode[96];
+} PH_X64_PROLOGUE_PLAN, *PPH_X64_PROLOGUE_PLAN;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPlanX64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ size_t PrePadBytes,
+    _In_reads_bytes_opt_(PrePadBytes) const uint8_t *PrePad,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_X64_PROLOGUE_PLAN Plan
+    );
+
+//
+// TargetArch uses the scope encoding (1 = x64, 2 = ARM64, 3 = x86,
+// 0 = unknown). Release the process list and module symbol result with
+// their corresponding Free routines, including all nested UTF-8 strings.
+// The PE debug record is self-contained. BuildId concatenates the 32
+// uppercase GUID digits and decimal age. Empty fields indicate no RSDS.
+//
+
+typedef struct _PH_WIN_PROCESS_INFO {
+    uint32_t Pid;
+    uint32_t ParentPid;
+    uint32_t SessionId;
+    uint32_t TargetArch;
+    uint32_t IsAttachable;
+    char *ImageName;
+    char *ExecutablePath;
+} PH_WIN_PROCESS_INFO, *PPH_WIN_PROCESS_INFO;
+
+typedef struct _PH_PE_DEBUG_INFO {
+    uint32_t TargetArch;
+    uint32_t SizeOfImage;
+    uint32_t PdataCount;
+    uint32_t ExportCount;
+    uint32_t CodeViewAge;
+    char CodeViewGuid[33];
+    char BuildId[43];
+    char EmbeddedPdbPath[32768];
+} PH_PE_DEBUG_INFO, *PPH_PE_DEBUG_INFO;
+
+typedef struct _PH_WIN_RESOLVED_SYMBOL {
+    uint32_t Rva;
+    uint32_t ByteSize;
+    char *SymbolName;
+} PH_WIN_RESOLVED_SYMBOL, *PPH_WIN_RESOLVED_SYMBOL;
+
+typedef struct _PH_WIN_MODULE_SYMBOLS {
+    uint32_t PdbStatus;
+    uint32_t NumberOfSymbols;
+    char *ResolvedPdbPath;
+    PPH_WIN_RESOLVED_SYMBOL Symbols;
+} PH_WIN_MODULE_SYMBOLS, *PPH_WIN_MODULE_SYMBOLS;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryEnumProcesses(
+    _Out_ PPH_WIN_PROCESS_INFO *Processes,
+    _Out_ uint32_t *Count
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryFreeProcesses(
+    _In_opt_ PPH_WIN_PROCESS_INFO Processes,
+    _In_ uint32_t Count
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryInspectPeDebugInfo(
+    _In_z_ const char *Path,
+    _Out_ PPH_PE_DEBUG_INFO Info
+    );
+
+//
+// A missing or mismatched PDB still permits PE-only resolution. ForceLoad
+// requires an explicit PDB path. BaseVa zero uses the preferred image base.
+// Results are ordered by RVA. An unnamed .pdata range has a NULL name,
+// and a zero ByteSize means that no reliable extent was found.
+//
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryResolveModuleSymbolsWin(
+    _In_z_ const char *ModulePath,
+    _In_ uint64_t BaseVa,
+    _In_opt_ const char *ExplicitPdbPath,
+    _In_ uint32_t ForceLoad,
+    _Out_ PPH_WIN_MODULE_SYMBOLS Result
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryFreeModuleSymbolsWin(
+    _Inout_ PPH_WIN_MODULE_SYMBOLS Result
+    );
+
+//
+// Live capture requires another same-user Windows x64 process. Pass a full
+// path to the matching agent DLL and live addresses in loaded PE images.
+// Assign each ordinal in [0, Count) exactly once. Keep target modules loaded
+// until stop. Use trusted executable function extents. System routines
+// needed by the agent are unsuitable targets. Serialize calls on a capture.
+// Calls are synchronous and require a responsive target and loader.
+// A failed stop retains the handle exclusively for another stop attempt.
+// Stop may need a pending exception continuation or a thread converted
+// into a fiber mid-call to resume on the original stack before retrying.
+// A successful stop releases it. A poll interrupted by a suspended writer
+// returns IO_ERROR. Retry after resuming the writer to collect that epoch.
+//
+// Poll rotates the counter bank and returns one dense window by ordinal.
+// TotalEvents, RingDrops, EventsDrained and durations are cumulative through
+// the last poll. Dense counts clamp at UINT32_MAX. SaturatedFunctions
+// counts such overflows while TotalEvents retains the full 64-bit sum.
+// RegistrationDrops counts entries lost to a thread registration failure
+// before joining any epoch. This cumulative diagnostic is sampled at poll.
+// The agent requires AVX2. With hardware shadow stacks only entry counts
+// are available, and prefixes requiring a synthetic return are skipped.
+// Fibers receive counts only. The duration clock is calibrated against QPC.
+// First-chance exceptions cancel outstanding timing samples on that thread.
+//
+
+typedef struct _PH_WIN_HOOK_FUNCTION {
+    uint64_t EntryVa;
+    uint32_t ByteSize;
+    uint32_t Ordinal;
+} PH_WIN_HOOK_FUNCTION, *PPH_WIN_HOOK_FUNCTION;
+
+typedef struct _PH_WIN_HOOK_STATUS {
+    uint32_t CounterMode;
+    uint32_t Granularity;
+    uint32_t CandidateFunctions;
+    uint32_t HookedFunctions;
+    uint32_t HotpatchedFunctions;
+    uint32_t SkippedCounts[8];
+    uint32_t ActiveThreadsRings;
+    uint64_t TotalEvents;
+    uint64_t RingDrops;
+    uint64_t LastDrainDurationNs;
+    uint64_t EventsDrained;
+    uint64_t QpcFrequency;
+    uint64_t TscFrequency;
+    uint32_t SaturatedFunctions;
+    uint64_t RegistrationDrops;
+} PH_WIN_HOOK_STATUS, *PPH_WIN_HOOK_STATUS;
+
+typedef struct _PH_WIN_FUNCTION_DURATION {
+    uint64_t CallCount;
+    uint64_t TotalNs;
+    uint64_t MaxNs;
+} PH_WIN_FUNCTION_DURATION, *PPH_WIN_FUNCTION_DURATION;
+
+typedef struct _PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryStartWinLiveHookCapture(
+    _In_ uint32_t Pid,
+    _In_z_ const char *AgentPath,
+    _In_reads_(Count) const PH_WIN_HOOK_FUNCTION *Functions,
+    _In_ uint32_t Count,
+    _In_ uint32_t CounterMode,
+    _In_ uint32_t Granularity,
+    _Out_ PPH_WIN_HOOK_CAPTURE *Capture
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySetWinLiveHookConfig(
+    _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
+    _In_ uint32_t CounterMode,
+    _In_ uint32_t Granularity
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPollWinLiveHookCapture(
+    _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
+    _Out_ PPH_WIN_HOOK_STATUS Status,
+    _Out_writes_(Count) uint32_t *Counts,
+    _In_ uint32_t Count
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryReadWinLiveHookDurations(
+    _In_ PPH_WIN_HOOK_CAPTURE Capture,
+    _Out_writes_(Count) PPH_WIN_FUNCTION_DURATION Durations,
+    _In_ uint32_t Count
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryStopWinLiveHookCapture(
+    _Inout_ PPH_WIN_HOOK_CAPTURE Capture
     );
 
 #ifdef __linux__

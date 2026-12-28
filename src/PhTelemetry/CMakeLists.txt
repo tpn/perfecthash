@@ -6,7 +6,8 @@ if(NOT PERFECTHASH_IS_TOP_LEVEL_PROJECT AND NOT PERFECTHASH_ENABLE_INSTALL)
 endif()
 
 set(scope_sources File.c Scope.c Metrics.c)
-set(telemetry_sources Index.c Session.c Perf.c ${scope_sources})
+set(telemetry_sources Index.c Session.c Perf.c WinDisasm64.c WinPdb.c
+    WinInject.c ${scope_sources})
 add_library(PhTelemetry STATIC ${telemetry_sources})
 add_library(PerfectHash::PhTelemetry ALIAS PhTelemetry)
 add_library(PerfectHashTelemetry SHARED ${telemetry_sources})
@@ -17,6 +18,33 @@ target_compile_definitions(PerfectHashTelemetry PRIVATE PH_TELEMETRY_EXPORTS)
 target_include_directories(PerfectHashTelemetry PUBLIC
     "$<BUILD_INTERFACE:${PERFECTHASH_ROOT_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+
+if(WIN32)
+    target_link_libraries(PhTelemetry PRIVATE advapi32 bcrypt)
+    target_link_libraries(PerfectHashTelemetry PRIVATE advapi32 bcrypt)
+endif()
+
+if(WIN32 AND PERFECTHASH_ARCH_X86_64)
+    enable_language(ASM_MASM)
+    add_library(PerfectHashHookAgentAsm OBJECT WinHookThunk_x64.asm)
+    set_source_files_properties(WinHookThunk_x64.asm PROPERTIES LANGUAGE ASM_MASM)
+    add_library(PerfectHashHookAgent SHARED WinHookAgent.c WinDisasm64.c
+        WinHookPatch.c WinHookReduce.c $<TARGET_OBJECTS:PerfectHashHookAgentAsm>)
+    target_compile_definitions(PerfectHashHookAgent PRIVATE PH_WIN_HOOK_AGENT)
+    target_include_directories(PerfectHashHookAgent PRIVATE
+        "${PERFECTHASH_ROOT_DIR}/include")
+    # Keep AVX instructions out of both the thunks and their callback chain.
+    if(MSVC)
+        set_source_files_properties(WinHookReduce.c PROPERTIES COMPILE_OPTIONS /arch:AVX2)
+    else()
+        set_source_files_properties(WinHookReduce.c PROPERTIES COMPILE_OPTIONS -mavx2)
+    endif()
+    if(PERFECTHASH_ENABLE_INSTALL)
+        install(TARGETS PerfectHashHookAgent
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    endif()
+endif()
 
 if(UNIX)
     # The SDK package collects libPerfectHash* and exports this archive.
