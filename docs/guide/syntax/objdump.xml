@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 Trent Nelson <trent@trent.me>
+  SPDX-License-Identifier: Apache-2.0
+
+  Self-contained Skylighting / KDE XML syntax definition for GNU `objdump -d`
+  AT&T x86-64 ELF disassembly listings.
+-->
+<!DOCTYPE language>
+<language name="objdump"
+          section="Assembler"
+          version="1"
+          kateversion="5.79"
+          extensions="*.objdump;*.dis"
+          mimetype="text/x-objdump"
+          author="Trent Nelson"
+          license="Apache-2.0"
+          priority="50">
+  <highlighting>
+    <list name="branches">
+      <item>call</item>
+      <item>callq</item>
+      <item>int3</item>
+      <item>ja</item>
+      <item>jae</item>
+      <item>jb</item>
+      <item>jbe</item>
+      <item>je</item>
+      <item>jg</item>
+      <item>jge</item>
+      <item>jl</item>
+      <item>jle</item>
+      <item>jmp</item>
+      <item>jmpq</item>
+      <item>jne</item>
+      <item>jno</item>
+      <item>jns</item>
+      <item>jnz</item>
+      <item>jo</item>
+      <item>js</item>
+      <item>jz</item>
+      <item>ret</item>
+      <item>retq</item>
+    </list>
+
+    <list name="instructions">
+      <item>adc</item>
+      <item>add</item>
+      <item>addl</item>
+      <item>addq</item>
+      <item>and</item>
+      <item>andl</item>
+      <item>andq</item>
+      <item>cmp</item>
+      <item>cmpb</item>
+      <item>cmpl</item>
+      <item>cmpq</item>
+      <item>cmpw</item>
+      <item>dec</item>
+      <item>decl</item>
+      <item>decq</item>
+      <item>endbr64</item>
+      <item>imul</item>
+      <item>imull</item>
+      <item>imulq</item>
+      <item>inc</item>
+      <item>incl</item>
+      <item>incq</item>
+      <item>lea</item>
+      <item>leal</item>
+      <item>leaq</item>
+      <item>mov</item>
+      <item>movabs</item>
+      <item>movb</item>
+      <item>movd</item>
+      <item>movdqa</item>
+      <item>movdqu</item>
+      <item>movl</item>
+      <item>movq</item>
+      <item>movsbl</item>
+      <item>movsbq</item>
+      <item>movslq</item>
+      <item>movswl</item>
+      <item>movswq</item>
+      <item>movups</item>
+      <item>movw</item>
+      <item>movzbl</item>
+      <item>movzbq</item>
+      <item>movzwl</item>
+      <item>movzwq</item>
+      <item>neg</item>
+      <item>negl</item>
+      <item>negq</item>
+      <item>nop</item>
+      <item>nopl</item>
+      <item>nopw</item>
+      <item>not</item>
+      <item>or</item>
+      <item>orb</item>
+      <item>orl</item>
+      <item>orq</item>
+      <item>pop</item>
+      <item>popq</item>
+      <item>push</item>
+      <item>pushq</item>
+      <item>sar</item>
+      <item>sbb</item>
+      <item>shl</item>
+      <item>shr</item>
+      <item>sub</item>
+      <item>subl</item>
+      <item>subq</item>
+      <item>test</item>
+      <item>testb</item>
+      <item>testl</item>
+      <item>testq</item>
+      <item>vmovd</item>
+      <item>vmovdqa</item>
+      <item>vmovdqu</item>
+      <item>vmovntdq</item>
+      <item>vmovntdqa</item>
+      <item>vmovq</item>
+      <item>vpshuflw</item>
+      <item>vpxor</item>
+      <item>vzeroupper</item>
+      <item>xchg</item>
+      <item>xor</item>
+      <item>xorl</item>
+      <item>xorq</item>
+    </list>
+
+    <contexts>
+      <context name="Normal" attribute="Normal Text" lineEndContext="#stay">
+        <!-- Symbol header line: 0000000000075460 <PrepareBulkCreateCsvFile>: -->
+        <RegExpr attribute="Address" context="SymbolHeader" String="^[0-9a-fA-F]{8,16}(?=\s+&lt;)" column="0" />
+
+        <!-- Instruction line address column + raw machine-code byte dump -->
+        <RegExpr attribute="Address" context="AfterAddress" String="^\s*[0-9a-fA-F]+:" column="0" />
+
+        <!-- Elision marker '...' -->
+        <StringDetect attribute="Comment" context="#stay" String="..." />
+
+        <IncludeRules context="Operands" />
+      </context>
+
+      <context name="SymbolHeader" attribute="Normal Text" lineEndContext="#pop">
+        <DetectSpaces />
+        <RegExpr attribute="Symbol Header" context="#stay" String="&lt;[^&gt;]+&gt;" />
+        <DetectChar attribute="Operator" context="#pop" char=":" />
+      </context>
+
+      <context name="AfterAddress" attribute="Normal Text" lineEndContext="#pop">
+        <DetectSpaces />
+        <!-- Raw hex byte sequence before the tab/multi-space gap to the mnemonic -->
+        <RegExpr attribute="Machine Bytes" context="#pop!InstructionBody" String="[0-9a-fA-F]{2}(?: [0-9a-fA-F]{2})*(?=\s{2,}|\t|$)" />
+        <IncludeRules context="Operands" />
+      </context>
+
+      <context name="InstructionBody" attribute="Normal Text" lineEndContext="#pop">
+        <DetectSpaces />
+        <IncludeRules context="Operands" />
+      </context>
+
+      <context name="Operands" attribute="Normal Text" lineEndContext="#stay">
+        <DetectSpaces />
+
+        <!-- Trailing disassembly / author annotation comments -->
+        <DetectChar attribute="Comment" context="LineComment" char="#" />
+
+        <!-- PLT dynamic call targets (<AppendCharToCharBuffer@plt>) vs local symbols -->
+        <RegExpr attribute="PLT Target" context="#stay" String="&lt;[^&gt;]+@plt(?:\+0x[0-9a-fA-F]+)?&gt;" />
+        <RegExpr attribute="Symbol Target" context="#stay" String="&lt;[^&gt;]+&gt;" />
+
+        <!-- AT&T registers (%rdi, %rsi, %r14d, %xmm0, %fs) -->
+        <RegExpr attribute="Registers" context="#stay" String="%(?:[fgsdce]s|[er]?[abcd]x|[abcd][hl]|[er]?(?:si|di|bp|sp|ip)|(?:si|di|bp|sp)l|r(?:8|9|1[0-5])[dwb]?|[xyz]mm(?:[0-9]|[12][0-9]|3[01]))\b" />
+
+        <!-- AT&T immediates ($0x2c, $0x10) -->
+        <RegExpr attribute="Immediate" context="#stay" String="\$-?0x[0-9a-fA-F]+|\$-?[0-9]+" />
+
+        <!-- Mnemonics -->
+        <keyword attribute="Branch" context="#stay" String="branches" />
+        <keyword attribute="Instruction" context="#stay" String="instructions" />
+
+        <!-- Target hex address right before <symbol> or hex displacement -->
+        <RegExpr attribute="Hex" context="#stay" String="-?0x[0-9a-fA-F]+\b|\b[0-9a-fA-F]{4,16}\b(?=\s+&lt;)" />
+        <RegExpr attribute="Decimal" context="#stay" String="\b[0-9]+\b" />
+
+        <DetectIdentifier />
+        <AnyChar attribute="Operator" context="#stay" String="(),:*+-" />
+      </context>
+
+      <context name="LineComment" attribute="Comment" lineEndContext="#pop" />
+    </contexts>
+
+    <itemDatas>
+      <itemData name="Normal Text"   defStyleNum="dsNormal"      spellChecking="false" />
+      <itemData name="Address"       defStyleNum="dsInformation" spellChecking="false" />
+      <itemData name="Machine Bytes" defStyleNum="dsInformation" spellChecking="false" />
+      <itemData name="Symbol Header" defStyleNum="dsExtension"   spellChecking="false" bold="true" />
+      <itemData name="Branch"        defStyleNum="dsControlFlow" spellChecking="false" bold="true" />
+      <itemData name="Instruction"   defStyleNum="dsFunction"    spellChecking="false" bold="true" />
+      <itemData name="Registers"     defStyleNum="dsVariable"    spellChecking="false" />
+      <itemData name="Immediate"     defStyleNum="dsDecVal"      spellChecking="false" />
+      <itemData name="Hex"           defStyleNum="dsBaseN"       spellChecking="false" />
+      <itemData name="Decimal"       defStyleNum="dsDecVal"      spellChecking="false" />
+      <itemData name="PLT Target"    defStyleNum="dsAlert"       spellChecking="false" bold="true" />
+      <itemData name="Symbol Target" defStyleNum="dsDataType"    spellChecking="false" />
+      <itemData name="Operator"      defStyleNum="dsOperator"    spellChecking="false" />
+      <itemData name="Comment"       defStyleNum="dsComment"     spellChecking="false" />
+    </itemDatas>
+  </highlighting>
+  <general>
+    <comments>
+      <comment name="singleLine" start="#" />
+    </comments>
+    <keywords casesensitive="0" />
+  </general>
+</language>

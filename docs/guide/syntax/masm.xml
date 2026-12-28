@@ -1,0 +1,500 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 Trent Nelson <trent@trent.me>
+  SPDX-License-Identifier: Apache-2.0
+
+  Self-contained Skylighting / KDE XML syntax definition for x86-64 MASM
+  assembly (including Windows NT / PerfectHashMasm.inc structured macros).
+-->
+<!DOCTYPE language>
+<language name="MASM"
+          section="Assembler"
+          version="1"
+          kateversion="5.79"
+          extensions="*.masm;*.asm"
+          mimetype="text/x-asm"
+          author="Trent Nelson"
+          license="Apache-2.0"
+          priority="60">
+  <highlighting>
+    <list name="directives">
+      <item>align</item>
+      <item>ALTERNATE_ENTRY</item>
+      <item>db</item>
+      <item>dd</item>
+      <item>dq</item>
+      <item>dw</item>
+      <item>end</item>
+      <item>END</item>
+      <item>endm</item>
+      <item>endp</item>
+      <item>END_PROLOGUE</item>
+      <item>equ</item>
+      <item>extern</item>
+      <item>extrn</item>
+      <item>IACA_VC_END</item>
+      <item>IACA_VC_START</item>
+      <item>include</item>
+      <item>LEAF_END</item>
+      <item>LEAF_ENTRY</item>
+      <item>LEAF_ENTRY_ARG1</item>
+      <item>LEAF_ENTRY_ARG2</item>
+      <item>LEAF_ENTRY_ARG3</item>
+      <item>macro</item>
+      <item>NESTED_END</item>
+      <item>NESTED_ENTRY</item>
+      <item>option</item>
+      <item>proc</item>
+      <item>PROLOG_ALLOC_STACK</item>
+      <item>PROLOG_PUSH_REG</item>
+      <item>PROLOG_SAVE_REG</item>
+      <item>PROLOG_SAVE_REG_PAIR</item>
+      <item>PROLOG_SET_FRAME</item>
+      <item>public</item>
+      <item>segment</item>
+      <item>title</item>
+    </list>
+
+    <list name="qualifiers">
+      <item>byte</item>
+      <item>dword</item>
+      <item>far</item>
+      <item>near</item>
+      <item>offset</item>
+      <item>oword</item>
+      <item>ptr</item>
+      <item>qword</item>
+      <item>short</item>
+      <item>tbyte</item>
+      <item>word</item>
+      <item>xmmword</item>
+      <item>ymmword</item>
+      <item>zmmword</item>
+    </list>
+
+    <list name="branches">
+      <item>call</item>
+      <item>ja</item>
+      <item>jae</item>
+      <item>jb</item>
+      <item>jbe</item>
+      <item>jc</item>
+      <item>jcxz</item>
+      <item>je</item>
+      <item>jecxz</item>
+      <item>jg</item>
+      <item>jge</item>
+      <item>jl</item>
+      <item>jle</item>
+      <item>jmp</item>
+      <item>jna</item>
+      <item>jnae</item>
+      <item>jnb</item>
+      <item>jnbe</item>
+      <item>jnc</item>
+      <item>jne</item>
+      <item>jng</item>
+      <item>jnge</item>
+      <item>jnl</item>
+      <item>jnle</item>
+      <item>jno</item>
+      <item>jnp</item>
+      <item>jns</item>
+      <item>jnz</item>
+      <item>jo</item>
+      <item>jp</item>
+      <item>jpe</item>
+      <item>jpo</item>
+      <item>jrcxz</item>
+      <item>js</item>
+      <item>jz</item>
+      <item>loop</item>
+      <item>loope</item>
+      <item>loopne</item>
+      <item>ret</item>
+    </list>
+
+    <list name="instructions">
+      <item>adc</item>
+      <item>adcx</item>
+      <item>add</item>
+      <item>adox</item>
+      <item>and</item>
+      <item>andn</item>
+      <item>bextr</item>
+      <item>blsi</item>
+      <item>blsmsk</item>
+      <item>blsr</item>
+      <item>bsf</item>
+      <item>bsr</item>
+      <item>bswap</item>
+      <item>bt</item>
+      <item>btc</item>
+      <item>btr</item>
+      <item>bts</item>
+      <item>bzhi</item>
+      <item>cdq</item>
+      <item>cdqe</item>
+      <item>clc</item>
+      <item>cld</item>
+      <item>clflush</item>
+      <item>clflushopt</item>
+      <item>cmova</item>
+      <item>cmovae</item>
+      <item>cmovb</item>
+      <item>cmovbe</item>
+      <item>cmove</item>
+      <item>cmovg</item>
+      <item>cmovge</item>
+      <item>cmovl</item>
+      <item>cmovle</item>
+      <item>cmovne</item>
+      <item>cmovnz</item>
+      <item>cmovs</item>
+      <item>cmovz</item>
+      <item>cmp</item>
+      <item>cmpxchg</item>
+      <item>cpuid</item>
+      <item>cqo</item>
+      <item>crc32</item>
+      <item>dec</item>
+      <item>div</item>
+      <item>idiv</item>
+      <item>imul</item>
+      <item>inc</item>
+      <item>int</item>
+      <item>int3</item>
+      <item>lea</item>
+      <item>lfence</item>
+      <item>lock</item>
+      <item>lzcnt</item>
+      <item>mfence</item>
+      <item>mov</item>
+      <item>movaps</item>
+      <item>movd</item>
+      <item>movdqa</item>
+      <item>movdqu</item>
+      <item>movntdq</item>
+      <item>movntdqa</item>
+      <item>movnti</item>
+      <item>movq</item>
+      <item>movsb</item>
+      <item>movsd</item>
+      <item>movsq</item>
+      <item>movsx</item>
+      <item>movsxd</item>
+      <item>movups</item>
+      <item>movzx</item>
+      <item>mul</item>
+      <item>mulx</item>
+      <item>neg</item>
+      <item>nop</item>
+      <item>not</item>
+      <item>or</item>
+      <item>pause</item>
+      <item>pdep</item>
+      <item>pext</item>
+      <item>pop</item>
+      <item>popcnt</item>
+      <item>prefetchnta</item>
+      <item>prefetcht0</item>
+      <item>prefetcht1</item>
+      <item>prefetcht2</item>
+      <item>prefetchw</item>
+      <item>push</item>
+      <item>rdtsc</item>
+      <item>rdtscp</item>
+      <item>rep</item>
+      <item>repe</item>
+      <item>repne</item>
+      <item>rol</item>
+      <item>ror</item>
+      <item>rorx</item>
+      <item>sal</item>
+      <item>sar</item>
+      <item>sarx</item>
+      <item>sbb</item>
+      <item>seta</item>
+      <item>setb</item>
+      <item>sete</item>
+      <item>setg</item>
+      <item>setl</item>
+      <item>setne</item>
+      <item>setnz</item>
+      <item>setz</item>
+      <item>sfence</item>
+      <item>shl</item>
+      <item>shld</item>
+      <item>shlx</item>
+      <item>shr</item>
+      <item>shrd</item>
+      <item>shrx</item>
+      <item>stosb</item>
+      <item>stosd</item>
+      <item>stosq</item>
+      <item>sub</item>
+      <item>test</item>
+      <item>tzcnt</item>
+      <item>vbroadcasti128</item>
+      <item>vpaddd</item>
+      <item>vpaddq</item>
+      <item>vpand</item>
+      <item>vpandn</item>
+      <item>vpbroadcastd</item>
+      <item>vpbroadcastq</item>
+      <item>vpcmpeqb</item>
+      <item>vpcmpeqd</item>
+      <item>vpcmpeqq</item>
+      <item>vpgatherdd</item>
+      <item>vpgatherdq</item>
+      <item>vpmovmskb</item>
+      <item>vpmulld</item>
+      <item>vpmuludq</item>
+      <item>vpor</item>
+      <item>vpshufb</item>
+      <item>vpshufd</item>
+      <item>vpslld</item>
+      <item>vpsllq</item>
+      <item>vpsllvd</item>
+      <item>vpsrld</item>
+      <item>vpsrlq</item>
+      <item>vpsrlvd</item>
+      <item>vpxor</item>
+      <item>vmovaps</item>
+      <item>vmovd</item>
+      <item>vmovdqa</item>
+      <item>vmovdqa32</item>
+      <item>vmovdqa64</item>
+      <item>vmovdqu</item>
+      <item>vmovdqu32</item>
+      <item>vmovdqu64</item>
+      <item>vmovntdq</item>
+      <item>vmovntdqa</item>
+      <item>vmovq</item>
+      <item>vmovups</item>
+      <item>vptest</item>
+      <item>vzeroall</item>
+      <item>vzeroupper</item>
+      <item>xadd</item>
+      <item>xchg</item>
+      <item>xor</item>
+    </list>
+
+    <list name="registers">
+      <item>ah</item>
+      <item>al</item>
+      <item>ax</item>
+      <item>bh</item>
+      <item>bl</item>
+      <item>bp</item>
+      <item>bpl</item>
+      <item>bx</item>
+      <item>ch</item>
+      <item>cl</item>
+      <item>cx</item>
+      <item>dh</item>
+      <item>di</item>
+      <item>dil</item>
+      <item>dl</item>
+      <item>dx</item>
+      <item>eax</item>
+      <item>ebp</item>
+      <item>ebx</item>
+      <item>ecx</item>
+      <item>edi</item>
+      <item>edx</item>
+      <item>eip</item>
+      <item>esi</item>
+      <item>esp</item>
+      <item>k0</item>
+      <item>k1</item>
+      <item>k2</item>
+      <item>k3</item>
+      <item>k4</item>
+      <item>k5</item>
+      <item>k6</item>
+      <item>k7</item>
+      <item>r8</item>
+      <item>r8b</item>
+      <item>r8d</item>
+      <item>r8w</item>
+      <item>r9</item>
+      <item>r9b</item>
+      <item>r9d</item>
+      <item>r9w</item>
+      <item>r10</item>
+      <item>r10b</item>
+      <item>r10d</item>
+      <item>r10w</item>
+      <item>r11</item>
+      <item>r11b</item>
+      <item>r11d</item>
+      <item>r11w</item>
+      <item>r12</item>
+      <item>r12b</item>
+      <item>r12d</item>
+      <item>r12w</item>
+      <item>r13</item>
+      <item>r13b</item>
+      <item>r13d</item>
+      <item>r13w</item>
+      <item>r14</item>
+      <item>r14b</item>
+      <item>r14d</item>
+      <item>r14w</item>
+      <item>r15</item>
+      <item>r15b</item>
+      <item>r15d</item>
+      <item>r15w</item>
+      <item>rax</item>
+      <item>rbp</item>
+      <item>rbx</item>
+      <item>rcx</item>
+      <item>rdi</item>
+      <item>rdx</item>
+      <item>rip</item>
+      <item>rsi</item>
+      <item>rsp</item>
+      <item>si</item>
+      <item>sil</item>
+      <item>sp</item>
+      <item>spl</item>
+      <item>xmm0</item>
+      <item>xmm1</item>
+      <item>xmm2</item>
+      <item>xmm3</item>
+      <item>xmm4</item>
+      <item>xmm5</item>
+      <item>xmm6</item>
+      <item>xmm7</item>
+      <item>xmm8</item>
+      <item>xmm9</item>
+      <item>xmm10</item>
+      <item>xmm11</item>
+      <item>xmm12</item>
+      <item>xmm13</item>
+      <item>xmm14</item>
+      <item>xmm15</item>
+      <item>ymm0</item>
+      <item>ymm1</item>
+      <item>ymm2</item>
+      <item>ymm3</item>
+      <item>ymm4</item>
+      <item>ymm5</item>
+      <item>ymm6</item>
+      <item>ymm7</item>
+      <item>ymm8</item>
+      <item>ymm9</item>
+      <item>ymm10</item>
+      <item>ymm11</item>
+      <item>ymm12</item>
+      <item>ymm13</item>
+      <item>ymm14</item>
+      <item>ymm15</item>
+      <item>zmm0</item>
+      <item>zmm1</item>
+      <item>zmm2</item>
+      <item>zmm3</item>
+      <item>zmm4</item>
+      <item>zmm5</item>
+      <item>zmm6</item>
+      <item>zmm7</item>
+      <item>zmm8</item>
+      <item>zmm9</item>
+      <item>zmm10</item>
+      <item>zmm11</item>
+      <item>zmm12</item>
+      <item>zmm13</item>
+      <item>zmm14</item>
+      <item>zmm15</item>
+      <item>zmm16</item>
+      <item>zmm17</item>
+      <item>zmm18</item>
+      <item>zmm19</item>
+      <item>zmm20</item>
+      <item>zmm21</item>
+      <item>zmm22</item>
+      <item>zmm23</item>
+      <item>zmm24</item>
+      <item>zmm25</item>
+      <item>zmm26</item>
+      <item>zmm27</item>
+      <item>zmm28</item>
+      <item>zmm29</item>
+      <item>zmm30</item>
+      <item>zmm31</item>
+    </list>
+
+    <list name="constants">
+      <item>LARGE_PAGE_SIZE</item>
+      <item>PAGE_SHIFT</item>
+      <item>PAGE_SIZE</item>
+      <item>S_OK</item>
+      <item>_TEXT$00</item>
+    </list>
+
+    <contexts>
+      <context name="Normal" attribute="Normal Text" lineEndContext="#stay">
+        <DetectSpaces />
+
+        <!-- Comments -->
+        <DetectChar attribute="Comment" context="Comment" char=";" />
+
+        <!-- Code labels at line start (e.g. Cpa05:, Cpa07:, Cpa10:) -->
+        <RegExpr attribute="Label" context="#stay" String="^[ \t]*[A-Za-z_.$?@][A-Za-z0-9_.$?@]*:" column="0" />
+
+        <!-- Strings -->
+        <RangeDetect attribute="String" context="#stay" char="&quot;" char1="&quot;" />
+        <RangeDetect attribute="String" context="#stay" char="'" char1="'" />
+
+        <!-- Include filenames after include directive -->
+        <RegExpr attribute="Include File" context="#stay" String="\bPerfectHash[A-Za-z0-9_]*\.inc\b" />
+
+        <!-- Keywords -->
+        <keyword attribute="Directive" context="#stay" String="directives" />
+        <keyword attribute="Qualifier" context="#stay" String="qualifiers" />
+        <keyword attribute="Branch" context="#stay" String="branches" />
+        <keyword attribute="Instruction" context="#stay" String="instructions" />
+        <keyword attribute="Registers" context="#stay" String="registers" />
+        <keyword attribute="Constant" context="#stay" String="constants" />
+
+        <!-- Numbers (WinDbg backtick hex, 0x hex, MASM trailing-h hex, decimals) -->
+        <RegExpr attribute="Hex" context="#stay" String="\b0[xX][0-9A-Fa-f`]+\b" />
+        <RegExpr attribute="Hex" context="#stay" String="\b[0-9][0-9A-Fa-f]*[hH]\b" />
+        <RegExpr attribute="Decimal" context="#stay" String="\b[0-9]+\b" />
+
+        <!-- Jump target labels and routine symbols -->
+        <RegExpr attribute="Symbol Target" context="#stay" String="\b(?:Cp[ab][0-9]{2}|Rtl[A-Za-z0-9_]+)\b" />
+
+        <DetectIdentifier />
+        <AnyChar attribute="Operator" context="#stay" String="+-*/[],:$()" />
+      </context>
+
+      <context name="Comment" attribute="Comment" lineEndContext="#pop" />
+    </contexts>
+
+    <itemDatas>
+      <itemData name="Normal Text"   defStyleNum="dsNormal"       spellChecking="false" />
+      <itemData name="Directive"     defStyleNum="dsPreprocessor" spellChecking="false" bold="true" />
+      <itemData name="Include File"  defStyleNum="dsImport"       spellChecking="false" />
+      <itemData name="Qualifier"     defStyleNum="dsDataType"     spellChecking="false" />
+      <itemData name="Branch"        defStyleNum="dsControlFlow"  spellChecking="false" bold="true" />
+      <itemData name="Instruction"   defStyleNum="dsKeyword"      spellChecking="false" bold="true" />
+      <itemData name="Registers"     defStyleNum="dsVariable"     spellChecking="false" />
+      <itemData name="Label"         defStyleNum="dsExtension"    spellChecking="false" bold="true" />
+      <itemData name="Symbol Target" defStyleNum="dsFunction"     spellChecking="false" />
+      <itemData name="Constant"      defStyleNum="dsConstant"     spellChecking="false" />
+      <itemData name="Hex"           defStyleNum="dsBaseN"        spellChecking="false" />
+      <itemData name="Decimal"       defStyleNum="dsDecVal"       spellChecking="false" />
+      <itemData name="String"        defStyleNum="dsString"       spellChecking="false" />
+      <itemData name="Operator"      defStyleNum="dsOperator"     spellChecking="false" />
+      <itemData name="Comment"       defStyleNum="dsComment"      spellChecking="false" />
+    </itemDatas>
+  </highlighting>
+  <general>
+    <comments>
+      <comment name="singleLine" start=";" />
+    </comments>
+    <keywords casesensitive="0" weakDeliminator="$" />
+  </general>
+</language>

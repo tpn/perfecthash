@@ -8,4 +8,5 @@ toc-depth: 3
 toc-location: right
 toc-title: "On this page"
 page-layout: article
+code-overflow: scroll
 freeze: false
