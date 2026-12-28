@@ -4853,6 +4853,112 @@ TEST(PerfectHashOnlineJitTests, CompactPilotMphf32AndFullWidth64BijectionZeroKey
   }
 }
 
+TEST(PerfectHashOnlineJitTests, StreamingBatchAsymmetricRingBoundaries) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(raw, 0x4893f934893ULL, 1), S_OK);
+
+  constexpr uint32_t count = 257;
+  std::vector<uint32_t> keys, probes, expected;
+  for (uint32_t i = 0; i < count; ++i) {
+    keys.push_back(i + 1);
+  }
+  // Permute all ordinals once, then repeatedly probe a small subset.
+  for (uint32_t i = 0; i < 519; ++i) {
+    const auto ordinal = i < count ? (i * 67) % count : i % 7;
+    probes.push_back(keys[ordinal]);
+    expected.push_back(ordinal);
+  }
+  for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
+                    PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
+                    PhOnlineJitHashXorShiftMultiplyRX,
+                    PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
+    SCOPED_TRACE(hash);
+    for (auto bytes : {2u, 4u}) {
+      SCOPED_TRACE(bytes);
+      const auto flags = PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
+          (bytes == 4 ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+      for (bool reverse : {false, true}) {
+        SCOPED_TRACE(reverse);
+        ASSERT_EQ(PhOnlineJitSetFastRangeOptions(
+            raw, reverse ? 2.5 : 0.5, reverse ? 0.5 : 2.5, 0), S_OK);
+        PH_ONLINE_JIT_TABLE *t = nullptr;
+        ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), count,
+                                             flags, &t), S_OK);
+        OnlineTable table(t, PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_TABLE_INFO info{};
+        ASSERT_EQ(PhOnlineJitGetTableInfo(t, &info), S_OK);
+        ASSERT_EQ(info.AssignedElementSizeInBytes, bytes);
+        ASSERT_EQ(info.NumberOfTableElements > 2ull * info.HashMask, reverse);
+
+        auto check = [&](auto batch, size_t length) {
+          std::vector<uint32_t> out(length + 1, UINT32_MAX);
+          ASSERT_EQ(batch(t, probes.data(), length, out.data()), S_OK);
+          EXPECT_EQ(out.back(), UINT32_MAX);
+          EXPECT_TRUE(std::equal(out.begin(), out.end() - 1, expected.begin()));
+        };
+        check(PhOnlineJitIndex32BatchPrefetch, probes.size());
+        EXPECT_EQ(PhOnlineJitIndex32BatchStreaming(t, nullptr, 0, nullptr), S_OK);
+        for (auto length : {1u, 31u, 32u, 33u, 63u, 64u, 65u, 127u, 128u,
+                            129u, 191u, 192u, 193u, 257u, 519u}) {
+          SCOPED_TRACE(length);
+          check(PhOnlineJitIndex32BatchStreaming, length);
+        }
+        EXPECT_FALSE(t->UsePrefetchBatch);
+        check(PhOnlineJitIndex32BatchPrefetch, probes.size());
+        check(PhOnlineJitIndex32Batch, probes.size());
+      }
+    }
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, StreamingBatchRejectsInvalidInputs) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr auto hash = PhOnlineJitHashMultiplyShiftRX;
+  std::vector<uint32_t> keys;
+  std::vector<PH_KEY128> pairs;
+  for (uint32_t i = 1; i <= 257; ++i) {
+    keys.push_back(i);
+    pairs.push_back({i, 42});
+  }
+  PH_ONLINE_JIT_TABLE *t = nullptr;
+  uint32_t out = UINT32_MAX;
+  auto stream = PhOnlineJitIndex32BatchStreaming;
+  EXPECT_EQ(stream(nullptr, keys.data(), 1, &out), E_INVALIDARG);
+  for (auto flags : {0u, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                     PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT}) {
+    SCOPED_TRACE(flags);
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), keys.size(),
+                                         flags, &t), S_OK);
+    OnlineTable table(t, PhOnlineJitReleaseTable);
+    EXPECT_EQ(stream(t, keys.data(), 1, &out), PH_E_NOT_IMPLEMENTED);
+  }
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0.5, 2.5, 0), S_OK);
+  ASSERT_EQ(PhOnlineJitCreateTable32(raw, hash, keys.data(), keys.size(), &t),
+            S_OK);
+  OnlineTable native(t, PhOnlineJitReleaseTable);
+  EXPECT_EQ(stream(t, nullptr, 1, &out), E_INVALIDARG);
+  EXPECT_EQ(stream(t, keys.data(), 1, nullptr), E_INVALIDARG);
+  auto wide = MakeDownsized64Keys(keys.size());
+  ASSERT_EQ(PhOnlineJitCreateTable64(raw, hash, wide.data(), wide.size(), &t),
+            S_OK);
+  OnlineTable downsized(t, PhOnlineJitReleaseTable);
+  EXPECT_EQ(stream(t, keys.data(), 1, &out), PH_E_NOT_IMPLEMENTED);
+  ASSERT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(), &t),
+            S_OK);
+  OnlineTable projected(t, PhOnlineJitReleaseTable);
+  EXPECT_EQ(stream(t, keys.data(), 1, &out), PH_E_NOT_IMPLEMENTED);
+  EXPECT_EQ(out, UINT32_MAX);
+}
+
 TEST(PerfectHashOnlineJitTests, PrefetchedStreamingBatchChm01ExactParityAllModesAndGoodHashes) {
   ScopedEnvVar concurrency_cap("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "4");
 

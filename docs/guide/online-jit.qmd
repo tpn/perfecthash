@@ -121,6 +121,14 @@ int32_t Hr = PhOnlineJitCompileTableEx(
 hardware vectors. Use `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` to
 reject a width downgrade. `JitMaxIsa` limits which instructions RawDog may use.
 
+### CHM batch prefetch
+
+For 32-bit CHM keys, `PhOnlineJitIndex32BatchPrefetch` normally prefetches
+both vertices 32 keys ahead. On asymmetric FastRange tables, try
+[`PhOnlineJitIndex32BatchStreaming`](api/c-online-jit.qmd#sec-jit-lookup-streaming)
+for mostly distinct probes. It prefetches only Bank 2, 64 keys ahead,
+for one call. Both calls use direct loads below 64 keys.
+
 ### CompactPilot prefetch
 
 To prefetch pilot bytes 32 keys ahead (`D32`), set the flags argument

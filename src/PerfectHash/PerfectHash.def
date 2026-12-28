@@ -38,6 +38,7 @@ EXPORTS
     PhOnlineJitIndex32Batch
     PhOnlineJitIndex64Batch
     PhOnlineJitIndex32BatchPrefetch
+    PhOnlineJitIndex32BatchStreaming
     PhOnlineJitIndex64BatchPrefetch
     PhOnlineJitPrepareExactEntries
     PhOnlineJitLookupExact32
