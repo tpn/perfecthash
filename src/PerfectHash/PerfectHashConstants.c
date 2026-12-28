@@ -1279,25 +1279,25 @@ VERIFY_ARRAY_SIZE(GlobalComponentsInterfaceOffsets);
 // with the corresponding concrete pointer, including PGRAPH for GraphCu.
 //
 
-#define DEFINE_COMPONENT_LIFECYCLE(Name, Type)                          \
-static                                                                  \
-HRESULT                                                                 \
-STDAPICALLTYPE                                                          \
-Name##ComponentInitialize(                                              \
-    _In_ PCOMPONENT Component                                           \
-    )                                                                   \
-{                                                                       \
-    return Name##Initialize((Type)Component);                           \
-}                                                                       \
-                                                                        \
-static                                                                  \
-VOID                                                                    \
-STDAPICALLTYPE                                                          \
-Name##ComponentRundown(                                                 \
-    _In_ _Post_invalid_ PCOMPONENT Component                            \
-    )                                                                   \
-{                                                                       \
-    Name##Rundown((Type)Component);                                     \
+#define DEFINE_COMPONENT_LIFECYCLE(Name, Type) \
+static                                         \
+HRESULT                                        \
+STDAPICALLTYPE                                 \
+Name##ComponentInitialize(                     \
+    _In_ PCOMPONENT Component                  \
+    )                                          \
+{                                              \
+    return Name##Initialize((Type)Component);  \
+}                                              \
+                                               \
+static                                         \
+VOID                                           \
+STDAPICALLTYPE                                 \
+Name##ComponentRundown(                        \
+    _In_ _Post_invalid_ PCOMPONENT Component   \
+    )                                          \
+{                                              \
+    Name##Rundown((Type)Component);            \
 }
 
 //

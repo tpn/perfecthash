@@ -2235,7 +2235,7 @@ FindClose(
     );
 
 
-#define CONTAINING_RECORD(Address, Type, Field) \
+#define CONTAINING_RECORD(Address, Type, Field)          \
     ((Type *)((PCHAR)(Address) - offsetof(Type, Field)))
 
 #define PAGE_NOACCESS           0x01
