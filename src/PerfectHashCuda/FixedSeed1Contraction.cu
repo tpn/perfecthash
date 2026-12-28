@@ -613,7 +613,7 @@ GraphCuSearchFixedSeed1Contraction(
         return E_INVALIDARG;
     }
 
-    ZeroMemory(OutResult, sizeof(*OutResult));
+    std::memset(OutResult, 0, sizeof(*OutResult));
     OutResult->SizeOfStruct = sizeof(*OutResult);
 
     HostKeys32 = reinterpret_cast<const uint32_t *>(Search->HostKeys);
