@@ -299,3 +299,25 @@ def test_module_paths_and_zero_va(tmp_path: Path) -> None:
     scope.write(trace)
     assert convert(trace, binary, output, 1) == 1
     assert output.read_bytes() == b"no_lbr\n1 main 0 8\n"
+
+
+def test_native_page_aligned_subset(tmp_path: Path) -> None:
+    binary, trace = tmp_path / "demo", tmp_path / "capture"
+    _elf(binary, 0)
+    data = bytearray(binary.read_bytes())
+    struct.pack_into("<Q", data, 64 + 16, 0x1000)
+    struct.pack_into("<QQ", data, 64 + 32, 0x2000, 0x2000)
+    struct.pack_into("<QQQ", data, 320 + 16, 0x1000, 128, 0x2000)
+    for i, va in enumerate((0x1000, 0x2000, 0x2100), 1):
+        struct.pack_into("<Q", data, 512 + i * 24 + 8, va)
+    binary.write_bytes(data)
+    # Only local/2 was indexed. Treating this entry as the executable
+    # mapping would silently attribute the hit to local/1.
+    scope = ScopeArtifact(
+        [ModuleRecord(0x70002000, 16, "demo")],
+        [FunctionRecord(0x70002000, 16, 0, "local")],
+    )
+    scope.append_epoch([1])
+    scope.write(trace)
+    with pytest.raises(ValueError, match="load bias"):
+        load_profile(trace, binary, 1)

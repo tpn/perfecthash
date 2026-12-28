@@ -119,7 +119,13 @@ def _elf_translation(
         biases.add(0)
         if module.base_va < first:
             biases.add(module.base_va)
-        if module.base_va and module.base_va % 4096 == 0:
+        # A native subset's first entry can itself be page-aligned.
+        # Only a hook capture identifies such an entry as a mapping.
+        if (
+            (exact_hook or module.base_va < first)
+            and module.base_va
+            and module.base_va % 4096 == 0
+        ):
             mapped = {module.base_va - va for va in executable_pages(binary)}
             if exact_hook and mapped:
                 # HookShim records /proc/self/maps, even when subtracting
