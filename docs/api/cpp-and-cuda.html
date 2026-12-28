@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -827,28 +827,29 @@ Table&nbsp;2: <code>PhDict</code> members.
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> <span class="kw">constexpr</span> <span class="dt">uint32_t</span> Miss <span class="op">=</span> PH_STRING_MISS<span class="op">;</span></span>
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">explicit</span> PhString<span class="op">(</span><span class="at">const</span> <span class="bu">std::</span>vector<span class="op">&lt;</span>View<span class="op">&gt;</span> <span class="op">&amp;</span>Keys<span class="op">);</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">~</span>PhString<span class="op">();</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Find<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Longest<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Shortest<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> LongestScalar<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> FindBatch<span class="op">(</span><span class="at">const</span> View <span class="op">*</span>Queries<span class="op">,</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>                   <span class="dt">uint32_t</span> <span class="op">*</span>Results<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> LongestBatch<span class="op">(</span><span class="at">const</span> View <span class="op">*</span>Queries<span class="op">,</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>                      <span class="dt">uint32_t</span> <span class="op">*</span>Results<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> ShortestBatch<span class="op">(</span><span class="at">const</span> View <span class="op">*</span>Queries<span class="op">,</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>                       <span class="dt">uint32_t</span> <span class="op">*</span>Results<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> ResidentBytes<span class="op">()</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>vector<span class="op">&lt;</span><span class="dt">size_t</span><span class="op">&gt;</span> Offsets<span class="op">(</span><span class="dt">size_t</span> Length<span class="op">)</span> <span class="at">const</span><span class="op">;</span></span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> UsesChm<span class="op">()</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
-<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> PhPrefix <span class="op">=</span> PhString<span class="op">;</span></span>
-<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// namespace perfect_hash</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    PhString<span class="op">(</span><span class="at">const</span> <span class="bu">std::</span>vector<span class="op">&lt;</span>View<span class="op">&gt;</span> <span class="op">&amp;</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> Flags<span class="op">);</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">~</span>PhString<span class="op">();</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Find<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Longest<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Shortest<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> LongestScalar<span class="op">(</span>View Query<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> FindBatch<span class="op">(</span><span class="at">const</span> View <span class="op">*</span>Queries<span class="op">,</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>                   <span class="dt">uint32_t</span> <span class="op">*</span>Results<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> LongestBatch<span class="op">(</span><span class="at">const</span> View <span class="op">*</span>Queries<span class="op">,</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>                      <span class="dt">uint32_t</span> <span class="op">*</span>Results<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> ShortestBatch<span class="op">(</span><span class="at">const</span> View <span class="op">*</span>Queries<span class="op">,</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>                       <span class="dt">uint32_t</span> <span class="op">*</span>Results<span class="op">)</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> ResidentBytes<span class="op">()</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>vector<span class="op">&lt;</span><span class="dt">size_t</span><span class="op">&gt;</span> Offsets<span class="op">(</span><span class="dt">size_t</span> Length<span class="op">)</span> <span class="at">const</span><span class="op">;</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> UsesChm<span class="op">()</span> <span class="at">const</span> <span class="kw">noexcept</span><span class="op">;</span></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> PhPrefix <span class="op">=</span> PhString<span class="op">;</span></span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// namespace perfect_hash</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-cpp-phstring" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-cpp-phstring-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -856,10 +857,6 @@ Table&nbsp;3: <code>PhString</code> members.
 </figcaption>
 <div aria-describedby="tbl-cpp-phstring-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>Member</th>
@@ -872,32 +869,36 @@ Table&nbsp;3: <code>PhString</code> members.
 <td>Copies every key. IDs are positions in <code>Keys</code>. Throws <code>std::invalid_argument</code> for a duplicate key, <code>std::length_error</code> when the key count or the total key bytes exceed the 32-bit limits, and <code>std::runtime_error</code> when the solver fails.</td>
 </tr>
 <tr class="even">
+<td><code>PhString(Keys, Flags)</code></td>
+<td>Use zero for the default or <code>PH_STRING_CREATE_FLAG_AES</code> for <a href="../api/c-dict-and-string.html#sec-phstring-create">AES windows</a> from 16 bytes up. Unknown flags throw <code>std::invalid_argument</code>.</td>
+</tr>
+<tr class="odd">
 <td><code>Find</code></td>
 <td>ID of the key equal to <code>Query</code>, or <code>Miss</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>Longest</code>, <code>Shortest</code></td>
 <td>ID of the longest or shortest key that is a <span class="ph-term-tip" data-ph-tip="phprefix">prefix</span> of <code>Query</code>, or <code>Miss</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>LongestScalar</code></td>
 <td>The same answer as <code>Longest</code> through the scalar probe only. Use it as a baseline when measuring.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>FindBatch</code>, <code>LongestBatch</code>, <code>ShortestBatch</code></td>
 <td>The scalar answers for <code>Count</code> queries, in order. <code>Results</code> must not overlap the queries or their bytes. No allocation.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>ResidentBytes</code></td>
 <td>Bytes held by the object: the key arena, per-key rows, per-length selection records and index arrays.</td>
 </tr>
-<tr class="odd">
-<td><code>Offsets(Length)</code></td>
-<td><code>{Begin, End}</code> of the byte window the index samples for keys of that length. Empty when no key has that length.</td>
-</tr>
 <tr class="even">
+<td><code>Offsets(Length)</code></td>
+<td>Byte offsets sampled for this length. For AES windows, overlapping offsets appear once. Empty when no key has that length.</td>
+</tr>
+<tr class="odd">
 <td><code>UsesChm</code></td>
-<td><code>true</code> when the index is a CHM table, <code>false</code> for CompactPilot.</td>
+<td><code>true</code> for a CHM index, <code>false</code> for an empty table or a sorted code search.</td>
 </tr>
 </tbody>
 </table>

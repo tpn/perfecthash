@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -487,6 +487,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-rawdog-emit" id="toc-sec-rawdog-emit" class="nav-link" data-scroll-target="#sec-rawdog-emit">What the emitter writes</a></li>
   <li><a href="#sec-rawdog-kernels" id="toc-sec-rawdog-kernels" class="nav-link" data-scroll-target="#sec-rawdog-kernels">Kernels</a></li>
   <li><a href="#sec-rawdog-isa" id="toc-sec-rawdog-isa" class="nav-link" data-scroll-target="#sec-rawdog-isa">Instruction-set selection</a></li>
+  <li><a href="#sec-rawdog-pilot-aes" id="toc-sec-rawdog-pilot-aes" class="nav-link" data-scroll-target="#sec-rawdog-pilot-aes">CompactPilot AES kernels</a></li>
   <li><a href="#sec-rawdog-memory" id="toc-sec-rawdog-memory" class="nav-link" data-scroll-target="#sec-rawdog-memory">Executable memory</a></li>
   <li><a href="#sec-rawdog-chain" id="toc-sec-rawdog-chain" class="nav-link" data-scroll-target="#sec-rawdog-chain">The compile call chain</a></li>
   <li><a href="#sec-rawdog-llvm" id="toc-sec-rawdog-llvm" class="nav-link" data-scroll-target="#sec-rawdog-llvm">The LLVM backend</a></li>
@@ -1178,6 +1179,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>The emitter covers x86-64 scalar, AVX, AVX2 and AVX-512, and ARM64 scalar and NEON. SVE2 code exists only for CompactPilot kernels (<code>A64EmitPilotSve2*</code>), and only when the caller requests SVE2 explicitly. Under <code>Auto</code>, ARM64 uses NEON. CHM tables have no SVE path.</p>
+</section>
+<section id="sec-rawdog-pilot-aes" class="level3">
+<h3 class="anchored" data-anchor-id="sec-rawdog-pilot-aes">CompactPilot AES kernels</h3>
+<p>The <a href="../dev/solvers-and-locality.html#sec-solvers-pilot-aes">CPU-only mapping</a> uses <code>PhAesHashSoftware</code> as its C reference. The scalar x86 path XORs the input with the first round key, then executes two <code>AESENC</code> instructions. Arm applies each key at the start of <code>AESE</code>, follows with <code>AESMC</code>, and applies the last key by XOR. Both paths fold the resulting halves together.</p>
+<p>An AVX2 host with AES-NI can run four independent XMM states and pack the four results into one YMM register for shard and bucket arithmetic. VAES allows two states per YMM or four per ZMM. The x64 leaf kernels keep vector temporaries in registers 0 through 5, preserving Windows nonvolatile registers.</p>
+<p>On Arm, the SVE2 kernel limits active work to two 64-bit keys when using 128-bit AdvSIMD AES instructions. It predicates the input loads for the final partial vector. After gathering pilot bytes, it computes odd coefficients in registers and uses <code>UMULH</code> for the high product. The overflow remap still needs a conditional load. <code>PilotGuardedPrefetchEntries</code> checks the compiled instructions and places inaccessible pages after the buffers.</p>
 </section>
 <section id="sec-rawdog-memory" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rawdog-memory">Executable memory</h3>

@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -1443,7 +1443,7 @@ Table&nbsp;10: PhString entry points by task.
 <tbody>
 <tr class="odd">
 <td>Build and destroy</td>
-<td><a href="#sec-phstring-create"><code>PhStringCreate</code></a>, <a href="#sec-phstring-create"><code>PhStringDestroy</code></a></td>
+<td><a href="#sec-phstring-create"><code>PhStringCreate</code></a>, <a href="#sec-phstring-create"><code>PhStringCreateEx</code></a>, <a href="#sec-phstring-create"><code>PhStringDestroy</code></a></td>
 </tr>
 <tr class="even">
 <td>Exact match</td>
@@ -1471,7 +1471,8 @@ Table&nbsp;10: PhString entry points by task.
 <span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="dt">const</span> PH_STRING_VIEW <span class="op">*</span>PCPH_STRING_VIEW<span class="op">;</span></span>
 <span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_MISS </span>UINT32_MAX</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_MISS </span>UINT32_MAX</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_CREATE_FLAG_AES </span><span class="bn">0x1</span><span class="bu">u</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A <code>PH_STRING_VIEW</code> is a pointer and a byte count. Nothing is NUL-terminated and nothing needs padding. A view with <code>Length == 0</code> is the empty string, and its <code>Data</code> may be <code>NULL</code>. A view with <code>Data == NULL</code> and a nonzero <code>Length</code> is invalid.</p>
 <p><code>PH_STRING_TABLE</code> is opaque. <code>PPH_STRING_TABLE</code> points to it and <code>PCPH_STRING_TABLE</code> points to a <code>const</code> one.</p>
 </section>
@@ -1485,10 +1486,19 @@ Table&nbsp;10: PhString entry points by task.
 <span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count</span>
 <span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>PhStringDestroy<span class="op">(</span></span>
-<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_STRING_TABLE Table</span>
-<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>_Must_inspect_result_</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>_Ret_maybenull_</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>PPH_STRING_TABLE</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>PhStringCreateEx<span class="op">(</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Keys<span class="op">,</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Flags</span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>PhStringDestroy<span class="op">(</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_STRING_TABLE Table</span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-phstring-create" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-phstring-create-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1528,6 +1538,13 @@ Table&nbsp;11: Create and destroy parameters.
 <td>Number of keys.</td>
 </tr>
 <tr class="odd">
+<td><code>Flags</code></td>
+<td>In</td>
+<td></td>
+<td></td>
+<td>In <code>PhStringCreateEx</code>, use zero for the default or <code>PH_STRING_CREATE_FLAG_AES</code> for AES windows. Other values return <code>NULL</code>.</td>
+</tr>
+<tr class="even">
 <td><code>Table</code></td>
 <td>In</td>
 <td>1</td>
@@ -1540,11 +1557,13 @@ Table&nbsp;11: Create and destroy parameters.
 </figure>
 </div>
 <p>A key’s ID is its zero-based position in <code>Keys</code>. Empty keys and keys with embedded zero bytes are valid.</p>
-<p><code>PhStringCreate</code> reports every failure as <code>NULL</code>. The function has no status output, so the cause is not distinguishable at the call site:</p>
+<p><code>PhStringCreateEx(Keys, Count, 0)</code> and <code>PhStringCreate(Keys, Count)</code> select up to eight byte offsets per length. For long names with shared prefixes, try <code>PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES)</code>. It keeps the same selection below 16 bytes. For longer keys, starting at 16 bytes, it samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.</p>
+<p>Each window uses two AES rounds with a software fallback. This is a noncryptographic projection. The table checks the original bytes on every candidate hit. Prefix probes use the stored length to locate the tail, even when the query continues past it. Benchmark both settings on your workload. A wider projection can reduce collision searches on misses and add work on hits.</p>
+<p>Both constructors report failures as <code>NULL</code>.</p>
 <div id="tbl-phstring-create-failures" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-phstring-create-failures-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;12: <code>PhStringCreate</code> failure causes.
+Table&nbsp;12: <code>PhStringCreate</code> and <code>PhStringCreateEx</code> failure causes.
 </figcaption>
 <div aria-describedby="tbl-phstring-create-failures-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1737,7 +1756,7 @@ Table&nbsp;14: Batch parameters.
 <h3 class="anchored" data-anchor-id="sec-phstring-contract">Concurrency, ownership and footprint</h3>
 <p>After <code>PhStringCreate</code> returns, any number of threads can query the table without locks. Destruction is exclusive. The table owns a private copy of all key bytes, and query views are read during the call only.</p>
 <p>A table cannot be extended. Build a new one and swap the pointer once readers of the old one have drained. There is no file or buffer form, so rebuild from the keys at startup. For a persistent integer index, use <a href="#sec-phdict">PhDict</a>.</p>
-<p>The resident size is the key arena (the sum of key lengths, at most <code>UINT32_MAX</code> bytes), one row record per key, a small selection record per distinct key length, and the index arrays. The C header has no size query. The C++ owner reports the exact number through <code>PhString::ResidentBytes()</code>, and the byte window sampled for each key length through <code>PhString::Offsets(Length)</code>. Both are described in <a href="../api/cpp-and-cuda.html#sec-cpp-phstring">C++17 and CUDA</a>.</p>
+<p>The resident size is the key arena (the sum of key lengths, at most <code>UINT32_MAX</code> bytes), one row record per key, a small selection record per distinct key length, and the index arrays. The C header has no size query. The C++ owner reports the exact number through <code>PhString::ResidentBytes()</code>, and the byte offsets sampled for each key length through <code>PhString::Offsets(Length)</code>. Both are described in <a href="../api/cpp-and-cuda.html#sec-cpp-phstring">C++17 and CUDA</a>.</p>
 </section>
 <section id="sec-phstring-example-exact" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phstring-example-exact">Example: exact keyword lookup, scalar and batch</h3>

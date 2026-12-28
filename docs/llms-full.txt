@@ -5069,7 +5069,7 @@ Reach for it for keyword and identifier tables, tokenizer vocabularies, URL rout
 
 | Task | Call |
 |---|---|
-| Build and destroy | [`PhStringCreate`](#sec-phstring-create), [`PhStringDestroy`](#sec-phstring-create) |
+| Build and destroy | [`PhStringCreate`](#sec-phstring-create), [`PhStringCreateEx`](#sec-phstring-create), [`PhStringDestroy`](#sec-phstring-create) |
 | Exact match | [`PhStringFind`](#sec-phstring-find), [`PhStringFindBatch`](#sec-phstring-batch) |
 | Longest stored prefix | [`PhPrefixLongest`](#sec-phstring-prefix), [`PhPrefixLongestBatch`](#sec-phstring-batch) |
 | Shortest stored prefix | [`PhPrefixShortest`](#sec-phstring-prefix), [`PhPrefixShortestBatch`](#sec-phstring-batch) |
@@ -5087,6 +5087,7 @@ typedef struct _PH_STRING_VIEW {
 typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
 
 #define PH_STRING_MISS UINT32_MAX
+#define PH_STRING_CREATE_FLAG_AES 0x1u
 ```
 
 A `PH_STRING_VIEW` is a pointer and a byte count. Nothing is NUL-terminated and nothing needs padding. A view with `Length == 0` is the empty string, and its `Data` may be `NULL`. A view with `Data == NULL` and a nonzero `Length` is invalid.
@@ -5104,6 +5105,15 @@ PhStringCreate(
     _In_ size_t Count
     );
 
+_Must_inspect_result_
+_Ret_maybenull_
+PPH_STRING_TABLE
+PhStringCreateEx(
+    _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
+    _In_ size_t Count,
+    _In_ uint32_t Flags
+    );
+
 void
 PhStringDestroy(
     _In_opt_ PPH_STRING_TABLE Table
@@ -5114,13 +5124,18 @@ PhStringDestroy(
 |---|---|---|---|---|
 | `Keys` | In | `Count` | Yes | Distinct byte strings. The table copies every byte, so the views and their data can be freed after the call. |
 | `Count` | In | | | Number of keys. |
+| `Flags` | In | | | In `PhStringCreateEx`, use zero for the default or `PH_STRING_CREATE_FLAG_AES` for AES windows. Other values return `NULL`. |
 | `Table` | In | 1 | Yes (no-op) | Table to destroy. |
 
 : Create and destroy parameters. {#tbl-phstring-create}
 
 A key's ID is its zero-based position in `Keys`. Empty keys and keys with embedded zero bytes are valid.
 
-`PhStringCreate` reports every failure as `NULL`. The function has no status output, so the cause is not distinguishable at the call site:
+`PhStringCreateEx(Keys, Count, 0)` and `PhStringCreate(Keys, Count)` select up to eight byte offsets per length. For long names with shared prefixes, try `PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES)`. It keeps the same selection below 16 bytes. For longer keys, starting at 16 bytes, it samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.
+
+Each window uses two AES rounds with a software fallback. This is a noncryptographic projection. The table checks the original bytes on every candidate hit. Prefix probes use the stored length to locate the tail, even when the query continues past it. Benchmark both settings on your workload. A wider projection can reduce collision searches on misses and add work on hits.
+
+Both constructors report failures as `NULL`.
 
 | Cause | Condition |
 |---|-----|
@@ -5130,7 +5145,7 @@ A key's ID is its zero-based position in `Keys`. Empty keys and keys with embedd
 | Too many bytes | A key longer than `UINT32_MAX` bytes, or more than `UINT32_MAX` bytes of key data in total. |
 | Internal failure | Allocation failure or a solver error. |
 
-: `PhStringCreate` failure causes. {#tbl-phstring-create-failures}
+: `PhStringCreate` and `PhStringCreateEx` failure causes. {#tbl-phstring-create-failures}
 
 Destroy the table with `PhStringDestroy` after every query has returned.
 
@@ -5224,7 +5239,7 @@ After `PhStringCreate` returns, any number of threads can query the table withou
 
 A table cannot be extended. Build a new one and swap the pointer once readers of the old one have drained. There is no file or buffer form, so rebuild from the keys at startup. For a persistent integer index, use [PhDict](#sec-phdict).
 
-The resident size is the key arena (the sum of key lengths, at most `UINT32_MAX` bytes), one row record per key, a small selection record per distinct key length, and the index arrays. The C header has no size query. The C++ owner reports the exact number through `PhString::ResidentBytes()`, and the byte window sampled for each key length through `PhString::Offsets(Length)`. Both are described in [C++17 and CUDA](https://perfecthash.trent.me/api/cpp-and-cuda.html#sec-cpp-phstring).
+The resident size is the key arena (the sum of key lengths, at most `UINT32_MAX` bytes), one row record per key, a small selection record per distinct key length, and the index arrays. The C header has no size query. The C++ owner reports the exact number through `PhString::ResidentBytes()`, and the byte offsets sampled for each key length through `PhString::Offsets(Length)`. Both are described in [C++17 and CUDA](https://perfecthash.trent.me/api/cpp-and-cuda.html#sec-cpp-phstring).
 
 ### Example: exact keyword lookup, scalar and batch {#sec-phstring-example-exact}
 
@@ -5430,7 +5445,7 @@ main(void)
 
 # C API: `PerfectHashOnlineJit.h` {#sec-api-c-online-jit}
 
-`PerfectHashOnlineJit.h` is the full online C surface. It builds a perfect hash table from keys in memory, compiles native lookup code for it, and exports the same table to CUDA. It covers 32-bit, 64-bit and 128-bit keys, two table families (CHM and [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}), two JIT backends, exact membership, and GPU source, PTX and device builds. `PerfectHashOnline.h` is an umbrella header that includes it.
+`PerfectHashOnlineJit.h` is the full online C surface. It builds a perfect hash table from keys in memory, compiles native lookup code for it, and exports portable tables to CUDA. It covers 32-bit, 64-bit and 128-bit keys, two table families (CHM and [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}), two JIT backends, exact membership, and GPU source, PTX and device builds. `PerfectHashOnline.h` is an umbrella header that includes it.
 
 The Python package and the Rust crates call this header. Anything they can do, a C caller can do here.
 
@@ -5439,7 +5454,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 | [Context lifecycle and solver tuning](#sec-jit-context) | `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | [Table creation](#sec-jit-create) | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhDownsizeKeys128`, `PhFoldKey128`, `PhOnlineJitGetDownsizePlan128`, `PhOnlineJitReleaseTable` |
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
-| [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
+| [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex128Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
 | [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
 | [CUDA source, PTX and device tables](#sec-jit-cuda) | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitCreateTableFromDeviceKeys32Ex`, `PhOnlineJitCreateTableFromDeviceKeys64Ex`, `PhOnlineJitCreateTableFromDeviceKeys128Ex`, `PhOnlineJitGetCudaDeviceTable`, `PhOnlineJitReleaseCudaTable` |
@@ -5667,6 +5682,8 @@ Creation solves the key set and returns a table that answers lookups immediately
 
 : `PH_ONLINE_JIT_HASH_FUNCTION`. [Hash functions](https://perfecthash.trent.me/hash-functions.html#sec-hash-functions) compares them. {#tbl-jit-hash}
 
+CompactPilot defaults to SplitMix64. For a CPU-only table, pass `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` to a create function ending in `Ex`. This selects [two AES rounds and arithmetic pilot coefficients](https://perfecthash.trent.me/dev/solvers-and-locality.html#sec-solvers-pilot-aes). Rebuild any slot-ordered data when changing mappings. The table remains usable without hardware AES through a bit-identical software implementation.
+
 CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still validates `HashFunction` and reports it back in `PhOnlineJitGetTableInfo`.
 
 ### Create flags {#sec-jit-create-flags}
@@ -5689,6 +5706,7 @@ CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still val
 | `DISABLE_LARGE_PAGES` | 13 | Yes | 32/64-bit only | Request ordinary pages. |
 | `PILOT_TRY_LOW64` | 14 | No | 128-bit only | First try the low 64-bit limb as the projection. |
 | `PILOT_TRY_FOLD` | 15 | No | 128-bit only | First try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)`. |
+| `PILOT_AES` | 16 | No | Yes | CPU-only mapping for 32-, 64- or 128-bit keys. |
 
 : Create flag matrix. Each name carries the `PH_ONLINE_JIT_CREATE_FLAG_` prefix. "Bit" `n` means `1u << n`. {#tbl-jit-create-flags}
 
@@ -5702,6 +5720,7 @@ These combinations return `E_INVALIDARG`:
 | `CACHE_SKEW` | Combined with `DISABLE_CACHE_SKEW`. |
 | `COMPACT_PILOT` | Combined with any flag marked "No" in its column, or while FastRange or best-graph options are active on the context. |
 | `CUDA_SOLVE` | Combined with `COMPACT_PILOT` or `DISABLE_LARGE_PAGES`, or with `CuConcurrency` above a nonzero `MaxConcurrency`. |
+| `PILOT_AES` | Used without `COMPACT_PILOT` or with either first-projection flag. |
 | `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` | Both are set, or either one is used outside `PhOnlineJitCreateTable128Ex` with `COMPACT_PILOT`. |
 | `LARGE_PAGES`, `DISABLE_LARGE_PAGES` | Either one is set on a 128-bit `COMPACT_PILOT` create. |
 
@@ -5806,7 +5825,7 @@ int32_t PhOnlineJitGetDownsizePlan128(PH_ONLINE_JIT_TABLE *Table,
                                       PH_DOWNSIZE_PLAN128 *Plan);
 ```
 
-A 128-bit table is an inner 32-bit or 64-bit table over an injective projection of the keys, plus the original keys in slot order for verification. `PH_KEY128` holds numeric limbs, least significant word first.
+By default a 128-bit table uses an injective projection onto 32 or 64 bits and keeps the original keys in slot order for verification. `PH_KEY128` holds numeric limbs, least significant word first.
 
 `PhDownsizeKeys128` plans a projection without building a table. Use it when you want the projected words yourself, or when a GPU builder needs the plan.
 
@@ -5838,7 +5857,9 @@ How to read a plan: extract the bits selected by `Mask.Low`, then `Mask.High`, i
 
 : 128-bit table layouts. {#tbl-jit-create128-layouts}
 
-Both layouts return `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. The table owns the keys in slot order. `PhOnlineJitCompileTable`, `PhOnlineJitGetTableInfo` and the CUDA source and PTX exports act on the inner projected table.
+With `PILOT_AES`, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetDownsizePlan128`. All 128-bit tables verify membership against both original limbs.
+
+Both layouts return `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. For portable tables, `PhOnlineJitCompileTable`, `PhOnlineJitGetTableInfo` and the CUDA source and PTX exports act on the inner projected table.
 
 `PhOnlineJitGetDownsizePlan128` reports the projection that succeeded. It returns `E_INVALIDARG` for a table that was not created from 128-bit keys.
 
@@ -5896,7 +5917,7 @@ int32_t PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *Context,
 
 : Compile flags. {#tbl-jit-compile-flags}
 
-RawDog writes machine code directly and has no dependencies. It supports every table this header can create. [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. `Auto` tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.
+RawDog writes machine code directly and has no dependencies. Compiling a `PILOT_AES` table requires hardware AES. Without it, use uncompiled lookup or `Auto` without strict width or deep prefetch. [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. `Auto` tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.
 
 `VectorWidth` is a logical batch size. A native batch can span several instructions or scalar probes.
 
@@ -5913,7 +5934,7 @@ RawDog writes machine code directly and has no dependencies. It supports every t
 
 CompactPilot lookup works without compilation. `Auto` can select portable lookup when RawDog was omitted from the build or executable memory is unavailable, on a table with no installed code. It then reports `PhOnlineJitBackendAuto` and width `1`, or returns `PH_E_NOT_IMPLEMENTED` when the request was strict with a width above 1. LLVM returns `PH_E_NOT_IMPLEMENTED`.
 
-`DEEP_PREFETCH_BATCH` requires width `16` or `0` and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. D32 keeps its native 32-key lookahead.
+`DEEP_PREFETCH_BATCH` requires width `16` or `0` and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For 32- and 64-bit prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. With the short SVE2 lead, SplitMix64 also uses the portable pipeline. AES keeps the SVE2 probe. Direct 128-bit AES tables always use the installed probe when present. D32 keeps its native 32-key lookahead.
 
 #### Compile failures {#sec-jit-compile-failures}
 
@@ -5971,6 +5992,9 @@ int32_t PhOnlineJitIndex32Batch(PH_ONLINE_JIT_TABLE *Table,
 int32_t PhOnlineJitIndex64Batch(PH_ONLINE_JIT_TABLE *Table,
                                 const uint64_t *Keys, size_t NumberOfKeys,
                                 uint32_t *Indexes);
+int32_t PhOnlineJitIndex128Batch(PH_ONLINE_JIT_TABLE *Table,
+                                 const PH_KEY128 *Keys, size_t NumberOfKeys,
+                                 uint32_t *Indexes);
 int32_t PhOnlineJitIndex32BatchPrefetch(PH_ONLINE_JIT_TABLE *Table,
                                         const uint32_t *Keys,
                                         size_t NumberOfKeys,
@@ -5988,6 +6012,8 @@ int32_t PhOnlineJitIndex64BatchPrefetch(PH_ONLINE_JIT_TABLE *Table,
 | `Indexes` | `_Out_writes_opt_(NumberOfKeys)` | One slot per query, in query order. Must not overlap `Keys`. |
 
 : Batch parameters. {#tbl-jit-batch}
+
+`PhOnlineJitIndex128Batch` takes a table built from 128-bit keys and returns unchecked slots, including for direct AES tables. It returns `E_INVALIDARG` for other tables or a missing required buffer. Use `PhOnlineJitFind128Batch` when the input can contain misses. See `PilotAesStructuredInputs` in `tests/PerfectHashOnlineJitTests.cpp` for a complete permutation check.
 
 The plain batch calls use whatever the last compile installed and add prefetch when the compile asked for it or the table is large. The `BatchPrefetch` calls always request prefetch for that call, without changing installed code. Reach for them when one table serves both cache-resident and cache-missing workloads.
 
@@ -6226,7 +6252,7 @@ int32_t PhOnlineJitGetTableMetrics(PH_ONLINE_JIT_TABLE *Table,
 
 Reports table size and solver effort. Set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_TABLE_METRICS)` (or zero) before the call. A smaller nonzero size returns `E_INVALIDARG`. Divide `TableDataSizeInBytes * 8` by `NumberOfKeys` for bits per key.
 
-For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` is `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
+For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` contains `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` and the optional `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
 
 ### CPU topology and worker placement {#sec-jit-cpu-affinity}
 
@@ -6286,7 +6312,9 @@ These two take raw `PERFECT_HASH_TABLE` and `PERFECT_HASH_ONLINE` interface poin
 
 ## CUDA source, PTX and device tables {#sec-jit-cuda}
 
-A table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.
+`PILOT_AES` tables return `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx` and `PhOnlineJitGetCudaPtxEx`. Omit this flag when the table must run on a GPU.
+
+A portable table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.
 
 | Path | Call | Needs at run time | Reach for it when |
 |---|---|---|---|
@@ -9711,6 +9739,7 @@ public:
     static constexpr uint32_t Miss = PH_STRING_MISS;
 
     explicit PhString(const std::vector<View> &Keys);
+    PhString(const std::vector<View> &Keys, uint32_t Flags);
     ~PhString();
 
     uint32_t Find(View Query) const noexcept;
@@ -9738,13 +9767,14 @@ using PhPrefix = PhString;
 | Member | Result |
 |---|---|
 | Constructor | Copies every key. IDs are positions in `Keys`. Throws `std::invalid_argument` for a duplicate key, `std::length_error` when the key count or the total key bytes exceed the 32-bit limits, and `std::runtime_error` when the solver fails. |
+| `PhString(Keys, Flags)` | Use zero for the default or `PH_STRING_CREATE_FLAG_AES` for [AES windows](https://perfecthash.trent.me/api/c-dict-and-string.html#sec-phstring-create) from 16 bytes up. Unknown flags throw `std::invalid_argument`. |
 | `Find` | ID of the key equal to `Query`, or `Miss`. |
 | `Longest`, `Shortest` | ID of the longest or shortest key that is a [prefix]{.ph-term-tip data-ph-tip="phprefix"} of `Query`, or `Miss`. |
 | `LongestScalar` | The same answer as `Longest` through the scalar probe only. Use it as a baseline when measuring. |
 | `FindBatch`, `LongestBatch`, `ShortestBatch` | The scalar answers for `Count` queries, in order. `Results` must not overlap the queries or their bytes. No allocation. |
 | `ResidentBytes` | Bytes held by the object: the key arena, per-key rows, per-length selection records and index arrays. |
-| `Offsets(Length)` | `{Begin, End}` of the byte window the index samples for keys of that length. Empty when no key has that length. |
-| `UsesChm` | `true` when the index is a CHM table, `false` for CompactPilot. |
+| `Offsets(Length)` | Byte offsets sampled for this length. For AES windows, overlapping offsets appear once. Empty when no key has that length. |
+| `UsesChm` | `true` for a CHM index, `false` for an empty table or a sorted code search. |
 
 : `PhString` members. {#tbl-cpp-phstring}
 
@@ -11339,6 +11369,7 @@ def build_table(
     cache_skew: bool | None = None,
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
+    pilot_aes: bool = False,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
     vector_width: int = 16,
@@ -11364,6 +11395,7 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 | `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew only with a ratio or preset. |
 | `disable_odd_seeds` | Draw raw random `Chm01` multipliers. The default forces them odd. |
 | `prefetch` | Request software prefetch in batch index calls. |
+| `pilot_aes` | Select the [CPU-only CompactPilot mapping](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-create-128) with two AES rounds. Requires `algorithm="pilot_mphf"`. The default uses SplitMix64. |
 | `deep_prefetch_batch` | Try a 32-key lookahead for CompactPilot batches when `vector_width` is 0 or 16. |
 | `exact` | Store the entries needed by `lookup_exact_many`. |
 | `vector_width` | Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16. |
@@ -11373,6 +11405,8 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 : `build_table` parameters. {#tbl-python-build-table}
 
 Any value for `bank1_ratio`, `bank2_ratio`, `asymmetry_preset` or `cache_skew` turns on FastRange, including `cache_skew=False`.
+
+For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
 
 The solver stops after 4,096 `Chm01` attempts. To change that limit, call `perfecthash.online.jit.build_jit_table` with `max_solve_attempts`.
 
@@ -14408,6 +14442,14 @@ The caller passes a cap (`PhOnlineJitMaxIsaAuto`, `Avx`, `Avx2`, `Avx512`, `Neon
 
 The emitter covers x86-64 scalar, AVX, AVX2 and AVX-512, and ARM64 scalar and NEON. SVE2 code exists only for CompactPilot kernels (`A64EmitPilotSve2*`), and only when the caller requests SVE2 explicitly. Under `Auto`, ARM64 uses NEON. CHM tables have no SVE path.
 
+### CompactPilot AES kernels {#sec-rawdog-pilot-aes}
+
+The [CPU-only mapping](https://perfecthash.trent.me/dev/solvers-and-locality.html#sec-solvers-pilot-aes) uses `PhAesHashSoftware` as its C reference. The scalar x86 path XORs the input with the first round key, then executes two `AESENC` instructions. Arm applies each key at the start of `AESE`, follows with `AESMC`, and applies the last key by XOR. Both paths fold the resulting halves together.
+
+An AVX2 host with AES-NI can run four independent XMM states and pack the four results into one YMM register for shard and bucket arithmetic. VAES allows two states per YMM or four per ZMM. The x64 leaf kernels keep vector temporaries in registers 0 through 5, preserving Windows nonvolatile registers.
+
+On Arm, the SVE2 kernel limits active work to two 64-bit keys when using 128-bit AdvSIMD AES instructions. It predicates the input loads for the final partial vector. After gathering pilot bytes, it computes odd coefficients in registers and uses `UMULH` for the high product. The overflow remap still needs a conditional load. `PilotGuardedPrefetchEntries` checks the compiled instructions and places inaccessible pages after the buffers.
+
 ### Executable memory {#sec-rawdog-memory}
 
 `CreateRawDogCode` never maps memory writable and executable at once:
@@ -16644,7 +16686,7 @@ Impl 3 stores no edge lists. Each vertex keeps a degree and the XOR of the edge 
 |---|---|---:|---|
 | Wide | `VERTEX3 { DEGREE Degree; EDGE Edges; }` | 8 bytes | Default for 32-bit vertices. |
 | 16-bit | `VERTEX163` | 4 bytes | [Assigned16]{.ph-term-tip data-ph-tip="assigned16"} tables. |
-| Packed | One `ULONG`: an 8-bit degree in the top byte and a 24-bit XOR of edges below it | 4 bytes | Chm01, not Assigned16, fewer than 2^24^ keys. |
+| Packed | One `ULONG`: an 8-bit degree in the top byte and a 24-bit XOR of edges below it | 4 bytes | Chm01 with 32-bit assignments and fewer than 2^24^ keys. |
 
 `GraphUsePackedVertices3` enables the packed form. If any vertex would exceed degree 255 while adding edges, `GraphPromotePackedVertices3` converts the array to the wide form and adding continues.
 
@@ -16895,7 +16937,7 @@ The next table compares a Bank 2-only prefetch policy for portable batch indexin
 
 Test the lookup route you plan to ship. The Cortex-A725 row shows a layout that helps native batches and hurts the generated C++ batch.
 
-**CUDA.** A GeForce RTX 5080 reported 64 MiB of L2. At ten million keys neither full layout fit, and the asymmetric Bank 1 took 16.8 MiB. Resident lookup throughput rose from 7.79 to 8.96 billion keys per second (+15.3% paired). A persisting access-policy window over Bank 1 raised it to 10.36 billion (+15.6% paired over default asymmetric). The window is a hint and does not guarantee residency. At one million keys both tables fit, and throughput changed by -0.1% with 0.20/5.50.
+**CUDA.** A GeForce RTX 5080 reported 64 MiB of L2. At ten million keys neither full layout fit, and the asymmetric Bank 1 took 16.8 MiB. Resident lookup throughput rose from 7.79 to 8.96 billion keys per second (+15.3% paired). A persisting access-policy window over Bank 1 raised it to 10.36 billion (+15.6% paired over default asymmetric). The window is a hint and does not guarantee residency. Both tables fit for one million keys, and throughput changed by -0.1% with 0.20/5.50.
 
 Across eight matched starting seeds, Chm02 `SolveMicroseconds` fell 3.3% at one million keys and 12.5% at ten million. Online creation wall time including setup rose 75.7% and 46.6%. These are times to first success with variable attempt counts.
 
@@ -16958,7 +17000,7 @@ The 1.5% margin and the both-directions rule keep timing noise from changing the
 | Stage | Routine | Work |
 |---|---|---|
 | Dimensions | `PhPilotComputeNumParts`, `PhPilotComputeDimensions` | Choose shards, buckets and slots. |
-| Hash | `PhPilotMix64(Key ^ GlobalSeed)` | One 64-bit hash per key. |
+| Hash | `PhPilotHashKey` | One 64-bit hash per key. The default is `PhPilotMix64(Key ^ GlobalSeed)`. |
 | Partition | `PhPilotPartitionWorker`, `PhPilotPrepareScatter` | Scatter keys to shards. |
 | Bucket | `PhPilotBucketFromProduct` | Map each key to a bucket with a skewed distribution, so early buckets are large. |
 | Place | `PhPilotPlaceBuckets`, `PhPilotTryPlaceBucket` | Largest bucket first, try pilots 0 to 255 until every key in the bucket lands on a free slot. |
@@ -16966,6 +17008,16 @@ The 1.5% margin and the both-directions rule keep timing noise from changing the
 | Remap | `PhPilotBuildRemapFromBitmap` | Map slots at or above `N` down to unused slots below `N`. |
 
 `PhPilotMphfCreateInternal` retries with a new global seed up to `PH_PILOT_MAX_GLOBAL_ATTEMPTS` (64) times.
+
+### CPU-only AES mapping {#sec-solvers-pilot-aes}
+
+The optional `PILOT_AES` mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word $K$, with 32-bit keys extended by zeros. The high word is $K$ rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A `PH_KEY128` supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.
+
+For each attempt, `PhAesDeriveKeys` draws six consecutive SplitMix64 words from the global seed, pairing them into three round keys. XOR the first pair into the input before the first round. Changing only the final XOR would leave the same relative structure across retries. Two rounds spread changes in a single byte across the state. XOR the two output limbs to get `Hx`. The high 32 bits of `Hx` times the shard count supply both the shard and the remainder used for quadratic bucket skew.
+
+Placement, eviction and lookup all use `((Pilot + 1) * 0x9E3779B97F4A7C15) | 1` with unsigned 64-bit arithmetic. This removes the dependent coefficient load. A hash collision can occur between different keys, so the solver checks the original inputs before reporting a duplicate. The [128-bit constructor](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-create-128) retains both limbs for exact lookup even when the planner runs.
+
+This is a non-cryptographic hash. Keep the default mapping for saved dictionaries, WebAssembly or CUDA.
 
 ### Constants {#sec-solvers-pilot-constants}
 

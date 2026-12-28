@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -910,12 +910,13 @@ Table&nbsp;4: <code>GoodHashFunction</code> members.
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    cache_skew: <span class="bu">bool</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>    disable_odd_seeds: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
 <span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    prefetch: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    deep_prefetch_batch: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    exact: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    vector_width: <span class="bu">int</span> <span class="op">=</span> <span class="dv">16</span>,</span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    key_size_bytes: Literal[<span class="dv">4</span>, <span class="dv">8</span>] <span class="op">=</span> <span class="dv">4</span>,</span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>    library_path: <span class="bu">str</span> <span class="op">|</span> Path <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> Table: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    pilot_aes: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    deep_prefetch_batch: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    exact: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    vector_width: <span class="bu">int</span> <span class="op">=</span> <span class="dv">16</span>,</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>    key_size_bytes: Literal[<span class="dv">4</span>, <span class="dv">8</span>] <span class="op">=</span> <span class="dv">4</span>,</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>    library_path: <span class="bu">str</span> <span class="op">|</span> Path <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> Table: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Solves a table for <code>keys</code>, compiles its lookup code and returns an open <a href="#sec-python-table"><code>Table</code></a>.</p>
 <div id="tbl-python-build-table" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -984,22 +985,26 @@ Table&nbsp;5: <code>build_table</code> parameters.
 <td style="text-align: left;">Request software prefetch in batch index calls.</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;"><code>pilot_aes</code></td>
+<td style="text-align: left;">Select the <a href="../api/c-online-jit.html#sec-jit-create-128">CPU-only CompactPilot mapping</a> with two AES rounds. Requires <code>algorithm="pilot_mphf"</code>. The default uses SplitMix64.</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;"><code>deep_prefetch_batch</code></td>
 <td style="text-align: left;">Try a 32-key lookahead for CompactPilot batches when <code>vector_width</code> is 0 or 16.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>exact</code></td>
 <td style="text-align: left;">Store the entries needed by <code>lookup_exact_many</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>vector_width</code></td>
 <td style="text-align: left;">Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>key_size_bytes</code></td>
 <td style="text-align: left;">Key width, 4 or 8.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>library_path</code></td>
 <td style="text-align: left;">Native library to load instead of the <a href="#sec-python-library">default search</a>.</td>
 </tr>
@@ -1009,6 +1014,7 @@ Table&nbsp;5: <code>build_table</code> parameters.
 </figure>
 </div>
 <p>Any value for <code>bank1_ratio</code>, <code>bank2_ratio</code>, <code>asymmetry_preset</code> or <code>cache_skew</code> turns on FastRange, including <code>cache_skew=False</code>.</p>
+<p>For 64-bit keys, use <code>build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)</code>. The lower-level <code>build_jit_table</code> takes <code>compact_pilot=True, pilot_aes=True</code> and sets <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>. Changing the mapping can change the slot assigned to each key. See <code>test_pilot_aes_exact_and_portable</code> in <code>python/tests/test_table.py</code>.</p>
 <p>The solver stops after 4,096 <code>Chm01</code> attempts. To change that limit, call <code>perfecthash.online.jit.build_jit_table</code> with <code>max_solve_attempts</code>.</p>
 <div id="tbl-python-build-errors" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">

@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -608,7 +608,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-api-c-online-jit" class="level1">
 <h1>C API: <code>PerfectHashOnlineJit.h</code></h1>
-<p><code>PerfectHashOnlineJit.h</code> is the full online C surface. It builds a perfect hash table from keys in memory, compiles native lookup code for it, and exports the same table to CUDA. It covers 32-bit, 64-bit and 128-bit keys, two table families (CHM and <span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span>), two JIT backends, exact membership, and GPU source, PTX and device builds. <code>PerfectHashOnline.h</code> is an umbrella header that includes it.</p>
+<p><code>PerfectHashOnlineJit.h</code> is the full online C surface. It builds a perfect hash table from keys in memory, compiles native lookup code for it, and exports portable tables to CUDA. It covers 32-bit, 64-bit and 128-bit keys, two table families (CHM and <span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span>), two JIT backends, exact membership, and GPU source, PTX and device builds. <code>PerfectHashOnline.h</code> is an umbrella header that includes it.</p>
 <p>The Python package and the Rust crates call this header. Anything they can do, a C caller can do here.</p>
 <div id="tbl-jit-capabilities" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -638,7 +638,7 @@ Table&nbsp;1: Every exported function, grouped by capability.
 </tr>
 <tr class="even">
 <td><a href="#sec-jit-lookup">Unchecked lookups</a></td>
-<td><code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex64</code>, <code>PhOnlineJitIndex32x2</code>, <code>PhOnlineJitIndex32x4</code>, <code>PhOnlineJitIndex32x8</code>, <code>PhOnlineJitIndex32x16</code>, <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code>, <code>PhOnlineJitIndex32BatchPrefetch</code>, <code>PhOnlineJitIndex64BatchPrefetch</code>, <code>PhOnlineJitIndex32BatchStreaming</code>, <code>PhOnlineJitGetScalarIndex32Function</code></td>
+<td><code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex64</code>, <code>PhOnlineJitIndex32x2</code>, <code>PhOnlineJitIndex32x4</code>, <code>PhOnlineJitIndex32x8</code>, <code>PhOnlineJitIndex32x16</code>, <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code>, <code>PhOnlineJitIndex128Batch</code>, <code>PhOnlineJitIndex32BatchPrefetch</code>, <code>PhOnlineJitIndex64BatchPrefetch</code>, <code>PhOnlineJitIndex32BatchStreaming</code>, <code>PhOnlineJitGetScalarIndex32Function</code></td>
 </tr>
 <tr class="odd">
 <td><a href="#sec-jit-exact">Exact membership</a></td>
@@ -1194,6 +1194,7 @@ Table&nbsp;10: <code>PH_ONLINE_JIT_HASH_FUNCTION</code>. <a href="../hash-functi
 </div>
 </figure>
 </div>
+<p>CompactPilot defaults to SplitMix64. For a CPU-only table, pass <code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> to a create function ending in <code>Ex</code>. This selects <a href="../dev/solvers-and-locality.html#sec-solvers-pilot-aes">two AES rounds and arithmetic pilot coefficients</a>. Rebuild any slot-ordered data when changing mappings. The table remains usable without hardware AES through a bit-identical software implementation.</p>
 <p>CompactPilot solves with its own bucket hash. A <code>COMPACT_PILOT</code> create still validates <code>HashFunction</code> and reports it back in <code>PhOnlineJitGetTableInfo</code>.</p>
 </section>
 <section id="sec-jit-create-flags" class="level3">
@@ -1327,6 +1328,13 @@ Table&nbsp;11: Create flag matrix. Each name carries the <code>PH_ONLINE_JIT_CRE
 <td>128-bit only</td>
 <td>First try <code>Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)</code>.</td>
 </tr>
+<tr class="odd">
+<td><code>PILOT_AES</code></td>
+<td>16</td>
+<td>No</td>
+<td>Yes</td>
+<td>CPU-only mapping for 32-, 64- or 128-bit keys.</td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -1376,10 +1384,14 @@ Table&nbsp;12: Rejected create flag combinations.
 <td>Combined with <code>COMPACT_PILOT</code> or <code>DISABLE_LARGE_PAGES</code>, or with <code>CuConcurrency</code> above a nonzero <code>MaxConcurrency</code>.</td>
 </tr>
 <tr class="odd">
+<td><code>PILOT_AES</code></td>
+<td>Used without <code>COMPACT_PILOT</code> or with either first-projection flag.</td>
+</tr>
+<tr class="even">
 <td><code>PILOT_TRY_LOW64</code>, <code>PILOT_TRY_FOLD</code></td>
 <td>Both are set, or either one is used outside <code>PhOnlineJitCreateTable128Ex</code> with <code>COMPACT_PILOT</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>LARGE_PAGES</code>, <code>DISABLE_LARGE_PAGES</code></td>
 <td>Either one is set on a 128-bit <code>COMPACT_PILOT</code> create.</td>
 </tr>
@@ -1545,7 +1557,7 @@ Table&nbsp;14: Index order by family.
 <span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitGetDownsizePlan128<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>                                      PH_DOWNSIZE_PLAN128 <span class="op">*</span>Plan<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>A 128-bit table is an inner 32-bit or 64-bit table over an injective projection of the keys, plus the original keys in slot order for verification. <code>PH_KEY128</code> holds numeric limbs, least significant word first.</p>
+<p>By default a 128-bit table uses an injective projection onto 32 or 64 bits and keeps the original keys in slot order for verification. <code>PH_KEY128</code> holds numeric limbs, least significant word first.</p>
 <p><code>PhDownsizeKeys128</code> plans a projection without building a table. Use it when you want the projected words yourself, or when a GPU builder needs the plan.</p>
 <div id="tbl-jit-downsize128" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1665,7 +1677,8 @@ Table&nbsp;17: 128-bit table layouts.
 </div>
 </figure>
 </div>
-<p>Both layouts return <code>PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED</code> when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. The table owns the keys in slot order. <code>PhOnlineJitCompileTable</code>, <code>PhOnlineJitGetTableInfo</code> and the CUDA source and PTX exports act on the inner projected table.</p>
+<p>With <code>PILOT_AES</code>, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns <code>PH_E_NOT_IMPLEMENTED</code> from <code>PhOnlineJitGetDownsizePlan128</code>. All 128-bit tables verify membership against both original limbs.</p>
+<p>Both layouts return <code>PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED</code> when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. For portable tables, <code>PhOnlineJitCompileTable</code>, <code>PhOnlineJitGetTableInfo</code> and the CUDA source and PTX exports act on the inner projected table.</p>
 <p><code>PhOnlineJitGetDownsizePlan128</code> reports the projection that succeeded. It returns <code>E_INVALIDARG</code> for a table that was not created from 128-bit keys.</p>
 <p>A projection is injective on the build set only. Two different nonmembers, or a nonmember and a member, can share a projected word. Use <code>PhOnlineJitFind128</code> for <span class="ph-term-tip" data-ph-tip="checked-lookup">checked lookups</span>.</p>
 </section>
@@ -1798,7 +1811,7 @@ Table&nbsp;19: Compile flags.
 </div>
 </figure>
 </div>
-<p>RawDog writes machine code directly and has no dependencies. It supports every table this header can create. <span class="ph-term-tip" data-ph-tip="llvm-jit">LLVM JIT</span> supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. <code>Auto</code> tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.</p>
+<p>RawDog writes machine code directly and has no dependencies. Compiling a <code>PILOT_AES</code> table requires hardware AES. Without it, use uncompiled lookup or <code>Auto</code> without strict width or deep prefetch. <span class="ph-term-tip" data-ph-tip="llvm-jit">LLVM JIT</span> supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. <code>Auto</code> tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.</p>
 <p><code>VectorWidth</code> is a logical batch size. A native batch can span several instructions or scalar probes.</p>
 <div id="tbl-jit-width" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1843,7 +1856,7 @@ Table&nbsp;20: Width selection.
 <section id="sec-jit-compile-pilot" class="level4">
 <h4 class="anchored" data-anchor-id="sec-jit-compile-pilot">CompactPilot compilation</h4>
 <p>CompactPilot lookup works without compilation. <code>Auto</code> can select portable lookup when RawDog was omitted from the build or executable memory is unavailable, on a table with no installed code. It then reports <code>PhOnlineJitBackendAuto</code> and width <code>1</code>, or returns <code>PH_E_NOT_IMPLEMENTED</code> when the request was strict with a width above 1. LLVM returns <code>PH_E_NOT_IMPLEMENTED</code>.</p>
-<p><code>DEEP_PREFETCH_BATCH</code> requires width <code>16</code> or <code>0</code> and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. D32 keeps its native 32-key lookahead.</p>
+<p><code>DEEP_PREFETCH_BATCH</code> requires width <code>16</code> or <code>0</code> and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For 32- and 64-bit prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. With the short SVE2 lead, SplitMix64 also uses the portable pipeline. AES keeps the SVE2 probe. Direct 128-bit AES tables always use the installed probe when present. D32 keeps its native 32-key lookahead.</p>
 </section>
 <section id="sec-jit-compile-failures" class="level4">
 <h4 class="anchored" data-anchor-id="sec-jit-compile-failures">Compile failures</h4>
@@ -1950,14 +1963,17 @@ Table&nbsp;22: Scalar lookup support.
 <span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitIndex64Batch<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>                                <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
 <span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>                                <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span>
-<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitIndex32BatchPrefetch<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
-<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
-<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span>
-<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitIndex64BatchPrefetch<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
-<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
-<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitIndex128Batch<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>                                 <span class="dt">const</span> PH_KEY128 <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>                                 <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitIndex32BatchPrefetch<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitIndex64BatchPrefetch<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb14-16"><a href="#cb14-16" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
+<span id="cb14-17"><a href="#cb14-17" aria-hidden="true" tabindex="-1"></a>                                        <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-jit-batch" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-batch-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1998,6 +2014,7 @@ Table&nbsp;23: Batch parameters.
 </div>
 </figure>
 </div>
+<p><code>PhOnlineJitIndex128Batch</code> takes a table built from 128-bit keys and returns unchecked slots, including for direct AES tables. It returns <code>E_INVALIDARG</code> for other tables or a missing required buffer. Use <code>PhOnlineJitFind128Batch</code> when the input can contain misses. See <code>PilotAesStructuredInputs</code> in <code>tests/PerfectHashOnlineJitTests.cpp</code> for a complete permutation check.</p>
 <p>The plain batch calls use whatever the last compile installed and add prefetch when the compile asked for it or the table is large. The <code>BatchPrefetch</code> calls always request prefetch for that call, without changing installed code. Reach for them when one table serves both cache-resident and cache-missing workloads.</p>
 </section>
 <section id="sec-jit-lookup-streaming" class="level3">
@@ -2316,7 +2333,7 @@ Table&nbsp;27: Verification array rules.
 <span id="cb23-16"><a href="#cb23-16" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineJitGetTableMetrics<span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb23-17"><a href="#cb23-17" aria-hidden="true" tabindex="-1"></a>                                   PH_ONLINE_JIT_TABLE_METRICS <span class="op">*</span>Metrics<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Reports table size and solver effort. Set <code>SizeOfStruct</code> to <code>sizeof(PH_ONLINE_JIT_TABLE_METRICS)</code> (or zero) before the call. A smaller nonzero size returns <code>E_INVALIDARG</code>. Divide <code>TableDataSizeInBytes * 8</code> by <code>NumberOfKeys</code> for bits per key.</p>
-<p>For CompactPilot tables, <code>AlgorithmId</code> is <code>PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF</code> (<code>100u</code>), <code>Flags</code> is <code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code>, <code>NumberOfSolutionsFound</code> is 1, and <code>NumberOfTableElements</code> is <code>TotalBuckets</code>. That last field differs from <code>PhOnlineJitGetTableInfo</code>, which reports the packed byte count.</p>
+<p>For CompactPilot tables, <code>AlgorithmId</code> is <code>PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF</code> (<code>100u</code>), <code>Flags</code> contains <code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> and the optional <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>, <code>NumberOfSolutionsFound</code> is 1, and <code>NumberOfTableElements</code> is <code>TotalBuckets</code>. That last field differs from <code>PhOnlineJitGetTableInfo</code>, which reports the packed byte count.</p>
 </section>
 <section id="sec-jit-cpu-affinity" class="level3">
 <h3 class="anchored" data-anchor-id="sec-jit-cpu-affinity">CPU topology and worker placement</h3>
@@ -2370,7 +2387,8 @@ Table&nbsp;27: Verification array rules.
 </section>
 <section id="sec-jit-cuda" class="level2">
 <h2 class="anchored" data-anchor-id="sec-jit-cuda">CUDA source, PTX and device tables</h2>
-<p>A table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.</p>
+<p><code>PILOT_AES</code> tables return <code>PH_E_NOT_IMPLEMENTED</code> from <code>PhOnlineJitGetCudaTableDescriptor</code>, <code>PhOnlineJitGetCudaTableData</code>, <code>PhOnlineJitGetCudaSource</code>, <code>PhOnlineJitGetCudaSourceEx</code> and <code>PhOnlineJitGetCudaPtxEx</code>. Omit this flag when the table must run on a GPU.</p>
+<p>A portable table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.</p>
 <div id="tbl-jit-cuda-paths" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-cuda-paths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">

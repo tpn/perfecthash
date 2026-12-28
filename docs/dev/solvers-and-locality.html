@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -534,6 +534,7 @@ window.Quarto = {
   <li><a href="#sec-solvers-pilot" id="toc-sec-solvers-pilot" class="nav-link" data-scroll-target="#sec-solvers-pilot">CompactPilot</a>
   <ul class="collapse">
   <li><a href="#sec-solvers-pilot-pipeline" id="toc-sec-solvers-pilot-pipeline" class="nav-link" data-scroll-target="#sec-solvers-pilot-pipeline">Build pipeline</a></li>
+  <li><a href="#sec-solvers-pilot-aes" id="toc-sec-solvers-pilot-aes" class="nav-link" data-scroll-target="#sec-solvers-pilot-aes">CPU-only AES mapping</a></li>
   <li><a href="#sec-solvers-pilot-constants" id="toc-sec-solvers-pilot-constants" class="nav-link" data-scroll-target="#sec-solvers-pilot-constants">Constants</a></li>
   <li><a href="#sec-solvers-pilot-api" id="toc-sec-solvers-pilot-api" class="nav-link" data-scroll-target="#sec-solvers-pilot-api">Entry points</a></li>
   </ul></li>
@@ -710,7 +711,7 @@ window.Quarto = {
 <td>Packed</td>
 <td>One <code>ULONG</code>: an 8-bit degree in the top byte and a 24-bit XOR of edges below it</td>
 <td style="text-align: right;">4 bytes</td>
-<td>Chm01, not Assigned16, fewer than 2<sup>24</sup> keys.</td>
+<td>Chm01 with 32-bit assignments and fewer than 2<sup>24</sup> keys.</td>
 </tr>
 </tbody>
 </table>
@@ -1146,7 +1147,7 @@ window.Quarto = {
 </tbody>
 </table>
 <p>Test the lookup route you plan to ship. The Cortex-A725 row shows a layout that helps native batches and hurts the generated C++ batch.</p>
-<p><strong>CUDA.</strong> A GeForce RTX 5080 reported 64 MiB of L2. At ten million keys neither full layout fit, and the asymmetric Bank 1 took 16.8 MiB. Resident lookup throughput rose from 7.79 to 8.96 billion keys per second (+15.3% paired). A persisting access-policy window over Bank 1 raised it to 10.36 billion (+15.6% paired over default asymmetric). The window is a hint and does not guarantee residency. At one million keys both tables fit, and throughput changed by -0.1% with 0.20/5.50.</p>
+<p><strong>CUDA.</strong> A GeForce RTX 5080 reported 64 MiB of L2. At ten million keys neither full layout fit, and the asymmetric Bank 1 took 16.8 MiB. Resident lookup throughput rose from 7.79 to 8.96 billion keys per second (+15.3% paired). A persisting access-policy window over Bank 1 raised it to 10.36 billion (+15.6% paired over default asymmetric). The window is a hint and does not guarantee residency. Both tables fit for one million keys, and throughput changed by -0.1% with 0.20/5.50.</p>
 <p>Across eight matched starting seeds, Chm02 <code>SolveMicroseconds</code> fell 3.3% at one million keys and 12.5% at ten million. Online creation wall time including setup rose 75.7% and 46.6%. These are times to first success with variable attempt counts.</p>
 </section>
 </section>
@@ -1246,8 +1247,8 @@ window.Quarto = {
 </tr>
 <tr class="even">
 <td>Hash</td>
-<td><code>PhPilotMix64(Key ^ GlobalSeed)</code></td>
-<td>One 64-bit hash per key.</td>
+<td><code>PhPilotHashKey</code></td>
+<td>One 64-bit hash per key. The default is <code>PhPilotMix64(Key ^ GlobalSeed)</code>.</td>
 </tr>
 <tr class="odd">
 <td>Partition</td>
@@ -1277,6 +1278,13 @@ window.Quarto = {
 </tbody>
 </table>
 <p><code>PhPilotMphfCreateInternal</code> retries with a new global seed up to <code>PH_PILOT_MAX_GLOBAL_ATTEMPTS</code> (64) times.</p>
+</section>
+<section id="sec-solvers-pilot-aes" class="level3">
+<h3 class="anchored" data-anchor-id="sec-solvers-pilot-aes">CPU-only AES mapping</h3>
+<p>The optional <code>PILOT_AES</code> mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word <span class="math inline">\(K\)</span>, with 32-bit keys extended by zeros. The high word is <span class="math inline">\(K\)</span> rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A <code>PH_KEY128</code> supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.</p>
+<p>For each attempt, <code>PhAesDeriveKeys</code> draws six consecutive SplitMix64 words from the global seed, pairing them into three round keys. XOR the first pair into the input before the first round. Changing only the final XOR would leave the same relative structure across retries. Two rounds spread changes in a single byte across the state. XOR the two output limbs to get <code>Hx</code>. The high 32 bits of <code>Hx</code> times the shard count supply both the shard and the remainder used for quadratic bucket skew.</p>
+<p>Placement, eviction and lookup all use <code>((Pilot + 1) * 0x9E3779B97F4A7C15) | 1</code> with unsigned 64-bit arithmetic. This removes the dependent coefficient load. A hash collision can occur between different keys, so the solver checks the original inputs before reporting a duplicate. The <a href="../api/c-online-jit.html#sec-jit-create-128">128-bit constructor</a> retains both limbs for exact lookup even when the planner runs.</p>
+<p>This is a non-cryptographic hash. Keep the default mapping for saved dictionaries, WebAssembly or CUDA.</p>
 </section>
 <section id="sec-solvers-pilot-constants" class="level3">
 <h3 class="anchored" data-anchor-id="sec-solvers-pilot-constants">Constants</h3>
