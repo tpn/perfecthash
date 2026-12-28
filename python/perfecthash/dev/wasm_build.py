@@ -16,7 +16,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+try:
+    from .._repo import resolve_repo_root
+except ImportError:
+    from _repo import resolve_repo_root  # type: ignore[import-not-found,no-redef]
+
+REPO_ROOT = resolve_repo_root()
 INCLUDE_DIR = REPO_ROOT / "include"
 WASM_C_SRC = REPO_ROOT / "src" / "PerfectHashWasm" / "PerfectHashWasmCore.c"
 WASM_JS_DIR = REPO_ROOT / "wasm" / "js"

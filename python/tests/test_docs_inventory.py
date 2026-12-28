@@ -389,3 +389,30 @@ def test_research_shim_imports_and_standalone_archive(
         (archive / "research-assets.json").read_text(encoding="utf-8")
     )
     assert set(manifest["files"]) == {"research/papers/a.pdf"}
+
+
+def test_resolve_repo_root_from_wheel_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from perfecthash import _repo
+
+    fake_wheel_file = (
+        tmp_path
+        / "venv"
+        / "lib"
+        / "python3.13"
+        / "site-packages"
+        / "perfecthash"
+        / "_repo.py"
+    )
+    fake_wheel_file.parent.mkdir(parents=True)
+    fake_wheel_file.write_text("", encoding="utf-8")
+    monkeypatch.setattr(_repo, "__file__", str(fake_wheel_file))
+    monkeypatch.delenv("PERFECTHASH_REPO_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["pytest", "-q", str(ROOT / "python" / "tests")])
+    assert _repo.resolve_repo_root() == ROOT
+    monkeypatch.setattr(sys, "argv", ["ph", "docs", "inventory"])
+    assert _repo.resolve_repo_root(ROOT / "docs" / "guide") == ROOT
+    monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(ROOT))
+    assert _repo.resolve_repo_root() == ROOT

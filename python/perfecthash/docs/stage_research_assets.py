@@ -28,7 +28,12 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+try:
+    from .._repo import resolve_repo_root
+except ImportError:
+    from _repo import resolve_repo_root  # type: ignore[import-not-found,no-redef]
+
+REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 PAPERS_MANIFEST_PATH = GUIDE_DIR / "research" / "papers.json"
 EXHIBITS_MANIFEST_PATH = GUIDE_DIR / "research" / "exhibits.json"

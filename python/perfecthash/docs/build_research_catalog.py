@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .._repo import resolve_repo_root
 from .research_chronology import (
     CHRONOLOGY,
     CONTRACTS,
@@ -25,7 +26,7 @@ from .research_chronology import (
 )
 from .research_tooltips import RESEARCH_TOOLTIPS
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = resolve_repo_root()
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 RESEARCH_DIR = GUIDE_DIR / "research"

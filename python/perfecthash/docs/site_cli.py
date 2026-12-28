@@ -12,7 +12,9 @@ from typing import Annotated
 
 import typer
 
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[3] / "docs" / "guide" / "_site"
+from .._repo import resolve_repo_root
+
+DEFAULT_OUTPUT = resolve_repo_root() / "docs" / "guide" / "_site"
 DEFAULT_SITE_URL = "https://perfecthash.trent.me"
 DEFAULT_CNAME = "perfecthash.trent.me"
 

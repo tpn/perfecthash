@@ -13,7 +13,12 @@ from collections.abc import ItemsView, Iterable
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 
-ROOT = Path(__file__).resolve().parents[3]
+try:
+    from .._repo import resolve_repo_root
+except ImportError:
+    from _repo import resolve_repo_root  # type: ignore[import-not-found,no-redef]
+
+ROOT = resolve_repo_root()
 NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES.md")
 
 

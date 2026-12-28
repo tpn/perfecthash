@@ -10,11 +10,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .._repo import resolve_repo_root
 from .bindings import python_api, python_exports, rust, wasm
 from .c_headers import c_headers
 from .native import errors, etw, flags
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs/guide"
 
 type Surface = dict[str, Any] | list[dict[str, Any]]

@@ -11,9 +11,10 @@ from typing import Annotated
 
 import typer
 
+from .._repo import resolve_repo_root
 from .site_cli import register_site_commands
 
-GUIDE_DIR = Path(__file__).resolve().parents[3] / "docs" / "guide"
+GUIDE_DIR = resolve_repo_root() / "docs" / "guide"
 SURFACE_NAMES = (
     "c_headers",
     "errors",

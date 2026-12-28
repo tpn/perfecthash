@@ -21,6 +21,7 @@ from perfecthash.advisor import (
     load_advisor_raw_dict,
 )
 
+from .._repo import resolve_repo_root
 from ..dev.wasm_build import build_wasm_assets
 from .build_research_catalog import (
     FORBIDDEN_PUBLIC_TERMS,
@@ -34,7 +35,7 @@ from .stage_research_assets import (
     stage_all_research_assets,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 PYTHON_SRC = REPO_ROOT / "python"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
