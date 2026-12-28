@@ -1186,7 +1186,7 @@ def pack_wasm_bundle(
         raise RuntimeError(
             "CompactPilot and 64-bit WASM bundle solving require Node.js and "
             "perfecthash-core.wasm (set PH_WASM_CORE_PATH or run "
-            "`python3 scripts/build_wasm.py` in a source checkout)."
+            "`uv run ph dev build-wasm` in a source checkout)."
         )
     return _solve_chm01_pure_python(
         keys,

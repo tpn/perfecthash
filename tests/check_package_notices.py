@@ -59,7 +59,7 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
                 )
 
     def test_unknown_release_artifact(self):
-        checker = ROOT / "scripts/check-package-notices.py"
+        checker = ROOT / "python/perfecthash/dev/notices.py"
         with tempfile.TemporaryDirectory() as directory:
             with zipfile.ZipFile(Path(directory) / "release.zip", "w") as archive:
                 for name in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
@@ -74,7 +74,7 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
             self.assertIn("extra.tar.xz", result.stderr)
 
     def test_notice_pair(self):
-        checker = ROOT / "scripts/check-package-notices.py"
+        checker = ROOT / "python/perfecthash/dev/notices.py"
         with tempfile.TemporaryDirectory() as directory:
             for second in ("package", "other"):
                 with self.subTest(second=second):

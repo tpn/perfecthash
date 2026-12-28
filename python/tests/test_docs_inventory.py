@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import re
@@ -383,22 +382,9 @@ def test_chapter_discovery_and_glossary(
     assert "oracle-parity" not in site._tooltip_keys()
 
 
-def test_research_shim_imports_and_standalone_archive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_standalone_research_archive_without_third_party_deps(
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    for name in (
-        "build_docs",
-        "build_research_catalog",
-        "research_chronology",
-        "research_tooltips",
-        "stage_research_assets",
-    ):
-        shim = importlib.import_module(name)
-        module = importlib.import_module(
-            "perfecthash.docs." + ("site" if name == "build_docs" else name)
-        )
-        assert shim is module
     source = tmp_path / "site"
     (source / "research/papers").mkdir(parents=True)
     (source / "index.html").write_text("page", encoding="utf-8")
@@ -407,8 +393,9 @@ def test_research_shim_imports_and_standalone_archive(
     subprocess.run(
         [
             sys.executable,
+            "-I",
             "-S",
-            str(ROOT / "scripts/stage_research_assets.py"),
+            str(ROOT / "python/perfecthash/docs/stage_research_assets.py"),
             "--split-archive",
             str(source),
             str(archive),
@@ -422,6 +409,32 @@ def test_research_shim_imports_and_standalone_archive(
         (archive / "research-assets.json").read_text(encoding="utf-8")
     )
     assert set(manifest["files"]) == {"research/papers/a.pdf"}
+
+    archive_mod = tmp_path / "archive-mod"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import runpy, sys; "
+                "sys.modules['pydantic'] = None; "
+                "sys.modules['typer'] = None; "
+                "mod = 'perfecthash.docs.stage_research_assets'; "
+                "sys.argv = [mod, *sys.argv[1:]]; "
+                "runpy.run_module(mod, run_name='__main__')"
+            ),
+            "--split-archive",
+            str(source),
+            str(archive_mod),
+        ],
+        check=True,
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "python")},
+    )
+    assert (
+        json.loads((archive_mod / "research-assets.json").read_text(encoding="utf-8"))
+        == manifest
+    )
 
 
 def test_resolve_repo_root_from_wheel_install(

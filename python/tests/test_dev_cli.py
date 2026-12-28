@@ -4,8 +4,8 @@
 
 from __future__ import annotations
 
-import importlib
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -18,7 +18,6 @@ from typer.testing import CliRunner
 from perfecthash.cli import app
 from perfecthash.dev import (
     cfg_rvas,
-    codegen,
     lint,
     notices,
     raw_cstrings,
@@ -69,12 +68,21 @@ def test_tsa_blocks_check_and_round_trip(tmp_path: Path) -> None:
 
 
 @requires_repo
-def test_tsa_windows_launcher_exit_code(tmp_path: Path) -> None:
+def test_tsa_module_cli_exit_code(tmp_path: Path) -> None:
     source = tmp_path / "macros.inc"
     source.write_bytes(b"#define Sum \\\n    100 + 200\n")
     result = subprocess.run(
-        [sys.executable, str(ROOT / "bin/ph.py"), "dev", "tsa", "--check", str(source)],
+        [
+            sys.executable,
+            "-m",
+            "perfecthash",
+            "dev",
+            "tsa",
+            "--check",
+            str(source),
+        ],
         cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "python")},
         capture_output=True,
         check=False,
     )
@@ -173,41 +181,73 @@ def test_cfg_scan_skips_non_images_and_keeps_colliding_names(tmp_path: Path) -> 
     assert len(list(output.glob("*.keys"))) == 2
 
 
-@requires_repo
-def test_legacy_public_imports(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    messages = importlib.import_module("generate_message_table")
-    assert messages.write_source is codegen.write_source
-    assert messages.write_header is codegen.write_header
-    assert (
-        importlib.import_module("generate_rawdog_jit_header").emit_array
-        is codegen.emit_array
-    )
-    assert (
-        importlib.import_module("build_wasm").build_wasm_assets
-        is wasm_build.build_wasm_assets
-    )
-    assert importlib.import_module("check-package-notices").verify is notices.verify
-
-
-def _script(cwd: Path, name: str, *args: str) -> None:
+def _standalone(cwd: Path, rel_module_path: str, *args: str) -> None:
     subprocess.run(
-        [sys.executable, "-I", "-S", str(ROOT / "scripts" / name), *args],
+        [sys.executable, "-I", "-S", str(ROOT / rel_module_path), *args],
         check=True,
         cwd=cwd,
         capture_output=True,
     )
 
 
+def _module(cwd: Path, module_name: str, *args: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import runpy, sys; "
+                "sys.modules['pydantic'] = None; "
+                "sys.modules['typer'] = None; "
+                f"sys.argv = [{module_name!r}, *sys.argv[1:]]; "
+                f"runpy.run_module({module_name!r}, run_name='__main__')"
+            ),
+            *args,
+        ],
+        check=True,
+        cwd=cwd,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "python")},
+        capture_output=True,
+    )
+
+
 @requires_repo
-def test_codegen_shims_match_cli_without_site_packages(tmp_path: Path) -> None:
+def test_standalone_dev_modules_without_third_party_deps() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; "
+                "sys.modules['pydantic'] = None; "
+                "sys.modules['typer'] = None; "
+                "import perfecthash; "
+                "from perfecthash.dev import codegen, notices, wasm_build; "
+                "assert isinstance(perfecthash.__version__, str); "
+                "assert set(perfecthash._EXPORT_MODULES) | {'__version__'} "
+                "== set(perfecthash.__all__); "
+                "assert callable(codegen.write_source); "
+                "assert callable(codegen.emit_array); "
+                "assert callable(wasm_build.build_wasm_assets); "
+                "assert callable(notices.verify)"
+            ),
+        ],
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "python")},
+        capture_output=True,
+    )
+
+
+@requires_repo
+def test_codegen_standalone_matches_cli_without_site_packages(tmp_path: Path) -> None:
     blob = tmp_path / "blob.bin"
     blob.write_bytes(bytes(range(16)))
     source = tmp_path / "messages.c"
     header = source.with_suffix(".h")
-    _script(
+    _standalone(
         tmp_path,
-        "generate_message_table.py",
+        "python/perfecthash/dev/codegen.py",
+        "gen-message-table",
         "--input",
         blob.name,
         "--output-c",
@@ -223,13 +263,25 @@ def test_codegen_shims_match_cli_without_site_packages(tmp_path: Path) -> None:
     assert "PerfectHashErrorsEnglishBinSize = 16u;" in source.read_text()
     assert source.read_bytes() == (out / source.name).read_bytes()
     assert header.read_bytes() == (out / header.name).read_bytes()
-    _script(
+    _standalone(
         tmp_path,
-        "generate_rawdog_jit_header.py",
+        "python/perfecthash/dev/codegen.py",
+        "gen-rawdog-header",
         "--input",
         blob.name,
         "--output",
         "raw.h",
+        "--symbol",
+        "TestBlob",
+    )
+    _module(
+        tmp_path,
+        "perfecthash.dev.codegen",
+        "gen-rawdog-header",
+        "--input",
+        blob.name,
+        "--output",
+        "raw_mod.h",
         "--symbol",
         "TestBlob",
     )
@@ -247,15 +299,19 @@ def test_codegen_shims_match_cli_without_site_packages(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "static const unsigned char TestBlob[]" in (out / "raw.h").read_text()
     assert (tmp_path / "raw.h").read_bytes() == (out / "raw.h").read_bytes()
+    assert (tmp_path / "raw_mod.h").read_bytes() == (out / "raw.h").read_bytes()
 
 
 @requires_repo
-def test_notice_and_wasm_shims(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_notice_and_wasm_standalone_entrypoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     wheel = tmp_path / "sample.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
         for name in notices.NOTICES:
             archive.write(ROOT / name, f"sample.dist-info/licenses/{name}")
-    _script(tmp_path, "check-package-notices.py", ".")
+    _standalone(tmp_path, "python/perfecthash/dev/notices.py", ".")
+    _module(tmp_path, "perfecthash.dev.notices", ".")
     assert runner.invoke(app, ["dev", "check-notices", str(wheel)]).exit_code == 0
     with zipfile.ZipFile(wheel, "w"):
         pass
@@ -265,7 +321,7 @@ def test_notice_and_wasm_shims(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     result = runner.invoke(app, ["dev", "check-notices", str(wheel)])
     assert result.exit_code == 1 and isinstance(result.exception, SystemExit)
 
-    _script(tmp_path, "build_wasm.py", "--help")
+    _standalone(tmp_path, "python/perfecthash/dev/wasm_build.py", "--help")
 
     def fake_build(out_dir: Path, *, verify: bool) -> Path:
         assert out_dir == tmp_path and verify

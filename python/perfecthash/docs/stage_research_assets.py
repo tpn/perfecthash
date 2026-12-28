@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -28,10 +29,11 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-try:
+if __package__:
     from .._repo import resolve_repo_root
-except ImportError:
-    from _repo import resolve_repo_root  # type: ignore[import-not-found,no-redef]
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from perfecthash._repo import resolve_repo_root
 
 REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"

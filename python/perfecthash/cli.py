@@ -1241,14 +1241,7 @@ def wasm_inspect(
     raise typer.Exit()
 
 
-def main(
-    argv: Sequence[str] | None = None,
-    *,
-    program_name: str | None = None,
-    library_name: str | None = None,
-) -> int:
-    # bin/ph.py calls the legacy entry point and relies on SystemExit.
-    del library_name
+def main(argv: Sequence[str] | None = None) -> int:
     args = list(argv) if argv is not None else None
     if args == []:
         args = ["--help"]
@@ -1256,9 +1249,9 @@ def main(
     # Let Typer render usage errors, including options with missing values.
     # The console script and callers of main() both expect an integer.
     try:
-        app(prog_name=program_name or "ph", args=args)
+        app(prog_name="ph", args=args)
     except SystemExit as exc:
-        if program_name is None and isinstance(exc.code, int):
+        if isinstance(exc.code, int):
             return exc.code
         raise
     return 0

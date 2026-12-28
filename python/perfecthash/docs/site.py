@@ -43,7 +43,6 @@ from .stage_research_assets import (
 REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 PYTHON_SRC = REPO_ROOT / "python"
-SCRIPTS_DIR = REPO_ROOT / "scripts"
 DEFAULT_OUTPUT = GUIDE_DIR / "_site"
 DEFAULT_SITE_URL = "https://perfecthash.trent.me"
 DEFAULT_CNAME = "perfecthash.trent.me"

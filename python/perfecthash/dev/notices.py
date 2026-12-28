@@ -6,17 +6,19 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import tarfile
 import tempfile
 import zipfile
-from collections.abc import ItemsView, Iterable
+from collections.abc import ItemsView, Iterable, Sequence
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 
-try:
+if __package__:
     from .._repo import resolve_repo_root
-except ImportError:
-    from _repo import resolve_repo_root  # type: ignore[import-not-found,no-redef]
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from perfecthash._repo import resolve_repo_root
 
 ROOT = resolve_repo_root()
 NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES.md")
@@ -106,11 +108,16 @@ def check_notices(dist_paths: Iterable[Path], *, conda: bool = False) -> None:
             raise SystemExit(f"No package archives in {dist}")
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="+", type=Path)
     parser.add_argument(
         "--conda", action="store_true", help="Only inspect packages in a conda channel"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     check_notices(args.directory, conda=args.conda)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -25,12 +25,6 @@ on:
       - "!CITATION.cff"
       - "!.roborev.toml"
       - "!appveyor.yml"
-      - "!scripts/build_docs.py"
-      - "!scripts/build_wasm.py"
-      - "!scripts/build_research_catalog.py"
-      - "!scripts/research_chronology.py"
-      - "!scripts/research_tooltips.py"
-      - "!scripts/stage_research_assets.py"
       - "!scripts/bootstrap-roborev-local.sh"
       - "!scripts/roborev-matrix-review.sh"
       - "!.github/workflows/**"
@@ -61,12 +55,6 @@ on:
       - "!CITATION.cff"
       - "!.roborev.toml"
       - "!appveyor.yml"
-      - "!scripts/build_docs.py"
-      - "!scripts/build_wasm.py"
-      - "!scripts/build_research_catalog.py"
-      - "!scripts/research_chronology.py"
-      - "!scripts/research_tooltips.py"
-      - "!scripts/stage_research_assets.py"
       - "!scripts/bootstrap-roborev-local.sh"
       - "!scripts/roborev-matrix-review.sh"
       - "!.github/workflows/**"
@@ -311,7 +299,7 @@ jobs:
             -v "$RUNNER_TEMP/wheel:/work" \
             "quay.io/pypa/manylinux_2_28_$(uname -m)" \
             ci/build-manylinux-wheel.sh "$version" /work
-          python3 scripts/check-package-notices.py "$RUNNER_TEMP/wheel/dist"
+          PYTHONPATH=python python3 -m perfecthash.dev.notices "$RUNNER_TEMP/wheel/dist"
 
       - name: Check installed notices and archive validation
         if: matrix.name == 'linux-x86_64-py313'

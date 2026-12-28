@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -891,13 +892,17 @@ def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
     proc_repo = subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "build_docs.py"),
+            "-m",
+            "perfecthash",
+            "docs",
+            "build",
             "--output",
             str(REPO_ROOT / "docs" / "guide"),
         ],
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "python")},
     )
     assert proc_repo.returncode != 0
     assert "Refusing" in proc_repo.stderr
@@ -908,13 +913,17 @@ def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
     proc_nonempty = subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "build_docs.py"),
+            "-m",
+            "perfecthash",
+            "docs",
+            "build",
             "--output",
             str(unrelated),
         ],
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "python")},
     )
     assert proc_nonempty.returncode != 0
     assert "Refusing" in proc_nonempty.stderr

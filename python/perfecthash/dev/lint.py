@@ -41,8 +41,6 @@ CONDA_RECIPE_PAIRS: tuple[tuple[str, str], ...] = (
 
 MANAGED_PYTHON_EXACT = frozenset(
     {
-        "bin/ph.py",
-        "bin/phd.py",
         "hatch_build.py",
         "pyproject.toml",
         "rust/scripts/stage-vendor.py",
