@@ -71,6 +71,16 @@ const jitCompileFlags = [
     ...[4, 8, 16].flatMap((n) => ["Jit" + hash + "32x" + n, "JitVector" + hash + "32x" + n])
   ])
 ];
+
+// Table JIT options select a backend even before --Compile is checked.
+// RawDog overrides the default LLVM backend in either argument order.
+function tableJitBackend(extra) {
+  if (extra.includes("--JitRawDog")) return "RawDog";
+  if (extra.some((arg) => arg.startsWith("--JitMaxIsa=")) ||
+      jitCompileFlags.some((flag) => extra.includes("--" + flag))) return "LLVM";
+  return null;
+}
+
 const hashMethods = ["Jit", "Avx2", "Avx512"];
 const vertexFlags = ["TryLargePagesForVertexPairs", "EnableWriteCombineForVertexPairs",
                      "RemoveWriteCombineAfterSuccessfulHashKeys"];
@@ -257,7 +267,7 @@ function normalizeTarget(objective, value) {
 
 // Validate the combined options, normalizing targets after their type
 // is known. The first six arguments are positional.
-function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows }) {
+function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows, jitBackend }) {
   const options = new Map();
   for (let i = 6; i < args.length; i++) {
     const [name, value] = args[i].split(/=(.*)/s);
@@ -360,8 +370,7 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash,
              !options.has("--EnableWriteCombineForVertexPairs")) {
     return "Removing write combining requires --EnableWriteCombineForVertexPairs.";
   }
-  const compileJit = options.has("--Compile") && (options.has("--JitMaxIsa") ||
-    jitCompileFlags.some((flag) => options.has("--" + flag)));
+  const compileJit = options.has("--Compile") && Boolean(jitBackend);
   if (tuning && gpu) return "Tuning requires Chm01.";
   if (!tuning && (shortlist !== undefined || order !== undefined)) {
     return "Enable CPU tuning to set the shortlist or probe order.";
@@ -577,7 +586,10 @@ export function createCommand(form) {
   if (canSkipVerification && form.skipVerify) args.push("--SkipKeysVerification");
   if (!gpu && !form.graph && form.jit) args.push("--TryUseJitHashFunction");
   if (!form.artifacts && form.indexOnly) args.push("--IndexOnly");
-  if (windows && !form.artifacts && form.compile) args.push("--Compile");
+  const jitBackend = tableJitBackend(extra ?? []);
+  const compileFromExtra = extra?.includes("--Compile") ?? false;
+  const compile = compileFromExtra || Boolean(windows && !form.artifacts && form.compile);
+  if (compile && !compileFromExtra) args.push("--Compile");
   if (extra) args.push(...extra);
 
   let error = "";
@@ -593,10 +605,11 @@ export function createCommand(form) {
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   } else {
-    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows });
+    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows, jitBackend });
   }
 
   return {
+    compile, compileFromExtra, jitBackend,
     text, width, canSkipVerification, defaultHash, ranked, showSubset, showDtlb, canFilter,
     executable, defaultExe, args, preview: formatCommand(executable, args, windows, 2),
     error, missingCli: online && !form.executable.trim()

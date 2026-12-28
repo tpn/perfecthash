@@ -52,14 +52,15 @@ export default function UserCreate() {
     onChange: (event) => update({ [key]: event.target.value })
   });
 
-  const flag = (key, label) => (
+  const flag = (key, label, fromExtra = false) => (
     <label className="option">
       <input
         type="checkbox"
-        checked={Boolean(form[key])}
+        checked={fromExtra || Boolean(form[key])}
+        disabled={fromExtra}
         onChange={(event) => update({ [key]: event.target.checked })}
       />
-      {label}
+      {label}{fromExtra && " (set in Extra arguments)"}
     </label>
   );
 
@@ -401,7 +402,11 @@ export default function UserCreate() {
             {flag("noCsv", "Disable CSV output")}
             {flag("skipTest", "Skip post-create test and benchmarks")}
             {!form.artifacts && flag("indexOnly", "Generate index only")}
-            {form.shell === "powershell" && !form.artifacts && flag("compile", "Compile outputs with MSBuild")}
+            {form.shell === "powershell" && !form.artifacts && flag(
+              "compile",
+              command.jitBackend ? `Compile in memory with ${command.jitBackend} JIT` : "Compile outputs with MSBuild",
+              command.compileFromExtra
+            )}
           </div>
 
           <details>
@@ -512,6 +517,9 @@ export default function UserCreate() {
           )}
           {previewOnly && (
             <p className="status">Preview only. Select {windows ? "Windows PowerShell" : "POSIX shell"} to run locally.</p>
+          )}
+          {form.shell === "powershell" && !command.error && command.compile && command.jitBackend && (
+            <p className="status">{command.jitBackend} JIT compiles the table in memory. MSBuild will be skipped.</p>
           )}
           {command.error && <p className="status">{command.error}</p>}
           {copyStatus && <p className="status">{copyStatus}</p>}
