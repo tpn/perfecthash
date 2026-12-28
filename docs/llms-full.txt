@@ -16513,7 +16513,7 @@ Informational codes have bit 31 clear, so `SUCCEEDED` is true and `FAILED` is fa
 [Diagram: `.mc` message-table pipeline : `PerfectHashErrors.mc` is compiled by Windows `mc.exe` into committed `PerfectHashErrors.h` and `PerfectHashErrors_English.bin`; Windows embeds `.rc` into `PerfectHash.dll` for `FormatMessageA()`, while Linux/macOS run `ph dev gen-message-table` during CMake build for `PerfectHashGetMessageStringFromBin()`.]
 On Windows, each build runs `mc.exe` over the message file and the ETW manifest together. See [ETW build wiring](https://perfecthash.trent.me/dev/windows-etw.html#sec-etw-build) for the exact command. `mc.exe` writes `PerfectHashErrors.h`, which the build copies to `include/PerfectHash/`, and the binary message table `PerfectHashErrors_English.bin`. The resource compiler embeds that table in `PerfectHash.dll`, and `PerfectHashPrintError` looks text up with `FormatMessage`.
 
-`mc.exe` exists only on Windows, so the header and the `.bin` are checked in. Linux and macOS builds with `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` (the default) convert the `.bin` to a C byte array at build time. CMake calls `scripts/generate_message_table.py`, which is a shim over the same code as:
+`mc.exe` exists only on Windows, so the header and the `.bin` are checked in. Linux and macOS builds with `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` (the default) convert the `.bin` to a C byte array at build time. CMake invokes `python/perfecthash/dev/codegen.py` directly with the same standard-library generator as:
 
 ```sh
 uv run ph dev gen-message-table \
@@ -17095,20 +17095,7 @@ uv run ph dev gen-message-table INPUT_DBG OUTPUT_C [--output-h FILE] [--symbol N
 uv run ph dev gen-rawdog-header INPUT_BIN OUTPUT_H --symbol NAME
 ```
 
-Both turn a binary file into a C byte array. For the first, `INPUT_DBG` is the binary message table, `PerfectHashErrors_English.bin`, and the header path defaults to `OUTPUT_C` with a `.h` suffix. It is part of [the error pipeline](https://perfecthash.trent.me/dev/nt-runtime-and-cnf.html#sec-cnf-mc-build). The second command is part of [the RawDog blob build](https://perfecthash.trent.me/dev/codegen-and-rawdog.html#sec-rawdog-sources). CMake calls them through the shims below, so you rarely run them by hand.
-
-### Legacy script names {#sec-dev-shims}
-
-The old entry points remain as thin wrappers so existing build rules and habits keep working:
-
-| Script | Forwards to |
-|---|---|
-| `scripts/generate_message_table.py` | `ph dev gen-message-table` |
-| `scripts/generate_rawdog_jit_header.py` | `ph dev gen-rawdog-header` |
-| `scripts/build_wasm.py` | `ph dev build-wasm` |
-| `scripts/check-package-notices.py` | `ph dev check-notices` |
-| `bin/tsa.bat` | `ph dev tsa`, through `bin/ph.py` |
-| `src/PerfectHash/update-raw-c-string-files.bat` | `ph dev raw-c-strings`, through `bin/ph.py` |
+Both turn a binary file into a C byte array. For the first, `INPUT_DBG` is the binary message table, `PerfectHashErrors_English.bin`, and the header path defaults to `OUTPUT_C` with a `.h` suffix. It is part of [the error pipeline](https://perfecthash.trent.me/dev/nt-runtime-and-cnf.html#sec-cnf-mc-build). The second command is part of [the RawDog blob build](https://perfecthash.trent.me/dev/codegen-and-rawdog.html#sec-rawdog-sources). CMake invokes `python/perfecthash/dev/codegen.py` directly with the build's Python interpreter so native builds require only the Python standard library, and you rarely run either command by hand.
 
 ## `ph docs`: documentation tools {#sec-dev-ph-docs}
 

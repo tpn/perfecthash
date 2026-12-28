@@ -479,7 +479,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-dev-check-notices" id="toc-sec-dev-check-notices" class="nav-link" data-scroll-target="#sec-dev-check-notices"><code>ph dev check-notices</code></a></li>
   <li><a href="#sec-dev-build-wasm" id="toc-sec-dev-build-wasm" class="nav-link" data-scroll-target="#sec-dev-build-wasm"><code>ph dev build-wasm</code></a></li>
   <li><a href="#sec-dev-gen" id="toc-sec-dev-gen" class="nav-link" data-scroll-target="#sec-dev-gen"><code>ph dev gen-message-table</code> and <code>gen-rawdog-header</code></a></li>
-  <li><a href="#sec-dev-shims" id="toc-sec-dev-shims" class="nav-link" data-scroll-target="#sec-dev-shims">Legacy script names</a></li>
   </ul></li>
   <li><a href="#sec-dev-ph-docs" id="toc-sec-dev-ph-docs" class="nav-link" data-scroll-target="#sec-dev-ph-docs"><code>ph docs</code>: documentation tools</a></li>
   <li><a href="#sec-testing-matrix" id="toc-sec-testing-matrix" class="nav-link" data-scroll-target="#sec-testing-matrix">Build and test matrix</a>
@@ -636,49 +635,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h3 class="anchored" data-anchor-id="sec-dev-gen"><code>ph dev gen-message-table</code> and <code>gen-rawdog-header</code></h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev gen-message-table INPUT_DBG OUTPUT_C [--output-h FILE] [--symbol NAME]</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev gen-rawdog-header INPUT_BIN OUTPUT_H <span class="at">--symbol</span> NAME</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Both turn a binary file into a C byte array. For the first, <code>INPUT_DBG</code> is the binary message table, <code>PerfectHashErrors_English.bin</code>, and the header path defaults to <code>OUTPUT_C</code> with a <code>.h</code> suffix. It is part of <a href="../dev/nt-runtime-and-cnf.html#sec-cnf-mc-build">the error pipeline</a>. The second command is part of <a href="../dev/codegen-and-rawdog.html#sec-rawdog-sources">the RawDog blob build</a>. CMake calls them through the shims below, so you rarely run them by hand.</p>
-</section>
-<section id="sec-dev-shims" class="level3">
-<h3 class="anchored" data-anchor-id="sec-dev-shims">Legacy script names</h3>
-<p>The old entry points remain as thin wrappers so existing build rules and habits keep working:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Script</th>
-<th>Forwards to</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><code>scripts/generate_message_table.py</code></td>
-<td><code>ph dev gen-message-table</code></td>
-</tr>
-<tr class="even">
-<td><code>scripts/generate_rawdog_jit_header.py</code></td>
-<td><code>ph dev gen-rawdog-header</code></td>
-</tr>
-<tr class="odd">
-<td><code>scripts/build_wasm.py</code></td>
-<td><code>ph dev build-wasm</code></td>
-</tr>
-<tr class="even">
-<td><code>scripts/check-package-notices.py</code></td>
-<td><code>ph dev check-notices</code></td>
-</tr>
-<tr class="odd">
-<td><code>bin/tsa.bat</code></td>
-<td><code>ph dev tsa</code>, through <code>bin/ph.py</code></td>
-</tr>
-<tr class="even">
-<td><code>src/PerfectHash/update-raw-c-string-files.bat</code></td>
-<td><code>ph dev raw-c-strings</code>, through <code>bin/ph.py</code></td>
-</tr>
-</tbody>
-</table>
+<p>Both turn a binary file into a C byte array. For the first, <code>INPUT_DBG</code> is the binary message table, <code>PerfectHashErrors_English.bin</code>, and the header path defaults to <code>OUTPUT_C</code> with a <code>.h</code> suffix. It is part of <a href="../dev/nt-runtime-and-cnf.html#sec-cnf-mc-build">the error pipeline</a>. The second command is part of <a href="../dev/codegen-and-rawdog.html#sec-rawdog-sources">the RawDog blob build</a>. CMake invokes <code>python/perfecthash/dev/codegen.py</code> directly with the build’s Python interpreter so native builds require only the Python standard library, and you rarely run either command by hand.</p>
 </section>
 </section>
 <section id="sec-dev-ph-docs" class="level2">
