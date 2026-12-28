@@ -59,3 +59,23 @@ TestLowMemoryEvent(
     return Context->LowMemoryEvent;
 }
 #endif
+
+#if defined(PH_HAS_RAWDOG_JIT)
+//
+// The emitter is compiled as C. C++ callers can have different sanitizer
+// flags, so determine whether the prefix is present in a C translation unit.
+//
+
+BOOLEAN
+TestRawDogHasCodePrefix(
+    VOID
+    )
+{
+#if defined(__clang__)
+#if __has_feature(undefined_behavior_sanitizer)
+    return TRUE;
+#endif
+#endif
+    return FALSE;
+}
+#endif

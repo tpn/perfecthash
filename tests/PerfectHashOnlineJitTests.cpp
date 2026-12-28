@@ -189,18 +189,18 @@ RawDogEmitIndex32Batch(const _RAWDOG_EMIT_SPEC *, ULONG,
 }
 #endif
 
+extern "C" BOOLEAN TestRawDogHasCodePrefix();
+
 // The Clang function check probes the preceding eight bytes even when
 // the generated entry has no signature. Check before the first call.
 static void CheckRawDogEntry(const void *entry) {
   ASSERT_NE(entry, nullptr);
-#if defined(__clang__)
-#if __has_feature(undefined_behavior_sanitizer)
-  uint64_t prefix;
-  std::memcpy(&prefix, static_cast<const BYTE *>(entry) - sizeof(prefix),
-              sizeof(prefix));
-  EXPECT_EQ(prefix, 0u);
-#endif
-#endif
+  if (TestRawDogHasCodePrefix()) {
+    uint64_t prefix;
+    std::memcpy(&prefix, static_cast<const BYTE *>(entry) - sizeof(prefix),
+                sizeof(prefix));
+    EXPECT_EQ(prefix, 0u);
+  }
 }
 
 // Check the cap and the host independently of the last installed probe.
