@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
+<script src="assets/ph-lightbox.js" defer=""></script>
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -777,7 +778,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Index<span class="op">(</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Index</span><span class="op">(</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
@@ -786,17 +787,17 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex1<span class="op">;</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex2<span class="op">;</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    U1 <span class="op">=</span> Ror32<span class="op">(</span>Key <span class="op">*</span> SEED1<span class="op">,</span> SEED3_BYTE1<span class="op">);</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    U2 <span class="op">=</span> Ror32<span class="op">(</span>Key <span class="op">*</span> SEED2<span class="op">,</span> SEED3_BYTE2<span class="op">);</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    Vertex1 <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>U1 <span class="op">*</span> BANK1_ELEMENTS<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="bu">u</span><span class="op">);</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    U1 <span class="op">=</span> <span class="fu">Ror32</span><span class="op">(</span>Key <span class="op">*</span> SEED1<span class="op">,</span> SEED3_BYTE1<span class="op">);</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    U2 <span class="op">=</span> <span class="fu">Ror32</span><span class="op">(</span>Key <span class="op">*</span> SEED2<span class="op">,</span> SEED3_BYTE2<span class="op">);</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    Vertex1 <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>U1 <span class="op">*</span> BANK1_ELEMENTS<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32u</span><span class="op">);</span></span>
 <span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    Vertex2 <span class="op">=</span> BANK1_ELEMENTS <span class="op">+</span></span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>              <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>U2 <span class="op">*</span> BANK2_ELEMENTS<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="bu">u</span><span class="op">);</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>              <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>U2 <span class="op">*</span> BANK2_ELEMENTS<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32u</span><span class="op">);</span></span>
 <span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">((</span><span class="dt">uint32_t</span><span class="op">)</span>Assigned<span class="op">[</span>Vertex1<span class="op">]</span> <span class="op">+</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Assigned<span class="op">[</span>Vertex2<span class="op">])</span> <span class="op">&amp;</span> INDEX_MASK<span class="op">;</span></span>
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>Index<span class="op">(</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Index</span><span class="op">(</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
@@ -810,35 +811,35 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>Index<span class="op">(</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Index</span><span class="op">(</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex1<span class="op">;</span></span>
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex2<span class="op">;</span></span>
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    Vertex1 <span class="op">=</span> Ror32<span class="op">(</span>Key <span class="op">*</span> SEED1<span class="op">,</span> SEED3_BYTE2<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    Vertex2 <span class="op">=</span> Ror32<span class="op">(</span>Key <span class="op">*</span> SEED2<span class="op">,</span> SEED3_BYTE3<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    Vertex1 <span class="op">=</span> <span class="fu">Ror32</span><span class="op">(</span>Key <span class="op">*</span> SEED1<span class="op">,</span> SEED3_BYTE2<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    Vertex2 <span class="op">=</span> <span class="fu">Ror32</span><span class="op">(</span>Key <span class="op">*</span> SEED2<span class="op">,</span> SEED3_BYTE3<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
 <span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">((</span><span class="dt">uint32_t</span><span class="op">)</span>Assigned<span class="op">[</span>Vertex1<span class="op">]</span> <span class="op">+</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Assigned<span class="op">[</span>Vertex2<span class="op">])</span> <span class="op">&amp;</span> INDEX_MASK<span class="op">;</span></span>
 <span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>Index<span class="op">(</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Index</span><span class="op">(</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex1<span class="op">;</span></span>
 <span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex2<span class="op">;</span></span>
 <span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    Vertex1 <span class="op">=</span> <span class="op">(</span>Ror32<span class="op">(</span>Key <span class="op">*</span> SEED1<span class="op">,</span> SEED3_BYTE2<span class="op">)</span> <span class="op">*</span> SEED4<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    Vertex2 <span class="op">=</span> <span class="op">(</span>Ror32<span class="op">(</span>Key <span class="op">*</span> SEED2<span class="op">,</span> SEED3_BYTE3<span class="op">)</span> <span class="op">*</span> SEED5<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    Vertex1 <span class="op">=</span> <span class="op">(</span><span class="fu">Ror32</span><span class="op">(</span>Key <span class="op">*</span> SEED1<span class="op">,</span> SEED3_BYTE2<span class="op">)</span> <span class="op">*</span> SEED4<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    Vertex2 <span class="op">=</span> <span class="op">(</span><span class="fu">Ror32</span><span class="op">(</span>Key <span class="op">*</span> SEED2<span class="op">,</span> SEED3_BYTE3<span class="op">)</span> <span class="op">*</span> SEED5<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
 <span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">((</span><span class="dt">uint32_t</span><span class="op">)</span>Assigned<span class="op">[</span>Vertex1<span class="op">]</span> <span class="op">+</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Assigned<span class="op">[</span>Vertex2<span class="op">])</span> <span class="op">&amp;</span> INDEX_MASK<span class="op">;</span></span>
 <span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-5" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-5-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>Index<span class="op">(</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Index</span><span class="op">(</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
 <span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
@@ -856,7 +857,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </div>
 <div id="tabset-1-6" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-6-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>Index<span class="op">(</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Index</span><span class="op">(</span></span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
 <span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>

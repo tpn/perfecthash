@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-lightbox.js" defer=""></script>
 
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
@@ -1939,14 +1940,14 @@ Table&nbsp;14: <code>PerfectHash::Gf2</code> members.
 <span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_CUDA_DECOMPRESSION_CHUNK<span class="op">;</span></span>
 <span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS</span>
-<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>PhCudaCreateDecompressionPlan<span class="op">(</span>Backend<span class="op">,</span> Codec<span class="op">,</span> Chunks<span class="op">,</span> Count<span class="op">,</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="fu">PhCudaCreateDecompressionPlan</span><span class="op">(</span>Backend<span class="op">,</span> Codec<span class="op">,</span> Chunks<span class="op">,</span> Count<span class="op">,</span></span>
 <span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>                              DeviceSource<span class="op">,</span> SourceBytes<span class="op">,</span></span>
 <span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>                              DeviceDestination<span class="op">,</span> DestinationBytes<span class="op">,</span></span>
 <span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>                              Stream<span class="op">,</span> PlanPointer<span class="op">);</span></span>
 <span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS PhCudaSubmitDecompression<span class="op">(</span>Plan<span class="op">);</span></span>
-<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS PhCudaFinishDecompression<span class="op">(</span>Plan<span class="op">);</span></span>
-<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS PhCudaDestroyDecompressionPlan<span class="op">(</span>PlanPointer<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS <span class="fu">PhCudaSubmitDecompression</span><span class="op">(</span>Plan<span class="op">);</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS <span class="fu">PhCudaFinishDecompression</span><span class="op">(</span>Plan<span class="op">);</span></span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_STATUS <span class="fu">PhCudaDestroyDecompressionPlan</span><span class="op">(</span>PlanPointer<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-cuda-decompression-enums" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-cuda-decompression-enums-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">

@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-lightbox.js" defer=""></script>
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -1095,27 +1096,27 @@ Table&nbsp;5: Record layouts verified by <code>_Static_assert</code> in <code>sr
 <span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>PhTelemetryWriteScopeFile<span class="op">(</span></span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_SCOPE_HEADER <span class="op">*</span>Header<span class="op">,</span></span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_SCOPE_MODULE_RECORD <span class="op">*</span>Modules<span class="op">,</span></span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_SCOPE_FUNCTION_RECORD <span class="op">*</span>Functions<span class="op">,</span></span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>    _In_opt_ <span class="dt">const</span> PH_SCOPE_EPOCH_META <span class="op">*</span>Epochs<span class="op">,</span></span>
-<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>    _In_opt_ <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span><span class="dt">const</span> <span class="op">*</span>Counts<span class="op">,</span></span>
-<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Strings</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryWriteScopeFile</span><span class="op">(</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_SCOPE_HEADER <span class="op">*</span>Header<span class="op">,</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_SCOPE_MODULE_RECORD <span class="op">*</span>Modules<span class="op">,</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_SCOPE_FUNCTION_RECORD <span class="op">*</span>Functions<span class="op">,</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> <span class="dt">const</span> PH_SCOPE_EPOCH_META <span class="op">*</span>Epochs<span class="op">,</span></span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span><span class="dt">const</span> <span class="op">*</span>Counts<span class="op">,</span></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Strings</span>
 <span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>PhTelemetryReadScopeFile<span class="op">(</span></span>
-<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
-<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_SCOPE_VIEW View</span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryReadScopeFile</span><span class="op">(</span></span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_SCOPE_VIEW View</span>
 <span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>PhTelemetryCloseScopeFile<span class="op">(</span></span>
-<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_SCOPE_VIEW View</span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryCloseScopeFile</span><span class="op">(</span></span>
+<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_SCOPE_VIEW View</span>
 <span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-telemetry-scope-io" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1212,9 +1213,9 @@ Table&nbsp;6: Direct <code>.phscope</code> file I/O parameters.
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>InspectEpochPayload<span class="op">(</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_SCOPE_VIEW <span class="op">*</span>View<span class="op">,</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> EpochIndex</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="fu">InspectEpochPayload</span><span class="op">(</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_SCOPE_VIEW <span class="op">*</span>View<span class="op">,</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> EpochIndex</span>
 <span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_SCOPE_EPOCH_META <span class="op">*</span>Meta <span class="op">=</span> <span class="op">&amp;</span>View<span class="op">-&gt;</span>Epochs<span class="op">[</span>EpochIndex<span class="op">];</span></span>
@@ -1230,7 +1231,7 @@ Table&nbsp;6: Direct <code>.phscope</code> file I/O parameters.
 <span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>Count <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>                Symbol <span class="op">=</span> View<span class="op">-&gt;</span>Strings <span class="op">+</span></span>
 <span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>                         View<span class="op">-&gt;</span>Functions<span class="op">[</span>Ordinal<span class="op">].</span>SymbolStringOffset<span class="op">;</span></span>
-<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>                printf<span class="op">(</span><span class="st">"  ord=</span><span class="sc">%u</span><span class="st"> (</span><span class="sc">%s</span><span class="st">): </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Ordinal<span class="op">,</span> Symbol<span class="op">,</span> Count<span class="op">);</span></span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>                <span class="fu">printf</span><span class="op">(</span><span class="st">"  ord=</span><span class="sc">%u</span><span class="st"> (</span><span class="sc">%s</span><span class="st">): </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Ordinal<span class="op">,</span> Symbol<span class="op">,</span> Count<span class="op">);</span></span>
 <span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
 <span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
 <span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
@@ -1239,7 +1240,7 @@ Table&nbsp;6: Direct <code>.phscope</code> file I/O parameters.
 <span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a>            Count <span class="op">=</span> Words<span class="op">[</span><span class="dv">2</span> <span class="op">*</span> Cursor <span class="op">+</span> <span class="dv">1</span><span class="op">];</span></span>
 <span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a>            Symbol <span class="op">=</span> View<span class="op">-&gt;</span>Strings <span class="op">+</span></span>
 <span id="cb6-29"><a href="#cb6-29" aria-hidden="true" tabindex="-1"></a>                     View<span class="op">-&gt;</span>Functions<span class="op">[</span>Ordinal<span class="op">].</span>SymbolStringOffset<span class="op">;</span></span>
-<span id="cb6-30"><a href="#cb6-30" aria-hidden="true" tabindex="-1"></a>            printf<span class="op">(</span><span class="st">"  ord=</span><span class="sc">%u</span><span class="st"> (</span><span class="sc">%s</span><span class="st">): </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Ordinal<span class="op">,</span> Symbol<span class="op">,</span> Count<span class="op">);</span></span>
+<span id="cb6-30"><a href="#cb6-30" aria-hidden="true" tabindex="-1"></a>            <span class="fu">printf</span><span class="op">(</span><span class="st">"  ord=</span><span class="sc">%u</span><span class="st"> (</span><span class="sc">%s</span><span class="st">): </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Ordinal<span class="op">,</span> Symbol<span class="op">,</span> Count<span class="op">);</span></span>
 <span id="cb6-31"><a href="#cb6-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
 <span id="cb6-32"><a href="#cb6-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb6-33"><a href="#cb6-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1278,35 +1279,35 @@ Table&nbsp;6: Direct <code>.phscope</code> file I/O parameters.
 <p><code>PhTelemetryCreateIndex64</code> and <code>PhTelemetryCreateIndex32</code> construct an in-memory <code>CompactPilot</code> index without consulting disk:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>PhTelemetryCreateIndex64<span class="op">(</span></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>EntryVas<span class="op">,</span></span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_TELEMETRY_SYMBOLS <span class="op">*</span>Symbols<span class="op">,</span></span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_TELEMETRY_INDEX <span class="op">*</span>Index</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryCreateIndex64</span><span class="op">(</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>EntryVas<span class="op">,</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_TELEMETRY_SYMBOLS <span class="op">*</span>Symbols<span class="op">,</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_TELEMETRY_INDEX <span class="op">*</span>Index</span>
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>For relative virtual addresses (<span class="ph-term-tip" data-ph-tip="rva">RVAs</span>) or 32-bit targets, <code>PhTelemetryCreateIndex32</code> accepts <code>uint32_t</code> keys:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>PhTelemetryCreateIndex32<span class="op">(</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>EntryVas<span class="op">,</span></span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_TELEMETRY_SYMBOLS <span class="op">*</span>Symbols<span class="op">,</span></span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_TELEMETRY_INDEX <span class="op">*</span>Index</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryCreateIndex32</span><span class="op">(</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>EntryVas<span class="op">,</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_TELEMETRY_SYMBOLS <span class="op">*</span>Symbols<span class="op">,</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_TELEMETRY_INDEX <span class="op">*</span>Index</span>
 <span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>PhTelemetryOpenOrCreateCachedIndex64</code> adds persistent Build-ID <code>.phtbl</code> caching on 64-bit address sets, and <code>PhTelemetryCloseIndex</code> releases any index handle:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>PhTelemetryOpenOrCreateCachedIndex64<span class="op">(</span></span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>EntryVas<span class="op">,</span></span>
-<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">const</span> PH_TELEMETRY_SYMBOLS <span class="op">*</span>Symbols<span class="op">,</span></span>
-<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>BuildId<span class="op">,</span></span>
-<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>CacheDir<span class="op">,</span></span>
-<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>    _Out_ <span class="dt">uint32_t</span> <span class="op">*</span>CacheHit<span class="op">,</span></span>
-<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_TELEMETRY_INDEX <span class="op">*</span>Index</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryOpenOrCreateCachedIndex64</span><span class="op">(</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>EntryVas<span class="op">,</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> PH_TELEMETRY_SYMBOLS <span class="op">*</span>Symbols<span class="op">,</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>BuildId<span class="op">,</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>CacheDir<span class="op">,</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> <span class="dt">uint32_t</span> <span class="op">*</span>CacheHit<span class="op">,</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_TELEMETRY_INDEX <span class="op">*</span>Index</span>
 <span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>PhTelemetryCloseIndex<span class="op">(</span></span>
-<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_TELEMETRY_INDEX Index</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryCloseIndex</span><span class="op">(</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_TELEMETRY_INDEX Index</span>
 <span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-telemetry-index-create" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1384,27 +1385,27 @@ Table&nbsp;7: Index construction and cache parameters.
 <h3 class="anchored" data-anchor-id="sec-telemetry-index-lookup">Batch exact lookup and interior PC containment</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>PhTelemetryLookupBatch64<span class="op">(</span></span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
-<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    _In_reads_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Vas<span class="op">,</span></span>
-<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    _Out_writes_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Ordinals</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryLookupBatch64</span><span class="op">(</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Vas<span class="op">,</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_writes_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Ordinals</span>
 <span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>PhTelemetryLookupBatch32<span class="op">(</span></span>
-<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
-<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    _In_reads_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Vas<span class="op">,</span></span>
-<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>    _Out_writes_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Ordinals</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryLookupBatch32</span><span class="op">(</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Vas<span class="op">,</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_writes_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Ordinals</span>
 <span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>PhTelemetryResolveContainingFunction64<span class="op">(</span></span>
-<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
-<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> Pc</span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryResolveContainingFunction64</span><span class="op">(</span></span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> Pc</span>
 <span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <ul>
 <li><code>PhTelemetryLookupBatch64</code> and <code>PhTelemetryLookupBatch32</code> probe the <code>CompactPilot</code> table, translate each candidate slot through <code>SlotToOrdinal[Slot]</code>, and verify <code>Functions[Ordinal].EntryVa == Vas[i]</code> on every lane. Non-entry or unknown addresses receive <code>PH_TELEMETRY_INVALID_ORDINAL</code> (<code>UINT32_MAX</code>). <code>Count == 0</code> succeeds immediately.</li>
@@ -1429,18 +1430,18 @@ Table&nbsp;7: Index construction and cache parameters.
 <h3 class="anchored" data-anchor-id="sec-telemetry-session-create">Create and close a session</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionCreate<span class="op">(</span></span>
-<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    _In_ PPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
-<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Buffers<span class="op">,</span></span>
-<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> EpochPeriodNs<span class="op">,</span></span>
-<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Flags<span class="op">,</span></span>
-<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_TELEMETRY_SESSION <span class="op">*</span>Session</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionCreate</span><span class="op">(</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PPH_TELEMETRY_INDEX Index<span class="op">,</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Buffers<span class="op">,</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> EpochPeriodNs<span class="op">,</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Flags<span class="op">,</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_TELEMETRY_SESSION <span class="op">*</span>Session</span>
 <span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionClose<span class="op">(</span></span>
-<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_TELEMETRY_SESSION Session</span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionClose</span><span class="op">(</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_TELEMETRY_SESSION Session</span>
 <span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>Buffers</code> must be in <code>2 .. 8</code> (returns <code>PH_TELEMETRY_INVALID_ARGUMENT</code> outside that range). When <code>Index</code> spans more than one module, <code>PH_SCOPE_FLAG_MULTI_MODULE_64</code> is ORed into <code>Flags</code> automatically. <code>EpochPeriodNs</code> records the target cadence in the <code>.phscope</code> header and drives automatic window retirement during timestamped <code>PhTelemetryIngestPerfDataFile</code> replay (<code>0</code> disables automatic replay windows).</p>
 </section>
@@ -1448,17 +1449,17 @@ Table&nbsp;7: Index construction and cache parameters.
 <h3 class="anchored" data-anchor-id="sec-telemetry-session-push">Push virtual addresses from producer threads</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionPushVa64<span class="op">(</span></span>
-<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> Va</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionPushVa64</span><span class="op">(</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> Va</span>
 <span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionPushBatch64<span class="op">(</span></span>
-<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>    _In_reads_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Vas<span class="op">,</span></span>
-<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count</span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionPushBatch64</span><span class="op">(</span></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Vas<span class="op">,</span></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count</span>
 <span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Each calling OS thread lazily allocates one 64-byte-aligned <code>2,048</code>-entry SPSC ring owned by <code>Session</code> until <code>PhTelemetrySessionClose</code> (so partial chunks survive producer thread exit; reuse worker threads during long captures to avoid unbounded ring growth). Pushes write into the thread-local ring with release cursor publication and only acquire the session lock on initial thread registration or synchronous full-ring drain. Unknown addresses resolve to <code>PH_TELEMETRY_INVALID_ORDINAL</code> during drain and are ignored.</p>
 </section>
@@ -1468,11 +1469,11 @@ Table&nbsp;7: Index construction and cache parameters.
 <h4 class="anchored" data-anchor-id="sec-telemetry-session-rotate-fn"><code>PhTelemetrySessionRotateEpoch</code></h4>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionRotateEpoch<span class="op">(</span></span>
-<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> StartNs<span class="op">,</span></span>
-<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> DurationNs<span class="op">,</span></span>
-<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> PhaseId</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionRotateEpoch</span><span class="op">(</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> StartNs<span class="op">,</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> DurationNs<span class="op">,</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> PhaseId</span>
 <span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Drains every registered producer ring up to its published <code>Head</code>, computes the 72-byte <code>PH_SCOPE_EPOCH_META</code> metrics and 60-epoch EMA deltas in <code>double</code> precision, stores sparse <code>{Ordinal, Count}</code> history, and advances to the next zeroed count buffer when the epoch was non-empty. If any ordinal counter exceeded <code>UINT32_MAX</code> during the epoch, the epoch still retires with that counter clamped to <code>UINT32_MAX</code>, clears the saturation flag, and returns <code>PH_TELEMETRY_OVERFLOW</code> once. Always rotate before polling or writing a <code>.phscope</code> file.</p>
 </section>
@@ -1480,12 +1481,12 @@ Table&nbsp;7: Index construction and cache parameters.
 <h4 class="anchored" data-anchor-id="sec-telemetry-session-poll"><code>PhTelemetrySessionPollEpoch</code></h4>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionPollEpoch<span class="op">(</span></span>
-<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Epoch<span class="op">,</span></span>
-<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_SCOPE_EPOCH_META Meta<span class="op">,</span></span>
-<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    _Out_writes_<span class="op">(</span>Capacity<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Counts<span class="op">,</span></span>
-<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Capacity</span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionPollEpoch</span><span class="op">(</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Epoch<span class="op">,</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_SCOPE_EPOCH_META Meta<span class="op">,</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_writes_</span><span class="op">(</span>Capacity<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Counts<span class="op">,</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Capacity</span>
 <span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Copies retired zero-based <code>Epoch</code> metadata into <code>*Meta</code> and expands its sparse history into <code>Counts[0 .. NumberOfFunctions - 1]</code> (<code>Capacity</code> must be <code>&gt;= NumberOfFunctions</code>). Returns <code>PH_TELEMETRY_NO_EPOCH</code> (<code>-8</code>) when <code>Epoch</code> has not retired.</p>
 </section>
@@ -1498,12 +1499,12 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>PhTelemetryGetEpochTopSpikes<span class="op">(</span></span>
-<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Epoch<span class="op">,</span></span>
-<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>    _Out_writes_<span class="op">(</span>Capacity<span class="op">)</span> PPH_TELEMETRY_SPIKE Spikes<span class="op">,</span></span>
-<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Capacity<span class="op">,</span></span>
-<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>    _Out_ <span class="dt">uint32_t</span> <span class="op">*</span>Written</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryGetEpochTopSpikes</span><span class="op">(</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Epoch<span class="op">,</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_writes_</span><span class="op">(</span>Capacity<span class="op">)</span> PPH_TELEMETRY_SPIKE Spikes<span class="op">,</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> <span class="dt">uint32_t</span> <span class="op">*</span>Written</span>
 <span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Writes up to <code>Capacity</code> positive <code>Count - PriorEma</code> winners for retired <code>Epoch</code> in descending <code>double</code>-precision delta order into <code>Spikes</code> and stores the count in <code>*Written</code>.</p>
 </section>
@@ -1511,10 +1512,10 @@ Table&nbsp;7: Index construction and cache parameters.
 <h4 class="anchored" data-anchor-id="sec-telemetry-session-write"><code>PhTelemetrySessionWriteScopeFile</code></h4>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>PhTelemetrySessionWriteScopeFile<span class="op">(</span></span>
-<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
-<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Encoding</span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySessionWriteScopeFile</span><span class="op">(</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Encoding</span>
 <span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Atomically writes all retired epochs using <code>PH_SCOPE_ENCODING_DENSE_U32</code> (<code>0</code>) or <code>PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32</code> (<code>1</code>).</p>
 </section>
@@ -1533,7 +1534,7 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhTelemetry.h&gt;</span></span>
 <span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span></span>
 <span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
 <span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
@@ -1549,8 +1550,8 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>        <span class="bn">0x401040</span><span class="op">,</span> <span class="bn">0x404000</span><span class="op">,</span> <span class="bn">0x404000</span><span class="op">,</span> <span class="bn">0x404000</span><span class="op">,</span> <span class="bn">0x408000</span></span>
 <span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
 <span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a>    PH_TELEMETRY_SYMBOLS Symbols <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
-<span id="cb19-22"><a href="#cb19-22" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_INDEX Index <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb19-23"><a href="#cb19-23" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_SESSION Session <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb19-22"><a href="#cb19-22" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_INDEX Index <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb19-23"><a href="#cb19-23" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_SESSION Session <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb19-24"><a href="#cb19-24" aria-hidden="true" tabindex="-1"></a>    PH_SCOPE_EPOCH_META Meta <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
 <span id="cb19-25"><a href="#cb19-25" aria-hidden="true" tabindex="-1"></a>    PH_TELEMETRY_SPIKE Spikes<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
 <span id="cb19-26"><a href="#cb19-26" aria-hidden="true" tabindex="-1"></a>    PH_SCOPE_VIEW View <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
@@ -1566,7 +1567,7 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb19-36"><a href="#cb19-36" aria-hidden="true" tabindex="-1"></a>    Symbols<span class="op">.</span>Symbols <span class="op">=</span> SymbolNames<span class="op">;</span></span>
 <span id="cb19-37"><a href="#cb19-37" aria-hidden="true" tabindex="-1"></a>    Symbols<span class="op">.</span>ModuleNames <span class="op">=</span> ModuleNames<span class="op">;</span></span>
 <span id="cb19-38"><a href="#cb19-38" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-39"><a href="#cb19-39" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhTelemetryOpenOrCreateCachedIndex64<span class="op">(</span>EntryVas<span class="op">,</span></span>
+<span id="cb19-39"><a href="#cb19-39" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryOpenOrCreateCachedIndex64</span><span class="op">(</span>EntryVas<span class="op">,</span></span>
 <span id="cb19-40"><a href="#cb19-40" aria-hidden="true" tabindex="-1"></a>                                             <span class="op">&amp;</span>Symbols<span class="op">,</span></span>
 <span id="cb19-41"><a href="#cb19-41" aria-hidden="true" tabindex="-1"></a>                                             <span class="st">"demo-build-01"</span><span class="op">,</span></span>
 <span id="cb19-42"><a href="#cb19-42" aria-hidden="true" tabindex="-1"></a>                                             <span class="st">"."</span><span class="op">,</span></span>
@@ -1575,28 +1576,28 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb19-45"><a href="#cb19-45" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb19-46"><a href="#cb19-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb19-47"><a href="#cb19-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-48"><a href="#cb19-48" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetryLookupBatch64<span class="op">(</span>Index<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Ordinals<span class="op">);</span></span>
-<span id="cb19-49"><a href="#cb19-49" aria-hidden="true" tabindex="-1"></a>    Interior <span class="op">=</span> PhTelemetryResolveContainingFunction64<span class="op">(</span>Index<span class="op">,</span> <span class="bn">0x401050</span><span class="op">);</span></span>
-<span id="cb19-50"><a href="#cb19-50" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"Ordinals: </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> (interior=</span><span class="sc">%u</span><span class="st">)</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb19-48"><a href="#cb19-48" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetryLookupBatch64</span><span class="op">(</span>Index<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Ordinals<span class="op">);</span></span>
+<span id="cb19-49"><a href="#cb19-49" aria-hidden="true" tabindex="-1"></a>    Interior <span class="op">=</span> <span class="fu">PhTelemetryResolveContainingFunction64</span><span class="op">(</span>Index<span class="op">,</span> <span class="bn">0x401050</span><span class="op">);</span></span>
+<span id="cb19-50"><a href="#cb19-50" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"Ordinals: </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> (interior=</span><span class="sc">%u</span><span class="st">)</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span></span>
 <span id="cb19-51"><a href="#cb19-51" aria-hidden="true" tabindex="-1"></a>           Ordinals<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Ordinals<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Ordinals<span class="op">[</span><span class="dv">2</span><span class="op">],</span> Interior<span class="op">);</span></span>
 <span id="cb19-52"><a href="#cb19-52" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Prints: Ordinals: 0 2 4294967295 (interior=1)</span></span>
 <span id="cb19-53"><a href="#cb19-53" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-54"><a href="#cb19-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhTelemetrySessionCreate<span class="op">(</span>Index<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="dv">10000000</span><span class="bu">ULL</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="op">&amp;</span>Session<span class="op">)</span> <span class="op">!=</span></span>
+<span id="cb19-54"><a href="#cb19-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetrySessionCreate</span><span class="op">(</span>Index<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="dv">10000000ULL</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="op">&amp;</span>Session<span class="op">)</span> <span class="op">!=</span></span>
 <span id="cb19-55"><a href="#cb19-55" aria-hidden="true" tabindex="-1"></a>        PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb19-56"><a href="#cb19-56" aria-hidden="true" tabindex="-1"></a>        PhTelemetryCloseIndex<span class="op">(</span>Index<span class="op">);</span></span>
+<span id="cb19-56"><a href="#cb19-56" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhTelemetryCloseIndex</span><span class="op">(</span>Index<span class="op">);</span></span>
 <span id="cb19-57"><a href="#cb19-57" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb19-58"><a href="#cb19-58" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb19-59"><a href="#cb19-59" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-60"><a href="#cb19-60" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionPushBatch64<span class="op">(</span>Session<span class="op">,</span> Epoch0Vas<span class="op">,</span> <span class="dv">3</span><span class="op">);</span></span>
-<span id="cb19-61"><a href="#cb19-61" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionRotateEpoch<span class="op">(</span>Session<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="dv">10000000</span><span class="bu">ULL</span><span class="op">,</span> <span class="dv">0</span><span class="op">);</span></span>
-<span id="cb19-62"><a href="#cb19-62" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionPushBatch64<span class="op">(</span>Session<span class="op">,</span> Epoch1Vas<span class="op">,</span> <span class="dv">5</span><span class="op">);</span></span>
-<span id="cb19-63"><a href="#cb19-63" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionRotateEpoch<span class="op">(</span>Session<span class="op">,</span> <span class="dv">10000000</span><span class="bu">ULL</span><span class="op">,</span> <span class="dv">10000000</span><span class="bu">ULL</span><span class="op">,</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb19-60"><a href="#cb19-60" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionPushBatch64</span><span class="op">(</span>Session<span class="op">,</span> Epoch0Vas<span class="op">,</span> <span class="dv">3</span><span class="op">);</span></span>
+<span id="cb19-61"><a href="#cb19-61" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionRotateEpoch</span><span class="op">(</span>Session<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="dv">10000000ULL</span><span class="op">,</span> <span class="dv">0</span><span class="op">);</span></span>
+<span id="cb19-62"><a href="#cb19-62" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionPushBatch64</span><span class="op">(</span>Session<span class="op">,</span> Epoch1Vas<span class="op">,</span> <span class="dv">5</span><span class="op">);</span></span>
+<span id="cb19-63"><a href="#cb19-63" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionRotateEpoch</span><span class="op">(</span>Session<span class="op">,</span> <span class="dv">10000000ULL</span><span class="op">,</span> <span class="dv">10000000ULL</span><span class="op">,</span> <span class="dv">1</span><span class="op">);</span></span>
 <span id="cb19-64"><a href="#cb19-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-65"><a href="#cb19-65" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhTelemetrySessionPollEpoch<span class="op">(</span>Session<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="op">&amp;</span>Meta<span class="op">,</span> Counts<span class="op">,</span> <span class="dv">4</span><span class="op">)</span> <span class="op">==</span></span>
+<span id="cb19-65"><a href="#cb19-65" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetrySessionPollEpoch</span><span class="op">(</span>Session<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="op">&amp;</span>Meta<span class="op">,</span> Counts<span class="op">,</span> <span class="dv">4</span><span class="op">)</span> <span class="op">==</span></span>
 <span id="cb19-66"><a href="#cb19-66" aria-hidden="true" tabindex="-1"></a>        PH_TELEMETRY_SUCCESS <span class="op">&amp;&amp;</span></span>
-<span id="cb19-67"><a href="#cb19-67" aria-hidden="true" tabindex="-1"></a>        PhTelemetryGetEpochTopSpikes<span class="op">(</span>Session<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> Spikes<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> <span class="op">&amp;</span>Written<span class="op">)</span> <span class="op">==</span></span>
+<span id="cb19-67"><a href="#cb19-67" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhTelemetryGetEpochTopSpikes</span><span class="op">(</span>Session<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> Spikes<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> <span class="op">&amp;</span>Written<span class="op">)</span> <span class="op">==</span></span>
 <span id="cb19-68"><a href="#cb19-68" aria-hidden="true" tabindex="-1"></a>        PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb19-69"><a href="#cb19-69" aria-hidden="true" tabindex="-1"></a>        printf<span class="op">(</span><span class="st">"Epoch 1: events=</span><span class="sc">%llu</span><span class="st"> pages=</span><span class="sc">%u</span><span class="st">/</span><span class="sc">%u</span><span class="st"> spike_ord=</span><span class="sc">%u</span><span class="st"> delta=</span><span class="sc">%.2f\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb19-69"><a href="#cb19-69" aria-hidden="true" tabindex="-1"></a>        <span class="fu">printf</span><span class="op">(</span><span class="st">"Epoch 1: events=</span><span class="sc">%llu</span><span class="st"> pages=</span><span class="sc">%u</span><span class="st">/</span><span class="sc">%u</span><span class="st"> spike_ord=</span><span class="sc">%u</span><span class="st"> delta=</span><span class="sc">%.2f\n</span><span class="st">"</span><span class="op">,</span></span>
 <span id="cb19-70"><a href="#cb19-70" aria-hidden="true" tabindex="-1"></a>               <span class="op">(</span><span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span><span class="op">)</span>Meta<span class="op">.</span>TotalEvents<span class="op">,</span></span>
 <span id="cb19-71"><a href="#cb19-71" aria-hidden="true" tabindex="-1"></a>               Meta<span class="op">.</span>ActivePages4K<span class="op">,</span></span>
 <span id="cb19-72"><a href="#cb19-72" aria-hidden="true" tabindex="-1"></a>               Meta<span class="op">.</span>IdealPackedPages4K<span class="op">,</span></span>
@@ -1605,22 +1606,22 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb19-75"><a href="#cb19-75" aria-hidden="true" tabindex="-1"></a>        <span class="co">// Prints: Epoch 1: events=5 pages=3/1 spike_ord=2 delta=3.00</span></span>
 <span id="cb19-76"><a href="#cb19-76" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb19-77"><a href="#cb19-77" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-78"><a href="#cb19-78" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionWriteScopeFile<span class="op">(</span></span>
+<span id="cb19-78"><a href="#cb19-78" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionWriteScopeFile</span><span class="op">(</span></span>
 <span id="cb19-79"><a href="#cb19-79" aria-hidden="true" tabindex="-1"></a>        Session<span class="op">,</span> <span class="st">"vm.phscope"</span><span class="op">,</span> PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32</span>
 <span id="cb19-80"><a href="#cb19-80" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
-<span id="cb19-81"><a href="#cb19-81" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhTelemetryReadScopeFile<span class="op">(</span><span class="st">"vm.phscope"</span><span class="op">,</span> <span class="op">&amp;</span>View<span class="op">)</span> <span class="op">==</span></span>
+<span id="cb19-81"><a href="#cb19-81" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryReadScopeFile</span><span class="op">(</span><span class="st">"vm.phscope"</span><span class="op">,</span> <span class="op">&amp;</span>View<span class="op">)</span> <span class="op">==</span></span>
 <span id="cb19-82"><a href="#cb19-82" aria-hidden="true" tabindex="-1"></a>        PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb19-83"><a href="#cb19-83" aria-hidden="true" tabindex="-1"></a>        printf<span class="op">(</span><span class="st">"Mapped epochs=</span><span class="sc">%u</span><span class="st"> top=</span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb19-83"><a href="#cb19-83" aria-hidden="true" tabindex="-1"></a>        <span class="fu">printf</span><span class="op">(</span><span class="st">"Mapped epochs=</span><span class="sc">%u</span><span class="st"> top=</span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
 <span id="cb19-84"><a href="#cb19-84" aria-hidden="true" tabindex="-1"></a>               View<span class="op">.</span>Header<span class="op">-&gt;</span>NumberOfEpochs<span class="op">,</span></span>
 <span id="cb19-85"><a href="#cb19-85" aria-hidden="true" tabindex="-1"></a>               View<span class="op">.</span>Strings <span class="op">+</span></span>
 <span id="cb19-86"><a href="#cb19-86" aria-hidden="true" tabindex="-1"></a>                   View<span class="op">.</span>Functions<span class="op">[</span>View<span class="op">.</span>Epochs<span class="op">[</span><span class="dv">1</span><span class="op">].</span>TopSpikeOrdinal<span class="op">]</span></span>
 <span id="cb19-87"><a href="#cb19-87" aria-hidden="true" tabindex="-1"></a>                       <span class="op">.</span>SymbolStringOffset<span class="op">);</span></span>
 <span id="cb19-88"><a href="#cb19-88" aria-hidden="true" tabindex="-1"></a>        <span class="co">// Prints: Mapped epochs=2 top=gc_sweep</span></span>
-<span id="cb19-89"><a href="#cb19-89" aria-hidden="true" tabindex="-1"></a>        PhTelemetryCloseScopeFile<span class="op">(&amp;</span>View<span class="op">);</span></span>
+<span id="cb19-89"><a href="#cb19-89" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhTelemetryCloseScopeFile</span><span class="op">(&amp;</span>View<span class="op">);</span></span>
 <span id="cb19-90"><a href="#cb19-90" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb19-91"><a href="#cb19-91" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-92"><a href="#cb19-92" aria-hidden="true" tabindex="-1"></a>    PhTelemetrySessionClose<span class="op">(</span>Session<span class="op">);</span></span>
-<span id="cb19-93"><a href="#cb19-93" aria-hidden="true" tabindex="-1"></a>    PhTelemetryCloseIndex<span class="op">(</span>Index<span class="op">);</span></span>
+<span id="cb19-92"><a href="#cb19-92" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhTelemetrySessionClose</span><span class="op">(</span>Session<span class="op">);</span></span>
+<span id="cb19-93"><a href="#cb19-93" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhTelemetryCloseIndex</span><span class="op">(</span>Index<span class="op">);</span></span>
 <span id="cb19-94"><a href="#cb19-94" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb19-95"><a href="#cb19-95" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
@@ -1678,26 +1679,26 @@ Table&nbsp;7: Index construction and cache parameters.
 <h3 class="anchored" data-anchor-id="sec-telemetry-perf-live">Live <code>perf_event_open</code> rings</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>PhTelemetryStartLinuxPerfCapture<span class="op">(</span></span>
-<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">int32_t</span> Pid<span class="op">,</span></span>
-<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> SamplePeriod<span class="op">,</span></span>
-<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Inherit<span class="op">,</span></span>
-<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_TELEMETRY_CAPTURE <span class="op">*</span>Capture<span class="op">,</span></span>
-<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>    _Out_ <span class="dt">uint32_t</span> <span class="op">*</span>Flags</span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryStartLinuxPerfCapture</span><span class="op">(</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">int32_t</span> Pid<span class="op">,</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> SamplePeriod<span class="op">,</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Inherit<span class="op">,</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_TELEMETRY_CAPTURE <span class="op">*</span>Capture<span class="op">,</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> <span class="dt">uint32_t</span> <span class="op">*</span>Flags</span>
 <span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a>PhTelemetryPollLinuxPerfCapture<span class="op">(</span></span>
-<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_CAPTURE Capture<span class="op">,</span></span>
-<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a>    _Out_ <span class="dt">uint64_t</span> <span class="op">*</span>Events</span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryPollLinuxPerfCapture</span><span class="op">(</span></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_CAPTURE Capture<span class="op">,</span></span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> <span class="dt">uint64_t</span> <span class="op">*</span>Events</span>
 <span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb21-20"><a href="#cb21-20" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a>PhTelemetryStopLinuxPerfCapture<span class="op">(</span></span>
-<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_TELEMETRY_CAPTURE Capture</span>
+<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryStopLinuxPerfCapture</span><span class="op">(</span></span>
+<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_TELEMETRY_CAPTURE Capture</span>
 <span id="cb21-23"><a href="#cb21-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <ul>
 <li><code>PhTelemetryStartLinuxPerfCapture</code> opens user-space <code>PERF_COUNT_HW_CPU_CYCLES</code> rings (<code>exclude_kernel = 1</code>, <code>exclude_hv = 1</code>), negotiating <code>PERF_SAMPLE_BRANCH_ANY_CALL</code>, <code>PERF_SAMPLE_BRANCH_ANY</code>, and IP-only sampling in order. <code>Pid == 0</code> samples the calling thread; <code>Inherit == 1</code> allocates one <code>64</code>-page ring per online CPU so inherited child tasks can be <code>mmap</code>-polled, whereas <code>Inherit == 0</code> opens a single ring for the target thread (<code>Inherit &gt; 1</code> returns <code>PH_TELEMETRY_INVALID_ARGUMENT</code>). <code>*Flags</code> receives <code>PH_SCOPE_FLAG_LBR_SAMPLED</code> or <code>PH_SCOPE_FLAG_PMU_IP_SAMPLED</code> (also ORed into <code>Session</code>).</li>
@@ -1717,19 +1718,19 @@ Table&nbsp;7: Index construction and cache parameters.
 <span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a>PhTelemetryIngestPerfDataFile<span class="op">(</span></span>
-<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
-<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
-<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a>    _In_opt_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>ModulePath<span class="op">,</span></span>
-<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Workers<span class="op">,</span></span>
-<span id="cb22-17"><a href="#cb22-17" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_TELEMETRY_EDGE <span class="op">*</span>Edges<span class="op">,</span></span>
-<span id="cb22-18"><a href="#cb22-18" aria-hidden="true" tabindex="-1"></a>    _Out_ <span class="dt">uint64_t</span> <span class="op">*</span>EdgeCount</span>
+<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryIngestPerfDataFile</span><span class="op">(</span></span>
+<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_TELEMETRY_SESSION Session<span class="op">,</span></span>
+<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
+<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>ModulePath<span class="op">,</span></span>
+<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Workers<span class="op">,</span></span>
+<span id="cb22-17"><a href="#cb22-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_TELEMETRY_EDGE <span class="op">*</span>Edges<span class="op">,</span></span>
+<span id="cb22-18"><a href="#cb22-18" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> <span class="dt">uint64_t</span> <span class="op">*</span>EdgeCount</span>
 <span id="cb22-19"><a href="#cb22-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb22-20"><a href="#cb22-20" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb22-21"><a href="#cb22-21" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
 <span id="cb22-22"><a href="#cb22-22" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb22-23"><a href="#cb22-23" aria-hidden="true" tabindex="-1"></a>PhTelemetryFreeEdges<span class="op">(</span></span>
-<span id="cb22-24"><a href="#cb22-24" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_TELEMETRY_EDGE Edges</span>
+<span id="cb22-23"><a href="#cb22-23" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryFreeEdges</span><span class="op">(</span></span>
+<span id="cb22-24"><a href="#cb22-24" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_TELEMETRY_EDGE Edges</span>
 <span id="cb22-25"><a href="#cb22-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-telemetry-perf-ingest" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1794,15 +1795,15 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 <div id="tabset-3-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-3-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Ingest an uncompressed perf.data LBR capture across 16 C worker threads,</span></span>
 <span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="co">// format BOLT branch edges, and persist automatic 10 ms .phscope epochs.</span></span>
-<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>PPH_TELEMETRY_SESSION Session <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>PPH_TELEMETRY_EDGE Edges <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>PPH_TELEMETRY_SESSION Session <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>PPH_TELEMETRY_EDGE Edges <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span> EdgeCount <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span> Item<span class="op">;</span></span>
 <span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Status<span class="op">;</span></span>
 <span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>Status <span class="op">=</span> PhTelemetrySessionCreate<span class="op">(</span>Index<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="dv">10000000</span><span class="bu">ULL</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="op">&amp;</span>Session<span class="op">);</span></span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>Status <span class="op">=</span> <span class="fu">PhTelemetrySessionCreate</span><span class="op">(</span>Index<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="dv">10000000ULL</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="op">&amp;</span>Session<span class="op">);</span></span>
 <span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Status <span class="op">==</span> PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhTelemetryIngestPerfDataFile<span class="op">(</span>Session<span class="op">,</span></span>
+<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhTelemetryIngestPerfDataFile</span><span class="op">(</span>Session<span class="op">,</span></span>
 <span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a>                                           <span class="st">"perf.data"</span><span class="op">,</span></span>
 <span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a>                                           <span class="st">"/abs/path/to/app"</span><span class="op">,</span></span>
 <span id="cb23-14"><a href="#cb23-14" aria-hidden="true" tabindex="-1"></a>                                           <span class="dv">16</span><span class="op">,</span></span>
@@ -1812,12 +1813,12 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 <span id="cb23-18"><a href="#cb23-18" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> <span class="op">(</span>Item <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Item <span class="op">&lt;</span> EdgeCount<span class="op">;</span> Item<span class="op">++)</span> <span class="op">{</span></span>
 <span id="cb23-19"><a href="#cb23-19" aria-hidden="true" tabindex="-1"></a>            <span class="co">// Edges[Item] is sorted by (SrcFuncOrdinal, SrcOffset, DstFuncOrdinal, DstOffset)</span></span>
 <span id="cb23-20"><a href="#cb23-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb23-21"><a href="#cb23-21" aria-hidden="true" tabindex="-1"></a>        PhTelemetryFreeEdges<span class="op">(</span>Edges<span class="op">);</span></span>
-<span id="cb23-22"><a href="#cb23-22" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionWriteScopeFile<span class="op">(</span></span>
+<span id="cb23-21"><a href="#cb23-21" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhTelemetryFreeEdges</span><span class="op">(</span>Edges<span class="op">);</span></span>
+<span id="cb23-22"><a href="#cb23-22" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionWriteScopeFile</span><span class="op">(</span></span>
 <span id="cb23-23"><a href="#cb23-23" aria-hidden="true" tabindex="-1"></a>            Session<span class="op">,</span> <span class="st">"perf.phscope"</span><span class="op">,</span> PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32</span>
 <span id="cb23-24"><a href="#cb23-24" aria-hidden="true" tabindex="-1"></a>        <span class="op">);</span></span>
 <span id="cb23-25"><a href="#cb23-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb23-26"><a href="#cb23-26" aria-hidden="true" tabindex="-1"></a>    PhTelemetrySessionClose<span class="op">(</span>Session<span class="op">);</span></span>
+<span id="cb23-26"><a href="#cb23-26" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhTelemetrySessionClose</span><span class="op">(</span>Session<span class="op">);</span></span>
 <span id="cb23-27"><a href="#cb23-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-3-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-3-2-tab">
@@ -1853,8 +1854,8 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 <section id="sec-telemetry-hook-shim" class="level3">
 <h3 class="anchored" data-anchor-id="sec-telemetry-hook-shim">Exact function-entry hook (<code>libPerfectHashHookShim.so</code>)</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>PhHookRecordEntry<span class="op">(</span></span>
-<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> Va</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhHookRecordEntry</span><span class="op">(</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> Va</span>
 <span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>libPerfectHashHookShim.so</code> exports <code>PhHookRecordEntry</code> plus GCC/Clang’s <code>__cyg_profile_func_enter</code> and <code>__cyg_profile_func_exit</code> callbacks for executables compiled with <code>-finstrument-functions</code> (discovered in Python via <code>find_hook_shim_path()</code>):</p>
 <ul>
@@ -1866,12 +1867,12 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 <section id="sec-telemetry-icall-shim" class="level3">
 <h3 class="anchored" data-anchor-id="sec-telemetry-icall-shim">Multi-threaded Clang indirect-call PGO shim (<code>libPerfectHashIcallPgo.so</code> + <code>IcallPgoAdapter.c</code>)</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>PhIcallPgoFlush<span class="op">(</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhIcallPgoFlush</span><span class="op">(</span></span>
 <span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
 <span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span></span>
-<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>PhIcallPgoFoldCount<span class="op">(</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a><span class="fu">PhIcallPgoFoldCount</span><span class="op">(</span></span>
 <span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
 <span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>libPerfectHashIcallPgo.so</code> coalesces Clang <code>-fprofile-generate</code> indirect-call value updates (<code>__llvm_profile_instrument_target</code> and <code>__llvm_profile_instrument_target_value</code>) inside thread-local hash stripes and flushes one weighted update per distinct <code>(Data, ValueIndex, TargetValue)</code> triple on thread exit:</p>
@@ -1951,8 +1952,8 @@ Table&nbsp;9: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
 <span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="co">// rotates 10 ms epochs and polls retired snapshots (see tests/PhTelemetry/Test.c).</span></span>
 <span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
 <span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> <span class="op">*</span></span>
-<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>TelemetryWorker<span class="op">(</span></span>
-<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">void</span> <span class="op">*</span>Context</span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a><span class="fu">TelemetryWorker</span><span class="op">(</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">void</span> <span class="op">*</span>Context</span>
 <span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_SESSION Session <span class="op">=</span> <span class="op">(</span>PPH_TELEMETRY_SESSION<span class="op">)</span>Context<span class="op">;</span></span>
@@ -1960,10 +1961,10 @@ Table&nbsp;9: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
 <span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Slot<span class="op">;</span></span>
 <span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Slot <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Slot <span class="op">&lt;</span> <span class="dv">256</span><span class="op">;</span> Slot<span class="op">++)</span> <span class="op">{</span></span>
-<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>        Batch<span class="op">[</span>Slot<span class="op">]</span> <span class="op">=</span> <span class="bn">0x401000</span><span class="bu">ULL</span><span class="op">;</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>        Batch<span class="op">[</span>Slot<span class="op">]</span> <span class="op">=</span> <span class="bn">0x401000ULL</span><span class="op">;</span></span>
 <span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhTelemetrySessionPushBatch64<span class="op">(</span>Session<span class="op">,</span> Batch<span class="op">,</span> <span class="dv">256</span><span class="op">);</span></span>
-<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> NULL<span class="op">;</span></span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionPushBatch64</span><span class="op">(</span>Session<span class="op">,</span> Batch<span class="op">,</span> <span class="dv">256</span><span class="op">);</span></span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-4-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-4-2-tab">

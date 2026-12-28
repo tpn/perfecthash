@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-lightbox.js" defer=""></script>
 
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
@@ -852,15 +853,15 @@ Table&nbsp;5: Create flags for <code>PhOnlineRawdogCreateTable32Ex</code>.
 </section>
 <section id="sec-rawdog-abi" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rawdog-abi"><code>PH_ONLINE_RAWDOG_HASH_ABI_VERSION</code></h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhOnlineRawdogGetHashAbiVersion<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> <span class="fu">PhOnlineRawdogGetHashAbiVersion</span><span class="op">(</span><span class="dt">void</span><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Returns the hash ABI that the loaded library implements. The header constant <code>PH_ONLINE_RAWDOG_HASH_ABI_VERSION</code> is <code>2u</code>. Compare the two once at startup when the library is loaded dynamically. A mismatch means the enum values in the header may name different hash routines in the library.</p>
 </section>
 </section>
 <section id="sec-rawdog-open" class="level2">
 <h2 class="anchored" data-anchor-id="sec-rawdog-open">Context lifecycle</h2>
 <p>A context owns the solver state that tables are created from. One context can create many tables.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> PhOnlineRawdogOpen<span class="op">(</span>PH_ONLINE_RAWDOG_CONTEXT <span class="op">**</span>ContextPointer<span class="op">);</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>    PhOnlineRawdogClose<span class="op">(</span>PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> <span class="fu">PhOnlineRawdogOpen</span><span class="op">(</span>PH_ONLINE_RAWDOG_CONTEXT <span class="op">**</span>ContextPointer<span class="op">);</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>    <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-rawdog-open" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rawdog-open-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -911,7 +912,7 @@ Table&nbsp;6: <code>PhOnlineRawdogOpen</code> and <code>PhOnlineRawdogClose</cod
 <h2 class="anchored" data-anchor-id="sec-rawdog-create">Create a table</h2>
 <p>Creation solves an acyclic graph for the key set and returns a table handle. The table works for lookups immediately. Compilation is optional.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>PhOnlineRawdogCreateTable32<span class="op">(</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineRawdogCreateTable32</span><span class="op">(</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context<span class="op">,</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction<span class="op">,</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
@@ -920,7 +921,7 @@ Table&nbsp;6: <code>PhOnlineRawdogOpen</code> and <code>PhOnlineRawdogClose</cod
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>PhOnlineRawdogCreateTable32Ex<span class="op">(</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineRawdogCreateTable32Ex</span><span class="op">(</span></span>
 <span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context<span class="op">,</span></span>
 <span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction<span class="op">,</span></span>
 <span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
@@ -1054,7 +1055,7 @@ Table&nbsp;8: <code>PhOnlineRawdogCreateTable32Ex</code> results.
 <h2 class="anchored" data-anchor-id="sec-rawdog-compile">Compile native lookup code</h2>
 <p>Compilation emits machine code specialized to the table’s seeds, masks and assigned array. Call it once per table when the table will serve more than a handful of lookups.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>PhOnlineRawdogCompileTable<span class="op">(</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineRawdogCompileTable</span><span class="op">(</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context<span class="op">,</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> VectorWidth<span class="op">,</span></span>
@@ -1164,14 +1165,14 @@ Table&nbsp;10: Width fallback chain.
 <h2 class="anchored" data-anchor-id="sec-rawdog-index">Look up keys</h2>
 <p>Lookups are <span class="ph-term-tip" data-ph-tip="unchecked-index">unchecked</span>. For a key from the build set the result is that key’s unique index. For any other key the result is some value below the table size that carries no information. A returned index is never evidence of membership. To reject nonmembers, store the keys in index order and compare, as the <a href="#sec-rawdog-example-order">key-order example</a> does.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>PhOnlineRawdogIndex32<span class="op">(</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineRawdogIndex32</span><span class="op">(</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key<span class="op">,</span></span>
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>Index</span>
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>PhOnlineRawdogIndex32Batch<span class="op">(</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineRawdogIndex32Batch</span><span class="op">(</span></span>
 <span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
 <span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
@@ -1262,7 +1263,7 @@ Table&nbsp;11: Lookup parameters.
 </section>
 <section id="sec-rawdog-release" class="level2">
 <h2 class="anchored" data-anchor-id="sec-rawdog-release">Release a table</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> PhOnlineRawdogReleaseTable<span class="op">(</span>PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> <span class="fu">PhOnlineRawdogReleaseTable</span><span class="op">(</span>PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Frees the table, its assigned array and any compiled code. <code>NULL</code> is a no-op. The caller must make sure no lookup is in flight. After release, the handle and any index results that were pending are invalid. Indexes already stored remain plain integers and stay meaningful only against data you keyed with them.</p>
 </section>
 <section id="sec-rawdog-examples" class="level2">
@@ -1280,29 +1281,29 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineRawdog.h&gt;</span></span>
 <span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">static</span> <span class="dt">const</span> <span class="dt">uint32_t</span> Keys<span class="op">[</span><span class="dv">16</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
 <span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        <span class="dv">1</span><span class="op">,</span> <span class="dv">3</span><span class="op">,</span> <span class="dv">5</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="dv">11</span><span class="op">,</span> <span class="dv">13</span><span class="op">,</span> <span class="dv">17</span><span class="op">,</span> <span class="dv">19</span><span class="op">,</span> <span class="dv">23</span><span class="op">,</span> <span class="dv">29</span><span class="op">,</span> <span class="dv">31</span><span class="op">,</span> <span class="dv">37</span><span class="op">,</span> <span class="dv">41</span><span class="op">,</span> <span class="dv">43</span><span class="op">,</span> <span class="dv">47</span><span class="op">,</span> <span class="dv">53</span><span class="op">,</span></span>
 <span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
-<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seen <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Result<span class="op">;</span></span>
 <span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogOpen<span class="op">(&amp;</span>Context<span class="op">);</span></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogOpen</span><span class="op">(&amp;</span>Context<span class="op">);</span></span>
 <span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogCreateTable32<span class="op">(</span>Context<span class="op">,</span></span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogCreateTable32</span><span class="op">(</span>Context<span class="op">,</span></span>
 <span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>                                         PhOnlineRawdogHashMultiplyShiftR<span class="op">,</span></span>
 <span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>                                         Keys<span class="op">,</span></span>
 <span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>                                         <span class="dv">16</span><span class="op">,</span></span>
 <span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a>                                         <span class="op">&amp;</span>Table<span class="op">);</span></span>
 <span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
-<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>        PhOnlineRawdogClose<span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>Context<span class="op">);</span></span>
 <span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a></span>
@@ -1311,31 +1312,31 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb8-34"><a href="#cb8-34" aria-hidden="true" tabindex="-1"></a>    <span class="co">// The portable path still works, so only other failures are fatal.</span></span>
 <span id="cb8-35"><a href="#cb8-35" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb8-36"><a href="#cb8-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-37"><a href="#cb8-37" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogCompileTable<span class="op">(</span>Context<span class="op">,</span></span>
+<span id="cb8-37"><a href="#cb8-37" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogCompileTable</span><span class="op">(</span>Context<span class="op">,</span></span>
 <span id="cb8-38"><a href="#cb8-38" aria-hidden="true" tabindex="-1"></a>                                        Table<span class="op">,</span></span>
 <span id="cb8-39"><a href="#cb8-39" aria-hidden="true" tabindex="-1"></a>                                        <span class="dv">1</span><span class="op">,</span></span>
 <span id="cb8-40"><a href="#cb8-40" aria-hidden="true" tabindex="-1"></a>                                        PhOnlineRawdogJitMaxIsaAuto<span class="op">);</span></span>
-<span id="cb8-41"><a href="#cb8-41" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Result <span class="op">!=</span> <span class="bn">0xE0040230</span><span class="bu">u</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb8-42"><a href="#cb8-42" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"compile failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
-<span id="cb8-43"><a href="#cb8-43" aria-hidden="true" tabindex="-1"></a>        PhOnlineRawdogReleaseTable<span class="op">(</span>Table<span class="op">);</span></span>
-<span id="cb8-44"><a href="#cb8-44" aria-hidden="true" tabindex="-1"></a>        PhOnlineRawdogClose<span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb8-41"><a href="#cb8-41" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Result <span class="op">!=</span> <span class="bn">0xE0040230u</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-42"><a href="#cb8-42" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"compile failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb8-43"><a href="#cb8-43" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhOnlineRawdogReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb8-44"><a href="#cb8-44" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>Context<span class="op">);</span></span>
 <span id="cb8-45"><a href="#cb8-45" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-46"><a href="#cb8-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb8-47"><a href="#cb8-47" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb8-48"><a href="#cb8-48" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">uint32_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> <span class="dv">16</span><span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
 <span id="cb8-49"><a href="#cb8-49" aria-hidden="true" tabindex="-1"></a>        <span class="dt">uint32_t</span> Index<span class="op">;</span></span>
 <span id="cb8-50"><a href="#cb8-50" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-51"><a href="#cb8-51" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> PhOnlineRawdogIndex32<span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">[</span>i<span class="op">],</span> <span class="op">&amp;</span>Index<span class="op">);</span></span>
+<span id="cb8-51"><a href="#cb8-51" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> <span class="fu">PhOnlineRawdogIndex32</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">[</span>i<span class="op">],</span> <span class="op">&amp;</span>Index<span class="op">);</span></span>
 <span id="cb8-52"><a href="#cb8-52" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">||</span> Index <span class="op">&gt;=</span> <span class="dv">16</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb8-53"><a href="#cb8-53" aria-hidden="true" tabindex="-1"></a>            <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-54"><a href="#cb8-54" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb8-55"><a href="#cb8-55" aria-hidden="true" tabindex="-1"></a>        Seen <span class="op">|=</span> <span class="dv">1</span><span class="bu">u</span> <span class="op">&lt;&lt;</span> Index<span class="op">;</span></span>
-<span id="cb8-56"><a href="#cb8-56" aria-hidden="true" tabindex="-1"></a>        printf<span class="op">(</span><span class="st">"</span><span class="sc">%2u</span><span class="st"> -&gt; </span><span class="sc">%2u\n</span><span class="st">"</span><span class="op">,</span> Keys<span class="op">[</span>i<span class="op">],</span> Index<span class="op">);</span></span>
+<span id="cb8-55"><a href="#cb8-55" aria-hidden="true" tabindex="-1"></a>        Seen <span class="op">|=</span> <span class="dv">1u</span> <span class="op">&lt;&lt;</span> Index<span class="op">;</span></span>
+<span id="cb8-56"><a href="#cb8-56" aria-hidden="true" tabindex="-1"></a>        <span class="fu">printf</span><span class="op">(</span><span class="st">"</span><span class="sc">%2u</span><span class="st"> -&gt; </span><span class="sc">%2u\n</span><span class="st">"</span><span class="op">,</span> Keys<span class="op">[</span>i<span class="op">],</span> Index<span class="op">);</span></span>
 <span id="cb8-57"><a href="#cb8-57" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb8-58"><a href="#cb8-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-59"><a href="#cb8-59" aria-hidden="true" tabindex="-1"></a>    PhOnlineRawdogReleaseTable<span class="op">(</span>Table<span class="op">);</span></span>
-<span id="cb8-60"><a href="#cb8-60" aria-hidden="true" tabindex="-1"></a>    PhOnlineRawdogClose<span class="op">(</span>Context<span class="op">);</span></span>
-<span id="cb8-61"><a href="#cb8-61" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Seen <span class="op">==</span> <span class="bn">0xFFFF</span><span class="bu">u</span> <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb8-59"><a href="#cb8-59" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineRawdogReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb8-60"><a href="#cb8-60" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb8-61"><a href="#cb8-61" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Seen <span class="op">==</span> <span class="bn">0xFFFFu</span> <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-62"><a href="#cb8-62" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The input is ascending and the default order is <code>SORT_KEYS</code>, so the program prints <code>1 -&gt; 0</code>, <code>3 -&gt; 1</code> through <code>53 -&gt; 15</code>.</p>
 </section>
@@ -1347,20 +1348,20 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdlib.h&gt;</span></span>
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineRawdog.h&gt;</span></span>
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define KEY_COUNT </span><span class="dv">4096</span><span class="bu">u</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define KEY_COUNT</span> <span class="dv">4096u</span></span>
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>Keys <span class="op">=</span> malloc<span class="op">(</span>KEY_COUNT <span class="op">*</span> <span class="kw">sizeof</span><span class="op">(*</span>Keys<span class="op">));</span></span>
-<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>Indexes <span class="op">=</span> malloc<span class="op">(</span>KEY_COUNT <span class="op">*</span> <span class="kw">sizeof</span><span class="op">(*</span>Indexes<span class="op">));</span></span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint8_t</span> <span class="op">*</span>Seen <span class="op">=</span> calloc<span class="op">(</span>KEY_COUNT<span class="op">,</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>Keys <span class="op">=</span> <span class="fu">malloc</span><span class="op">(</span>KEY_COUNT <span class="op">*</span> <span class="kw">sizeof</span><span class="op">(*</span>Keys<span class="op">));</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>Indexes <span class="op">=</span> <span class="fu">malloc</span><span class="op">(</span>KEY_COUNT <span class="op">*</span> <span class="kw">sizeof</span><span class="op">(*</span>Indexes<span class="op">));</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint8_t</span> <span class="op">*</span>Seen <span class="op">=</span> <span class="fu">calloc</span><span class="op">(</span>KEY_COUNT<span class="op">,</span> <span class="dv">1</span><span class="op">);</span></span>
 <span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Result<span class="op">;</span></span>
 <span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Failed <span class="op">=</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Keys <span class="op">==</span> NULL <span class="op">||</span> Indexes <span class="op">==</span> NULL <span class="op">||</span> Seen <span class="op">==</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Keys <span class="op">==</span> <span class="cn">NULL</span> <span class="op">||</span> Indexes <span class="op">==</span> <span class="cn">NULL</span> <span class="op">||</span> Seen <span class="op">==</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
 <span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a></span>
@@ -1369,14 +1370,14 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">uint32_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> KEY_COUNT<span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
-<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> i <span class="op">*</span> <span class="dv">2654435761</span><span class="bu">u</span><span class="op">;</span></span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> i <span class="op">*</span> <span class="dv">2654435761u</span><span class="op">;</span></span>
 <span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhOnlineRawdogOpen<span class="op">(&amp;</span>Context<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhOnlineRawdogOpen</span><span class="op">(&amp;</span>Context<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
 <span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogCreateTable32Ex<span class="op">(</span></span>
+<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogCreateTable32Ex</span><span class="op">(</span></span>
 <span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>        Context<span class="op">,</span></span>
 <span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>        PhOnlineRawdogHashMultiplyShiftRX<span class="op">,</span></span>
 <span id="cb9-38"><a href="#cb9-38" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">,</span></span>
@@ -1384,16 +1385,16 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb9-40"><a href="#cb9-40" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE<span class="op">,</span></span>
 <span id="cb9-41"><a href="#cb9-41" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>Table<span class="op">);</span></span>
 <span id="cb9-42"><a href="#cb9-42" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb9-43"><a href="#cb9-43" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb9-43"><a href="#cb9-43" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
 <span id="cb9-44"><a href="#cb9-44" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
 <span id="cb9-45"><a href="#cb9-45" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb9-46"><a href="#cb9-46" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-47"><a href="#cb9-47" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogCompileTable<span class="op">(</span>Context<span class="op">,</span></span>
+<span id="cb9-47"><a href="#cb9-47" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogCompileTable</span><span class="op">(</span>Context<span class="op">,</span></span>
 <span id="cb9-48"><a href="#cb9-48" aria-hidden="true" tabindex="-1"></a>                                        Table<span class="op">,</span></span>
 <span id="cb9-49"><a href="#cb9-49" aria-hidden="true" tabindex="-1"></a>                                        <span class="dv">16</span><span class="op">,</span></span>
 <span id="cb9-50"><a href="#cb9-50" aria-hidden="true" tabindex="-1"></a>                                        PhOnlineRawdogJitMaxIsaAuto<span class="op">);</span></span>
-<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Result <span class="op">!=</span> <span class="bn">0xE0040230</span><span class="bu">u</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb9-52"><a href="#cb9-52" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"compile failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Result <span class="op">!=</span> <span class="bn">0xE0040230u</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb9-52"><a href="#cb9-52" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"compile failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
 <span id="cb9-53"><a href="#cb9-53" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
 <span id="cb9-54"><a href="#cb9-54" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb9-55"><a href="#cb9-55" aria-hidden="true" tabindex="-1"></a></span>
@@ -1402,7 +1403,7 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb9-58"><a href="#cb9-58" aria-hidden="true" tabindex="-1"></a>    <span class="co">// multiple of 16 finishes with a scalar tail.</span></span>
 <span id="cb9-59"><a href="#cb9-59" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb9-60"><a href="#cb9-60" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogIndex32Batch<span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> KEY_COUNT<span class="op">,</span> Indexes<span class="op">);</span></span>
+<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogIndex32Batch</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> KEY_COUNT<span class="op">,</span> Indexes<span class="op">);</span></span>
 <span id="cb9-62"><a href="#cb9-62" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb9-63"><a href="#cb9-63" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
 <span id="cb9-64"><a href="#cb9-64" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
@@ -1415,11 +1416,11 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb9-71"><a href="#cb9-71" aria-hidden="true" tabindex="-1"></a>    Failed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb9-72"><a href="#cb9-72" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-73"><a href="#cb9-73" aria-hidden="true" tabindex="-1"></a>End<span class="op">:</span></span>
-<span id="cb9-74"><a href="#cb9-74" aria-hidden="true" tabindex="-1"></a>    PhOnlineRawdogReleaseTable<span class="op">(</span>Table<span class="op">);</span></span>
-<span id="cb9-75"><a href="#cb9-75" aria-hidden="true" tabindex="-1"></a>    PhOnlineRawdogClose<span class="op">(</span>Context<span class="op">);</span></span>
-<span id="cb9-76"><a href="#cb9-76" aria-hidden="true" tabindex="-1"></a>    free<span class="op">(</span>Seen<span class="op">);</span></span>
-<span id="cb9-77"><a href="#cb9-77" aria-hidden="true" tabindex="-1"></a>    free<span class="op">(</span>Indexes<span class="op">);</span></span>
-<span id="cb9-78"><a href="#cb9-78" aria-hidden="true" tabindex="-1"></a>    free<span class="op">(</span>Keys<span class="op">);</span></span>
+<span id="cb9-74"><a href="#cb9-74" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineRawdogReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb9-75"><a href="#cb9-75" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb9-76"><a href="#cb9-76" aria-hidden="true" tabindex="-1"></a>    <span class="fu">free</span><span class="op">(</span>Seen<span class="op">);</span></span>
+<span id="cb9-77"><a href="#cb9-77" aria-hidden="true" tabindex="-1"></a>    <span class="fu">free</span><span class="op">(</span>Indexes<span class="op">);</span></span>
+<span id="cb9-78"><a href="#cb9-78" aria-hidden="true" tabindex="-1"></a>    <span class="fu">free</span><span class="op">(</span>Keys<span class="op">);</span></span>
 <span id="cb9-79"><a href="#cb9-79" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Failed<span class="op">;</span></span>
 <span id="cb9-80"><a href="#cb9-80" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The multiplier is odd, so the 4096 products are distinct modulo 2<sup>32</sup> and <code>i == 0</code> yields key <code>0</code>. <code>FASTRANGE</code> supplies the two banks that key <code>0</code> needs.</p>
@@ -1431,7 +1432,7 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span></span>
 <span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineRawdog.h&gt;</span></span>
 <span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define OPCODE_COUNT </span><span class="dv">6</span><span class="bu">u</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define OPCODE_COUNT</span> <span class="dv">6u</span></span>
 <span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">const</span> <span class="dt">uint32_t</span> Opcodes<span class="op">[</span>OPCODE_COUNT<span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
 <span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>    <span class="bn">0x9000</span><span class="op">,</span> <span class="bn">0x0F05</span><span class="op">,</span> <span class="bn">0x00C3</span><span class="op">,</span> <span class="bn">0x0F0B</span><span class="op">,</span> <span class="bn">0x00CC</span><span class="op">,</span> <span class="bn">0x00F4</span><span class="op">,</span></span>
@@ -1442,15 +1443,15 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
 <span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span></span>
-<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>NameOf<span class="op">(</span></span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a><span class="fu">NameOf</span><span class="op">(</span></span>
 <span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Opcode</span>
 <span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Index<span class="op">;</span></span>
 <span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhOnlineRawdogIndex32<span class="op">(</span>Table<span class="op">,</span> Opcode<span class="op">,</span> <span class="op">&amp;</span>Index<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> NULL<span class="op">;</span></span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhOnlineRawdogIndex32</span><span class="op">(</span>Table<span class="op">,</span> Opcode<span class="op">,</span> <span class="op">&amp;</span>Index<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
@@ -1459,24 +1460,24 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb10-31"><a href="#cb10-31" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-32"><a href="#cb10-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Index <span class="op">&gt;=</span> OPCODE_COUNT <span class="op">||</span> Opcodes<span class="op">[</span>Index<span class="op">]</span> <span class="op">!=</span> Opcode<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb10-33"><a href="#cb10-33" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> NULL<span class="op">;</span></span>
+<span id="cb10-33"><a href="#cb10-33" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb10-34"><a href="#cb10-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb10-35"><a href="#cb10-35" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Names<span class="op">[</span>Index<span class="op">];</span></span>
 <span id="cb10-36"><a href="#cb10-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb10-37"><a href="#cb10-37" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-38"><a href="#cb10-38" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb10-39"><a href="#cb10-39" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb10-39"><a href="#cb10-39" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb10-40"><a href="#cb10-40" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb10-41"><a href="#cb10-41" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb10-42"><a href="#cb10-42" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb10-41"><a href="#cb10-41" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_CONTEXT <span class="op">*</span>Context <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb10-42"><a href="#cb10-42" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_RAWDOG_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb10-43"><a href="#cb10-43" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Name<span class="op">;</span></span>
 <span id="cb10-44"><a href="#cb10-44" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Result<span class="op">;</span></span>
 <span id="cb10-45"><a href="#cb10-45" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-46"><a href="#cb10-46" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhOnlineRawdogOpen<span class="op">(&amp;</span>Context<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb10-46"><a href="#cb10-46" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhOnlineRawdogOpen</span><span class="op">(&amp;</span>Context<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb10-47"><a href="#cb10-47" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb10-48"><a href="#cb10-48" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb10-49"><a href="#cb10-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-50"><a href="#cb10-50" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineRawdogCreateTable32Ex<span class="op">(</span></span>
+<span id="cb10-50"><a href="#cb10-50" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineRawdogCreateTable32Ex</span><span class="op">(</span></span>
 <span id="cb10-51"><a href="#cb10-51" aria-hidden="true" tabindex="-1"></a>        Context<span class="op">,</span></span>
 <span id="cb10-52"><a href="#cb10-52" aria-hidden="true" tabindex="-1"></a>        PhOnlineRawdogHashMultiplyShiftR<span class="op">,</span></span>
 <span id="cb10-53"><a href="#cb10-53" aria-hidden="true" tabindex="-1"></a>        Opcodes<span class="op">,</span></span>
@@ -1484,18 +1485,18 @@ Table&nbsp;11: Lookup parameters.
 <span id="cb10-55"><a href="#cb10-55" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER<span class="op">,</span></span>
 <span id="cb10-56"><a href="#cb10-56" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>Table<span class="op">);</span></span>
 <span id="cb10-57"><a href="#cb10-57" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb10-58"><a href="#cb10-58" aria-hidden="true" tabindex="-1"></a>        PhOnlineRawdogClose<span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb10-58"><a href="#cb10-58" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>Context<span class="op">);</span></span>
 <span id="cb10-59"><a href="#cb10-59" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb10-60"><a href="#cb10-60" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb10-61"><a href="#cb10-61" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-62"><a href="#cb10-62" aria-hidden="true" tabindex="-1"></a>    Name <span class="op">=</span> NameOf<span class="op">(</span>Table<span class="op">,</span> <span class="bn">0x0F05</span><span class="op">);</span></span>
-<span id="cb10-63"><a href="#cb10-63" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"0x0F05 -&gt; </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span> Name <span class="op">?</span> Name <span class="op">:</span> <span class="st">"(miss)"</span><span class="op">);</span>   <span class="co">// syscall</span></span>
+<span id="cb10-62"><a href="#cb10-62" aria-hidden="true" tabindex="-1"></a>    Name <span class="op">=</span> <span class="fu">NameOf</span><span class="op">(</span>Table<span class="op">,</span> <span class="bn">0x0F05</span><span class="op">);</span></span>
+<span id="cb10-63"><a href="#cb10-63" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"0x0F05 -&gt; </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span> Name <span class="op">?</span> Name <span class="op">:</span> <span class="st">"(miss)"</span><span class="op">);</span>   <span class="co">// syscall</span></span>
 <span id="cb10-64"><a href="#cb10-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-65"><a href="#cb10-65" aria-hidden="true" tabindex="-1"></a>    Name <span class="op">=</span> NameOf<span class="op">(</span>Table<span class="op">,</span> <span class="bn">0x1234</span><span class="op">);</span></span>
-<span id="cb10-66"><a href="#cb10-66" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"0x1234 -&gt; </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span> Name <span class="op">?</span> Name <span class="op">:</span> <span class="st">"(miss)"</span><span class="op">);</span>   <span class="co">// (miss)</span></span>
+<span id="cb10-65"><a href="#cb10-65" aria-hidden="true" tabindex="-1"></a>    Name <span class="op">=</span> <span class="fu">NameOf</span><span class="op">(</span>Table<span class="op">,</span> <span class="bn">0x1234</span><span class="op">);</span></span>
+<span id="cb10-66"><a href="#cb10-66" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"0x1234 -&gt; </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span> Name <span class="op">?</span> Name <span class="op">:</span> <span class="st">"(miss)"</span><span class="op">);</span>   <span class="co">// (miss)</span></span>
 <span id="cb10-67"><a href="#cb10-67" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-68"><a href="#cb10-68" aria-hidden="true" tabindex="-1"></a>    PhOnlineRawdogReleaseTable<span class="op">(</span>Table<span class="op">);</span></span>
-<span id="cb10-69"><a href="#cb10-69" aria-hidden="true" tabindex="-1"></a>    PhOnlineRawdogClose<span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb10-68"><a href="#cb10-68" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineRawdogReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb10-69"><a href="#cb10-69" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineRawdogClose</span><span class="op">(</span>Context<span class="op">);</span></span>
 <span id="cb10-70"><a href="#cb10-70" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb10-71"><a href="#cb10-71" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>With <code>SORT_KEYS</code> the same program would need <code>Names</code> rearranged into ascending opcode order. With <code>KEYS_ARE_SORTED</code> the caller promises that order up front and the library skips its sort.</p>

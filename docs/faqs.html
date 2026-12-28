@@ -74,12 +74,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -111,6 +111,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
+<script src="assets/ph-lightbox.js" defer=""></script>
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -597,7 +598,7 @@ window.Quarto = {
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(table.index(<span class="dv">0</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> PhOnlineJitCreateTable32Ex<span class="op">(</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    Context<span class="op">,</span> PhOnlineJitHashMultiplyShiftRX<span class="op">,</span> Keys<span class="op">,</span> Count<span class="op">,</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span> <span class="op">&amp;</span>Table<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
@@ -653,8 +654,8 @@ v = \left\lfloor \frac{h \cdot B}{2^{32}} \right\rfloor
 \]</span></p>
 <p>After a shift by <code>R</code>, <code>h</code> is below <code>2^(32-R)</code>. Only about the first <code>B / 2^R</code> vertices would be reachable. With <code>B = 65,536</code> and <code>R = 6</code>, that is 1,024 vertices and an unsolvable graph.</p>
 <p>A rotate keeps all 32 bits and moves useful ones to the top. The FastRange form of <code>MultiplyShiftR</code> is:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>v1 <span class="op">=</span> mulhi32<span class="op">(</span>rotr32<span class="op">(</span>Key <span class="op">*</span> Seed1<span class="op">,</span> R1<span class="op">),</span> B1<span class="op">);</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>v2 <span class="op">=</span> mulhi32<span class="op">(</span>rotr32<span class="op">(</span>Key <span class="op">*</span> Seed2<span class="op">,</span> R2<span class="op">),</span> B2<span class="op">)</span> <span class="op">+</span> B1<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>v1 <span class="op">=</span> <span class="fu">mulhi32</span><span class="op">(</span><span class="fu">rotr32</span><span class="op">(</span>Key <span class="op">*</span> Seed1<span class="op">,</span> R1<span class="op">),</span> B1<span class="op">);</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>v2 <span class="op">=</span> <span class="fu">mulhi32</span><span class="op">(</span><span class="fu">rotr32</span><span class="op">(</span>Key <span class="op">*</span> Seed2<span class="op">,</span> R2<span class="op">),</span> B2<span class="op">)</span> <span class="op">+</span> B1<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>That is the same formula <code>Mulshrolate2RX</code> uses. The two IDs differ only in which bytes of <code>Seed3</code> hold the rotate counts: bytes 1 and 2 for <code>MultiplyShiftR</code>, bytes 2 and 3 for <code>Mulshrolate2RX</code>. Pick either one. There is no speed reason to benchmark both.</p>
 </section>
 <section id="faq-why-prewhitened-aes-works" class="level3" data-ph-filter-item="" data-group="solver" data-search="AES hardware AESENC VAES AESE AESMC Scratch pre-whitening PILOT_AES PH_STRING_CREATE_FLAG_AES SplitMix64 rotr64">
@@ -715,9 +716,9 @@ PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)</code
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>Verify<span class="op">.</span>NumberOfSlots <span class="op">=</span> Count<span class="op">;</span></span>
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>Verify<span class="op">.</span>Keys <span class="op">=</span> SlotKeys<span class="op">;</span></span>
 <span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> PhOnlineJitLookupExact32<span class="op">(</span>Table<span class="op">,</span> <span class="op">&amp;</span>Query<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="op">&amp;</span>Verify<span class="op">,</span> <span class="op">&amp;</span>Slot<span class="op">);</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitLookupExact32</span><span class="op">(</span>Table<span class="op">,</span> <span class="op">&amp;</span>Query<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="op">&amp;</span>Verify<span class="op">,</span> <span class="op">&amp;</span>Slot<span class="op">);</span></span>
 <span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">&gt;=</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> Slot <span class="op">!=</span> UINT32_MAX<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    Use<span class="op">(</span>Payloads<span class="op">[</span>Slot<span class="op">]);</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Use</span><span class="op">(</span>Payloads<span class="op">[</span>Slot<span class="op">]);</span></span>
 <span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A miss is a normal answer. The function still returns success. Use unchecked calls when the key set is closed: an enum, a compiler-generated symbol table, or a dictionary-encoded column.</p>
 </section>
@@ -992,8 +993,8 @@ PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)</code
   034E  the condition</code></pre>
 <p>You can triage a raw number from a crash dump or a log line by its first digit. You can search it on this site. You can branch on it in code without parsing English.</p>
 <p>The number names the condition. <code>PH_ERROR</code> supplies the place:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> PH_E_INVARIANT_CHECK_FAILED<span class="op">;</span></span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>PH_ERROR<span class="op">(</span>PrepareGraphInfoChm01_FewerEdgesThanKeys<span class="op">,</span> Result<span class="op">);</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> <span class="cn">PH_E_INVARIANT_CHECK_FAILED</span><span class="op">;</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PH_ERROR</span><span class="op">(</span>PrepareGraphInfoChm01_FewerEdgesThanKeys<span class="op">,</span> Result<span class="op">);</span></span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="cf">goto</span> Error<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>That logs the site name, <code>__FILE__</code>, <code>__LINE__</code>, the hex value and the message text. One rare failure in a thousand-table bulk run then identifies itself in a single log line, with no reproduction needed.</p>
 <p>The cost is one entry in <code>PerfectHashErrors.mc</code> per condition and the habit of writing it. The habit pays twice. An author who must name a failure has to decide what the failure is.</p>
@@ -1052,11 +1053,11 @@ PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)</code
 </tr>
 </tbody>
 </table>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>_Use_decl_annotations_</span>
-<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>HRESULT</span>
-<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>PerfectHashContextSetMaximumConcurrency<span class="op">(</span></span>
-<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_CONTEXT Context<span class="op">,</span></span>
-<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    ULONG MaximumConcurrency</span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="at">_Use_decl_annotations_</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="dt">HRESULT</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PerfectHashContextSetMaximumConcurrency</span><span class="op">(</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">PPERFECT_HASH_CONTEXT</span> Context<span class="op">,</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> MaximumConcurrency</span>
 <span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a><span class="co">/*++</span></span>
 <span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a></span>
@@ -1182,11 +1183,11 @@ PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)</code
 <p>Until the table is recompiled or released, whichever comes first. You borrow it and never free it.</p>
 <p>The pointer is the address of the generated code itself. Calling it skips the argument checks and dispatch in <code>PhOnlineJitIndex32</code>, which matters for one-at-a-time lookups in a hot path:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_INDEX32_FN Index32<span class="op">;</span>      <span class="co">/* uint32_t (*)(uint32_t Key) */</span></span>
-<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> PhOnlineJitGetScalarIndex32Function<span class="op">(</span>Table<span class="op">,</span> <span class="op">&amp;</span>Index32<span class="op">);</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitGetScalarIndex32Function</span><span class="op">(</span>Table<span class="op">,</span> <span class="op">&amp;</span>Index32<span class="op">);</span></span>
 <span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
 <span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>Slot <span class="op">=</span> Index32<span class="op">(</span>Key<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>Slot <span class="op">=</span> <span class="fu">Index32</span><span class="op">(</span>Key<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Three rules:</p>
 <ol type="1">
 <li>Fetch it again after each successful compile. A cached copy points at freed code.</li>
@@ -1361,8 +1362,8 @@ W = 4:   rank 0 -&gt; 1, 5, 9, ...     rank 1 -&gt; 2, 6, 10, ...
 <p>For exact strings, the builder picks up to eight byte positions that separate your set well and mixes them with the length into a 32-bit code. A CHM table maps codes to slots. If two strings share a code, they share a slot, and the slot holds a short row range. The final full-length comparison decides. A collision costs one extra compare and never a wrong answer. A miss returns <code>PH_STRING_MISS</code> (<code>UINT32_MAX</code>).</p>
 <p>For prefixes, <span class="ph-term-tip" data-ph-tip="phprefix"><code>PhPrefix</code></span> answers “which stored key is the longest (or shortest) prefix of this text?” It groups keys by length. Lengths 0 to 2 use direct tables. For the rest, up to eight 256-entry columns of 64-bit masks (2 KiB each) rule out most lengths with a few loads and ANDs. The survivors are probed, several at a time with SIMD, and verified byte for byte.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>PH_STRING_VIEW Query <span class="op">=</span> <span class="op">{</span> Text<span class="op">,</span> Length <span class="op">};</span></span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>Row <span class="op">=</span> PhStringFind<span class="op">(</span>Dictionary<span class="op">,</span> Query<span class="op">);</span></span>
-<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>Row <span class="op">=</span> PhPrefixLongest<span class="op">(</span>Prefixes<span class="op">,</span> Query<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>Row <span class="op">=</span> <span class="fu">PhStringFind</span><span class="op">(</span>Dictionary<span class="op">,</span> Query<span class="op">);</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>Row <span class="op">=</span> <span class="fu">PhPrefixLongest</span><span class="op">(</span>Prefixes<span class="op">,</span> Query<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>For nested network prefixes such as IPv6 routes, a multibit trie is a better structure. See <a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a>.</p>
 </section>
 <section id="faq-systemverilog-asymmetric-lutram-bram" class="level3" data-ph-filter-item="" data-group="targets" data-search="FPGA RTL Verilog LUTRAM BRAM distributed RAM asymmetric II=1 synthesis Vivado Yosys">

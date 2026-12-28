@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-lightbox.js" defer=""></script>
 
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
@@ -693,14 +694,14 @@ Table&nbsp;2: Severity prefixes and their encodings.
 </figure>
 </div>
 <p>To decode <code>0xE0040211</code> by hand: the top nibble <code>0xE</code> is binary <code>1110</code>, so the severity is <code>0x3</code> (Fail) and the customer bit is set. The next twelve bits are <code>0x004</code>. The low word is <code>0x0211</code>, which is <code>MessageId=0x211</code> in the message file.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_SEVERITY</span><span class="op">(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp">   </span><span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp"> </span><span class="op">&gt;&gt;</span><span class="pp"> </span><span class="dv">30</span><span class="op">)</span><span class="pp"> </span><span class="op">&amp;</span><span class="pp"> </span><span class="bn">0x3</span><span class="bu">u</span><span class="op">)</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_CUSTOMER</span><span class="op">(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp">   </span><span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp"> </span><span class="op">&gt;&gt;</span><span class="pp"> </span><span class="dv">29</span><span class="op">)</span><span class="pp"> </span><span class="op">&amp;</span><span class="pp"> </span><span class="bn">0x1</span><span class="bu">u</span><span class="op">)</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_FACILITY</span><span class="op">(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp">   </span><span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp"> </span><span class="op">&gt;&gt;</span><span class="pp"> </span><span class="dv">16</span><span class="op">)</span><span class="pp"> </span><span class="op">&amp;</span><span class="pp"> </span><span class="bn">0xFFF</span><span class="bu">u</span><span class="op">)</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_CODE</span><span class="op">(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp">       </span><span class="op">((</span><span class="dt">uint32_t</span><span class="op">)(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp"> </span><span class="op">&amp;</span><span class="pp"> </span><span class="bn">0xFFFF</span><span class="bu">u</span><span class="op">)</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_SEVERITY</span><span class="op">(</span>Hr<span class="op">)</span>   <span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span>Hr<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">)</span> <span class="op">&amp;</span> <span class="bn">0x3u</span><span class="op">)</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_CUSTOMER</span><span class="op">(</span>Hr<span class="op">)</span>   <span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span>Hr<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">29</span><span class="op">)</span> <span class="op">&amp;</span> <span class="bn">0x1u</span><span class="op">)</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_FACILITY</span><span class="op">(</span>Hr<span class="op">)</span>   <span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span>Hr<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">16</span><span class="op">)</span> <span class="op">&amp;</span> <span class="bn">0xFFFu</span><span class="op">)</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_CODE</span><span class="op">(</span>Hr<span class="op">)</span>       <span class="op">((</span><span class="dt">uint32_t</span><span class="op">)(</span>Hr<span class="op">)</span> <span class="op">&amp;</span> <span class="bn">0xFFFFu</span><span class="op">)</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="co">/* True for every PH_S_*, PH_I_* and PH_E_* value. */</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_IS_PERFECTHASH</span><span class="op">(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp"> </span><span class="op">\</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="pp">    </span><span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span><span class="pp">Hr</span><span class="op">)</span><span class="pp"> </span><span class="op">&amp;</span><span class="pp"> </span><span class="bn">0x2FFF0000</span><span class="bu">u</span><span class="op">)</span><span class="pp"> </span><span class="op">==</span><span class="pp"> </span><span class="bn">0x20040000</span><span class="bu">u</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HR_IS_PERFECTHASH</span><span class="op">(</span>Hr<span class="op">)</span> <span class="sc">\</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">(((</span><span class="dt">uint32_t</span><span class="op">)(</span>Hr<span class="op">)</span> <span class="op">&amp;</span> <span class="bn">0x2FFF0000u</span><span class="op">)</span> <span class="op">==</span> <span class="bn">0x20040000u</span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="sec-errors-s-ok" class="level3">
 <h3 class="anchored" data-anchor-id="sec-errors-s-ok">Compare against <code>S_OK</code></h3>
 <p><code>SUCCEEDED(hr)</code> and <code>hr &gt;= 0</code> test only bit 31. Informational codes have bit 31 clear, so both tests report success for <code>PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code>, <code>PH_I_OUT_OF_MEMORY</code> and every other <code>PH_I_*</code> value. Each of those results means that no usable table exists.</p>
@@ -860,10 +861,10 @@ Table&nbsp;4: Informational results as the online API reports them.
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineJit.h&gt;</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="co">/* Values from PerfectHashErrors.h, as int32_t. */</span></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_E_DUPLICATE_KEYS_DETECTED_I32 </span><span class="op">((</span><span class="dt">int32_t</span><span class="op">)</span><span class="bn">0xE0040211</span><span class="bu">u</span><span class="op">)</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_E_DUPLICATE_KEYS_DETECTED_I32</span> <span class="op">((</span><span class="dt">int32_t</span><span class="op">)</span><span class="bn">0xE0040211u</span><span class="op">)</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>BuildTable<span class="op">(</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">BuildTable</span><span class="op">(</span></span>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CONTEXT <span class="op">*</span>Context<span class="op">,</span></span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> NumberOfKeys<span class="op">,</span></span>
@@ -872,7 +873,7 @@ Table&nbsp;4: Informational results as the online API reports them.
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Result<span class="op">;</span></span>
 <span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineJitCreateTable32Ex<span class="op">(</span>Context<span class="op">,</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span>Context<span class="op">,</span></span>
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>                                        PhOnlineJitHashMultiplyShiftRX<span class="op">,</span></span>
 <span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>                                        Keys<span class="op">,</span></span>
 <span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>                                        NumberOfKeys<span class="op">,</span></span>
@@ -886,11 +887,11 @@ Table&nbsp;4: Informational results as the online API reports them.
 <span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">case</span> PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED<span class="op">:</span></span>
 <span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>            <span class="co">/* Retry with XorShiftMultiplyRX or a larger attempt limit. */</span></span>
 <span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
-<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>        <span class="cf">case</span> PH_E_DUPLICATE_KEYS_DETECTED_I32<span class="op">:</span></span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>        <span class="cf">case</span> <span class="cn">PH_E_DUPLICATE_KEYS_DETECTED_I32</span><span class="op">:</span></span>
 <span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>            <span class="co">/* Remove repeated keys from the input. */</span></span>
 <span id="cb2-34"><a href="#cb2-34" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
 <span id="cb2-35"><a href="#cb2-35" aria-hidden="true" tabindex="-1"></a>        <span class="cf">default</span><span class="op">:</span></span>
-<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>            fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x%08"</span> PRIX32 <span class="st">"</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb2-36"><a href="#cb2-36" aria-hidden="true" tabindex="-1"></a>            <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x%08"</span> PRIX32 <span class="st">"</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span></span>
 <span id="cb2-37"><a href="#cb2-37" aria-hidden="true" tabindex="-1"></a>                    <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Result<span class="op">);</span></span>
 <span id="cb2-38"><a href="#cb2-38" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
 <span id="cb2-39"><a href="#cb2-39" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>

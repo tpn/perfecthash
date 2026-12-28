@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-lightbox.js" defer=""></script>
 
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
@@ -795,21 +796,21 @@ Table&nbsp;4: PhDict layouts. Byte counts exclude the pilot and remap arrays and
 <section id="sec-phdict-build" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phdict-build">Build</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>PhDictBuild32<span class="op">(</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    _In_reads_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows<span class="op">,</span></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Layout<span class="op">,</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    _Outptr_result_maybenull_ PPH_DICT <span class="op">*</span>DictPointer</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictBuild32</span><span class="op">(</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows<span class="op">,</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Layout<span class="op">,</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Outptr_result_maybenull_</span> PPH_DICT <span class="op">*</span>DictPointer</span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>PhDictBuild64<span class="op">(</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    _In_reads_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows<span class="op">,</span></span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Layout<span class="op">,</span></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    _Outptr_result_maybenull_ PPH_DICT <span class="op">*</span>DictPointer</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictBuild64</span><span class="op">(</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows<span class="op">,</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Layout<span class="op">,</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Outptr_result_maybenull_</span> PPH_DICT <span class="op">*</span>DictPointer</span>
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-phdict-build" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -873,21 +874,21 @@ Table&nbsp;5: Build parameters.
 <section id="sec-phdict-open" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phdict-open">Open and close</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>PhDictOpenBuffer<span class="op">(</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    _In_reads_bytes_<span class="op">(</span>Size<span class="op">)</span> <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Bytes<span class="op">,</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Size<span class="op">,</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    _Outptr_result_maybenull_ PPH_DICT <span class="op">*</span>DictPointer</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictOpenBuffer</span><span class="op">(</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_bytes_</span><span class="op">(</span>Size<span class="op">)</span> <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Bytes<span class="op">,</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Size<span class="op">,</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Outptr_result_maybenull_</span> PPH_DICT <span class="op">*</span>DictPointer</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>PhDictOpenFile<span class="op">(</span></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    _Outptr_result_maybenull_ PPH_DICT <span class="op">*</span>DictPointer</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictOpenFile</span><span class="op">(</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Outptr_result_maybenull_</span> PPH_DICT <span class="op">*</span>DictPointer</span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>PhDictClose<span class="op">(</span></span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_DICT Dict</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictClose</span><span class="op">(</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_DICT Dict</span>
 <span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>PhDictOpenBuffer</code> borrows an image that is already in memory: a <code>mmap</code> you manage, a blob compiled into the binary, a region of a larger container file. It copies nothing.</p>
 <p><code>PhDictOpenFile</code> maps a file read-only and owns the mapping. This is the <span class="ph-term-tip" data-ph-tip="mmap-sidecar">memory-mapped sidecar</span> pattern: pages load on demand and processes that open the same file share them.</p>
@@ -955,15 +956,15 @@ Table&nbsp;6: Open and close parameters.
 <section id="sec-phdict-write" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phdict-write">Save and borrow the image</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>PhDictWriteFile<span class="op">(</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    _In_z_ <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictWriteFile</span><span class="op">(</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path</span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>PhDictBytes<span class="op">(</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    _Out_opt_ <span class="dt">size_t</span> <span class="op">*</span>Size</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictBytes</span><span class="op">(</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_opt_</span> <span class="dt">size_t</span> <span class="op">*</span>Size</span>
 <span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>PhDictWriteFile</code> publishes the current image by replacement: it writes a sibling file in the same directory, then renames it over <code>Path</code>. Readers that have the old file mapped keep reading the old bytes. It copies the image verbatim, so the format version and layout are preserved.</p>
 <p><code>PhDictBytes</code> returns a pointer into the owned, borrowed or mapped image and, through the optional <code>Size</code>, its length. Use it to embed the image in another container or to send it over a socket. The pointer expires when the dictionary is closed.</p>
@@ -1003,8 +1004,8 @@ Table&nbsp;7: Publication by platform.
 <section id="sec-phdict-compile" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phdict-compile">Compile</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>PhDictCompile<span class="op">(</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    _Inout_ PPH_DICT Dict</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictCompile</span><span class="op">(</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_DICT Dict</span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Optional. Installs a native RawDog batch probe with a 32-key prefetch ring (<span class="ph-term-tip" data-ph-tip="d32-prefetch">D32</span>) for <code>PhDictFindBatch32</code> and <code>PhDictFindBatch64</code>. It does not solve again. It copies the pilot and remap arrays, validates remap values, and compiles at width 16. Scalar lookups always use the portable probe. Compilation changes batches only.</p>
 <p>Call it before readers start, or stop them first. Compile and close are exclusive with lookups. Calling it again on a compiled dictionary succeeds without doing work.</p>
@@ -1013,31 +1014,31 @@ Table&nbsp;7: Publication by platform.
 <section id="sec-phdict-find" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phdict-find">Query</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>PhDictFind32<span class="op">(</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Key</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictFind32</span><span class="op">(</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Key</span>
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>PhDictFind64<span class="op">(</span></span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint64_t</span> Key</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictFind64</span><span class="op">(</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> Key</span>
 <span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>PhDictFindBatch32<span class="op">(</span></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>    _Out_writes_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows</span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictFindBatch32</span><span class="op">(</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>    <span class="fu">_Out_writes_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows</span>
 <span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>PhDictFindBatch64<span class="op">(</span></span>
-<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    _Out_writes_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows</span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictFindBatch64</span><span class="op">(</span></span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint64_t</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    <span class="fu">_Out_writes_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Rows</span>
 <span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-phdict-find" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1116,9 +1117,9 @@ Table&nbsp;8: Query parameters.
 <span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_DICT_SPLIT_VIEW<span class="op">,</span> <span class="op">*</span>PPH_DICT_SPLIT_VIEW<span class="op">;</span></span>
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>PhDictGetSplitView<span class="op">(</span></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    _In_ PCPH_DICT Dict<span class="op">,</span></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    _Out_ PPH_DICT_SPLIT_VIEW View</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a><span class="fu">PhDictGetSplitView</span><span class="op">(</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PCPH_DICT Dict<span class="op">,</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_DICT_SPLIT_VIEW View</span>
 <span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Borrows the three sections of a <code>PH_DICT_LAYOUT_SPLIT</code> dictionary together with a CompactPilot descriptor. The result has the shape that <code>perfecthash::cuda::device_view</code> consumes: copy <code>Table</code>, <code>Keys</code> and <code>Rows</code> to device memory (or map them where the device can read them), then build a <span class="ph-term-tip" data-ph-tip="device-view">device view</span> from the descriptor and the device addresses. See <a href="../api/cpp-and-cuda.html#sec-api-cuda-device-view">C++17 and CUDA</a>.</p>
 <ul>
@@ -1240,21 +1241,21 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhDict.h&gt;</span></span>
 <span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Keys<span class="op">[</span><span class="dv">3</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">17</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> UINT32_MAX <span class="op">};</span></span>
 <span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> Queries<span class="op">[</span><span class="dv">4</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span><span class="op">,</span> <span class="dv">17</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> UINT32_MAX <span class="op">};</span></span>
 <span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Rows<span class="op">[</span><span class="dv">4</span><span class="op">];</span></span>
-<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Dict <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Dict <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Status<span class="op">;</span></span>
 <span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>    <span class="co">// NULL rows: each key's row is its input position.</span></span>
 <span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhDictBuild32<span class="op">(</span>Keys<span class="op">,</span> NULL<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> PH_DICT_LAYOUT_SPLIT<span class="op">,</span> <span class="op">&amp;</span>Dict<span class="op">);</span></span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhDictBuild32</span><span class="op">(</span>Keys<span class="op">,</span> <span class="cn">NULL</span><span class="op">,</span> <span class="dv">3</span><span class="op">,</span> PH_DICT_LAYOUT_SPLIT<span class="op">,</span> <span class="op">&amp;</span>Dict<span class="op">);</span></span>
 <span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Status <span class="op">!=</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"build failed: </span><span class="sc">%d\n</span><span class="st">"</span><span class="op">,</span> Status<span class="op">);</span></span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"build failed: </span><span class="sc">%d\n</span><span class="st">"</span><span class="op">,</span> Status<span class="op">);</span></span>
 <span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a></span>
@@ -1264,13 +1265,13 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>    Keys<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> <span class="dv">99</span><span class="op">;</span></span>
 <span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhDictFind32<span class="op">(</span>Dict<span class="op">,</span> <span class="dv">17</span><span class="op">)</span> <span class="op">!=</span> <span class="dv">0</span> <span class="op">||</span></span>
-<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a>        PhDictFind32<span class="op">(</span>Dict<span class="op">,</span> <span class="dv">99</span><span class="op">)</span> <span class="op">!=</span> PH_DICT_MISS <span class="op">||</span></span>
-<span id="cb8-32"><a href="#cb8-32" aria-hidden="true" tabindex="-1"></a>        PhDictFind64<span class="op">(</span>Dict<span class="op">,</span> <span class="dv">17</span><span class="op">)</span> <span class="op">!=</span> PH_DICT_MISS<span class="op">)</span> <span class="op">{</span>   <span class="co">// width mismatch</span></span>
+<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhDictFind32</span><span class="op">(</span>Dict<span class="op">,</span> <span class="dv">17</span><span class="op">)</span> <span class="op">!=</span> <span class="dv">0</span> <span class="op">||</span></span>
+<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictFind32</span><span class="op">(</span>Dict<span class="op">,</span> <span class="dv">99</span><span class="op">)</span> <span class="op">!=</span> PH_DICT_MISS <span class="op">||</span></span>
+<span id="cb8-32"><a href="#cb8-32" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictFind64</span><span class="op">(</span>Dict<span class="op">,</span> <span class="dv">17</span><span class="op">)</span> <span class="op">!=</span> PH_DICT_MISS<span class="op">)</span> <span class="op">{</span>   <span class="co">// width mismatch</span></span>
 <span id="cb8-33"><a href="#cb8-33" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-34"><a href="#cb8-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb8-35"><a href="#cb8-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-36"><a href="#cb8-36" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhDictFindBatch32<span class="op">(</span>Dict<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> Rows<span class="op">);</span></span>
+<span id="cb8-36"><a href="#cb8-36" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhDictFindBatch32</span><span class="op">(</span>Dict<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> Rows<span class="op">);</span></span>
 <span id="cb8-37"><a href="#cb8-37" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Status <span class="op">!=</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb8-38"><a href="#cb8-38" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb8-39"><a href="#cb8-39" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
@@ -1279,9 +1280,9 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb8-42"><a href="#cb8-42" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Prints: 1 0 4294967295 2</span></span>
 <span id="cb8-43"><a href="#cb8-43" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb8-44"><a href="#cb8-44" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-45"><a href="#cb8-45" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"</span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Rows<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Rows<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Rows<span class="op">[</span><span class="dv">2</span><span class="op">],</span> Rows<span class="op">[</span><span class="dv">3</span><span class="op">]);</span></span>
+<span id="cb8-45"><a href="#cb8-45" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"</span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Rows<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Rows<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Rows<span class="op">[</span><span class="dv">2</span><span class="op">],</span> Rows<span class="op">[</span><span class="dv">3</span><span class="op">]);</span></span>
 <span id="cb8-46"><a href="#cb8-46" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-47"><a href="#cb8-47" aria-hidden="true" tabindex="-1"></a>    PhDictClose<span class="op">(</span>Dict<span class="op">);</span></span>
+<span id="cb8-47"><a href="#cb8-47" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhDictClose</span><span class="op">(</span>Dict<span class="op">);</span></span>
 <span id="cb8-48"><a href="#cb8-48" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb8-49"><a href="#cb8-49" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
@@ -1293,27 +1294,27 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhDict.h&gt;</span></span>
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">int</span></span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>Publish<span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">)</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="fu">Publish</span><span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">)</span></span>
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint64_t</span> Keys<span class="op">[</span><span class="dv">3</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span><span class="op">,</span> <span class="dv">42</span><span class="op">,</span> UINT64_MAX <span class="op">};</span></span>
 <span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> Rows<span class="op">[</span><span class="dv">3</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">12</span><span class="op">,</span> <span class="dv">19</span><span class="op">,</span> <span class="dv">35</span> <span class="op">};</span></span>
-<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Dict <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Dict <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Status<span class="op">;</span></span>
 <span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhDictBuild64<span class="op">(</span>Keys<span class="op">,</span> Rows<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> PH_DICT_LAYOUT_COMPACT12<span class="op">,</span> <span class="op">&amp;</span>Dict<span class="op">);</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhDictBuild64</span><span class="op">(</span>Keys<span class="op">,</span> Rows<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> PH_DICT_LAYOUT_COMPACT12<span class="op">,</span> <span class="op">&amp;</span>Dict<span class="op">);</span></span>
 <span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Status <span class="op">==</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>        Status <span class="op">=</span> PhDictWriteFile<span class="op">(</span>Dict<span class="op">,</span> Path<span class="op">);</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>        Status <span class="op">=</span> <span class="fu">PhDictWriteFile</span><span class="op">(</span>Dict<span class="op">,</span> Path<span class="op">);</span></span>
 <span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>    PhDictClose<span class="op">(</span>Dict<span class="op">);</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhDictClose</span><span class="op">(</span>Dict<span class="op">);</span></span>
 <span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Status<span class="op">;</span></span>
 <span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">int</span></span>
-<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>Serve<span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">)</span></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a><span class="fu">Serve</span><span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">)</span></span>
 <span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint64_t</span> Probes<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">42</span><span class="op">,</span> <span class="dv">7</span> <span class="op">};</span></span>
 <span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Results<span class="op">[</span><span class="dv">2</span><span class="op">];</span></span>
-<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Dict <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Dict <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Size <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Status<span class="op">;</span></span>
 <span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a></span>
@@ -1321,7 +1322,7 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Constant-time open: the header is checked, nothing is solved.</span></span>
 <span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhDictOpenFile<span class="op">(</span>Path<span class="op">,</span> <span class="op">&amp;</span>Dict<span class="op">);</span></span>
+<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhDictOpenFile</span><span class="op">(</span>Path<span class="op">,</span> <span class="op">&amp;</span>Dict<span class="op">);</span></span>
 <span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Status <span class="op">!=</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> Status<span class="op">;</span></span>
 <span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
@@ -1331,31 +1332,31 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb9-41"><a href="#cb9-41" aria-hidden="true" tabindex="-1"></a>    <span class="co">// place, so the result is informational here.</span></span>
 <span id="cb9-42"><a href="#cb9-42" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb9-43"><a href="#cb9-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-44"><a href="#cb9-44" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhDictCompile<span class="op">(</span>Dict<span class="op">);</span></span>
-<span id="cb9-45"><a href="#cb9-45" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"native batch probe: </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb9-44"><a href="#cb9-44" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhDictCompile</span><span class="op">(</span>Dict<span class="op">);</span></span>
+<span id="cb9-45"><a href="#cb9-45" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"native batch probe: </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
 <span id="cb9-46"><a href="#cb9-46" aria-hidden="true" tabindex="-1"></a>           Status <span class="op">==</span> PH_DICT_SUCCESS <span class="op">?</span> <span class="st">"yes"</span> <span class="op">:</span> <span class="st">"no"</span><span class="op">);</span></span>
 <span id="cb9-47"><a href="#cb9-47" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-48"><a href="#cb9-48" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhDictFindBatch64<span class="op">(</span>Dict<span class="op">,</span> Probes<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> Results<span class="op">);</span></span>
+<span id="cb9-48"><a href="#cb9-48" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> <span class="fu">PhDictFindBatch64</span><span class="op">(</span>Dict<span class="op">,</span> Probes<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> Results<span class="op">);</span></span>
 <span id="cb9-49"><a href="#cb9-49" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Status <span class="op">==</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb9-50"><a href="#cb9-50" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span><span class="dt">void</span><span class="op">)</span>PhDictBytes<span class="op">(</span>Dict<span class="op">,</span> <span class="op">&amp;</span>Size<span class="op">);</span></span>
-<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>        printf<span class="op">(</span><span class="st">"</span><span class="sc">%zu</span><span class="st">-byte image: 42 -&gt; </span><span class="sc">%u</span><span class="st">, 7 -&gt; </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb9-50"><a href="#cb9-50" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhDictBytes</span><span class="op">(</span>Dict<span class="op">,</span> <span class="op">&amp;</span>Size<span class="op">);</span></span>
+<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>        <span class="fu">printf</span><span class="op">(</span><span class="st">"</span><span class="sc">%zu</span><span class="st">-byte image: 42 -&gt; </span><span class="sc">%u</span><span class="st">, 7 -&gt; </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
 <span id="cb9-52"><a href="#cb9-52" aria-hidden="true" tabindex="-1"></a>               Size<span class="op">,</span> Results<span class="op">[</span><span class="dv">0</span><span class="op">],</span></span>
 <span id="cb9-53"><a href="#cb9-53" aria-hidden="true" tabindex="-1"></a>               Results<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> PH_DICT_MISS <span class="op">?</span> <span class="st">"miss"</span> <span class="op">:</span> <span class="st">"hit"</span><span class="op">);</span></span>
 <span id="cb9-54"><a href="#cb9-54" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb9-55"><a href="#cb9-55" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-56"><a href="#cb9-56" aria-hidden="true" tabindex="-1"></a>    PhDictClose<span class="op">(</span>Dict<span class="op">);</span></span>
+<span id="cb9-56"><a href="#cb9-56" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhDictClose</span><span class="op">(</span>Dict<span class="op">);</span></span>
 <span id="cb9-57"><a href="#cb9-57" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Status<span class="op">;</span></span>
 <span id="cb9-58"><a href="#cb9-58" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb9-59"><a href="#cb9-59" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-60"><a href="#cb9-60" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb9-62"><a href="#cb9-62" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb9-63"><a href="#cb9-63" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path <span class="op">=</span> <span class="st">"items.phdict"</span><span class="op">;</span></span>
 <span id="cb9-64"><a href="#cb9-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-65"><a href="#cb9-65" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Publish<span class="op">(</span>Path<span class="op">)</span> <span class="op">!=</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb9-65"><a href="#cb9-65" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">Publish</span><span class="op">(</span>Path<span class="op">)</span> <span class="op">!=</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb9-66"><a href="#cb9-66" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb9-67"><a href="#cb9-67" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb9-68"><a href="#cb9-68" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Serve<span class="op">(</span>Path<span class="op">)</span> <span class="op">==</span> PH_DICT_SUCCESS <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb9-68"><a href="#cb9-68" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="fu">Serve</span><span class="op">(</span>Path<span class="op">)</span> <span class="op">==</span> PH_DICT_SUCCESS <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb9-69"><a href="#cb9-69" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The last line prints <code>4096-byte image: 42 -&gt; 19, 7 -&gt; miss</code>. Three keys fit in one padded page.</p>
 </section>
@@ -1369,18 +1370,18 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhDict.h&gt;</span></span>
 <span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> Keys<span class="op">[</span><span class="dv">4</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="bn">0x0A000001</span><span class="op">,</span> <span class="bn">0x0A000002</span><span class="op">,</span> <span class="bn">0xC0A80001</span><span class="op">,</span> <span class="dv">0</span> <span class="op">};</span></span>
 <span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> Rows<span class="op">[</span><span class="dv">4</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">100</span><span class="op">,</span> <span class="dv">200</span><span class="op">,</span> <span class="dv">300</span><span class="op">,</span> <span class="dv">400</span> <span class="op">};</span></span>
-<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Built <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Borrowed <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Built <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>    PPH_DICT Borrowed <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Image<span class="op">;</span></span>
 <span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> <span class="dt">char</span> <span class="op">*</span>Container<span class="op">;</span></span>
 <span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Size <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Failed <span class="op">=</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhDictBuild32<span class="op">(</span>Keys<span class="op">,</span> Rows<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> PH_DICT_LAYOUT_QUOTIENT_TAG8<span class="op">,</span></span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhDictBuild32</span><span class="op">(</span>Keys<span class="op">,</span> Rows<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> PH_DICT_LAYOUT_QUOTIENT_TAG8<span class="op">,</span></span>
 <span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>                      <span class="op">&amp;</span>Built<span class="op">)</span> <span class="op">!=</span> PH_DICT_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
@@ -1390,26 +1391,26 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a>    <span class="co">// leaves the image unaligned.</span></span>
 <span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb10-28"><a href="#cb10-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a>    Image <span class="op">=</span> PhDictBytes<span class="op">(</span>Built<span class="op">,</span> <span class="op">&amp;</span>Size<span class="op">);</span></span>
-<span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a>    Container <span class="op">=</span> malloc<span class="op">(</span>Size <span class="op">+</span> <span class="dv">3</span><span class="op">);</span></span>
-<span id="cb10-31"><a href="#cb10-31" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Container <span class="op">==</span> NULL<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb10-32"><a href="#cb10-32" aria-hidden="true" tabindex="-1"></a>        PhDictClose<span class="op">(</span>Built<span class="op">);</span></span>
+<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a>    Image <span class="op">=</span> <span class="fu">PhDictBytes</span><span class="op">(</span>Built<span class="op">,</span> <span class="op">&amp;</span>Size<span class="op">);</span></span>
+<span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a>    Container <span class="op">=</span> <span class="fu">malloc</span><span class="op">(</span>Size <span class="op">+</span> <span class="dv">3</span><span class="op">);</span></span>
+<span id="cb10-31"><a href="#cb10-31" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Container <span class="op">==</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb10-32"><a href="#cb10-32" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictClose</span><span class="op">(</span>Built<span class="op">);</span></span>
 <span id="cb10-33"><a href="#cb10-33" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb10-34"><a href="#cb10-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb10-35"><a href="#cb10-35" aria-hidden="true" tabindex="-1"></a>    memcpy<span class="op">(</span>Container <span class="op">+</span> <span class="dv">3</span><span class="op">,</span> Image<span class="op">,</span> Size<span class="op">);</span></span>
-<span id="cb10-36"><a href="#cb10-36" aria-hidden="true" tabindex="-1"></a>    PhDictClose<span class="op">(</span>Built<span class="op">);</span></span>
+<span id="cb10-35"><a href="#cb10-35" aria-hidden="true" tabindex="-1"></a>    <span class="fu">memcpy</span><span class="op">(</span>Container <span class="op">+</span> <span class="dv">3</span><span class="op">,</span> Image<span class="op">,</span> Size<span class="op">);</span></span>
+<span id="cb10-36"><a href="#cb10-36" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhDictClose</span><span class="op">(</span>Built<span class="op">);</span></span>
 <span id="cb10-37"><a href="#cb10-37" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb10-38"><a href="#cb10-38" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb10-39"><a href="#cb10-39" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Borrow.  Size must be the exact image size.</span></span>
 <span id="cb10-40"><a href="#cb10-40" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb10-41"><a href="#cb10-41" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-42"><a href="#cb10-42" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhDictOpenBuffer<span class="op">(</span>Container <span class="op">+</span> <span class="dv">3</span><span class="op">,</span> Size<span class="op">,</span> <span class="op">&amp;</span>Borrowed<span class="op">)</span> <span class="op">==</span> PH_DICT_SUCCESS <span class="op">&amp;&amp;</span></span>
-<span id="cb10-43"><a href="#cb10-43" aria-hidden="true" tabindex="-1"></a>        PhDictOpenBuffer<span class="op">(</span>Container <span class="op">+</span> <span class="dv">3</span><span class="op">,</span> Size <span class="op">-</span> <span class="dv">1</span><span class="op">,</span> <span class="op">&amp;</span>Built<span class="op">)</span> <span class="op">==</span></span>
+<span id="cb10-42"><a href="#cb10-42" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhDictOpenBuffer</span><span class="op">(</span>Container <span class="op">+</span> <span class="dv">3</span><span class="op">,</span> Size<span class="op">,</span> <span class="op">&amp;</span>Borrowed<span class="op">)</span> <span class="op">==</span> PH_DICT_SUCCESS <span class="op">&amp;&amp;</span></span>
+<span id="cb10-43"><a href="#cb10-43" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictOpenBuffer</span><span class="op">(</span>Container <span class="op">+</span> <span class="dv">3</span><span class="op">,</span> Size <span class="op">-</span> <span class="dv">1</span><span class="op">,</span> <span class="op">&amp;</span>Built<span class="op">)</span> <span class="op">==</span></span>
 <span id="cb10-44"><a href="#cb10-44" aria-hidden="true" tabindex="-1"></a>            PH_DICT_INVALID_IMAGE <span class="op">&amp;&amp;</span></span>
-<span id="cb10-45"><a href="#cb10-45" aria-hidden="true" tabindex="-1"></a>        PhDictFind32<span class="op">(</span>Borrowed<span class="op">,</span> <span class="bn">0xC0A80001</span><span class="op">)</span> <span class="op">==</span> <span class="dv">300</span> <span class="op">&amp;&amp;</span></span>
-<span id="cb10-46"><a href="#cb10-46" aria-hidden="true" tabindex="-1"></a>        PhDictFind32<span class="op">(</span>Borrowed<span class="op">,</span> <span class="dv">0</span><span class="op">)</span> <span class="op">==</span> <span class="dv">400</span> <span class="op">&amp;&amp;</span></span>
-<span id="cb10-47"><a href="#cb10-47" aria-hidden="true" tabindex="-1"></a>        PhDictFind32<span class="op">(</span>Borrowed<span class="op">,</span> <span class="bn">0xC0A80002</span><span class="op">)</span> <span class="op">==</span> PH_DICT_MISS<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb10-48"><a href="#cb10-48" aria-hidden="true" tabindex="-1"></a>        printf<span class="op">(</span><span class="st">"borrowed </span><span class="sc">%zu</span><span class="st"> bytes in place</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span> Size<span class="op">);</span></span>
+<span id="cb10-45"><a href="#cb10-45" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictFind32</span><span class="op">(</span>Borrowed<span class="op">,</span> <span class="bn">0xC0A80001</span><span class="op">)</span> <span class="op">==</span> <span class="dv">300</span> <span class="op">&amp;&amp;</span></span>
+<span id="cb10-46"><a href="#cb10-46" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictFind32</span><span class="op">(</span>Borrowed<span class="op">,</span> <span class="dv">0</span><span class="op">)</span> <span class="op">==</span> <span class="dv">400</span> <span class="op">&amp;&amp;</span></span>
+<span id="cb10-47"><a href="#cb10-47" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhDictFind32</span><span class="op">(</span>Borrowed<span class="op">,</span> <span class="bn">0xC0A80002</span><span class="op">)</span> <span class="op">==</span> PH_DICT_MISS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb10-48"><a href="#cb10-48" aria-hidden="true" tabindex="-1"></a>        <span class="fu">printf</span><span class="op">(</span><span class="st">"borrowed </span><span class="sc">%zu</span><span class="st"> bytes in place</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span> Size<span class="op">);</span></span>
 <span id="cb10-49"><a href="#cb10-49" aria-hidden="true" tabindex="-1"></a>        Failed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb10-50"><a href="#cb10-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb10-51"><a href="#cb10-51" aria-hidden="true" tabindex="-1"></a></span>
@@ -1417,8 +1418,8 @@ Table&nbsp;9: PhDict image header. The version 2 header is 128 bytes. The versio
 <span id="cb10-53"><a href="#cb10-53" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Close before the bytes go away.</span></span>
 <span id="cb10-54"><a href="#cb10-54" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb10-55"><a href="#cb10-55" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-56"><a href="#cb10-56" aria-hidden="true" tabindex="-1"></a>    PhDictClose<span class="op">(</span>Borrowed<span class="op">);</span></span>
-<span id="cb10-57"><a href="#cb10-57" aria-hidden="true" tabindex="-1"></a>    free<span class="op">(</span>Container<span class="op">);</span></span>
+<span id="cb10-56"><a href="#cb10-56" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhDictClose</span><span class="op">(</span>Borrowed<span class="op">);</span></span>
+<span id="cb10-57"><a href="#cb10-57" aria-hidden="true" tabindex="-1"></a>    <span class="fu">free</span><span class="op">(</span>Container<span class="op">);</span></span>
 <span id="cb10-58"><a href="#cb10-58" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Failed<span class="op">;</span></span>
 <span id="cb10-59"><a href="#cb10-59" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
@@ -1471,33 +1472,33 @@ Table&nbsp;10: PhString entry points by task.
 <span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="dt">const</span> PH_STRING_VIEW <span class="op">*</span>PCPH_STRING_VIEW<span class="op">;</span></span>
 <span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_MISS </span>UINT32_MAX</span>
-<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_CREATE_FLAG_AES </span><span class="bn">0x1</span><span class="bu">u</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_MISS</span> UINT32_MAX</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_STRING_CREATE_FLAG_AES</span> <span class="bn">0x1u</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A <code>PH_STRING_VIEW</code> is a pointer and a byte count. Nothing is NUL-terminated and nothing needs padding. A view with <code>Length == 0</code> is the empty string, and its <code>Data</code> may be <code>NULL</code>. A view with <code>Data == NULL</code> and a nonzero <code>Length</code> is invalid.</p>
 <p><code>PH_STRING_TABLE</code> is opaque. <code>PPH_STRING_TABLE</code> points to it and <code>PCPH_STRING_TABLE</code> points to a <code>const</code> one.</p>
 </section>
 <section id="sec-phstring-create" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phstring-create">Create and destroy</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>_Must_inspect_result_</span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>_Ret_maybenull_</span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="at">_Must_inspect_result_</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="at">_Ret_maybenull_</span></span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>PPH_STRING_TABLE</span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>PhStringCreate<span class="op">(</span></span>
-<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Keys<span class="op">,</span></span>
-<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="fu">PhStringCreate</span><span class="op">(</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Keys<span class="op">,</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count</span>
 <span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>_Must_inspect_result_</span>
-<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>_Ret_maybenull_</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a><span class="at">_Must_inspect_result_</span></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a><span class="at">_Ret_maybenull_</span></span>
 <span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>PPH_STRING_TABLE</span>
-<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>PhStringCreateEx<span class="op">(</span></span>
-<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Keys<span class="op">,</span></span>
-<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">uint32_t</span> Flags</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a><span class="fu">PhStringCreateEx</span><span class="op">(</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Keys<span class="op">,</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Flags</span>
 <span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>PhStringDestroy<span class="op">(</span></span>
-<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PPH_STRING_TABLE Table</span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a><span class="fu">PhStringDestroy</span><span class="op">(</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_STRING_TABLE Table</span>
 <span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-phstring-create" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1608,24 +1609,24 @@ Table&nbsp;12: <code>PhStringCreate</code> and <code>PhStringCreateEx</code> fai
 <section id="sec-phstring-find" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phstring-find">Exact match</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>PhStringFind<span class="op">(</span></span>
-<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PCPH_STRING_TABLE Table<span class="op">,</span></span>
-<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    _In_ PH_STRING_VIEW Query</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhStringFind</span><span class="op">(</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PCPH_STRING_TABLE Table<span class="op">,</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PH_STRING_VIEW Query</span>
 <span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Returns the ID of the key that equals <code>Query</code> byte for byte, or <code>PH_STRING_MISS</code>. Length is part of equality: <code>"a\0b"</code> (3 bytes) and <code>"a\0bc"</code> (4 bytes) are different strings. A null table returns a miss. So does an invalid view.</p>
 </section>
 <section id="sec-phstring-prefix" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phstring-prefix">Prefix match</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>PhPrefixLongest<span class="op">(</span></span>
-<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PCPH_STRING_TABLE Table<span class="op">,</span></span>
-<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    _In_ PH_STRING_VIEW Query</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhPrefixLongest</span><span class="op">(</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PCPH_STRING_TABLE Table<span class="op">,</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PH_STRING_VIEW Query</span>
 <span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
-<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>PhPrefixShortest<span class="op">(</span></span>
-<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PCPH_STRING_TABLE Table<span class="op">,</span></span>
-<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>    _In_ PH_STRING_VIEW Query</span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a><span class="fu">PhPrefixShortest</span><span class="op">(</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PCPH_STRING_TABLE Table<span class="op">,</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PH_STRING_VIEW Query</span>
 <span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Both look for stored keys that are a prefix of <code>Query</code>: keys <code>K</code> where <code>Query</code> starts with the bytes of <code>K</code>. A key equal to the whole query counts.</p>
 <div id="tbl-phstring-prefix" class="quarto-float quarto-figure quarto-figure-center anchored">
@@ -1670,27 +1671,27 @@ Table&nbsp;13: Prefix queries. Both return <code>PH_STRING_MISS</code> when no k
 <section id="sec-phstring-batch" class="level3">
 <h3 class="anchored" data-anchor-id="sec-phstring-batch">Batch queries</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>PhStringFindBatch<span class="op">(</span></span>
-<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PCPH_STRING_TABLE Table<span class="op">,</span></span>
-<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Queries<span class="op">,</span></span>
-<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    _Out_writes_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Results</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhStringFindBatch</span><span class="op">(</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PCPH_STRING_TABLE Table<span class="op">,</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Queries<span class="op">,</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">_Out_writes_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Results</span>
 <span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>PhPrefixLongestBatch<span class="op">(</span></span>
-<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PCPH_STRING_TABLE Table<span class="op">,</span></span>
-<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Queries<span class="op">,</span></span>
-<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>    _Out_writes_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Results</span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a><span class="fu">PhPrefixLongestBatch</span><span class="op">(</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PCPH_STRING_TABLE Table<span class="op">,</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Queries<span class="op">,</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>    <span class="fu">_Out_writes_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Results</span>
 <span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
 <span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a>PhPrefixShortestBatch<span class="op">(</span></span>
-<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>    _In_opt_ PCPH_STRING_TABLE Table<span class="op">,</span></span>
-<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>    _In_reads_opt_<span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Queries<span class="op">,</span></span>
-<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>    _In_ <span class="dt">size_t</span> Count<span class="op">,</span></span>
-<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a>    _Out_writes_opt_<span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Results</span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a><span class="fu">PhPrefixShortestBatch</span><span class="op">(</span></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PCPH_STRING_TABLE Table<span class="op">,</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_opt_</span><span class="op">(</span>Count<span class="op">)</span> PCPH_STRING_VIEW Queries<span class="op">,</span></span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> Count<span class="op">,</span></span>
+<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a>    <span class="fu">_Out_writes_opt_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Results</span>
 <span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Each batch call produces the same IDs as <code>Count</code> scalar calls, in query order. Batches let the implementation overlap the memory accesses of neighboring queries.</p>
 <div id="tbl-phstring-batch" class="quarto-float quarto-figure quarto-figure-center anchored">
@@ -1770,23 +1771,23 @@ Table&nbsp;14: Batch parameters.
 <span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span></span>
 <span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.h&gt;</span></span>
 <span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define VIEW</span><span class="op">(</span>Literal<span class="op">)</span><span class="pp"> </span><span class="op">{</span><span class="pp"> </span><span class="op">(</span>Literal<span class="op">),</span><span class="pp"> </span><span class="kw">sizeof</span><span class="op">(</span>Literal<span class="op">)</span><span class="pp"> </span><span class="op">-</span><span class="pp"> </span><span class="dv">1</span><span class="pp"> </span><span class="op">}</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define VIEW</span><span class="op">(</span>Literal<span class="op">)</span> <span class="op">{</span> <span class="op">(</span>Literal<span class="op">),</span> <span class="kw">sizeof</span><span class="op">(</span>Literal<span class="op">)</span> <span class="op">-</span> <span class="dv">1</span> <span class="op">}</span></span>
 <span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Keywords<span class="op">[</span><span class="dv">4</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
-<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>        VIEW<span class="op">(</span><span class="st">"SELECT"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"FROM"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"WHERE"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"GROUP BY"</span><span class="op">),</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>        <span class="fu">VIEW</span><span class="op">(</span><span class="st">"SELECT"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"FROM"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"WHERE"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"GROUP BY"</span><span class="op">),</span></span>
 <span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
 <span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Queries<span class="op">[</span><span class="dv">3</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
-<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>        VIEW<span class="op">(</span><span class="st">"WHERE"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"HAVING"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"where"</span><span class="op">),</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>        <span class="fu">VIEW</span><span class="op">(</span><span class="st">"WHERE"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"HAVING"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"where"</span><span class="op">),</span></span>
 <span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
-<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW From <span class="op">=</span> VIEW<span class="op">(</span><span class="st">"FROM"</span><span class="op">);</span></span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW From <span class="op">=</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"FROM"</span><span class="op">);</span></span>
 <span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Ids<span class="op">[</span><span class="dv">3</span><span class="op">];</span></span>
 <span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>    PPH_STRING_TABLE Table<span class="op">;</span></span>
 <span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> PhStringCreate<span class="op">(</span>Keywords<span class="op">,</span> <span class="dv">4</span><span class="op">);</span></span>
-<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> <span class="fu">PhStringCreate</span><span class="op">(</span>Keywords<span class="op">,</span> <span class="dv">4</span><span class="op">);</span></span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb17-24"><a href="#cb17-24" aria-hidden="true" tabindex="-1"></a></span>
@@ -1794,7 +1795,7 @@ Table&nbsp;14: Batch parameters.
 <span id="cb17-26"><a href="#cb17-26" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Scalar: the ID is the position in Keywords.</span></span>
 <span id="cb17-27"><a href="#cb17-27" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb17-28"><a href="#cb17-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb17-29"><a href="#cb17-29" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>PhStringFind<span class="op">(</span>Table<span class="op">,</span> From<span class="op">)</span> <span class="op">!=</span> <span class="dv">1</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb17-29"><a href="#cb17-29" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhStringFind</span><span class="op">(</span>Table<span class="op">,</span> From<span class="op">)</span> <span class="op">!=</span> <span class="dv">1</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb17-30"><a href="#cb17-30" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb17-31"><a href="#cb17-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb17-32"><a href="#cb17-32" aria-hidden="true" tabindex="-1"></a></span>
@@ -1803,10 +1804,10 @@ Table&nbsp;14: Batch parameters.
 <span id="cb17-35"><a href="#cb17-35" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Prints: 2 4294967295 4294967295</span></span>
 <span id="cb17-36"><a href="#cb17-36" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb17-37"><a href="#cb17-37" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb17-38"><a href="#cb17-38" aria-hidden="true" tabindex="-1"></a>    PhStringFindBatch<span class="op">(</span>Table<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Ids<span class="op">);</span></span>
-<span id="cb17-39"><a href="#cb17-39" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"</span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Ids<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Ids<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Ids<span class="op">[</span><span class="dv">2</span><span class="op">]);</span></span>
+<span id="cb17-38"><a href="#cb17-38" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhStringFindBatch</span><span class="op">(</span>Table<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Ids<span class="op">);</span></span>
+<span id="cb17-39"><a href="#cb17-39" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"</span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Ids<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Ids<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Ids<span class="op">[</span><span class="dv">2</span><span class="op">]);</span></span>
 <span id="cb17-40"><a href="#cb17-40" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb17-41"><a href="#cb17-41" aria-hidden="true" tabindex="-1"></a>    PhStringDestroy<span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb17-41"><a href="#cb17-41" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhStringDestroy</span><span class="op">(</span>Table<span class="op">);</span></span>
 <span id="cb17-42"><a href="#cb17-42" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">(</span>Ids<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">==</span> <span class="dv">2</span> <span class="op">&amp;&amp;</span> Ids<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> PH_STRING_MISS <span class="op">&amp;&amp;</span></span>
 <span id="cb17-43"><a href="#cb17-43" aria-hidden="true" tabindex="-1"></a>            Ids<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">==</span> PH_STRING_MISS<span class="op">)</span> <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb17-44"><a href="#cb17-44" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1819,28 +1820,28 @@ Table&nbsp;14: Batch parameters.
 <span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;string.h&gt;</span></span>
 <span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.h&gt;</span></span>
 <span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define VIEW</span><span class="op">(</span>Literal<span class="op">)</span><span class="pp"> </span><span class="op">{</span><span class="pp"> </span><span class="op">(</span>Literal<span class="op">),</span><span class="pp"> </span><span class="kw">sizeof</span><span class="op">(</span>Literal<span class="op">)</span><span class="pp"> </span><span class="op">-</span><span class="pp"> </span><span class="dv">1</span><span class="pp"> </span><span class="op">}</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define VIEW</span><span class="op">(</span>Literal<span class="op">)</span> <span class="op">{</span> <span class="op">(</span>Literal<span class="op">),</span> <span class="kw">sizeof</span><span class="op">(</span>Literal<span class="op">)</span> <span class="op">-</span> <span class="dv">1</span> <span class="op">}</span></span>
 <span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">int</span></span>
-<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>Tokenize<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a><span class="fu">Tokenize</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Vocabulary<span class="op">[</span><span class="dv">4</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
-<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>        VIEW<span class="op">(</span><span class="st">"a"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"al"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"alpha"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"bet"</span><span class="op">),</span></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>        <span class="fu">VIEW</span><span class="op">(</span><span class="st">"a"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"al"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"alpha"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"bet"</span><span class="op">),</span></span>
 <span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
 <span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Text <span class="op">=</span> <span class="st">"alphabet"</span><span class="op">;</span></span>
-<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Remaining <span class="op">=</span> strlen<span class="op">(</span>Text<span class="op">);</span></span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Remaining <span class="op">=</span> <span class="fu">strlen</span><span class="op">(</span>Text<span class="op">);</span></span>
 <span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Tokens<span class="op">[</span><span class="dv">8</span><span class="op">];</span></span>
 <span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Count <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>    PPH_STRING_TABLE Table<span class="op">;</span></span>
 <span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> PhStringCreate<span class="op">(</span>Vocabulary<span class="op">,</span> <span class="dv">4</span><span class="op">);</span></span>
-<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> <span class="fu">PhStringCreate</span><span class="op">(</span>Vocabulary<span class="op">,</span> <span class="dv">4</span><span class="op">);</span></span>
+<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb18-22"><a href="#cb18-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb18-23"><a href="#cb18-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb18-24"><a href="#cb18-24" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-25"><a href="#cb18-25" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(</span>Remaining <span class="op">!=</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> Count <span class="op">&lt;</span> <span class="dv">8</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb18-26"><a href="#cb18-26" aria-hidden="true" tabindex="-1"></a>        PH_STRING_VIEW Rest <span class="op">=</span> <span class="op">{</span> Text<span class="op">,</span> Remaining <span class="op">};</span></span>
-<span id="cb18-27"><a href="#cb18-27" aria-hidden="true" tabindex="-1"></a>        <span class="dt">uint32_t</span> Id <span class="op">=</span> PhPrefixLongest<span class="op">(</span>Table<span class="op">,</span> Rest<span class="op">);</span></span>
+<span id="cb18-27"><a href="#cb18-27" aria-hidden="true" tabindex="-1"></a>        <span class="dt">uint32_t</span> Id <span class="op">=</span> <span class="fu">PhPrefixLongest</span><span class="op">(</span>Table<span class="op">,</span> Rest<span class="op">);</span></span>
 <span id="cb18-28"><a href="#cb18-28" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-29"><a href="#cb18-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Id <span class="op">==</span> PH_STRING_MISS<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb18-30"><a href="#cb18-30" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span>                      <span class="co">// No vocabulary entry starts here.</span></span>
@@ -1856,53 +1857,53 @@ Table&nbsp;14: Batch parameters.
 <span id="cb18-40"><a href="#cb18-40" aria-hidden="true" tabindex="-1"></a>        Remaining <span class="op">-=</span> Vocabulary<span class="op">[</span>Id<span class="op">].</span>Length<span class="op">;</span></span>
 <span id="cb18-41"><a href="#cb18-41" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb18-42"><a href="#cb18-42" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-43"><a href="#cb18-43" aria-hidden="true" tabindex="-1"></a>    PhStringDestroy<span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb18-43"><a href="#cb18-43" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhStringDestroy</span><span class="op">(</span>Table<span class="op">);</span></span>
 <span id="cb18-44"><a href="#cb18-44" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-45"><a href="#cb18-45" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb18-46"><a href="#cb18-46" aria-hidden="true" tabindex="-1"></a>    <span class="co">// "alphabet" -&gt; "alpha" (2), "bet" (3)</span></span>
 <span id="cb18-47"><a href="#cb18-47" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb18-48"><a href="#cb18-48" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-49"><a href="#cb18-49" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"</span><span class="sc">%zu</span><span class="st"> tokens: </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Count<span class="op">,</span> Tokens<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Tokens<span class="op">[</span><span class="dv">1</span><span class="op">]);</span></span>
+<span id="cb18-49"><a href="#cb18-49" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"</span><span class="sc">%zu</span><span class="st"> tokens: </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Count<span class="op">,</span> Tokens<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Tokens<span class="op">[</span><span class="dv">1</span><span class="op">]);</span></span>
 <span id="cb18-50"><a href="#cb18-50" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">(</span>Count <span class="op">==</span> <span class="dv">2</span> <span class="op">&amp;&amp;</span> Tokens<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">==</span> <span class="dv">2</span> <span class="op">&amp;&amp;</span> Tokens<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> <span class="dv">3</span> <span class="op">&amp;&amp;</span></span>
 <span id="cb18-51"><a href="#cb18-51" aria-hidden="true" tabindex="-1"></a>            Remaining <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb18-52"><a href="#cb18-52" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb18-53"><a href="#cb18-53" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-54"><a href="#cb18-54" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">int</span></span>
-<span id="cb18-55"><a href="#cb18-55" aria-hidden="true" tabindex="-1"></a>Route<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb18-55"><a href="#cb18-55" aria-hidden="true" tabindex="-1"></a><span class="fu">Route</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb18-56"><a href="#cb18-56" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb18-57"><a href="#cb18-57" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Routes<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> VIEW<span class="op">(</span><span class="st">"/v1"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"/v1/items"</span><span class="op">)</span> <span class="op">};</span></span>
+<span id="cb18-57"><a href="#cb18-57" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Routes<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"/v1"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"/v1/items"</span><span class="op">)</span> <span class="op">};</span></span>
 <span id="cb18-58"><a href="#cb18-58" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Paths<span class="op">[</span><span class="dv">3</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
-<span id="cb18-59"><a href="#cb18-59" aria-hidden="true" tabindex="-1"></a>        VIEW<span class="op">(</span><span class="st">"/v1/items/7"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"/v1"</span><span class="op">),</span> VIEW<span class="op">(</span><span class="st">"/missing"</span><span class="op">),</span></span>
+<span id="cb18-59"><a href="#cb18-59" aria-hidden="true" tabindex="-1"></a>        <span class="fu">VIEW</span><span class="op">(</span><span class="st">"/v1/items/7"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"/v1"</span><span class="op">),</span> <span class="fu">VIEW</span><span class="op">(</span><span class="st">"/missing"</span><span class="op">),</span></span>
 <span id="cb18-60"><a href="#cb18-60" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
 <span id="cb18-61"><a href="#cb18-61" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Longest<span class="op">[</span><span class="dv">3</span><span class="op">];</span></span>
 <span id="cb18-62"><a href="#cb18-62" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Shortest<span class="op">[</span><span class="dv">3</span><span class="op">];</span></span>
 <span id="cb18-63"><a href="#cb18-63" aria-hidden="true" tabindex="-1"></a>    PPH_STRING_TABLE Table<span class="op">;</span></span>
 <span id="cb18-64"><a href="#cb18-64" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-65"><a href="#cb18-65" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> PhStringCreate<span class="op">(</span>Routes<span class="op">,</span> <span class="dv">2</span><span class="op">);</span></span>
-<span id="cb18-66"><a href="#cb18-66" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb18-65"><a href="#cb18-65" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> <span class="fu">PhStringCreate</span><span class="op">(</span>Routes<span class="op">,</span> <span class="dv">2</span><span class="op">);</span></span>
+<span id="cb18-66"><a href="#cb18-66" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb18-67"><a href="#cb18-67" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb18-68"><a href="#cb18-68" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb18-69"><a href="#cb18-69" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-70"><a href="#cb18-70" aria-hidden="true" tabindex="-1"></a>    PhPrefixLongestBatch<span class="op">(</span>Table<span class="op">,</span> Paths<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Longest<span class="op">);</span></span>
-<span id="cb18-71"><a href="#cb18-71" aria-hidden="true" tabindex="-1"></a>    PhPrefixShortestBatch<span class="op">(</span>Table<span class="op">,</span> Paths<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Shortest<span class="op">);</span></span>
-<span id="cb18-72"><a href="#cb18-72" aria-hidden="true" tabindex="-1"></a>    PhStringDestroy<span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb18-70"><a href="#cb18-70" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhPrefixLongestBatch</span><span class="op">(</span>Table<span class="op">,</span> Paths<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Longest<span class="op">);</span></span>
+<span id="cb18-71"><a href="#cb18-71" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhPrefixShortestBatch</span><span class="op">(</span>Table<span class="op">,</span> Paths<span class="op">,</span> <span class="dv">3</span><span class="op">,</span> Shortest<span class="op">);</span></span>
+<span id="cb18-72"><a href="#cb18-72" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhStringDestroy</span><span class="op">(</span>Table<span class="op">);</span></span>
 <span id="cb18-73"><a href="#cb18-73" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-74"><a href="#cb18-74" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb18-75"><a href="#cb18-75" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Longest:  1 0 4294967295   (most specific handler)</span></span>
 <span id="cb18-76"><a href="#cb18-76" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Shortest: 0 0 4294967295   (root that covers the path)</span></span>
 <span id="cb18-77"><a href="#cb18-77" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb18-78"><a href="#cb18-78" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-79"><a href="#cb18-79" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"longest:  </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Longest<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Longest<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Longest<span class="op">[</span><span class="dv">2</span><span class="op">]);</span></span>
-<span id="cb18-80"><a href="#cb18-80" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"shortest: </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Shortest<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Shortest<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Shortest<span class="op">[</span><span class="dv">2</span><span class="op">]);</span></span>
+<span id="cb18-79"><a href="#cb18-79" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"longest:  </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Longest<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Longest<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Longest<span class="op">[</span><span class="dv">2</span><span class="op">]);</span></span>
+<span id="cb18-80"><a href="#cb18-80" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"shortest: </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u</span><span class="st"> </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> Shortest<span class="op">[</span><span class="dv">0</span><span class="op">],</span> Shortest<span class="op">[</span><span class="dv">1</span><span class="op">],</span> Shortest<span class="op">[</span><span class="dv">2</span><span class="op">]);</span></span>
 <span id="cb18-81"><a href="#cb18-81" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">(</span>Longest<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">==</span> <span class="dv">1</span> <span class="op">&amp;&amp;</span> Longest<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span></span>
 <span id="cb18-82"><a href="#cb18-82" aria-hidden="true" tabindex="-1"></a>            Longest<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">==</span> PH_STRING_MISS <span class="op">&amp;&amp;</span> Shortest<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span></span>
 <span id="cb18-83"><a href="#cb18-83" aria-hidden="true" tabindex="-1"></a>            Shortest<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> Shortest<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">==</span> PH_STRING_MISS<span class="op">)</span> <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb18-84"><a href="#cb18-84" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb18-85"><a href="#cb18-85" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb18-86"><a href="#cb18-86" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb18-87"><a href="#cb18-87" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb18-87"><a href="#cb18-87" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb18-88"><a href="#cb18-88" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb18-89"><a href="#cb18-89" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Tokenize<span class="op">()</span> <span class="op">||</span> Route<span class="op">();</span></span>
+<span id="cb18-89"><a href="#cb18-89" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="fu">Tokenize</span><span class="op">()</span> <span class="op">||</span> <span class="fu">Route</span><span class="op">();</span></span>
 <span id="cb18-90"><a href="#cb18-90" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Prefix matching is on bytes. <code>/v1</code> is a prefix of <code>/v10/x</code>. A router that needs segment boundaries stores keys with a trailing separator (<code>/v1/</code>) or checks the byte that follows the match.</p>
 </section>
@@ -1914,32 +1915,32 @@ Table&nbsp;14: Batch parameters.
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.h&gt;</span></span>
 <span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
-<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
 <span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Keys<span class="op">[</span><span class="dv">3</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
 <span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="st">"a</span><span class="sc">\0</span><span class="st">b"</span><span class="op">,</span> <span class="dv">3</span> <span class="op">},</span>      <span class="co">// ID 0: three bytes with an embedded zero</span></span>
-<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> NULL<span class="op">,</span> <span class="dv">0</span> <span class="op">},</span>        <span class="co">// ID 1: the empty string</span></span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="cn">NULL</span><span class="op">,</span> <span class="dv">0</span> <span class="op">},</span>        <span class="co">// ID 1: the empty string</span></span>
 <span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="st">"a"</span><span class="op">,</span> <span class="dv">1</span> <span class="op">},</span>         <span class="co">// ID 2</span></span>
 <span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
 <span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Exact <span class="op">=</span> <span class="op">{</span> <span class="st">"a</span><span class="sc">\0</span><span class="st">b"</span><span class="op">,</span> <span class="dv">3</span> <span class="op">};</span></span>
 <span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Longer <span class="op">=</span> <span class="op">{</span> <span class="st">"a</span><span class="sc">\0</span><span class="st">bc"</span><span class="op">,</span> <span class="dv">4</span> <span class="op">};</span></span>
-<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Empty <span class="op">=</span> <span class="op">{</span> NULL<span class="op">,</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Empty <span class="op">=</span> <span class="op">{</span> <span class="cn">NULL</span><span class="op">,</span> <span class="dv">0</span> <span class="op">};</span></span>
 <span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a>    PPH_STRING_TABLE Table<span class="op">;</span></span>
 <span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Ok<span class="op">;</span></span>
 <span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> PhStringCreate<span class="op">(</span>Keys<span class="op">,</span> <span class="dv">3</span><span class="op">);</span></span>
-<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>    Table <span class="op">=</span> <span class="fu">PhStringCreate</span><span class="op">(</span>Keys<span class="op">,</span> <span class="dv">3</span><span class="op">);</span></span>
+<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">==</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb19-22"><a href="#cb19-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb19-23"><a href="#cb19-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-24"><a href="#cb19-24" aria-hidden="true" tabindex="-1"></a>    Ok <span class="op">=</span> PhStringFind<span class="op">(</span>Table<span class="op">,</span> Exact<span class="op">)</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span></span>
-<span id="cb19-25"><a href="#cb19-25" aria-hidden="true" tabindex="-1"></a>         PhStringFind<span class="op">(</span>Table<span class="op">,</span> Longer<span class="op">)</span> <span class="op">==</span> PH_STRING_MISS <span class="op">&amp;&amp;</span></span>
-<span id="cb19-26"><a href="#cb19-26" aria-hidden="true" tabindex="-1"></a>         PhPrefixLongest<span class="op">(</span>Table<span class="op">,</span> Longer<span class="op">)</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span></span>
-<span id="cb19-27"><a href="#cb19-27" aria-hidden="true" tabindex="-1"></a>         PhPrefixShortest<span class="op">(</span>Table<span class="op">,</span> Longer<span class="op">)</span> <span class="op">==</span> <span class="dv">1</span> <span class="op">&amp;&amp;</span>     <span class="co">// the empty key</span></span>
-<span id="cb19-28"><a href="#cb19-28" aria-hidden="true" tabindex="-1"></a>         PhStringFind<span class="op">(</span>Table<span class="op">,</span> Empty<span class="op">)</span> <span class="op">==</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb19-24"><a href="#cb19-24" aria-hidden="true" tabindex="-1"></a>    Ok <span class="op">=</span> <span class="fu">PhStringFind</span><span class="op">(</span>Table<span class="op">,</span> Exact<span class="op">)</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span></span>
+<span id="cb19-25"><a href="#cb19-25" aria-hidden="true" tabindex="-1"></a>         <span class="fu">PhStringFind</span><span class="op">(</span>Table<span class="op">,</span> Longer<span class="op">)</span> <span class="op">==</span> PH_STRING_MISS <span class="op">&amp;&amp;</span></span>
+<span id="cb19-26"><a href="#cb19-26" aria-hidden="true" tabindex="-1"></a>         <span class="fu">PhPrefixLongest</span><span class="op">(</span>Table<span class="op">,</span> Longer<span class="op">)</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span></span>
+<span id="cb19-27"><a href="#cb19-27" aria-hidden="true" tabindex="-1"></a>         <span class="fu">PhPrefixShortest</span><span class="op">(</span>Table<span class="op">,</span> Longer<span class="op">)</span> <span class="op">==</span> <span class="dv">1</span> <span class="op">&amp;&amp;</span>     <span class="co">// the empty key</span></span>
+<span id="cb19-28"><a href="#cb19-28" aria-hidden="true" tabindex="-1"></a>         <span class="fu">PhStringFind</span><span class="op">(</span>Table<span class="op">,</span> Empty<span class="op">)</span> <span class="op">==</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb19-29"><a href="#cb19-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-30"><a href="#cb19-30" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"</span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span> Ok <span class="op">?</span> <span class="st">"ok"</span> <span class="op">:</span> <span class="st">"unexpected result"</span><span class="op">);</span></span>
-<span id="cb19-31"><a href="#cb19-31" aria-hidden="true" tabindex="-1"></a>    PhStringDestroy<span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb19-30"><a href="#cb19-30" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"</span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span> Ok <span class="op">?</span> <span class="st">"ok"</span> <span class="op">:</span> <span class="st">"unexpected result"</span><span class="op">);</span></span>
+<span id="cb19-31"><a href="#cb19-31" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhStringDestroy</span><span class="op">(</span>Table<span class="op">);</span></span>
 <span id="cb19-32"><a href="#cb19-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Ok <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb19-33"><a href="#cb19-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 

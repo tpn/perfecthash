@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-c7d72b452ee2a81a3c2459214d98637b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-be8422d355a8ce8660a825debe022557.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -113,6 +113,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-lightbox.js" defer=""></script>
 
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
@@ -920,35 +921,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>A file with nothing to write before solving defines its prepare routine as <code>NULL</code> in <code>Chm01FileWork.h</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PreparePythonTestFileChm01 NULL</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PreparePythonTestFileChm01</span> <span class="cn">NULL</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Errors are recorded on the item (<code>NumberOfErrors</code>, <code>LastResult</code>) and checked by the main thread after it waits on the events.</p>
 </section>
 <section id="sec-codegen-writers" class="level3">
 <h3 class="anchored" data-anchor-id="sec-codegen-writers">Writing a file body</h3>
 <p>A save routine writes through a cursor named <code>Output</code> using the macros in <code>RtlOutput.h</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>_Use_decl_annotations_</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>HRESULT</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>SavePythonTestFileChm01<span class="op">(</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_CONTEXT Context<span class="op">,</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    PFILE_WORK_ITEM Item</span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">_Use_decl_annotations_</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">HRESULT</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="fu">SavePythonTestFileChm01</span><span class="op">(</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">PPERFECT_HASH_CONTEXT</span> Context<span class="op">,</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">PFILE_WORK_ITEM</span> Item</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    PCHAR Base<span class="op">;</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    PCHAR Output<span class="op">;</span></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_FILE File<span class="op">;</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">PCHAR</span> Base<span class="op">;</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">PCHAR</span> Output<span class="op">;</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="bu">PPERFECT_HASH_FILE</span> File<span class="op">;</span></span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    File <span class="op">=</span> <span class="op">*</span>Item<span class="op">-&gt;</span>FilePointer<span class="op">;</span></span>
-<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    Base <span class="op">=</span> <span class="op">(</span>PCHAR<span class="op">)</span>File<span class="op">-&gt;</span>BaseAddress<span class="op">;</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    Base <span class="op">=</span> <span class="op">(</span><span class="dt">PCHAR</span><span class="op">)</span>File<span class="op">-&gt;</span>BaseAddress<span class="op">;</span></span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    Output <span class="op">=</span> Base<span class="op">;</span></span>
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    OUTPUT_RAW<span class="op">(</span><span class="st">"# Auto-generated by Perfect Hash.</span><span class="sc">\n</span><span class="st">"</span><span class="op">);</span></span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    OUTPUT_RAW<span class="op">(</span><span class="st">"import importlib.util</span><span class="sc">\n</span><span class="st">"</span><span class="op">);</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    <span class="ex">OUTPUT_RAW</span><span class="op">(</span><span class="st">"# Auto-generated by Perfect Hash.</span><span class="sc">\n</span><span class="st">"</span><span class="op">);</span></span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    <span class="ex">OUTPUT_RAW</span><span class="op">(</span><span class="st">"import importlib.util</span><span class="sc">\n</span><span class="st">"</span><span class="op">);</span></span>
 <span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">...</span></span>
 <span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>    File<span class="op">-&gt;</span>NumberOfBytesWritten<span class="op">.</span>QuadPart <span class="op">=</span> RtlPointerToOffset<span class="op">(</span>Base<span class="op">,</span> Output<span class="op">);</span></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>    File<span class="op">-&gt;</span>NumberOfBytesWritten<span class="op">.</span>QuadPart <span class="op">=</span> <span class="fu">RtlPointerToOffset</span><span class="op">(</span>Base<span class="op">,</span> Output<span class="op">);</span></span>
 <span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> S_OK<span class="op">;</span></span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="cn">S_OK</span><span class="op">;</span></span>
 <span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>OUTPUT_RAW</code> copies a literal. <code>OUTPUT_STRING</code> copies a counted string. <code>OUTPUT_INT</code>, <code>OUTPUT_HEX</code> and <code>OUTPUT_HEX64</code> format numbers. None of them checks bounds, which is why the initial size matters.</p>
 <p>Large fixed bodies, such as the compiled-table support headers and each hash function’s index routine, are stored as string constants in <code>*_RawCString.h</code> headers and copied with <code>OUTPUT_RAW</code>. There are 28 of these headers. Each is a C source file wrapped in a string literal.</p>
@@ -1086,18 +1087,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h3 class="anchored" data-anchor-id="sec-rawdog-emit">What the emitter writes</h3>
 <p><code>RawDogBuildEmitSpecFromTable</code> fills a <code>RAWDOG_EMIT_SPEC</code> from the table: hash function, seeds, shift bytes, masks, bank sizes, element width and the address of <code>Assigned[]</code>. The emit routines read only the spec.</p>
 <p>The x86-64 scalar kernel loads the table address once and then computes both vertices. This excerpt is from <code>X64EmitScalarVerticesToRegs</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>X64EmitMovImm64<span class="op">(&amp;</span>Buf<span class="op">,</span> X64_R10<span class="op">,</span> Spec<span class="op">-&gt;</span>AssignedBase<span class="op">);</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">X64EmitMovImm64</span><span class="op">(&amp;</span>Buf<span class="op">,</span> X64_R10<span class="op">,</span> Spec<span class="op">-&gt;</span>AssignedBase<span class="op">);</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="op">...</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>X64EmitImulReg32Imm32<span class="op">(</span>Buf<span class="op">,</span> V2Reg<span class="op">,</span> KeyReg<span class="op">,</span> Spec<span class="op">-&gt;</span>Seed2<span class="op">);</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>X64EmitImulReg32Imm32<span class="op">(</span>Buf<span class="op">,</span> V1Reg<span class="op">,</span> KeyReg<span class="op">,</span> Spec<span class="op">-&gt;</span>Seed1<span class="op">);</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="fu">X64EmitImulReg32Imm32</span><span class="op">(</span>Buf<span class="op">,</span> V2Reg<span class="op">,</span> KeyReg<span class="op">,</span> Spec<span class="op">-&gt;</span>Seed2<span class="op">);</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">X64EmitImulReg32Imm32</span><span class="op">(</span>Buf<span class="op">,</span> V1Reg<span class="op">,</span> KeyReg<span class="op">,</span> Spec<span class="op">-&gt;</span>Seed1<span class="op">);</span></span>
 <span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Spec<span class="op">-&gt;</span>HasRot2<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    X64EmitRorReg32Imm8<span class="op">(</span>Buf<span class="op">,</span> V2Reg<span class="op">,</span> Spec<span class="op">-&gt;</span>Rot2<span class="op">);</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">X64EmitRorReg32Imm8</span><span class="op">(</span>Buf<span class="op">,</span> V2Reg<span class="op">,</span> Spec<span class="op">-&gt;</span>Rot2<span class="op">);</span></span>
 <span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Spec<span class="op">-&gt;</span>HasRot1<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    X64EmitRorReg32Imm8<span class="op">(</span>Buf<span class="op">,</span> V1Reg<span class="op">,</span> Spec<span class="op">-&gt;</span>Rot1<span class="op">);</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="fu">X64EmitRorReg32Imm8</span><span class="op">(</span>Buf<span class="op">,</span> V1Reg<span class="op">,</span> Spec<span class="op">-&gt;</span>Rot1<span class="op">);</span></span>
 <span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Each helper appends the opcode, ModRM and immediate bytes. The branches on <code>Spec</code> run at compile time, so the emitted code has none of them. The table’s constants cost no loads at lookup time.</p>
 </section>
@@ -1959,8 +1960,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h4 class="anchored" data-anchor-id="sec-codegen-sv-r11-request">Request interface</h4>
 <p>Assert the synchronous <code>Reset</code> for one rising edge before use. Drive <code>ValidIn</code> independently per lane. Lane zero occupies the low slice of every port. Each active lane takes a 32-bit <code>Keys</code> value and its 64-bit <code>Hash</code> on the same edge. Compute the hash upstream:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span> Hash <span class="op">=</span> <span class="op">(</span><span class="dt">uint64_t</span><span class="op">)</span>Key <span class="op">^</span> Seed<span class="op">;</span></span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>Hash <span class="op">=</span> <span class="op">(</span>Hash <span class="op">^</span> <span class="op">(</span>Hash <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0xbf58476d1ce4e5b9</span><span class="bu">ULL</span><span class="op">;</span></span>
-<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>Hash <span class="op">=</span> <span class="op">(</span>Hash <span class="op">^</span> <span class="op">(</span>Hash <span class="op">&gt;&gt;</span> <span class="dv">27</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0x94d049bb133111eb</span><span class="bu">ULL</span><span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>Hash <span class="op">=</span> <span class="op">(</span>Hash <span class="op">^</span> <span class="op">(</span>Hash <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0xbf58476d1ce4e5b9ULL</span><span class="op">;</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>Hash <span class="op">=</span> <span class="op">(</span>Hash <span class="op">^</span> <span class="op">(</span>Hash <span class="op">&gt;&gt;</span> <span class="dv">27</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0x94d049bb133111ebULL</span><span class="op">;</span></span>
 <span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>Hash <span class="op">^=</span> Hash <span class="op">&gt;&gt;</span> <span class="dv">31</span><span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Use the <code>PH_R11_SEED</code> literal from the configuration. At edge N+12, <code>ValidOut</code> qualifies the 16-bit <code>Indexes</code> slice for the request at edge N. A hit returns an index in <code>[0, PH_R11_COUNT)</code>. A key mismatch returns <code>0xffff</code>. The module has no backpressure.</p>
 </section>

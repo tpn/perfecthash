@@ -1,0 +1,220 @@
+/* quarto syntax highlight colors */
+:root {
+  --quarto-hl-al-color: #be123c;
+  --quarto-hl-an-color: #7e22ce;
+  --quarto-hl-at-color: #7e22ce;
+  --quarto-hl-bn-color: #c2410c;
+  --quarto-hl-bu-color: #0f766e;
+  --quarto-hl-ch-color: #166534;
+  --quarto-hl-co-color: #64748b;
+  --quarto-hl-cv-color: #475569;
+  --quarto-hl-cn-color: #b45309;
+  --quarto-hl-cf-color: #2f7400;
+  --quarto-hl-dt-color: #0f766e;
+  --quarto-hl-dv-color: #b45309;
+  --quarto-hl-do-color: #475569;
+  --quarto-hl-er-color: #dc2626;
+  --quarto-hl-ex-color: #15803d;
+  --quarto-hl-fl-color: #b45309;
+  --quarto-hl-fu-color: #0369a1;
+  --quarto-hl-im-color: #166534;
+  --quarto-hl-in-color: #64748b;
+  --quarto-hl-kw-color: #2f7400;
+  --quarto-hl-op-color: #475569;
+  --quarto-hl-ot-color: #15803d;
+  --quarto-hl-pp-color: #9a3412;
+  --quarto-hl-re-color: #0f766e;
+  --quarto-hl-sc-color: #c2410c;
+  --quarto-hl-ss-color: #166534;
+  --quarto-hl-st-color: #166534;
+  --quarto-hl-va-color: #1d4ed8;
+  --quarto-hl-vs-color: #166534;
+  --quarto-hl-wa-color: #9a3412;
+}
+
+/* other quarto variables */
+:root {
+  --quarto-font-monospace: "Comic Mono NF", "Comic Mono", "Monaco", monospace;
+}
+
+/* syntax highlight based on Pandoc's rules */
+pre > code.sourceCode > span {
+  color: #0f172a;
+}
+
+code.sourceCode > span {
+  color: #0f172a;
+}
+
+div.sourceCode,
+div.sourceCode pre.sourceCode {
+  color: #0f172a;
+}
+
+/* Normal */
+code span {
+  color: #0f172a;
+}
+
+/* Alert */
+code span.al {
+  color: #be123c;
+  font-weight: bold;
+}
+
+/* Annotation */
+code span.an {
+  color: #7e22ce;
+}
+
+/* Attribute */
+code span.at {
+  color: #7e22ce;
+}
+
+/* BaseN */
+code span.bn {
+  color: #c2410c;
+}
+
+/* BuiltIn */
+code span.bu {
+  color: #0f766e;
+}
+
+/* ControlFlow */
+code span.cf {
+  color: #2f7400;
+  font-weight: bold;
+}
+
+/* Char */
+code span.ch {
+  color: #166534;
+}
+
+/* Constant */
+code span.cn {
+  color: #b45309;
+  font-weight: bold;
+}
+
+/* Comment */
+code span.co {
+  color: #64748b;
+  font-style: italic;
+}
+
+/* CommentVar */
+code span.cv {
+  color: #475569;
+}
+
+/* Documentation */
+code span.do {
+  color: #475569;
+}
+
+/* DataType */
+code span.dt {
+  color: #0f766e;
+}
+
+/* DecVal */
+code span.dv {
+  color: #b45309;
+}
+
+/* Error */
+code span.er {
+  color: #dc2626;
+  text-decoration: underline;
+}
+
+/* Extension */
+code span.ex {
+  color: #15803d;
+}
+
+/* Float */
+code span.fl {
+  color: #b45309;
+}
+
+/* Function */
+code span.fu {
+  color: #0369a1;
+}
+
+/* Import */
+code span.im {
+  color: #166534;
+}
+
+/* Information */
+code span.in {
+  color: #64748b;
+}
+
+/* Keyword */
+code span.kw {
+  color: #2f7400;
+  font-weight: bold;
+}
+
+/* Operator */
+code span.op {
+  color: #475569;
+}
+
+/* Other */
+code span.ot {
+  color: #15803d;
+}
+
+/* Preprocessor */
+code span.pp {
+  color: #9a3412;
+  font-weight: bold;
+}
+
+/* RegionMarker */
+code span.re {
+  color: #0f766e;
+}
+
+/* SpecialChar */
+code span.sc {
+  color: #c2410c;
+}
+
+/* SpecialString */
+code span.ss {
+  color: #166534;
+}
+
+/* String */
+code span.st {
+  color: #166534;
+}
+
+/* Variable */
+code span.va {
+  color: #1d4ed8;
+}
+
+/* VerbatimString */
+code span.vs {
+  color: #166534;
+}
+
+/* Warning */
+code span.wa {
+  color: #9a3412;
+}
+
+.prevent-inlining {
+  content: "</";
+}
+
+/*# sourceMappingURL=dcc2aa98dc51a123333cb6538cc9e3a2.css.map */
