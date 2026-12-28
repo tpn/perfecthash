@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "perfecthashCommit": "af0ea6164cd0d98a1b4c36dbf921fca114966ac1",
+  "perfecthashCommit": "60be9acf6cef4adc1005d410aca76dea9b52c08b",
   "toolchain": {
     "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
     "wasmLd": "Ubuntu LLD 18.1.3",
@@ -31,8 +31,8 @@
   "artifacts": {
     "coreWasm": {
       "file": "perfecthash-core.wasm",
-      "bytes": 42575,
-      "sha256": "c29082b265d8833fed010effe6579cf6195513a3e946a646b6a8112c7709c8ab"
+      "bytes": 42662,
+      "sha256": "9abea1582a100c64f7edfdd9ce295c1fea96cc7461faaf8b4caf7878113a1dff"
     },
     "aotFixturesWasm": {
       "file": "perfecthash-aot-fixtures.wasm",

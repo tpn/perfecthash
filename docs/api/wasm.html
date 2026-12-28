@@ -540,6 +540,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-wasm-parse" id="toc-sec-wasm-parse" class="nav-link" data-scroll-target="#sec-wasm-parse"><code>parseKeysOrBundle</code></a></li>
   <li><a href="#sec-wasm-inspect-header" id="toc-sec-wasm-inspect-header" class="nav-link" data-scroll-target="#sec-wasm-inspect-header"><code>inspectBundleHeader</code></a></li>
   <li><a href="#sec-wasm-small-functions" id="toc-sec-wasm-small-functions" class="nav-link" data-scroll-target="#sec-wasm-small-functions">Status and layout helpers</a></li>
+  <li><a href="#sec-wasm-solve-policy" id="toc-sec-wasm-solve-policy" class="nav-link" data-scroll-target="#sec-wasm-solve-policy">Solve-budget policy helpers</a></li>
   <li><a href="#sec-wasm-reports" id="toc-sec-wasm-reports" class="nav-link" data-scroll-target="#sec-wasm-reports">Report formatters</a></li>
   <li><a href="#sec-wasm-constants" id="toc-sec-wasm-constants" class="nav-link" data-scroll-target="#sec-wasm-constants">Catalogs and constants</a></li>
   </ul></li>
@@ -648,7 +649,7 @@ Table&nbsp;2: Runtime files.
 <tbody>
 <tr class="odd">
 <td style="text-align: left;"><code>perfecthash-core.wasm</code></td>
-<td style="text-align: left;">Solver, bundle reader and writer, lookups and benchmark loops. About 42 KB. Imports nothing and exports <code>memory</code> plus 36 functions.</td>
+<td style="text-align: left;">Solver, bundle reader and writer, lookups and benchmark loops. About 42 KB. Imports nothing and exports <code>memory</code> plus 37 functions.</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><code>perfecthash-wasm.mjs</code></td>
@@ -1110,14 +1111,18 @@ Table&nbsp;6: SDK exports.
 <td style="text-align: left;"><a href="#sec-wasm-read-descriptor"><code>readTableDescriptor</code></a>, <a href="#sec-wasm-jit"><code>compileRawDogWasmJit</code></a>, <a href="#sec-wasm-simd-support"><code>supportsWasmSimd128</code></a>, <a href="#sec-wasm-small-functions"><code>layoutFromFlags</code></a>, <a href="#sec-wasm-small-functions"><code>describeWasmStatus</code></a>, <a href="#sec-wasm-small-functions"><code>defaultMaxSolveAttemptsForHash</code></a></td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;">Solve-budget functions</td>
+<td style="text-align: left;"><a href="#sec-wasm-solve-policy"><code>evaluateSolveBudgetPolicy</code>, <code>attemptsForTargetConfidence</code>, <code>solveProbabilityWithinBudgetPct</code>, <code>formatSolvePctValue</code>, <code>estimateUniformSolvePct</code></a></td>
+</tr>
+<tr class="even">
 <td style="text-align: left;">Input functions</td>
 <td style="text-align: left;"><a href="#sec-wasm-parse"><code>parseKeysOrBundle</code></a>, <a href="#sec-wasm-inspect-header"><code>inspectBundleHeader</code></a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Report functions</td>
 <td style="text-align: left;"><a href="#sec-wasm-reports"><code>formatMarkdownSummary</code>, <code>formatLeaderboardCsv</code></a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Constants</td>
 <td style="text-align: left;"><a href="#sec-wasm-constants">Catalogs and constants</a></td>
 </tr>
@@ -1290,26 +1295,31 @@ Table&nbsp;9: <code>runBenchmarkSuite</code> configuration.
 <td style="text-align: left;">Solver seed</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;"><code>pinnedSeedsByLayout</code>, <code>pinnedClassicSeeds</code></td>
+<td style="text-align: left;"><code>pinnedSeedsByLayout</code>, <code>pinnedBankOverridesByLayout</code>, <code>pinnedClassicSeeds</code></td>
 <td style="text-align: left;">None</td>
-<td style="text-align: left;">Known seeds that replace the search</td>
+<td style="text-align: left;">Known seeds and optional <code>[bank1Elements, bank2Elements]</code> overrides used when a solve budget falls below 99% confidence or matches a fixture</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;"><code>forceFixedSeed</code>, <code>forceLiveSolve</code></td>
+<td style="text-align: left;"><code>false</code></td>
+<td style="text-align: left;">Override the budget policy to require or bypass a pinned seed</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;"><code>presetId</code></td>
 <td style="text-align: left;"><code>"standard"</code></td>
 <td style="text-align: left;">Key in <code>BENCHMARK_PRESETS</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>mode</code></td>
 <td style="text-align: left;"><code>"both"</code></td>
 <td style="text-align: left;"><code>"throughput"</code>, <code>"latency"</code> or <code>"both"</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>enableChm01</code>, <code>enableCompactPilot</code>, <code>enableRawDogJit</code>, <code>enableAot</code>, <code>enableBaselines</code></td>
 <td style="text-align: left;"><code>true</code></td>
 <td style="text-align: left;">Set to <code>false</code> to omit a group of tiers</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>pilotOnly</code></td>
 <td style="text-align: left;"><code>false</code></td>
 <td style="text-align: left;">Skip <code>Chm01</code></td>
@@ -1319,7 +1329,7 @@ Table&nbsp;9: <code>runBenchmarkSuite</code> configuration.
 </div>
 </figure>
 </div>
-<p>If the <code>Chm01</code> solve fails and CompactPilot is enabled, the run continues and records the reason in <code>configuration.chmSkippedReason</code>.</p>
+<p>If the <code>Chm01</code> solve fails and CompactPilot is enabled, the run continues and records the reason in <code>configuration.chmSkippedReason</code>. When <code>runBenchmarkSuite</code> builds <code>Chm01</code> from a pre-verified seed instead of searching, it sets <code>configuration.usedFixedSeed</code> and attaches the budget evaluation to <code>configuration.solvePolicy</code>.</p>
 <p>The report has <code>schemaVersion</code>, <code>timestampUtc</code>, <code>dataset</code>, <code>configuration</code>, <code>chmTable</code>, <code>compactPilotTable</code> and <code>results</code>. Either table entry can be <code>null</code>. Each entry in <code>results</code> describes one tier:</p>
 <div id="tbl-wasm-tiers" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1548,12 +1558,60 @@ Table&nbsp;14: Helper functions.
 </figure>
 </div>
 </section>
+<section id="sec-wasm-solve-policy" class="level3">
+<h3 class="anchored" data-anchor-id="sec-wasm-solve-policy">Solve-budget policy helpers</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">evaluateSolveBudgetPolicy</span>(options <span class="op">=</span> {})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Evaluates whether a <code>(datasetId, layoutId, hashFunctionId, maxSolveAttempts)</code> combination is expected to reach 99% solve confidence within <code>maxSolveAttempts</code> random seed draws. When a pre-verified seed is available, <code>useFixedSeed</code> is <code>true</code> if <code>maxSolveAttempts</code> falls below <code>attemptsFor99</code>, if the combination requires a resized-bank override (<code>resizedBanks</code>), or if the caller supplied pins for a non-bundled key set. Returns <code>{ pilotOnly, datasetId, layoutId, layoutFlags, hashFunctionId, maxSolveAttempts, pctPerTry, perTryLabel, isUpperBound, observedTrials, probWithinBudgetPct, withinBudgetLabel, attemptsFor99, unlikelyWithinBudget, resized2x, baseZeroTrials, resizedBanks, pinnedSeeds, hasPinnedSeeds, useFixedSeed }</code>.</p>
+<div id="tbl-wasm-solve-policy" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-solve-policy-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;15: Solve-budget policy functions.
+</figcaption>
+<div aria-describedby="tbl-wasm-solve-policy-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Function</th>
+<th style="text-align: left;">Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>evaluateSolveBudgetPolicy(options)</code></td>
+<td style="text-align: left;">Per-attempt rate, cumulative solve probability within budget, 99% attempt threshold and fixed-seed decision</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>attemptsForTargetConfidence(pctPerTry, confidence = 0.99)</code></td>
+<td style="text-align: left;">Independent seed draws required to reach <code>confidence</code> given per-attempt percentage <code>pctPerTry</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>solveProbabilityWithinBudgetPct(pctPerTry, maxAttempts)</code></td>
+<td style="text-align: left;">Cumulative solve probability (0 to 100) within <code>maxAttempts</code> draws</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>formatSolvePctValue(pct, isUpperBound = false)</code></td>
+<td style="text-align: left;">Compact <code>~X%</code> or <code>&lt;X%</code> percentage string</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>estimateUniformSolvePct(params)</code></td>
+<td style="text-align: left;">Analytical per-attempt solve percentage for uniform random keys when empirical observations are unavailable</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
 <section id="sec-wasm-reports" class="level3">
 <h3 class="anchored" data-anchor-id="sec-wasm-reports">Report formatters</h3>
 <div id="tbl-wasm-report-functions" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-report-functions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;15: Report formatters. The second argument is optional.
+Table&nbsp;16: Report formatters. The second argument is optional.
 </figcaption>
 <div aria-describedby="tbl-wasm-report-functions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1587,7 +1645,7 @@ Table&nbsp;15: Report formatters. The second argument is optional.
 <div id="tbl-wasm-constants" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-constants-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;16: SDK constants.
+Table&nbsp;17: SDK constants.
 </figcaption>
 <div aria-describedby="tbl-wasm-constants-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1638,6 +1696,10 @@ Table&nbsp;16: SDK constants.
 <td style="text-align: left;"><code>BUNDLED_DATASETS</code></td>
 <td style="text-align: left;">Eight key sets offered by the benchmark page: two files and six generated sets</td>
 </tr>
+<tr class="odd">
+<td style="text-align: left;"><code>EMPIRICAL_SOLVE_OBSERVATIONS</code></td>
+<td style="text-align: left;">Observed single-attempt <code>Chm01</code> solve percentages across the seven bundled <code>Chm01</code> key sets, four layouts and six hashes</td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -1646,7 +1708,7 @@ Table&nbsp;16: SDK constants.
 <div id="tbl-wasm-presets" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-presets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;17: <code>BENCHMARK_PRESETS</code> settings.
+Table&nbsp;18: <code>BENCHMARK_PRESETS</code> settings.
 </figcaption>
 <div aria-describedby="tbl-wasm-presets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1694,7 +1756,7 @@ Table&nbsp;17: <code>BENCHMARK_PRESETS</code> settings.
 <div id="tbl-wasm-types" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;18: ABI types. All memory contents are little-endian.
+Table&nbsp;19: ABI types. All memory contents are little-endian.
 </figcaption>
 <div aria-describedby="tbl-wasm-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1735,16 +1797,16 @@ Table&nbsp;18: ABI types. All memory contents are little-endian.
 <p>One instance must not be called from several threads at once. Create an instance per thread or guard it with a lock.</p>
 <section id="sec-wasm-abi-memory" class="level3">
 <h3 class="anchored" data-anchor-id="sec-wasm-abi-memory">Instance and memory</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGetAbiVersion<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span>
-<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>     PhWasmResetHeap<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span>
-<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGetHeapMark<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span>
-<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>     PhWasmRewindHeap<span class="op">(</span><span class="dt">uint32_t</span> HeapMark<span class="op">);</span></span>
-<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>    <span class="op">*</span>PhWasmAlloc<span class="op">(</span><span class="dt">uint32_t</span> SizeInBytes<span class="op">,</span> <span class="dt">uint32_t</span> Alignment<span class="op">);</span></span>
-<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGetHeapUsedBytes<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGetAbiVersion<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>     PhWasmResetHeap<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGetHeapMark<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>     PhWasmRewindHeap<span class="op">(</span><span class="dt">uint32_t</span> HeapMark<span class="op">);</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span>    <span class="op">*</span>PhWasmAlloc<span class="op">(</span><span class="dt">uint32_t</span> SizeInBytes<span class="op">,</span> <span class="dt">uint32_t</span> Alignment<span class="op">);</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGetHeapUsedBytes<span class="op">(</span><span class="dt">void</span><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-wasm-abi-memory" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-abi-memory-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;19: Memory functions.
+Table&nbsp;20: Memory functions.
 </figcaption>
 <div aria-describedby="tbl-wasm-abi-memory-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1791,25 +1853,32 @@ Table&nbsp;19: Memory functions.
 </section>
 <section id="sec-wasm-abi-solve" class="level3">
 <h3 class="anchored" data-anchor-id="sec-wasm-abi-solve">Solvers</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmSolveChm01<span class="op">(</span></span>
-<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
-<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HashFunctionId<span class="op">,</span> <span class="dt">uint32_t</span> Flags<span class="op">,</span> <span class="dt">uint32_t</span> MaxSolveAttempts<span class="op">,</span></span>
-<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> RngSeed<span class="op">,</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span>
-<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildChm01FromSeeds<span class="op">(</span></span>
-<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
-<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HashFunctionId<span class="op">,</span> <span class="dt">uint32_t</span> Flags<span class="op">,</span></span>
-<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seed1<span class="op">,</span> <span class="dt">uint32_t</span> Seed2<span class="op">,</span> <span class="dt">uint32_t</span> Seed3<span class="op">,</span> <span class="dt">uint32_t</span> Seed4<span class="op">,</span></span>
-<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seed5<span class="op">,</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span>
-<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmSolveCompactPilot<span class="op">(</span></span>
-<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
-<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> MaxSolveAttempts<span class="op">,</span> <span class="dt">uint64_t</span> BaseSeed<span class="op">,</span></span>
-<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmSolveChm01<span class="op">(</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HashFunctionId<span class="op">,</span> <span class="dt">uint32_t</span> Flags<span class="op">,</span> <span class="dt">uint32_t</span> MaxSolveAttempts<span class="op">,</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> RngSeed<span class="op">,</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildChm01FromSeeds<span class="op">(</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HashFunctionId<span class="op">,</span> <span class="dt">uint32_t</span> Flags<span class="op">,</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seed1<span class="op">,</span> <span class="dt">uint32_t</span> Seed2<span class="op">,</span> <span class="dt">uint32_t</span> Seed3<span class="op">,</span> <span class="dt">uint32_t</span> Seed4<span class="op">,</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seed5<span class="op">,</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildChm01FromSeedsEx<span class="op">(</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HashFunctionId<span class="op">,</span> <span class="dt">uint32_t</span> Flags<span class="op">,</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Bank1Elements<span class="op">,</span> <span class="dt">uint32_t</span> Bank2Elements<span class="op">,</span></span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seed1<span class="op">,</span> <span class="dt">uint32_t</span> Seed2<span class="op">,</span> <span class="dt">uint32_t</span> Seed3<span class="op">,</span> <span class="dt">uint32_t</span> Seed4<span class="op">,</span></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Seed5<span class="op">,</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmSolveCompactPilot<span class="op">(</span></span>
+<span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> KeySizeInBytes<span class="op">,</span></span>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> MaxSolveAttempts<span class="op">,</span> <span class="dt">uint64_t</span> BaseSeed<span class="op">,</span></span>
+<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a>    PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-wasm-solvers" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-solvers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;20: Solver comparison. All accept 1 to 67,108,864 distinct keys of 4 or 8 bytes.
+Table&nbsp;21: Solver comparison. All accept 1 to 67,108,864 distinct keys of 4 or 8 bytes.
 </figcaption>
 <div aria-describedby="tbl-wasm-solvers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1823,7 +1892,7 @@ Table&nbsp;20: Solver comparison. All accept 1 to 67,108,864 distinct keys of 4 
 <tr class="header">
 <th style="text-align: left;">Property</th>
 <th style="text-align: left;"><code>PhWasmSolveChm01</code></th>
-<th style="text-align: left;"><code>PhWasmBuildChm01FromSeeds</code></th>
+<th style="text-align: left;"><code>PhWasmBuildChm01FromSeeds</code>, <code>PhWasmBuildChm01FromSeedsEx</code></th>
 <th style="text-align: left;"><code>PhWasmSolveCompactPilot</code></th>
 </tr>
 </thead>
@@ -1863,33 +1932,34 @@ Table&nbsp;20: Solver comparison. All accept 1 to 67,108,864 distinct keys of 4 
 </div>
 </figure>
 </div>
-<p>Solving is deterministic for the same keys, options and seed. The key array is not needed after the call unless you verify or export with keys. <code>PhWasmBuildChm01FromSeeds</code> returns <code>PhWasmStatusSolveFailed</code> if the seeds do not give an <span class="ph-term-tip" data-ph-tip="acyclic">acyclic</span> graph.</p>
+<p>Solving is deterministic for the same keys, options and seed. The key array is not needed after the call unless you verify or export with keys. <code>PhWasmBuildChm01FromSeeds</code> and <code>PhWasmBuildChm01FromSeedsEx</code> return <code>PhWasmStatusSolveFailed</code> if the seeds do not give an <span class="ph-term-tip" data-ph-tip="acyclic">acyclic</span> graph.</p>
+<p><code>PhWasmBuildChm01FromSeedsEx</code> accepts explicit <code>Bank1Elements</code> and <code>Bank2Elements</code> counts for seeds solved after a bank resize. Passing <code>0</code> for both counts selects the default initial bank sizes, matching <code>PhWasmBuildChm01FromSeeds</code>. Nonzero overrides must cover <code>NumberOfKeys</code>: FastRange requires <code>Bank1Elements &gt;= NumberOfKeys</code>, <code>Bank2Elements &gt;= NumberOfKeys</code> and <code>Bank1Elements + Bank2Elements &lt;= 0x3FFFFFFF</code>; bipartite power-of-two layouts require equal power-of-two banks in <code>[max(8, NumberOfKeys), 0x40000000]</code>; and the classic layout requires <code>Bank2Elements == 0</code> with <code>Bank1Elements</code> a power of two in <code>[16, 0x80000000]</code> and <code>Bank1Elements / 2 &gt;= NumberOfKeys</code>. Invalid overrides return <code>PhWasmStatusInvalidArg</code>.</p>
 </section>
 <section id="sec-wasm-abi-lookup" class="level3">
 <h3 class="anchored" data-anchor-id="sec-wasm-abi-lookup">Lookup and verification</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmLookup32<span class="op">(</span><span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint32_t</span> Key<span class="op">);</span></span>
-<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmLookup64<span class="op">(</span><span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint64_t</span> Key<span class="op">);</span></span>
-<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmVerifyTable<span class="op">(</span></span>
-<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> NumberOfKeys<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmLookup32<span class="op">(</span><span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint32_t</span> Key<span class="op">);</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmLookup64<span class="op">(</span><span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint64_t</span> Key<span class="op">);</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmVerifyTable<span class="op">(</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> NumberOfKeys<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Choose the lookup that matches <code>OriginalKeySizeInBytes</code>. Both return an unchecked slot. For an absent key, <code>Chm01</code> can return a value of <code>NumberOfKeys</code> or more, so check the range before indexing an array.</p>
 <p><code>PhWasmVerifyTable</code> looks up every key and requires distinct, in-range slots. It accepts slots below <code>NumberOfKeys</code> for FastRange and CompactPilot, and below <code>IndexMask + 1</code> for power-of-two layouts. It returns <code>PhWasmStatusVerifyFailed</code> otherwise. <code>NumberOfKeys</code> must equal the table’s count.</p>
 </section>
 <section id="sec-wasm-abi-bundle" class="level3">
 <h3 class="anchored" data-anchor-id="sec-wasm-abi-bundle">Bundles</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmLoadBundle<span class="op">(</span></span>
-<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>BundleBytes<span class="op">,</span> <span class="dt">uint32_t</span> BundleSizeInBytes<span class="op">,</span></span>
-<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutEmbeddedKeysOffset<span class="op">);</span></span>
-<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmExportBundleSize<span class="op">(</span></span>
-<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint32_t</span> IncludeKeys<span class="op">);</span></span>
-<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmExportBundle<span class="op">(</span></span>
-<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span></span>
-<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> IncludeKeys<span class="op">,</span> <span class="dt">uint8_t</span> <span class="op">*</span>OutBuffer<span class="op">,</span> <span class="dt">uint32_t</span> BufferSizeInBytes<span class="op">,</span></span>
-<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>OutBytesWritten<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmLoadBundle<span class="op">(</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>BundleBytes<span class="op">,</span> <span class="dt">uint32_t</span> BundleSizeInBytes<span class="op">,</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    PH_WASM_TABLE_DESCRIPTOR <span class="op">**</span>OutTable<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutEmbeddedKeysOffset<span class="op">);</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmExportBundleSize<span class="op">(</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint32_t</span> IncludeKeys<span class="op">);</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmExportBundle<span class="op">(</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">void</span> <span class="op">*</span>Keys<span class="op">,</span></span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> IncludeKeys<span class="op">,</span> <span class="dt">uint8_t</span> <span class="op">*</span>OutBuffer<span class="op">,</span> <span class="dt">uint32_t</span> BufferSizeInBytes<span class="op">,</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>OutBytesWritten<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-wasm-abi-bundles" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-abi-bundles-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;21: Bundle functions.
+Table&nbsp;22: Bundle functions.
 </figcaption>
 <div aria-describedby="tbl-wasm-abi-bundles-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1926,47 +1996,47 @@ Table&nbsp;21: Bundle functions.
 <section id="sec-wasm-abi-bench" class="level3">
 <h3 class="anchored" data-anchor-id="sec-wasm-abi-bench">Test data and benchmark loops</h3>
 <p>These functions support the benchmark suite. Applications that only look up keys do not need them. The <code>64</code> form of each function takes <code>uint64_t</code> keys and has the same meaning.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGenerateKeys32<span class="op">(</span></span>
-<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Seed<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> AllowZero<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutKeys<span class="op">);</span></span>
-<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGenerateKeys64<span class="op">(</span></span>
-<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Seed<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> DownsizeFriendly<span class="op">,</span></span>
-<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> <span class="op">*</span>OutKeys<span class="op">);</span></span>
-<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmPrepareQueries32<span class="op">(</span></span>
-<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> QueryCount<span class="op">,</span></span>
-<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> ShuffleSeed<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutQueries<span class="op">);</span></span>
-<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchThroughput32<span class="op">(</span></span>
-<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
-<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryCount<span class="op">,</span> <span class="dt">uint32_t</span> Rounds<span class="op">);</span></span>
-<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchLatency32<span class="op">(</span></span>
-<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
-<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryMask<span class="op">,</span> <span class="dt">uint32_t</span> Steps<span class="op">);</span></span>
-<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildSortedBaseline32<span class="op">(</span></span>
-<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutSortedKeys<span class="op">);</span></span>
-<span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchBinarySearchThroughput32<span class="op">(</span></span>
-<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SortedKeys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
-<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryCount<span class="op">,</span> <span class="dt">uint32_t</span> Rounds<span class="op">);</span></span>
-<span id="cb18-22"><a href="#cb18-22" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchBinarySearchLatency32<span class="op">(</span></span>
-<span id="cb18-23"><a href="#cb18-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SortedKeys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
-<span id="cb18-24"><a href="#cb18-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryMask<span class="op">,</span> <span class="dt">uint32_t</span> Steps<span class="op">);</span></span>
-<span id="cb18-25"><a href="#cb18-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb18-26"><a href="#cb18-26" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmFlatHashCapacity<span class="op">(</span><span class="dt">uint32_t</span> NumberOfKeys<span class="op">);</span></span>
-<span id="cb18-27"><a href="#cb18-27" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildFlatHash32<span class="op">(</span></span>
-<span id="cb18-28"><a href="#cb18-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span></span>
-<span id="cb18-29"><a href="#cb18-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>OutSlotsKey<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutSlotsValue<span class="op">,</span> <span class="dt">uint8_t</span> <span class="op">*</span>OutOccupied<span class="op">);</span></span>
-<span id="cb18-30"><a href="#cb18-30" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchFlatHashThroughput32<span class="op">(</span></span>
-<span id="cb18-31"><a href="#cb18-31" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsKey<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsValue<span class="op">,</span></span>
-<span id="cb18-32"><a href="#cb18-32" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Occupied<span class="op">,</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
-<span id="cb18-33"><a href="#cb18-33" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryCount<span class="op">,</span> <span class="dt">uint32_t</span> Rounds<span class="op">);</span></span>
-<span id="cb18-34"><a href="#cb18-34" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchFlatHashLatency32<span class="op">(</span></span>
-<span id="cb18-35"><a href="#cb18-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsKey<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsValue<span class="op">,</span></span>
-<span id="cb18-36"><a href="#cb18-36" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Occupied<span class="op">,</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
-<span id="cb18-37"><a href="#cb18-37" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryMask<span class="op">,</span> <span class="dt">uint32_t</span> Steps<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGenerateKeys32<span class="op">(</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Seed<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> AllowZero<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutKeys<span class="op">);</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmGenerateKeys64<span class="op">(</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Seed<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> DownsizeFriendly<span class="op">,</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> <span class="op">*</span>OutKeys<span class="op">);</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmPrepareQueries32<span class="op">(</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> QueryCount<span class="op">,</span></span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> ShuffleSeed<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutQueries<span class="op">);</span></span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchThroughput32<span class="op">(</span></span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
+<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryCount<span class="op">,</span> <span class="dt">uint32_t</span> Rounds<span class="op">);</span></span>
+<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchLatency32<span class="op">(</span></span>
+<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_WASM_TABLE_DESCRIPTOR <span class="op">*</span>Table<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
+<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryMask<span class="op">,</span> <span class="dt">uint32_t</span> Steps<span class="op">);</span></span>
+<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildSortedBaseline32<span class="op">(</span></span>
+<span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutSortedKeys<span class="op">);</span></span>
+<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchBinarySearchThroughput32<span class="op">(</span></span>
+<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SortedKeys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
+<span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryCount<span class="op">,</span> <span class="dt">uint32_t</span> Rounds<span class="op">);</span></span>
+<span id="cb19-22"><a href="#cb19-22" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchBinarySearchLatency32<span class="op">(</span></span>
+<span id="cb19-23"><a href="#cb19-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SortedKeys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
+<span id="cb19-24"><a href="#cb19-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryMask<span class="op">,</span> <span class="dt">uint32_t</span> Steps<span class="op">);</span></span>
+<span id="cb19-25"><a href="#cb19-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-26"><a href="#cb19-26" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmFlatHashCapacity<span class="op">(</span><span class="dt">uint32_t</span> NumberOfKeys<span class="op">);</span></span>
+<span id="cb19-27"><a href="#cb19-27" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBuildFlatHash32<span class="op">(</span></span>
+<span id="cb19-28"><a href="#cb19-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">uint32_t</span> NumberOfKeys<span class="op">,</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span></span>
+<span id="cb19-29"><a href="#cb19-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> <span class="op">*</span>OutSlotsKey<span class="op">,</span> <span class="dt">uint32_t</span> <span class="op">*</span>OutSlotsValue<span class="op">,</span> <span class="dt">uint8_t</span> <span class="op">*</span>OutOccupied<span class="op">);</span></span>
+<span id="cb19-30"><a href="#cb19-30" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchFlatHashThroughput32<span class="op">(</span></span>
+<span id="cb19-31"><a href="#cb19-31" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsKey<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsValue<span class="op">,</span></span>
+<span id="cb19-32"><a href="#cb19-32" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Occupied<span class="op">,</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
+<span id="cb19-33"><a href="#cb19-33" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryCount<span class="op">,</span> <span class="dt">uint32_t</span> Rounds<span class="op">);</span></span>
+<span id="cb19-34"><a href="#cb19-34" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PhWasmBenchFlatHashLatency32<span class="op">(</span></span>
+<span id="cb19-35"><a href="#cb19-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsKey<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>SlotsValue<span class="op">,</span></span>
+<span id="cb19-36"><a href="#cb19-36" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Occupied<span class="op">,</span> <span class="dt">uint32_t</span> Capacity<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Queries<span class="op">,</span></span>
+<span id="cb19-37"><a href="#cb19-37" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> QueryMask<span class="op">,</span> <span class="dt">uint32_t</span> Steps<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-wasm-abi-bench" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-abi-bench-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;22: Test and benchmark functions. <code>QueryMask</code> is a power-of-two query count minus one.
+Table&nbsp;23: Test and benchmark functions. <code>QueryMask</code> is a power-of-two query count minus one.
 </figcaption>
 <div aria-describedby="tbl-wasm-abi-bench-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2037,7 +2107,7 @@ Table&nbsp;22: Test and benchmark functions. <code>QueryMask</code> is a power-o
 <div id="tbl-wasm-status" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-status-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;23: <code>PH_WASM_STATUS</code> values.
+Table&nbsp;24: <code>PH_WASM_STATUS</code> values.
 </figcaption>
 <div aria-describedby="tbl-wasm-status-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2115,7 +2185,7 @@ Table&nbsp;23: <code>PH_WASM_STATUS</code> values.
 <div id="tbl-wasm-algorithms" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-algorithms-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;24: <code>PH_WASM_ALGORITHM_ID</code> values.
+Table&nbsp;25: <code>PH_WASM_ALGORITHM_ID</code> values.
 </figcaption>
 <div aria-describedby="tbl-wasm-algorithms-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2149,7 +2219,7 @@ Table&nbsp;24: <code>PH_WASM_ALGORITHM_ID</code> values.
 <div id="tbl-wasm-hash-ids" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-hash-ids-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;25: <code>PH_WASM_HASH_FUNCTION_ID</code> values.
+Table&nbsp;26: <code>PH_WASM_HASH_FUNCTION_ID</code> values.
 </figcaption>
 <div aria-describedby="tbl-wasm-hash-ids-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2207,7 +2277,7 @@ Table&nbsp;25: <code>PH_WASM_HASH_FUNCTION_ID</code> values.
 <div id="tbl-wasm-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;26: Table flags. Pass only the caller flags to a solver. Zero selects the classic layout.
+Table&nbsp;27: Table flags. Pass only the caller flags to a solver. Zero selects the classic layout.
 </figcaption>
 <div aria-describedby="tbl-wasm-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2287,60 +2357,60 @@ Table&nbsp;26: Table flags. Pass only the caller flags to a solver. Zero selects
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-3-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-1" role="tab" aria-controls="tabset-3-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-3-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-2" role="tab" aria-controls="tabset-3-2" aria-selected="false" href="">Rust</a></li></ul>
 <div class="tab-content">
 <div id="tabset-3-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-3-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> wasmtime <span class="im">import</span> Instance, Module, Store</span>
-<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>store <span class="op">=</span> Store()</span>
-<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>module <span class="op">=</span> Module.from_file(store.engine, <span class="st">"perfecthash-core.wasm"</span>)</span>
-<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>core <span class="op">=</span> Instance(store, module, []).exports(store)</span>
-<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>memory <span class="op">=</span> core[<span class="st">"memory"</span>]</span>
-<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>bundle <span class="op">=</span> Path(<span class="st">"routes.phwasm"</span>).read_bytes()</span>
-<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>bundle_ptr <span class="op">=</span> core[<span class="st">"PhWasmAlloc"</span>](store, <span class="bu">len</span>(bundle), <span class="dv">16</span>)</span>
-<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>out_ptr <span class="op">=</span> core[<span class="st">"PhWasmAlloc"</span>](store, <span class="dv">4</span>, <span class="dv">8</span>)</span>
-<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> bundle_ptr <span class="kw">and</span> out_ptr</span>
-<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a>memory.write(store, bundle, bundle_ptr)</span>
-<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a>status <span class="op">=</span> core[<span class="st">"PhWasmLoadBundle"</span>](store, bundle_ptr, <span class="bu">len</span>(bundle), out_ptr, <span class="dv">0</span>)</span>
-<span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> status <span class="op">!=</span> <span class="dv">0</span>:</span>
-<span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">raise</span> <span class="pp">RuntimeError</span>(<span class="ss">f"PhWasmLoadBundle returned </span><span class="sc">{</span>status<span class="sc">}</span><span class="ss">"</span>)</span>
-<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> <span class="bu">int</span>.from_bytes(memory.read(store, out_ptr, out_ptr <span class="op">+</span> <span class="dv">4</span>), <span class="st">"little"</span>)</span>
-<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(core[<span class="st">"PhWasmLookup32"</span>](store, table, <span class="dv">50</span>) <span class="op">&amp;</span> <span class="bn">0xFFFFFFFF</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> wasmtime <span class="im">import</span> Instance, Module, Store</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>store <span class="op">=</span> Store()</span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>module <span class="op">=</span> Module.from_file(store.engine, <span class="st">"perfecthash-core.wasm"</span>)</span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>core <span class="op">=</span> Instance(store, module, []).exports(store)</span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>memory <span class="op">=</span> core[<span class="st">"memory"</span>]</span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>bundle <span class="op">=</span> Path(<span class="st">"routes.phwasm"</span>).read_bytes()</span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>bundle_ptr <span class="op">=</span> core[<span class="st">"PhWasmAlloc"</span>](store, <span class="bu">len</span>(bundle), <span class="dv">16</span>)</span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>out_ptr <span class="op">=</span> core[<span class="st">"PhWasmAlloc"</span>](store, <span class="dv">4</span>, <span class="dv">8</span>)</span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> bundle_ptr <span class="kw">and</span> out_ptr</span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a>memory.write(store, bundle, bundle_ptr)</span>
+<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a>status <span class="op">=</span> core[<span class="st">"PhWasmLoadBundle"</span>](store, bundle_ptr, <span class="bu">len</span>(bundle), out_ptr, <span class="dv">0</span>)</span>
+<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> status <span class="op">!=</span> <span class="dv">0</span>:</span>
+<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">raise</span> <span class="pp">RuntimeError</span>(<span class="ss">f"PhWasmLoadBundle returned </span><span class="sc">{</span>status<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> <span class="bu">int</span>.from_bytes(memory.read(store, out_ptr, out_ptr <span class="op">+</span> <span class="dv">4</span>), <span class="st">"little"</span>)</span>
+<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(core[<span class="st">"PhWasmLookup32"</span>](store, table, <span class="dv">50</span>) <span class="op">&amp;</span> <span class="bn">0xFFFFFFFF</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-3-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-3-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">anyhow::</span><span class="op">{</span>ensure<span class="op">,</span> Context<span class="op">,</span> <span class="dt">Result</span><span class="op">};</span></span>
-<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">wasmtime::</span><span class="op">{</span>Engine<span class="op">,</span> Instance<span class="op">,</span> Module<span class="op">,</span> Store<span class="op">};</span></span>
-<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> engine <span class="op">=</span> <span class="pp">Engine::</span><span class="kw">default</span>()<span class="op">;</span></span>
-<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> module <span class="op">=</span> <span class="pp">Module::</span>from_file(<span class="op">&amp;</span>engine<span class="op">,</span> <span class="st">"perfecthash-core.wasm"</span>)<span class="op">?;</span></span>
-<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> store <span class="op">=</span> <span class="pp">Store::</span>new(<span class="op">&amp;</span>engine<span class="op">,</span> ())<span class="op">;</span></span>
-<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> instance <span class="op">=</span> <span class="pp">Instance::</span>new(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="op">&amp;</span>module<span class="op">,</span> <span class="op">&amp;</span>[])<span class="op">?;</span></span>
-<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> memory <span class="op">=</span> instance<span class="op">.</span>get_memory(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"memory"</span>)<span class="op">.</span>context(<span class="st">"memory"</span>)<span class="op">?;</span></span>
-<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> alloc <span class="op">=</span> instance<span class="op">.</span><span class="pp">get_typed_func::</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span>)<span class="op">,</span> <span class="dt">u32</span><span class="op">&gt;</span>(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"PhWasmAlloc"</span>)<span class="op">?;</span></span>
-<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> load <span class="op">=</span> instance</span>
-<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="pp">get_typed_func::</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span>)<span class="op">,</span> <span class="dt">u32</span><span class="op">&gt;</span>(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"PhWasmLoadBundle"</span>)<span class="op">?;</span></span>
-<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> lookup <span class="op">=</span> instance<span class="op">.</span><span class="pp">get_typed_func::</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span>)<span class="op">,</span> <span class="dt">u32</span><span class="op">&gt;</span>(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"PhWasmLookup32"</span>)<span class="op">?;</span></span>
-<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> bundle <span class="op">=</span> <span class="pp">std::fs::</span>read(<span class="st">"routes.phwasm"</span>)<span class="op">?;</span></span>
-<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> size <span class="op">=</span> <span class="dt">u32</span><span class="pp">::</span>try_from(bundle<span class="op">.</span>len())<span class="op">?;</span></span>
-<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> bundle_ptr <span class="op">=</span> alloc<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (size<span class="op">,</span> <span class="dv">16</span>))<span class="op">?;</span></span>
-<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> out_ptr <span class="op">=</span> alloc<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (<span class="dv">4</span><span class="op">,</span> <span class="dv">8</span>))<span class="op">?;</span></span>
-<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a>    <span class="pp">ensure!</span>(bundle_ptr <span class="op">!=</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> out_ptr <span class="op">!=</span> <span class="dv">0</span><span class="op">,</span> <span class="st">"out of memory"</span>)<span class="op">;</span></span>
-<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a>    memory<span class="op">.</span>write(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> bundle_ptr <span class="kw">as</span> <span class="dt">usize</span><span class="op">,</span> <span class="op">&amp;</span>bundle)<span class="op">?;</span></span>
-<span id="cb20-22"><a href="#cb20-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb20-23"><a href="#cb20-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> status <span class="op">=</span> load<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (bundle_ptr<span class="op">,</span> size<span class="op">,</span> out_ptr<span class="op">,</span> <span class="dv">0</span>))<span class="op">?;</span></span>
-<span id="cb20-24"><a href="#cb20-24" aria-hidden="true" tabindex="-1"></a>    <span class="pp">ensure!</span>(status <span class="op">==</span> <span class="dv">0</span><span class="op">,</span> <span class="st">"PhWasmLoadBundle returned {status}"</span>)<span class="op">;</span></span>
-<span id="cb20-25"><a href="#cb20-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> word <span class="op">=</span> [<span class="dv">0</span><span class="op">;</span> <span class="dv">4</span>]<span class="op">;</span></span>
-<span id="cb20-26"><a href="#cb20-26" aria-hidden="true" tabindex="-1"></a>    memory<span class="op">.</span>read(<span class="op">&amp;</span>store<span class="op">,</span> out_ptr <span class="kw">as</span> <span class="dt">usize</span><span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> word)<span class="op">?;</span></span>
-<span id="cb20-27"><a href="#cb20-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="dt">u32</span><span class="pp">::</span>from_le_bytes(word)<span class="op">;</span></span>
-<span id="cb20-28"><a href="#cb20-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb20-29"><a href="#cb20-29" aria-hidden="true" tabindex="-1"></a>    <span class="pp">println!</span>(<span class="st">"{}"</span><span class="op">,</span> lookup<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (table<span class="op">,</span> <span class="dv">50</span>))<span class="op">?</span>)<span class="op">;</span></span>
-<span id="cb20-30"><a href="#cb20-30" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
-<span id="cb20-31"><a href="#cb20-31" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">anyhow::</span><span class="op">{</span>ensure<span class="op">,</span> Context<span class="op">,</span> <span class="dt">Result</span><span class="op">};</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">wasmtime::</span><span class="op">{</span>Engine<span class="op">,</span> Instance<span class="op">,</span> Module<span class="op">,</span> Store<span class="op">};</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> engine <span class="op">=</span> <span class="pp">Engine::</span><span class="kw">default</span>()<span class="op">;</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> module <span class="op">=</span> <span class="pp">Module::</span>from_file(<span class="op">&amp;</span>engine<span class="op">,</span> <span class="st">"perfecthash-core.wasm"</span>)<span class="op">?;</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> store <span class="op">=</span> <span class="pp">Store::</span>new(<span class="op">&amp;</span>engine<span class="op">,</span> ())<span class="op">;</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> instance <span class="op">=</span> <span class="pp">Instance::</span>new(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="op">&amp;</span>module<span class="op">,</span> <span class="op">&amp;</span>[])<span class="op">?;</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> memory <span class="op">=</span> instance<span class="op">.</span>get_memory(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"memory"</span>)<span class="op">.</span>context(<span class="st">"memory"</span>)<span class="op">?;</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> alloc <span class="op">=</span> instance<span class="op">.</span><span class="pp">get_typed_func::</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span>)<span class="op">,</span> <span class="dt">u32</span><span class="op">&gt;</span>(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"PhWasmAlloc"</span>)<span class="op">?;</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> load <span class="op">=</span> instance</span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="pp">get_typed_func::</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span>)<span class="op">,</span> <span class="dt">u32</span><span class="op">&gt;</span>(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"PhWasmLoadBundle"</span>)<span class="op">?;</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> lookup <span class="op">=</span> instance<span class="op">.</span><span class="pp">get_typed_func::</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u32</span>)<span class="op">,</span> <span class="dt">u32</span><span class="op">&gt;</span>(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> <span class="st">"PhWasmLookup32"</span>)<span class="op">?;</span></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> bundle <span class="op">=</span> <span class="pp">std::fs::</span>read(<span class="st">"routes.phwasm"</span>)<span class="op">?;</span></span>
+<span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> size <span class="op">=</span> <span class="dt">u32</span><span class="pp">::</span>try_from(bundle<span class="op">.</span>len())<span class="op">?;</span></span>
+<span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> bundle_ptr <span class="op">=</span> alloc<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (size<span class="op">,</span> <span class="dv">16</span>))<span class="op">?;</span></span>
+<span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> out_ptr <span class="op">=</span> alloc<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (<span class="dv">4</span><span class="op">,</span> <span class="dv">8</span>))<span class="op">?;</span></span>
+<span id="cb21-20"><a href="#cb21-20" aria-hidden="true" tabindex="-1"></a>    <span class="pp">ensure!</span>(bundle_ptr <span class="op">!=</span> <span class="dv">0</span> <span class="op">&amp;&amp;</span> out_ptr <span class="op">!=</span> <span class="dv">0</span><span class="op">,</span> <span class="st">"out of memory"</span>)<span class="op">;</span></span>
+<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a>    memory<span class="op">.</span>write(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> bundle_ptr <span class="kw">as</span> <span class="dt">usize</span><span class="op">,</span> <span class="op">&amp;</span>bundle)<span class="op">?;</span></span>
+<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-23"><a href="#cb21-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> status <span class="op">=</span> load<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (bundle_ptr<span class="op">,</span> size<span class="op">,</span> out_ptr<span class="op">,</span> <span class="dv">0</span>))<span class="op">?;</span></span>
+<span id="cb21-24"><a href="#cb21-24" aria-hidden="true" tabindex="-1"></a>    <span class="pp">ensure!</span>(status <span class="op">==</span> <span class="dv">0</span><span class="op">,</span> <span class="st">"PhWasmLoadBundle returned {status}"</span>)<span class="op">;</span></span>
+<span id="cb21-25"><a href="#cb21-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> word <span class="op">=</span> [<span class="dv">0</span><span class="op">;</span> <span class="dv">4</span>]<span class="op">;</span></span>
+<span id="cb21-26"><a href="#cb21-26" aria-hidden="true" tabindex="-1"></a>    memory<span class="op">.</span>read(<span class="op">&amp;</span>store<span class="op">,</span> out_ptr <span class="kw">as</span> <span class="dt">usize</span><span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> word)<span class="op">?;</span></span>
+<span id="cb21-27"><a href="#cb21-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="dt">u32</span><span class="pp">::</span>from_le_bytes(word)<span class="op">;</span></span>
+<span id="cb21-28"><a href="#cb21-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-29"><a href="#cb21-29" aria-hidden="true" tabindex="-1"></a>    <span class="pp">println!</span>(<span class="st">"{}"</span><span class="op">,</span> lookup<span class="op">.</span>call(<span class="op">&amp;</span><span class="kw">mut</span> store<span class="op">,</span> (table<span class="op">,</span> <span class="dv">50</span>))<span class="op">?</span>)<span class="op">;</span></span>
+<span id="cb21-30"><a href="#cb21-30" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
+<span id="cb21-31"><a href="#cb21-31" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
@@ -2353,7 +2423,7 @@ Table&nbsp;26: Table flags. Pass only the caller flags to a solver. Zero selects
 <div id="tbl-wasm-parts" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-parts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;27: Bundle parts.
+Table&nbsp;28: Bundle parts.
 </figcaption>
 <div aria-describedby="tbl-wasm-parts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2396,7 +2466,7 @@ Table&nbsp;27: Bundle parts.
 <div id="tbl-wasm-header" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-header-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;28: <code>PH_WASM_BUNDLE_HEADER</code>, 136 bytes.
+Table&nbsp;29: <code>PH_WASM_BUNDLE_HEADER</code>, 136 bytes.
 </figcaption>
 <div aria-describedby="tbl-wasm-header-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2600,7 +2670,7 @@ Table&nbsp;28: <code>PH_WASM_BUNDLE_HEADER</code>, 136 bytes.
 <div id="tbl-wasm-payloads" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-payloads-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;29: Table payloads.
+Table&nbsp;30: Table payloads.
 </figcaption>
 <div aria-describedby="tbl-wasm-payloads-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2636,7 +2706,7 @@ Table&nbsp;29: Table payloads.
 <div id="tbl-wasm-descriptor" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-descriptor-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;30: <code>PH_WASM_TABLE_DESCRIPTOR</code>, 120 bytes.
+Table&nbsp;31: <code>PH_WASM_TABLE_DESCRIPTOR</code>, 120 bytes.
 </figcaption>
 <div aria-describedby="tbl-wasm-descriptor-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2844,7 +2914,7 @@ Table&nbsp;30: <code>PH_WASM_TABLE_DESCRIPTOR</code>, 120 bytes.
 <div id="tbl-wasm-vertices-pow2" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-vertices-pow2-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;31: Vertices for power-of-two layouts. <code>P1 = K * Seed1</code> and <code>P2 = K * Seed2</code>.
+Table&nbsp;32: Vertices for power-of-two layouts. <code>P1 = K * Seed1</code> and <code>P2 = K * Seed2</code>.
 </figcaption>
 <div aria-describedby="tbl-wasm-vertices-pow2-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2900,7 +2970,7 @@ Table&nbsp;31: Vertices for power-of-two layouts. <code>P1 = K * Seed1</code> an
 <div id="tbl-wasm-vertices-fastrange" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-wasm-vertices-fastrange-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;32: Hash values for FastRange layouts.
+Table&nbsp;33: Hash values for FastRange layouts.
 </figcaption>
 <div aria-describedby="tbl-wasm-vertices-fastrange-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2955,36 +3025,36 @@ Table&nbsp;32: Hash values for FastRange layouts.
 </section>
 <section id="sec-wasm-formula-pilot" class="level4">
 <h4 class="anchored" data-anchor-id="sec-wasm-formula-pilot">CompactPilot</h4>
-<p>This C function reads the pilot bytes and remap array described in <a href="#tbl-wasm-payloads" class="quarto-xref">Table&nbsp;29</a>. It needs a compiler with <code>unsigned __int128</code>.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">uint64_t</span> Mix<span class="op">(</span><span class="dt">uint64_t</span> X<span class="op">)</span></span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>    X <span class="op">=</span> <span class="op">(</span>X <span class="op">^</span> <span class="op">(</span>X <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0xBF58476D1CE4E5B9</span><span class="bu">ULL</span><span class="op">;</span></span>
-<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>    X <span class="op">=</span> <span class="op">(</span>X <span class="op">^</span> <span class="op">(</span>X <span class="op">&gt;&gt;</span> <span class="dv">27</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0x94D049BB133111EB</span><span class="bu">ULL</span><span class="op">;</span></span>
-<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> X <span class="op">^</span> <span class="op">(</span>X <span class="op">&gt;&gt;</span> <span class="dv">31</span><span class="op">);</span></span>
-<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PilotLookup<span class="op">(</span><span class="dt">const</span> PH_WASM_BUNDLE_HEADER <span class="op">*</span>H<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Pilots<span class="op">,</span></span>
-<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>                     <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Remap<span class="op">,</span> <span class="dt">uint64_t</span> Key<span class="op">)</span></span>
-<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Hash <span class="op">=</span> Mix<span class="op">(</span>Key <span class="op">^</span> H<span class="op">-&gt;</span>GlobalSeed<span class="op">);</span></span>
-<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Scaled <span class="op">=</span> <span class="op">(</span>Hash <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">)</span> <span class="op">*</span> H<span class="op">-&gt;</span>NumParts<span class="op">;</span></span>
-<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Part <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(</span>Scaled <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
-<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Low <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Scaled<span class="op">;</span></span>
-<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Square <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>Low <span class="op">*</span> Low<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
-<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Skew <span class="op">=</span> Square <span class="op">-</span> <span class="op">(</span>Square <span class="op">&gt;&gt;</span> <span class="dv">2</span><span class="op">)</span> <span class="op">+</span> <span class="op">(</span>Low <span class="op">&gt;&gt;</span> <span class="dv">2</span><span class="op">);</span></span>
-<span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Bucket <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>Skew <span class="op">*</span> H<span class="op">-&gt;</span>BucketsPerPart<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
-<span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint8_t</span> Pilot <span class="op">=</span> Pilots<span class="op">[</span>Part <span class="op">*</span> H<span class="op">-&gt;</span>BucketsPerPart <span class="op">+</span> Bucket<span class="op">];</span></span>
-<span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb21-20"><a href="#cb21-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> C <span class="op">=</span> <span class="op">(</span>Pilot <span class="op">+</span> <span class="dv">1</span><span class="bu">ULL</span><span class="op">)</span> <span class="op">*</span> <span class="bn">0x9E3779B97F4A7C15</span><span class="bu">ULL</span><span class="op">;</span></span>
-<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a>    C <span class="op">=</span> <span class="op">((</span>C <span class="op">^</span> <span class="op">(</span>C <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0xBF58476D1CE4E5B9</span><span class="bu">ULL</span><span class="op">)</span> <span class="op">|</span> <span class="dv">1</span><span class="op">;</span></span>
-<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> __int128 Product <span class="op">=</span> <span class="op">(</span><span class="dt">unsigned</span> __int128<span class="op">)(</span>Hash <span class="op">^</span> C<span class="op">)</span> <span class="op">*</span> C<span class="op">;</span></span>
-<span id="cb21-23"><a href="#cb21-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Fold <span class="op">=</span> <span class="op">(</span><span class="dt">uint64_t</span><span class="op">)</span>Product <span class="op">^</span> <span class="op">(</span><span class="dt">uint64_t</span><span class="op">)(</span>Product <span class="op">&gt;&gt;</span> <span class="dv">64</span><span class="op">);</span></span>
-<span id="cb21-24"><a href="#cb21-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Folded <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(</span>Fold <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">)</span> <span class="op">^</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Fold<span class="op">;</span></span>
-<span id="cb21-25"><a href="#cb21-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Slot <span class="op">=</span> Part <span class="op">*</span> H<span class="op">-&gt;</span>SlotsPerPart <span class="op">+</span></span>
-<span id="cb21-26"><a href="#cb21-26" aria-hidden="true" tabindex="-1"></a>                    <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>Folded <span class="op">*</span> H<span class="op">-&gt;</span>SlotsPerPart<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
-<span id="cb21-27"><a href="#cb21-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb21-28"><a href="#cb21-28" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Slot <span class="op">&lt;</span> H<span class="op">-&gt;</span>NumberOfKeys <span class="op">?</span> Slot <span class="op">:</span> Remap<span class="op">[</span>Slot <span class="op">-</span> H<span class="op">-&gt;</span>NumberOfKeys<span class="op">];</span></span>
-<span id="cb21-29"><a href="#cb21-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This C function reads the pilot bytes and remap array described in <a href="#tbl-wasm-payloads" class="quarto-xref">Table&nbsp;30</a>. It needs a compiler with <code>unsigned __int128</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">uint64_t</span> Mix<span class="op">(</span><span class="dt">uint64_t</span> X<span class="op">)</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>    X <span class="op">=</span> <span class="op">(</span>X <span class="op">^</span> <span class="op">(</span>X <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0xBF58476D1CE4E5B9</span><span class="bu">ULL</span><span class="op">;</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>    X <span class="op">=</span> <span class="op">(</span>X <span class="op">^</span> <span class="op">(</span>X <span class="op">&gt;&gt;</span> <span class="dv">27</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0x94D049BB133111EB</span><span class="bu">ULL</span><span class="op">;</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> X <span class="op">^</span> <span class="op">(</span>X <span class="op">&gt;&gt;</span> <span class="dv">31</span><span class="op">);</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-8"><a href="#cb22-8" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> PilotLookup<span class="op">(</span><span class="dt">const</span> PH_WASM_BUNDLE_HEADER <span class="op">*</span>H<span class="op">,</span> <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Pilots<span class="op">,</span></span>
+<span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a>                     <span class="dt">const</span> <span class="dt">uint32_t</span> <span class="op">*</span>Remap<span class="op">,</span> <span class="dt">uint64_t</span> Key<span class="op">)</span></span>
+<span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Hash <span class="op">=</span> Mix<span class="op">(</span>Key <span class="op">^</span> H<span class="op">-&gt;</span>GlobalSeed<span class="op">);</span></span>
+<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Scaled <span class="op">=</span> <span class="op">(</span>Hash <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">)</span> <span class="op">*</span> H<span class="op">-&gt;</span>NumParts<span class="op">;</span></span>
+<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Part <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(</span>Scaled <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
+<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Low <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Scaled<span class="op">;</span></span>
+<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Square <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>Low <span class="op">*</span> Low<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
+<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Skew <span class="op">=</span> Square <span class="op">-</span> <span class="op">(</span>Square <span class="op">&gt;&gt;</span> <span class="dv">2</span><span class="op">)</span> <span class="op">+</span> <span class="op">(</span>Low <span class="op">&gt;&gt;</span> <span class="dv">2</span><span class="op">);</span></span>
+<span id="cb22-17"><a href="#cb22-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Bucket <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>Skew <span class="op">*</span> H<span class="op">-&gt;</span>BucketsPerPart<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
+<span id="cb22-18"><a href="#cb22-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint8_t</span> Pilot <span class="op">=</span> Pilots<span class="op">[</span>Part <span class="op">*</span> H<span class="op">-&gt;</span>BucketsPerPart <span class="op">+</span> Bucket<span class="op">];</span></span>
+<span id="cb22-19"><a href="#cb22-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-20"><a href="#cb22-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> C <span class="op">=</span> <span class="op">(</span>Pilot <span class="op">+</span> <span class="dv">1</span><span class="bu">ULL</span><span class="op">)</span> <span class="op">*</span> <span class="bn">0x9E3779B97F4A7C15</span><span class="bu">ULL</span><span class="op">;</span></span>
+<span id="cb22-21"><a href="#cb22-21" aria-hidden="true" tabindex="-1"></a>    C <span class="op">=</span> <span class="op">((</span>C <span class="op">^</span> <span class="op">(</span>C <span class="op">&gt;&gt;</span> <span class="dv">30</span><span class="op">))</span> <span class="op">*</span> <span class="bn">0xBF58476D1CE4E5B9</span><span class="bu">ULL</span><span class="op">)</span> <span class="op">|</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb22-22"><a href="#cb22-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> __int128 Product <span class="op">=</span> <span class="op">(</span><span class="dt">unsigned</span> __int128<span class="op">)(</span>Hash <span class="op">^</span> C<span class="op">)</span> <span class="op">*</span> C<span class="op">;</span></span>
+<span id="cb22-23"><a href="#cb22-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Fold <span class="op">=</span> <span class="op">(</span><span class="dt">uint64_t</span><span class="op">)</span>Product <span class="op">^</span> <span class="op">(</span><span class="dt">uint64_t</span><span class="op">)(</span>Product <span class="op">&gt;&gt;</span> <span class="dv">64</span><span class="op">);</span></span>
+<span id="cb22-24"><a href="#cb22-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Folded <span class="op">=</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(</span>Fold <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">)</span> <span class="op">^</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)</span>Fold<span class="op">;</span></span>
+<span id="cb22-25"><a href="#cb22-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Slot <span class="op">=</span> Part <span class="op">*</span> H<span class="op">-&gt;</span>SlotsPerPart <span class="op">+</span></span>
+<span id="cb22-26"><a href="#cb22-26" aria-hidden="true" tabindex="-1"></a>                    <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(((</span><span class="dt">uint64_t</span><span class="op">)</span>Folded <span class="op">*</span> H<span class="op">-&gt;</span>SlotsPerPart<span class="op">)</span> <span class="op">&gt;&gt;</span> <span class="dv">32</span><span class="op">);</span></span>
+<span id="cb22-27"><a href="#cb22-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-28"><a href="#cb22-28" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Slot <span class="op">&lt;</span> H<span class="op">-&gt;</span>NumberOfKeys <span class="op">?</span> Slot <span class="op">:</span> Remap<span class="op">[</span>Slot <span class="op">-</span> H<span class="op">-&gt;</span>NumberOfKeys<span class="op">];</span></span>
+<span id="cb22-29"><a href="#cb22-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 </section>

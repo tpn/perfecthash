@@ -213,13 +213,39 @@ export const BUNDLED_DATASETS = Object.freeze([
         4: [0xed1baa28, 0x5570f5a6, 0x0e050810, 0x76ea4ff2, 0xba628c02],
       },
       1: {
+        1: [0x756b9713, 0xa3243b3b, 0x00000306, 0, 0],
+        2: [0xa05f2c47, 0x0a2c1f0b, 0x00000010, 0, 0],
+        3: [0xef1227ad, 0xb8b9514d, 0x000b0810, 0, 0],
         4: [0x9f846f67, 0x4332f68d, 0x00110c11, 0x176bc371, 0xe9e381cb],
       },
       3: {
+        1: [0x7e730d3d, 0x0113e829, 0x0000141c, 0, 0],
+        2: [0x690d7625, 0x587ec581, 0x00000000, 0, 0],
+        3: [0xfee69ff9, 0x329d7b85, 0x00160c00, 0, 0],
         4: [0x924bcbf1, 0x52337345, 0x00041e00, 0x00686273, 0x10d9eb0b],
       },
       11: {
+        1: [0xccce4249, 0x2f5e78cf, 0x0000151d, 0, 0],
+        2: [0x41421053, 0xf3b55429, 0x00000000, 0, 0],
+        3: [0x6e30267f, 0xd8976c11, 0x00071e00, 0, 0],
         4: [0x676de919, 0x8b3a402f, 0x00040e00, 0x07073071, 0x409fef6f],
+      },
+    },
+    pinnedBankOverridesByLayout: {
+      1: {
+        1: [65536, 65536],
+        2: [65536, 65536],
+        3: [65536, 65536],
+      },
+      3: {
+        1: [65152, 65152],
+        2: [65152, 65152],
+        3: [65152, 65152],
+      },
+      11: {
+        1: [66592, 65152],
+        2: [66592, 65152],
+        3: [66592, 65152],
       },
     },
   },
@@ -234,6 +260,9 @@ export const BUNDLED_DATASETS = Object.freeze([
     defaultLayout: "fastrange",
     pinnedClassicSeeds: {},
     pinnedSeedsByLayout: {
+      1: {
+        3: [0x1d99ff31, 0x03c40f55, 0x00170210, 0, 0],
+      },
       3: {
         1: [0x90af9e0f, 0x8595b089, 0x0000121a, 0, 0],
         2: [0x6ac3151d, 0xa9a5597d, 0x00150b0e, 0, 0],
@@ -278,6 +307,16 @@ export const BUNDLED_DATASETS = Object.freeze([
     seed: 0x2026122400020000n,
     defaultHashId: 5,
     defaultLayout: "fastrange",
+    pinnedSeedsByLayout: {
+      0: {
+        1: [0x911973bf, 0x403912fb, 0x0000000e, 0, 0],
+        3: [0x12e2cb4f, 0x68c5492f, 0x001f030e, 0, 0],
+      },
+      1: {
+        1: [0xb143494d, 0x4b29d65d, 0x00000d0f, 0, 0],
+        3: [0xa816ee79, 0xc75d94a7, 0x001c050f, 0, 0],
+      },
+    },
   },
   {
     id: "synth-524k-u32",
@@ -289,6 +328,36 @@ export const BUNDLED_DATASETS = Object.freeze([
     seed: 0x2026122400080000n,
     defaultHashId: 6,
     defaultLayout: "fastrange",
+    pinnedSeedsByLayout: {
+      0: {
+        1: [0xd9c2b24f, 0x277f18ab, 0x00000c06, 0, 0],
+        2: [0x9bed6cb1, 0x9e9a175a, 0x00040a0c, 0, 0],
+        3: [0xfff95a5f, 0xc3b1c4ed, 0x001d020c, 0, 0],
+      },
+      1: {
+        1: [0x7fda7e09, 0xb9e94421, 0x0000080c, 0, 0],
+        2: [0xf1b056a7, 0xd641ca23, 0x0000000c, 0, 0],
+        3: [0x5dda6959, 0xe9d12dd1, 0x0011060c, 0, 0],
+        4: [0xf085a3d3, 0x785d6e75, 0x00151a0d, 0x6e05a449, 0xd22f648d],
+      },
+      3: {
+        1: [0xfce98b21, 0x806b1721, 0x00001f0a, 0, 0],
+        2: [0x2bac9543, 0x9425b88f, 0x00000000, 0, 0],
+        3: [0xfce98b21, 0x806b1721, 0x001f0a00, 0, 0],
+      },
+      11: {
+        1: [0xb9c0c98f, 0xffe6b159, 0x0000031b, 0, 0],
+        2: [0x867691fd, 0x5665e867, 0x00000000, 0, 0],
+        3: [0x92c92679, 0x979e016f, 0x001e0c00, 0, 0],
+      },
+    },
+    pinnedBankOverridesByLayout: {
+      1: {
+        1: [1048576, 1048576],
+        2: [1048576, 1048576],
+        3: [1048576, 1048576],
+      },
+    },
   },
   {
     id: "synth-64k-u64-downsized",
@@ -300,6 +369,14 @@ export const BUNDLED_DATASETS = Object.freeze([
     seed: 0x2026122400640001n,
     defaultHashId: 5,
     defaultLayout: "fastrange",
+    pinnedSeedsByLayout: {
+      0: {
+        1: [0xf008bb7f, 0xa518fec9, 0x0000000f, 0, 0],
+      },
+      1: {
+        1: [0x44b5f865, 0xc3e04a93, 0x00000f10, 0, 0],
+      },
+    },
   },
   {
     id: "synth-100k-u64-full",
@@ -314,6 +391,513 @@ export const BUNDLED_DATASETS = Object.freeze([
     defaultLayout: "fastrange",
   },
 ]);
+
+/**
+ * Empirically observed single-attempt Chm01 acyclicity rates (% / random seed
+ * draw) measured across 4,000–500,000 Monte Carlo trials per cell across all 7
+ * bundled Chm01 key sets, 4 graph layouts, and 6 curated hash functions.
+ *
+ * Cells with `resized2x: true` observed 0 acyclic draws at initial 1x two-bank
+ * sizing (e.g., 0 / 100,000 draws on HologramWorld-31016 single-multiply
+ * bipartite/FastRange due to equal-sum 4-cycles, and 0 / 4,000 draws at
+ * critical 2.00N load on synth-524k-u32 bipartite); their pinned fixed seeds
+ * use the 1-resize (2x bank) geometry matching native PerfectHashCreate, with
+ * `pct` recording the observed random solve rate at the solvable bank size (or
+ * the 1-sided 1/trials upper bound at 1x when `upperBound: true`).
+ */
+export const EMPIRICAL_SOLVE_OBSERVATIONS = Object.freeze({
+  "hologram-31016": {
+    fastrange: {
+      1: { pct: 0.004, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      2: { pct: 0.006, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      3: { pct: 0.014, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      4: { pct: 0.001, trials: 100000 },
+      5: { pct: 28.05, trials: 100000 },
+      6: { pct: 30.816, trials: 100000 },
+    },
+    fastrange_skew: {
+      1: { pct: 0.012, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      2: { pct: 0.01, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      3: { pct: 0.01, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      4: { pct: 0.0012, trials: 500000 },
+      5: { pct: 30.084, trials: 100000 },
+      6: { pct: 35.4, trials: 100000 },
+    },
+    classic: {
+      1: { pct: 0.005, trials: 100000 },
+      2: { pct: 0.001, trials: 100000 },
+      3: { pct: 0.0018, trials: 500000 },
+      4: { pct: 2.222, trials: 100000 },
+      5: { pct: 22.744, trials: 100000 },
+      6: { pct: 23.625, trials: 100000 },
+    },
+    bipartite: {
+      1: { pct: 0.002, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      2: { pct: 0.006, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      3: { pct: 0.002, trials: 50000, resized2x: true, baseZeroTrials: 100000 },
+      4: { pct: 0.0008, trials: 500000 },
+      5: { pct: 27.804, trials: 100000 },
+      6: { pct: 32.354, trials: 100000 },
+    },
+  },
+  "mshtml-37209": {
+    fastrange: {
+      1: { pct: 0.001, trials: 100000 },
+      2: { pct: 0.002, trials: 100000 },
+      3: { pct: 0.001, trials: 100000 },
+      4: { pct: 8.545, trials: 100000 },
+      5: { pct: 27.458, trials: 100000 },
+      6: { pct: 31.233, trials: 100000 },
+    },
+    fastrange_skew: {
+      1: { pct: 0.001, trials: 100000 },
+      2: { pct: 0.002, trials: 100000 },
+      3: { pct: 0.001, trials: 100000 },
+      4: { pct: 9.585, trials: 100000 },
+      5: { pct: 29.457, trials: 100000 },
+      6: { pct: 33.686, trials: 100000 },
+    },
+    classic: {
+      1: { pct: 27.417, trials: 100000 },
+      2: { pct: 36.979, trials: 100000 },
+      3: { pct: 22.473, trials: 100000 },
+      4: { pct: 59.257, trials: 100000 },
+      5: { pct: 63.138, trials: 100000 },
+      6: { pct: 65.473, trials: 100000 },
+    },
+    bipartite: {
+      1: { pct: 4.352, trials: 100000 },
+      2: { pct: 6.953, trials: 100000 },
+      3: { pct: 2.472, trials: 100000 },
+      4: { pct: 53.406, trials: 100000 },
+      5: { pct: 72.549, trials: 100000 },
+      6: { pct: 82.285, trials: 100000 },
+    },
+  },
+  "synth-4k-u32": {
+    fastrange: {
+      1: { pct: 23.49, trials: 10000 },
+      2: { pct: 34.0, trials: 10000 },
+      3: { pct: 23.33, trials: 10000 },
+      4: { pct: 33.96, trials: 10000 },
+      5: { pct: 33.86, trials: 10000 },
+      6: { pct: 34.02, trials: 10000 },
+    },
+    fastrange_skew: {
+      1: { pct: 22.75, trials: 10000 },
+      2: { pct: 33.61, trials: 10000 },
+      3: { pct: 22.61, trials: 10000 },
+      4: { pct: 33.83, trials: 10000 },
+      5: { pct: 34.34, trials: 10000 },
+      6: { pct: 34.25, trials: 10000 },
+    },
+    classic: {
+      1: { pct: 12.23, trials: 10000 },
+      2: { pct: 14.66, trials: 10000 },
+      3: { pct: 10.1, trials: 10000 },
+      4: { pct: 14.54, trials: 10000 },
+      5: { pct: 13.73, trials: 10000 },
+      6: { pct: 14.44, trials: 10000 },
+    },
+    bipartite: {
+      1: { pct: 16.07, trials: 10000 },
+      2: { pct: 20.73, trials: 10000 },
+      3: { pct: 13.43, trials: 10000 },
+      4: { pct: 20.44, trials: 10000 },
+      5: { pct: 20.24, trials: 10000 },
+      6: { pct: 20.59, trials: 10000 },
+    },
+  },
+  "synth-32k-u32": {
+    fastrange: {
+      1: { pct: 15.01, trials: 10000 },
+      2: { pct: 31.95, trials: 10000 },
+      3: { pct: 14.94, trials: 10000 },
+      4: { pct: 31.3, trials: 10000 },
+      5: { pct: 31.35, trials: 10000 },
+      6: { pct: 30.66, trials: 10000 },
+    },
+    fastrange_skew: {
+      1: { pct: 16.87, trials: 10000 },
+      2: { pct: 37.69, trials: 10000 },
+      3: { pct: 16.74, trials: 10000 },
+      4: { pct: 36.87, trials: 10000 },
+      5: { pct: 36.27, trials: 10000 },
+      6: { pct: 35.53, trials: 10000 },
+    },
+    classic: {
+      1: { pct: 5.23, trials: 10000 },
+      2: { pct: 10.36, trials: 10000 },
+      3: { pct: 4.78, trials: 10000 },
+      4: { pct: 10.17, trials: 10000 },
+      5: { pct: 10.4, trials: 10000 },
+      6: { pct: 9.99, trials: 10000 },
+    },
+    bipartite: {
+      1: { pct: 6.83, trials: 10000 },
+      2: { pct: 14.12, trials: 10000 },
+      3: { pct: 6.48, trials: 10000 },
+      4: { pct: 14.45, trials: 10000 },
+      5: { pct: 14.28, trials: 10000 },
+      6: { pct: 14.1, trials: 10000 },
+    },
+  },
+  "synth-131k-u32": {
+    fastrange: {
+      1: { pct: 8.65, trials: 10000 },
+      2: { pct: 27.02, trials: 10000 },
+      3: { pct: 8.77, trials: 10000 },
+      4: { pct: 30.69, trials: 10000 },
+      5: { pct: 31.06, trials: 10000 },
+      6: { pct: 30.65, trials: 10000 },
+    },
+    fastrange_skew: {
+      1: { pct: 8.51, trials: 10000 },
+      2: { pct: 26.92, trials: 10000 },
+      3: { pct: 9.18, trials: 10000 },
+      4: { pct: 30.36, trials: 10000 },
+      5: { pct: 30.74, trials: 10000 },
+      6: { pct: 29.78, trials: 10000 },
+    },
+    classic: {
+      1: { pct: 0.92, trials: 10000 },
+      2: { pct: 7.82, trials: 10000 },
+      3: { pct: 3.08, trials: 10000 },
+      4: { pct: 8.43, trials: 10000 },
+      5: { pct: 8.29, trials: 10000 },
+      6: { pct: 8.12, trials: 10000 },
+    },
+    bipartite: {
+      1: { pct: 0.98, trials: 10000 },
+      2: { pct: 10.05, trials: 10000 },
+      3: { pct: 2.27, trials: 10000 },
+      4: { pct: 10.99, trials: 10000 },
+      5: { pct: 11.55, trials: 10000 },
+      6: { pct: 11.59, trials: 10000 },
+    },
+  },
+  "synth-524k-u32": {
+    fastrange: {
+      1: { pct: 0.0025, trials: 40000, upperBound: true },
+      2: { pct: 0.0025, trials: 40000, upperBound: true },
+      3: { pct: 0.0025, trials: 40000, upperBound: true },
+      4: { pct: 8.95, trials: 4000 },
+      5: { pct: 31.15, trials: 4000 },
+      6: { pct: 29.375, trials: 4000 },
+    },
+    fastrange_skew: {
+      1: { pct: 0.0025, trials: 40000, upperBound: true },
+      2: { pct: 0.0025, trials: 40000, upperBound: true },
+      3: { pct: 0.0025, trials: 40000, upperBound: true },
+      4: { pct: 8.675, trials: 4000 },
+      5: { pct: 32.525, trials: 4000 },
+      6: { pct: 29.45, trials: 4000 },
+    },
+    classic: {
+      1: { pct: 0.075, trials: 4000 },
+      2: { pct: 0.95, trials: 4000 },
+      3: { pct: 0.3, trials: 4000 },
+      4: { pct: 4.525, trials: 4000 },
+      5: { pct: 6.475, trials: 4000 },
+      6: { pct: 6.525, trials: 4000 },
+    },
+    bipartite: {
+      1: { pct: 0.025, trials: 4000, upperBound: true, resized2x: true, baseZeroTrials: 4000 },
+      2: { pct: 0.025, trials: 4000, upperBound: true, resized2x: true, baseZeroTrials: 4000 },
+      3: { pct: 0.025, trials: 4000, upperBound: true, resized2x: true, baseZeroTrials: 4000 },
+      4: { pct: 2.225, trials: 4000 },
+      5: { pct: 8.925, trials: 4000 },
+      6: { pct: 10.175, trials: 4000 },
+    },
+  },
+  "synth-64k-u64-downsized": {
+    fastrange: {
+      1: { pct: 12.53, trials: 10000 },
+      2: { pct: 34.0, trials: 10000 },
+      3: { pct: 11.88, trials: 10000 },
+      4: { pct: 30.87, trials: 10000 },
+      5: { pct: 31.06, trials: 10000 },
+      6: { pct: 31.08, trials: 10000 },
+    },
+    fastrange_skew: {
+      1: { pct: 13.97, trials: 10000 },
+      2: { pct: 37.41, trials: 10000 },
+      3: { pct: 13.53, trials: 10000 },
+      4: { pct: 35.8, trials: 10000 },
+      5: { pct: 34.47, trials: 10000 },
+      6: { pct: 34.42, trials: 10000 },
+    },
+    classic: {
+      1: { pct: 2.26, trials: 10000 },
+      2: { pct: 9.15, trials: 10000 },
+      3: { pct: 3.9, trials: 10000 },
+      4: { pct: 9.01, trials: 10000 },
+      5: { pct: 9.38, trials: 10000 },
+      6: { pct: 9.39, trials: 10000 },
+    },
+    bipartite: {
+      1: { pct: 3.17, trials: 10000 },
+      2: { pct: 14.51, trials: 10000 },
+      3: { pct: 4.74, trials: 10000 },
+      4: { pct: 13.48, trials: 10000 },
+      5: { pct: 12.63, trials: 10000 },
+      6: { pct: 12.94, trials: 10000 },
+    },
+  },
+});
+
+/**
+ * Estimate independent random seed attempts needed to reach `confidence`
+ * cumulative solve probability given per-attempt percentage `pctPerTry`.
+ * @param {number} pctPerTry
+ * @param {number} [confidence]
+ * @returns {number}
+ */
+export function attemptsForTargetConfidence(pctPerTry, confidence = 0.99) {
+  const p = Math.min(1, Math.max(1e-9, Number(pctPerTry) / 100));
+  const conf = Math.min(0.999999, Math.max(0.01, Number(confidence) || 0.99));
+  if (p >= conf) {
+    return 1;
+  }
+  return Math.max(1, Math.ceil(Math.log(1 - conf) / Math.log1p(-p)));
+}
+
+/**
+ * Compute cumulative solve probability (0..100%) within `maxAttempts`
+ * independent random seed draws at `pctPerTry`% per attempt.
+ * @param {number} pctPerTry
+ * @param {number} maxAttempts
+ * @returns {number}
+ */
+export function solveProbabilityWithinBudgetPct(pctPerTry, maxAttempts) {
+  const p = Math.min(1, Math.max(0, Number(pctPerTry) / 100));
+  const b = Math.max(0, Number(maxAttempts) || 0);
+  if (p <= 0 || b <= 0) {
+    return 0;
+  }
+  if (p >= 1) {
+    return 100;
+  }
+  return (1 - Math.exp(b * Math.log1p(-p))) * 100;
+}
+
+/**
+ * Format a solve percentage (`0..100`) as a human-readable `~X%` or `<X%` label.
+ * @param {number} pct
+ * @param {boolean} [isUpperBound]
+ * @returns {string}
+ */
+export function formatSolvePctValue(pct, isUpperBound = false) {
+  const val = Number(pct);
+  if (!Number.isFinite(val) || val <= 0) {
+    return "0%";
+  }
+  const prefix = isUpperBound ? "<" : "~";
+  if (val < 1) {
+    return `${prefix}${Number(val.toPrecision(2))}%`;
+  }
+  if (val < 10) {
+    return `${prefix}${val.toFixed(1)}%`;
+  }
+  if (val >= 99.95) {
+    return ">99.9%";
+  }
+  return `${prefix}${Math.round(val)}%`;
+}
+
+/**
+ * Estimate analytical Chm01 per-attempt solve percentage for uniform random keys
+ * when empirical observations are unavailable (e.g. custom uploaded key sets).
+ * @param {object} [params]
+ * @returns {number}
+ */
+export function estimateUniformSolvePct({
+  numberOfKeys = 32768,
+  totalElements = 0,
+  isBipartite = true,
+  isFastRange = true,
+  hashFunctionId = 5,
+}) {
+  const n = Math.max(8, Number(numberOfKeys) || 32768);
+  let vTot = Number(totalElements) || 0;
+  if (vTot <= 0) {
+    if (isFastRange) {
+      const half = Math.ceil((n + Math.floor((n + 19) / 20) + 8) / 32) * 32;
+      vTot = half * 2;
+    } else {
+      let e = 8;
+      while (e < n) e *= 2;
+      vTot = e * 2;
+    }
+  }
+  const c = vTot / n;
+  const critFloor = Math.min(0.26, 0.92 * Math.pow(n, -1 / 6));
+  const subCrit =
+    c > 2.0005 ? Math.sqrt(Math.max(0, 1 - Math.pow(2 / c, 2))) : 0;
+  let baseBip = Math.max(critFloor, subCrit);
+  if (!isBipartite) {
+    baseBip *= 0.74;
+  }
+  const hashId = Number(hashFunctionId) || 5;
+  let hashFactor =
+    hashId === 1
+      ? 0.42
+      : hashId === 3
+        ? 0.39
+        : hashId === 4
+          ? 0.93
+          : hashId === 6
+            ? 0.96
+            : 1.04;
+  if (!isFastRange && hashId === 1 && n >= 16384) {
+    const bank = isBipartite ? vTot / 2 : vTot;
+    const log2Bank = Math.max(4, Math.round(Math.log2(Math.max(16, bank))));
+    const hashShift = Math.max(1, 32 - log2Bank);
+    hashFactor *= Math.min(1, Math.pow(4.2 / (hashShift + 1), 1.4));
+  }
+  return Math.max(0.05, Math.min(92, baseBip * hashFactor * 100));
+}
+
+/**
+ * Evaluate per-attempt and cumulative solve probability, 99%-confidence attempt
+ * count, and whether to dispatch a pre-verified fixed seed for a `(dataset,
+ * layout, hash, maxSolveAttempts)` combination.
+ * @param {object} [options]
+ * @returns {object}
+ */
+export function evaluateSolveBudgetPolicy({
+  datasetId = "hologram-31016",
+  layoutId = "fastrange",
+  hashFunctionId = 5,
+  maxSolveAttempts = null,
+  numberOfKeys = null,
+  totalElements = 0,
+  pilotOnly = false,
+  pinnedSeedsByLayout = null,
+  pinnedBankOverridesByLayout = null,
+  pinnedClassicSeeds = null,
+} = {}) {
+  const hashId = Number(hashFunctionId) || 5;
+  const layoutMeta = LAYOUT_CATALOG[layoutId] || LAYOUT_CATALOG.fastrange;
+  const flags = layoutMeta.flags >>> 0;
+  const isFastRange = (flags & PH_WASM_FLAGS.FastRange) !== 0;
+  const isBipartite = (flags & PH_WASM_FLAGS.Bipartite) !== 0 || isFastRange;
+  const budget = Math.max(
+    1,
+    Number(maxSolveAttempts) || defaultMaxSolveAttemptsForHash(hashId)
+  );
+  const bundledDs = BUNDLED_DATASETS.find((d) => d.id === datasetId) || null;
+  const effectivePilotOnly = Boolean(pilotOnly || bundledDs?.pilotOnly);
+
+  if (effectivePilotOnly) {
+    return {
+      pilotOnly: true,
+      datasetId,
+      layoutId: layoutMeta.id,
+      layoutFlags: flags,
+      hashFunctionId: hashId,
+      maxSolveAttempts: budget,
+      pctPerTry: null,
+      perTryLabel: "Pilot 64b",
+      isUpperBound: false,
+      observedTrials: null,
+      probWithinBudgetPct: null,
+      withinBudgetLabel: "N/A",
+      attemptsFor99: null,
+      unlikelyWithinBudget: false,
+      resized2x: false,
+      baseZeroTrials: 0,
+      resizedBanks: null,
+      pinnedSeeds: null,
+      hasPinnedSeeds: false,
+      useFixedSeed: false,
+    };
+  }
+
+  const obs =
+    EMPIRICAL_SOLVE_OBSERVATIONS[datasetId]?.[layoutMeta.id]?.[hashId] || null;
+  const effectiveN =
+    Number(numberOfKeys) ||
+    bundledDs?.expectedCount ||
+    bundledDs?.count ||
+    32768;
+  const pctPerTry = obs
+    ? obs.pct
+    : estimateUniformSolvePct({
+        numberOfKeys: effectiveN,
+        totalElements,
+        isBipartite,
+        isFastRange,
+        hashFunctionId: hashId,
+      });
+  const isUpperBound = Boolean(obs?.upperBound);
+  const resized2x = Boolean(obs?.resized2x);
+  const baseZeroTrials = Number(obs?.baseZeroTrials || 0);
+  const observedTrials = obs ? obs.trials : null;
+
+  const attemptsFor99 = attemptsForTargetConfidence(pctPerTry, 0.99);
+  const probWithinBudgetPct = solveProbabilityWithinBudgetPct(pctPerTry, budget);
+  const unlikelyWithinBudget = Boolean(resized2x || budget < attemptsFor99);
+
+  const callerProvidedPins = Boolean(
+    (pinnedSeedsByLayout &&
+      pinnedSeedsByLayout[flags] &&
+      pinnedSeedsByLayout[flags][hashId]) ||
+      (flags === 0 && pinnedClassicSeeds && pinnedClassicSeeds[hashId])
+  );
+  const effectivePinsMap =
+    pinnedSeedsByLayout || bundledDs?.pinnedSeedsByLayout || null;
+  const effectiveClassicPins =
+    pinnedClassicSeeds || bundledDs?.pinnedClassicSeeds || null;
+  const effectiveOverridesMap =
+    pinnedBankOverridesByLayout ||
+    bundledDs?.pinnedBankOverridesByLayout ||
+    null;
+
+  const rawPinned =
+    effectivePinsMap?.[flags]?.[hashId] ||
+    (flags === 0 ? effectiveClassicPins?.[hashId] : null) ||
+    null;
+  const pinnedSeeds = Array.isArray(rawPinned)
+    ? rawPinned.map((v) => v >>> 0)
+    : null;
+  const rawBanks = effectiveOverridesMap?.[flags]?.[hashId] || null;
+  const resizedBanks =
+    Array.isArray(rawBanks) && rawBanks.length >= 2
+      ? [rawBanks[0] >>> 0, rawBanks[1] >>> 0]
+      : null;
+
+  const hasPinnedSeeds = Boolean(pinnedSeeds && pinnedSeeds.length >= 3);
+  const useFixedSeed = Boolean(
+    hasPinnedSeeds &&
+      (unlikelyWithinBudget ||
+        Boolean(resizedBanks) ||
+        (!bundledDs && callerProvidedPins))
+  );
+
+  return {
+    pilotOnly: false,
+    datasetId,
+    layoutId: layoutMeta.id,
+    layoutFlags: flags,
+    hashFunctionId: hashId,
+    maxSolveAttempts: budget,
+    pctPerTry,
+    perTryLabel: `${formatSolvePctValue(pctPerTry, isUpperBound)}/try`,
+    isUpperBound,
+    observedTrials,
+    probWithinBudgetPct,
+    withinBudgetLabel: formatSolvePctValue(probWithinBudgetPct, isUpperBound),
+    attemptsFor99,
+    unlikelyWithinBudget,
+    resized2x,
+    baseZeroTrials,
+    resizedBanks,
+    pinnedSeeds,
+    hasPinnedSeeds,
+    useFixedSeed,
+  };
+}
 
 /**
  * Messages keyed by `PH_WASM_STATUS` value.
@@ -1026,60 +1610,94 @@ export class PerfectHashWasmEngine {
     let chmDesc = preloadedChmDesc;
     let chmSolveMs = 0;
     let chmSkippedReason = null;
+    let usedFixedSeed = false;
+    let solvePolicy = null;
     const wantChm = config.enableChm01 !== false && !config.pilotOnly && !preloadedPilotDesc;
 
     if (wantChm && !chmDesc) {
+      solvePolicy = evaluateSolveBudgetPolicy({
+        datasetId: fixtureSlug,
+        layoutId: layoutInfo.id,
+        hashFunctionId: hashId,
+        maxSolveAttempts: maxAttempts,
+        numberOfKeys,
+        pilotOnly: Boolean(config.pilotOnly),
+        pinnedSeedsByLayout: config.pinnedSeedsByLayout || null,
+        pinnedBankOverridesByLayout: config.pinnedBankOverridesByLayout || null,
+        pinnedClassicSeeds: config.pinnedClassicSeeds || null,
+      });
+      const shouldUseFixedSeed = Boolean(
+        config.forceLiveSolve !== true &&
+          (solvePolicy.useFixedSeed ||
+            (config.forceFixedSeed === true && solvePolicy.hasPinnedSeeds))
+      );
+
       onProgress({
         phase: "solve_chm",
         percent: 12,
-        detail: `Solving Chm01 (${hashName}, ${layoutInfo.graphName}) for ${numberOfKeys.toLocaleString()} keys...`,
+        detail: shouldUseFixedSeed
+          ? `Building Chm01 from verified fixed seed (${hashName}, ${layoutInfo.graphName})...`
+          : `Solving Chm01 (${hashName}, ${layoutInfo.graphName}) for ${numberOfKeys.toLocaleString()} keys...`,
       });
       await yieldToEventLoop();
       if (this._aborted) throw new Error("Benchmark cancelled.");
 
-      const tSolve0 = performance.now();
+      const buildFromPinned = (seeds, banks) => {
+        if (Array.isArray(banks) && banks.length >= 2) {
+          if (typeof this.E.PhWasmBuildChm01FromSeedsEx !== "function") {
+            throw new Error(
+              "Loaded perfecthash-core.wasm lacks PhWasmBuildChm01FromSeedsEx required for resized-bank fixed seeds."
+            );
+          }
+          return this.E.PhWasmBuildChm01FromSeedsEx(
+            keysPtr,
+            numberOfKeys,
+            keyBytes,
+            hashId,
+            layoutInfo.flags,
+            banks[0] >>> 0,
+            banks[1] >>> 0,
+            seeds[0] >>> 0,
+            seeds[1] >>> 0,
+            seeds[2] >>> 0,
+            (seeds[3] || 0) >>> 0,
+            (seeds[4] || 0) >>> 0,
+            outDescPtr
+          );
+        }
+        return this.E.PhWasmBuildChm01FromSeeds(
+          keysPtr,
+          numberOfKeys,
+          keyBytes,
+          hashId,
+          layoutInfo.flags,
+          seeds[0] >>> 0,
+          seeds[1] >>> 0,
+          seeds[2] >>> 0,
+          (seeds[3] || 0) >>> 0,
+          (seeds[4] || 0) >>> 0,
+          outDescPtr
+        );
+      };
+
+      let tSolve0 = performance.now();
       let st;
-      const aotMatch = this.findMatchingAotEntry(fixtureSlug, hashId, layoutInfo.flags);
-      const layoutPinnedSeeds =
-        (config.pinnedSeedsByLayout &&
-          config.pinnedSeedsByLayout[layoutInfo.flags] &&
-          config.pinnedSeedsByLayout[layoutInfo.flags][hashId]) ||
-        (layoutInfo.flags === 0 &&
-          config.pinnedClassicSeeds &&
-          config.pinnedClassicSeeds[hashId]) ||
-        null;
-      if (aotMatch && Array.isArray(aotMatch.seeds)) {
+      const aotMatch =
+        config.enableAot !== false
+          ? this.findMatchingAotEntry(fixtureSlug, hashId, layoutInfo.flags)
+          : null;
+      if (
+        aotMatch &&
+        Array.isArray(aotMatch.seeds) &&
+        config.forceLiveSolve !== true
+      ) {
         // Use exact AOT seeds so AOT C->WASM, RawDog-WASM JIT, and Generic WASM
-        // evaluate the EXACT same solved vertex table and produce identical checksums!
-        const s = aotMatch.seeds;
-        st = this.E.PhWasmBuildChm01FromSeeds(
-          keysPtr,
-          numberOfKeys,
-          keyBytes,
-          hashId,
-          layoutInfo.flags,
-          s[0] >>> 0,
-          s[1] >>> 0,
-          s[2] >>> 0,
-          (s[3] || 0) >>> 0,
-          (s[4] || 0) >>> 0,
-          outDescPtr
-        );
-      } else if (Array.isArray(layoutPinnedSeeds)) {
-        const s = layoutPinnedSeeds;
-        st = this.E.PhWasmBuildChm01FromSeeds(
-          keysPtr,
-          numberOfKeys,
-          keyBytes,
-          hashId,
-          layoutInfo.flags,
-          s[0] >>> 0,
-          s[1] >>> 0,
-          s[2] >>> 0,
-          (s[3] || 0) >>> 0,
-          (s[4] || 0) >>> 0,
-          outDescPtr
-        );
+        // evaluate the EXACT same solved vertex table and produce identical checksums.
+        st = buildFromPinned(aotMatch.seeds, null);
+        usedFixedSeed = Boolean(shouldUseFixedSeed && st === 0);
+      } else if (shouldUseFixedSeed && Array.isArray(solvePolicy.pinnedSeeds)) {
+        st = buildFromPinned(solvePolicy.pinnedSeeds, solvePolicy.resizedBanks);
+        usedFixedSeed = st === 0;
       } else {
         st = this.E.PhWasmSolveChm01(
           keysPtr,
@@ -1091,6 +1709,22 @@ export class PerfectHashWasmEngine {
           rngSeed,
           outDescPtr
         );
+        if (
+          st === 6 &&
+          config.forceLiveSolve !== true &&
+          solvePolicy.hasPinnedSeeds &&
+          Array.isArray(solvePolicy.pinnedSeeds)
+        ) {
+          const tFallback0 = performance.now();
+          st = buildFromPinned(
+            solvePolicy.pinnedSeeds,
+            solvePolicy.resizedBanks
+          );
+          if (st === 0) {
+            usedFixedSeed = true;
+            tSolve0 = tFallback0;
+          }
+        }
       }
       chmSolveMs = performance.now() - tSolve0;
 
@@ -1211,6 +1845,7 @@ export class PerfectHashWasmEngine {
           graph: activeChmGraphName,
           hash: chmDesc.hashName,
           solveMs: chmSolveMs,
+          usedFixedSeed,
           jitWarmUs: rawdogJit.compileMicroseconds,
           jitBytes: rawdogJit.byteLength,
           runThroughput: (rounds) =>
@@ -1234,6 +1869,7 @@ export class PerfectHashWasmEngine {
         graph: activeChmGraphName,
         hash: chmDesc.hashName,
         solveMs: chmSolveMs,
+        usedFixedSeed,
         jitWarmUs: rawdogJit.compileMicroseconds,
         jitBytes: rawdogJit.byteLength,
         runThroughput: (rounds) =>
@@ -1260,6 +1896,7 @@ export class PerfectHashWasmEngine {
         graph: activeChmGraphName,
         hash: chmDesc.hashName,
         solveMs: chmSolveMs,
+        usedFixedSeed,
         jitWarmUs: 0,
         runThroughput: (rounds) =>
           keyBytes === 4
@@ -1643,6 +2280,7 @@ export class PerfectHashWasmEngine {
         estimatedFootprint: Boolean(tier.estimatedFootprint),
         bitsPerKey: Number(tier.bitsPerKey.toFixed(2)),
         solveMs: Number(tier.solveMs.toFixed(2)),
+        usedFixedSeed: Boolean(tier.usedFixedSeed),
         jitWarmUs: Number((tier.jitWarmUs || 0).toFixed(1)),
         jitBytes: tier.jitBytes || 0,
         samples: totalPasses,
@@ -1766,6 +2404,23 @@ export class PerfectHashWasmEngine {
         samples: totalPasses,
         targetSampleMs: preset.targetSampleMs,
         simd128Supported: this.simdSupported,
+        usedFixedSeed,
+        solvePolicy: solvePolicy
+          ? {
+              pctPerTry: solvePolicy.pctPerTry,
+              perTryLabel: solvePolicy.perTryLabel,
+              isUpperBound: solvePolicy.isUpperBound,
+              observedTrials: solvePolicy.observedTrials,
+              probWithinBudgetPct: solvePolicy.probWithinBudgetPct,
+              withinBudgetLabel: solvePolicy.withinBudgetLabel,
+              attemptsFor99: solvePolicy.attemptsFor99,
+              unlikelyWithinBudget: solvePolicy.unlikelyWithinBudget,
+              resized2x: solvePolicy.resized2x,
+              baseZeroTrials: solvePolicy.baseZeroTrials,
+              resizedBanks: solvePolicy.resizedBanks,
+              useFixedSeed: usedFixedSeed,
+            }
+          : null,
         chmSkippedReason: chmSkippedReason || keylessBundleWarning,
       },
       chmTable: chmDesc
@@ -1779,6 +2434,8 @@ export class PerfectHashWasmEngine {
             tableBytes: chmDesc.tableBytes,
             bitsPerKey: chmDesc.bitsPerKey,
             solveAttempts: chmDesc.solveAttempts,
+            usedFixedSeed,
+            resized2x: Boolean(usedFixedSeed && solvePolicy?.resized2x),
             solveMs: Number(chmSolveMs.toFixed(2)),
             seeds: [
               chmDesc.seed1,
