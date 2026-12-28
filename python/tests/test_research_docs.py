@@ -24,6 +24,7 @@ from perfecthash.docs.stage_research_assets import (
     load_papers_manifest,
     restore_gh_pages_archive,
     split_gh_pages_archive,
+    stage_blog_media,
     stage_code_exhibits,
 )
 
@@ -138,6 +139,19 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    with pytest.raises(ValueError, match="Unsafe blog media path"):
+        stage_blog_media(
+            tmp_path,
+            {"schema_version": 1, "files": {"../escape.png": {"sha256": "0" * 64}}},
+        )
+    with pytest.raises(ValueError, match="Unsafe blog media path"):
+        stage_blog_media(
+            tmp_path,
+            {
+                "schema_version": 1,
+                "files": {"assets/not-blog.png": {"sha256": "0" * 64}},
+            },
+        )
     sample_upstream = (
         "<!DOCTYPE html>\n<html>\n  <head>\n"
         '    <meta http-equiv="Content-Security-Policy" '
@@ -191,22 +205,32 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     )
     pdf_bytes = b"%PDF-1.5\nfake-pdf-payload\n%%EOF\n"
     viewer_bytes = b"<html>viewer</html>"
+    blog_img_bytes = b"\x89PNG\r\n\x1a\nfake-blog-hero"
     (rendered / "research" / "papers" / "chm92.pdf").write_bytes(pdf_bytes)
     (rendered / "pdf-viewer" / "web" / "viewer.html").write_bytes(viewer_bytes)
+    (rendered / "blog" / "demo-post").mkdir(parents=True)
+    (rendered / "blog" / "demo-post" / "index.html").write_text(
+        "<html>blog</html>", encoding="utf-8"
+    )
+    (rendered / "blog" / "demo-post" / "hero.png").write_bytes(blog_img_bytes)
 
     gh_docs = tmp_path / "gh-pages-docs"
     manifest_path = split_gh_pages_archive(rendered, gh_docs)
     assert manifest_path.is_file()
     assert (gh_docs / "research" / "index.html").is_file()
     assert (gh_docs / "research" / "exhibits" / "demo.html").is_file()
+    assert (gh_docs / "blog" / "demo-post" / "index.html").is_file()
     assert not (gh_docs / "research" / "papers" / "chm92.pdf").exists()
+    assert not (gh_docs / "blog" / "demo-post" / "hero.png").exists()
     assert not (gh_docs / "pdf-viewer").exists()
 
     archive_data = json.loads(manifest_path.read_text(encoding="utf-8"))
     pdf_sha = hashlib.sha256(pdf_bytes).hexdigest()
     viewer_sha = hashlib.sha256(viewer_bytes).hexdigest()
+    blog_img_sha = hashlib.sha256(blog_img_bytes).hexdigest()
     assert archive_data["schema"] == 1
     assert archive_data["files"] == {
+        "blog/demo-post/hero.png": blog_img_sha,
         "pdf-viewer/web/viewer.html": viewer_sha,
         "research/papers/chm92.pdf": pdf_sha,
     }
@@ -216,16 +240,26 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     cache_dir.mkdir(parents=True)
     (cache_dir / f"sha256-{pdf_sha}").write_bytes(pdf_bytes)
     (cache_dir / f"sha256-{viewer_sha}").write_bytes(viewer_bytes)
+    (cache_dir / f"sha256-{blog_img_sha}").write_bytes(blog_img_bytes)
     monkeypatch.setenv("PERFECTHASH_RESEARCH_CACHE", str(cache_dir))
 
     restored_site = tmp_path / "restored-site"
     restore_gh_pages_archive(gh_docs, restored_site)
+    staged_direct = stage_blog_media(
+        tmp_path / "direct-stage",
+        {"schema_version": 1, "files": {"blog/demo-post/hero.png": {"sha256": blog_img_sha}}},
+    )
+    assert len(staged_direct) == 1
+    assert staged_direct[0].read_bytes() == blog_img_bytes
     assert not (restored_site / "research-assets.json").exists()
     assert (restored_site / "research" / "index.html").read_text(
         encoding="utf-8"
     ) == "<html>ok</html>"
     assert (restored_site / "research" / "papers" / "chm92.pdf").read_bytes() == (
         pdf_bytes
+    )
+    assert (restored_site / "blog" / "demo-post" / "hero.png").read_bytes() == (
+        blog_img_bytes
     )
     assert (restored_site / "pdf-viewer" / "web" / "viewer.html").read_bytes() == (
         viewer_bytes

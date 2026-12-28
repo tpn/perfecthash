@@ -12,6 +12,8 @@ website:
   repo-url: https://github.com/tpn/perfecthash
   issue-url: https://github.com/tpn/perfecthash/issues/new/choose
   favicon: assets/favicon.svg
+  open-graph: true
+  twitter-card: true
   page-navigation: true
   bread-crumbs: true
   search:
@@ -41,6 +43,8 @@ website:
         href: benchmark/index.qmd
       - text: "Research"
         href: research/index.qmd
+      - text: "Blog"
+        href: blog/index.qmd
       - text: "Glossary"
         href: glossary.qmd
     right:
@@ -194,6 +198,8 @@ website:
         href: benchmark/index.qmd
       - text: "Research Hub"
         href: research/index.qmd
+      - text: "Blog"
+        href: blog/index.qmd
       - text: "llms.txt"
         href: llms.txt
       - text: "GitHub"
@@ -216,6 +222,7 @@ format:
     css:
       - assets/comic-mono.css
       - assets/ph-tooltips.css
+      - assets/ph-blog.css
     toc: true
     toc-depth: 3
     number-sections: false

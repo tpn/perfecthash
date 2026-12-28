@@ -37,6 +37,7 @@ REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 PAPERS_MANIFEST_PATH = GUIDE_DIR / "research" / "papers.json"
 EXHIBITS_MANIFEST_PATH = GUIDE_DIR / "research" / "exhibits.json"
+BLOG_MEDIA_MANIFEST_PATH = GUIDE_DIR / "blog" / "media.json"
 PDFJS_OVERLAY_DIR = GUIDE_DIR / "assets" / "pdf-viewer-overlay"
 
 PERFECTHASH_REPOSITORY = "tpn/perfecthash"
@@ -191,6 +192,48 @@ def load_papers_manifest(manifest_path: Path = PAPERS_MANIFEST_PATH) -> dict[str
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise ValueError(f"Unsupported papers.json schema in {manifest_path}")
     return data
+
+
+def load_blog_media_manifest(
+    manifest_path: Path = BLOG_MEDIA_MANIFEST_PATH,
+) -> dict[str, Any]:
+    """Load content-addressed external blog media manifest (`blog/media.json`)."""
+    if not manifest_path.is_file():
+        return {"schema_version": 1, "files": {}}
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ValueError(f"Unsupported blog/media.json schema in {manifest_path}")
+    files = data.get("files", {})
+    if not isinstance(files, dict):
+        raise ValueError(f"Expected 'files' mapping in {manifest_path}")
+    return data
+
+
+def stage_blog_media(
+    target_root: Path,
+    manifest: dict[str, Any] | None = None,
+) -> list[Path]:
+    """Materialize SHA-256-verified externalized blog images into `target_root`."""
+    blog_manifest = manifest if manifest is not None else load_blog_media_manifest()
+    root_abs = target_root.resolve()
+    staged: list[Path] = []
+    for rel_path, rec in sorted(blog_manifest.get("files", {}).items()):
+        rel_obj = Path(rel_path)
+        if (
+            not rel_path.startswith("blog/")
+            or rel_obj.is_absolute()
+            or ".." in rel_obj.parts
+        ):
+            raise ValueError(f"Unsafe blog media path in manifest: {rel_path!r}")
+        expected_sha = rec["sha256"]
+        dest = (root_abs / rel_obj).resolve()
+        if not dest.is_relative_to(root_abs):
+            raise ValueError(f"Escaped blog media destination: {dest}")
+        local_src = (GUIDE_DIR / rel_obj).resolve()
+        local_cands = [local_src] if local_src != dest and local_src.is_file() else []
+        get_blob(expected_sha, dest, local_candidates=local_cands)
+        staged.append(dest)
+    return staged
 
 
 def _transform_pdfjs_viewer_html(raw_html: str) -> str:
@@ -798,15 +841,17 @@ def stage_code_exhibits(
 
 
 def stage_all_research_assets(output_abs: Path) -> dict[str, list[Path]]:
-    """Stage Mozilla PDF.js, all verified research PDFs, and HTML code exhibits."""
+    """Stage Mozilla PDF.js, verified research PDFs, blog media, and code exhibits."""
     manifest = load_papers_manifest()
     pdfjs_files = stage_pdfjs_viewer(output_abs, manifest)
     pdf_files = stage_research_pdfs(output_abs, manifest)
     exhibit_files = stage_code_exhibits(output_abs)
+    blog_files = stage_blog_media(output_abs)
     return {
         "pdfjs": pdfjs_files,
         "papers": pdf_files,
         "exhibits": exhibit_files,
+        "blog_media": blog_files,
     }
 
 
@@ -821,13 +866,21 @@ def split_gh_pages_archive(rendered_site: Path, gh_pages_docs: Path) -> Path:
     docs_abs = gh_pages_docs.resolve()
     docs_abs.mkdir(parents=True, exist_ok=True)
 
+    blog_external = set(load_blog_media_manifest().get("files", {}).keys())
     external_files: dict[str, str] = {}
     for path in sorted(rendered_abs.rglob("*")):
         if path.is_dir():
             continue
         rel = path.relative_to(rendered_abs).as_posix()
-        is_external_binary = rel.startswith("pdf-viewer/") or (
-            rel.startswith("research/papers/") and rel.endswith(".pdf")
+        is_external_binary = (
+            rel.startswith("pdf-viewer/")
+            or (rel.startswith("research/papers/") and rel.endswith(".pdf"))
+            or rel in blog_external
+            or (
+                rel.startswith("blog/")
+                and path.suffix.lower()
+                in {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm"}
+            )
         )
         if is_external_binary:
             external_files[rel] = digest_file(path)
@@ -939,6 +992,15 @@ def upload_release_blobs(tag: str = ASSET_RELEASES[-1]) -> int:
             f"{manifest['pdfs_commit']}/{encoded_path}"
         )
         get_blob(sha, dest_cache, local_candidates=local_cands, fallback_urls=[raw_url])
+        blobs.append((sha, dest_cache))
+
+    blog_manifest = load_blog_media_manifest()
+    for rel_path, rec in sorted(blog_manifest.get("files", {}).items()):
+        sha = rec["sha256"]
+        dest_cache = cache_dir / _asset_name(sha)
+        local_src = GUIDE_DIR / rel_path
+        local_cands = [local_src] if local_src.is_file() else []
+        get_blob(sha, dest_cache, local_candidates=local_cands)
         blobs.append((sha, dest_cache))
 
     # Query existing assets on the release in one API call

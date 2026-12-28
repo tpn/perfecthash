@@ -5,3 +5,9 @@ assets/wasm/
 
 /.quarto/
 **/*.quarto_ipynb
+blog/**/*.png
+blog/**/*.jpg
+blog/**/*.jpeg
+blog/**/*.webp
+blog/**/*.mp4
+blog/**/*.webm
