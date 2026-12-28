@@ -21,6 +21,8 @@ Abstract:
 
 #pragma once
 
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
 #ifdef _PERFECT_HASH_INTERNAL_BUILD
 #include "stdafx.h"
 #else
@@ -30,6 +32,7 @@ Abstract:
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include "PhAes.h"
 #ifndef PH_WINDOWS
 #include <unistd.h>
 #endif
@@ -162,11 +165,21 @@ typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t TotalBuckets;
     uint64_t TotalSlots;
     uint32_t RemapCount;
-    PH_PILOT_DATA_ALLOCATION DataAllocation;
+    //
+    // Retain the original allocation word and prefix offsets. Tables
+    // from older libraries have only the low allocation bits set and
+    // end at Remap. Only an AES table may read the extended key data.
+    //
+
+    uint32_t DataAllocation:8;
+    uint32_t UseAes:8;
+    uint32_t HardwareAes:8;
+    uint32_t Reserved:8;
     uint64_t Attempts;
     uint64_t ObservedGroupMask;
     uint8_t *Pilots;
     uint32_t *Remap;
+    PH_AES_KEYS AesKeys;
 } PH_PILOT_MPHF_TABLE, *PPH_PILOT_MPHF_TABLE;
 
 HRESULT
@@ -198,6 +211,7 @@ PhPilotMphfCreateEx(
     _In_ uint32_t MaximumConcurrency,
     _In_ uint64_t BaseSeed,
     _In_ PH_PILOT_PAGE_POLICY PagePolicy,
+    _In_ BOOLEAN UseAes,
     _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
     );
 
@@ -233,18 +247,38 @@ PhPilotMphfLookup32(
     _Out_ uint32_t *Index
     );
 
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 uint32_t
 PhPilotMphfIndex32(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ uint32_t Key
     );
 
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 uint32_t
 PhPilotMphfIndex64(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ uint64_t Key
     );
 
+#if defined(__ELF__) || defined(__APPLE__)
+__attribute__((visibility("hidden")))
+#endif
+VOID
+PhPilotMphfIndex128Batch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const PH_KEY128 *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Indexes
+    );
+
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 VOID
 PhPilotMphfIndex32BatchScalar(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
@@ -253,6 +287,9 @@ PhPilotMphfIndex32BatchScalar(
     _Out_writes_(Count) uint32_t *Indexes
     );
 
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 VOID
 PhPilotMphfIndex64BatchScalar(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
@@ -290,6 +327,9 @@ PhPilotResolveBatch(
     _Out_writes_(Count) uint32_t *Slots
     );
 
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 VOID
 PhPilotMphfIndex32BatchPrefetch(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
@@ -298,6 +338,9 @@ PhPilotMphfIndex32BatchPrefetch(
     _Out_writes_(Count) uint32_t *Indexes
     );
 
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 VOID
 PhPilotMphfIndex64BatchPrefetch(
     _In_ const PH_PILOT_MPHF_TABLE *Table,

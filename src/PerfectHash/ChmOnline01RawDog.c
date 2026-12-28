@@ -264,7 +264,9 @@ RawDogPilotIsa(
         RawDogHostHasAvx2(Rtl)) {
         return PerfectHashJitMaxIsaAvx2;
     }
-    return PerfectHashJitMaxIsaAvx;
+    // A cap from a different architecture requests the scalar kernel.
+    return MaxIsa <= PerfectHashJitMaxIsaAvx512 && RawDogHostHasAvx(Rtl) ?
+           PerfectHashJitMaxIsaAvx : PerfectHashJitMaxIsaAuto;
 #else
     UNREFERENCED_PARAMETER(Rtl);
 

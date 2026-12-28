@@ -156,6 +156,7 @@ public:
     static constexpr uint32_t Miss = PH_STRING_MISS;
 
     explicit PhString(const std::vector<View> &Keys);
+    PhString(const std::vector<View> &Keys, uint32_t Flags);
     ~PhString();
 
     uint32_t Find(View Query) const noexcept;
@@ -183,13 +184,14 @@ using PhPrefix = PhString;
 | Member | Result |
 |---|---|
 | Constructor | Copies every key. IDs are positions in `Keys`. Throws `std::invalid_argument` for a duplicate key, `std::length_error` when the key count or the total key bytes exceed the 32-bit limits, and `std::runtime_error` when the solver fails. |
+| `PhString(Keys, Flags)` | Use zero for the default or `PH_STRING_CREATE_FLAG_AES` for [AES windows](c-dict-and-string.qmd#sec-phstring-create) from 16 bytes up. Unknown flags throw `std::invalid_argument`. |
 | `Find` | ID of the key equal to `Query`, or `Miss`. |
 | `Longest`, `Shortest` | ID of the longest or shortest key that is a [prefix]{.ph-term-tip data-ph-tip="phprefix"} of `Query`, or `Miss`. |
 | `LongestScalar` | The same answer as `Longest` through the scalar probe only. Use it as a baseline when measuring. |
 | `FindBatch`, `LongestBatch`, `ShortestBatch` | The scalar answers for `Count` queries, in order. `Results` must not overlap the queries or their bytes. No allocation. |
 | `ResidentBytes` | Bytes held by the object: the key arena, per-key rows, per-length selection records and index arrays. |
-| `Offsets(Length)` | `{Begin, End}` of the byte window the index samples for keys of that length. Empty when no key has that length. |
-| `UsesChm` | `true` when the index is a CHM table, `false` for CompactPilot. |
+| `Offsets(Length)` | Byte offsets sampled for this length. For AES windows, overlapping offsets appear once. Empty when no key has that length. |
+| `UsesChm` | `true` for a CHM index, `false` for an empty table or a sorted code search. |
 
 : `PhString` members. {#tbl-cpp-phstring}
 

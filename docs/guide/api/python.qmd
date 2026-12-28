@@ -112,6 +112,7 @@ def build_table(
     cache_skew: bool | None = None,
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
+    pilot_aes: bool = False,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
     vector_width: int = 16,
@@ -137,6 +138,7 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 | `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew only with a ratio or preset. |
 | `disable_odd_seeds` | Draw raw random `Chm01` multipliers. The default forces them odd. |
 | `prefetch` | Request software prefetch in batch index calls. |
+| `pilot_aes` | Select the [CPU-only CompactPilot mapping](c-online-jit.qmd#sec-jit-create-128) with two AES rounds. Requires `algorithm="pilot_mphf"`. The default uses SplitMix64. |
 | `deep_prefetch_batch` | Try a 32-key lookahead for CompactPilot batches when `vector_width` is 0 or 16. |
 | `exact` | Store the entries needed by `lookup_exact_many`. |
 | `vector_width` | Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16. |
@@ -146,6 +148,8 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 : `build_table` parameters. {#tbl-python-build-table}
 
 Any value for `bank1_ratio`, `bank2_ratio`, `asymmetry_preset` or `cache_skew` turns on FastRange, including `cache_skew=False`.
+
+For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
 
 The solver stops after 4,096 `Chm01` attempts. To change that limit, call `perfecthash.online.jit.build_jit_table` with `max_solve_attempts`.
 

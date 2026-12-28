@@ -53,7 +53,7 @@ Impl 3 stores no edge lists. Each vertex keeps a degree and the XOR of the edge 
 |---|---|---:|---|
 | Wide | `VERTEX3 { DEGREE Degree; EDGE Edges; }` | 8 bytes | Default for 32-bit vertices. |
 | 16-bit | `VERTEX163` | 4 bytes | [Assigned16]{.ph-term-tip data-ph-tip="assigned16"} tables. |
-| Packed | One `ULONG`: an 8-bit degree in the top byte and a 24-bit XOR of edges below it | 4 bytes | Chm01, not Assigned16, fewer than 2^24^ keys. |
+| Packed | One `ULONG`: an 8-bit degree in the top byte and a 24-bit XOR of edges below it | 4 bytes | Chm01 with 32-bit assignments and fewer than 2^24^ keys. |
 
 `GraphUsePackedVertices3` enables the packed form. If any vertex would exceed degree 255 while adding edges, `GraphPromotePackedVertices3` converts the array to the wide form and adding continues.
 
@@ -306,7 +306,7 @@ The next table compares a Bank 2-only prefetch policy for portable batch indexin
 
 Test the lookup route you plan to ship. The Cortex-A725 row shows a layout that helps native batches and hurts the generated C++ batch.
 
-**CUDA.** A GeForce RTX 5080 reported 64 MiB of L2. At ten million keys neither full layout fit, and the asymmetric Bank 1 took 16.8 MiB. Resident lookup throughput rose from 7.79 to 8.96 billion keys per second (+15.3% paired). A persisting access-policy window over Bank 1 raised it to 10.36 billion (+15.6% paired over default asymmetric). The window is a hint and does not guarantee residency. At one million keys both tables fit, and throughput changed by -0.1% with 0.20/5.50.
+**CUDA.** A GeForce RTX 5080 reported 64 MiB of L2. At ten million keys neither full layout fit, and the asymmetric Bank 1 took 16.8 MiB. Resident lookup throughput rose from 7.79 to 8.96 billion keys per second (+15.3% paired). A persisting access-policy window over Bank 1 raised it to 10.36 billion (+15.6% paired over default asymmetric). The window is a hint and does not guarantee residency. Both tables fit for one million keys, and throughput changed by -0.1% with 0.20/5.50.
 
 Across eight matched starting seeds, Chm02 `SolveMicroseconds` fell 3.3% at one million keys and 12.5% at ten million. Online creation wall time including setup rose 75.7% and 46.6%. These are times to first success with variable attempt counts.
 
@@ -369,7 +369,7 @@ The 1.5% margin and the both-directions rule keep timing noise from changing the
 | Stage | Routine | Work |
 |---|---|---|
 | Dimensions | `PhPilotComputeNumParts`, `PhPilotComputeDimensions` | Choose shards, buckets and slots. |
-| Hash | `PhPilotMix64(Key ^ GlobalSeed)` | One 64-bit hash per key. |
+| Hash | `PhPilotHashKey` | One 64-bit hash per key. The default is `PhPilotMix64(Key ^ GlobalSeed)`. |
 | Partition | `PhPilotPartitionWorker`, `PhPilotPrepareScatter` | Scatter keys to shards. |
 | Bucket | `PhPilotBucketFromProduct` | Map each key to a bucket with a skewed distribution, so early buckets are large. |
 | Place | `PhPilotPlaceBuckets`, `PhPilotTryPlaceBucket` | Largest bucket first, try pilots 0 to 255 until every key in the bucket lands on a free slot. |
@@ -377,6 +377,16 @@ The 1.5% margin and the both-directions rule keep timing noise from changing the
 | Remap | `PhPilotBuildRemapFromBitmap` | Map slots at or above `N` down to unused slots below `N`. |
 
 `PhPilotMphfCreateInternal` retries with a new global seed up to `PH_PILOT_MAX_GLOBAL_ATTEMPTS` (64) times.
+
+### CPU-only AES mapping {#sec-solvers-pilot-aes}
+
+The optional `PILOT_AES` mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word $K$, with 32-bit keys extended by zeros. The high word is $K$ rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A `PH_KEY128` supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.
+
+For each attempt, `PhAesDeriveKeys` draws six consecutive SplitMix64 words from the global seed, pairing them into three round keys. XOR the first pair into the input before the first round. Changing only the final XOR would leave the same relative structure across retries. Two rounds spread changes in a single byte across the state. XOR the two output limbs to get `Hx`. The high 32 bits of `Hx` times the shard count supply both the shard and the remainder used for quadratic bucket skew.
+
+Placement, eviction and lookup all use `((Pilot + 1) * 0x9E3779B97F4A7C15) | 1` with unsigned 64-bit arithmetic. This removes the dependent coefficient load. A hash collision can occur between different keys, so the solver checks the original inputs before reporting a duplicate. The [128-bit constructor](../api/c-online-jit.qmd#sec-jit-create-128) retains both limbs for exact lookup even when the planner runs.
+
+This is a non-cryptographic hash. Keep the default mapping for saved dictionaries, WebAssembly or CUDA.
 
 ### Constants {#sec-solvers-pilot-constants}
 

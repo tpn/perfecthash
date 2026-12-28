@@ -41,6 +41,11 @@ Return Value:
     PH_STRING_VIEW Original = { "a\0b", 3 };
     PH_STRING_VIEW Query = { "a\0bc", 4 };
     PH_STRING_VIEW Queries[] = { Original, Query, Keys[1], Bad, Keys[2] };
+    PH_STRING_VIEW Prefix = { "abcdefghijklmnop", 16 };
+    PH_STRING_VIEW Input = { "abcdefghijklmnopq", 17 };
+    PH_STRING_VIEW LongKeys[] = { Prefix, Input };
+    PH_STRING_VIEW Batch[10];
+    uint32_t Slots[10];
     uint32_t Exact[5];
     uint32_t Longest[5];
     uint32_t Shortest[5];
@@ -92,5 +97,23 @@ Return Value:
     if (PhStringCreate(Keys, 3) || PhStringCreate(&Bad, 1)) {
         return 1;
     }
+    if (PhStringCreateEx(Keys, 3, PH_STRING_CREATE_FLAG_AES) ||
+        PhStringCreateEx(LongKeys, 2, UINT32_MAX)) {
+        return 1;
+    }
+    Table = PhStringCreateEx(LongKeys, 2, PH_STRING_CREATE_FLAG_AES);
+    if (!Table) {
+        return 1;
+    }
+    for (Index = 0; Index < 10; ++Index) {
+        Batch[Index] = Index == 8 ? Bad : Input;
+    }
+    PhStringFindBatch(Table, Batch, 10, Slots);
+    if (Slots[0] != 1 || Slots[8] != PH_STRING_MISS || Slots[9] != 1 ||
+        PhPrefixLongest(Table, Input) != 1 ||
+        PhPrefixShortest(Table, Input) != 0) {
+        Result = 1;
+    }
+    PhStringDestroy(Table);
     return Result;
 }

@@ -17,6 +17,7 @@ Abstract:
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -43,10 +44,10 @@ static void Check(bool Ok)
     }
 }
 
-static void Test(const std::vector<std::string> &Strings)
+static void Test(const std::vector<std::string> &Strings, uint32_t Flags = 0)
 {
     std::vector<View> Keys(Strings.begin(), Strings.end());
-    PhString Index(Keys);
+    PhString Index(Keys, Flags);
 #ifdef PH_STRING_TEST_EXHAUSTION
     Check(!Index.UsesChm());
 #else
@@ -88,7 +89,12 @@ static void Test(const std::vector<std::string> &Strings)
 
     Compare({});
     for (auto S : Strings) {
-        Check(Index.Offsets(S.size()).size() <= 8);
+        const auto Offsets = Index.Offsets(S.size());
+        if (Flags && S.size() >= 16) {
+            Check(Offsets.size() >= 16 && Offsets.back() < S.size());
+        } else {
+            Check(Offsets.size() <= 8);
+        }
         Compare(S);
         Compare(S + "suffix");
         if (S.size() >= 3) {
@@ -118,9 +124,66 @@ static void Test(const std::vector<std::string> &Strings)
 #endif
 }
 
+// Exercise short selection, single and overlapping windows, a gap, and
+// a gap whose two endpoints alone would alias. All buffers have exactly
+// Length bytes so ASan catches a load past the last candidate prefix.
+static void TestWindows()
+{
+    constexpr auto Aes = PH_STRING_CREATE_FLAG_AES;
+    std::vector<std::unique_ptr<char[]>> Arena;
+    std::vector<View> Keys;
+    for (size_t Length = 15; Length <= 256; ++Length) {
+        auto Data = std::make_unique<char[]>(Length);
+        std::memset(Data.get(), 'x', Length);
+        Keys.emplace_back(Data.get(), Length);
+        Arena.push_back(std::move(Data));
+    }
+    PhString Index(Keys, Aes);
+    for (size_t I = 0; I < Keys.size(); ++I) {
+        Check(Index.Find(Keys[I]) == I && Index.Longest(Keys[I]) == I);
+        Check(Index.Shortest(Keys[I]) == 0);
+        const auto Longer = std::string(Keys[I]) + "/suffix";
+        Check(Index.Longest(Longer) == I && Index.Shortest(Longer) == 0);
+    }
+    Check(Index.Offsets(15) == PhString(Keys).Offsets(15));
+    Check(Index.Offsets(16).size() == 16 && Index.Offsets(257).empty());
+
+    std::vector<std::string> Windows;
+    for (auto Length : {16u, 17u, 31u, 32u, 33u, 65u, 256u}) {
+        for (unsigned Bits = 0; Bits < 8; ++Bits) {
+            std::string Key(Length, 'x');
+            Key[0] = char(Bits & 1);
+            Key[Length / 2] = char(Bits & 2);
+            Key.back() = char(Bits & 4);
+            Windows.push_back(Key);
+        }
+    }
+    Test(Windows, Aes);
+
+    // The evenly spaced sample sees only zero at offset 56. Every
+    // 16 keys alias in a single window, requiring full-key comparison.
+    std::vector<std::string> Aliases;
+    for (size_t I = 0; I < 1024; ++I) {
+        Aliases.emplace_back(64, 'x');
+        Aliases.back()[16] = char(I >> 4);
+        Aliases.back()[56] = char(I & 15);
+    }
+    std::vector<View> Views(Aliases.begin(), Aliases.end());
+    PhString Buckets(Views, Aes);
+    Check(Buckets.Offsets(64).size() == 16);
+    for (size_t I = 0; I < Views.size(); ++I) {
+        Check(Buckets.Find(Views[I]) == I);
+        auto Extended = Aliases[I] + "xyz";
+        Check(Buckets.Longest(Extended) == I && Buckets.Shortest(Extended) == I);
+        Extended[56] = 'z';
+        Check(Buckets.Longest(Extended) == PhString::Miss);
+    }
+}
+
 int main() try
 {
     Check(!TestC());
+    TestWindows();
     Test({});
     Test({"x"});
     Test({"", "ab", "abcd", "b", "abc", "a", std::string("a\0", 2)});

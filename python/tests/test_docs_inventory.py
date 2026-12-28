@@ -131,6 +131,14 @@ def test_cutler_declarations_and_abi(catalog: dict[str, Any]) -> None:
     assert (
         _named(headers["PhString.hpp"]["classes"])["PhPrefix"]["alias_of"] == "PhString"
     )
+    strings = headers["PhString.h"]
+    assert "PH_STRING_CREATE_FLAG_AES" in _named(strings["macros"])
+    create_ex = _named(strings["functions"])["PhStringCreateEx"]
+    assert create_ex["parameters"][-1] == {
+        "name": "Flags",
+        "type": "uint32_t",
+        "sal": ["_In_"],
+    }
     cuda = _named(headers["PerfectHashCudaDeviceView.cuh"]["classes"])
     assert "lookup_tile" in _named(cuda["static_mphf_ref"]["methods"])
     runtime = headers["PerfectHashOnlineJitCudaRuntime.cuh"]

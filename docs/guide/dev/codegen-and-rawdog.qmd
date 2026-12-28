@@ -247,6 +247,14 @@ The caller passes a cap (`PhOnlineJitMaxIsaAuto`, `Avx`, `Avx2`, `Avx512`, `Neon
 
 The emitter covers x86-64 scalar, AVX, AVX2 and AVX-512, and ARM64 scalar and NEON. SVE2 code exists only for CompactPilot kernels (`A64EmitPilotSve2*`), and only when the caller requests SVE2 explicitly. Under `Auto`, ARM64 uses NEON. CHM tables have no SVE path.
 
+### CompactPilot AES kernels {#sec-rawdog-pilot-aes}
+
+The [CPU-only mapping](solvers-and-locality.qmd#sec-solvers-pilot-aes) uses `PhAesHashSoftware` as its C reference. The scalar x86 path XORs the input with the first round key, then executes two `AESENC` instructions. Arm applies each key at the start of `AESE`, follows with `AESMC`, and applies the last key by XOR. Both paths fold the resulting halves together.
+
+An AVX2 host with AES-NI can run four independent XMM states and pack the four results into one YMM register for shard and bucket arithmetic. VAES allows two states per YMM or four per ZMM. The x64 leaf kernels keep vector temporaries in registers 0 through 5, preserving Windows nonvolatile registers.
+
+On Arm, the SVE2 kernel limits active work to two 64-bit keys when using 128-bit AdvSIMD AES instructions. It predicates the input loads for the final partial vector. After gathering pilot bytes, it computes odd coefficients in registers and uses `UMULH` for the high product. The overflow remap still needs a conditional load. `PilotGuardedPrefetchEntries` checks the compiled instructions and places inaccessible pages after the buffers.
+
 ### Executable memory {#sec-rawdog-memory}
 
 `CreateRawDogCode` never maps memory writable and executable at once:

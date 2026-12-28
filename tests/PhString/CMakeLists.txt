@@ -104,7 +104,8 @@ function(ph_string_add_variant name)
 endfunction()
 
 ph_string_add_variant(fallback)
-target_compile_definitions(string-fallback PRIVATE PH_STRING_TEST_EXHAUSTION)
+target_compile_definitions(string-fallback PRIVATE
+    PH_STRING_TEST_EXHAUSTION PH_STRING_TEST_SOFTWARE)
 
 if(NOT CMAKE_CROSSCOMPILING AND
    CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

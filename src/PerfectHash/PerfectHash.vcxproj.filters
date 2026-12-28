@@ -516,6 +516,9 @@
     <ClInclude Include="PerfectHashCudaPtxEmit.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PhAes.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PilotMphf.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>

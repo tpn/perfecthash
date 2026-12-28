@@ -37,6 +37,7 @@ typedef struct _PH_STRING_VIEW {
 typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
 
 #define PH_STRING_MISS UINT32_MAX
+#define PH_STRING_CREATE_FLAG_AES 0x1u
 
 //
 // Copies all keys. Empty keys and embedded zeros are valid. A null Data
@@ -50,6 +51,22 @@ PPH_STRING_TABLE
 PhStringCreate(
     _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
     _In_ size_t Count
+    );
+
+//
+// Flags may be zero or PH_STRING_CREATE_FLAG_AES. The latter projects
+// 16-byte windows for keys of at least 16 bytes, folding intermediate
+// blocks on sample collisions. Short keys retain the original selection.
+// Unknown flags return NULL.
+//
+
+_Must_inspect_result_
+_Ret_maybenull_
+PPH_STRING_TABLE
+PhStringCreateEx(
+    _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
+    _In_ size_t Count,
+    _In_ uint32_t Flags
     );
 
 void

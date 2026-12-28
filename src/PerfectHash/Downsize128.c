@@ -16,6 +16,7 @@ Abstract:
 
 #include "stdafx.h"
 #include "Downsize64.h"
+#include "PilotMphf.h"
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PerfectHashOnlineJitPrivate.h"
 #include <stdlib.h>
@@ -69,7 +70,7 @@ PhKeys128AreSorted(
     return TRUE;
 }
 
-static inline
+FORCEINLINE
 uint64_t
 PhProject128(
     _In_ PRTL Rtl,
@@ -355,6 +356,7 @@ PhOnlineJitCreateTable128Ex(
     PH_DOWNSIZE_PLAN128 Plan = { 0 };
     PH_ONLINE_JIT_TABLE *Table = NULL;
     const uint32_t Pilot = Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    const uint32_t Aes = Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
     const uint32_t Bits = Pilot ? 64 : 32;
     uint32_t TryFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 |
                                  PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD);
@@ -376,7 +378,7 @@ PhOnlineJitCreateTable128Ex(
         return E_INVALIDARG;
     }
 
-    if (TryFlags && (!Pilot || (TryFlags & (TryFlags - 1)))) {
+    if (TryFlags && (!Pilot || Aes || (TryFlags & (TryFlags - 1)))) {
         return E_INVALIDARG;
     }
     Flags &= ~TryFlags;
@@ -398,11 +400,35 @@ PhOnlineJitCreateTable128Ex(
     SortPairs = (!Pilot &&
                  !(Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER));
 
+    if ((Aes || TryFlags) && CheckSorted &&
+        !PhKeys128AreSorted(Keys, (SIZE_T)NumberOfKeys)) {
+        return PH_E_KEYS_NOT_SORTED;
+    }
+    if (Aes) {
+        //
+        // Solve directly over the original pairs. Equal hashes can mean
+        // distinct inputs. Fall back to the checked projection planner,
+        // retaining the CPU-only mapping on its 64-bit output.
+        //
+
+        Result = PhCreateOnlineJitTable(Context,
+                                        HashFunction,
+                                        Keys,
+                                        sizeof(*Keys),
+                                        NumberOfKeys,
+                                        Flags,
+                                        &Table);
+        if (Result == S_OK) {
+            goto Scatter;
+        }
+        if (Result != PH_E_DUPLICATE_KEYS_DETECTED &&
+            Result != PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
+            return Result;
+        }
+    }
+
 PlanKeys:
     if (TryFlags) {
-        if (CheckSorted && !PhKeys128AreSorted(Keys, (SIZE_T)NumberOfKeys)) {
-            return PH_E_KEYS_NOT_SORTED;
-        }
         Plan.Mask.Low = UINT64_MAX;
         Plan.LowBits = 64;
         Plan.OutputBits = 64;
@@ -463,7 +489,7 @@ PlanKeys:
         //
 
         Result = PhOnlineJitCreateTable64Ex(Context, HashFunction, Projected,
-                                            NumberOfKeys, Pilot, &Table);
+                                            NumberOfKeys, Pilot | Aes, &Table);
         if (TryFlags && Result == PH_E_DUPLICATE_KEYS_DETECTED) {
             //
             // A repeated word can also mean two distinct original keys.
@@ -484,6 +510,7 @@ PlanKeys:
         goto End;
     }
 
+Scatter:
     //
     // CHM assigns ordinals in the order fed to the solver. Reuse the
     // sorted key copy for verification after checking those ordinals.
@@ -500,11 +527,16 @@ PlanKeys:
     }
     Table->Count128 = NumberOfKeys;
     Table->Plan128 = Plan;
-    Table->ProjectionRtl = Context->Online->Rtl;
-    Table->ProjectionRtl->Vtbl->AddRef(Table->ProjectionRtl);
+    if (Projected) {
+        Table->ProjectionRtl = Context->Online->Rtl;
+        Table->ProjectionRtl->Vtbl->AddRef(Table->ProjectionRtl);
+    }
 
     for (Index = 0; Index < NumberOfKeys; Index++) {
-        if (Pilot) {
+        if (!Projected) {
+            PhPilotMphfIndex128Batch(Table->PilotTable, &Keys[Index], 1, &Slot);
+            Result = S_OK;
+        } else if (Pilot) {
             Result = PhOnlineJitIndex64(Table, ((uint64_t *)Projected)[Index],
                                         &Slot);
         } else {
@@ -548,13 +580,42 @@ PhOnlineJitGetDownsizePlan128(
     if (!Table || !Table->Ordered128 || !Plan) {
         return E_INVALIDARG;
     }
+    if (!Table->Plan128.OutputBits) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
     *Plan = Table->Plan128;
     return S_OK;
 }
 
+FORCEINLINE
+VOID
+PhVerify128Slots(
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_(Count) const PH_KEY128 *Keys,
+    _In_ SIZE_T Count,
+    _Inout_updates_(Count) uint32_t *Indexes
+    )
+{
+    SIZE_T Index;
+    uint32_t Slot;
+    PH_KEY128 Exact;
+
+    for (Index = 0; Index < Count; Index++) {
+        Slot = Indexes[Index];
+        if (Slot < Table->Count128) {
+            Exact = Table->Ordered128[Slot];
+            if (Exact.Low == Keys[Index].Low &&
+                Exact.High == Keys[Index].High) {
+                continue;
+            }
+        }
+        Indexes[Index] = UINT32_MAX;
+    }
+}
+
 PH_ONLINE_JIT_API
 int32_t
-PhOnlineJitFind128Batch(
+PhOnlineJitIndex128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
     _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
@@ -565,9 +626,7 @@ PhOnlineJitFind128Batch(
     uint32_t Narrow[64];
     SIZE_T Index;
     SIZE_T Count;
-    uint32_t Slot;
     HRESULT Result;
-    PH_KEY128 Exact;
     const PH_DOWNSIZE_PLAN128 *Plan;
 
     if (!Table || !Table->Ordered128 ||
@@ -575,6 +634,19 @@ PhOnlineJitFind128Batch(
         return E_INVALIDARG;
     }
     Plan = &Table->Plan128;
+    if (!Plan->OutputBits) {
+        if (NumberOfKeys) {
+            if (Table->PilotBatch) {
+                PhRunPilotBatch(Table, Keys, Indexes, NumberOfKeys);
+            } else {
+                PhPilotMphfIndex128Batch(Table->PilotTable,
+                                         Keys,
+                                         NumberOfKeys,
+                                         Indexes);
+            }
+        }
+        return S_OK;
+    }
     while (NumberOfKeys) {
         Count = NumberOfKeys < 64 ? NumberOfKeys : 64;
         if (Plan->OutputBits == 32) {
@@ -593,17 +665,39 @@ PhOnlineJitFind128Batch(
         if (FAILED(Result)) {
             return Result;
         }
-        for (Index = 0; Index < Count; Index++) {
-            Slot = Indexes[Index];
-            if (Slot < Table->Count128) {
-                Exact = Table->Ordered128[Slot];
-                if (Exact.Low == Keys[Index].Low &&
-                    Exact.High == Keys[Index].High) {
-                    continue;
-                }
-            }
-            Indexes[Index] = UINT32_MAX;
+        Keys += Count;
+        Indexes += Count;
+        NumberOfKeys -= Count;
+    }
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitFind128Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes
+    )
+{
+    SIZE_T Count;
+    HRESULT Result;
+
+    if (!Table || !Table->Ordered128 ||
+        (NumberOfKeys && (!Keys || !Indexes))) {
+        return E_INVALIDARG;
+    }
+    while (NumberOfKeys) {
+        Count = Table->Plan128.OutputBits ? 64 : 512;
+        if (Count > NumberOfKeys) {
+            Count = NumberOfKeys;
         }
+        Result = PhOnlineJitIndex128Batch(Table, Keys, Count, Indexes);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        PhVerify128Slots(Table, Keys, Count, Indexes);
         Keys += Count;
         Indexes += Count;
         NumberOfKeys -= Count;
@@ -619,5 +713,26 @@ PhOnlineJitFind128(
     _Out_ uint32_t *Index
     )
 {
-    return PhOnlineJitFind128Batch(Table, &Key, 1, Index);
+    uint64_t Projected;
+
+    if (!Table || !Table->Ordered128 || !Index) {
+        return E_INVALIDARG;
+    }
+    if (!Table->PilotBatch) {
+        return PhOnlineJitFind128Batch(Table, &Key, 1, Index);
+    }
+
+    //
+    // The scalar RawDog entry accepts one key without batch scratch,
+    // including on tables compiled for deep prefetch.
+    //
+
+    if (Table->Plan128.OutputBits) {
+        Projected = PhProject128(Table->ProjectionRtl, &Table->Plan128, Key);
+        Table->PilotBatch(&Projected, Index, 1, NULL);
+    } else {
+        Table->PilotBatch(&Key, Index, 1, NULL);
+    }
+    PhVerify128Slots(Table, &Key, 1, Index);
+    return S_OK;
 }

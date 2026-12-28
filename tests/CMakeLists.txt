@@ -545,6 +545,16 @@ endif()
 
 if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
    CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    add_executable(perfecthash_pilot_binding_test PilotJitBindingTest.cpp)
+    target_link_libraries(perfecthash_pilot_binding_test PRIVATE
+        PerfectHashOnlineCore GTest::gtest_main)
+    target_compile_features(perfecthash_pilot_binding_test PRIVATE cxx_std_17)
+    perfecthash_apply_common_definitions(perfecthash_pilot_binding_test)
+    target_link_options(perfecthash_pilot_binding_test PRIVATE
+        "LINKER:--export-dynamic")
+    add_test(NAME perfecthash_unit_tests.PilotJitBinding
+        COMMAND perfecthash_pilot_binding_test)
+
     add_executable(perfecthash_pilot_protection_test PilotJitProtectionTest.cpp)
     target_link_libraries(perfecthash_pilot_protection_test PRIVATE
         PerfectHashOnlineCoreStatic GTest::gtest_main)

@@ -109,6 +109,7 @@ class BuildTableOptions(BaseModel):
     cache_skew: bool | None = None
     disable_odd_seeds: bool = False
     prefetch: bool = False
+    pilot_aes: bool = False
     deep_prefetch_batch: bool = True
     exact: bool = True
     vector_width: int = 16
@@ -278,6 +279,7 @@ def build_table(
     cache_skew: bool | None = None,
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
+    pilot_aes: bool = False,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
     vector_width: int = 16,
@@ -305,6 +307,7 @@ def build_table(
             ratios or a preset. Any explicit value selects FastRange.
         disable_odd_seeds: Draw raw Chm01 multipliers.
         prefetch: Request software prefetch for batch index calls.
+        pilot_aes: Select the CPU-only AES mapping for CompactPilot.
         deep_prefetch_batch: Try 32-key lookahead for CompactPilot when
             ``vector_width`` is 0 or 16.
         exact: Store key and slot entries for :meth:`Table.lookup_exact_many`,
@@ -367,6 +370,7 @@ def build_table(
         cache_skew=cache_skew,
         disable_odd_seeds=disable_odd_seeds if not is_pilot else False,
         prefetch=prefetch,
+        pilot_aes=pilot_aes,
         deep_prefetch_batch=deep_prefetch_batch,
         exact=exact,
         vector_width=vector_width,
@@ -393,6 +397,7 @@ def build_table(
         cache_skew=options.cache_skew,
         disable_odd_seeds=options.disable_odd_seeds,
         compact_pilot=is_pilot,
+        pilot_aes=options.pilot_aes,
         prefetch=options.prefetch,
         deep_prefetch_batch=options.deep_prefetch_batch,
         exact=options.exact,
