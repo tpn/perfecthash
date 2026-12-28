@@ -1,0 +1,391 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+"""Check source inventories and guide drift against the checkout being documented."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+import perfecthash
+from perfecthash.cli import app
+from perfecthash.docs import inventory, site
+from perfecthash.docs.research_tooltips import RESEARCH_TOOLTIPS
+
+ROOT = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.skipif(
+    not (ROOT / "src/PerfectHash").is_dir(), reason="Requires the full source checkout"
+)
+runner = CliRunner()
+
+
+@pytest.fixture(scope="module")
+def catalog() -> dict[str, Any]:
+    result = runner.invoke(app, ["docs", "inventory"])
+    assert result.exit_code == 0, result.output
+    data: dict[str, Any] = json.loads(result.stdout)
+    assert set(data) == {
+        "c_headers",
+        "errors",
+        "flags",
+        "etw",
+        "python",
+        "wasm",
+        "rust",
+    }
+    assert str(ROOT) not in result.stdout
+    return data
+
+
+@pytest.mark.parametrize("surface", ["all", *inventory.SURFACES])
+def test_inventory_files_match_stdout(
+    catalog: dict[str, Any], surface: str, tmp_path: Path
+) -> None:
+    out = tmp_path / "inventories" / f"{surface}.json"
+    result = runner.invoke(
+        app, ["docs", "inventory", "--surface", surface, "--out", str(out)]
+    )
+    assert result.exit_code == 0, result.output
+    expected = catalog if surface == "all" else catalog[surface]
+    assert (
+        out.read_bytes()
+        == (
+            json.dumps(expected, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+        ).encode()
+    )
+
+
+def _named(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {row["name"]: row for row in rows}
+
+
+def test_cutler_declarations_and_abi(catalog: dict[str, Any]) -> None:
+    headers = _named(catalog["c_headers"])
+    assert len(headers) == 15
+    for name, header in headers.items():
+        assert header["module_name"] == name
+        assert header["abstract"]
+        if name in {
+            "PerfectHashOnlineRawdog.h",
+            "PerfectHashOnlineJit.h",
+            "PerfectHashWasm.h",
+            "PhDict.h",
+            "PhString.h",
+        }:
+            declarations = (ROOT / header["path"]).read_text(encoding="utf-8")
+            expected = set(re.findall(r"^(Ph\w+)\(", declarations, re.M))
+            expected.discard("PhFoldKey128")
+            assert expected == {
+                f["name"] for f in header["functions"] if f["kind"] == "function"
+            }
+
+    api = _named(headers["PerfectHash.h"]["functions"])
+    assert api["PerfectHashBootstrap"]["routine_description"]
+    create = api["PERFECT_HASH_TABLE_CREATE"]
+    assert create["kind"] == "typedef" and create["return_type"] == "HRESULT"
+    assert create["arguments"]["Table"].startswith("Supplies")
+    assert create["routine_source"].endswith("PerfectHashTableCreate.c")
+    assert create["return_value"]
+    for struct in headers["PerfectHash.h"]["structs"]:
+        if struct["name"].endswith("_VTBL"):
+            for slot in struct["fields"]:
+                assert slot["type"][1:] in api
+    build = _named(headers["PhDict.h"]["functions"])["PhDictBuild32"]
+    assert build["comment"].startswith("Build copies")
+    assert build["parameters"][0] == {
+        "name": "Keys",
+        "type": "const uint32_t *",
+        "sal": ["_In_reads_(Count)"],
+    }
+    jit = headers["PerfectHashOnlineJit.h"]
+    lookup = _named(jit["functions"])["PhOnlineJitLookupExact32"]
+    assert lookup["parameters"][-1]["sal"] == ["_Out_writes_opt_(NumberOfKeys)"]
+    assert "PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" in _named(jit["macros"])
+    assert "PH_ONLINE_JIT_HASH_FUNCTION" in _named(jit["enums"])
+    assert (
+        _named(headers["PhString.hpp"]["classes"])["PhPrefix"]["alias_of"] == "PhString"
+    )
+    cuda = _named(headers["PerfectHashCudaDeviceView.cuh"]["classes"])
+    assert "lookup_tile" in _named(cuda["static_mphf_ref"]["methods"])
+    runtime = headers["PerfectHashOnlineJitCudaRuntime.cuh"]
+    assert {"Launch", "Prepare"} <= _named(runtime["functions"]).keys()
+    gf2 = _named(headers["PerfectHashGf2Retrieval.cuh"]["classes"])
+    assert "LookupGuarded" in _named(gf2["TABLE"]["methods"])
+
+
+def test_errors_against_message_compiler(catalog: dict[str, Any]) -> None:
+    errors = {i["symbol"]: i for i in catalog["errors"]}
+    mc = (ROOT / "src/PerfectHash/PerfectHashErrors.mc").read_text(encoding="utf-8")
+    assert set(errors) == set(re.findall(r"^SymbolicName=(PH_[SIE]_\w+)", mc, re.M))
+    assert len(errors) == len(catalog["errors"]) >= 466
+    assert all(e["message"] and e["facility"] == "ITF" for e in errors.values())
+    attempt = errors["PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED"]
+    assert attempt["hex_value"] == "0xE0040082"
+    assert attempt["message_id"] == 0x82
+    assert attempt["group"] == "Graph & Solving"
+    assert errors["PH_S_CU_KERNEL_RUNTIME_TARGET_REACHED"]["severity"] == "Fail"
+    assert errors["PH_I_CUDA_OUT_OF_MEMORY"]["severity"] == "Informational"
+
+
+def test_flag_aliases_and_reserved_slots(catalog: dict[str, Any]) -> None:
+    flags = _named(catalog["flags"])
+    assert flags["MinAttempts"]["ordinal"] == 4
+    assert flags["JitMaxIsa"]["declarations"][0]["width"] == 3
+    assert flags["JitIndex2"]["cli"]
+    assert not flags["PreserveKeyOrder"]["cli"]
+    assert set(flags["Compile"]["groups"]) == {
+        "CONTEXT_BULK_CREATE_FLAGS",
+        "CONTEXT_TABLE_CREATE_FLAGS",
+    }
+    assert "large pages" in flags["TryLargePagesForKeysData"]["description"]
+    assert "USAGE.txt" in flags["Jit"]["usage_sources"]
+    assert "PH_MSG_PERFECT_HASH_USAGE_CONTINUED_1" in flags["Jit"]["usage_sources"]
+    assert "PH_MSG_PERFECT_HASH_USAGE" in flags["Bipartite"]["usage_sources"]
+    assert not any(name.startswith(("Unused", "Reserved")) for name in flags)
+
+
+def test_etw_references(catalog: dict[str, Any]) -> None:
+    etw = catalog["etw"]
+    assert etw["provider"]["guid"] == "{D0B3028E-70A7-410F-AF7E-4D495B4A3C8B}"
+    keywords = _named(etw["keywords"])
+    tasks = _named(etw["tasks"])
+    assert len(keywords) == 10 and len(tasks) == 12
+    assert keywords["GRAPH_HASH"]["mask"] == "0x1"
+    templates = {t["tid"]: t["fields"] for t in etw["templates"]}
+    assert templates["GraphAddKeysTemplate"][0] == {
+        "name": "KeysFileName",
+        "inType": "win:UnicodeString",
+        "outType": "xs:string",
+    }
+    assert {e["value"] for e in etw["events"]} == set(range(15))
+    for event in etw["events"]:
+        assert event["task"] in tasks and event["template"] in templates
+        assert set(event["keywords"].split()) <= keywords.keys()
+        assert event["message"] and "$(string." not in event["message"]
+    assert "EVENT_WRITE_GRAPH_ASSIGN_RESULT" in _named(etw["wrappers"])
+
+
+def test_binding_contracts(catalog: dict[str, Any]) -> None:
+    py = catalog["python"]
+    assert py["__all__"] == perfecthash.__all__
+    assert {"table", "models", "hash_functions", "advisor", "wasm"} == py[
+        "modules"
+    ].keys()
+    assert "index_many" in _named(_named(py["modules"]["table"])["Table"]["members"])
+    create = _named(py["commands"])["ph create"]
+    assert "--key-size-bytes" in _named(create["options"])["key_size_bytes"]["flags"]
+    assert {"ph docs build", "ph dev cfg-rvas scan", "ph wasm pack"} <= _named(
+        py["commands"]
+    ).keys()
+    wasm = catalog["wasm"]
+    assert wasm["c_abi"] == _named(catalog["c_headers"])["PerfectHashWasm.h"]
+    assert {"PH_WASM_BUNDLE_HEADER", "PH_WASM_TABLE_DESCRIPTOR"} <= _named(
+        wasm["c_abi"]["structs"]
+    ).keys()
+    engine = _named(wasm["modules"]["perfecthash-wasm.mjs"])
+    assert "create" in engine["PerfectHashWasmEngine"]["methods"]
+    assert engine["compileRawDogWasmJit"]["kind"] == "reexport"
+    assert (
+        _named(wasm["modules"]["rawdog-wasm-jit.mjs"])["PH_HASH_IDS"]["kind"] == "const"
+    )
+    rust = {i["qualified_name"]: i for i in catalog["rust"]}
+    assert "sealed" in rust["PerfectHashKey"]["doc"]
+    assert not rust["Native"]["exported"]
+    assert rust["Error::description"]["exported"]
+    assert "borrow" in rust["TableBuilder::compile"]["doc"]
+    assert "Table64::index_many" in rust and "Table32::index_many" in rust
+    assert rust["PhOnlineJitOpen"]["crate"] == "perfecthash-sys"
+    assert "PH_ONLINE_JIT_CONTEXT" in rust["PhOnlineJitOpen"]["signature"]
+
+
+def test_check_api_enforces_complete_identifiers(tmp_path: Path) -> None:
+    args = ["docs", "check-api", "--guide-dir", str(tmp_path)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0 and "Warning" in result.stderr
+    for option in ("--strict", "--no-allow-missing-api-dir"):
+        assert runner.invoke(app, [*args, option]).exit_code == 1
+    api = tmp_path / "api"
+    api.mkdir()
+    empty = runner.invoke(app, [*args, "--allow-missing-api-dir"])
+    assert empty.exit_code == 1
+    required = inventory.required_symbols()
+    assert "Native" not in required
+    assert {
+        "PhString",
+        "PhDict",
+        "PhOnlineRawdogOpen",
+        "PhOnlineJitOpen",
+        "PhWasmGetAbiVersion",
+        "PhPrefixLongest",
+        "static_mphf_ref",
+        "PLAN",
+        "WORKSPACE",
+        "VIEW",
+        "PhDict::Span",
+        "build_table",
+        "__version__",
+        "Table32::index_many",
+        "Context::new",
+        "Error",
+        "PH_S_GRAPH_SOLVED",
+        "PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED",
+    } <= required
+    assert required == set(empty.stderr.splitlines()[1:])
+    missing = "PhOnlineJitOpen"
+    (api / "index.qmd").write_text(
+        "\n".join(sorted(required - {missing}))
+        + f"\n{missing}Other <!-- {missing} -->",
+        encoding="utf-8",
+    )
+    assert inventory.check_api_coverage(tmp_path) == [missing]
+    (api / "c").mkdir()
+    (api / "c" / "jit.qmd").write_text(f"# {missing}\n", encoding="utf-8")
+    assert runner.invoke(app, [*args, "--strict"]).exit_code == 0
+
+
+@pytest.mark.parametrize(
+    ("page", "prefix", "banner"),
+    [
+        ("index.html", "", True),
+        ("api/c-online-jit.html", "../", True),
+        ("dev/tools/index.html", "../../", True),
+        ("advisor.html", "", False),
+        ("research/index.html", "../", False),
+        ("benchmark/index.html", "../", False),
+    ],
+)
+def test_html_depth_source_and_idempotence(
+    page: str,
+    prefix: str,
+    banner: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(site, "GUIDE_DIR", tmp_path)
+    rel = Path(page)
+    source = rel.with_suffix(".qmd")
+    (tmp_path / source).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / source).write_text("# Example", encoding="utf-8")
+    title = (
+        '<header id="title-block-header"><h1>Example</h1></header>' if prefix else ""
+    )
+    html = (
+        '<head><link href="assets/ph-tooltips.css">'
+        '<script src="assets/ph-url-state.js"></script></head>'
+        f'<main class="content">{title}<p>body</p></main>'
+    )
+    actual = site._prepare_guide_html(html, rel, "https://example.org/guide/")
+    assert site._prepare_guide_html(actual, rel, "https://example.org/guide/") == actual
+    site._check_guide_html(actual, rel)
+    assert f'src="{prefix}assets/ph-url-state.js"' in actual
+    assert f'href="{prefix}assets/ph-tooltips.css"' in actual
+    raw = "https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/"
+    assert f'href="{raw}{source.as_posix()}"' in actual.split("</head>")[0]
+    assert 'href="https://example.org/guide/llms-full.txt"' in actual
+    assert ("ph-agent-source-callout" in actual) == banner
+    if banner:
+        assert f'href="{prefix}llms.txt"' in actual
+        assert (
+            actual.index(title or "<main")
+            < actual.index("ph-agent-source-callout")
+            < actual.index("<p>")
+        )
+        with pytest.raises(RuntimeError, match="callout"):
+            site._check_guide_html(
+                actual.replace("ph-agent-source-callout", "other"), rel
+            )
+    with pytest.raises(RuntimeError, match="alternate"):
+        site._check_guide_html(actual.replace(raw, "invalid"), rel)
+    (tmp_path / source).unlink()
+    with pytest.raises(RuntimeError, match="Quarto source"):
+        site._check_guide_html(actual, rel)
+
+
+def test_redirects_viewer_and_exhibits_unchanged() -> None:
+    for page, text in [
+        ("pdf-viewer/web/viewer.html", "<head></head>"),
+        ("research/exhibits/hash.html", "<head></head>"),
+        ("documentation/index.html", '<meta http-equiv="refresh">'),
+    ]:
+        assert site._prepare_guide_html(text, Path(page), "https://example.org") == text
+        site._check_guide_html(text, Path(page))
+
+
+def test_chapter_discovery_and_glossary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(site, "GUIDE_DIR", tmp_path)
+    api = tmp_path / "api"
+    api.mkdir()
+    for name, content in {
+        "a": "# Lookup {#sec-lookup}\n\n[Peer](b.qmd)",
+        "b": '---\ntitle: "Builder"\n---\n\n# Other',
+        "c": "---\npagetitle: 'ABI'\n---\n\nDetails",
+        "_include": "# Partial",
+    }.items():
+        (api / f"{name}.qmd").write_text(content, encoding="utf-8")
+    index, full = site._build_llms_txt("https://example.org/docs/")
+    for title in ("Lookup", "Builder", "ABI"):
+        assert f"[{title}]" in index
+    assert "[Partial]" not in index
+    assert "[Peer](https://example.org/docs/api/b.html)" in full
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets/ph-glossary-tips.js").write_text(
+        'globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS = {"new-tip": {}};', encoding="utf-8"
+    )
+    assert "new-tip" in site._tooltip_keys()
+    assert set(RESEARCH_TOOLTIPS) <= site._tooltip_keys()
+    (tmp_path / "assets/ph-benchmark.js").write_text(
+        'const TERM_TOOLTIPS = {\n    "oracle-parity": {}\n  };', encoding="utf-8"
+    )
+    assert "oracle-parity" in site._tooltip_keys(benchmark=True)
+    assert "oracle-parity" not in site._tooltip_keys()
+
+
+def test_research_shim_imports_and_standalone_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    for name in (
+        "build_docs",
+        "build_research_catalog",
+        "research_chronology",
+        "research_tooltips",
+        "stage_research_assets",
+    ):
+        shim = importlib.import_module(name)
+        module = importlib.import_module(
+            "perfecthash.docs." + ("site" if name == "build_docs" else name)
+        )
+        assert shim is module
+    source = tmp_path / "site"
+    (source / "research/papers").mkdir(parents=True)
+    (source / "index.html").write_text("page", encoding="utf-8")
+    (source / "research/papers/a.pdf").write_bytes(b"%PDF-")
+    archive = tmp_path / "archive"
+    subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            str(ROOT / "scripts/stage_research_assets.py"),
+            "--split-archive",
+            str(source),
+            str(archive),
+        ],
+        check=True,
+        cwd=tmp_path,
+    )
+    assert (archive / "index.html").is_file()
+    assert not (archive / "research/papers/a.pdf").exists()
+    manifest = json.loads(
+        (archive / "research-assets.json").read_text(encoding="utf-8")
+    )
+    assert set(manifest["files"]) == {"research/papers/a.pdf"}

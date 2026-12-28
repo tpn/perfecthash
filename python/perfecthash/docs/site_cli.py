@@ -1,0 +1,82 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+"""Typer commands for the Quarto website and research assets."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from . import site, stage_research_assets
+
+Output = Annotated[Path, typer.Option("--output", help="Rendered site directory.")]
+
+
+@contextmanager
+def _report_errors() -> Iterator[None]:
+    try:
+        yield
+    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+def register_site_commands(app: typer.Typer) -> None:
+    @app.command("build")
+    def build(
+        output: Output = site.DEFAULT_OUTPUT,
+        site_url: Annotated[
+            str, typer.Option(help="Canonical URL for guide and LLM links.")
+        ] = site.DEFAULT_SITE_URL,
+        cname: Annotated[
+            str, typer.Option(help="Custom domain. Pass an empty string to omit.")
+        ] = site.DEFAULT_CNAME,
+    ) -> None:
+        """Sync assets, render the Quarto guide and check the resulting site."""
+        with _report_errors():
+            site.build_site(output, site_url=site_url, cname=cname or None)
+        check(output)
+
+    @app.command("check")
+    def check(output: Output = site.DEFAULT_OUTPUT) -> None:
+        """Verify an existing site, including links, tooltips and API coverage."""
+        with _report_errors():
+            site.check_site(output)
+        typer.echo(f"Verified PerfectHash docs site at {output}")
+
+    @app.command("sync")
+    def sync() -> None:
+        """Regenerate the advisor and research data without rendering."""
+        with _report_errors():
+            site.sync_assets()
+
+    @app.command("stage-assets")
+    def stage_assets(
+        output: Annotated[
+            Path | None, typer.Option(help="Stage assets into this site directory.")
+        ] = None,
+        split_archive: Annotated[
+            tuple[Path, Path] | None,
+            typer.Option(help="Split RENDERED_SITE into a slim GH_PAGES_DOCS archive."),
+        ] = None,
+        restore_archive: Annotated[
+            tuple[Path, Path] | None,
+            typer.Option(help="Restore GH_PAGES_DOCS into OUTPUT_SITE."),
+        ] = None,
+        upload_release: Annotated[
+            bool, typer.Option("--upload-release", help="Upload missing release blobs.")
+        ] = False,
+    ) -> None:
+        """Stage research PDFs, the PDF.js viewer and code exhibits."""
+        with _report_errors():
+            stage_research_assets.run(
+                output=output,
+                split_archive=split_archive,
+                restore_archive=restore_archive,
+                upload_release=upload_release,
+            )

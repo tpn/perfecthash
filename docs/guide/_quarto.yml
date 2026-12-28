@@ -25,18 +25,24 @@ website:
     left:
       - text: "Get Started"
         href: install.qmd
-      - text: "Guide"
+      - text: "User Guide"
         href: when-to-use.qmd
+      - text: "Examples"
+        href: playbooks.qmd
+      - text: "API"
+        href: api/index.qmd
+      - text: "Developer Guide"
+        href: dev/index.qmd
+      - text: "FAQs"
+        href: faqs.qmd
       - text: "Advisor"
         href: advisor.qmd
       - text: "Benchmark"
         href: benchmark/index.qmd
       - text: "Research"
         href: research/index.qmd
-      - text: "Examples"
-        href: playbooks.qmd
-      - text: "Reference"
-        href: reference.qmd
+      - text: "Glossary"
+        href: glossary.qmd
     right:
       - text: "CLI Builder"
         href: https://perfecthash.trent.me/create/
@@ -56,8 +62,8 @@ website:
         - text: "Five-Minute Quickstart"
           href: quickstart.qmd
 
-    - id: guide
-      title: "Guide"
+    - id: user-guide
+      title: "User Guide"
       style: docked
       collapse-level: 2
       contents:
@@ -103,30 +109,91 @@ website:
         - text: "HPC, Game Engines & Mmap"
           href: examples-hpc-systems.qmd
 
-    - id: reference
-      title: "Reference"
+    - id: api
+      title: "API"
       style: docked
+      collapse-level: 2
       contents:
-        - text: "CLI Flags, Headers & Errors"
-          href: reference.qmd
-        - text: "Glossary & Notation"
-          href: glossary.qmd
-        - text: "Agent & JSON Automation"
-          href: agent-guide.qmd
-        - text: "CLI Flag Builder"
-          href: https://perfecthash.trent.me/create/
+        - text: "Overview & Language Matrix"
+          href: api/index.qmd
+        - section: "C & Native Runtime"
+          contents:
+            - text: "Online RawDog (C)"
+              href: api/c-online-rawdog.qmd
+            - text: "Online Runtime & JIT (C)"
+              href: api/c-online-jit.qmd
+            - text: "PhDict & PhString (C)"
+              href: api/c-dict-and-string.qmd
+            - text: "Compiled Tables & Core COM"
+              href: api/c-compiled-and-com.qmd
+        - section: "C++17 & CUDA"
+          contents:
+            - text: "C++17 Wrappers & CUDA Views"
+              href: api/cpp-and-cuda.qmd
+        - section: "Language SDKs"
+          contents:
+            - text: "Python API & ph CLI"
+              href: api/python.qmd
+            - text: "WebAssembly & JS SDK"
+              href: api/wasm.qmd
+            - text: "Rust Crates"
+              href: api/rust.qmd
+        - section: "Flags, Automation & Errors"
+          contents:
+            - text: "CLI & Create Flags Guide"
+              href: api/cli-flags.qmd
+            - text: "PH_(E|S|I)_* Error Codes"
+              href: api/errors.qmd
+            - text: "Quick Reference Summary"
+              href: reference.qmd
+            - text: "Agent & JSON Automation"
+              href: agent-guide.qmd
+            - text: "CLI Flag Builder"
+              href: https://perfecthash.trent.me/create/
+
+    - id: developer-guide
+      title: "Developer Guide"
+      style: docked
+      collapse-level: 2
+      contents:
+        - text: "Architecture & End-to-End Trace"
+          href: dev/index.qmd
+        - section: "Core Internals"
+          contents:
+            - text: "Cutler Normal Form & NT Runtime"
+              href: dev/nt-runtime-and-cnf.qmd
+            - text: "Solvers, Seeds & Locality"
+              href: dev/solvers-and-locality.qmd
+            - text: "FileWork Codegen & RawDog JIT"
+              href: dev/codegen-and-rawdog.qmd
+            - text: "CUDA (Chm02) & Device Runtime"
+              href: dev/cuda-internals.qmd
+        - section: "Diagnostics & Release Workflow"
+          contents:
+            - text: "Windows ETW (xperf, logman & WPA)"
+              href: dev/windows-etw.qmd
+            - text: "Debugger & Profiling Walkthrough"
+              href: dev/debugger-walkthrough.qmd
+            - text: "Devtools (ph dev/docs), Testing & Releases"
+              href: dev/testing-and-release.qmd
 
   page-footer:
     left: "Copyright (c) 2018-2026 Trent Nelson · Apache-2.0"
     right:
+      - text: "API"
+        href: api/index.qmd
+      - text: "Developer Guide"
+        href: dev/index.qmd
+      - text: "FAQs"
+        href: faqs.qmd
+      - text: "Glossary"
+        href: glossary.qmd
       - text: "Configuration Advisor"
         href: advisor.qmd
       - text: "WASM Benchmark"
         href: benchmark/index.qmd
       - text: "Research Hub"
         href: research/index.qmd
-      - text: "advisor-schema.json"
-        href: advisor-schema.json
       - text: "llms.txt"
         href: llms.txt
       - text: "GitHub"
@@ -143,11 +210,15 @@ format:
       light: [flatly, perfecthash.scss, theme-light.scss]
     css:
       - assets/comic-mono.css
+      - assets/ph-tooltips.css
     toc: true
     toc-depth: 3
     number-sections: false
     code-copy: true
     code-overflow: wrap
-    # A list lets pages add header scripts without replacing this one.
+    # A list lets pages add header scripts without replacing these site-wide ones.
     include-in-header:
       - text: <script src="assets/site-analytics.js" defer></script>
+      - text: <script src="assets/ph-tooltips.js" defer></script>
+      - text: <script src="assets/ph-glossary-tips.js" defer></script>
+      - text: <script src="assets/ph-url-state.js" defer></script>

@@ -54,6 +54,8 @@ wasm_app = typer.Typer(
 app.add_typer(wasm_app, name="wasm")
 
 for _name, _module in (
+    ("dev", "perfecthash.dev.cli"),
+    ("docs", "perfecthash.docs.cli"),
     ("scope", "perfecthash.scope.cli"),
     ("bolt", "perfecthash.bolt.cli"),
 ):
@@ -1239,7 +1241,14 @@ def wasm_inspect(
     raise typer.Exit()
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    program_name: str | None = None,
+    library_name: str | None = None,
+) -> int:
+    # bin/ph.py calls the legacy entry point and relies on SystemExit.
+    del library_name
     args = list(argv) if argv is not None else None
     if args == []:
         args = ["--help"]
@@ -1247,9 +1256,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Let Typer render usage errors, including options with missing values.
     # The console script and callers of main() both expect an integer.
     try:
-        app(prog_name="ph", args=args)
+        app(prog_name=program_name or "ph", args=args)
     except SystemExit as exc:
-        if isinstance(exc.code, int):
+        if program_name is None and isinstance(exc.code, int):
             return exc.code
         raise
     return 0

@@ -101,7 +101,7 @@ jobs:
 
       - name: Render and verify Quarto user guide
         run: >-
-          env -u PYTHONPATH uv run python scripts/build_docs.py
+          env -u PYTHONPATH uv run ph docs build
           --output "$RUNNER_TEMP/perfecthash-site"
 
       - name: Verify WASM bundle packer and CLI against built core

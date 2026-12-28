@@ -1,0 +1,985 @@
+# C++17 and CUDA API Reference {#sec-api-cpp-and-cuda}
+
+The C++ surface is header-only wrappers and views. Nothing here solves a table by itself. The host owners wrap the C libraries from [`PhDict.h` and `PhString.h`](c-dict-and-string.qmd#sec-api-c-dict-and-string). The CUDA headers read tables that [`PerfectHashOnlineJit.h`](c-online-jit.qmd#sec-api-c-online-jit) built on the host or on the device.
+
+| Header | Namespace | Provides | Reach for it when |
+|---|---|---|---|
+| [`PhDict.hpp`](#sec-cpp-phdict) | `perfect_hash` | `PhDict`, `PhDict::Span`, `PhDict::Error` | You want an RAII owner and exceptions around the C integer dictionary. |
+| [`PhString.hpp`](#sec-cpp-phstring) | `perfect_hash` | `PhString`, `PhPrefix` | You query byte strings with `std::string_view`. |
+| [`PerfectHashCudaDeviceView.cuh`](#sec-api-cuda-device-view) | `perfecthash::cuda` | `static_mphf_ref`, `device_view`, `device_view128`, `fast_range_device_view`, `projection128`, `static_perfect_map_ref`, `packed_entry` | You write your own kernels and want the lookup inlined into them. |
+| [`PerfectHashOnlineJitCudaRuntime.cuh`](#sec-cuda-runtime) | `perfecthash::cuda` | `PLAN`, `Prepare`, `Launch` | You want a batch lookup on the GPU without writing a kernel. |
+| [`PerfectHashGf2Retrieval.cuh`](#sec-cuda-gf2) | `PerfectHash::Gf2` | `TABLE`, `VIEW`, `WORKSPACE` | You need a key-to-payload function at about `Bits` bits per key and can tolerate arbitrary answers for nonmembers. |
+| [`PerfectHashCudaDecompression.h`](#sec-api-cuda-decompression) | C linkage | Decompression plans | A table section is stored compressed and should be decoded on the device. |
+
+: C++17 and CUDA headers. {#tbl-cpp-headers}
+
+The C++17 host wrappers use namespace `perfect_hash` while the CUDA device views use `perfecthash::cuda`. The GF(2) retrieval types live in `PerfectHash::Gf2`.
+
+## `perfect_hash::PhDict` {#sec-cpp-phdict}
+
+`PhDict` is a move-only owner of a `PH_DICT` handle. It closes the handle in its destructor and converts failing status codes into exceptions. Semantics, layouts and the image format are those of the [C API](c-dict-and-string.qmd#sec-phdict). Link `PerfectHash::PhDict`.
+
+```cpp
+namespace perfect_hash {
+
+class PhDict {
+public:
+    struct Span {
+        const uint8_t *Data;
+        size_t Size;
+    };
+
+    class Error : public std::runtime_error {
+    public:
+        explicit Error(int32_t Code);
+        const int32_t Status;
+    };
+
+    static constexpr uint32_t Miss = PH_DICT_MISS;
+
+    template<class Key>
+    static PhDict Build(const Key *Keys, size_t Count,
+                        uint32_t Layout = PH_DICT_LAYOUT_SPLIT,
+                        const uint32_t *Rows = nullptr);
+
+    static PhDict OpenBuffer(const void *Data, size_t Size);
+    static PhDict OpenBuffer(Span Image);
+    static PhDict OpenFile(const char *Path);
+
+    void WriteFile(const char *Path) const;
+    bool Compile() noexcept;
+    PH_DICT *Get() const noexcept;
+    Span Bytes() const noexcept;
+
+    uint32_t Find(uint32_t Key) const noexcept;
+    uint32_t Find(uint64_t Key) const noexcept;
+    void FindBatch(const uint32_t *Keys, size_t Count, uint32_t *Rows) const;
+    void FindBatch(const uint64_t *Keys, size_t Count, uint32_t *Rows) const;
+};
+
+} // namespace perfect_hash
+```
+
+| Member | Wraps | Failure |
+|---|---|---|
+| `Build<Key>` | `PhDictBuild32` or `PhDictBuild64` | Throws `PhDict::Error`. Any `Key` other than `uint32_t` or `uint64_t` fails a `static_assert`. |
+| `OpenBuffer` (both overloads) | `PhDictOpenBuffer` | Throws `PhDict::Error`. |
+| `OpenFile` | `PhDictOpenFile` | Throws `PhDict::Error`. |
+| `WriteFile` | `PhDictWriteFile` | Throws `PhDict::Error`. |
+| `Compile` | `PhDictCompile` | Returns `false`. The portable path stays in place. |
+| `Find` | `PhDictFind32`, `PhDictFind64` | Returns `PhDict::Miss`, including for a width mismatch. |
+| `FindBatch` | `PhDictFindBatch32`, `PhDictFindBatch64` | Throws `PhDict::Error`, including for a width mismatch. |
+| `Bytes` | `PhDictBytes` | None. |
+| `Get` | | Returns the borrowed C handle for calls such as `PhDictGetSplitView`. |
+
+: `PhDict` members. {#tbl-cpp-phdict}
+
+### `PhDict::Error` {#sec-cpp-phdict-error}
+
+`PhDict::Error` derives from `std::runtime_error`. `what()` is always `"PhDict operation failed"`. The cause is in the public `Status` member, one of the `PH_DICT_*` codes: `PH_DICT_INVALID_ARGUMENT` (-1), `PH_DICT_INVALID_IMAGE` (-2), `PH_DICT_NO_MEMORY` (-3), `PH_DICT_IO_ERROR` (-4), `PH_DICT_BUILD_FAILED` (-5).
+
+### `PhDict::Span` and lifetimes {#sec-cpp-phdict-span}
+
+`PhDict::Span` is a pointer and a byte count. It owns nothing. `Bytes()` returns a span into the image the dictionary owns, borrows or has mapped. The span dies with the `PhDict` object, including when the object is moved from and destroyed.
+
+`OpenBuffer(Span)` borrows the bytes. They must stay alive and unchanged until the borrowing `PhDict` is destroyed. Destroy the borrower before the owner of the bytes. A moved-from `PhDict` holds a null handle, and its `Find` returns `Miss`.
+
+`Find` and `FindBatch` are `const` and safe to call from many threads at once. `Compile` and destruction are exclusive.
+
+### Overload resolution {#sec-cpp-phdict-overloads}
+
+`Find` and `FindBatch` are overloaded on exactly `uint32_t` and `uint64_t`. A literal such as `42` is an `int` and makes the call ambiguous. Write `uint64_t{42}`. Another integer type of the same size, such as `unsigned long long` on Linux, is a different type from `uint64_t` and also needs a cast.
+
+### Example: build, persist, map and share bytes {#sec-cpp-phdict-example}
+
+```cpp
+#include <cstdint>
+#include <cstdio>
+#include <PerfectHash/PhDict.hpp>
+
+int
+main()
+{
+    using perfect_hash::PhDict;
+
+    const uint64_t Keys[] = {0, 42, UINT64_MAX};
+    const uint32_t Rows[] = {12, 19, 35};
+
+    try {
+        {
+            auto Built = PhDict::Build(Keys, 3, PH_DICT_LAYOUT_COMPACT12, Rows);
+            Built.WriteFile("items.phdict");
+        }
+
+        //
+        // The mapping is the owner.  A second dictionary borrows the same
+        // bytes through a Span and must be destroyed first.
+        //
+
+        auto Mapped = PhDict::OpenFile("items.phdict");
+        Mapped.Compile();   // Optional.  false leaves the portable path.
+
+        const uint64_t Probes[] = {42, 7};
+        uint32_t Results[2];
+        Mapped.FindBatch(Probes, 2, Results);
+
+        {
+            auto Borrowed = PhDict::OpenBuffer(Mapped.Bytes());
+            if (Borrowed.Find(uint64_t{0}) != 12) {
+                return 1;
+            }
+        }
+
+        std::printf("%u %s\n", Results[0],
+                    Results[1] == PhDict::Miss ? "miss" : "hit");
+        return (Results[0] == 19 && Results[1] == PhDict::Miss) ? 0 : 1;
+
+    } catch (const PhDict::Error &Failure) {
+        std::fprintf(stderr, "PhDict status %d\n", Failure.Status);
+        return 1;
+    }
+}
+```
+
+Output: `19 miss`.
+
+## `perfect_hash::PhString` and `PhPrefix` {#sec-cpp-phstring}
+
+`PhString` owns a [byte-string index]{.ph-term-tip data-ph-tip="phstring"}. `PhPrefix` is an alias for the same class (`using PhPrefix = PhString;`), for code that reads better when the type names the query it makes. Link `PerfectHash::PhString`.
+
+```cpp
+namespace perfect_hash {
+
+class PhString {
+public:
+    using View = std::string_view;
+    static constexpr uint32_t Miss = PH_STRING_MISS;
+
+    explicit PhString(const std::vector<View> &Keys);
+    ~PhString();
+
+    uint32_t Find(View Query) const noexcept;
+    uint32_t Longest(View Query) const noexcept;
+    uint32_t Shortest(View Query) const noexcept;
+    uint32_t LongestScalar(View Query) const noexcept;
+
+    void FindBatch(const View *Queries, size_t Count,
+                   uint32_t *Results) const noexcept;
+    void LongestBatch(const View *Queries, size_t Count,
+                      uint32_t *Results) const noexcept;
+    void ShortestBatch(const View *Queries, size_t Count,
+                       uint32_t *Results) const noexcept;
+
+    size_t ResidentBytes() const noexcept;
+    std::vector<size_t> Offsets(size_t Length) const;
+    bool UsesChm() const noexcept;
+};
+
+using PhPrefix = PhString;
+
+} // namespace perfect_hash
+```
+
+| Member | Result |
+|---|---|
+| Constructor | Copies every key. IDs are positions in `Keys`. Throws `std::invalid_argument` for a duplicate key, `std::length_error` when the key count or the total key bytes exceed the 32-bit limits, and `std::runtime_error` when the solver fails. |
+| `Find` | ID of the key equal to `Query`, or `Miss`. |
+| `Longest`, `Shortest` | ID of the longest or shortest key that is a [prefix]{.ph-term-tip data-ph-tip="phprefix"} of `Query`, or `Miss`. |
+| `LongestScalar` | The same answer as `Longest` through the scalar probe only. Use it as a baseline when measuring. |
+| `FindBatch`, `LongestBatch`, `ShortestBatch` | The scalar answers for `Count` queries, in order. `Results` must not overlap the queries or their bytes. No allocation. |
+| `ResidentBytes` | Bytes held by the object: the key arena, per-key rows, per-length selection records and index arrays. |
+| `Offsets(Length)` | `{Begin, End}` of the byte window the index samples for keys of that length. Empty when no key has that length. |
+| `UsesChm` | `true` when the index is a CHM table, `false` for CompactPilot. |
+
+: `PhString` members. {#tbl-cpp-phstring}
+
+Queries are `noexcept` and thread-safe. A `View` needs no terminator and no padding, and may contain zero bytes. The object owns its copy of the keys, so the vector passed to the constructor can be destroyed afterwards.
+
+`ResidentBytes` and `Offsets` answer capacity questions the C header cannot: how much memory a vocabulary costs once indexed, and which bytes of a key of a given length decide its hash.
+
+### Example: route table with exact, longest and shortest queries {#sec-cpp-phstring-example}
+
+```cpp
+#include <cstdint>
+#include <cstdio>
+#include <string_view>
+#include <vector>
+#include <PerfectHash/PhString.hpp>
+
+int
+main()
+{
+    using perfect_hash::PhPrefix;
+    using View = PhPrefix::View;
+
+    const std::vector<View> Keys = {"/v1", "/v1/items"};
+    const PhPrefix Routes(Keys);
+
+    const View Paths[] = {"/v1/items/7", "/v1", "/missing"};
+    uint32_t Handler[3];
+    Routes.LongestBatch(Paths, 3, Handler);
+
+    const bool Ok =
+        Routes.Find("/v1") == 0 &&
+        Routes.Longest("/v1/items/7") == 1 &&
+        Routes.Shortest("/v1/items/7") == 0 &&
+        Handler[0] == 1 && Handler[1] == 0 && Handler[2] == PhPrefix::Miss;
+
+    std::printf("%s, %zu resident bytes\n", Ok ? "ok" : "unexpected",
+                Routes.ResidentBytes());
+    return Ok ? 0 : 1;
+}
+```
+
+## CUDA device views: `PerfectHashCudaDeviceView.cuh` {#sec-api-cuda-device-view}
+
+A [device view]{.ph-term-tip data-ph-tip="device-view"} is a small trivially copyable struct of table constants and device pointers. Build it on the host with `make`, pass it to a kernel by value, and call its lookup methods from device code. Views own nothing. Keep the backing allocations alive through the last kernel that reads them.
+
+The header compiles as host C++17 and as CUDA. Rebuild CUDA and host translation units together when the header changes, because both sides must agree on the struct layouts.
+
+| Type | Table | Keys | Membership |
+|---|---|---|---|
+| [`static_mphf_ref<Key, Stage, SinglePart>`](#sec-cuda-static-mphf-ref) | CompactPilot | `uint32_t`, `uint64_t` | Unchecked |
+| [`device_view<Key, Mode, SinglePart>`](#sec-cuda-device-view-find) | CompactPilot plus ordered keys | `uint32_t`, `uint64_t` | `find` |
+| [`device_view128`](#sec-cuda-device-view128) | CompactPilot over a 64-bit projection | `PH_KEY128` | `find128` |
+| [`fast_range_device_view<Key, Element, Hash>`](#sec-cuda-fast-range-view) | CHM with FastRange banks | `uint32_t`, downsized `uint64_t` | Unchecked |
+| [`static_perfect_map_ref<Key, Payload, Mode, Packed>`](#sec-cuda-map-ref) | CompactPilot plus keys and payloads | `uint32_t`, `uint64_t` | `try_get` |
+
+: View types. {#tbl-cuda-views}
+
+### `staging` {#sec-cuda-staging}
+
+```cpp
+enum class staging { none, pilots, table };
+```
+
+A CompactPilot table is two arrays: `uint32_t Remap[]` and one pilot byte per bucket. [Shared-memory staging]{.ph-term-tip data-ph-tip="smem-staging"} copies some of it into a block's shared memory so repeated lookups in that block skip global memory.
+
+| Mode | In shared memory | `shared_bytes<Mode>()` | Pick it when |
+|---|---|---|---|
+| `staging::none` | Nothing | 0 | The table is larger than shared memory, or each block makes few lookups. |
+| `staging::pilots` | Pilot bytes | `NumParts * BucketsPerPart` | The pilots fit and the whole table does not. |
+| `staging::table` | Remaps, then pilots | Pilot bytes plus `(NumParts * SlotsPerPart - Count) * 4` | The whole table fits. For `staging::table` the size equals `TableDataSizeInBytes`. |
+
+: Staging modes. {#tbl-cuda-staging}
+
+### `static_mphf_ref` {#sec-cuda-static-mphf-ref}
+
+```cpp
+template<class Key, staging Stage = staging::none, bool SinglePart = false>
+struct static_mphf_ref {
+    const uint32_t *Remap;
+    const uint8_t *Pilots;
+    uint64_t Seed;
+    uint32_t Count;
+    uint32_t NumParts;
+    uint32_t BucketsPerPart;
+    uint32_t SlotsPerPart;
+
+    static bool valid(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D) noexcept;
+    static bool make(static_mphf_ref &View,
+                     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+                     const void *Table) noexcept;
+    static bool make(static_mphf_ref &View,
+                     const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table) noexcept;
+    static static_mphf_ref decode(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+                                  const void *Table) noexcept;
+
+    template<staging Mode = staging::table>
+    constexpr size_t shared_bytes() const noexcept;
+
+    // Device only.
+    template<staging Mode = staging::table>
+    bool load_to_smem(void *Buffer, size_t Capacity) const noexcept;
+
+    template<staging Mode = staging::table>
+    static_mphf_ref<Key, Mode, SinglePart>
+    make_smem_view(const void *Buffer) const noexcept;
+
+    template<unsigned Items>
+    void lookup_tile(const Key (&Input)[Items],
+                     uint32_t (&Slots)[Items]) const noexcept;
+
+    uint32_t lookup(Key Value) const noexcept;
+};
+```
+
+`static_mphf_ref` is the [device lookup reference]{.ph-term-tip data-ph-tip="static-mphf-ref"} that reads a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} table from a kernel. `Key` is `uint32_t` or `uint64_t` and must match the build width. `SinglePart = true` removes the partition computation and requires a table with `NumParts == 1`.
+
+#### Host: `valid` and `make` {#sec-cuda-mphf-make}
+
+`make` is the only supported way to fill a view. It is available for `Stage == staging::none`. It returns `false`, and leaves the view unusable, unless every condition in this table holds:
+
+| Input | Requirement |
+|---|-----|
+| `Table` | Non-null and 4-byte aligned. It is the device address of the payload from `PhOnlineJitGetCudaTableData`, or `TableData` from a device build. |
+| `SizeOfStruct`, `Reserved` | `SizeOfStruct` matches. For the `PH_ONLINE_JIT_CUDA_DEVICE_TABLE` overload `Reserved` is zero. |
+| `HashAbiVersion` | `HashAbiVersion == PH_ONLINE_JIT_HASH_ABI_VERSION`. |
+| `Flags`, `DownsizeMode` | `Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` and `DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE`. |
+| Element sizes | Both key sizes equal `sizeof(Key)` and the element size is 1. |
+| Key count and geometry | The key count is 1 through `UINT32_MAX`, and the geometry fields are consistent with the payload size. |
+| `SinglePart` | `false`, or `NumParts == 1`. |
+
+: Conditions checked by `make`. {#tbl-cuda-mphf-make}
+
+`decode` skips validation. The CUDA runtime calls it after it has validated the descriptor. Application code should call `make`.
+
+#### Device: staging {#sec-cuda-mphf-staging}
+
+`load_to_smem<Mode>(Buffer, Capacity)` copies the selected arrays into shared memory. It is a collective operation over the whole block: every thread must call it with the same view, mode, buffer and capacity. `Buffer` must be 4-byte aligned shared memory with `Capacity >= shared_bytes<Mode>()` bytes. The call returns `false` and copies nothing when `Buffer` is null or misaligned or `Capacity` is too small. Fall back to the unstaged view in that case.
+
+On SM 8.0 and later, when the toolkit provides `<cuda_pipeline_primitives.h>`, the copy uses [asynchronous shared-memory copies]{.ph-term-tip data-ph-tip="smem-cp-async"} (`cp.async`): `__pipeline_memcpy_async` per 4-byte word, then `__pipeline_commit` and `__pipeline_wait_prior(0)`. Otherwise it uses synchronous loads. Both paths end with `__syncthreads()`.
+
+Finish any asynchronous copies your own code issued before calling `load_to_smem`, because it commits and waits on the calling threads' copy groups. Synchronize the block again after the last lookup before reusing the shared buffer for something else.
+
+`make_smem_view<Mode>(Buffer)` returns a view of type `static_mphf_ref<Key, Mode, SinglePart>` that reads the staged arrays. Call it only after `load_to_smem` returned `true` with the same mode and buffer. Keys and payloads stay in global memory.
+
+#### Device: lookups {#sec-cuda-mphf-lookup}
+
+| Method | Use |
+|---|---|
+| `lookup(Key)` | One key. Returns its slot. |
+| `lookup_tile(Input, Slots)` | `Items` keys per thread, where `Items` is the array length. All pilot reads are issued before any slot is computed, so the loads overlap. |
+
+: Lookup methods. {#tbl-cuda-lookup}
+
+Both are [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. Only build keys have meaningful slots. A nonmember gets some slot value, and that value is not evidence of membership. There is no `operator()` and no method named `stage`.
+
+### `device_view` {#sec-cuda-device-view-find}
+
+```cpp
+template<class Key, staging Mode = staging::none, bool SinglePart = false>
+struct device_view {
+    static_mphf_ref<Key, Mode, SinglePart> Index;
+    const Key *OrderedKeys;
+
+    static bool make(device_view &View,
+                     const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table) noexcept;
+
+    template<staging Stage = staging::table>
+    constexpr size_t shared_bytes() const noexcept;
+
+    // Device only.
+    template<staging Stage = staging::table>
+    bool load_to_smem(void *Buffer, size_t Capacity) const noexcept;
+    template<staging Stage = staging::table>
+    device_view<Key, Stage, SinglePart>
+    make_smem_view(const void *Buffer) const noexcept;
+    template<unsigned Items>
+    void lookup_tile(const Key (&Input)[Items],
+                     uint32_t (&Slots)[Items]) const noexcept;
+    uint32_t lookup(Key Value) const noexcept;
+    uint32_t find(Key Value) const noexcept;
+};
+```
+
+`device_view` adds the [keys in slot order]{.ph-term-tip data-ph-tip="ordered-keys"} to a `static_mphf_ref`. `make` additionally requires a non-null, naturally aligned `Table.OrderedKeys`.
+
+`find(Key)` is the checked lookup: it returns the slot when `OrderedKeys[Slot] == Key`, and `UINT32_MAX` otherwise. `lookup` and `lookup_tile` remain unchecked. Staging forwards to the inner `static_mphf_ref`. The ordered keys are never staged.
+
+Fill the `PH_ONLINE_JIT_CUDA_DEVICE_TABLE` from a device build (`PhOnlineJitGetCudaDeviceTable`), or by hand from a host table: set `SizeOfStruct`, copy the descriptor from `PhOnlineJitGetCudaTableDescriptor`, and set `TableData` and `OrderedKeys` to your device copies. A `PH_DICT_SPLIT_VIEW` from `PhDictGetSplitView` supplies the same three pieces for a persisted dictionary.
+
+### `projection128` and `device_view128` {#sec-cuda-device-view128}
+
+```cpp
+struct projection128 {
+    struct limb {
+        uint64_t Mask;
+        uint64_t Move[6];
+        unsigned Shift;
+        unsigned prepare(uint64_t Bits) noexcept;       // host
+        uint64_t extract(uint64_t Value) const noexcept; // host and device
+    };
+    limb Low;
+    limb High;
+    PH_DOWNSIZE_PLAN128 Plan;
+
+    bool prepare(const PH_DOWNSIZE_PLAN128 &Input) noexcept; // host
+    uint64_t project(PH_KEY128 Key) const noexcept;          // host and device
+};
+
+struct device_view128 {
+    static_mphf_ref<uint64_t> Index;
+    const PH_KEY128 *OrderedKeys;
+    projection128 Projection;
+
+    static bool make(device_view128 &View,
+                     const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table) noexcept;
+    uint32_t find128(PH_KEY128 Key) const noexcept;          // device
+};
+```
+
+`projection128` evaluates a `PH_DOWNSIZE_PLAN128` on the device. `prepare` runs once on the host and precomputes the extract stages. `project` maps a 128-bit key to its projected word. A `projection128::limb` handles one 64-bit half: a contiguous mask reduces to one shift and mask, and a sparse mask takes six fixed stages regardless of how many bits it selects. A plan with a nonzero seed and zero masks projects with `PhFoldKey128`.
+
+`device_view128` reads the result of `PhOnlineJitCreateTableFromDeviceKeys128Ex`. `make` requires `DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE` and rebuilds the plan from the descriptor's `MoveMask` words. `find128` projects the key, looks up the slot, compares all 128 bits against `OrderedKeys[Slot]`, and returns the slot or `UINT32_MAX`. The projection is injective on the build set only, so the comparison is what makes the answer exact.
+
+### `fast_range_device_view` {#sec-cuda-fast-range-view}
+
+```cpp
+template<class Key, class Element, unsigned Hash>
+struct fast_range_device_view {
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor;
+    const Element *Assigned;
+    projection128::limb Downsize;
+
+    static bool make(fast_range_device_view &View,
+                     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+                     const void *Table) noexcept;
+    uint32_t lookup(Key Value) const noexcept;               // device
+};
+```
+
+Reads a CHM table built with FastRange banks, including unequal banks from `PhOnlineJitSetFastRangeOptions`. The three template arguments fix the code at compile time:
+
+| Argument | Values | Must match |
+|---|---|---|
+| `Key` | `uint32_t`, `uint64_t` | The original key width. 64-bit keys require a `RUNS` or `PREFIX` downsize mode. |
+| `Element` | `uint16_t`, `uint32_t` | `Info.AssignedElementSizeInBytes`. |
+| `Hash` | A `PH_ONLINE_JIT_HASH_FUNCTION` value | `Info.HashFunctionId`. |
+
+: `fast_range_device_view` template arguments. {#tbl-cuda-fast-range}
+
+`make` returns `false` unless the descriptor's flags are exactly `BIPARTITE | FASTRANGE`, both banks hold at least 16 elements, and the three arguments match. `lookup` is unchecked. For a 128-bit CHM table the descriptor describes the inner 32-bit table: apply `projection128` first and compare the full key yourself.
+
+### `static_perfect_map_ref` and `packed_entry` {#sec-cuda-map-ref}
+
+```cpp
+enum class payload_copy { assign, bytes };
+
+template<class Key, class Payload>
+struct packed_entry {
+    Key First;
+    Payload Second;
+};
+
+template<class Key, class Payload, staging Mode = staging::none,
+         bool Packed = false>
+struct static_perfect_map_ref {
+    device_view<Key, Mode> View;
+    const Payload *Payloads;
+
+    static bool make(static_perfect_map_ref &Ref,
+                     const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table,
+                     const Payload *Values) noexcept;
+
+    template<payload_copy Copy = payload_copy::assign>
+    bool try_get(Key Value, Payload &Result) const noexcept;  // device
+};
+```
+
+`static_perfect_map_ref` is a read-only key-to-payload map for kernels. `try_get` writes the payload and returns `true` on a hit. On a miss it returns `false` and leaves `Result` untouched.
+
+| `Packed` | Storage | Reads per hit |
+|---|---|---|
+| `false` | Split columns: `OrderedKeys[Slot]` and `Payloads[Slot]`. | Two loads from two arrays. |
+| `true` | One array of `packed_entry<Key, Payload>` in slot order (`Entries`), with a `static_mphf_ref` index. | One load. Key and payload of equal width are fetched as a single two-element vector load. |
+
+: Split and packed map layouts. {#tbl-cuda-map-layouts}
+
+`packed_entry` is aligned to 8 bytes for 32-bit keys and 16 bytes for 64-bit keys. `Payload` must be trivially copyable and at most 8 bytes. `payload_copy::bytes` copies the payload bytewise, for payload types (such as `volatile`-qualified structs) where assignment is unavailable.
+
+### Example: device build, staged kernel, exact lookup {#sec-cuda-device-build-example}
+
+Keys already live on the device. The host builds a CompactPilot table there, makes a view, and launches a kernel that stages the table in shared memory and resolves each probe to its input row. Compile with `nvcc -std=c++17` and link `PerfectHash::PerfectHashCuda`.
+
+```cpp
+#include <cstdint>
+#include <cstdio>
+#include <vector>
+#include <cuda_runtime.h>
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+
+namespace ph = perfecthash::cuda;
+
+__global__ void
+ResolveRows(
+    ph::device_view<uint64_t> View,
+    const uint32_t *SlotToRow,
+    const uint64_t *Probes,
+    uint32_t *Rows,
+    size_t Count,
+    size_t Capacity
+    )
+{
+    extern __shared__ uint32_t Storage[];
+
+    //
+    // Collective: every thread calls it with identical arguments.  It
+    // ends with __syncthreads(), so the copy is visible to the block.
+    //
+
+    const bool Staged = View.load_to_smem(Storage, Capacity);
+    const size_t Stride = size_t(gridDim.x) * blockDim.x;
+
+    for (size_t Index = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+         Index < Count;
+         Index += Stride) {
+
+        uint32_t Slot;
+
+        if (Staged) {
+            Slot = View.make_smem_view(Storage).find(Probes[Index]);
+        } else {
+            Slot = View.find(Probes[Index]);
+        }
+
+        //
+        // find() compares the stored key.  UINT32_MAX means "not a member".
+        //
+
+        Rows[Index] = (Slot == UINT32_MAX) ? UINT32_MAX : SlotToRow[Slot];
+    }
+}
+
+int
+main()
+{
+    const size_t Count = 1 << 16;
+    const int Threads = 256;
+    const int Blocks = 64;
+    std::vector<uint64_t> Host(Count);
+    std::vector<uint32_t> Result(Count);
+    uint64_t *Keys = nullptr;
+    uint32_t *Rows = nullptr;
+    cudaStream_t Stream = nullptr;
+    PH_ONLINE_JIT_CUDA_TABLE *Owner = nullptr;
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options = {};
+    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table = {};
+    ph::device_view<uint64_t> View = {};
+    bool Ok = false;
+
+    for (size_t Index = 0; Index < Count; Index++) {
+        Host[Index] = (uint64_t(Index) << 40) ^ (Index * 0x9E3779B97F4A7C15ULL);
+    }
+
+    if (cudaStreamCreate(&Stream) != cudaSuccess ||
+        cudaMalloc(&Keys, Count * sizeof(*Keys)) != cudaSuccess ||
+        cudaMalloc(&Rows, Count * sizeof(*Rows)) != cudaSuccess) {
+        return 1;
+    }
+
+    //
+    // Queue the key upload on the build stream before the build.
+    //
+
+    cudaMemcpyAsync(Keys, Host.data(), Count * sizeof(*Keys),
+                    cudaMemcpyHostToDevice, Stream);
+
+    Options.SizeOfStruct = sizeof(Options);
+    Options.Stream = Stream;
+    Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
+                    PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+
+    if (PhOnlineJitCreateTableFromDeviceKeys64Ex(Keys, Count, &Options,
+                                                 &Owner) != 0) {
+        return 1;
+    }
+
+    Table.SizeOfStruct = sizeof(Table);
+    if (PhOnlineJitGetCudaDeviceTable(Owner, &Table) != 0 ||
+        !ph::device_view<uint64_t>::make(View, Table)) {
+        PhOnlineJitReleaseCudaTable(Owner, Stream);
+        return 1;
+    }
+
+    //
+    // Whole-table staging.  About 2.7 bits per key, so 65,536 keys need
+    // roughly 22 KiB of shared memory per block.
+    //
+
+    const size_t Shared = View.shared_bytes();
+
+    cudaFuncSetAttribute(ResolveRows,
+                         cudaFuncAttributeMaxDynamicSharedMemorySize,
+                         int(Shared));
+
+    ResolveRows<<<Blocks, Threads, Shared, Stream>>>(
+        View, Table.SlotToRowId, Keys, Rows, Count, Shared);
+
+    if (cudaMemcpyAsync(Result.data(), Rows, Count * sizeof(*Rows),
+                        cudaMemcpyDeviceToHost, Stream) == cudaSuccess &&
+        cudaStreamSynchronize(Stream) == cudaSuccess) {
+        Ok = true;
+        for (size_t Index = 0; Index < Count; Index++) {
+            Ok = Ok && Result[Index] == Index;
+        }
+    }
+
+    //
+    // Release after the last kernel that reads table-owned memory.
+    //
+
+    PhOnlineJitReleaseCudaTable(Owner, Stream);
+    cudaFree(Rows);
+    cudaFree(Keys);
+    cudaStreamDestroy(Stream);
+
+    std::printf("%s\n", Ok ? "every key resolved to its input row" : "failed");
+    return Ok ? 0 : 1;
+}
+```
+
+The same program adapts to other setups:
+
+| Variation | Change |
+|---|-----|
+| Pilots only | Use `View.load_to_smem<ph::staging::pilots>(Storage, Capacity)` and `View.make_smem_view<ph::staging::pilots>(Storage)`, and launch with `View.shared_bytes<ph::staging::pilots>()` bytes. |
+| No staging | Launch with zero shared bytes and pass `Capacity = 0`. `load_to_smem` returns `false` and the kernel takes the global-memory path. |
+| Several keys per thread | Collect them in a `uint64_t Tile[8]` and call `lookup_tile(Tile, Slots)`, then compare `OrderedKeys[Slots[i]]` yourself. |
+| Host-built table | Fill `Table` from `PhOnlineJitGetCudaTableDescriptor`, an uploaded `PhOnlineJitGetCudaTableData` payload and your own ordered keys, as `tests/PerfectHashCudaDeviceViewTest.cu` does. |
+
+: Variations on the staged kernel. {#tbl-cuda-example-variations}
+
+## Precompiled runtime: `PerfectHashOnlineJitCudaRuntime.cuh` {#sec-cuda-runtime}
+
+The runtime header contains precompiled lookup kernels for every table shape the online API can produce, and two functions to use them. It needs no source generation, no NVRTC and no driver module management. Reach for it when tables are rebuilt often and a batch of probes should run on the GPU with one call.
+
+```cpp
+namespace perfecthash::cuda {
+
+using DESCRIPTOR = PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR;
+
+struct PLAN {
+    const void *Kernel;
+    int Blocks;
+    int Threads;
+    size_t SharedBytes;
+    size_t Count;
+    DESCRIPTOR Descriptor;
+    const void *MembershipKernel;
+    detail::SCHEDULE Schedule;
+    const void *VectorKernel;
+    const void *VectorMembershipKernel;
+};
+
+cudaError_t Prepare(PLAN &Plan, const DESCRIPTOR &Descriptor, size_t Count,
+                    bool Smem, bool Streaming = false);
+
+cudaError_t Prepare(PLAN &Plan, const DESCRIPTOR &Descriptor, size_t Count,
+                    bool Smem, bool Streaming, int Threads);
+
+cudaError_t Launch(const PLAN &Plan, const void *TableData, const void *Keys,
+                   uint32_t *Indexes, const void *OrderedBuildKeys = nullptr,
+                   cudaStream_t Stream = nullptr);
+
+} // namespace perfecthash::cuda
+```
+
+### `Prepare` {#sec-cuda-prepare}
+
+`Prepare` inspects a descriptor once and fills a `PLAN`: which kernel to run, the grid shape and the shared-memory size. Call it in a CUDA translation unit (nvcc or Clang CUDA), because it instantiates the kernels.
+
+| Parameter | Effect |
+|---|---|
+| `Plan` | Output. Replaced only on success. Treat it as immutable afterwards. |
+| `Descriptor` | Snapshot from `PhOnlineJitGetCudaTableDescriptor`, or the `Descriptor` member of a device table. |
+| `Count` | Number of probes per launch. Nonzero. |
+| `Smem` | `true` stages the table in shared memory in each block. `false` reads global memory. |
+| `Streaming` | `true` uses streaming loads and stores for the probe and result arrays. |
+| `Threads` | Block width, 1 through 1024. The five-argument overload picks one: 256 for direct and streaming lookups, and a width chosen from the batch and the resident warps for staged lookups. |
+
+: `Prepare` parameters. {#tbl-cuda-prepare}
+
+| Result | Cause |
+|---|---|
+| `cudaSuccess` | The plan is ready. |
+| `cudaErrorInvalidValue` | Zero count, or a descriptor shape with no kernel. 128-bit (`WIDE`) tables are not supported here. Use `device_view128`. |
+| `cudaErrorInvalidConfiguration` | `Smem` was requested and the table (rounded up to 8 bytes) exceeds the device's opt-in shared-memory limit, or `Threads` exceeds what the kernel allows. |
+
+: `Prepare` results. {#tbl-cuda-prepare-results}
+
+Kernel selection specializes on: CompactPilot with 32-bit or 64-bit keys, or CHM with 16-bit or 32-bit assigned elements, the hash function, `And` or bipartite or FastRange masking, and for downsized 64-bit keys the extraction plan (up to four bit runs, or a prefix plan for more). Staged grids are capped at the number of blocks that can be resident at once, so each block's copy of the table is used.
+
+### `Launch` {#sec-cuda-launch}
+
+`Launch` enqueues one batch and returns without waiting. It is callable from the CUDA translation unit or from any host C++17 code linked to the same CUDA runtime.
+
+| Parameter | Effect |
+|---|---|
+| `Plan` | A plan from `Prepare`, in the CUDA context where `Prepare` succeeded. Prepare a separate plan in each context, even on the same device. |
+| `TableData` | Device copy of the payload from `PhOnlineJitGetCudaTableData`. 4-byte aligned for CompactPilot. |
+| `Keys` | `Plan.Count` probes of the original key width. |
+| `Indexes` | `Plan.Count` results. |
+| `OrderedBuildKeys` | `nullptr` for unchecked lookup. Otherwise all build keys of the original width in slot order: misses then return `UINT32_MAX`. |
+| `Stream` | Stream to launch on. `nullptr` is the default stream. |
+
+: `Launch` parameters. Arrays must be naturally aligned and must not overlap. {#tbl-cuda-launch}
+
+Unchecked and exact are the same call. Passing `OrderedBuildKeys` selects the membership kernel. Without it, a nonmember probe produces an arbitrary slot.
+
+When `Keys` and `Indexes` are both 16-byte aligned, `Launch` picks a kernel that processes `PH_ONLINE_JIT_CUDA_VECTOR_ITEMS` (4) consecutive keys per thread. It returns `cudaErrorInvalidValue` for a null argument, and for a CompactPilot payload that is not 4-byte aligned. Errors from the kernel itself surface at the next synchronization, as with any asynchronous launch.
+
+`TableData`, `Keys`, `Indexes` and `OrderedBuildKeys` must stay valid until the work on `Stream` completes. The plan holds no device memory. The host table can be released as soon as the descriptor and payload have been taken.
+
+### Example: host solve, runtime lookup {#sec-cuda-runtime-example}
+
+```cpp
+#include <cstdint>
+#include <vector>
+#include <cuda_runtime.h>
+#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
+
+namespace ph = perfecthash::cuda;
+
+//
+// Table: a CompactPilot or CHM table created on the host.
+// DeviceProbes, DeviceOrdered: device arrays of original-width keys.
+// DeviceOrdered may be nullptr for an unchecked lookup.
+//
+
+cudaError_t
+LookupOnDevice(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *DeviceProbes,
+    const uint64_t *DeviceOrdered,
+    uint32_t *DeviceSlots,
+    size_t Count,
+    cudaStream_t Stream
+    )
+{
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor = {};
+    ph::PLAN Plan = {};
+    void *HostData = nullptr;
+    void *DeviceData = nullptr;
+    size_t Bytes = 0;
+    cudaError_t Status;
+
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    if (PhOnlineJitGetCudaTableDescriptor(Table, &Descriptor) != 0 ||
+        PhOnlineJitGetCudaTableData(Table, &HostData, &Bytes,
+                                    nullptr, nullptr) != 0) {
+        return cudaErrorInvalidValue;
+    }
+
+    Status = cudaMalloc(&DeviceData, Bytes);
+    if (Status == cudaSuccess) {
+        Status = cudaMemcpy(DeviceData, HostData, Bytes,
+                            cudaMemcpyHostToDevice);
+    }
+    PhOnlineJitFreeCudaTableData(HostData);
+
+    //
+    // Global-memory lookup with the automatic block width.
+    //
+
+    if (Status == cudaSuccess) {
+        Status = ph::Prepare(Plan, Descriptor, Count, false);
+    }
+    if (Status == cudaSuccess) {
+        Status = ph::Launch(Plan, DeviceData, DeviceProbes, DeviceSlots,
+                            DeviceOrdered, Stream);
+    }
+    if (Status == cudaSuccess) {
+        Status = cudaStreamSynchronize(Stream);
+    }
+
+    cudaFree(DeviceData);
+    return Status;
+}
+```
+
+A long-lived service keeps `Plan` and `DeviceData` for the life of the table and calls only `Launch` per batch.
+
+## GF(2) retrieval: `PerfectHashGf2Retrieval.cuh` {#sec-cuda-gf2}
+
+`PerfectHash::Gf2::TABLE<Bits>` is a [static retrieval function]{.ph-term-tip data-ph-tip="static-function"} built and queried on the GPU. It stores a `uint16_t` payload for each of up to `MaxKeys` (`0x00ffffff`) distinct 32-bit keys by solving a linear system over GF(2) per band of keys. It stores no keys and no slots, so it costs close to `Bits` bits per key. The header is opt-in: nothing else includes it, and it needs CUB.
+
+Reach for it when the payload is small and the queries are known members, for example a dictionary code or a partition ID per key. It is the wrong tool when nonmembers must be detected cheaply.
+
+```cpp
+namespace PerfectHash::Gf2 {
+
+constexpr uint32_t MaxKeys = 0x00ffffffu;
+
+typedef struct _VIEW {
+    const uint32_t *Stripes;
+    const uint32_t *Offsets;
+    uint32_t Bands;
+    uint32_t Salt;
+    uint32_t Reciprocal;
+    uint32_t Count;
+} VIEW;
+
+struct WORKSPACE {
+    Detail::BUFFER<uint32_t> Counts;
+    Detail::BUFFER<uint32_t> Order;
+    Detail::BUFFER<uint16_t> Values;
+    Detail::BUFFER<uint8_t> Scan;
+};
+
+template<uint32_t Bits>   // 8 or 16
+class TABLE {
+public:
+    VIEW View() const;
+    size_t SizeInBytes() const;
+
+    cudaError_t Build(WORKSPACE &Work, const uint32_t *Keys,
+                      const uint16_t *Payloads, uint32_t Count);
+    cudaError_t Lookup(const uint32_t *Keys, uint16_t *Results,
+                       uint32_t Count) const;
+    cudaError_t LookupGuarded(const uint32_t *Keys, uint32_t *Results,
+                              uint32_t Count,
+                              const uint32_t *SortedKeys) const;
+};
+
+bool HasIsolatedEdge(uint64_t LeftSingletons, uint64_t RightSingletons);
+
+} // namespace PerfectHash::Gf2
+```
+
+| Member | Contract |
+|---|---|
+| `Build` | Synchronous. `Keys` and `Payloads` are device arrays of `Count` elements. Payloads may repeat. With `Bits == 8` every payload must be at most 255. Tries up to 64 salts. Returns `cudaErrorInvalidValue` for invalid input, duplicate keys, or when no salt gives a full-rank partition. A failed build invalidates the table and every `VIEW` taken from it. |
+| `Lookup` | Enqueues on the default stream. Writes the exact payload for a build key. For any other key it writes the value of the same linear form, which can equal a real payload. A matching value does not establish membership. |
+| `LookupGuarded` | As `Lookup`, with a membership check against `SortedKeys`, a separate ascending device copy of the build keys (32 more bits per key). Writes the payload widened to `uint32_t`, or `UINT32_MAX` on a miss. |
+| `View` | The table's pointers and constants. `Salt == 0` means there is no valid build. Valid until the next `Build` or destruction. |
+| `SizeInBytes` | Device bytes held by the table, plus `sizeof(VIEW)`. |
+| `WORKSPACE` | Scratch buffers that `Build` sizes as needed. Reuse one across builds to avoid reallocation, or destroy it after `Build` returns. |
+| `HasIsolatedEdge` | Host and device helper used by the band solver. Returns `true` when a key's two endpoints are both singletons in a band of up to 64 keys. |
+
+: `PerfectHash::Gf2` members. {#tbl-cuda-gf2}
+
+Lookups before a successful `Build` return `cudaErrorInvalidValue`. A table built from zero keys answers zero from `Lookup` and `UINT32_MAX` from `LookupGuarded`. A lookup is [linear over GF(2)]{.ph-term-tip data-ph-tip="gf2-linear"} in the stored stripes: it XORs selected bits. Nothing in the result distinguishes a member from a nonmember.
+
+Lookups are asynchronous. Keep inputs, outputs and the table alive and disjoint until they complete, and finish lookups before rebuilding. Use one device throughout. `Build` and nonempty queries clear stale thread-local CUDA errors before launching, so check earlier operations first.
+
+```cpp
+#include <cstdint>
+#include <cuda_runtime.h>
+#include <PerfectHash/PerfectHashGf2Retrieval.cuh>
+
+using namespace PerfectHash::Gf2;
+
+//
+// DeviceKeys: Count distinct uint32_t keys.  DeviceCodes: one code per
+// key, each at most 255.  DeviceProbes are known members.
+//
+
+cudaError_t
+BuildAndProbe(
+    TABLE<8> &Table,
+    const uint32_t *DeviceKeys,
+    const uint16_t *DeviceCodes,
+    uint32_t Count,
+    const uint32_t *DeviceProbes,
+    uint16_t *DeviceResults,
+    uint32_t ProbeCount
+    )
+{
+    WORKSPACE Work;
+    cudaError_t Status;
+
+    Status = Table.Build(Work, DeviceKeys, DeviceCodes, Count);
+    if (Status != cudaSuccess) {
+        return Status;          // Duplicates, bad payloads or no solution.
+    }
+
+    Status = Table.Lookup(DeviceProbes, DeviceResults, ProbeCount);
+    if (Status != cudaSuccess) {
+        return Status;
+    }
+
+    //
+    // Lookup is asynchronous on the default stream.
+    //
+
+    return cudaStreamSynchronize(nullptr);
+}
+```
+
+`tests/PerfectHashGf2RetrievalCudaTest.cu` checks every payload and asserts that at scale `SizeInBytes() * 8` stays within `Count * (Bits + 0.5)`.
+
+## Device decompression: `PerfectHashCudaDecompression.h` {#sec-api-cuda-decompression}
+
+This C API uploads a compressed table section and reconstructs it in device memory. Candidates are any large array a lookup reads: the assigned values of a CHM table, a key column, the ordered keys of a PhDict. Link `PerfectHash::PerfectHashCuda` and build with `-DPERFECTHASH_USE_CUDA=ON`.
+
+::: {.callout-warning title="Trusted input only"}
+
+Use only complete blocks that you compressed and validated yourself. The expected output size is a scheduling hint to CUDA. A corrupt, truncated or misidentified block can overwrite adjacent device memory or lose the context before any length check runs. An untrusted file needs a separate safe reader.
+:::
+
+```c
+typedef struct _PH_CUDA_DECOMPRESSION_CHUNK {
+    size_t Offset;
+    size_t CompressedBytes;
+    size_t DecodedBytes;
+    unsigned char SnappyPrefix[4];
+} PH_CUDA_DECOMPRESSION_CHUNK;
+
+PH_CUDA_DECOMPRESSION_STATUS
+PhCudaCreateDecompressionPlan(Backend, Codec, Chunks, Count,
+                              DeviceSource, SourceBytes,
+                              DeviceDestination, DestinationBytes,
+                              Stream, PlanPointer);
+
+PH_CUDA_DECOMPRESSION_STATUS PhCudaSubmitDecompression(Plan);
+PH_CUDA_DECOMPRESSION_STATUS PhCudaFinishDecompression(Plan);
+PH_CUDA_DECOMPRESSION_STATUS PhCudaDestroyDecompressionPlan(PlanPointer);
+```
+
+| Enum | Values |
+|---|---|
+| `PH_CUDA_DECOMPRESSION_BACKEND` | `PhCudaHardware` (1), `PhCudaNvcomp` (2) |
+| `PH_CUDA_DECOMPRESSION_CODEC` | `PhCudaDeflate` (1), `PhCudaSnappy` (2), `PhCudaLz4` (4), `PhCudaAns` (8), `PhCudaBitcomp` (16), `PhCudaCascaded` (32) |
+| `PH_CUDA_DECOMPRESSION_STATUS` | `PhCudaDecompressionSuccess`, `PhCudaDecompressionInvalidArgument`, `PhCudaDecompressionUnsupported`, `PhCudaDecompressionFailed`, `PhCudaDecompressionExecutionError` |
+
+: Decompression enums. {#tbl-cuda-decompression-enums}
+
+| Backend | Block formats | Limits |
+|---|---|---|
+| `PhCudaHardware` | `PhCudaDeflate` (raw RFC 1951, no zlib or gzip header), `PhCudaLz4` (block, no frame header), `PhCudaSnappy` (raw block with its length prefix) | CUDA 12.8 or newer driver. Both lengths at most the driver limit and 4 MiB. |
+| `PhCudaNvcomp` | `PhCudaAns`, `PhCudaBitcomp`, `PhCudaCascaded` | Linux, built with `-DPERFECTHASH_USE_NVCOMP=ON`. At most 64 KiB decoded and 4 MiB compressed per block. |
+
+: Backends. {#tbl-cuda-decompression-backends}
+
+`Chunks` is a host array. Each entry gives the block's byte offset in the source, its compressed size without padding, and its exact decoded size. Every input and output chunk starts on a 256-byte boundary. Output is contiguous. For Snappy, store up to the first four verified bytes of each block in `SnappyPrefix` and count them in the compressed size.
+
+`DeviceSource` and `DeviceDestination` are distinct caller-owned `cudaMalloc` allocations on the current device. `Stream` is a dedicated non-default stream. Stream capture is unsupported. `PhCudaDecompressionUnsupported` from plan creation means this device, driver or build cannot run the backend. Upload the raw section instead.
+
+Order the device writes of the compressed bytes before `PhCudaSubmitDecompression` on the same stream. `PhCudaFinishDecompression` waits for the stream and checks every reported length. Use the output only after it returns success. Serialize access to a plan. A plan can be resubmitted for the same verified bytes and layout.
+
+`PhCudaDestroyDecompressionPlan` clears `*PlanPointer` on success. A non-null handle afterwards means the stream may still be using the buffers: keep the stream, the pinned source and both device buffers alive and retry destruction only, never the decode. `PhCudaDecompressionExecutionError` can indicate loss of the CUDA context. Do not retry on that context.
+
+Two trusted Deflate blocks of 320 and 100 compressed bytes that decode to 65,536 and 128 bytes:
+
+```cpp
+PH_CUDA_DECOMPRESSION_CHUNK Chunks[] = {
+    { 0,   320, 65536, {} },
+    { 512, 100,   128, {} }
+};
+PPH_CUDA_DECOMPRESSION_PLAN Plan = nullptr;
+
+auto Status = PhCudaCreateDecompressionPlan(
+    PhCudaHardware, PhCudaDeflate, Chunks, 2,
+    DeviceSource, 612, DeviceDestination, 65664, Stream, &Plan);
+if (Status == PhCudaDecompressionUnsupported) {
+    return UploadRawSection();
+}
+if (Status != PhCudaDecompressionSuccess) {
+    return false;
+}
+
+if (cudaMemcpyAsync(DeviceSource, PinnedBlocks, 612,
+                    cudaMemcpyHostToDevice, Stream) != cudaSuccess) {
+    PhCudaDestroyDecompressionPlan(&Plan);
+    return false;
+}
+
+Status = PhCudaSubmitDecompression(Plan);
+if (Status == PhCudaDecompressionSuccess) {
+    // Independent work may run on another stream here.
+    Status = PhCudaFinishDecompression(Plan);
+}
+
+auto Cleanup = PhCudaDestroyDecompressionPlan(&Plan);
+if (Plan) {
+    return RetainForCleanup(Plan, Stream, PinnedBlocks,
+                            DeviceSource, DeviceDestination);
+}
+return Status == PhCudaDecompressionSuccess &&
+       Cleanup == PhCudaDecompressionSuccess;
+```
+
+The fragment assumes a Boolean upload function and caller-owned buffers. `UploadRawSection` and `RetainForCleanup` are the caller's. Measure before adopting this path: charge plan setup, the padded transfer and the second device buffer against a pinned raw copy. High-entropy pilot bytes and random keys compress poorly.
+
+`PerfectHashCuda.h` is a separate, internal convenience header for the library's own kernels (NT-style vector typedefs and launch macros, compiled with `PH_CUDA` defined). Application kernels do not need it.

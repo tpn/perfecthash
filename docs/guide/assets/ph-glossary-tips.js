@@ -1,0 +1,205 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
+(function () {
+  "use strict";
+
+  // Keep keys literal so documentation tools can check authored data-ph-tip values.
+  globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS = {
+    // Lookup guarantees and measurements
+    "phf": { title: "Perfect hash function (PHF)", html: "<p>Each key in a fixed set gets a different slot. The table may have spare slots. An unknown key can land on a member's slot.</p>" },
+    "mphf": { title: "Minimal perfect hash function (MPHF)", html: "<p>Maps N distinct build keys to the N integers from 0 through N &minus; 1, using every slot exactly once. The mapping alone cannot tell you whether a query belongs to the set.</p>" },
+    "order-preserving": { title: "Order-preserving perfect hash", html: "<p>Each build key gets its prescribed position. For example, a CHM table built in sorted order can return each key's rank directly, without a second array of row IDs.</p>" },
+    "mmphf": { title: "Monotone minimal perfect hash", html: "<p>Returns the sorted rank of each build key. For keys 7, 20 and 42, the answers must be 0, 1 and 2 respectively.</p>" },
+    "static-function": { title: "Static retrieval function", html: "<p>Stores a fixed association between keys and values. Members return their assigned values, which may repeat. Queries outside the set have no guaranteed answer.</p>" },
+    "amq-filter": { title: "Approximate membership filter", html: "<p>A negative answer rules out membership. A positive answer can be a false positive, so an exact dictionary checks the full key before accepting a hit.</p>" },
+    "k-perfect": { title: "k-perfect hash function", html: "<p>Each bucket receives at most k build keys. Choosing k to fit a cache line lets a lookup check the entire bucket with one line fetch.</p>" },
+    "bijection": { title: "Bijection", html: "<p>A one-to-one mapping that covers every output. An MPHF is a bijection between its build keys and its dense set of slots.</p>" },
+    "sentinel-key": { title: "Sentinel key", html: "<p>A reserved key value marks an empty or deleted slot in some hash tables. For example, reserving zero for empty slots prevents storing zero as an ordinary key.</p>" },
+    "c0-floor": { title: "C0 hash computation", html: "<p>A timing baseline for mixing a key into a hash word. It excludes the table reads and verification needed for a complete dictionary lookup.</p>" },
+    "c1-mphf": { title: "C1 minimal slot", html: "<p>The lookup must give every build key a distinct slot in <code>[0, N)</code>. The builder can choose the order, as CompactPilot does.</p>" },
+    "c2-phf": { title: "C2 prescribed ID", html: "<p>The caller specifies the answer for each build key. Include any extra slot-to-ID array and its lookup cost when comparing implementations.</p>" },
+    "c3-checked": { title: "C3 exact lookup", html: "<p>A query can be absent. The lookup must distinguish a real hit from an unrelated key that hashes to the same slot and report a miss in the latter case.</p>" },
+    "unchecked-index": { title: "Unchecked index", html: "<p>Computes a slot assuming the caller already knows the key is present. A nonmember can yield another key's slot or an out-of-range index.</p>" },
+    "ordered-keys": { title: "Keys in slot order", html: "<p>Store each original key at <code>OrderedKeys[Index(key)]</code>. For a checked lookup, compare the query with the key at the candidate slot using the full original width.</p>" },
+    "checked-lookup": { title: "Checked lookup", html: "<p>Validates the candidate slot and compares the original key before returning a slot or row ID. The OnlineJit exact lookup API uses <code>UINT32_MAX</code> for a miss.</p>" },
+    "bpk": { title: "Bits per key (bpk)", html: "<p>Multiply the stored byte count by eight and divide by the number of build keys. Count verification keys and row IDs separately when comparing index sizes.</p>" },
+    "k-star": { title: "Break-even pass count (K*)", html: "<p>How many full passes of a query stream repay a higher build cost? Divide the extra build time by the time saved per pass and round up to a whole pass.</p>" },
+    "crossover-k": { title: "Build and lookup crossover", html: "<p>Compare <code>build time + K &times; time per pass</code> for two tables. If one costs 6 ms more to build and saves 2 ms per pass, the costs tie at K = 3.</p>" },
+    "reciprocal-throughput": { title: "Time per independent query", html: "<p>Divide elapsed batch time by the query count. Several lookups can overlap, so this average can be much shorter than the time to finish a single lookup.</p>" },
+    "dependent-chain": { title: "Dependent lookup chain", html: "<p>Each result selects the next query key. Measuring time per step includes the wait for the current answer before the next lookup can start.</p>" },
+
+    // CHM construction and table layouts
+    "chm01": { title: "Chm01 CPU solver", html: "<p>Hashes each key to two graph vertices and searches for an acyclic graph. It assigns values to the vertices so each pair adds up to the desired key index after reduction.</p>" },
+    "chm02": { title: "Chm02 CUDA solver", html: "<p>Tests batches of candidate CHM graphs on an NVIDIA GPU. The resulting lookup uses the same two vertex reads and sum as a CPU-built CHM table.</p>" },
+    "classic-pow2": { title: "Classic power-of-two layout", html: "<p>Both hashes select vertices from the same power-of-two array using a bit mask. Rounding the array size up can double the storage when a key count crosses a boundary.</p>" },
+    "bipartite": { title: "Bipartite CHM layout", html: "<p>The first hash selects a vertex in bank 1 and the second selects one in bank 2. Even when both hashes produce zero, the bank offsets keep the vertices distinct.</p>" },
+    "fastrange": { title: "FastRange", html: "<p>To map a 32-bit hash into a bank of B entries, multiply the hash by B and take the upper 32 bits of the 64-bit product. B can be any positive 32-bit bank size.</p>" },
+    "asymmetric-fastrange": { title: "Asymmetric FastRange", html: "<p>Uses different sizes for the two CHM banks. A smaller first bank can fit in a cache while a larger second bank helps keep the graph solvable.</p>" },
+    "cache-skew": { title: "Cache skew", html: "<p>Padding shifts the start of the second bank so corresponding entries use different cache sets. PerfectHash can place the second bank 33 cache lines into a 4 KiB page.</p>" },
+    "assigned16": { title: "16-bit vertex values", html: "<p>Stores each CHM vertex value in two bytes. FastRange can use this output width for up to 65,536 keys even when the solver needs wider vertex IDs.</p>" },
+    "assigned32": { title: "32-bit vertex values", html: "<p>Stores each CHM vertex value in four bytes. A 64-byte cache line holds 16 such entries, and a lookup reads two entries.</p>" },
+    "index-only": { title: "Index-only C output", html: "<p>The <code>--IndexOnly</code> option omits the value array and its insert, lookup and delete operations from the generated multi-file C library. The caller can index its own payload array.</p>" },
+    "2-graph": { title: "Two-vertex edges", html: "<p>Each edge joins two endpoints. In CHM, a key is the edge and its two hash results identify the endpoints.</p>" },
+    "bipartite-graph": { title: "Bipartite graph", html: "<p>The vertices split into two disjoint sets and every edge crosses between them. Any cycle must have an even number of edges.</p>" },
+    "r-hypergraph": { title: "r-uniform hypergraph", html: "<p>Each edge connects exactly r vertices. For example, a three-way construction uses three hash results to choose the vertices for one key.</p>" },
+    "acyclic": { title: "Acyclic graph", html: "<p>A graph with no cycles forms a forest of trees and isolated vertices. CHM can assign each tree independently, starting from one root value.</p>" },
+    "self-loop": { title: "Self-loop", html: "<p>Both ends of an edge refer to the same vertex. CHM rejects this one-edge cycle. Splitting the vertices into two banks prevents it.</p>" },
+    "2-core": { title: "Graph 2-core", html: "<p>The largest subgraph in which every vertex has at least two incident edges. These are the vertices left after repeatedly removing isolated vertices and leaves.</p>" },
+    "peeling": { title: "Degree-one peeling", html: "<p>Remove the only edge touching a leaf vertex, then update the degrees of its neighbors. If every edge comes off, CHM can assign vertex values in reverse removal order.</p>" },
+    "peeling-threshold": { title: "Peeling threshold", html: "<p>The density at which a large random graph starts to retain a substantial core after peeling. For ordinary random edges this transition occurs near one edge per two vertices.</p>" },
+    "cyclomatic-number": { title: "Cyclomatic number", html: "<p>The number of independent cycles in an undirected graph equals edges minus vertices plus connected components. A forest scores zero.</p>" },
+    "orientability": { title: "1-orientability", html: "<p>Each edge can claim one endpoint without two edges claiming the same vertex. For ordinary graphs, this is possible when each connected component has at most one cycle.</p>" },
+    "erdos-renyi": { title: "Erdős-Rényi random graph", html: "<p>A graph formed by choosing edges at random. As average degree rises past one, a connected component containing a substantial fraction of all vertices emerges.</p>" },
+    "graphimpl1": { title: "GraphImpl 1", html: "<p>The original CPU implementation of CHM stores linked lists of incident edges and walks each tree recursively to assign vertex values.</p>" },
+    "graphimpl2": { title: "GraphImpl 2", html: "<p>Retains the first implementation's adjacency lists and records edge deletion order. A loop uses that order in reverse to assign the unvisited endpoint of each edge.</p>" },
+    "graphimpl3": { title: "GraphImpl 3", html: "<p>The default CPU solver tracks a degree and an XOR of edge IDs at each vertex. It records peeled vertices so reverse assignment knows which endpoint to fill.</p>" },
+    "xor-trick": { title: "The XOR trick", html: "<p>XOR an edge ID into a vertex when adding the edge and XOR it again to remove it. At degree one, the accumulator holds the sole remaining edge ID.</p>" },
+    "modular-sum-incidence": { title: "Packed degree and edge sum", html: "<p>The GPU solver packs a vertex's degree and the sum of its edge IDs into one 64-bit word. One atomic addition updates both fields. At degree one, the sum identifies the remaining edge.</p>" },
+    "tree-color-invariance": { title: "Equivalent tree assignments", html: "<p>Add a constant to every value on one side of a bipartite tree and subtract it on the other. Every edge sum stays the same, as do the lookup addresses, even if the zero entries move.</p>" },
+
+    // Hash functions, seeds and key projection
+    "multiply-shift-r": { title: "MultiplyShiftR", html: "<p>Each hash multiplies the key by its own seed, then shifts right by its own count for an And table. FastRange uses a rotation to keep high bits available for range reduction.</p>" },
+    "multiply-shift-rx": { title: "MultiplyShiftRX", html: "<p>Multiplies the key by two seeds. And tables use a shared right shift to take high bits from each product. FastRange scales each wrapped product directly into its bank.</p>" },
+    "mulshrolate2rx": { title: "Mulshrolate2RX", html: "<p>Multiplies the key once per endpoint and rotates each product right by a separate count. An And table then applies the same right shift to both words.</p>" },
+    "mulshrolate4rx": { title: "Mulshrolate4RX", html: "<p>Multiplies, rotates right and multiplies again for each vertex. Four multipliers give the solver more ways to separate keys with regular spacing.</p>" },
+    "xorshift-multiply-rx": { title: "XorShiftMultiplyRX", html: "<p>For each endpoint, XOR the key with a right-shifted copy before multiplying by a seed. This folds upper bits into lower positions and can break repeated differences between keys.</p>" },
+    "multiply-xorshift-multiply-rx": { title: "MultiplyXorShiftMultiplyRX", html: "<p>Each endpoint starts with a product P. The hash mixes <code>P ^ (P &gt;&gt; R)</code> with a second multiplier before reducing the result to a vertex.</p>" },
+    "odd-seeds": { title: "Odd multiplicative seeds", html: "<p>PerfectHash usually sets the low bit of each multiplier to preserve distinct words before reduction. The solver also tries some even multipliers to avoid getting stuck on structured inputs.</p>" },
+    "odd-multiplier": { title: "Odd multiplier", html: "<p>Every odd integer has an inverse modulo a power of two. Multiplying by it with unsigned wraparound permutes the words of that width.</p>" },
+    "fixed-point-80000000": { title: "The 0x80000000 fixed point", html: "<p>Every odd multiplier maps <code>0x80000000</code> back to itself in 32-bit arithmetic. Identical shifts on the two products can force a self-loop in classic CHM.</p>" },
+    "mulhi": { title: "High half of a product", html: "<p>For two unsigned 32-bit inputs, <code>mulhi</code> returns bits 32 through 63 of their full product. FastRange uses those bits to select a vertex.</p>" },
+    "rotr32": { title: "Rotate a 32-bit word right", html: "<p>Move each bit right by the rotation count, wrapping bits that cross the low end back to the high end. Rotating the word 1 right by one yields <code>0x80000000</code>.</p>" },
+    "equal-sum-collision": { title: "Equal-sum collision", html: "<p>Two different pairs of keys have the same sum at the word width, as in <code>3 + 10 = 5 + 8</code>. Multiplying all four by one seed preserves that equality.</p>" },
+    "equal-sum-4cycle": { title: "Equal-sum four-cycle", html: "<p>Equal differences between key pairs can cause repeated endpoint collisions. If four edges connect all four combinations of two vertices in each bank, CHM must reject the cycle.</p>" },
+    "additive-energy": { title: "Additive energy", html: "<p>Counts ordered quadruples of keys satisfying <code>a + b = c + d</code>. A high count indicates many repeated differences, as in a sequence of regularly spaced addresses.</p>" },
+    "c2-sieve": { title: "Pair-collision sieve", html: "<p>Score a seed for one endpoint by counting pairs of keys that land in each bucket. A bucket of size n contributes <code>n(n &minus; 1)/2</code>. Try low-scoring seeds together first.</p>" },
+    "universal-hashing": { title: "Universal hashing", html: "<p>Choose a hash function at random from a family. For any fixed pair of distinct keys, a universal family with M outputs bounds the probability of a collision by <code>1/M</code>.</p>" },
+    "gf2-linear": { title: "Linearity over GF(2)", html: "<p>In the two-element field, addition is XOR. A linear map obeys <code>L(a ^ b) = L(a) ^ L(b)</code>, so XOR relations between inputs survive the mapping.</p>" },
+    "f2-linear": { title: "Binary linear map", html: "<p>Each output bit is the XOR of a fixed selection of input bits. Fixed rotations and shifts have this property. Carries in ordinary integer addition can break it.</p>" },
+    "cross-ring-mixing": { title: "Mixing XOR and integer arithmetic", html: "<p>A hash can alternate bitwise XOR operations with multiplication modulo a power of two. The carries in the product can disrupt patterns that would survive shifts and XOR alone.</p>" },
+    "avalanche": { title: "Avalanche effect", html: "<p>Changing one input bit should flip about half the output bits on average in a well-mixed hash. This measures bit diffusion and gives no guarantee that a particular set is collision-free.</p>" },
+    "arx": { title: "Add, rotate, XOR (ARX)", html: "<p>Mixes words with wrapping addition, bit rotation and XOR. Addition creates carries, rotation moves bits to new positions and XOR combines the results.</p>" },
+    "prf": { title: "Pseudorandom function (PRF)", html: "<p>A deterministic function with a secret key. Without the key, a computationally bounded observer should have negligible advantage in distinguishing its outputs from those of a random function.</p>" },
+    "clmul": { title: "Carry-less multiplication", html: "<p>Treats bits as coefficients of a polynomial over GF(2). Shifted partial products combine with XOR, so two ones in the same column cancel.</p>" },
+    "weyl-sequence": { title: "Weyl sequence", html: "<p>Add a fixed odd step to an unsigned word repeatedly, allowing wraparound. Every possible word occurs once per period. A mixer can then scramble the sequence.</p>" },
+    "splitmix64": { title: "SplitMix64", html: "<p>A 64-bit generator that advances by a fixed odd increment and mixes the result with shifts, XORs and multiplications. The WebAssembly benchmarks use it to generate repeatable inputs.</p>" },
+    "philox": { title: "Philox", html: "<p>A counter-based random number generator. PerfectHash uses Philox4x32-10 to draw solver seeds. Workers can reproduce a block of four words from its counter and seed.</p>" },
+    "feistel-ctr": { title: "Counter-based Feistel permutation", html: "<p>Reversible rounds mix parts of a counter to produce a block of pseudorandom words. A worker can generate a block directly from its number without generating preceding blocks.</p>" },
+    "downsize-bitmap": { title: "Downsize bitmap", html: "<p>Each set bit marks a position to keep from a wide key. The chosen positions must distinguish every pair of build keys. Other inputs can still share a projection.</p>" },
+    "pext": { title: "Parallel bit extract (PEXT)", html: "<p>This x86 BMI2 instruction gathers the bits selected by a mask into consecutive low positions, preserving their order. PerfectHash can use it to narrow a 64-bit key.</p>" },
+    "pext-bext": { title: "PEXT and BEXT", html: "<p>These x86 and Arm instructions pack selected bits into the low end of a word. For example, selecting bits 2 and 7 moves them to positions 0 and 1.</p>" },
+    "crit-bit": { title: "Critical bits", html: "<p>The most significant differing bit of each pair of sorted neighbors distinguishes them. Keeping those positions across the set can produce a shorter key while preserving sorted order.</p>" },
+    "fold128": { title: "Seeded 128-bit key fold", html: "<p>When bit extraction needs too many positions, the planner can mix both halves of a wide key with a seed. It accepts a fold only after checking that every build key projects to a distinct value.</p>" },
+
+    // Bucket placement, compressed indexes and retrieval
+    "compact-pilot": { title: "CompactPilot", html: "<p>This minimal perfect hash stores one pilot byte per bucket. A remap array redirects overflow slots to unused positions below N. Slot order depends on bucket placement.</p>" },
+    "pilots": { title: "Bucket pilots", html: "<p>Each bucket shares a small seed called a pilot. The builder tries pilot values until all keys in the bucket can occupy distinct available slots.</p>" },
+    "pilot-byte": { title: "Pilot byte", html: "<p>CompactPilot stores a number from 0 to 255 in <code>Pilots[b]</code>. A lookup reads this byte and combines it with the key hash to select a candidate slot.</p>" },
+    "skew-bucketing": { title: "Skewed bucketing", html: "<p>Give some buckets more keys than others. Placing the larger buckets first leaves the smaller ones to fill gaps when few slots remain free.</p>" },
+    "cuckoo-eviction": { title: "Cuckoo eviction", html: "<p>When a placement needs an occupied slot, move the existing occupant to another valid location. Moving one bucket can start a chain of further moves.</p>" },
+    "irregular-cuckoo": { title: "Irregular cuckoo hashing", html: "<p>Different keys get different numbers of candidate slots. More choices help fill a crowded table, while fewer choices need fewer bits to record the winning slot.</p>" },
+    "elias-fano": { title: "Elias-Fano coding", html: "<p>Compresses a sorted integer sequence by storing the low bits directly and representing the nondecreasing high parts in a bit vector. This supports access to individual values.</p>" },
+    "golomb-rice": { title: "Golomb-Rice coding", html: "<p>Divide a nonnegative integer by a power of two. Encode the quotient as a run of bits and a terminator, then append the fixed-width remainder. Small integers use short codes.</p>" },
+    "interleaved-coding": { title: "Interleaved pilot coding", html: "<p>Groups pilots from corresponding bucket positions across partitions. Pilots with similar size distributions can share a code tuned to those sizes.</p>" },
+    "recursive-splitting": { title: "Recursive splitting", html: "<p>Find a seed that splits a bucket into prescribed sizes, then repeat on each part. At the leaves, search for a seed that places the remaining few keys without collisions.</p>" },
+    "learned-spline": { title: "Piecewise linear rank model", html: "<p>A set of line segments estimates a key's position in sorted order. A small correction structure resolves prediction errors to obtain the exact rank for each build key.</p>" },
+    "epsilon-sharding": { title: "Low-overhead sharding", html: "<p>Split a large set into smaller independent construction jobs. The parameter &epsilon; bounds the extra space budget for dividing the work and locating each part.</p>" },
+    "rotated-layout": { title: "Rotated slot windows", html: "<p>Represent a bucket's possible positions as bits in a word. Rotating the bits tests new placements against the mask of occupied slots.</p>" },
+    "consensus-coding": { title: "Consensus coding", html: "<p>Search for several compatible seeds together so they can share bits in their encoding. The extra construction work reduces the space needed to store the chosen seeds.</p>" },
+    "f3-system": { title: "Equations modulo three", html: "<p>In a three-vertex hypergraph, the sum of three vertex labels modulo three can select which endpoint owns a key. Each key supplies one equation for those labels.</p>" },
+    "xorsat": { title: "XOR satisfiability", html: "<p>Find bit values that satisfy a set of parity constraints. For example, <code>a ^ b ^ c = 1</code> requires an odd number of the three bits to be set.</p>" },
+    "gaussian-elimination": { title: "Gaussian elimination", html: "<p>Use one equation to remove a variable from the others, then solve the reduced system. Over GF(2), adding two rows is a bitwise XOR.</p>" },
+    "lazy-gaussian": { title: "Lazy Gaussian elimination", html: "<p>Resolve sparse equations first and postpone dense row operations. Only the remaining smaller system needs full elimination.</p>" },
+    "ribbon-system": { title: "Ribbon linear system", html: "<p>Each key selects a short interval of consecutive variables in a linear system. Keeping each row's active bits together lets the solver operate on a few words at a time.</p>" },
+    "broadword-swar": { title: "SIMD within a register (SWAR)", html: "<p>Pack several small fields into one machine word and process them together with shifts, masks or arithmetic. Masks can keep carries from crossing field boundaries.</p>" },
+
+    // Graph scoring, cache locality and processor behavior
+    "find-best-graph": { title: "FindBestGraph", html: "<p>Searches beyond the first solution and keeps the graph with the best score under the chosen coverage rule. The attempt budget limits construction work.</p>" },
+    "tune-best-graph": { title: "TuneBestGraph", html: "<p>Shortlists graphs that win under different locality rules, then times their lookups on the build processor. The fastest choice can depend on probe order and processor model.</p>" },
+    "keys-subset": { title: "KeysSubset", html: "<p>Lists the frequently queried keys to use when scoring a candidate's locality. The solver still builds a valid table for the full key set.</p>" },
+    "windowed-cache-lines": { title: "Windowed cache-line count", html: "<p>The W256 score averages the number of distinct 64-byte lines read by both endpoints in overlapping windows of up to 256 consecutive keys.</p>" },
+    "simulated-dtlb": { title: "Simulated data TLB misses", html: "<p>Replay the table page accesses twice through a model that discards the least recently used translation first. Second-pass misses estimate the cost of revisiting those pages.</p>" },
+    "gpu-sectors": { title: "GPU sector coverage", html: "<p>Count the distinct 32-byte memory sectors that contain the probed entries. A graph with a smaller count packs those reads into fewer sectors.</p>" },
+    "ccd-steering": { title: "CPU chiplet steering", html: "<p>Set thread affinity to run lookups on a chosen core complex die (CCD). On processors with unequal chiplets, compare the higher clock speed of one with the larger cache of the other.</p>" },
+    "x3d-vcache": { title: "Stacked L3 cache on X3D processors", html: "<p>AMD stacks extra cache on a processor chiplet. A lookup table that fits the enlarged L3 can avoid many reads from main memory.</p>" },
+    "3d-vcache": { title: "3D V-Cache and thread placement", html: "<p>Some dual-chiplet CPUs have extra L3 capacity on only one chiplet. Compare the working set with the L3 available to the cores running the queries.</p>" },
+    "dtlb": { title: "Data translation lookaside buffer (DTLB)", html: "<p>A processor cache of virtual-to-physical page translations for data accesses. A miss can require a second translation cache lookup or a page-table walk.</p>" },
+    "dtlb-reach": { title: "DTLB reach", html: "<p>The memory covered by cached translations. With 64 entries for 4 KiB pages, the cache can cover 256 KiB of data if every entry maps a different page.</p>" },
+    "huge-pages": { title: "Large or huge pages", html: "<p>A larger memory page lets one translation cover more of a table. For example, one 2 MiB page covers the same bytes as 512 ordinary 4 KiB pages.</p>" },
+    "utag": { title: "Micro-tag (uTag)", html: "<p>A short value derived from a virtual address that helps predict which way of a cache set holds the requested line. Different addresses can produce the same micro-tag.</p>" },
+    "utag-way-predictor": { title: "Cache way prediction", html: "<p>Some AMD cores use a micro-tag to predict a cache way before completing address translation. Shifting one table bank can reduce conflicts between entries with matching tags and sets.</p>" },
+    "l1d-set-conflict": { title: "L1 data cache set conflict", html: "<p>Only a limited number of lines fit in each cache set. Lines mapped to the same set can evict each other while other sets still have space.</p>" },
+    "mlp-mshr": { title: "Memory-level parallelism", html: "<p>A processor can wait for several independent cache misses at once. Miss status holding registers (MSHRs) track outstanding line requests until the data arrives.</p>" },
+    "btb-icache": { title: "Branch targets and instruction cache", html: "<p>The branch target buffer predicts where execution will jump. The instruction cache holds code bytes. Reusing the same address for different JIT functions can disturb both.</p>" },
+    "simd-lanes": { title: "SIMD lanes", html: "<p>A vector instruction applies one operation to several data elements, called lanes. A 256-bit vector can multiply eight pairs of 32-bit words in parallel.</p>" },
+    "d32-prefetch": { title: "32-key prefetch distance", html: "<p>While finishing one lookup, a batch loop requests table data for a key 32 positions ahead. Independent queries give those memory requests time to complete.</p>" },
+    "tag8-filter": { title: "Eight-bit miss filter", html: "<p>Store a one-byte fingerprint per slot. A differing tag rejects a query early. Matching tags still require a full key comparison for exact lookup.</p>" },
+
+    // Runtimes, formats and language bindings
+    "aot-vs-jit": { title: "Ahead-of-time and just-in-time compilation", html: "<p>An offline build can compile the table into an application ahead of time. A just-in-time compiler generates lookup code after the running application supplies its keys.</p>" },
+    "rawdog": { title: "RawDog", html: "<p>PerfectHash's direct code generator specializes lookups for one solved table. It can encode constants such as multipliers and shift counts directly in the instructions.</p>" },
+    "rawdog-jit": { title: "RawDog JIT", html: "<p>The native RawDog backend emits machine instructions into memory for a particular table and CPU. It can compile scalar and batch lookups without invoking an external compiler.</p>" },
+    "llvm-jit": { title: "LLVM JIT", html: "<p>This backend describes a table's lookup operations in LLVM intermediate representation. LLVM optimizes the operations and emits executable code for the host processor.</p>" },
+    "pht1": { title: "Binary CHM table (.pht1)", html: "<p>The file contains the solved array of vertex values. Keep the accompanying <code>:Info</code> metadata with it so a loader can reconstruct the lookup.</p>" },
+    "ads-info": { title: "The :Info metadata stream", html: "<p>Stores table dimensions, hash settings and seeds alongside the table data. NTFS can attach it as an alternate data stream. Other file systems can store it as a separate file.</p>" },
+    "phwasm1": { title: "WebAssembly table bundle (.phwasm1)", html: "<p>A little-endian header describes the solved table that follows it. A bundle can also include the original keys, so the WebAssembly runtime can reload the table without solving it again.</p>" },
+    "phdict": { title: "PhDict integer dictionary", html: "<p>An immutable dictionary for 32-bit or 64-bit keys. It checks the original key and returns a row ID on a hit. A saved dictionary can be opened as a read-only memory mapping.</p>" },
+    "phstring": { title: "PhString byte-string index", html: "<p>Stores byte strings with explicit lengths, including empty strings and embedded zeros. <code>PhStringFind</code> returns the zero-based input ID for an exact match or <code>PH_STRING_MISS</code>.</p>" },
+    "phprefix": { title: "PhPrefix prefix matching", html: "<p>Finds the longest or shortest stored byte string that starts a query. With keys <code>a</code> and <code>alpha</code>, both match the start of <code>alphabet</code>.</p>" },
+    "mmap-sidecar": { title: "Memory-mapped sidecar file", html: "<p>A separate file holds a prebuilt index for a dataset. Mapping it into the process address space lets readers access table pages on demand and share file-backed pages.</p>" },
+    "rust-perfecthash": { title: "Rust perfecthash crate", html: "<p>The safe Rust API owns the native table and compiled code. Use <code>index</code> for known keys and <code>lookup_one</code> for queries that may be absent.</p>" },
+    "perfecthash-sys": { title: "Rust perfecthash-sys crate", html: "<p>Provides low-level Rust bindings to the OnlineJit host C ABI and links the native library. The safe <code>perfecthash</code> crate manages the resulting handles.</p>" },
+    "simd128": { title: "SIMD128", html: "<p>A WebAssembly <code>v128</code> value holds 128 bits. An <code>i32x4</code> operation treats it as four 32-bit lanes, which can process four keys together.</p>" },
+    "wasm-simd128": { title: "WebAssembly vector lookup", html: "<p>The WebAssembly engine compiles portable 128-bit vector instructions for the current processor. PerfectHash can use these instructions to mix several query keys in one batch.</p>" },
+    "xdp-verifier": { title: "Linux eBPF verifier for XDP", html: "<p>Before a packet-processing program can run, the kernel checks properties such as bounded memory accesses. A fixed sequence of hash operations and explicit index bounds help the verifier follow each lookup.</p>" },
+    "ii1": { title: "Initiation interval of one cycle", html: "<p>A pipeline with II = 1 can accept a new key each clock cycle. The first result may still take several cycles to reach the output.</p>" },
+    "ii1-bram": { title: "Pipelined lookup with block RAM", html: "<p>Placing the two CHM banks in separate FPGA memories allows both reads to start in the same cycle. This lets a pipeline start one lookup per cycle.</p>" },
+    "systemverilog-lutram": { title: "FPGA lookup-table RAM", html: "<p>FPGA logic lookup tables can store a small bank of vertex values as distributed memory. The generated SystemVerilog can use this for a small bank and reserve block RAM for a larger one.</p>" },
+
+    // CUDA construction and lookup
+    "device-view": { title: "CUDA device view", html: "<p>A small non-owning object holds table parameters and pointers for a CUDA kernel. Pass the view by value and keep its backing allocations alive through the last kernel use.</p>" },
+    "static-mphf-ref": { title: "static_mphf_ref", html: "<p>This CUDA C++ reference reads a CompactPilot table from a kernel. The key type must match the unsigned 32-bit or 64-bit keys used to build the table.</p>" },
+    "smem-staging": { title: "Shared memory staging", html: "<p>Threads in a block copy a table or just its pilots into on-chip shared memory. Repeated lookups in that block can then reuse the copy.</p>" },
+    "smem-cp-async": { title: "Asynchronous copy to shared memory", html: "<p>The CUDA <code>cp.async</code> instruction starts a copy from global to shared memory. Threads can do other work while the transfer runs and must wait for completion before reading the copy.</p>" },
+    "nvrtc": { title: "NVIDIA runtime compiler (NVRTC)", html: "<p>Compiles CUDA C++ source supplied as a string by a running program. The application can load the compiled kernel through the CUDA driver.</p>" },
+    "ptx-emit": { title: "Direct PTX generation", html: "<p>Writes lookup instructions in NVIDIA's PTX virtual instruction set with table constants embedded. The CUDA driver translates PTX into machine code for the GPU.</p>" },
+    "nvrtc-vs-ptx": { title: "CUDA runtime compilation paths", html: "<p>NVRTC can compile a CUDA C++ kernel into PTX. A direct emitter produces PTX itself, skipping the CUDA C++ compilation step. The driver can load either PTX output.</p>" },
+    "warp-divergence": { title: "Warp divergence", html: "<p>Threads in a CUDA warp take different paths through a branch or finish a loop at different times. Some lanes then sit idle while others execute their remaining instructions.</p>" },
+    "32b-sector": { title: "32-byte memory sector", html: "<p>A unit used to service memory requests on NVIDIA GPUs. Eight consecutive 32-bit values starting at a 32-byte boundary occupy a single sector.</p>" },
+    "l2-rop-atomic": { title: "Atomic reduction in GPU L2", html: "<p>The GPU can perform supported global memory updates such as integer addition in the L2 cache system. Concurrent updates to the same word preserve each contribution.</p>" },
+    "cooperative-grid": { title: "Cooperative CUDA grid", html: "<p>A cooperatively launched kernel can synchronize all its thread blocks at a grid barrier. A graph solver can use that barrier between peeling rounds inside one kernel.</p>" },
+    "dual-atomicmin": { title: "Two sets of atomic minimum claims", html: "<p>Parallel pilot proposals compete for both target slots and the buckets they would displace. Each proposal must win every required claim before it can commit its changes.</p>" },
+
+    // Windows interfaces, tracing and source conventions
+    "cutler-normal-form": { title: "Cutler Normal Form", html: "<p>The Windows NT style used in PerfectHash C code. It uses PascalCase identifiers, declarations at the top of each block and one annotated function parameter per line.</p>" },
+    "hresult": { title: "HRESULT status code", html: "<p>A 32-bit result code whose high bit indicates failure. Use <code>SUCCEEDED</code> or <code>FAILED</code> to check it, since successful calls can return nonzero values.</p>" },
+    "facility-itf": { title: "Interface facility (FACILITY_ITF)", html: "<p>The facility field of an HRESULT identifies the source of a status code. PerfectHash uses facility 4 for interface-specific codes and names them in <code>PerfectHashErrors.h</code>.</p>" },
+    "sal-annotations": { title: "Source Annotation Language (SAL)", html: "<p>Annotations describe a C function's expectations for callers and static analysis tools. For example, <code>_In_reads_(Count)</code> requires a readable array of Count elements.</p>" },
+    "com-vtbl": { title: "COM virtual function table", html: "<p>A COM-style interface points to an ordered table of method pointers. In C, <code>Object-&gt;Vtbl-&gt;Release(Object)</code> calls the release method for that instance.</p>" },
+    "perfecthash-compat": { title: "PerfectHash compatibility layer", html: "<p><code>PerfectHashCompat.h</code> and its implementation provide Windows-style types and operations on other platforms, allowing the core solver to share code across operating systems.</p>" },
+    "etw": { title: "Event Tracing for Windows (ETW)", html: "<p>Windows providers emit timestamped events to trace sessions. PerfectHash events can show when graph construction, assignment and verification ran.</p>" },
+    "xperf": { title: "Xperf trace tool", html: "<p>A Windows Performance Toolkit command-line tool for recording and processing ETW traces. A saved ETL trace can be inspected in Windows Performance Analyzer.</p>" },
+    "wpa": { title: "Windows Performance Analyzer (WPA)", html: "<p>A graphical trace viewer. Align application events with CPU samples and thread scheduling on a timeline to see where a solve spent its time.</p>" },
+    "activity-guid": { title: "ETW activity ID", html: "<p>A 128-bit identifier that groups events belonging to one operation. Events that share an activity ID can be followed across threads in a trace.</p>" },
+    "guardcf": { title: "Control Flow Guard (GuardCF)", html: "<p>Windows uses compiler and linker metadata to check indirect call targets. A module's Guard CF function table lists valid targets by their relative addresses.</p>" },
+    "rva": { title: "Relative virtual address (RVA)", html: "<p>Subtract a loaded module's base address from a function's virtual address. The resulting offset identifies the same function when that image loads at a different base.</p>" },
+    "function-hook": { title: "Function entry hook", html: "<p>An instrumented function invokes a callback at entry. The PerfectHash hook can use a function's relative address to find and update its call counter.</p>" },
+    "file-work-table": { title: "File work table", html: "<p>The macro table in <code>PerfectHashFileWork.h</code> lists generated files and streams. Its entries drive file IDs, naming and the callbacks that prepare and save each output.</p>" },
+  };
+
+  function registerGlossary() {
+    const controller = globalThis.PerfectHashTooltips;
+    if (!controller) return;
+    // Preserve more detailed definitions from a page-specific catalog.
+    const existing = controller.getRegistry?.() ?? {};
+    const terms = Object.entries(globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS);
+    controller.register(Object.fromEntries(terms.filter(([key]) => !existing[key])));
+  }
+
+  if (globalThis.PerfectHashTooltips) {
+    registerGlossary();
+  } else if (typeof document !== "undefined" && document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", registerGlossary, { once: true });
+  }
+})();

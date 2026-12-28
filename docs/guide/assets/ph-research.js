@@ -114,15 +114,21 @@
       ? params.get("view")
       : "chronology";
 
-    const isMobileViewport = window.matchMedia("(max-width: 1050px)").matches;
-    const startWithPrimedReader = !isMobileViewport;
+    const readerOpenByDefault = !window.matchMedia("(max-width: 1050px)").matches;
+    const startWithPrimedReader = params.get("reader") === "open" ||
+      (readerOpenByDefault && params.get("reader") !== "closed");
+    const initialFoundations = initialView === "foundations";
+    const contract = params.get(initialFoundations ? "timelineContract" : "contract");
+    const sotaContract = params.get(initialFoundations ? "contract" : "sota");
+    const pillars = catalog.foundations || [];
 
     const state = {
       view: initialView,
       era: params.get("era") || "all",
       topic: params.get("topic") || "all",
-      contract: params.get("contract") || "all",
-      sotaContract: "all",
+      contract: catalog.contracts?.some((c) => c.id === contract) ? contract : "all",
+      sotaContract: catalog.sota_matrix?.some((r) => r.contract_id === sotaContract) ? sotaContract : "all",
+      pillar: pillars.find((item) => item.id === params.get("pillar"))?.id || "all",
       query: params.get("q") || "",
       readerOpen: startWithPrimedReader,
       readerWidthPct: 48,
@@ -131,6 +137,8 @@
       currentRawPdfHref: "",
       currentOpenHref: "",
       currentShareHref: "",
+      readerSource: null,
+      currentSourceHref: "",
       currentLabel: "",
       currentKind: "",
       hasLoadedAnySource: false,
@@ -143,9 +151,13 @@
       document.body.classList.add("ph-reader-closed");
     }
 
+    function paperPage(paperId, value) {
+      const page = Math.max(1, Math.floor(Number(value) || 1));
+      return Math.min(papersById[paperId]?.pages || Infinity, page);
+    }
+
     function paperHref(paperId, page = 1) {
-      const p = Math.max(1, Number(page) || 1);
-      return `papers/${encodeURIComponent(paperId)}.pdf#page=${p}`;
+      return `papers/${encodeURIComponent(paperId)}.pdf#page=${paperPage(paperId, page)}`;
     }
 
     function exhibitHref(exhibitId) {
@@ -200,32 +212,33 @@
 
     function syncUrlState() {
       const next = new URL(window.location.href);
-      if (state.view === "chronology") {
-        next.searchParams.delete("view");
-      } else {
-        next.searchParams.set("view", state.view);
+      function set(name, value) {
+        if (value) next.searchParams.set(name, value);
+        else next.searchParams.delete(name);
       }
-      if (state.era && state.era !== "all") {
-        next.searchParams.set("era", state.era);
-      } else {
-        next.searchParams.delete("era");
+      set("view", state.view !== "chronology" && state.view);
+      set("era", state.era !== "all" && state.era);
+      set("topic", state.topic !== "all" && state.topic);
+      // The timeline and the foundations leaderboard filter independently.
+      const foundations = state.view === "foundations";
+      const activeContract = foundations ? state.sotaContract : state.contract;
+      set("contract", activeContract !== "all" && activeContract);
+      set("timelineContract", foundations && state.contract !== "all" && state.contract);
+      set("sota", !foundations && state.sotaContract !== "all" && state.sotaContract);
+      set("pillar", state.pillar !== "all" && state.pillar);
+      set("q", state.query.trim());
+
+      const source = state.readerOpen && state.readerSource;
+      set("doc", source?.paper || source?.exhibit);
+      set("page", source?.page);
+      next.searchParams.delete("exhibit");
+      const readerMode = state.readerOpen ? "open" : "closed";
+      set("reader", !source && state.readerOpen !== readerOpenByDefault && readerMode);
+      set("readerWidth", state.readerWidthPct !== 48 && state.readerWidthPct);
+      if (source) state.currentShareHref = next.href;
+      if (next.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", next);
       }
-      if (state.topic && state.topic !== "all") {
-        next.searchParams.set("topic", state.topic);
-      } else {
-        next.searchParams.delete("topic");
-      }
-      if (state.contract && state.contract !== "all") {
-        next.searchParams.set("contract", state.contract);
-      } else {
-        next.searchParams.delete("contract");
-      }
-      if (state.query.trim()) {
-        next.searchParams.set("q", state.query.trim());
-      } else {
-        next.searchParams.delete("q");
-      }
-      window.history.replaceState(null, "", next.toString());
     }
 
     function renderSourcePill(cite) {
@@ -588,7 +601,14 @@
     }
 
     function renderFoundationsView() {
-      const cards = (catalog.foundations || [])
+      const pillarPills = [{ id: "all", pillar_tag: "All pillars" }, ...pillars]
+        .map((item) => `<button type="button" class="ph-filter-pill"
+          data-phr-pillar="${escapeHtml(item.id)}" aria-pressed="${item.id === state.pillar}">${escapeHtml(
+            item.pillar_tag
+          )}</button>`)
+        .join("");
+      const cards = pillars
+        .filter((item) => state.pillar === "all" || state.pillar === item.id)
         .map((pillar) => {
           const cites = (pillar.citations || []).map(renderSourcePill).join("");
           const repos = (pillar.links || [])
@@ -626,6 +646,9 @@
       return `
         ${catalog.foundations_intro_html || ""}
         ${renderSotaBenchmarkExplorer()}
+        <div class="ph-filter-panel">
+          <div class="ph-filter-row" role="group" aria-label="Filter by pillar">${pillarPills}</div>
+        </div>
         <div class="ph-entry-list">${cards}</div>
       `;
     }
@@ -826,11 +849,12 @@
     let activeSourceEl = null;
     const boundFrameDocs = new WeakSet();
 
-    function setReaderWidth(pct) {
-      const clamped = Math.max(26, Math.min(70, pct));
+    function setReaderWidth(pct, persist = true) {
+      const clamped = Math.round(Math.max(26, Math.min(70, pct)) * 100) / 100;
       state.readerWidthPct = clamped;
       workspace.style.setProperty("--ph-reader-size", `${clamped}%`);
       resizer.setAttribute("aria-valuenow", String(Math.round(clamped)));
+      if (persist) syncUrlState();
     }
 
     function findViewportAnchor(preferredEl = null) {
@@ -875,6 +899,7 @@
       } else {
         apply();
       }
+      syncUrlState();
     }
 
     function closeReaderPane(restoreFocus = true) {
@@ -891,6 +916,7 @@
       } else {
         apply();
       }
+      syncUrlState();
       if (restoreFocus) {
         const target =
           activeSourceEl && activeSourceEl.isConnected ? activeSourceEl : reopenBtn;
@@ -914,6 +940,28 @@
       });
     }
 
+    function bindPdfPageChanges(doc) {
+      const app = doc.defaultView.PDFViewerApplication;
+      if (!app) return;
+      // Initialization can finish after the iframe's load event. Ignore the
+      // temporary first page while PDF.js is applying the requested fragment.
+      app.initializedPromise.then(() => {
+        app.eventBus.on("pagechanging", ({ pageNumber }) => {
+          const source = state.readerSource;
+          if (!source?.paper || doc !== frame.contentDocument || !app.isInitialViewSet ||
+              pageNumber === source.page || !Number.isInteger(pageNumber)) return;
+          source.page = paperPage(source.paper, pageNumber);
+          const href = paperHref(source.paper, source.page);
+          state.currentSourceHref = new URL(href, window.location.href).href;
+          state.currentOpenHref = normalizePaneTarget(href).viewerHref;
+          state.currentViewerSrc = state.currentOpenHref;
+          openSepLink.href = state.currentOpenHref;
+          markActiveLinks(state.currentSourceHref);
+          syncUrlState();
+        });
+      }, () => { /* Keep the requested citation if the viewer fails to load. */ });
+    }
+
     function bindEmbeddedHtmlSources() {
       let doc;
       try {
@@ -926,6 +974,8 @@
       }
       try {
         if (new URL(doc.URL).pathname.endsWith("/pdf-viewer/web/viewer.html")) {
+          boundFrameDocs.add(doc);
+          bindPdfPageChanges(doc);
           return;
         }
       } catch (_err) {
@@ -978,28 +1028,23 @@
       state.currentOpenHref = norm.viewerHref;
       state.currentRawPdfHref = norm.rawPdfHref;
 
-      const shareUrl = new URL(window.location.href);
-      shareUrl.searchParams.delete("doc");
-      shareUrl.searchParams.delete("page");
-      shareUrl.searchParams.delete("exhibit");
-      const srcPaperId = triggerEl && triggerEl.getAttribute ? triggerEl.getAttribute("data-source-id") : null;
-      const srcPage = triggerEl && triggerEl.getAttribute ? triggerEl.getAttribute("data-page") : null;
-      const srcExhibitId = triggerEl && triggerEl.getAttribute ? triggerEl.getAttribute("data-exhibit-id") : null;
-      if (srcPaperId) {
-        shareUrl.searchParams.set("doc", srcPaperId);
-        if (srcPage && Number(srcPage) > 1) {
-          shareUrl.searchParams.set("page", srcPage);
-        }
-        state.currentShareHref = shareUrl.toString();
-      } else if (srcExhibitId) {
-        shareUrl.searchParams.set("exhibit", srcExhibitId);
-        state.currentShareHref = shareUrl.toString();
-      } else {
-        state.currentShareHref = norm.viewerHref;
+      // Use the actual destination, including PDF links inside HTML exhibits.
+      // In that case the trigger in the parent still points at the exhibit.
+      state.currentSourceHref = new URL(rawHref, window.location.href).href;
+      state.currentShareHref = norm.viewerHref;
+      state.readerSource = null;
+      const target = new URL(norm.rawPdfHref || norm.viewerHref, norm.viewerHref);
+      const paper = target.pathname.match(/\/papers\/([\w-]+)\.pdf$/i)?.[1];
+      const exhibit = target.pathname.match(/\/exhibits\/([\w-]+)\.html$/i)?.[1];
+      if (paper && Object.hasOwn(papersById, paper)) {
+        const page = new URLSearchParams(norm.hash.slice(1)).get("page");
+        state.readerSource = { paper, page: paperPage(paper, page) };
+      } else if (exhibit) {
+        state.readerSource = { exhibit };
       }
 
       showReaderPane(activeSourceEl);
-      markActiveLinks(new URL(rawHref, window.location.href).href);
+      markActiveLinks(state.currentSourceHref);
 
       if (emptyState) emptyState.hidden = true;
       frame.hidden = false;
@@ -1076,9 +1121,7 @@
         );
       });
       bindViewListeners();
-      if (state.currentOpenHref && activeSourceEl) {
-        markActiveLinks(activeSourceEl.href);
-      }
+      if (state.currentSourceHref) markActiveLinks(state.currentSourceHref);
       if (preserveSearchFocus) {
         const nextInp = viewBody.querySelector("#phr-search");
         if (nextInp) {
@@ -1106,6 +1149,9 @@
           state.query = "";
           needsRender = true;
         }
+      } else if (targetView === "foundations" && state.pillar !== "all" && state.pillar !== entryId) {
+        state.pillar = "all";
+        needsRender = true;
       }
       if (needsRender) {
         updateViewDom(false);
@@ -1118,6 +1164,10 @@
             : `novel-${entryId}`;
       const el = document.getElementById(domId) || document.getElementById(entryId);
       if (el) {
+        const next = new URL(window.location.href);
+        next.hash = el.id;
+        window.history.replaceState(window.history.state, "", next);
+        if (state.readerSource) state.currentShareHref = next.href;
         host.querySelectorAll(".ph-entry-card.is-highlighted").forEach((c) =>
           c.classList.remove("is-highlighted")
         );
@@ -1159,6 +1209,13 @@
       viewBody.querySelectorAll("[data-phr-sota-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.sotaContract = btn.getAttribute("data-phr-sota-tab") || "all";
+          updateViewDom(false);
+        });
+      });
+
+      viewBody.querySelectorAll("[data-phr-pillar]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.pillar = btn.dataset.phrPillar;
           updateViewDom(false);
         });
       });
@@ -1263,7 +1320,7 @@
     reopenBtn.addEventListener("click", () => showReaderPane());
 
     copyLinkBtn.addEventListener("click", async () => {
-      const linkToCopy = state.currentShareHref || state.currentOpenHref;
+      const linkToCopy = state.readerSource ? window.location.href : state.currentOpenHref;
       if (!linkToCopy) return;
       statusRow.hidden = false;
       try {
@@ -1289,9 +1346,10 @@
         const bounds = workspace.getBoundingClientRect();
         if (bounds.width <= 0) return;
         const pct = ((bounds.right - ptr.clientX) / bounds.width) * 100;
-        setReaderWidth(pct);
+        setReaderWidth(pct, false);
       };
       const onEnd = () => {
+        syncUrlState();
         document.body.classList.remove("ph-resizing-reader");
         resizer.removeEventListener("pointermove", onMove);
         resizer.removeEventListener("pointerup", onEnd);
@@ -1337,17 +1395,27 @@
 
     bindViewListeners();
 
-    // Honor optional deep-link query params (?doc=<paper_id>&page=<n> or ?exhibit=<id>)
+    // Honor doc=<id> for both papers and exhibits, plus legacy exhibit=<id>.
+    const width = Number(params.get("readerWidth"));
+    if (width && Number.isFinite(width)) setReaderWidth(width, false);
     const initDoc = params.get("doc");
-    const initPage = Number(params.get("page")) || 1;
-    const initExhibit = params.get("exhibit");
-    if (initDoc && papersById[initDoc]) {
+    if (initDoc && Object.hasOwn(papersById, initDoc)) {
+      const initPage = paperPage(initDoc, params.get("page"));
       openSourceInReader(
         paperHref(initDoc, initPage),
         `${papersById[initDoc].year} · ${initDoc} (p. ${initPage})`
       );
-    } else if (initExhibit) {
-      openSourceInReader(exhibitHref(initExhibit), `Code Exhibit · ${initExhibit}`);
+    } else if (initDoc || params.get("exhibit")) {
+      const initExhibit = params.get("exhibit") || initDoc;
+      const matches = (cite) => cite.exhibit_id === initExhibit;
+      const knownExhibit = catalog.quick_exhibits?.some(matches) ||
+        catalog.chronology?.some((item) =>
+          item.primary_exhibit_id === initExhibit || item.citations?.some(matches)) ||
+        catalog.foundations?.some((pillar) => pillar.citations?.some(matches)) ||
+        catalog.novel?.some((item) => item.closest_prior_citations?.some(matches));
+      if (knownExhibit) {
+        openSourceInReader(exhibitHref(initExhibit), `Code Exhibit · ${initExhibit}`);
+      }
     }
 
     if (window.location.hash && window.location.hash.length > 1) {

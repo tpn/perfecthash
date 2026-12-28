@@ -14,3 +14,10 @@ $code-bg: #1c2430;
 $code-color: #7dd3fc;
 $code-block-bg: #161b22;
 $border-color: #2d3848;
+$ph-muted: #a8b6c6;
+$ph-severity-colors: (
+  "Success": #75dfa5,
+  "Informational": #7dd3fc,
+  "Warning": #f7cd74,
+  "Fail": #ffa3a3,
+);

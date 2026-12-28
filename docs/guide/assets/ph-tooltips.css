@@ -25,7 +25,12 @@ html[data-bs-theme="dark"] .ph-term-tip {
 .ph-term-tip:focus-visible,
 .ph-term-tip[aria-expanded="true"] {
   background-color: rgba(11, 114, 133, 0.14);
-  outline: none;
+}
+
+.ph-term-tip:focus-visible,
+.ph-tip-popover :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 body.quarto-dark .ph-term-tip:hover,
@@ -56,6 +61,7 @@ html[data-bs-theme="dark"] .ph-heading-tip {
   width: min(500px, calc(100vw - 24px));
   max-height: min(80vh, 560px);
   overflow-y: auto;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
   background: #ffffff;
   color: #1b2430;
@@ -133,6 +139,11 @@ html[data-bs-theme="dark"] .ph-tip-eyebrow {
 
 .ph-tip-body p:last-child {
   margin-bottom: 0;
+}
+
+.ph-tip-body a {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
 }
 
 .ph-tip-body ul {
