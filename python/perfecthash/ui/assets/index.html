@@ -17,6 +17,10 @@
       PerfectHash <i>/</i> <strong>Scope</strong>
     </h1>
     <span id="runtime"></span>
+    <button id="target-btn" hidden aria-haspopup="dialog" aria-controls="target-dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+      Target / PDB
+    </button>
     <div class="spacer"></div>
     <span id="fps">— FPS</span>
     <button id="pause" hidden></button>
@@ -31,6 +35,23 @@
       </svg>
     </button>
   </header>
+  <section id="live-controls" hidden aria-label="Live capture">
+    <span id="target-status"></span>
+    <div class="buttons" role="group" aria-label="Counter mode">
+      <button data-counter-mode="interlocked">Interlocked</button>
+      <button data-counter-mode="striped">TEB-Striped</button>
+      <button data-counter-mode="ring_simd">Ring + SIMD</button>
+    </div>
+    <div class="buttons" role="group" aria-label="Granularity">
+      <button data-granularity="entry">Entry Counts</button>
+      <button data-granularity="entry_exit">Entry + Exit (RDTSC)</button>
+    </div>
+    <span id="hook-status" tabindex="0"></span>
+    <span id="event-rate"></span>
+    <span id="ring-drops"></span>
+    <span id="drain-time"></span>
+    <button id="detach">Unhook &amp; Detach</button>
+  </section>
   <nav aria-label="Display settings">
     <label>Group
       <select id="grouping">
@@ -91,12 +112,72 @@
         <span id="phase"></span>
         <div id="entropy"></div>
       </div>
-      <div class="head">
+      <div id="inspector-tabs" class="buttons" hidden role="group" aria-label="Hitch inspector view">
+        <button id="show-spikes" aria-pressed="true">Count Spikes</button>
+        <button id="show-durations" aria-pressed="false" title="Rankings across the capture">Call Durations</button>
+      </div>
+      <div id="count-head" class="head">
         <span>Function</span><span>Count / EMA</span><span>Δ</span>
+      </div>
+      <div id="duration-head" class="head" hidden>
+        <span>Mean / Max</span><span>Total ms</span><span>Calls</span>
       </div>
       <ol id="spikes"></ol>
     </aside>
   </main>
+  <dialog id="target-dialog" aria-labelledby="setup-title">
+    <div class="titlebar">
+      <h2 id="setup-title">Target Process &amp; .pdb Setup</h2>
+      <div class="spacer"></div>
+      <button id="target-close" aria-label="Close setup">×</button>
+    </div>
+    <section>
+      <div class="table-tools">
+        <h3 id="process-title">Running processes</h3>
+        <input id="proc-search" type="search" aria-label="Filter processes" placeholder="Filter by name or PID" autofocus>
+        <button id="proc-refresh">Refresh</button>
+      </div>
+      <div class="table-scroll">
+        <table aria-labelledby="process-title">
+          <thead><tr><th>PID</th><th>Process</th><th>Arch</th><th>Executable path</th></tr></thead>
+          <tbody id="processes"></tbody>
+        </table>
+      </div>
+      <div class="table-tools">
+        <h3 id="module-title">Loaded modules &amp; symbols</h3>
+        <span id="selected-process"></span>
+      </div>
+      <div class="table-scroll">
+        <table aria-labelledby="module-title">
+          <thead><tr><th>Include</th><th>Module</th><th>Base VA / Size</th><th>Named / Total</th><th>Symbols</th><th class="pdb-tools">Manual .pdb path</th></tr></thead>
+          <tbody id="modules"></tbody>
+        </table>
+      </div>
+    </section>
+    <form id="capture-form">
+      <label>Backend<select id="backend"></select></label>
+      <label>Counter mode<select id="counter-mode"></select></label>
+      <label>Granularity<select id="granularity"></select></label>
+      <label>Symbol filter<input id="symbol-filter" placeholder="All symbols"></label>
+      <label>Max functions<input id="max-functions" type="number" min="1" max="4294967295" required value="16384"></label>
+      <label>Epoch (ms)<input id="epoch-ms" type="number" min="1" max="4294967295" required value="10"></label>
+      <button id="capture-start" disabled>Start Live Capture</button>
+    </form>
+  </dialog>
+  <template id="module-row">
+    <tr>
+      <td><input class="include" type="checkbox"></td>
+      <td class="module-name"></td><td class="address"></td><td class="named"></td>
+      <td><span class="pdb-badge"></span></td>
+      <td class="pdb-tools">
+        <form>
+          <input class="pdb-path" required placeholder="Path on target host">
+          <label title="Allow a GUID or age mismatch"><input class="force" type="checkbox">Force</label>
+          <button class="associate">Associate .pdb</button>
+        </form>
+      </td>
+    </tr>
+  </template>
   <template id="pane">
     <section class="pane">
       <div class="chartTitle">

@@ -14,16 +14,27 @@ const rate = m => m.duration_ns ? m.total_events * 1e9 / m.duration_ns : 0;
 const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
 const peak = columns => columns.reduce((a, b) =>
   !a || a.meta.top_spike_delta < b.meta.top_spike_delta ? b : a, null);
-const notice = error => set($("#notice"), String(error));
+const notice = error => set($("#notice"), error.message ?? String(error));
 const panes = [];
 let mode, rows, labels, origin = 0, end = 0, view, hover, selection, drag;
 let paused = false, dirty = true, socket, retry, generation = 0;
+let capabilities, capture, sessionId, rateSample, statusRevision = 0;
 const invalidate = () => { dirty = true; };
 
 async function request(url, options) {
   const response = await fetch(url, options);
-  if (!response.ok) throw Error(`${url} · HTTP ${response.status}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw Error(body?.error || `${url} · HTTP ${response.status}`);
+  }
   return response;
+}
+
+async function api(url, body) {
+  const response = await request(url, body && {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  });
+  return response.json();
 }
 
 // The JSON prefix need not end on a four-byte boundary.
@@ -84,7 +95,7 @@ async function load(id, hello) {
     if (p.columns.length <= CAPACITY) for (const c of p.columns) upload(p, c.idx, c);
     end = Math.max(end, origin + p.columns.length);
   }
-  notice("");
+  if (!$("#target-dialog").open) notice("");
   if (!paused) view = null;
   invalidate();
   if (!selection || (!paused && (!hello || selection.idx < origin))) inspectPeak();
@@ -92,10 +103,11 @@ async function load(id, hello) {
 
 // Subscribe before the initial GET. Ignore the overlap and resync on gaps.
 function connect() {
-  const id = ++generation;
+  let id = ++generation;
   clearTimeout(retry);
   socket?.close();
-  if (mode !== "live" || paused) {
+  // Controller sessions still need reset and status messages during replay.
+  if (!capabilities && (mode !== "live" || paused)) {
     load(id).catch(notice);
     return;
   }
@@ -122,6 +134,7 @@ function connect() {
   ws.onmessage = async ({data}) => {
     if (id !== generation) return;
     if (typeof data !== "string") {
+      if (!pending && (paused || mode !== "live")) return;
       document.body.dataset.frames = String(+document.body.dataset.frames + 1);
       if (pending) return pending.push(data);
       append(data);
@@ -129,10 +142,33 @@ function connect() {
       return;
     }
     const control = JSON.parse(data);
-    if (control.type !== "hello") return;
+    if (control.type === "capture_status") return receiveStatus(control.status);
+    if (control.type === "reset") {
+      id = ++generation;
+      pending = [];
+      refreshAt = Infinity;
+      awaitingActivity = false;
+      clearSession();
+    } else if (control.type !== "hello") return;
+    const token = id;
     try {
-      await load(id, control);
-      if (id !== generation) return;
+      if (capabilities || control.type === "reset") {
+        // A reset may have happened while disconnected, or while loading a
+        // previous snapshot. Never replay pending columns across sessions.
+        const revision = ++statusRevision;
+        const meta = await api("/api/meta");
+        if (token !== generation) return;
+        if (control.type === "hello" && sessionId !== meta.session_id) clearSession();
+        // A status broadcast can overtake an earlier HTTP snapshot.
+        if (revision !== statusRevision) meta.capture_status = capture;
+        applyMeta(meta);
+      }
+      await load(token, mode === "live" && !paused ? control : null);
+      if (token !== generation) return;
+      if (paused || mode !== "live") {
+        pending = null;
+        return;
+      }
       for (const buffer of pending) append(buffer);
       pending = null;
       if ($("#grouping").value === "hot") {
@@ -144,6 +180,7 @@ function connect() {
         if (end >= refreshAt || (first && first.idx >= control.anchor)) connect();
       }
     } catch (error) {
+      if (token !== generation) return;
       notice(error);
       ws.close();
     }
@@ -160,6 +197,7 @@ function pause(value) {
   set($("#pause"), paused ? "▶ Resume" : "Ⅱ Pause");
   set($("#mode"), paused ? "Paused" : mode);
   if (paused) {
+    if (capabilities) return; // Ignore new columns but keep the controls live.
     generation++;
     clearTimeout(retry);
     socket?.close();
@@ -178,6 +216,44 @@ function inspectPeak() {
   else if (p === panes[0] && panes[1]?.columns.length) inspect(panes[1], peak(visible(panes[1])).idx);
 }
 
+let spikes = [], durations = [], showDurations = false;
+const latency = ns => ns >= 1e6 ? (ns / 1e6).toFixed(2) + " ms" :
+  ns >= 1e3 ? (ns / 1e3).toFixed(2) + " µs" : ns.toFixed(1) + " ns";
+
+function renderInspector(durationView) {
+  showDurations = durationView && durations.length > 0;
+  $("#inspector-tabs").hidden = !durations.length;
+  $("#show-durations").setAttribute("aria-pressed", showDurations);
+  $("#show-spikes").setAttribute("aria-pressed", !showDurations);
+  $("#duration-head").hidden = !showDurations;
+  $("#count-head").hidden = showDurations;
+  const list = $("#spikes");
+  list.replaceChildren();
+  for (const s of showDurations ? durations : spikes) {
+    const li = document.createElement("li");
+    const add = (tag, value) => {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      return li.appendChild(node);
+    };
+    if (showDurations) {
+      add("strong", s.symbol).className = "duration-symbol";
+      add("span", `${latency(s.mean_ns)} / ${latency(s.max_ns)}`).className = "latency";
+      add("b", (s.total_ns / 1e6).toFixed(3)).title = latency(s.total_ns);
+      add("span", s.call_count.toLocaleString("en"));
+      add("small", `${s.module} · VA ${s.entry_va} · Capture ranking`);
+    } else {
+      add("strong", s.symbol);
+      add("span", `${s.count} / ${s.prior_ema.toFixed(1)}`);
+      add("b", signed(s.delta)).className = "delta";
+      const page = "0x" + (BigInt(s.entry_va) >> 12n).toString(16);
+      add("small", `${s.module} · VA ${s.entry_va} · ${s.byte_size} B\nPage ${page} · ${s.pages_4k} × 4 KiB · ${s.sigma.toFixed(2)}σ`);
+    }
+    list.append(li);
+  }
+  if (selection && !list.children.length) set(list, "No active functions in this epoch.");
+}
+
 async function inspect(pane, idx) {
   const current = selection = {pane, idx};
   invalidate();
@@ -185,28 +261,17 @@ async function inspect(pane, idx) {
   set($("#epoch"), `${side}Epoch ${idx}`);
   set($("#phase"), "");
   set($("#entropy"), "");
-  $("#spikes").replaceChildren();
+  spikes = [];
+  if (!showDurations) $("#spikes").replaceChildren();
   try {
-    const res = await request(`/api/epoch/${idx}/spikes?top=25&side=${pane.side}`);
-    const {epoch, spikes} = await res.json();
+    const result = await api(`/api/epoch/${idx}/spikes?top=25&side=${pane.side}`);
     if (selection !== current) return;
+    const {epoch} = result;
     set($("#phase"), "Phase " + epoch.phase_id);
     set($("#entropy"), `${ms(epoch.start_ns)} · ${epoch.entropy_bits.toFixed(2)} bits · ${epoch.total_events.toLocaleString("en")} events`);
-    for (const s of spikes) {
-      const li = document.createElement("li");
-      const add = (tag, value) => {
-        const node = document.createElement(tag);
-        node.textContent = value;
-        return li.appendChild(node);
-      };
-      add("strong", s.symbol);
-      add("span", `${s.count} / ${s.prior_ema.toFixed(1)}`);
-      add("b", signed(s.delta)).className = "delta";
-      const page = "0x" + (BigInt(s.entry_va) >> 12n).toString(16);
-      add("small", `${s.module} · VA ${s.entry_va} · ${s.byte_size} B\nPage ${page} · ${s.pages_4k} × 4 KiB · ${s.sigma.toFixed(2)}σ`);
-      $("#spikes").append(li);
-    }
-    if (!spikes.length) set($("#spikes"), "No active functions in this epoch.");
+    spikes = result.spikes;
+    if (result.top_durations?.length) durations = result.top_durations;
+    renderInspector(showDurations);
   } catch (error) {
     if (selection === current) notice(error);
   }
@@ -458,22 +523,305 @@ async function download(button) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-async function start() {
-  const meta = await (await request("/api/meta")).json();
-  document.body.dataset.frames = "0";
+const dialog = $("#target-dialog");
+const backends = {hook: "Live Function Hooks (Detours x64)", pss: "Zero-Patch Sampling", perf: "Linux perf"};
+const badges = {matched: "Matched PDB", missing: "Missing PDB", mismatch: "Mismatch",
+  forced: "Forced PDB", dwarf: "DWARF", none: "None"};
+let target, searchTimer, processQuery = 0, busy = false;
+
+function updateSetup() {
+  const hook = $("#backend").value === "hook";
+  $("#counter-mode").disabled = $("#granularity").disabled = !hook;
+  $("#capture-start").disabled = busy || capture.active || !$("#backend").value ||
+    !target || !$("#modules .include:checked") || !!$("#modules .associate:disabled");
+}
+
+function moduleRow(item, included) {
+  const row = $("#module-row").content.firstElementChild.cloneNode(true);
+  const find = selector => row.querySelector(selector);
+  const checkbox = find(".include");
+  checkbox.checked = included;
+  checkbox.value = item.path;
+  checkbox.setAttribute("aria-label", "Include " + item.name);
+  set(find(".module-name"), item.name);
+  find(".module-name").title = item.path;
+  set(find(".address"), `0x${item.base_va.toString(16)}\n${item.byte_size.toLocaleString("en")} B`);
+  set(find(".named"), `${item.named_function_count} / ${item.function_count}`);
+  const badge = find(".pdb-badge");
+  set(badge, badges[item.pdb_status] ?? item.pdb_status);
+  badge.dataset.state = item.pdb_status;
+  badge.title = item.resolved_pdb_path || item.embedded_pdb_path;
+  const path = find(".pdb-path");
+  path.setAttribute("aria-label", ".pdb path for " + item.name);
+  path.value = badge.title;
+  find("form").onsubmit = async event => {
+    event.preventDefault();
+    const button = find(".associate");
+    if (button.disabled || busy) return;
+    button.disabled = true;
+    updateSetup();
+    notice("");
+    try {
+      const result = await api(`/api/process/${target.pid}/pdb`, {
+        module_path: item.path, pdb_path: path.value.trim(), force: find(".force").checked,
+      });
+      row.replaceWith(moduleRow(result.module, checkbox.checked));
+    } catch (error) {
+      if (dialog.open && row.isConnected) notice(error);
+    } finally {
+      button.disabled = false;
+      updateSetup();
+    }
+  };
+  return row;
+}
+
+function placeholder(table, message) {
+  const body = $(table);
+  body.replaceChildren();
+  const cell = body.insertRow().insertCell();
+  cell.colSpan = table === "#processes" ? 4 : 6;
+  cell.className = "empty";
+  set(cell, message);
+}
+
+async function selectProcess(process, button) {
+  const selected = target = {pid: process.pid};
+  notice("");
+  for (const b of $("#processes").querySelectorAll("button")) b.setAttribute("aria-pressed", b === button);
+  set($("#selected-process"), `${process.name} · PID ${process.pid}`);
+  placeholder("#modules", "Reading modules…");
+  updateSetup();
+  try {
+    const {modules} = await api(`/api/process/${process.pid}/modules`);
+    if (target !== selected) return;
+    if (!modules.length) return placeholder("#modules", "No modules available.");
+    $("#modules").replaceChildren(...modules.map((m, i) => moduleRow(m, i === 0)));
+    updateSetup();
+  } catch (error) {
+    if (target !== selected) return;
+    placeholder("#modules", "Could not read modules.");
+    notice(error);
+  }
+}
+
+function queryProcesses(delay = 0) {
+  target = null;
+  notice("");
+  set($("#selected-process"), "");
+  placeholder("#processes", "Finding processes…");
+  placeholder("#modules", "Select a process to inspect its modules.");
+  updateSetup();
+  const query = ++processQuery;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    try {
+      const {processes} = await api("/api/processes?q=" + encodeURIComponent($("#proc-search").value));
+      if (query !== processQuery) return;
+      if (!processes.length) return placeholder("#processes", "No matching processes.");
+      $("#processes").replaceChildren();
+      for (const process of processes) {
+        const row = $("#processes").insertRow();
+        row.dataset.pid = process.pid;
+        set(row.insertCell(), String(process.pid));
+        const button = document.createElement("button");
+        button.disabled = !process.attachable || process.is_self;
+        button.setAttribute("aria-pressed", false);
+        set(button, process.name);
+        row.insertCell().append(button);
+        set(row.insertCell(), process.arch);
+        const path = row.insertCell();
+        path.className = "path";
+        path.title = process.exe_path;
+        set(path, process.exe_path);
+        if (!button.disabled) row.onclick = () => selectProcess(process, button);
+      }
+    } catch (error) {
+      if (query !== processQuery) return;
+      placeholder("#processes", "Could not list processes.");
+      notice(error);
+    }
+  }, delay);
+}
+
+function renderStatus(status) {
+  const hook = status.capture_backend === "hook";
+  $("#live-controls").hidden = !status.active && !status.pid;
+  set($("#target-status"), `${status.active ? "PID" : "Detached · PID"} ${status.pid ?? "—"} / ${status.target_name}`);
+  $("#target-status").title = status.message;
+  set($("#hook-status"), hook ? `Hooked ${status.hooked_functions} (${status.skipped_functions} skipped)` :
+    backends[status.capture_backend] ?? status.capture_backend);
+  $("#hook-status").title = Object.entries(status.skipped_reasons).map(([k, v]) => k + ": " + v).join("\n");
+  const now = performance.now();
+  if (!status.active || !rateSample || now - rateSample.time >= 500) {
+    const events = status.active && rateSample ?
+      Math.max(0, status.total_events - rateSample.total) * 1000 / (now - rateSample.time) : 0;
+    set($("#event-rate"), "Events/s: " + compact.format(events));
+    rateSample = status.active ? {time: now, total: status.total_events} : null;
+  }
+  set($("#ring-drops"), "Drops: " + status.ring_drops);
+  $("#ring-drops").toggleAttribute("data-loss", status.ring_drops > 0);
+  set($("#drain-time"), "Drain: " + (status.last_drain_ns / 1000).toFixed(1) + " µs");
+  for (const button of document.querySelectorAll("#live-controls .buttons button")) {
+    const counter = button.dataset.counterMode;
+    const options = counter ? capabilities.counter_modes : capabilities.granularities;
+    const value = counter ?? button.dataset.granularity;
+    button.setAttribute("aria-pressed", value === (counter ? status.counter_mode : status.granularity));
+    button.disabled = busy || !status.active || !status.supports_live_toggle || !options?.includes(value);
+  }
+  $("#detach").hidden = !status.active;
+  $("#detach").disabled = busy || !status.active;
+  updateSetup();
+}
+
+function receiveStatus(status, stats) {
+  const detached = capture.active && !status.active;
+  capture = status;
+  statusRevision++;
+  renderStatus(status);
+  if (stats?.length) {
+    durations = stats;
+    if (showDurations || $("#inspector-tabs").hidden) renderInspector(showDurations);
+  }
+  if (detached) connect(); // Fetch the entire replay, including epochs outside the live ring.
+}
+
+async function pollStatus() {
+  const revision = statusRevision;
+  try {
+    if (!busy && capture.active) {
+      const {status, top_durations} = await api("/api/capture/status");
+      if (revision === statusRevision) receiveStatus(status, top_durations);
+    }
+  } catch (error) {
+    if (revision === statusRevision) notice(error);
+  } finally {
+    setTimeout(pollStatus, 1000);
+  }
+}
+
+async function command(action, body = {}) {
+  if (busy) return;
+  busy = true;
+  const revision = ++statusRevision;
+  notice("");
+  renderStatus(action === "config" ? {...capture, ...body} : capture);
+  try {
+    const {status} = await api("/api/capture/" + action, body);
+    if (revision === statusRevision) receiveStatus(status);
+    if (action === "start") dialog.close();
+  } catch (error) {
+    notice(error);
+  } finally {
+    busy = false;
+    renderStatus(capture);
+  }
+}
+
+function setupController(meta) {
+  capabilities = meta.capabilities;
+  dialog.classList.toggle("no-pdb", !capabilities.supports_pdb);
+  for (const backend of capabilities.backends) $("#backend").add(new Option(backends[backend] ?? backend, backend));
+  for (const button of document.querySelectorAll("#live-controls .buttons button")) {
+    const counter = button.dataset.counterMode;
+    const options = counter ? capabilities.counter_modes : capabilities.granularities;
+    const value = counter ?? button.dataset.granularity;
+    const select = $(counter ? "#counter-mode" : "#granularity");
+    if (options?.includes(value)) select.add(new Option(button.textContent, value));
+    button.onclick = () => command("config", counter ? {counter_mode: value} : {granularity: value});
+  }
+  if (capabilities.counter_modes?.includes("ring_simd")) $("#counter-mode").value = "ring_simd";
+  $("#target-btn").hidden = false;
+  $("#target-btn").onclick = () => {
+    $("#capture-form").before($("#notice"));
+    dialog.showModal();
+    queryProcesses();
+  };
+  $("#target-close").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    processQuery++;
+    clearTimeout(searchTimer);
+    target = null;
+    $("nav").after($("#notice"));
+    notice("");
+  };
+  $("#proc-refresh").onclick = () => queryProcesses();
+  $("#proc-search").oninput = () => queryProcesses(180);
+  $("#modules").onchange = $("#backend").onchange = updateSetup;
+  $("#capture-form").onsubmit = event => {
+    event.preventDefault();
+    if ($("#capture-start").disabled) return;
+    const selected = document.querySelectorAll("#modules .include:checked");
+    command("start", {
+      pid: target.pid, capture_backend: $("#backend").value,
+      counter_mode: $("#counter-mode").value || "ring_simd", granularity: $("#granularity").value || "entry",
+      module_paths: Array.from(selected, box => box.value),
+      symbol_filter: $("#symbol-filter").value,
+      max_functions: $("#max-functions").valueAsNumber, epoch_ms: $("#epoch-ms").valueAsNumber,
+    });
+  };
+  $("#detach").onclick = () => command("stop");
+  $("#show-durations").onclick = () => renderInspector(true);
+  $("#show-spikes").onclick = () => renderInspector(false);
+  if (!capture.active && !meta.total_epochs) $("#target-btn").click();
+  pollStatus();
+}
+
+function clearSession() {
+  rateSample = view = selection = hover = drag = null;
+  paused = false;
+  origin = end = 0;
+  durations = spikes = [];
+  renderInspector(false);
+  set($("#epoch"), "Select an epoch");
+  set($("#phase"), "");
+  set($("#entropy"), "");
+  set($("#readout"), "Click to inspect · Drag to zoom · Shift + drag to pan");
+  if (panes.length > 1) {
+    panes.pop().root.remove();
+    $("#comparison").hidden = true;
+    set($("#before .side"), "");
+  }
+  const [p] = panes;
+  p.columns = [];
+  p.bins = null;
+  p.root.querySelector(".brush").hidden = true;
+  $("#export-module")?.remove();
+  $("#live-controls").hidden = true;
+  invalidate();
+}
+
+function applyMeta(meta) {
   document.body.dataset.mode = mode = meta.mode;
   rows = meta.rows;
+  sessionId = meta.session_id;
   set($("#runtime"), meta.runtime.badge_text);
-  set($("#mode"), mode);
-  pane("before");
-  if (mode === "diff") pane("after");
-  if (meta.export_modules) {
+  if (mode !== "live") paused = false;
+  set($("#mode"), paused ? "Paused" : mode);
+  $("#pause").hidden = mode !== "live";
+  set($("#pause"), paused ? "▶ Resume" : "Ⅱ Pause");
+  if (meta.has_controller) {
+    if (dialog.open && !capture.active && meta.capture_status.active) dialog.close();
+    capture = meta.capture_status;
+    statusRevision++;
+    if (!capabilities) setupController(meta);
+    renderStatus(capture);
+  }
+  if (meta.export_modules && !$("#export-module")) {
     const selector = document.createElement("select");
     selector.id = "export-module";
     selector.setAttribute("aria-label", "Export module");
     meta.modules.forEach((m, i) => selector.add(new Option(m.name, String(i))));
     $("header .buttons").before(selector);
   }
+}
+
+async function start() {
+  const meta = await api("/api/meta");
+  document.body.dataset.frames = "0";
+  applyMeta(meta);
+  pane("before");
+  if (mode === "diff") pane("after");
   for (const el of document.querySelectorAll("[data-format]")) {
     el.onclick = () => download(el).catch(notice);
   }
@@ -482,7 +830,6 @@ async function start() {
     dataset.theme = dataset.theme === "dark" ? "light" : "dark";
     invalidate();
   };
-  $("#pause").hidden = mode !== "live";
   $("#pause").onclick = () => pause(!paused);
   $("#reset").onclick = () => { view = null; invalidate(); };
   $("#peak").onclick = inspectPeak;
@@ -490,8 +837,7 @@ async function start() {
   $("#next").onclick = () => scrub(1);
   $("nav").oninput = invalidate;
   $("#grouping").onchange = connect;
-  if (mode === "live") pause(false);
-  else connect();
+  connect();
   let ticks = 0, time = performance.now();
   function animate(now) {
     if (dirty) { paint(); ticks++; }

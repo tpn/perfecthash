@@ -11,7 +11,7 @@ import re
 import socket
 import threading
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain
@@ -27,6 +27,7 @@ from perfecthash._freethreading import (
 )
 
 from . import protocol
+from .controller import ScopeTargetController
 from .phscope_io import BandLayout, Counts, ScopeArtifact, diff_phscope
 
 _ASSETS = {
@@ -36,6 +37,21 @@ _ASSETS = {
     "scope.css": "text/css",
 }
 _DOWNLOAD = {"lld": "symbols.order", "msvc": "symbols.txt", "fdata": "scope.fdata"}
+
+
+def _durations(
+    controller: ScopeTargetController, limit: int = 25
+) -> list[dict[str, object]]:
+    return [
+        {**asdict(d), "entry_va": hex(d.entry_va)}
+        for d in controller.top_durations(limit)
+    ]
+
+
+def _pid(value: str) -> int:
+    if not value.isascii() or not value.isdecimal():
+        raise ValueError("invalid pid")
+    return protocol.positive_u32(int(value), "pid")
 
 
 def _epoch(trace: ScopeArtifact, index: int) -> dict[str, object]:
@@ -130,6 +146,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
         workers: int | None = None,
         require_nogil: bool = False,
         export_callback: Callable[[str], bytes] | None = None,
+        controller: ScopeTargetController | None = None,
     ) -> None:
         if require_nogil:
             require_free_threading()
@@ -144,6 +161,11 @@ class ScopeLiveServer(ThreadingHTTPServer):
         self.runtime = RuntimeThreadingInfo.current(workers)
         self.executor = ParallelChunkExecutor(self.runtime.worker_threads)
         self._export_callback = export_callback
+        self.controller = controller
+        # A controller can start or join a producer. Never call it while
+        # holding _publish or _registry, which the producer also needs.
+        self._control = threading.RLock()
+        self._session_id = 0
         self._clients: set[_Subscriber] = set()
         self._registry = threading.RLock()
         self._publish = threading.RLock()
@@ -213,13 +235,54 @@ class ScopeLiveServer(ThreadingHTTPServer):
             if module_index is not None:
                 raise ValueError("custom exporter owns module selection")
             return self._export_callback(fmt)
+        trace = self.artifact
         if module_index is None:
-            if len(self.artifact.modules) > 1:
+            if len(trace.modules) > 1:
                 raise ValueError("select a module for export")
             module_index = 0
-        elif not 0 <= module_index < len(self.artifact.modules):
+        elif not 0 <= module_index < len(trace.modules):
             raise ValueError("invalid module index")
-        return _export(self.artifact, fmt, module_index)
+        return _export(trace, fmt, module_index)
+
+    def broadcast_control(self, payload: dict[str, object]) -> None:
+        """Order a JSON message with respect to epoch frames and subscriptions."""
+        frame = protocol.frame(protocol.TEXT, protocol.encode_json(payload))
+        with self._publish, self._registry:
+            for client in self._clients:
+                client.enqueue(frame)
+
+    def reset_artifact(self, artifact: ScopeArtifact, *, mode: str = "live") -> None:
+        """Start a new session on all sockets. The caller still owns both traces."""
+        if mode not in ("live", "replay"):
+            raise ValueError("expected live or replay")
+        with self._publish, self._registry:
+            if self._closed:
+                raise RuntimeError("server closed")
+            end = len(artifact)
+            # A null anchor denotes cluster grouping. Hot subscriptions rank
+            # against the exact same prefix as the browser's next bulk GET.
+            layouts = {
+                hot: artifact.layout(self.rows, "hot" if hot else "cluster", end=end)
+                for hot in {client.anchor is not None for client in self._clients}
+            }
+            self.artifact = artifact
+            self.after = None
+            self.mode = mode
+            self._session_id += 1
+            self._ring.clear()
+            for client in self._clients:
+                hot = client.anchor is not None
+                client.anchor = end if hot else None
+                client.layout = layouts[hot]
+            self.broadcast_control(
+                {
+                    "type": "reset",
+                    "mode": mode,
+                    "total_epochs": end,
+                    "rows": self.rows,
+                    "anchor": end,
+                }
+            )
 
     def push_epoch(
         self,
@@ -264,20 +327,21 @@ class ScopeLiveServer(ThreadingHTTPServer):
     def subscribe(self, connection: socket.socket, grouping: str) -> _Subscriber:
         # The hello and registration share the publish lock, so every later
         # epoch arrives after the hello. Clients discard overlap with bulk GET.
-        end = len(self.artifact)
-        anchor = end if grouping == "hot" else None
-        layout = self.artifact.layout(self.rows, grouping, end=end)
-        client = _Subscriber(connection, anchor, layout)
         with self._publish:
             if self._closed:
                 raise ConnectionAbortedError
             end = len(self.artifact)
+            anchor = end if grouping == "hot" else None
+            layout = self.artifact.layout(self.rows, grouping, end=end)
+            client = _Subscriber(connection, anchor, layout)
             hello = {
                 "type": "hello",
                 "total_epochs": end,
                 "rows": self.rows,
                 "anchor": anchor if anchor is not None else end,
             }
+            if self.controller is not None:
+                hello["session_id"] = self._session_id
             client.enqueue(protocol.frame(protocol.TEXT, protocol.encode_json(hello)))
             with self._registry:
                 self._clients.add(client)
@@ -293,13 +357,24 @@ class ScopeLiveServer(ThreadingHTTPServer):
             client.thread.join()
 
     def metadata(self) -> dict[str, object]:
-        trace = self.artifact
+        controller = self.controller
+        with self._control:
+            capabilities = controller.capabilities() if controller is not None else None
+            status = (
+                asdict(controller.capture_status()) if controller is not None else None
+            )
+            with self._registry:
+                trace, mode, session = self.artifact, self.mode, self._session_id
         n = len(trace)
         scatter = [trace.meta(i).scatter_ratio for i in range(n)]
         clusters = Counter((f.module_index, f.cluster_id) for f in trace.functions)
         return {
             "runtime": self.runtime.model_dump(),
-            "mode": self.mode,
+            "mode": mode,
+            "has_controller": controller is not None,
+            "capabilities": capabilities,
+            "capture_status": status,
+            "session_id": session,
             "rows": self.rows,
             "total_epochs": n,
             "epoch_period_ns": trace.epoch_period_ns,
@@ -336,23 +411,21 @@ class ScopeLiveServer(ThreadingHTTPServer):
         return protocol.bulk(meta, rows, columns)
 
     def diff(self, rows: int, grouping: str) -> bytes:
-        if self.after is None:
+        with self._registry:
+            first, second = self.artifact, self.after
+        if second is None:
             raise ValueError("diff requires two captures")
         report = diff_phscope(
-            self.artifact,
-            self.after,
+            first,
+            second,
             rows=rows,
             grouping=grouping,
             executor=self.executor,
         )
         before = asdict(report.before)
         after = asdict(report.after)
-        before["epochs"] = [
-            _epoch(self.artifact, i) for i in range(len(report.before_matrix))
-        ]
-        after["epochs"] = [
-            _epoch(self.after, i) for i in range(len(report.after_matrix))
-        ]
+        before["epochs"] = [_epoch(first, i) for i in range(len(report.before_matrix))]
+        after["epochs"] = [_epoch(second, i) for i in range(len(report.after_matrix))]
         meta = {
             "rows": rows,
             "row_labels": report.row_labels,
@@ -396,8 +469,9 @@ class _Handler(BaseHTTPRequestHandler):
         mime: str = "application/json",
         *,
         filename: str | None = None,
+        status: int = 200,
     ) -> None:
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -410,18 +484,120 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        if self.server.controller is not None:
+            # Origin and Host can agree even after DNS rebinding. Only serve
+            # controls via the configured host or an address of this listener.
+            hosts = self.headers.get_all("Host", [])
+            local = self.connection.getsockname()[0]
+            allowed = {
+                self.server._host.lower(),
+                self.server.server_name.lower(),
+                local,
+            }
+            if local.startswith("127."):
+                allowed.add("localhost")
+            if len(hosts) != 1 or hosts[0].partition(":")[0].lower() not in allowed:
+                self.send_error(403)
+                return False
+        return True
+
     def _same_origin(self) -> bool:
         origin = self.headers.get("Origin")
         return origin is None or origin == "http://" + self.headers.get("Host", "")
 
+    @contextlib.contextmanager
+    def _api_errors(self) -> Iterator[None]:
+        try:
+            yield
+        except (ValueError, IndexError, RecursionError) as exc:
+            self._reply(
+                protocol.encode_json({"error": str(exc) or "invalid scope request"}),
+                status=400,
+            )
+        except RuntimeError as exc:
+            self._reply(protocol.encode_json({"error": str(exc)}), status=409)
+        except OSError as exc:
+            self._reply(protocol.encode_json({"error": str(exc)}), status=500)
+
     def do_POST(self) -> None:
         self.close_connection = True
-        if self.path != "/api/export":
-            self.send_error(404)
-            return
         if not self._same_origin():
             self.send_error(403)
             return
+        if self.path == "/api/export":
+            self._export()
+            return
+        controller = self.server.controller
+        pdb = re.fullmatch(r"/api/process/([^/]+)/pdb", self.path)
+        capture = re.fullmatch(r"/api/capture/(start|config|stop)", self.path)
+        if controller is None or not (pdb or capture):
+            self.send_error(404)
+            return
+        with self._api_errors():
+            data = self._read_control()
+            with self.server._control:
+                result = self._command(controller, data, pdb[1] if pdb else None)
+            self._reply(protocol.encode_json(result))
+
+    def _command(
+        self,
+        controller: ScopeTargetController,
+        data: dict[str, object],
+        pid: str | None,
+    ) -> dict[str, object]:
+        if pid is not None:
+            if data.keys() - {"module_path", "pdb_path", "force"}:
+                raise ValueError("unknown PDB field")
+            force = data.get("force", False)
+            if not isinstance(force, bool):
+                raise ValueError("force must be a boolean")
+            module = controller.associate_pdb(
+                _pid(pid),
+                protocol.text_field(data.get("module_path"), "module_path"),
+                protocol.text_field(data.get("pdb_path"), "pdb_path"),
+                force=force,
+            )
+            return {"module": asdict(module)}
+        if self.path == "/api/capture/start":
+            status = controller.start_capture(
+                protocol.capture_request(data), self.server
+            )
+            return {"status": asdict(status)}
+        if self.path == "/api/capture/config":
+            status = controller.update_live_config(**protocol.live_config(data))
+        else:
+            if data:
+                raise ValueError("stop takes no parameters")
+            status = controller.stop_capture()
+            with self.server._publish, self.server._registry:
+                if len(self.server.artifact):
+                    self.server.mode = "replay"
+        result = asdict(status)
+        self.server.broadcast_control({"type": "capture_status", "status": result})
+        return {"status": result}
+
+    def _read_control(self) -> dict[str, object]:
+        lengths = self.headers.get_all("Content-Length", [])
+        if (
+            "Transfer-Encoding" in self.headers
+            or len(lengths) > 1
+            or (lengths and not lengths[0].isdecimal())
+        ):
+            raise ValueError("expected a single Content-Length")
+        size = int(lengths[0]) if lengths else 0
+        if size == 0 and self.path == "/api/capture/stop":
+            return {}
+        if not 0 < size <= 65536:
+            raise ValueError("expected 1 to 65536 bytes of JSON")
+        body = self.rfile.read(size)
+        if len(body) != size:
+            raise ValueError("incomplete JSON request")
+        return protocol.decode_control(body)
+
+    def _export(self) -> None:
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 4096:
@@ -444,14 +620,45 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self.close_connection = True
-        try:
+        with self._api_errors():
             self._get()
-        except (ValueError, IndexError):
-            self.send_error(400, "invalid scope request")
 
     def _get(self) -> None:
         url = urlsplit(self.path)
         path = url.path
+        controller = self.server.controller
+        modules = re.fullmatch(r"/api/process/([^/]+)/modules", path)
+        if modules or path in ("/api/processes", "/api/capture/status"):
+            if controller is None:
+                self.send_error(404)
+                return
+            query = dict(
+                parse_qsl(
+                    url.query, keep_blank_values=True, max_num_fields=1, errors="strict"
+                )
+            )
+            if query and (path != "/api/processes" or "q" not in query):
+                raise ValueError("unexpected query parameter")
+            with self.server._control:
+                result: dict[str, object]
+                if modules:
+                    pid = _pid(modules[1])
+                    result = {
+                        "pid": pid,
+                        "modules": [asdict(m) for m in controller.list_modules(pid)],
+                    }
+                elif path == "/api/processes":
+                    q = protocol.text_field(query.get("q", ""), "query", optional=True)
+                    result = {
+                        "processes": [asdict(p) for p in controller.list_processes(q)]
+                    }
+                else:
+                    result = {
+                        "status": asdict(controller.capture_status()),
+                        "top_durations": _durations(controller),
+                    }
+            self._reply(protocol.encode_json(result))
+            return
         params = dict(parse_qsl(url.query, keep_blank_values=True))
         grouping = params.get("grouping", "cluster")
         rows = int(params.get("rows", str(self.server.rows)))
@@ -483,20 +690,25 @@ class _Handler(BaseHTTPRequestHandler):
             index = int(match[1])
             top = int(params.get("top", "25"))
             side = params.get("side", "before")
-            trace = self.server.after if side == "after" else self.server.artifact
-            if trace is None or side not in ("before", "after") or not 1 <= top <= 1024:
+            if side not in ("before", "after") or not 1 <= top <= 1024:
                 raise ValueError
-            if index < len(trace):
-                spikes = [
-                    {**asdict(s), "entry_va": hex(s.entry_va)}
-                    for s in trace.spikes(index, top)
-                ]
-                self._reply(
-                    protocol.encode_json(
-                        {"epoch": _epoch(trace, index), "spikes": spikes}
-                    )
-                )
-                return
+            with self.server._control:
+                trace = self.server.after if side == "after" else self.server.artifact
+                if trace is None:
+                    raise ValueError
+                if index >= len(trace):
+                    self.send_error(404)
+                    return
+                result = {}
+                if controller is not None:
+                    result["top_durations"] = _durations(controller, top)
+            result["epoch"] = _epoch(trace, index)
+            result["spikes"] = [
+                {**asdict(s), "entry_va": hex(s.entry_va)}
+                for s in trace.spikes(index, top)
+            ]
+            self._reply(protocol.encode_json(result))
+            return
         elif path == "/ws":
             self._websocket(grouping)
             return
