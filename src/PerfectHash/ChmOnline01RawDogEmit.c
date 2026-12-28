@@ -3349,15 +3349,20 @@ static
 VOID
 X64EmitPilotScalarBucket(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ const PH_PILOT_MPHF_TABLE *Table
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ BOOLEAN Scalar32
     )
 {
     //
-    // Mix the entire key in RCX.  MOV EAX zero-extends 32-bit keys.
+    // The dedicated entry already zero-extended its key in EAX.
+    // Batch entries load the key through R8. Both leave the mixed
+    // hash in RCX.
     //
 
-    X64_PILOT_BYTES((BYTE)(Table->KeySizeInBytes == 4 ? 0x41 : 0x49),
-                    0x8B, 0x00);                     // mov eax/rax, [r8]
+    if (!Scalar32) {
+        X64_PILOT_BYTES((BYTE)(Table->KeySizeInBytes == 4 ? 0x41 : 0x49),
+                        0x8B, 0x00);                 // mov eax/rax, [r8]
+    }
     X64EmitMovImm64(Buf, X64_RCX, Table->GlobalSeed);
     X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
     X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
@@ -3377,10 +3382,44 @@ X64EmitPilotScalarBucket(
     X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 32);           // shr rax, 32
 
     //
-    // Preserve the part in volatile XMM0 while deriving the bucket.
+    // The scalar entry needs no batch cursor or loop counter.
+    // Fold the bucket base into R10 and keep the slot base in R8.
+    // TotalBuckets is bounded by UINT32_MAX, but TotalSlots is not.
     //
 
-    if (Table->NumParts > 1) {
+    if (Scalar32 && Table->NumParts > 1) {
+        if ((Table->NumParts & (Table->NumParts - 1u)) == 0u) {
+            ULONG Bits;
+            ULONG Parts;
+
+            //
+            // Scaling the upper hash word by 2^Bits selects its top
+            // Bits for the part and shifts the remainder into EAX.
+            // The two shifts are independent. Bits is in [1, 31].
+            //
+
+            Bits = 0;
+            for (Parts = Table->NumParts; Parts > 1u; Parts >>= 1) {
+                Bits++;
+            }
+            X64EmitMovReg32(Buf, X64_RDX, X64_RAX);
+            X64EmitShrReg32Imm8(Buf, X64_RDX, (BYTE)(32u - Bits));
+            X64_PILOT_BYTES(0xC1, 0xE0, (BYTE)Bits);   // shl eax, Bits
+        } else {
+            X64_PILOT_BYTES(0xBA);                     // mov edx, NumParts
+            RawDogEmitU32(Buf, Table->NumParts);
+            X64_PILOT_BYTES(0xF7, 0xE2);               // mul edx
+        }
+        X64EmitImulReg32Imm32(Buf, X64_R11, X64_RDX, Table->BucketsPerPart);
+        X64_PILOT_BYTES(0x4D, 0x01, 0xDA);             // add r10, r11
+        if (Table->SlotsPerPart <= 0x7FFFFFFFu) {
+            X64EmitImulReg64Imm32(Buf, X64_R8, X64_RDX, Table->SlotsPerPart);
+        } else {
+            X64_PILOT_BYTES(0x41, 0xB8);                // mov r8d, SlotsPerPart
+            RawDogEmitU32(Buf, Table->SlotsPerPart);
+            X64EmitImulReg64Reg64(Buf, X64_R8, X64_RDX);
+        }
+    } else if (Table->NumParts > 1) {
         X64_PILOT_BYTES(0xBA);                             // mov edx, NumParts
         RawDogEmitU32(Buf, Table->NumParts);
         X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC2);           // imul rax, rdx
@@ -3396,10 +3435,14 @@ X64EmitPilotScalarBucket(
     X64_PILOT_BYTES(0x01, 0xC2);                     // add edx, eax
     X64EmitShrReg32Imm8(Buf, X64_RAX, 2);
     X64_PILOT_BYTES(0x29, 0xC2);                     // sub edx, eax
-    X64EmitMovEaxImm32(Buf, Table->BucketsPerPart);
-    X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC2);         // imul rax, rdx
+    if (Scalar32 && Table->BucketsPerPart <= 0x7FFFFFFFu) {
+        X64EmitImulReg64Imm32(Buf, X64_RAX, X64_RDX, Table->BucketsPerPart);
+    } else {
+        X64EmitMovEaxImm32(Buf, Table->BucketsPerPart);
+        X64EmitImulReg64Reg64(Buf, X64_RAX, X64_RDX);
+    }
     X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 32);           // shr rax, 32
-    if (Table->NumParts > 1) {
+    if (!Scalar32 && Table->NumParts > 1) {
         X64_PILOT_BYTES(0x66, 0x48, 0x0F, 0x7E, 0xC2);     // movq rdx, xmm0
         X64EmitImulReg32Imm32(Buf, X64_RDX, X64_RDX, Table->BucketsPerPart);
         X64_PILOT_BYTES(0x48, 0x01, 0xD0);                 // add rax, rdx
@@ -3408,22 +3451,14 @@ X64EmitPilotScalarBucket(
 
 static
 VOID
-X64EmitPilotSlot(
+X64EmitPilotRelativeSlot(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ BOOLEAN Scalar32,
     _In_ BOOLEAN Vector,
     _In_ ULONG Index
     )
 {
-    SIZE_T Direct;
-
-    if (Vector) {
-        X64_PILOT_BYTES(0x8B, 0x81); // mov eax, [rcx+BucketOffset]
-        RawDogEmitU32(Buf, X64_PILOT_BUCKET_OFFSET(Index));
-    } else {
-        X64EmitPilotScalarBucket(Buf, Table);
-    }
-
     //
     // Load an unsigned byte, then the corresponding odd coefficient
     // from the constant pool.  MUL produces both halves without BMI2.
@@ -3445,10 +3480,35 @@ X64EmitPilotSlot(
     X64EmitMovReg64(Buf, X64_RDX, X64_RAX);
     X64_PILOT_BYTES(0x48, 0xC1, 0xEA, 32);           // shr rdx, 32
     X64EmitXorReg32(Buf, X64_RAX, X64_RDX);
-    X64_PILOT_BYTES(0xBA);                           // mov edx, SlotsPerPart
-    RawDogEmitU32(Buf, Table->SlotsPerPart);
-    X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC2);         // imul rax, rdx
+    if (Scalar32 && Table->SlotsPerPart <= 0x7FFFFFFFu) {
+        X64EmitImulReg64Imm32(Buf, X64_RAX, X64_RAX, Table->SlotsPerPart);
+    } else {
+        X64_PILOT_BYTES(0xBA);                       // mov edx, SlotsPerPart
+        RawDogEmitU32(Buf, Table->SlotsPerPart);
+        X64EmitImulReg64Reg64(Buf, X64_RAX, X64_RDX);
+    }
     X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 32);           // shr rax, 32
+}
+
+static
+VOID
+X64EmitPilotSlot(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ BOOLEAN Vector,
+    _In_ ULONG Index
+    )
+{
+    SIZE_T Direct;
+
+    if (Vector) {
+        X64_PILOT_BYTES(0x8B, 0x81); // mov eax, [rcx+BucketOffset]
+        RawDogEmitU32(Buf, X64_PILOT_BUCKET_OFFSET(Index));
+    } else {
+        X64EmitPilotScalarBucket(Buf, Table, FALSE);
+    }
+
+    X64EmitPilotRelativeSlot(Buf, Table, FALSE, Vector, Index);
     if (Table->NumParts > 1) {
         if (Vector) {
             // imul rdx, [rcx+PartOffset]
@@ -3476,6 +3536,72 @@ X64EmitPilotSlot(
     X64PatchRel32(Buf, Direct, Buf->Length);
     // mov [r9 + 4 * Index], eax
     X64_PILOT_BYTES(0x41, 0x89, 0x41, (BYTE)(4 * Index));
+}
+
+//
+// int32_t Scalar(const PH_ONLINE_JIT_TABLE *Table, uint32_t Key,
+//               uint32_t *Index). The table constants are embedded.
+// Use only volatile registers. The batch and D32 entries stay in place.
+//
+
+static
+VOID
+X64EmitPilotScalar32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ const PH_PILOT_MPHF_TABLE *Table
+    )
+{
+    SIZE_T Remap;
+
+    X64_PILOT_BYTES(0xF3, 0x0F, 0x1E, 0xFA);         // endbr64
+#ifdef PH_WINDOWS
+    X64EmitMovReg32(Buf, X64_RAX, X64_RDX);
+    X64EmitMovReg64(Buf, X64_R9, X64_R8);
+#else
+    X64EmitMovReg32(Buf, X64_RAX, X64_RSI);
+    X64EmitMovReg64(Buf, X64_R9, X64_RDX);
+#endif
+    X64EmitMovImm64(Buf, X64_R10, (ULONG_PTR)Table->Pilots);
+    X64EmitPilotScalarBucket(Buf, Table, TRUE);
+    X64EmitPilotRelativeSlot(Buf, Table, TRUE, FALSE, 0);
+
+    if (Table->NumParts > 1) {
+        X64_PILOT_BYTES(0x4C, 0x01, 0xC0);           // add rax, r8
+    }
+
+    //
+    // Keep the full 64-bit sum until remapping. The usual direct
+    // return falls through, and only the cold exit touches Remap.
+    //
+
+    if (Table->NumParts == 1) {
+        X64_PILOT_BYTES(0x3D);                       // cmp eax, NumberOfKeys
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+    } else if (Table->NumberOfKeys <= 0x7FFFFFFFu) {
+        X64_PILOT_BYTES(0x48, 0x3D);                 // cmp rax, NumberOfKeys
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+    } else {
+        X64_PILOT_BYTES(0xBA);                       // mov edx, NumberOfKeys
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+        X64_PILOT_BYTES(0x48, 0x39, 0xD0);           // cmp rax, rdx
+    }
+    Remap = X64EmitJccRel32Placeholder(Buf, 0x83);   // jae remap
+    X64_PILOT_BYTES(0x41, 0x89, 0x01);               // mov [r9], eax
+    X64_PILOT_BYTES(0x31, 0xC0, 0xC3);               // xor eax,eax; ret
+    X64PatchRel32(Buf, Remap, Buf->Length);
+    if (Table->NumParts == 1) {
+        X64_PILOT_BYTES(0x2D);                       // sub eax, NumberOfKeys
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+    } else if (Table->NumberOfKeys <= 0x7FFFFFFFu) {
+        X64_PILOT_BYTES(0x48, 0x2D);                 // sub rax, NumberOfKeys
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+    } else {
+        X64_PILOT_BYTES(0x48, 0x29, 0xD0);           // sub rax, rdx
+    }
+    X64EmitMovImm64(Buf, X64_RDX, (ULONG_PTR)Table->Remap);
+    X64_PILOT_BYTES(0x8B, 0x04, 0x82);               // mov eax, [rdx+rax*4]
+    X64_PILOT_BYTES(0x41, 0x89, 0x01);               // mov [r9], eax
+    X64_PILOT_BYTES(0x31, 0xC0, 0xC3);               // xor eax,eax; ret
 }
 
 static
@@ -3678,6 +3804,32 @@ RawDogEmitPilotBatchEx(
     X64EmitJccRel32To(Buf, 0x85, Start);
     X64PatchRel32(Buf, End, Buf->Length);
     X64_PILOT_BYTES(0xC3);                           // ret
+
+    if (Table->KeySizeInBytes == sizeof(uint32_t)) {
+        SIZE_T Offset;
+        SIZE_T Limit;
+
+        //
+        // Append a cache-line aligned leaf after the batch RET. Keep
+        // the last byte for the format tag, even on the longest path.
+        //
+
+        Offset = ALIGN_UP(Buf->Length, 64u);
+        Limit = Offset + PH_PILOT_SCALAR32_SIZE;
+        if (Buf->Overflow || Limit > Buf->Capacity) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        memset(Buf->Data + Buf->Length, 0xCC, Offset - Buf->Length);
+        Buf->Length = Offset;
+        X64EmitPilotScalar32(Buf, Table);
+        if (Buf->Overflow || Buf->Length >= Limit) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        memset(Buf->Data + Buf->Length,
+               PH_PILOT_SCALAR32_TAG,
+               Limit - Buf->Length);
+        Buf->Length = Limit;
+    }
 
     return RawDogFinalizePilotCode(Buf, Prefetch && Lanes > 1, Code);
 }

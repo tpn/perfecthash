@@ -2801,6 +2801,58 @@ TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
     CheckBatch(Keys, Expected);
 }
 
+#if defined(PH_HAS_RAWDOG_JIT) && (defined(_M_X64) || defined(__x86_64__))
+TEST_F(OnlinePageTests, CompactPilotImportWideScalarSlot)
+{
+    constexpr uint32_t Key = 0x6b615a69u;
+    constexpr uint32_t RemapCount = 513;
+    std::array<uint8_t, 4 * RemapCount + 2> Data{};
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor{};
+    uint32_t Expected = UINT32_MAX;
+    uint32_t Actual = UINT32_MAX;
+
+    //
+    // Two parts with one bucket each need only two pilot bytes, even
+    // though their combined slot count is UINT32_MAX + 513. This key
+    // selects part one and slot 0x1000000cf. Subtracting UINT32_MAX
+    // gives remap index 208. Truncating first would return 0xcf.
+    //
+
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    Descriptor.Flags = Pilot;
+    Descriptor.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
+    Descriptor.NumParts = 2;
+    Descriptor.SlotsPerPart = 0x80000100u;
+    Descriptor.RemapCount = RemapCount;
+    Descriptor.TableDataSizeInBytes = Data.size();
+    Descriptor.Info.KeySizeInBytes = sizeof(uint32_t);
+    Descriptor.Info.OriginalKeySizeInBytes = sizeof(uint32_t);
+    Descriptor.Info.AssignedElementSizeInBytes = 1;
+    Descriptor.Info.HashMask = 1;
+    Descriptor.Info.NumberOfKeys = UINT32_MAX;
+    Descriptor.Info.NumberOfTableElements = Data.size();
+    Descriptor.Info.Seed1 = 0x01020304u;
+    Descriptor.Info.Seed2 = 0xdeadbeefu;
+
+    // The packed import stores little-endian remap words before pilots.
+    Data[4 * 208] = 0x78;
+    Data[4 * 208 + 1] = 0x07;
+    Data[4 * RemapCount] = 235;
+    Data[4 * RemapCount + 1] = 141;
+    ASSERT_EQ(PhOnlineJitImportCompactPilot(&Descriptor, Data.data(),
+                                           Data.size(), &Table), S_OK);
+    ASSERT_EQ(PhOnlineJitIndex32(Table, Key, &Expected), S_OK);
+    ASSERT_EQ(Expected, 0x778u);
+
+    ASSERT_EQ(PhOnlineJitCompileTable(
+        Context, Table, PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto
+    ), S_OK);
+    ASSERT_NE(Table->PilotBatch, nullptr);
+    ASSERT_EQ(PhOnlineJitIndex32(Table, Key, &Actual), S_OK);
+    EXPECT_EQ(Actual, Expected);
+}
+#endif
+
 //
 // Recompute both MultiplyShiftRX endpoint addresses from the public table
 // snapshot. Count distinct 64-byte lines, including reads of zero entries.
@@ -5176,6 +5228,15 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
           EXPECT_FALSE(raw->PilotHasPrefetch);
         }
 #if defined(_M_X64) || defined(__x86_64__)
+        // Parity also passes via the legacy batch entry. Check that
+        // the emitter installed the scalar entry for every 32-bit table.
+        const auto *code = reinterpret_cast<const BYTE *>(raw->PilotBatch);
+        if constexpr (sizeof(Key) == 4) {
+          ASSERT_GE(raw->PilotCodeSize, PH_PILOT_SCALAR32_SIZE);
+          EXPECT_EQ(code[raw->PilotCodeSize - 1], PH_PILOT_SCALAR32_TAG);
+        } else {
+          EXPECT_EQ(code[raw->PilotCodeSize - 1], 0xc3u);
+        }
         if (width < 4 || cap == PhOnlineJitMaxIsaAvx ||
             cap >= PhOnlineJitMaxIsaNeon) {
           EXPECT_FALSE(raw->PilotHasPrefetch);
@@ -5218,9 +5279,12 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
           ASSERT_GE(probe(raw, probes.data(), probes.size(), output.data()), 0);
           ASSERT_EQ(output, expected);
         }
-        uint32_t slot = UINT32_MAX;
-        ASSERT_GE(scalar(raw, probes[2], &slot), 0);
-        EXPECT_EQ(slot, expected[2]);
+        uint32_t slot;
+        for (size_t i = 0; i < probes.size(); ++i) {
+          slot = UINT32_MAX;
+          ASSERT_EQ(scalar(raw, probes[i], &slot), S_OK);
+          ASSERT_EQ(slot, expected[i]) << i;
+        }
         if constexpr (sizeof(Key) == 4) {
           size_t n = 2;
           for (auto fixed : {PhOnlineJitIndex32x2, PhOnlineJitIndex32x4,
