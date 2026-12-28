@@ -12480,22 +12480,7 @@ Choose a multiplier that covers the longest line the file writes per key or per 
 
 ### Prepare, save, close {#sec-codegen-stages}
 
-```{mermaid}
-sequenceDiagram
-    participant M as "Main thread (Chm01.c)"
-    participant F as "File work pool"
-    participant S as "Solver pool"
-    M->>F: "Submit Prepare for every file"
-    M->>S: "Submit graphs"
-    F-->>F: "Create path, map file, write headers"
-    S-->>M: "SucceededEvent (a graph solved)"
-    M->>F: "Submit Save for every file"
-    F-->>F: "Wait on prepare event, write body"
-    M->>M: "Verify graph, wait on save events"
-    M->>F: "Submit Close for every file"
-    F-->>F: "Truncate to bytes written, close"
-```
-
+[Diagram: Chm01FileWork.c swimlanes (Main Thread | File Work Pool | Solver Pool) : `PrepareFileChm01` maps `EofInits`-sized files and signals `PrepareEvent` while Solver Pool runs; `Save*Chm01` waits on `PrepareEvent`, writes through `Output` cursor, records `NumberOfBytesWritten`, and unmaps; `CloseFileChm01` truncates EOF or deletes on error.]
 Prepare work is submitted before solving starts, so files are created and their fixed preambles written while the solver runs. Save work is submitted once a graph has won. Each save callback waits on its file's prepare event first, so a save never runs ahead of its prepare.
 
 `FileWorkCallbackChm01` receives a `FILE_WORK_ITEM` and dispatches on `Item->FileWorkId`:
@@ -14335,67 +14320,26 @@ The index is [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. A key outs
 
 ## Phases and handoffs {#sec-dev-phases}
 
-Read each figure from top to bottom. The phase map shows the steps above and where the two routes split.
+Read each figure from top to bottom. The phase map shows the shared key-loading and solving stages and the two places where routes split: CPU (`Chm01`) versus GPU (`Chm02`) during solving, and memory-mapped file output versus in-memory JIT compilation once `GraphVerify` succeeds.
 
-```{mermaid}
-flowchart TD
-    A["Parse arguments<br/>PerfectHashContextTableCreateArgvW"] --> B["Load keys and statistics<br/>PerfectHashKeysLoad"]
-    B --> C["Dispatch on algorithm<br/>PerfectHashTableCreate"]
-    C --> D["Size the graph<br/>PrepareGraphInfoChm01"]
-    D --> E["Solve in parallel<br/>GraphEnterSolvingLoop"]
-    E --> F["Verify the winner<br/>GraphVerify"]
-    F --> G{"File I/O enabled?"}
-    G -- "yes: offline CLI" --> H["Save every output<br/>FileWorkCallbackChm01"]
-    G -- "no: online API" --> I["Emit lookup code<br/>PhOnlineJitCompileTable"]
-    H --> J["Generated project, .pht1 and CSV row"]
-    I --> K["PhOnlineJitIndex32Batch"]
-    C -. "Chm02" .-> L["GPU solve<br/>SolveChm02Graph"]
-    L --> F
-```
+[Diagram: End-to-end phase map : 1. Parse args/options (`PerfectHashContextTableCreateArgvW` / `PhOnlineJitCreateTable32`) -> 2. Load & project keys (`PerfectHashKeysLoad`) -> 3. Dispatch (`PerfectHashTableCreate`) -> 4a. CPU solve (`GraphEnterSolvingLoop`) or 4b. CUDA GPU solve (`SolveChm02Graph` -> `MaterializeChm02Winner`) -> 5. Host verify (`GraphVerify`) -> split into 6a. Offline CLI (`FileWorkCallbackChm01` -> project, `.pht1`, CSV) vs 6b. Online JIT (`PhOnlineJitCompileTable` -> `PhOnlineJitIndex32Batch`).]
+Select an execution route below to trace the actor handoffs across thread pools, memory-mapped file workers, RawDog JIT emission, and CUDA device kernels.
 
-The offline route interleaves three actors. File preparation starts before solving so that the two overlap.
+## Offline CLI
 
-```{mermaid}
-sequenceDiagram
-    participant M as Main thread
-    participant F as File work pool
-    participant S as Solver workers
-    M->>F: Submit one prepare item per output file
-    M->>S: Submit one work item per graph
-    loop Until a graph is solved
-        S->>S: Reset, LoadNewSeeds, AddKeys, IsAcyclic
-    end
-    S->>S: Assign
-    S-->>M: Signal SucceededEvent
-    M->>F: Submit one save item per output file
-    M->>M: Verify the winning graph
-    F-->>M: Signal every saved event
-    M->>F: Submit close items
-    F-->>M: Files closed
-    M->>M: Test table and write CSV row
-```
+The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search.
 
-The online route has no file pool. The caller decides when to compile, and compilation runs on the caller's thread.
+[Diagram: Offline CLI swimlanes (Main Thread | File Work Pool | Solver Workers) : Main Thread queues `Prepare` file items before `GRAPH` items so `PrepareFileChm01` overlaps concurrently with `GraphEnterSolvingLoop`; on `SucceededEvent`, Main Thread queues `Save` while running `GraphVerify`, then queues `CloseFileChm01` (truncating to `NumberOfBytesWritten`) and runs `TestPerfectHashTable` + CSV output.]
+## Online JIT
 
-```{mermaid}
-sequenceDiagram
-    participant C as Caller
-    participant O as Online context
-    participant S as Solver workers
-    participant R as RawDog emitter
-    C->>O: PhOnlineJitCreateTable32
-    O->>S: Submit one work item per graph
-    S-->>O: Solved graph
-    O->>O: Verify, keep Assigned in memory
-    O-->>C: Table handle
-    C->>O: PhOnlineJitCompileTable
-    O->>R: Emit spec with seeds, shifts, masks, table base
-    R-->>O: Read-execute code pages
-    C->>O: PhOnlineJitIndex32Batch
-    O-->>C: Indexes
-```
+The online route has no file pool. The caller decides when to compile, and machine-code emission runs directly on the caller's thread.
 
-The CUDA route replaces the solver workers. `CreatePerfectHashTableImplChm02` creates one solve context per GPU worker, and `SolveChm02Graph` runs hashing, peeling, assignment and verification as device kernels. `MaterializeChm02Winner` copies the winning arrays back to the host. From there the table goes through the same file work or the same JIT compile. For device-side lookups, the online API can instead return [PTX]{.ph-term-tip data-ph-tip="ptx-emit"} or CUDA C++ source for the solved table. See [CUDA internals](https://perfecthash.trent.me/dev/cuda-internals.html).
+[Diagram: Online JIT swimlanes (Caller | Online Context | Solver Workers | RawDog/LLVM JIT) : `PhOnlineJitCreateTable32` solves in parallel with no file pool and retains `Assigned` in memory; `PhOnlineJitCompileTable` packs `RAWDOG_EMIT_SPEC` (seeds, shifts, masks, table base), emits and seals `RX` code pages, and `PhOnlineJitIndex32Batch` invokes the compiled routine directly.]
+## Chm02 CUDA
+
+The CUDA route replaces the CPU solver workers. `CreatePerfectHashTableImplChm02` creates one solve context per GPU worker, and `SolveChm02Graph` runs hashing, peeling, assignment and verification as device kernels. `MaterializeChm02Winner` copies the winning arrays back to the host. From there the table goes through the same file work or the same JIT compile. For device-side lookups, the online API can instead return [PTX]{.ph-term-tip data-ph-tip="ptx-emit"} or CUDA C++ source for the solved table. See [CUDA internals](https://perfecthash.trent.me/dev/cuda-internals.html).
+
+[Diagram: Chm02 CUDA swimlanes (Host Driver | CUDA Device Kernels | Outputs & Device Lookup) : `CreatePerfectHashTableImplChm02` uploads keys and seeds, `SolveChm02Graph` runs hashing, peeling, assignment, and device verify on GPU, `MaterializeChm02Winner` copies the solved table back for `GraphVerify`, then feeds standard file output or CUDA PTX / `static_mphf_ref`.]
 
 ### What to inspect at each boundary {#sec-dev-boundaries}
 
@@ -14473,7 +14417,7 @@ Update the guide in the same change as the code.
 
 - Each contract is stated once, in the routine's `/*++ ... --*/` block and its SAL annotations. API chapters under `docs/guide/api/` restate it for callers. `ph docs check-api` reports public names that no API chapter mentions.
 - Flags are documented in `USAGE.txt`, which the CLI embeds. The `perfecthash.cli.usage-in-sync` test fails when the two differ.
-- A diagram in this guide names real functions. A rename needs a matching edit to the Mermaid block.
+- A diagram in this guide names real functions. A rename needs a matching update in `python/perfecthash/docs/diagrams.py` followed by `uv run ph docs sync`.
 - Run `ph docs check` after rendering. It verifies links, anchors and tooltip keys.
 
 The eleven older notes under `docs/*.md` now point here. Their content lives in these chapters.
@@ -14809,19 +14753,7 @@ Informational codes have bit 31 clear, so `SUCCEEDED` is true and `FAILED` is fa
 
 ### From `.mc` to the header and message table {#sec-cnf-mc-build}
 
-```{mermaid}
-flowchart TD
-    A["PerfectHashErrors.mc"] --> B["mc.exe (Windows build)"]
-    B --> C["include/PerfectHash/PerfectHashErrors.h<br/>checked in"]
-    B --> D["PerfectHashErrors_English.bin<br/>checked in"]
-    B --> E["PerfectHashErrors.rc and .dbg"]
-    E --> F["rc.exe embeds the table in PerfectHash.dll"]
-    F --> G["FormatMessage at run time (Windows)"]
-    D --> H["ph dev gen-message-table (Linux, macOS build)"]
-    H --> I["PerfectHashErrors_EnglishBin.c and .h<br/>in the build tree"]
-    I --> J["PerfectHashGetMessageStringFromBin at run time"]
-```
-
+[Diagram: `.mc` message-table pipeline : `PerfectHashErrors.mc` is compiled by Windows `mc.exe` into committed `PerfectHashErrors.h` and `PerfectHashErrors_English.bin`; Windows embeds `.rc` into `PerfectHash.dll` for `FormatMessageA()`, while Linux/macOS run `ph dev gen-message-table` during CMake build for `PerfectHashGetMessageStringFromBin()`.]
 On Windows, each build runs `mc.exe` over the message file and the ETW manifest together. See [ETW build wiring](https://perfecthash.trent.me/dev/windows-etw.html#sec-etw-build) for the exact command. `mc.exe` writes `PerfectHashErrors.h`, which the build copies to `include/PerfectHash/`, and the binary message table `PerfectHashErrors_English.bin`. The resource compiler embeds that table in `PerfectHash.dll`, and `PerfectHashPrintError` looks text up with `FormatMessage`.
 
 `mc.exe` exists only on Windows, so the header and the `.bin` are checked in. Linux and macOS builds with `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` (the default) convert the `.bin` to a C byte array at build time. CMake calls `scripts/generate_message_table.py`, which is a shim over the same code as:
