@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-76ba49302fe88a227737e4eabfa01887.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-3eac57dc127419605f9ef0c0f477fa47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -114,6 +114,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
@@ -424,6 +453,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../api/c-telemetry.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">PhTelemetry &amp; .phscope (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../api/c-compiled-and-com.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Compiled Tables &amp; Core COM</span></a>
   </div>
@@ -563,10 +598,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-python-bulk-create-request" id="toc-sec-python-bulk-create-request" class="nav-link" data-scroll-target="#sec-python-bulk-create-request"><code>BulkCreateRequest</code></a></li>
   <li><a href="#sec-python-create-fields" id="toc-sec-python-create-fields" class="nav-link" data-scroll-target="#sec-python-create-fields">Shared fields</a></li>
   </ul></li>
+  <li><a href="#sec-python-scope-telemetry" id="toc-sec-python-scope-telemetry" class="nav-link" data-scroll-target="#sec-python-scope-telemetry">Free-threaded runtime, <code>.phscope</code> UI and telemetry</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-freethreading" id="toc-sec-python-freethreading" class="nav-link" data-scroll-target="#sec-python-freethreading"><code>perfecthash._freethreading</code></a></li>
+  <li><a href="#sec-python-ui" id="toc-sec-python-ui" class="nav-link" data-scroll-target="#sec-python-ui"><code>perfecthash.ui</code> (<code>phscope_io</code>, <code>server</code>, <code>tui</code>)</a></li>
+  <li><a href="#sec-python-telemetry" id="toc-sec-python-telemetry" class="nav-link" data-scroll-target="#sec-python-telemetry"><code>perfecthash._telemetry</code></a></li>
+  </ul></li>
   <li><a href="#sec-python-cli" id="toc-sec-python-cli" class="nav-link" data-scroll-target="#sec-python-cli">The <code>ph</code> command</a>
   <ul class="collapse">
   <li><a href="#sec-python-cli-core" id="toc-sec-python-cli-core" class="nav-link" data-scroll-target="#sec-python-cli-core">Tables and advice</a></li>
   <li><a href="#sec-python-cli-wasm" id="toc-sec-python-cli-wasm" class="nav-link" data-scroll-target="#sec-python-cli-wasm">WebAssembly</a></li>
+  <li><a href="#sec-python-cli-scope" id="toc-sec-python-cli-scope" class="nav-link" data-scroll-target="#sec-python-cli-scope">Execution waterfalls (<code>ph scope</code>)</a></li>
+  <li><a href="#sec-python-cli-bolt" id="toc-sec-python-cli-bolt" class="nav-link" data-scroll-target="#sec-python-cli-bolt">Code layout and indirect-call training (<code>ph bolt</code>)</a></li>
   <li><a href="#sec-python-cli-dev" id="toc-sec-python-cli-dev" class="nav-link" data-scroll-target="#sec-python-cli-dev">Contributor commands</a></li>
   </ul></li>
   <li><a href="#sec-python-see-also" id="toc-sec-python-see-also" class="nav-link" data-scroll-target="#sec-python-see-also">See also</a></li>
@@ -623,7 +666,19 @@ Table&nbsp;1: Python entry points by task.
 <td style="text-align: left;"><a href="#sec-python-offline"><code>CreateRequest</code>, <code>BulkCreateRequest</code></a></td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Work from a shell</td>
+<td style="text-align: left;">Inspect free-threaded (<code>3.14t</code>/<code>3.15t</code>) state and run ordered parallel pools</td>
+<td style="text-align: left;"><a href="#sec-python-freethreading"><code>perfecthash._freethreading</code></a></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Read, stream or diff <code>.phscope</code> v1 traces in WebGL2 or a 60 Hz TUI</td>
+<td style="text-align: left;"><a href="#sec-python-ui"><code>perfecthash.ui</code></a></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Index function VAs, collect epoch rings or ingest <code>perf.data</code> natively</td>
+<td style="text-align: left;"><a href="#sec-python-telemetry"><code>perfecthash._telemetry</code></a></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Work from a shell (<code>create</code>, <code>advise</code>, <code>wasm</code>, <code>scope</code>, <code>bolt</code>, <code>dev</code>, <code>docs</code>)</td>
 <td style="text-align: left;"><a href="#sec-python-cli"><code>ph</code></a></td>
 </tr>
 </tbody>
@@ -2056,6 +2111,177 @@ Table&nbsp;19: Fields shared by both request models.
 <p>Each field corresponds to a native option described in the <a href="../api/cli-flags.html">CLI Flags Guide</a>.</p>
 </section>
 </section>
+<section id="sec-python-scope-telemetry" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-scope-telemetry">Free-threaded runtime, <code>.phscope</code> UI and telemetry</h2>
+<p>These modules back <a href="../scope-and-bolt.html#sec-scope-and-bolt"><code>ph scope</code> and <code>ph bolt</code></a>. Import them by their full module paths.</p>
+<section id="sec-python-freethreading" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-freethreading"><code>perfecthash._freethreading</code></h3>
+<p>Probes whether the active Python interpreter was built with <code>Py_GIL_DISABLED=1</code> (<code>3.14t</code>/<code>3.15t</code>), checks <code>sys._is_gil_enabled()</code>, and runs ordered chunk reductions across OS threads.</p>
+<div id="tbl-python-freethreading" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-freethreading-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;20: <code>perfecthash._freethreading</code> exports.
+</figcaption>
+<div aria-describedby="tbl-python-freethreading-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Symbol</th>
+<th style="text-align: left;">Signature / fields</th>
+<th style="text-align: left;">Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>is_free_threaded_build</code></td>
+<td style="text-align: left;"><code>() -&gt; bool</code></td>
+<td style="text-align: left;"><code>True</code> when <code>Py_GIL_DISABLED</code> is <code>1</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>is_gil_enabled</code></td>
+<td style="text-align: left;"><code>() -&gt; bool</code></td>
+<td style="text-align: left;"><code>False</code> when <code>sys._is_gil_enabled()</code> reports the GIL disabled at run time.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>require_free_threading</code></td>
+<td style="text-align: left;"><code>(context: str = "perfecthash server") -&gt; None</code></td>
+<td style="text-align: left;">Raises <code>RuntimeError</code> unless <code>is_free_threaded_build()</code> is <code>True</code> and <code>is_gil_enabled()</code> is <code>False</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>default_worker_threads</code></td>
+<td style="text-align: left;"><code>(requested: int | None = None) -&gt; int</code></td>
+<td style="text-align: left;">Returns <code>requested</code> when set (<code>&gt;= 1</code>), <code>1</code> when the GIL is enabled, or <code>min(available_cores, 16)</code> without the GIL.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>RuntimeThreadingInfo</code></td>
+<td style="text-align: left;"><code>.current(workers: int | None = None) -&gt; RuntimeThreadingInfo</code></td>
+<td style="text-align: left;">Frozen Pydantic model with <code>python_version</code>, <code>abiflags</code>, <code>free_threaded_build</code>, <code>gil_enabled</code>, <code>worker_threads</code> and <code>badge_text</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ParallelChunkExecutor</code></td>
+<td style="text-align: left;"><code>(workers: int | None = None)</code></td>
+<td style="text-align: left;">Context-managed <code>ThreadPoolExecutor</code> wrapper whose <code>.map(fn, chunks)</code> returns results in input order.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-python-ui" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-ui"><code>perfecthash.ui</code> (<code>phscope_io</code>, <code>server</code>, <code>tui</code>)</h3>
+<p>Reads and writes zero-copy <code>.phscope</code> v1 containers (matching <a href="../api/c-telemetry.html#sec-phscope-v1-format"><code>PhTelemetry.h</code></a> byte-for-byte, with 64-byte section alignment and 72-byte <code>EpochMeta</code> records) and serves dependency-free WebGL2 (<code>#version 300 es</code>) and 60 Hz ANSI/Braille displays.</p>
+<div id="tbl-python-ui" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-ui-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;21: <code>perfecthash.ui</code> classes and functions.
+</figcaption>
+<div aria-describedby="tbl-python-ui-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Module &amp; symbol</th>
+<th style="text-align: left;">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>phscope_io.ScopeArtifact(modules, functions, *, epoch_period_ns=10_000_000, flags=0, target_arch=0)</code></td>
+<td style="text-align: left;">Append-only in-memory capture or <code>ScopeArtifact.open(path)</code> read-only <code>mmap</code> context manager. Methods: <code>.append_epoch(counts, *, phase_id=0, start_ns=None, duration_ns=None, executor=None)</code>, <code>.meta(index) -&gt; EpochMeta</code>, <code>.counts(index)</code>, <code>.spikes(index, top=25) -&gt; tuple[Spike, ...]</code>, <code>.waterfall(rows=256, start=0, end=None, grouping="cluster", executor=None)</code> (<code>"cluster"</code> or <code>"hot"</code>), <code>.write(path, encoding=SPARSE_ORD_COUNT_U32)</code>, <code>.close()</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>phscope_io.ModuleRecord</code>, <code>FunctionRecord</code>, <code>EpochMeta</code>, <code>Spike</code></td>
+<td style="text-align: left;">Frozen dataclasses mirroring <code>PH_SCOPE_MODULE_RECORD</code> (<code>32</code> bytes), <code>PH_SCOPE_FUNCTION_RECORD</code> (<code>24</code> bytes), <code>PH_SCOPE_EPOCH_META</code> (<code>72</code> bytes, with <code>.scatter_ratio</code>), and 60-epoch EMA spike rankings (<code>count</code>, <code>prior_ema</code>, <code>delta</code>, <code>sigma</code>, <code>pages_4k</code>).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>phscope_io.compute_epoch_metrics</code>, <code>diff_phscope</code>, <code>generate_synthetic_phscope</code></td>
+<td style="text-align: left;">Standalone epoch metric calculator, two-trace <code>(module, symbol)</code> aligner returning <code>ScopeDiffReport</code>, and deterministic 5-phase synthetic compiler trace generator.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None)</code></td>
+<td style="text-align: left;">Context-managed <code>ThreadingHTTPServer</code> + RFC 6455 <code>/ws</code> streamer. Exposes <code>.url</code>, <code>.client_count</code>, <code>.push_epoch(counts, *, phase_id=0, ...)</code>, and <code>.export(fmt, *, module_index=None)</code> (<code>"lld"</code>, <code>"msvc"</code>, <code>"fdata"</code>). Stop viewers before closing <code>artifact</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)</code></td>
+<td style="text-align: left;">60 Hz daemon <code>Thread</code> rendering truecolor half-block heatmaps and Braille sparklines (<code>.start()</code>, <code>.send_key(key)</code>, <code>.stop()</code>, <code>.join()</code>). <code>tui.render_tui_frame(snapshot: ScopeArtifact, ...)</code> renders a single deterministic ANSI frame string.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.phscope_io <span class="im">import</span> diff_phscope, generate_synthetic_phscope</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.tui <span class="im">import</span> render_tui_frame</span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>before <span class="op">=</span> generate_synthetic_phscope(packed<span class="op">=</span><span class="va">False</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>)</span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>after <span class="op">=</span> generate_synthetic_phscope(packed<span class="op">=</span><span class="va">True</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>)</span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>report <span class="op">=</span> diff_phscope(before, after, rows<span class="op">=</span><span class="dv">32</span>)</span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(report.matched_functions)                             <span class="co"># 128</span></span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">round</span>(report.before.mean_scatter_ratio, <span class="dv">2</span>))           <span class="co"># 26.17</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">round</span>(report.after.mean_scatter_ratio, <span class="dv">2</span>))            <span class="co"># 1.5</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(before.spikes(<span class="dv">36</span>, top<span class="op">=</span><span class="dv">1</span>)[<span class="dv">0</span>].symbol)                   <span class="co"># Hitch_0077</span></span>
+<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">len</span>(render_tui_frame(before, width<span class="op">=</span><span class="dv">80</span>, height<span class="op">=</span><span class="dv">18</span>).splitlines()))  <span class="co"># 18</span></span>
+<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a>before.close()</span>
+<span id="cb24-14"><a href="#cb24-14" aria-hidden="true" tabindex="-1"></a>after.close()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="sec-python-telemetry" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-telemetry"><code>perfecthash._telemetry</code></h3>
+<p>GIL-releasing <code>ctypes</code> wrapper around <code>PerfectHashTelemetry</code> (<code>libPerfectHashTelemetry.so</code>, <code>.dylib</code>, or <code>.dll</code>). Close dependent handles in <code>LinuxPerfCapture</code> <span class="math inline">\(\to\)</span> <code>TelemetrySession</code> <span class="math inline">\(\to\)</span> <code>TelemetryIndex</code> order.</p>
+<div id="tbl-python-telemetry" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-telemetry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;22: <code>perfecthash._telemetry</code> exports. Full C contract: <a href="../api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code></a>.
+</figcaption>
+<div aria-describedby="tbl-python-telemetry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Symbol</th>
+<th style="text-align: left;">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>TelemetryIndex(entry_vas, *, byte_sizes=None, module_indices=None, symbols=None, module_names=None, build_ids=None, build_id=None, cache_dir=None)</code></td>
+<td style="text-align: left;">Builds or loads a Build-ID-cached <code>.phtbl</code> <code>CompactPilot</code> index over strictly ascending 64-bit VAs (<code>.function_count</code>, <code>.cache_hit</code>, <code>.lookup(va)</code>, <code>.lookup_batch(vas)</code>, <code>.resolve_containing_function(pc)</code>). Unknown addresses return <code>INVALID_ORDINAL</code> (<code>0xFFFFFFFF</code>).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)</code></td>
+<td style="text-align: left;">Concurrent per-producer 2,048-entry SPSC ring collector (<code>buffers</code> in <code>2..8</code>). Methods: <code>.push_va(va)</code>, <code>.push_batch(vas)</code>, <code>.rotate_epoch(start_ns, duration_ns, phase_id=0)</code>, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView | None</code>, <code>.top_spikes(epoch, k=10)</code>, <code>.write_scope_file(path, *, sparse=False)</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)</code></td>
+<td style="text-align: left;">Opens Linux <code>perf_event_open</code> LBR or PMU cycle rings returning <code>LinuxPerfCapture</code> (<code>.flags</code>, <code>.poll() -&gt; int</code>, <code>.close()</code>).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ingest_perf_data(session, path, *, module_path=None, workers=1)</code></td>
+<td style="text-align: left;">Parses seekable uncompressed <code>PERFILE2</code> <code>perf.data</code> with <code>1..64</code> C worker threads and returns a <code>PerfDataEdgeBatch</code> yielding <code>PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>find_telemetry_library_path</code>, <code>find_hook_shim_path</code>, <code>find_icall_pgo_library_path</code>, <code>find_icall_pgo_adapter_path</code></td>
+<td style="text-align: left;">Locate <code>PerfectHashTelemetry</code>, <code>libPerfectHashHookShim.so</code>, <code>libPerfectHashIcallPgo.so</code> and <code>IcallPgoAdapter.c</code> across installed prefixes and <code>build*</code> trees.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+</section>
 <section id="sec-python-cli" class="level2">
 <h2 class="anchored" data-anchor-id="sec-python-cli">The <code>ph</code> command</h2>
 <p>Installing the package adds <code>ph</code>. Run <code>ph COMMAND --help</code> for the options of any command.</p>
@@ -2064,7 +2290,7 @@ Table&nbsp;19: Fields shared by both request models.
 <div id="tbl-python-cli-core" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-core-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;20: Core commands.
+Table&nbsp;23: Core commands.
 </figcaption>
 <div aria-describedby="tbl-python-cli-core-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2106,17 +2332,17 @@ Table&nbsp;20: Core commands.
 </div>
 </figure>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--preset</span> sqlite-dimension-join</span>
-<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--key-domain</span> u64-dense <span class="at">--key-count</span> 250000 <span class="at">--format</span> json</span>
-<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/input.keys <span class="at">--algorithm</span> pilot_mphf</span>
-<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create keys/input.keys out <span class="at">--hash-function</span> MultiplyShiftRX <span class="at">--graph-impl</span> 3</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--preset</span> sqlite-dimension-join</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--key-domain</span> u64-dense <span class="at">--key-count</span> 250000 <span class="at">--format</span> json</span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/input.keys <span class="at">--algorithm</span> pilot_mphf</span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create keys/input.keys out <span class="at">--hash-function</span> MultiplyShiftRX <span class="at">--graph-impl</span> 3</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="sec-python-cli-wasm" class="level3">
 <h3 class="anchored" data-anchor-id="sec-python-cli-wasm">WebAssembly</h3>
 <div id="tbl-python-cli-wasm" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-wasm-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;21: WebAssembly commands.
+Table&nbsp;24: WebAssembly commands.
 </figcaption>
 <div aria-describedby="tbl-python-cli-wasm-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2145,13 +2371,109 @@ Table&nbsp;21: WebAssembly commands.
 </figure>
 </div>
 </section>
+<section id="sec-python-cli-scope" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-cli-scope">Execution waterfalls (<code>ph scope</code>)</h3>
+<div id="tbl-python-cli-scope" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-scope-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;25: <code>ph scope</code> commands. Full walkthrough: <a href="../scope-and-bolt.html#sec-scope-workflows">Live Execution Waterfalls &amp; Temporal Code Layout</a>.
+</figcaption>
+<div aria-describedby="tbl-python-cli-scope-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Command</th>
+<th style="text-align: left;">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>ph scope run [OPTIONS] -- COMMAND [ARG ...]</code></td>
+<td style="text-align: left;">Launch a target under Linux LBR/PMU, <code>-finstrument-functions</code> <code>--mode hook</code>, or Windows x64 thread snapshots, streaming to <code>--tui</code>, <code>--web</code>, <code>--both</code> and <code>--save</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph scope attach --pid PID [OPTIONS]</code></td>
+<td style="text-align: left;">Sample a running process until exit, <code>Ctrl-C</code>, TUI <code>q</code> or <code>--duration-s</code>, leaving the process running.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph scope view PATH [OPTIONS]</code></td>
+<td style="text-align: left;">Replay a <code>.phscope</code> v1 capture in the WebGL2 waterfall (<code>--web</code>, default) or 60 Hz terminal UI (<code>--tui</code>, <code>--both</code>).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph scope diff BEFORE AFTER [OPTIONS]</code></td>
+<td style="text-align: left;">Print Markdown or JSON duration, <code>4 KiB</code> page and <code>ScatterRatio</code> deltas, and optionally open synchronized comparison (<code>--web</code>, <code>--tui</code>, <code>--both</code>).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph scope summary PATH [--format {markdown,json}] [--top 20]</code></td>
+<td style="text-align: left;">Report phase spans, lowest adjacent-cosine transitions and top positive 60-epoch EMA hitch spikes.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-python-cli-bolt" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-cli-bolt">Code layout and indirect-call training (<code>ph bolt</code>)</h3>
+<div id="tbl-python-cli-bolt" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-bolt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;26: <code>ph bolt</code> commands. Benchmarks and caveats: <a href="../scope-and-bolt.html#sec-bolt-workflows">Live Execution Waterfalls &amp; Temporal Code Layout</a>.
+</figcaption>
+<div aria-describedby="tbl-python-cli-bolt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Command</th>
+<th style="text-align: left;">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>ph bolt fdata [INPUT] --binary ELF -o OUT</code></td>
+<td style="text-align: left;">Convert uncompressed <code>perf.data</code> (<code>PERFILE2</code>) or <code>.phscope</code> to LLVM BOLT <code>.fdata</code> text across <code>--workers 1..64</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph bolt order SOURCE --binary BIN -o OUT</code></td>
+<td style="text-align: left;">Emit <code>--strategy temporal-phase</code> (default) or <code>frequency</code> linker ordering for <code>--format lld</code>, <code>msvc</code> or <code>gold</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph bolt optimize BINARY -o OUT</code></td>
+<td style="text-align: left;">Convert <code>--perf-data</code> or <code>--scope</code> (or record LBR with <code>--run</code>), run <code>llvm-bolt</code> (<code>-infer-fall-throughs</code> on LBR), and optionally run <code>--verify</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph bolt verify BEFORE AFTER</code></td>
+<td style="text-align: left;">Run paired <code>A/B/B/A</code> executable timings (<code>perf stat</code> <code>iTLB-load-misses:u</code> and <code>L1-icache-load-misses:u</code> on Linux) or compare two <code>.phscope</code> page footprints.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph bolt icall-ldflags</code></td>
+<td style="text-align: left;">Print shell-quoted Clang link inputs (<code>IcallPgoAdapter.c</code>, <code>--wrap=__llvm_profile_instrument_target</code>, <code>libPerfectHashIcallPgo.so</code>).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph bolt icall-run -- PROGRAM [ARG ...]</code></td>
+<td style="text-align: left;">Preload <code>libPerfectHashIcallPgo.so</code> (link static <code>compiler-rt</code> binaries with <code>icall-ldflags</code> first), run a <code>-fprofile-generate</code> workload and summarize updated <code>.profraw</code> indirect-call totals.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
 <section id="sec-python-cli-dev" class="level3">
 <h3 class="anchored" data-anchor-id="sec-python-cli-dev">Contributor commands</h3>
 <p>These commands work on a source checkout. The <a href="../dev/testing-and-release.html">Developer Guide</a> explains when to run them.</p>
 <div id="tbl-python-cli-dev" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-dev-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;22: Contributor commands.
+Table&nbsp;27: Contributor commands.
 </figcaption>
 <div aria-describedby="tbl-python-cli-dev-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2241,6 +2563,7 @@ Table&nbsp;22: Contributor commands.
 <h2 class="anchored" data-anchor-id="sec-python-see-also">See also</h2>
 <ul>
 <li><a href="../python-guide.html#sec-python-guide">Python guide</a> for installation and first steps</li>
+<li><a href="../scope-and-bolt.html#sec-scope-and-bolt">Live Execution Waterfalls &amp; Temporal Code Layout</a> and <a href="../api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code></a> for <code>ph scope</code>, <code>ph bolt</code>, <code>.phscope</code> v1 and free-threaded <code>3.14t</code>/<code>3.15t</code> telemetry</li>
 <li><a href="../online-jit.html#sec-online-jit">Online Runtime</a> and the <a href="../api/c-online-jit.html">C online API</a> for the library behind <code>build_table</code></li>
 <li><a href="../api/wasm.html">WebAssembly Runtime</a> for bundle lookups in JavaScript and other hosts</li>
 <li><a href="../api/cli-flags.html">CLI Flags Guide</a> for native command line options</li>

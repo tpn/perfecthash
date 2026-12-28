@@ -55,6 +55,7 @@
 - [C API: `PhDict.h` and `PhString.h`](https://perfecthash.trent.me/api/c-dict-and-string.html)
 - [C API: `PerfectHashOnlineJit.h`](https://perfecthash.trent.me/api/c-online-jit.html)
 - [C API: `PerfectHashOnlineRawdog.h`](https://perfecthash.trent.me/api/c-online-rawdog.html)
+- [C API: `PhTelemetry.h` and `.phscope` v1](https://perfecthash.trent.me/api/c-telemetry.html)
 - [CLI and Create Flags Guide](https://perfecthash.trent.me/api/cli-flags.html)
 - [C++17 and CUDA API Reference](https://perfecthash.trent.me/api/cpp-and-cuda.html)
 - [`PH_(E|S|I)_*` Status and Error Codes](https://perfecthash.trent.me/api/errors.html)
@@ -72,6 +73,7 @@
 - [Devtools, Verification & Release Engineering](https://perfecthash.trent.me/dev/testing-and-release.html)
 - [Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA)](https://perfecthash.trent.me/dev/windows-etw.html)
 - [Frequently Asked Questions](https://perfecthash.trent.me/faqs.html)
+- [Live Execution Waterfalls & Temporal Code Layout (`ph scope` & `ph bolt`)](https://perfecthash.trent.me/scope-and-bolt.html)
 
 ## Workload Presets (`ph advise --preset <id> --format json`)
 - `compiler-keywords` (Compiler Keywords & Static Dispatch, ~512 keys): Zero-overhead static keyword/opcode index compiled directly into C, C++17, or Rust. [Preset link](https://perfecthash.trent.me/advisor.html?preset=compiler-keywords)

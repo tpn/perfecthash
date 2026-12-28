@@ -79,8 +79,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-76ba49302fe88a227737e4eabfa01887.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-3eac57dc127419605f9ef0c0f477fa47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -423,6 +423,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../api/c-telemetry.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">PhTelemetry &amp; .phscope (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../api/c-compiled-and-com.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">Compiled Tables &amp; Core COM</span></a>
   </div>
@@ -618,6 +624,15 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td><a href="../api/c-dict-and-string.html#sec-phstring">C</a>, <a href="../api/cpp-and-cuda.html#sec-cpp-phstring">C++17</a></td>
 </tr>
 <tr class="odd">
+<td>C and Python telemetry</td>
+<td><code>PhTelemetry.h</code>, <code>perfecthash._telemetry</code>, <code>perfecthash.ui</code></td>
+<td><code>uint32_t</code>, <code>uint64_t</code> entry VAs</td>
+<td>Run time (64-bit cached by Build-ID <code>.phtbl</code>)</td>
+<td>Exact: <code>PH_TELEMETRY_INVALID_ORDINAL</code> (<code>UINT32_MAX</code>)</td>
+<td><code>PerfectHash::PhTelemetry</code></td>
+<td><a href="../api/c-telemetry.html#sec-api-c-telemetry">PhTelemetry</a></td>
+</tr>
+<tr class="even">
 <td>CUDA C++17 views</td>
 <td><code>PerfectHashCudaDeviceView.cuh</code> (<code>static_mphf_ref</code>, <code>device_view</code>)</td>
 <td>32, 64 and 128 bits</td>
@@ -626,7 +641,7 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td>CUDA toolkit. <code>PerfectHashCuda</code> for device builds</td>
 <td><a href="../api/cpp-and-cuda.html#sec-api-cuda-device-view">CUDA views</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CUDA C++17 runtime</td>
 <td><code>PerfectHashOnlineJitCudaRuntime.cuh</code> (<code>Prepare</code>, <code>Launch</code>)</td>
 <td>32 and 64 bits</td>
@@ -635,7 +650,7 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td>CUDA runtime</td>
 <td><a href="../api/cpp-and-cuda.html#sec-cuda-runtime">CUDA runtime</a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Generated C, C++17, Rust, SystemVerilog</td>
 <td><code>PerfectHashCreate</code> output, <code>CompiledPerfectHash.h</code></td>
 <td>32 and 64 bits</td>
@@ -644,7 +659,7 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td>Nothing</td>
 <td><a href="../api/c-compiled-and-com.html#sec-compiled">Generated tables</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Python</td>
 <td><code>perfecthash</code> package</td>
 <td>32 and 64 bits</td>
@@ -653,7 +668,7 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td>Native online library</td>
 <td><a href="../api/python.html#sec-api-python">Python</a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>WebAssembly</td>
 <td><code>perfecthash-wasm.mjs</code>, <code>PerfectHashWasm.h</code></td>
 <td>32 and 64 bits</td>
@@ -662,7 +677,7 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td><code>perfecthash-core.wasm</code></td>
 <td><a href="../api/wasm.html#sec-api-wasm">WebAssembly</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Rust</td>
 <td><code>perfecthash</code>, <code>perfecthash-sys</code></td>
 <td><code>u32</code>, <code>u64</code></td>
@@ -671,7 +686,7 @@ Table&nbsp;1: Public interfaces. “Unchecked” means the result is defined onl
 <td>Bundled native build</td>
 <td><a href="../api/rust.html#sec-api-rust">Rust</a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Core COM</td>
 <td><code>PerfectHash.h</code></td>
 <td>32 and 64 bits</td>
@@ -1035,6 +1050,16 @@ Table&nbsp;5: Ownership across the C interfaces.
 <td>Caller</td>
 <td><code>PhStringDestroy</code></td>
 </tr>
+<tr class="odd">
+<td><code>PH_TELEMETRY_CAPTURE</code>, <code>PH_TELEMETRY_SESSION</code>, <code>PH_TELEMETRY_INDEX</code></td>
+<td>Caller</td>
+<td>Close in <code>PhTelemetryStopLinuxPerfCapture</code>, <code>PhTelemetrySessionClose</code>, <code>PhTelemetryCloseIndex</code> order.</td>
+</tr>
+<tr class="even">
+<td><code>PH_SCOPE_VIEW</code>, <code>PH_TELEMETRY_EDGE</code></td>
+<td>Caller</td>
+<td><code>PhTelemetryCloseScopeFile</code> (unmaps <code>.phscope</code>), <code>PhTelemetryFreeEdges</code></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -1080,36 +1105,42 @@ Table&nbsp;6: How each interface reports failure.
 <td>The return value. These are not HRESULT values.</td>
 </tr>
 <tr class="odd">
+<td>C (<code>PhTelemetry</code>)</td>
+<td><code>PH_TELEMETRY_SUCCESS</code></td>
+<td><code>PH_TELEMETRY_*</code>, -1 through -8</td>
+<td>The return value. Not HRESULT values.</td>
+</tr>
+<tr class="even">
 <td>C (<code>PhString</code>)</td>
 <td>Non-null table</td>
 <td><code>NULL</code> from <code>PhStringCreate</code></td>
 <td>Not reported.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>C++17</td>
 <td>Normal return</td>
 <td><code>PhDict::Error</code> (a <code>std::runtime_error</code>). <code>PhString</code> throws <code>std::invalid_argument</code>, <code>std::length_error</code> or <code>std::runtime_error</code>.</td>
 <td><code>PhDict::Error::Status</code> holds the <code>PH_DICT_*</code> code.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CUDA runtime</td>
 <td><code>cudaSuccess</code></td>
 <td><code>cudaError_t</code></td>
 <td>The return value. Device builds return the <code>PH_ONLINE_JIT_CUDA_E_*</code> values.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Python</td>
 <td>Normal return</td>
 <td><code>ValueError</code> for arguments rejected before the native call, <code>NotImplementedError</code> for unsupported combinations, <code>RuntimeError</code> for native failures</td>
 <td>The <code>RuntimeError</code> message ends with <code>HRESULT 0x........</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>WebAssembly</td>
 <td><code>PhWasmStatusOk</code> (0)</td>
 <td><code>PH_WASM_STATUS</code> values 1 through 9</td>
 <td>The return value. <code>describeWasmStatus(code)</code> gives the text.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Rust</td>
 <td><code>Ok(T)</code></td>
 <td><code>Err(Error)</code></td>

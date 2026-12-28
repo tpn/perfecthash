@@ -44,8 +44,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-76ba49302fe88a227737e4eabfa01887.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-3eac57dc127419605f9ef0c0f477fa47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -438,6 +438,7 @@ window.Quarto = {
   <li><a href="#sec-playbook-game-engine" id="toc-sec-playbook-game-engine" class="nav-link" data-scroll-target="#sec-playbook-game-engine">Game Engine Cook-Time Asset Maps (<code>examples/game-engine-lookups</code>)</a></li>
   <li><a href="#sec-playbook-persistent" id="toc-sec-playbook-persistent" class="nav-link" data-scroll-target="#sec-playbook-persistent">Persistent Columnar &amp; ELF Symbol Indexes (<code>examples/persistent-columnar-and-elf</code>)</a></li>
   </ul></li>
+  <li><a href="#sec-playbook-scope-bolt" id="toc-sec-playbook-scope-bolt" class="nav-link" data-scroll-target="#sec-playbook-scope-bolt">Execution waterfalls and temporal code layout (<code>ph scope</code> &amp; <code>ph bolt</code>)</a></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -455,178 +456,225 @@ window.Quarto = {
 
 <section id="sec-playbooks" class="level1">
 <h1>Examples Overview &amp; Matrix</h1>
-<p>Every preset in the <strong><a href="./advisor.html">Interactive Configuration Advisor</a></strong> corresponds to a runnable, CTest-verified workload under <code>examples/</code> in the PerfectHash repository. Use the matrix below to find the closest match, then jump into the dedicated domain walkthroughs in the sidebar.</p>
+<p>Every preset in the <a href="./advisor.html">Interactive Configuration Advisor</a> maps to a runnable, CTest-verified workload under <code>examples/</code> in the PerfectHash repository, while <a href="./scope-and-bolt.html#sec-scope-and-bolt"><code>ph scope</code> and <code>ph bolt</code></a> apply <code>CompactPilot</code> indexing directly to live execution profiling and binary code layout. Locate the closest workload in <a href="#tbl-examples-map" class="quarto-xref">Table&nbsp;1</a>, then open the matching domain guide in the sidebar.</p>
 <section id="complete-examples-directory-map" class="level2">
 <h2 class="anchored" data-anchor-id="complete-examples-directory-map">Complete <code>examples/</code> directory map</h2>
+<div id="tbl-examples-map" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-examples-map-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Runnable <code>examples/</code> directories mapped to guide chapters and advisor presets.
+</figcaption>
+<div aria-describedby="tbl-examples-map-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
 <thead>
 <tr class="header">
-<th>Example directory</th>
-<th>Domain guide</th>
-<th>Key type &amp; mode</th>
-<th>Advisor preset</th>
+<th style="text-align: left;">Example directory</th>
+<th style="text-align: left;">Domain chapter</th>
+<th style="text-align: left;">Key type &amp; lookup mode</th>
+<th style="text-align: left;">Advisor preset</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>examples/cmake-fetchcontent-consumer</code></td>
-<td><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></td>
-<td><code>FetchContent</code> + <code>find_package</code> (<code>online-rawdog-jit</code>)</td>
-<td><code>compiler-keywords</code></td>
+<td style="text-align: left;"><code>examples/cmake-fetchcontent-consumer</code></td>
+<td style="text-align: left;"><a href="./examples-hpc-systems.html">HPC &amp; Game Engines</a></td>
+<td style="text-align: left;"><code>FetchContent</code> + <code>find_package</code> (<code>online-rawdog-jit</code>)</td>
+<td style="text-align: left;"><code>compiler-keywords</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/cpp-console-online-rawdog-jit</code></td>
-<td><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></td>
-<td>32-bit <code>PerfectHashOnlineRawdog.h</code></td>
-<td><code>compiler-keywords</code></td>
+<td style="text-align: left;"><code>examples/cpp-console-online-rawdog-jit</code></td>
+<td style="text-align: left;"><a href="./examples-hpc-systems.html">HPC &amp; Game Engines</a></td>
+<td style="text-align: left;">32-bit <code>PerfectHashOnlineRawdog.h</code></td>
+<td style="text-align: left;"><code>compiler-keywords</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/cpp-console-online-jit</code></td>
-<td><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></td>
-<td>RawDog JIT vs.&nbsp;LLVM JIT CLI driver</td>
-<td><code>sqlite-dimension-join</code></td>
+<td style="text-align: left;"><code>examples/cpp-console-online-jit</code></td>
+<td style="text-align: left;"><a href="./examples-hpc-systems.html">HPC &amp; Game Engines</a></td>
+<td style="text-align: left;">RawDog JIT vs.&nbsp;LLVM JIT CLI driver</td>
+<td style="text-align: left;"><code>sqlite-dimension-join</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/sqlite-online-jit</code></td>
-<td><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
-<td>SQLite virtual table A/B vs.&nbsp;B-tree join (<code>1..16</code> SIMD widths)</td>
-<td><code>sqlite-dimension-join</code></td>
+<td style="text-align: left;"><code>examples/sqlite-online-jit</code></td>
+<td style="text-align: left;"><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
+<td style="text-align: left;">SQLite virtual table A/B vs.&nbsp;B-tree join (<code>1..16</code> SIMD widths)</td>
+<td style="text-align: left;"><code>sqlite-dimension-join</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/cpp-cuda-device-view-join-remap</code></td>
-<td><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
-<td>Device <code>uint64_t</code> <code>CompactPilot</code> + <code>static_mphf_ref</code> exact row remap</td>
-<td><code>gpu-columnar-join</code></td>
+<td style="text-align: left;"><code>examples/cpp-cuda-device-view-join-remap</code></td>
+<td style="text-align: left;"><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
+<td style="text-align: left;">Device <code>uint64_t</code> <code>CompactPilot</code> + <code>static_mphf_ref</code> exact row remap</td>
+<td style="text-align: left;"><code>gpu-columnar-join</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/cpp-console-online-cuda-nvrtc</code></td>
-<td><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
-<td>CPU <code>Chm01</code> vs.&nbsp;GPU <code>Chm02</code> vs.&nbsp;device <code>CompactPilot</code> + PTX/LTO/AOT</td>
-<td><code>gpu-columnar-join</code></td>
+<td style="text-align: left;"><code>examples/cpp-console-online-cuda-nvrtc</code></td>
+<td style="text-align: left;"><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
+<td style="text-align: left;">CPU <code>Chm01</code> vs.&nbsp;GPU <code>Chm02</code> vs.&nbsp;device <code>CompactPilot</code> + PTX/LTO/AOT</td>
+<td style="text-align: left;"><code>gpu-columnar-join</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/cpp-console-cuco-static-map-bench</code></td>
-<td><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
-<td><code>cuCollections</code> <code>cuco::static_map&lt;uint64_t, uint32_t&gt;</code> harness</td>
-<td><code>gpu-columnar-join</code></td>
+<td style="text-align: left;"><code>examples/cpp-console-cuco-static-map-bench</code></td>
+<td style="text-align: left;"><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
+<td style="text-align: left;"><code>cuCollections</code> <code>cuco::static_map&lt;uint64_t, uint32_t&gt;</code> baseline</td>
+<td style="text-align: left;"><code>gpu-columnar-join</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/cpp-console-cuco-static-multiset-bench</code></td>
-<td><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
-<td><code>cuCollections</code> <code>cuco::static_multiset&lt;uint64_t&gt;</code> harness</td>
-<td><code>gpu-columnar-join</code></td>
+<td style="text-align: left;"><code>examples/cpp-console-cuco-static-multiset-bench</code></td>
+<td style="text-align: left;"><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
+<td style="text-align: left;"><code>cuCollections</code> <code>cuco::static_multiset&lt;uint64_t&gt;</code> baseline</td>
+<td style="text-align: left;"><code>gpu-columnar-join</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/tpch-query-probes</code></td>
-<td><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
-<td>TPC-H SF10 <code>q5</code>/<code>q8</code>/<code>q21</code> build keys &amp; skewed probe streams</td>
-<td><code>gpu-columnar-join</code></td>
+<td style="text-align: left;"><code>examples/tpch-query-probes</code></td>
+<td style="text-align: left;"><a href="./examples-databases.html">Databases &amp; GPU Joins</a></td>
+<td style="text-align: left;">TPC-H SF10 <code>q5</code>/<code>q8</code>/<code>q21</code> build keys &amp; skewed probe streams</td>
+<td style="text-align: left;"><code>gpu-columnar-join</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/string-prefix-perfecthash</code></td>
-<td><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></td>
-<td><code>PhString</code> &amp; <code>PhPrefix</code> vs.&nbsp;Rust/gperf controls</td>
-<td><code>llm-bpe-tokenizer</code></td>
+<td style="text-align: left;"><code>examples/string-prefix-perfecthash</code></td>
+<td style="text-align: left;"><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></td>
+<td style="text-align: left;"><code>PhString</code> &amp; <code>PhPrefix</code> vs.&nbsp;Rust/gperf controls</td>
+<td style="text-align: left;"><code>llm-bpe-tokenizer</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/llm-tokenizer-perfecthash</code></td>
-<td><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></td>
-<td><code>cl100k</code> &amp; <code>o200k</code> longest-prefix BPE scanning verified vs.&nbsp;<code>tiktoken</code></td>
-<td><code>llm-bpe-tokenizer</code></td>
+<td style="text-align: left;"><code>examples/llm-tokenizer-perfecthash</code></td>
+<td style="text-align: left;"><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></td>
+<td style="text-align: left;"><code>cl100k</code> &amp; <code>o200k</code> longest-prefix BPE scanning verified vs.&nbsp;<code>tiktoken</code></td>
+<td style="text-align: left;"><code>llm-bpe-tokenizer</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/llm-inference-kernels</code></td>
-<td><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></td>
-<td>CUDA shared-memory staged <code>CompactPilot</code> for KV/adapter lookup</td>
-<td><code>llm-inference-routing</code></td>
+<td style="text-align: left;"><code>examples/llm-inference-kernels</code></td>
+<td style="text-align: left;"><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></td>
+<td style="text-align: left;">CUDA shared-memory staged <code>CompactPilot</code> for KV/adapter lookup</td>
+<td style="text-align: left;"><code>llm-inference-routing</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/downsize-64-128</code></td>
-<td><a href="./examples-net-hft.html">Networking, HFT &amp; FPGA RTL</a></td>
-<td>Checked 64- &amp; 128-bit <code>PhDownsizeKeys128</code> vs.&nbsp;Abseil/XXH3 &amp; <code>cuco</code></td>
-<td><code>ipv6-xdp-routing</code></td>
+<td style="text-align: left;"><code>examples/downsize-64-128</code></td>
+<td style="text-align: left;"><a href="./examples-net-hft.html">Networking &amp; FPGA RTL</a></td>
+<td style="text-align: left;">Checked 64- &amp; 128-bit <code>PhDownsizeKeys128</code> vs.&nbsp;Abseil/XXH3 &amp; <code>cuco</code></td>
+<td style="text-align: left;"><code>ipv6-xdp-routing</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/networking-ipv6-xdp</code></td>
-<td><a href="./examples-net-hft.html">Networking, HFT &amp; FPGA RTL</a></td>
-<td>IPv6 RIB extraction, 128→32 projection, and eBPF/XDP verifier checks</td>
-<td><code>ipv6-xdp-routing</code></td>
+<td style="text-align: left;"><code>examples/networking-ipv6-xdp</code></td>
+<td style="text-align: left;"><a href="./examples-net-hft.html">Networking &amp; FPGA RTL</a></td>
+<td style="text-align: left;">IPv6 RIB extraction, 128-to-32 projection, and eBPF/XDP verifier checks</td>
+<td style="text-align: left;"><code>ipv6-xdp-routing</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/hft-ticker-routing</code></td>
-<td><a href="./examples-net-hft.html">Networking, HFT &amp; FPGA RTL</a></td>
-<td>Checked CPU ticker routing + synthesizable <code>router.sv</code> SystemVerilog</td>
-<td><code>hft-ticker-routing</code>, <code>fpga-verilog-router</code></td>
+<td style="text-align: left;"><code>examples/hft-ticker-routing</code></td>
+<td style="text-align: left;"><a href="./examples-net-hft.html">Networking &amp; FPGA RTL</a></td>
+<td style="text-align: left;">Checked CPU ticker routing + synthesizable <code>router.sv</code> SystemVerilog</td>
+<td style="text-align: left;"><code>hft-ticker-routing</code>, <code>fpga-verilog-router</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/hpc-sparse-and-kmer</code></td>
-<td><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></td>
-<td>10M+ 64-bit sparse assembly &amp; k-mers with 32-key prefetch ring</td>
-<td><code>hpc-kmer-sparse</code></td>
+<td style="text-align: left;"><code>examples/hpc-sparse-and-kmer</code></td>
+<td style="text-align: left;"><a href="./examples-hpc-systems.html">HPC &amp; Game Engines</a></td>
+<td style="text-align: left;">10M+ 64-bit sparse assembly &amp; k-mers with 32-key prefetch ring</td>
+<td style="text-align: left;"><code>hpc-kmer-sparse</code></td>
 </tr>
 <tr class="odd">
-<td><code>examples/game-engine-lookups</code></td>
-<td><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></td>
-<td>Cook-time 128-bit asset GUIDs for CPU streaming &amp; GPU shaders</td>
-<td><code>game-engine-cook</code></td>
+<td style="text-align: left;"><code>examples/game-engine-lookups</code></td>
+<td style="text-align: left;"><a href="./examples-hpc-systems.html">HPC &amp; Game Engines</a></td>
+<td style="text-align: left;">Cook-time 128-bit asset GUIDs for CPU streaming &amp; GPU shaders</td>
+<td style="text-align: left;"><code>game-engine-cook</code></td>
 </tr>
 <tr class="even">
-<td><code>examples/persistent-columnar-and-elf</code></td>
-<td><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></td>
-<td>Mmapped <code>CompactPilot</code> columnar dictionaries &amp; ELF symbol tables</td>
-<td><code>persistent-columnar-elf</code></td>
+<td style="text-align: left;"><code>examples/persistent-columnar-and-elf</code></td>
+<td style="text-align: left;"><a href="./examples-hpc-systems.html">HPC &amp; Game Engines</a></td>
+<td style="text-align: left;">Memory-mapped <code>CompactPilot</code> columnar dictionaries &amp; ELF symbol tables</td>
+<td style="text-align: left;"><code>persistent-columnar-elf</code></td>
 </tr>
 </tbody>
 </table>
+</div>
+</figure>
+</div>
 </section>
 <section id="sec-playbook-db" class="level2">
 <h2 class="anchored" data-anchor-id="sec-playbook-db">Databases and GPU hash joins</h2>
-<p>See <strong><a href="./examples-databases.html">Databases &amp; GPU Joins</a></strong> for full build and benchmark walkthroughs:</p>
-<ul>
-<li><strong>In-process CPU joins (<code>examples/sqlite-online-jit</code>)</strong>: Embeds PerfectHash Online JIT inside a SQLite <code>xBestIndex</code> virtual table (<code>CREATE VIRTUAL TABLE ... USING perfecthash(...)</code>), comparing baseline B-tree joins against RawDog and LLVM JIT tables across vector widths <code>1..16</code>.</li>
-<li><strong>GPU dimension joins (<code>examples/cpp-cuda-device-view-join-remap</code>)</strong>: Builds a <code>CompactPilot</code> table directly from a device <code>uint64_t</code> dimension column (<code>PhOnlineJitCreateTableFromDeviceKeys64Ex</code> with <code>ORDERED_KEYS | SLOT_TO_ROW_ID</code>) and maps probe streams straight to original row IDs and payloads in a single kernel via <code>perfecthash::cuda::static_mphf_ref&lt;uint64_t&gt;</code>.</li>
-</ul>
+<p><a href="./examples-databases.html">Databases &amp; GPU Joins</a> covers both host and device join patterns. <code>examples/sqlite-online-jit</code> embeds PerfectHash Online JIT inside a SQLite <code>xBestIndex</code> virtual table (<code>CREATE VIRTUAL TABLE ... USING perfecthash(...)</code>), measuring B-tree joins against RawDog and LLVM JIT tables across vector widths <code>1..16</code>. On the device side, <code>examples/cpp-cuda-device-view-join-remap</code> builds a <code>CompactPilot</code> table directly from a GPU <code>uint64_t</code> dimension column (<code>PhOnlineJitCreateTableFromDeviceKeys64Ex</code> with <code>ORDERED_KEYS | SLOT_TO_ROW_ID</code>) and maps probe streams straight to row IDs and payloads in a single kernel through <code>perfecthash::cuda::static_mphf_ref&lt;uint64_t&gt;</code>.</p>
 </section>
 <section id="sec-playbook-llm" class="level2">
 <h2 class="anchored" data-anchor-id="sec-playbook-llm">AI tokenizers and LLM inference kernels</h2>
-<p>See <strong><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a></strong> for full build and benchmark walkthroughs:</p>
-<ul>
-<li><strong>BPE Vocabulary Scanning (<code>examples/llm-tokenizer-perfecthash</code>)</strong>: Static vocabularies of 100K–200K byte pieces (<code>cl100k_base</code>, <code>o200k_base</code>) use <code>PhPrefixLongest</code> (<a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a>) with root bloom filtering to test candidate prefix lengths without pointer-heavy trie traversal, verified token-for-token against <code>tiktoken</code>.</li>
-<li><strong>GPU KV-Cache &amp; Adapter Block Tables (<code>examples/llm-inference-kernels</code>)</strong>: Active 64-bit prefix-cache hashes, speculative-decoding draft trees, or embedding dictionaries (<span class="math inline">\(4\text{K}\text{--}128\text{K}\)</span> entries) fit inside a GPU block’s dynamic shared memory at ~2.68 bits/key (<code>staging::table</code> or <code>staging::pilots</code> in <code>PerfectHashCudaDeviceView.cuh</code>).</li>
-</ul>
+<p><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a> pairs CPU vocabulary scanning with GPU block-table lookups. In <code>examples/llm-tokenizer-perfecthash</code>, static vocabularies of 100K-200K byte pieces (<code>cl100k_base</code>, <code>o200k_base</code>) call <code>PhPrefixLongest</code> (<a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a>) with root bloom filtering to test candidate prefix lengths without pointer-chasing trie traversal, matching <code>tiktoken</code> token-for-token. In <code>examples/llm-inference-kernels</code>, active 64-bit prefix-cache hashes, speculative-decoding draft trees, or embedding dictionaries (<span class="math inline">\(4\text{K}\text{--}128\text{K}\)</span> entries) stage inside a CUDA thread block’s dynamic shared memory at ~2.68 bits/key via <code>staging::table</code> or <code>staging::pilots</code> in <code>PerfectHashCudaDeviceView.cuh</code>.</p>
 </section>
 <section id="networking-ipv6-xdp-and-hft-systemverilog-rtl" class="level2">
 <h2 class="anchored" data-anchor-id="networking-ipv6-xdp-and-hft-systemverilog-rtl">Networking (IPv6 / XDP) and HFT / SystemVerilog RTL</h2>
-<p>See <strong><a href="./examples-net-hft.html">Networking, HFT &amp; FPGA RTL</a></strong> for full build and verification commands:</p>
+<p><a href="./examples-net-hft.html">Networking, HFT &amp; FPGA RTL</a> provides build steps and hardware synthesis recipes for packet and market-data dispatch.</p>
 <section id="sec-playbook-ipv6-xdp" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-ipv6-xdp">IPv6 FIB &amp; eBPF/XDP (<code>examples/networking-ipv6-xdp</code>)</h3>
-<p>Benchmark RouteViews IPv4/IPv6 RIBs and compile exact IPv4, 128-bit IPv6 <code>/128</code>, and 104-bit TCP/UDP 5-tuple rule sets into immutable <code>Chm01</code> or <code>CompactPilot</code> snapshots (<code>emit.cpp</code>) served by a single Linux-verified XDP program (<code>classifier.bpf.c</code>) with full-key verification and live <code>BPF_MAP_TYPE_ARRAY_OF_MAPS</code> RCU hot-swapping (see <a href="./glossary.html#sec-glossary-xdp">XDP &amp; eBPF Glossary</a>).</p>
+<p>Extracts RouteViews IPv4 and IPv6 RIBs and compiles exact IPv4, 128-bit IPv6 <code>/128</code>, and 104-bit TCP/UDP 5-tuple rule sets into immutable <code>Chm01</code> or <code>CompactPilot</code> snapshots (<code>emit.cpp</code>). A single Linux-verified XDP program (<code>classifier.bpf.c</code>) serves exact lookups with full-key verification and live <code>BPF_MAP_TYPE_ARRAY_OF_MAPS</code> RCU hot-swapping (see the <a href="./glossary.html#sec-glossary-xdp">XDP &amp; eBPF Glossary</a>).</p>
 </section>
 <section id="sec-playbook-hft-rtl" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-hft-rtl">HFT Ticker Routing &amp; FPGA RTL (<code>examples/hft-ticker-routing</code>)</h3>
-<ul>
-<li><strong>CPU</strong>: Pack 8-byte ASCII equity tickers or 64-bit OSI options keys into <code>uint64_t</code> words, compile an online RawDog checked lookup, and route ticks in single-digit nanoseconds while rejecting both alias and unrelated misses.</li>
-<li><strong>Hardware RTL (<code>-DHFT_RTL=ON</code>)</strong>: Emit <code>snapshot.svh</code>, <code>left.hex</code>, <code>right.hex</code>, and <code>tags.hex</code> into synthesizable <code>router.sv</code> (dual-port BRAM <code>Assigned</code> ROM + parallel 1-cycle key verification register) verified under Verilator.</li>
-</ul>
+<p>On the CPU, 8-byte ASCII equity tickers or 64-bit OSI option keys pack into <code>uint64_t</code> words and route ticks in single-digit nanoseconds through an online RawDog checked lookup while rejecting alias and non-member probes. Enabling <code>-DHFT_RTL=ON</code> emits <code>snapshot.svh</code>, <code>left.hex</code>, <code>right.hex</code>, and <code>tags.hex</code> into synthesizable <code>router.sv</code> (dual-port BRAM <code>Assigned</code> ROM plus a single-cycle key verification register) verified under Verilator.</p>
 </section>
 </section>
 <section id="hpc-sparse-assembly-game-engines-and-persistent-mmap" class="level2">
 <h2 class="anchored" data-anchor-id="hpc-sparse-assembly-game-engines-and-persistent-mmap">HPC sparse assembly, game engines, and persistent <code>mmap</code></h2>
-<p>See <strong><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a></strong> for full build and benchmark commands:</p>
+<p><a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a> covers large-scale scientific indexing, asset cooking, and zero-copy persistence.</p>
 <section id="sec-playbook-hpc-kmer" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-hpc-kmer">HPC Sparse Matrices &amp; Genomics k-mers (<code>examples/hpc-sparse-and-kmer</code>)</h3>
-<p>Indexing 10M+ 64-bit <code>(row, col)</code> FEM/Matrix Market coordinates or canonical DNA k-mers uses <code>CompactPilot</code> (<code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code>) compiled with <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code> (32-key RawDog software prefetch ring) + <code>PhOnlineJitLookupExact64</code>.</p>
+<p>Indexes 10M+ 64-bit <code>(row, col)</code> finite-element / Matrix Market coordinates or canonical DNA k-mers with <code>CompactPilot</code> (<code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code>), compiled with <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code> (32-key RawDog software prefetch ring) and queried via <code>PhOnlineJitLookupExact64</code>.</p>
 </section>
 <section id="sec-playbook-game-engine" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-game-engine">Game Engine Cook-Time Asset Maps (<code>examples/game-engine-lookups</code>)</h3>
-<p>Cook 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding perform <span class="math inline">\(O(1)\)</span> exact lookups without runtime hash-table construction or rehashing hitches.</p>
+<p>Cooks 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding run <span class="math inline">\(O(1)\)</span> exact lookups without load-time table construction or rehashing stalls.</p>
 </section>
 <section id="sec-playbook-persistent" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-persistent">Persistent Columnar &amp; ELF Symbol Indexes (<code>examples/persistent-columnar-and-elf</code>)</h3>
-<p>Serialize the <code>CompactPilot</code> descriptor, <code>Remap[] + Pilots[]</code> byte image, and slot-ordered <code>OrderedKeys[]</code> alongside a Parquet/columnar segment or custom ELF section. Readers <code>mmap</code> the file and validate <code>static_mphf_ref::valid(Descriptor)</code>—achieving instant cold-start queries with zero memory allocation, zero solving, and zero JIT compilation.</p>
-
-
+<p>Serializes the <code>CompactPilot</code> descriptor, <code>Remap[] + Pilots[]</code> byte image, and slot-ordered <code>OrderedKeys[]</code> beside a Parquet/columnar segment or custom ELF section. Readers <code>mmap</code> the file and check <code>static_mphf_ref::valid(Descriptor)</code> for cold-start queries without heap allocation, solving, or JIT compilation.</p>
 </section>
+</section>
+<section id="sec-playbook-scope-bolt" class="level2">
+<h2 class="anchored" data-anchor-id="sec-playbook-scope-bolt">Execution waterfalls and temporal code layout (<code>ph scope</code> &amp; <code>ph bolt</code>)</h2>
+<p><a href="./scope-and-bolt.html#sec-scope-and-bolt">Live Execution Waterfalls &amp; Temporal Code Layout</a> and <a href="./api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code></a> apply Build-ID-cached <code>CompactPilot</code> function-address tables and <span class="math inline">\(N\)</span>-buffered <code>10 ms</code> rings to binary observability and layout optimization on free-threaded Python <code>3.14t</code> and <code>3.15t</code>:</p>
+<div id="tbl-playbook-scope-bolt" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-playbook-scope-bolt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: <code>ph scope</code> and <code>ph bolt</code> telemetry and binary optimization workflows.
+</figcaption>
+<div aria-describedby="tbl-playbook-scope-bolt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Workflow</th>
+<th style="text-align: left;">Command entry point</th>
+<th style="text-align: left;">Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Live waterfall &amp; hitch diff</td>
+<td style="text-align: left;"><code>ph scope {run,attach,view,diff,summary}</code></td>
+<td style="text-align: left;">Streams <code>.phscope</code> v1 <code>72</code>-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (<code>--both</code>), isolating 60-epoch EMA hitch spikes and <code>4 KiB</code> virtual page scatter.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Fast LLVM BOLT conversion</td>
+<td style="text-align: left;"><code>ph bolt {fdata,optimize,verify}</code></td>
+<td style="text-align: left;">Folds in-image Linux <code>perf.data</code> LBR edges in parallel (<code>7.12x-7.16x</code> faster and <code>2.05x</code> lower peak RSS than LLVM 19.1.7 <code>perf2bolt</code>) and drives <code>llvm-bolt -infer-fall-throughs</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Phase-packed linker ordering</td>
+<td style="text-align: left;"><code>ph bolt order --strategy temporal-phase</code></td>
+<td style="text-align: left;">Clusters co-active <code>10 ms</code> phases for <code>ld.lld --symbol-ordering-file</code>, GNU <code>gold</code>, and MSVC <code>/Gy /ORDER</code>, collapsing <code>65,536</code>-function Linux <code>iTLB</code> load misses from <code>29.17M</code> to <code>4,258</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Clang indirect-call PGO folding</td>
+<td style="text-align: left;"><code>ph bolt {icall-ldflags,icall-run}</code></td>
+<td style="text-align: left;">Accumulates <code>-fprofile-generate</code> virtual call targets per thread via <code>libPerfectHashIcallPgo.so</code> + <code>IcallPgoAdapter.c</code> (<code>2.67x</code> faster 32-thread atomic training with byte-identical <code>-fprofile-use</code> promotions).</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+
+
 </section>
 </section>
 
