@@ -467,3 +467,65 @@ def test_generated_diagrams_in_sync_and_mermaid_free() -> None:
     for qmd in (ROOT / "docs" / "guide").rglob("*.qmd"):
         text = qmd.read_text(encoding="utf-8")
         assert "```{mermaid}" not in text, f"Raw Mermaid block found in {qmd}"
+
+
+def test_quarto_navbar_search_configuration_and_site_validator(
+    tmp_path: Path,
+) -> None:
+    import yaml
+
+    quarto_cfg = yaml.safe_load(
+        (ROOT / "docs" / "guide" / "_quarto.yml").read_text(encoding="utf-8")
+    )
+    search_cfg = quarto_cfg["website"]["search"]
+    assert search_cfg["location"] == "navbar"
+    assert search_cfg["type"] == "textbox"
+    assert search_cfg["copy-button"] is True
+    assert search_cfg["show-item-context"] is True
+    placeholder = quarto_cfg["language"]["search-text-placeholder"]
+    assert isinstance(placeholder, str) and placeholder.strip()
+
+    page = tmp_path / "index.html"
+    opts = {
+        "location": "navbar",
+        "type": "textbox",
+        "copy-button": True,
+        "show-item-context": True,
+        "language": {"search-text-placeholder": placeholder},
+    }
+    page.write_text(
+        '<div id="quarto-search"></div>'
+        f'<script id="quarto-search-options" type="application/json">'
+        f"{json.dumps(opts)}</script>",
+        encoding="utf-8",
+    )
+    (tmp_path / "search.json").write_text(
+        json.dumps([{"href": "index.html#intro", "title": "Home", "text": "Body"}]),
+        encoding="utf-8",
+    )
+    site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+
+    with pytest.raises(RuntimeError, match="missing rendered guide chapters"):
+        site._check_search_index_and_widget(
+            tmp_path, [page], {"index.html", "faqs.html"}
+        )
+
+    overlay_opts = {**opts, "type": "overlay"}
+    page.write_text(
+        '<div id="quarto-search"></div>'
+        f'<script id="quarto-search-options" type="application/json">'
+        f"{json.dumps(overlay_opts)}</script>",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="type='textbox'"):
+        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+
+    empty_ph_opts = {**opts, "language": {"search-text-placeholder": "   "}}
+    page.write_text(
+        '<div id="quarto-search"></div>'
+        f'<script id="quarto-search-options" type="application/json">'
+        f"{json.dumps(empty_ph_opts)}</script>",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="empty search-text-placeholder"):
+        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})

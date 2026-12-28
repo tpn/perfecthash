@@ -13,6 +13,8 @@ $navbar-bg: #0b1120;
 $navbar-fg: #e2e8f0;
 $navbar-hl: #38bdf8;
 $code-block-border-left: #0b7285;
+$quarto-navbar-search-input-width: 192px;
+$quarto-search-results-width: 440px;
 
 /*-- scss:rules --*/
 
@@ -49,33 +51,242 @@ $code-block-border-left: #0b7285;
   #quarto-search .aa-DetachedSearchButton {
     color: #f8fafc;
   }
+
+  #quarto-search {
+    flex-shrink: 0;
+
+    .aa-DetachedSearchButton {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.28rem 0.45rem;
+      border-radius: 0.45rem;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background-color: rgba(15, 23, 42, 0.72);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+
+      &:hover,
+      &:focus-visible {
+        border-color: #38bdf8;
+        background-color: rgba(15, 23, 42, 0.95);
+      }
+    }
+
+    .aa-Autocomplete .aa-Form {
+      align-items: center;
+      min-height: 2.05rem;
+      padding: 0.14rem 0.5rem;
+      border-radius: 0.5rem;
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      background-color: rgba(15, 23, 42, 0.82);
+      color: #f8fafc;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease,
+        background-color 0.15s ease;
+
+      &:hover {
+        border-color: rgba(56, 189, 248, 0.58);
+        background-color: rgba(15, 23, 42, 0.95);
+      }
+
+      &:focus-within,
+      &:has(.aa-Input:focus-visible) {
+        border-color: #38bdf8;
+        background-color: #0b1324;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.24);
+        outline: none;
+
+        .aa-InputWrapperPrefix svg {
+          color: #38bdf8;
+          opacity: 1;
+        }
+      }
+
+      .aa-InputWrapperPrefix {
+        margin-inline-end: 0.36rem;
+
+        .aa-SubmitButton {
+          display: inline-flex;
+          align-items: center;
+          padding: 0;
+        }
+
+        .aa-Label svg,
+        .aa-LoadingIndicator svg,
+        svg.aa-SubmitIcon {
+          width: 0.92rem;
+          height: 0.92rem;
+          color: #94a3b8;
+          opacity: 0.95;
+        }
+      }
+
+      .aa-InputWrapper .aa-Input {
+        height: 1.55rem;
+        font-size: 0.84rem;
+        line-height: 1.3;
+        color: #f8fafc;
+
+        &::placeholder {
+          color: rgba(203, 213, 225, 0.72);
+          opacity: 1;
+        }
+      }
+
+      .aa-InputWrapperSuffix {
+        gap: 0.15rem;
+
+        .aa-ClearButton,
+        .aa-CopyButton {
+          color: #cbd5e1;
+          opacity: 0.78;
+
+          &:hover,
+          &:focus-visible {
+            color: #38bdf8;
+            opacity: 1;
+          }
+        }
+
+        .aa-ClearButton {
+          width: 1.25rem;
+          padding: 0;
+
+          svg {
+            width: 0.9rem;
+            height: 0.9rem;
+          }
+        }
+      }
+    }
+  }
 }
 
-// Keep both link lists, the brand and the tools on one row above
+#quarto-search-results .aa-Panel {
+  max-width: min(#{$quarto-search-results-width}, calc(100vw - 1.5rem));
+  border: 1px solid $border-color;
+  border-radius: 0.65rem;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+  overflow-x: hidden;
+}
+
+.aa-DetachedOverlay,
+#quarto-search-results {
+  .aa-Item .search-result-title-container .search-result-title {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+.aa-DetachedFormContainer {
+  background-color: $body-bg;
+  border-bottom: 1px solid $border-color;
+
+  .aa-Form {
+    background-color: $code-block-bg;
+    border: 1px solid $border-color;
+    border-radius: 0.5rem;
+    padding: 0.2rem 0.55rem;
+    color: $body-color;
+
+    &:focus-within,
+    &:has(.aa-Input:focus-visible) {
+      border-color: $link-color;
+      box-shadow: 0 0 0 2px rgba($link-color, 0.2);
+      outline: none;
+
+      .aa-InputWrapperPrefix .aa-Label svg,
+      .aa-InputWrapperPrefix svg.aa-SubmitIcon {
+        color: $link-color;
+        opacity: 1;
+      }
+    }
+
+    .aa-InputWrapperPrefix {
+      margin-inline-end: 0.4rem;
+
+      .aa-Label svg,
+      .aa-LoadingIndicator svg,
+      svg.aa-SubmitIcon {
+        width: 1rem;
+        height: 1rem;
+        color: $ph-muted;
+        opacity: 0.92;
+      }
+    }
+
+    .aa-InputWrapperSuffix .aa-ClearButton,
+    .aa-InputWrapperSuffix .aa-CopyButton {
+      color: $ph-muted;
+    }
+
+    .aa-InputWrapper .aa-Input {
+      color: $body-color;
+
+      &::placeholder {
+        color: $ph-muted;
+        opacity: 0.9;
+      }
+    }
+  }
+}
+
+// Keep both link lists, the brand, tools and the search bar on one row above
 // Quarto's navbar-expand-lg breakpoint.
 @media (min-width: 992px) {
   #quarto-header .navbar {
     .navbar-brand {
-      font-size: clamp(1.05rem, 1.46vw, 1.3rem);
-      margin-inline-end: clamp(0.6rem, 1vw, 1.25rem);
+      font-size: clamp(0.98rem, 1.32vw, 1.26rem);
+      margin-inline-end: clamp(0.35rem, 0.85vw, 1.1rem);
     }
 
     .navbar-nav {
       align-items: center;
       margin: 0;
       padding: 0;
-      column-gap: clamp(0px, 0.95vw - 0.7rem, 0.45rem);
+      column-gap: clamp(0px, 0.75vw - 0.62rem, 0.35rem);
 
       .nav-link {
         white-space: nowrap;
-        font-size: clamp(0.77rem, 0.32rem + 0.72vw, 1.03rem);
-        padding-inline: clamp(0.24rem, 1vw - 0.35rem, 0.72rem);
+        font-size: clamp(0.73rem, 0.22rem + 0.68vw, 0.98rem);
+        padding-inline: clamp(0.15rem, 0.78vw - 0.39rem, 0.58rem);
+      }
+    }
+
+    #quarto-search {
+      margin-inline-start: clamp(0.25rem, 0.55vw, 0.6rem);
+
+      .aa-Autocomplete .aa-Form {
+        width: clamp(7.65rem, 14.5vw - 1.4rem, 13rem);
+
+        .aa-InputWrapper .aa-Input {
+          font-size: clamp(0.79rem, 0.6vw + 0.42rem, 0.84rem);
+        }
       }
     }
   }
 }
 
-@media (max-width: 1199.98px) {
+@media (min-width: 1200px) {
+  #quarto-header .navbar #quarto-search .aa-Autocomplete {
+    .aa-Form:not(:focus-within):has(.aa-ClearButton[hidden])::after {
+      content: "/";
+      order: 5;
+      flex-shrink: 0;
+      margin-inline-start: 0.35rem;
+      padding: 0.08rem 0.36rem;
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 0.28rem;
+      background-color: rgba(30, 41, 59, 0.75);
+      color: rgba(203, 213, 225, 0.78);
+      font-family: $font-family-monospace;
+      font-size: 0.69rem;
+      line-height: 1.2;
+      pointer-events: none;
+    }
+  }
+}
+
+@media (max-width: 1359.98px) {
   #quarto-header .navbar {
     padding-inline: 0.5rem;
 

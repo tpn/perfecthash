@@ -300,6 +300,10 @@ _LANDING_OPEN_RE = re.compile(
     r"""<div\b[^>]*\bclass=["'][^"']*\bph-landing\b[^"']*["'][^>]*>"""
 )
 _RESEARCH_MOUNT_RE = re.compile(r"""<div\b[^>]*\bdata-ph-research\b[^>]*>""")
+_SEARCH_OPTIONS_RE = re.compile(
+    r"""<script\b[^>]*\bid=["']quarto-search-options["'][^>]*>(.*?)</script>""",
+    re.DOTALL,
+)
 _CALLOUT = '<div class="ph-agent-source-callout"'
 
 
@@ -421,6 +425,69 @@ def _check_guide_html(text: str, rel_html: Path) -> None:
             raise RuntimeError(f"{rel_html} needs exactly one {rel} link.")
     if text.count(_CALLOUT) != 1:
         raise RuntimeError(f"{rel_html} needs exactly one ph-agent-source-callout.")
+
+
+def _check_search_index_and_widget(
+    output_abs: Path,
+    guide_pages: list[Path],
+    expected_chapters: set[str] | None = None,
+) -> None:
+    """Verify Quarto generated search.json and embedded the navbar textbox widget."""
+    search_path = output_abs / "search.json"
+    if not search_path.is_file():
+        raise RuntimeError(f"Missing Quarto search index: {search_path}")
+    entries = json.loads(search_path.read_text(encoding="utf-8"))
+    if not isinstance(entries, list) or not entries:
+        raise RuntimeError("search.json must be a non-empty JSON array.")
+    indexed_pages: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("href"), str):
+            raise RuntimeError("search.json contains an entry without a string href.")
+        if "title" not in entry or "text" not in entry:
+            raise RuntimeError(
+                f"search.json entry {entry.get('href')!r} is missing title or text."
+            )
+        indexed_pages.add(entry["href"].split("#", 1)[0])
+
+    chapters = (
+        expected_chapters
+        if expected_chapters is not None
+        else {
+            source.relative_to(GUIDE_DIR).with_suffix(".html").as_posix()
+            for _, _, source in _chapters()
+        }
+    )
+    unindexed = sorted(chapters - indexed_pages)
+    if unindexed:
+        raise RuntimeError(
+            f"search.json is missing rendered guide chapters: {unindexed}"
+        )
+
+    for html_file in guide_pages:
+        rel_html = html_file.relative_to(output_abs)
+        text = html_file.read_text(encoding="utf-8")
+        if 'id="quarto-search"' not in text:
+            raise RuntimeError(f"{rel_html} is missing #quarto-search navbar mount.")
+        opt_match = _SEARCH_OPTIONS_RE.search(text)
+        if not opt_match:
+            raise RuntimeError(f"{rel_html} is missing #quarto-search-options JSON.")
+        opts = json.loads(opt_match.group(1))
+        if opts.get("location") != "navbar" or opts.get("type") != "textbox":
+            raise RuntimeError(
+                f"{rel_html} must configure Quarto search with location='navbar' "
+                f"and type='textbox' (got location={opts.get('location')!r}, "
+                f"type={opts.get('type')!r})."
+            )
+        lang = opts.get("language")
+        placeholder = (
+            lang.get("search-text-placeholder", "").strip()
+            if isinstance(lang, dict)
+            else ""
+        )
+        if not placeholder:
+            raise RuntimeError(
+                f"{rel_html} has an empty search-text-placeholder in Quarto options."
+            )
 
 
 def _tooltip_keys(*, benchmark: bool = False) -> set[str]:
@@ -613,6 +680,7 @@ def check_site(output_dir: Path) -> None:
         ),
         "advisor-schema.json",
         "advisor-presets.json",
+        "search.json",
         "llms.txt",
         "llms-full.txt",
         ".nojekyll",
@@ -777,6 +845,9 @@ def check_site(output_dir: Path) -> None:
         sample = ", ".join(unresolved_xrefs[:10])
         raise RuntimeError(f"Unresolved Quarto cross-references: {sample}")
 
+    guide_html_pages = [p for p in link_pages if p not in redirect_files]
+    _check_search_index_and_widget(output_abs, guide_html_pages)
+
     # Check internal relative hrefs and #fragment targets across rendered HTML files
     href_pattern = re.compile(r'href="([^"]+)"')
     broken: list[str] = []
@@ -829,6 +900,7 @@ def check_site(output_dir: Path) -> None:
     public_scan_targets = [
         *all_html_files,
         output_abs / "assets" / "research-data.js",
+        output_abs / "search.json",
         output_abs / "llms.txt",
         output_abs / "llms-full.txt",
     ]

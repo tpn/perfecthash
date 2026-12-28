@@ -16,7 +16,8 @@ website:
   bread-crumbs: true
   search:
     location: navbar
-    type: overlay
+    type: textbox
+    copy-button: true
     show-item-context: true
   navbar:
     title: "PerfectHash"
@@ -198,6 +199,9 @@ website:
         href: llms.txt
       - text: "GitHub"
         href: https://github.com/tpn/perfecthash
+
+language:
+  search-text-placeholder: "Search docs…"
 
 execute:
   freeze: auto
