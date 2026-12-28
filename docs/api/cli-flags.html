@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-76ba49302fe88a227737e4eabfa01887.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-3eac57dc127419605f9ef0c0f477fa47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -1148,7 +1148,7 @@ Table&nbsp;5: How <code>Auto</code> picks a cache target.
 </section>
 <section id="cache-skew" class="level4">
 <h4 class="anchored" data-anchor-id="cache-skew">Cache skew</h4>
-<p>Presets and explicit bank sizes already enable <span class="ph-term-tip" data-ph-tip="cache-skew"><code>--UseCacheSkew</code></span>. Add it to plain <code>--UseFastRange</code> when Bank 1 is larger than 32 KiB and both loads of a lookup are hot. Skew moves the start of Bank 2 to byte offset 2,112 modulo 4,096, which is 33 cache lines past a 4 KiB boundary. Two loads that would otherwise share an L1 set and a page offset then land in different sets.</p>
+<p><code>--UseFastRange</code>, presets, and explicit bank sizes enable <span class="ph-term-tip" data-ph-tip="cache-skew"><code>--UseCacheSkew</code></span> automatically once Bank 1 exceeds 32 KiB unless <code>--TableElements</code>, <code>--DisableCacheSkew</code>, or literal <code>--Seeds</code> (without <code>--UseCacheSkew</code>) is supplied. Whenever Bank 1 exceeds 32 KiB, skew moves the start of Bank 2 to byte offset 2,112 modulo 4,096, which is 33 cache lines past a 4 KiB boundary. Two loads that would otherwise share an L1 set and a linear-address way-predictor bucket then land in different sets. Tables with Bank 1 at or below 32 KiB keep equal bank counts with zero byte overhead.</p>
 </section>
 <section id="a-fixed-vertex-count" class="level4">
 <h4 class="anchored" data-anchor-id="a-fixed-vertex-count">A fixed vertex count</h4>
@@ -1181,61 +1181,65 @@ Table&nbsp;6: How the validator treats layout combinations.
 <tbody>
 <tr class="odd">
 <td><code>--UseFastRange</code> alone</td>
-<td>Valid. Symmetric banks, no skew.</td>
+<td>Valid. Automatic <code>+33</code>-line skew once Bank 1 exceeds 32 KiB; equal banks at or below 32 KiB.</td>
 </tr>
 <tr class="even">
-<td><code>--UseFastRange --UseCacheSkew</code></td>
-<td>Valid. Equal banks with the second one offset.</td>
+<td><code>--UseFastRange --DisableCacheSkew</code></td>
+<td>Valid. Equal unskewed banks at every size.</td>
 </tr>
 <tr class="odd">
+<td><code>--UseFastRange --UseCacheSkew</code></td>
+<td>Valid. Explicit skew above 32 KiB and 64-byte Bank-1 alignment at or below 32 KiB (also applies when literal <code>--Seeds</code> are supplied).</td>
+</tr>
+<tr class="even">
 <td>A preset, or any explicit bank ratio or count, with no other layout flag</td>
 <td>Valid. Implies FastRange, the bipartite graph and skew.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>A preset with <code>--DisableCacheSkew</code></td>
 <td>Valid. Unequal banks without the offset.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>One ratio for Bank 1 and one element count for Bank 2</td>
 <td>Valid. Each bank is sized by one method.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>A ratio and an element count for the same bank</td>
 <td><a href="../api/errors.html#PH_E_INVALID_TABLE_CREATE_PARAMETERS"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a> (<code>0xE0040360</code>)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>A preset other than <code>None</code> with any explicit bank ratio or count</td>
 <td><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--TableElements</code> with a preset, an explicit bank size or <code>--UseCacheSkew</code></td>
 <td><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--UseCacheSkew</code> with neither FastRange nor explicit bank sizes</td>
 <td><a href="../api/errors.html#PH_E_INVALID_TABLE_CREATE_FLAGS"><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></a> (<code>0xE004025C</code>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--UseCacheSkew --DisableCacheSkew</code></td>
 <td><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>A ratio that is zero, negative or above 4,294,967,295</td>
 <td><code>E_INVALIDARG</code> (<code>0x80070057</code>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>An element count or <code>--TableElements</code> outside 1 to 4,294,967,295</td>
 <td><code>E_INVALIDARG</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Classic or bipartite <code>--TableElements</code> that is not a power of two, or is below twice the larger of the key count and 8</td>
 <td><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Symmetric FastRange <code>--TableElements</code> that is odd, that does not exceed the key count, or that gives a bank fewer than 16 elements</td>
 <td>Rejected before solving.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Bipartite or FastRange with <code>--GraphImpl=1</code> or <code>--GraphImpl=2</code>, with <code>--UseOriginalSeededHashRoutines</code>, or with a hash outside the curated six</td>
 <td><a href="../api/errors.html#PH_E_NOT_IMPLEMENTED"><code>PH_E_NOT_IMPLEMENTED</code></a> (<code>0xE0040230</code>)</td>
 </tr>
@@ -3201,7 +3205,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <td><code>--DisableCacheSkew</code><a href="#flag-DisableCacheSkew" class="ph-anchor-link" aria-label="Permalink to --DisableCacheSkew">#</a></td>
 <td>Layout and sizing</td>
 <td>Flag</td>
-<td>Turns off the skew that explicit bank sizes and presets enable by default.</td>
+<td>Turns off automatic FastRange cache skew for unskewed A/B comparisons.</td>
 <td><a href="#sec-flags-layout">Layout and sizing</a></td>
 </tr>
 <tr id="flag-FastRange" class="even" data-ph-filter-item="" data-group="Layout" data-surface="cli" data-search="FastRange TABLE_CREATE_FLAGS">

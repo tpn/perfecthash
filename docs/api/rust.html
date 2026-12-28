@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-76ba49302fe88a227737e4eabfa01887.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-3eac57dc127419605f9ef0c0f477fa47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -1654,7 +1654,7 @@ Table&nbsp;16: Functions exported by <code>perfecthash-sys</code>.
 </tr>
 <tr class="odd">
 <td>Metadata</td>
-<td><code>PhOnlineJitGetTableInfo</code>, <code>PhOnlineJitGetTableMetrics</code>, <code>PhOnlineGetRawTableMetrics</code></td>
+<td><code>PhOnlineJitGetTableInfo</code>, <code>PhOnlineJitGetTableMetrics</code>, <code>PhOnlineGetRawTableMetrics</code>, <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code>, <code>PhOnlineJitGetTableRecommendedCpuAffinity</code></td>
 </tr>
 <tr class="even">
 <td>CUDA source, PTX and data export</td>
@@ -1669,7 +1669,7 @@ Table&nbsp;16: Functions exported by <code>perfecthash-sys</code>.
 </div>
 </figure>
 </div>
-<p><code>PhFoldKey128</code> and <code>PH_ONLINE_JIT_TAG8</code> are safe <code>const fn</code> translations of the C inline helper and macro. <code>PhOnlineJitImportCompactPilot</code> is present when the selected SDK header declares it. The bundled build always includes it.</p>
+<p><code>PhFoldKey128</code> and <code>PH_ONLINE_JIT_TAG8</code> are safe <code>const fn</code> translations of the C inline helper and macro. <code>PhOnlineJitImportCompactPilot</code>, <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code> and <code>PhOnlineJitGetTableRecommendedCpuAffinity</code> are present when the selected SDK header declares them. The bundled build always includes them.</p>
 <div id="tbl-rust-sys-types" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-sys-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1698,7 +1698,7 @@ Table&nbsp;17: Types and constants exported by <code>perfecthash-sys</code>. Str
 </tr>
 <tr class="odd">
 <td>Metadata</td>
-<td><code>PH_ONLINE_JIT_TABLE_INFO</code>, <code>PH_ONLINE_JIT_TABLE_METRICS</code>, <code>PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR</code>, <code>PH_ONLINE_JIT_CUDA_PTX_OPTIONS</code></td>
+<td><code>PH_ONLINE_JIT_TABLE_INFO</code>, <code>PH_ONLINE_JIT_TABLE_METRICS</code>, <code>PH_ONLINE_JIT_CPU_AFFINITY_INFO</code>, <code>PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION</code>, <code>PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3</code>, <code>PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3</code>, <code>PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR</code>, <code>PH_ONLINE_JIT_CUDA_PTX_OPTIONS</code></td>
 </tr>
 <tr class="even">
 <td>128-bit keys</td>

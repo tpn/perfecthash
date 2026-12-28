@@ -78,8 +78,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-76ba49302fe88a227737e4eabfa01887.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-3eac57dc127419605f9ef0c0f477fa47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -782,8 +782,8 @@ v = \left\lfloor \frac{h \cdot B}{2^{32}} \right\rfloor
 <p>AMD’s L1d <span class="ph-term-tip" data-ph-tip="utag-way-predictor">way predictor</span> makes the penalty worse. On Zen 4 it picks a way from an 8-bit fold of the linear address. Two lines that share a set and a fold evict each other while the other ways sit empty. In a load microbenchmark, two such lines cost 25.0 cycles per load against 4.0 without the alias.</p>
 <p>The skew costs no instructions. The Bank 2 base address is a constant either way. It applies when Bank 1 exceeds 32 KiB:</p>
 <ul>
-<li>on by default for asymmetric presets and custom bank sizes;</li>
-<li>off for plain <code>--UseFastRange</code>, unless you add <code>--UseCacheSkew</code>;</li>
+<li>on by default for <code>--UseFastRange</code>, asymmetric presets, and custom bank sizes (unless <code>--TableElements</code> fixes an exact symmetric count);</li>
+<li>zero-overhead (no extra elements) when Bank 1 is at or below 32 KiB;</li>
 <li>removable with <code>--DisableCacheSkew</code> for a control run.</li>
 </ul>
 <p>See <a href="./algorithms.html#sec-asymmetric-fastrange">Asymmetric FastRange</a>.</p>

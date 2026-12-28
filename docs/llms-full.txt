@@ -1152,7 +1152,7 @@ $$
 Configure unequal banks via `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` (or explicit `--FastRangeBank1Ratio` / `--FastRangeBank2Ratio` / `--FastRangeBank1Elements` / `--FastRangeBank2Elements` on the CLI, and `PhOnlineJitSetFastRangeOptions` in C/C++):
 
 1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Online callers passing `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` allow FastRange to lift this `8 MiB` cap when a `2 MiB` large-page or Linux THP probe succeeds, whereas default automatic `>= 2 MiB` large-page backing leaves `4 KiB` FastRange bank sizes unchanged ([Online Large-Page Backing](https://perfecthash.trent.me/online-jit.html#sec-online-large-pages)). Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
-2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically by active presets and explicit bank sizes whenever Bank 1 exceeds `32 KiB`, padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost** across both Zen 4 (`32 KiB` 8-way L1d) and Zen 5 (`48 KiB` 12-way L1d, preserving the same `64`-set `4,096 B` way stride).
+2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically on FastRange tables, active presets, and explicit bank sizes whenever Bank 1 exceeds `32 KiB` (unless `--DisableCacheSkew` or `--TableElements` is passed), padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost** across both Zen 4 (`32 KiB` 8-way L1d) and Zen 5 (`48 KiB` 12-way L1d, preserving the same `64`-set `4,096 B` way stride).
 3. **Cold-leg-first loads and RawDog `Assigned2Base`**: RawDog JIT hoists `Assigned2Base = Assigned + M1` into a dedicated register (removing `+ M1` from address generation) and issues the colder Bank 2 read before Bank 1; generated C, C++17, and Rust likewise place the Bank 2 read first in source order using compile-time constant bank offsets (`BANK1_ELEMENTS` / `bank2_base`), while SystemVerilog instantiates independent Bank 1 and Bank 2 ROMs read in parallel (mapping a small Bank 1 to LUTRAM when `<= LUTRAM_MAX_ELEMENTS`).
 
 See [Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html#sec-quarter-table-vs-asymmetric) (including [Asymmetric 3D V-Cache (`X3D`) CCD Steering](https://perfecthash.trent.me/cache-locality.html#sec-asymmetric-l3-ccd)) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md) for trade-offs across page sizes, L3 slice topologies, and probe distributions.
@@ -1871,7 +1871,7 @@ Notice why the `96 MiB` 3D V-Cache slice plateaus near `~3.90 ns/key` from `48 M
 
 PerfectHash discovers per-processor cache capacities and shared L3 slice sizes on Windows (`GetLogicalProcessorInformationEx` + `GetSystemCpuSetInformation`) and Linux (sysfs cache-sharing maps, hybrid PMU core lists, and AMD extended topology `CPUID 0x80000026`). Permitted CPUs in the highest performance core class always outrank lower-tier efficiency cores, so hybrid Intel P/E-core or ARM big.LITTLE processors never mistake an efficiency cluster for a Frequency CCD. Within that top efficiency class on asymmetric-L3 hosts, automatic placement selects the smaller L3 slice when solved index bytes (`Assigned[]` or `Pilots[] + Remap[]`, excluding separate caller payload arrays) satisfy `TableDataBytes <= MaxL2Bytes`, and switches to the larger L3 slice once index bytes exceed `MaxL2Bytes`. Symmetric hosts retain their existing core-selection order.
 
-In `PerfectHashBenchmarks`, pair `--pin-pcore` with `--ccd=auto` (default), `--ccd=vcache`, or `--ccd=freq`. `--pin-cpu=N` pins an explicit logical processor instead and is mutually exclusive with `--pin-pcore`. Multi-size Google Benchmark runs execute on a single worker thread across sizes; pass `--ccd=vcache` or `--ccd=freq` to pin one slice per run (which automatically enables top-class core pinning on asymmetric hosts, whereas explicit `--ccd=auto` without `--pin-cpu=N` is rejected). Output headers identify the selected logical CPU, local cache hierarchy, asymmetric L3 range, and system RAM (`Pinned CPU 0:0, L1d 32 KiB, L2 1 MiB, L3 slice 96 MiB [asymmetric L3: 32..96 MiB]`). Standalone generated Windows `*BenchmarkIndex.exe` and `*BenchmarkFull.exe` binaries (`CompiledPerfectHashTableSupport.h`) query `RelationCache` at startup on asymmetric x64 hosts and pin a dedicated measurement worker using the same `TableDataBytes <= MaxL2Bytes` rule without altering the caller thread's affinity or processor-group mask.
+In `PerfectHashBenchmarks`, single-table runs automatically enable CCD steering on asymmetric-L3 hosts unless `--pin-cpu=N` overrides the processor; pair `--pin-pcore` with `--ccd=auto` (default), `--ccd=vcache`, or `--ccd=freq` to control placement explicitly. `--pin-cpu=N` pins an explicit logical processor instead and is mutually exclusive with `--pin-pcore`. Multi-size Google Benchmark runs execute on a single worker thread across sizes; pass `--ccd=vcache` or `--ccd=freq` to pin one slice per run (which automatically enables top-class core pinning on asymmetric hosts, whereas explicit `--ccd=auto` without `--pin-cpu=N` is rejected). Output headers identify the selected logical CPU, local cache hierarchy, asymmetric L3 range, and system RAM (`Pinned CPU 0:0, L1d 32 KiB, L2 1 MiB, L3 slice 96 MiB [asymmetric L3: 32..96 MiB]`). `--TuneBestGraph` finalist timing (`GraphTune.h`) and standalone generated Windows and Linux `*BenchmarkIndex`, `*BenchmarkFull`, and C++ `Unity_*` binaries (`CompiledPerfectHashTableSupport.h`) apply the same `TableDataBytes <= MaxL2Bytes` rule automatically when permitted CPUs span unequal L3 slices without permanently altering caller thread affinity. Applications managing their own worker pools can query the same read-only recommendation via `PhOnlineJitGetTableRecommendedCpuAffinity` or `PhOnlineJitQueryRecommendedCpuAffinityForSize` (`Table.recommended_cpu_affinity()` in Python).
 
 ## GPU sector and bulk-create objectives
 
@@ -3389,7 +3389,7 @@ Use `--MaxSolveAttempts` for first-winner searches only. The default is 4,294,96
 
 Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts` and `--FixedAttempts`. For a ranked Chm01 search, replace the first-winner limit with `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`. To limit improvements as well as attempts, replace `--FixedAttempts=128` with `--BestCoverageAttempts=8 --MaxAttempts=4096`. Ranked searches reject `--MinAttempts`. The full rules are in [solver combinations](https://perfecthash.trent.me/api/cli-flags.html#sec-flags-solver-combinations) and [search combinations](https://perfecthash.trent.me/api/cli-flags.html#sec-flags-search-combinations).
 
-Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure the split with `PhOnlineJitSetFastRangeOptions`.
+`--UseFastRange`, explicit bank sizes, and active presets enable skew by default unless `--TableElements` or `--DisableCacheSkew` is passed. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure an explicit split with `PhOnlineJitSetFastRangeOptions`.
 
 The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in `LUTRAM_MAX_ELEMENTS` (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.
 
@@ -5428,7 +5428,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
 | [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
-| [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
+| [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
 | [CUDA source, PTX and device tables](#sec-jit-cuda) | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitCreateTableFromDeviceKeys32Ex`, `PhOnlineJitCreateTableFromDeviceKeys64Ex`, `PhOnlineJitCreateTableFromDeviceKeys128Ex`, `PhOnlineJitGetCudaDeviceTable`, `PhOnlineJitReleaseCudaTable` |
 
 : Every exported function, grouped by capability. {#tbl-jit-capabilities}
@@ -5516,7 +5516,7 @@ Sizes the two FastRange banks for later CHM creates, including creates over proj
 
 Supply ratios or a preset. A preset combined with a nonzero ratio returns `E_INVALIDARG`, and an invalid request leaves the previous configuration in place. Three zeros restore the defaults.
 
-Custom sizing turns on [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} unless the create passes `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`. Active FastRange options make a `COMPACT_PILOT` create return `E_INVALIDARG`.
+FastRange (above 32 KiB in Bank 1 without literal seeds) and custom sizing turn on [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} unless the create passes `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`; pass `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW` explicitly when replaying pre-skewed literal seeds. Active FastRange options make a `COMPACT_PILOT` create return `E_INVALIDARG`.
 
 Unequal banks are supported by the RawDog scalar and SIMD code, CUDA source generation, the CUDA runtime, the device view, and PTX lookups.
 
@@ -5665,13 +5665,13 @@ CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still val
 | `KEYS_ARE_SORTED` | 2 | Yes | Yes | Caller promises ascending input. For CompactPilot see [skipping the initial sort](https://perfecthash.trent.me/key-widths.html#sec-pilot-first-attempt). |
 | `NO_ASSIGNED16` | 3 | Yes | No | Force 32-bit assigned elements. |
 | `BIPARTITE` | 4 | Yes | No | Two vertex banks. Required when key `0` (or a zero projection) can appear. |
-| `FASTRANGE` | 5 | Yes | No | FastRange banks. Implies `BIPARTITE`. |
+| `FASTRANGE` | 5 | Yes | No | FastRange banks with automatic `+33`-line skew above 32 KiB. Implies `BIPARTITE`. |
 | `COMPACT_PILOT` | 6 | | Selects it | Build a CompactPilot table. Supports full-width 64-bit keys. |
 | `DISABLE_ODD_SEEDS` | 7 | Yes | No | Let the solver draw raw multipliers. |
 | `CUDA_SOLVE` | 8 | Yes | No | Solve Chm02 on the GPU. Lookup is independent of solving. |
 | (reserved) | 9 | | | Must be zero. |
-| `CACHE_SKEW` | 10 | Yes | No | Skewed FastRange banks. Implies `FASTRANGE`. |
-| `DISABLE_CACHE_SKEW` | 11 | Yes | No | Keep the symmetric FastRange layout with custom sizing. Implies `FASTRANGE`. |
+| `CACHE_SKEW` | 10 | Yes | No | Explicit FastRange bank skew. Implies `FASTRANGE`. |
+| `DISABLE_CACHE_SKEW` | 11 | Yes | No | Opt out of automatic FastRange bank skew. Implies `FASTRANGE`. |
 | `LARGE_PAGES` | 12 | Yes | 32/64-bit only | Request large pages even for small buffers. Lets FastRange size banks for large pages. |
 | `DISABLE_LARGE_PAGES` | 13 | Yes | 32/64-bit only | Request ordinary pages. |
 | `PILOT_TRY_LOW64` | 14 | No | 128-bit only | First try the low 64-bit limb as the projection. |
@@ -6171,6 +6171,45 @@ int32_t PhOnlineJitGetTableMetrics(PH_ONLINE_JIT_TABLE *Table,
 Reports table size and solver effort. Set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_TABLE_METRICS)` (or zero) before the call. A smaller nonzero size returns `E_INVALIDARG`. Divide `TableDataSizeInBytes * 8` by `NumberOfKeys` for bits per key.
 
 For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` is `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
+
+### CPU topology and worker placement {#sec-jit-cpu-affinity}
+
+```c
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION (1u << 0)
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3      (1u << 1)
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3    (1u << 2)
+
+typedef struct PH_ONLINE_JIT_CPU_AFFINITY_INFO {
+    uint32_t SizeOfStruct;
+    uint32_t Flags;
+    uint64_t WorkingSetSizeInBytes;
+    uint64_t RecommendedGroupMask;
+    uint32_t RecommendedCpuId;
+    uint16_t RecommendedProcessorGroup;
+    uint8_t RecommendedGroupProcessorIndex;
+    uint8_t Reserved;
+    uint32_t PermittedCpuCount;
+    uint32_t RecommendedMatchingCpuCount;
+    uint32_t L1DataCacheSizeInBytes;
+    uint32_t L2MaxCoreSizeInBytes;
+    uint32_t L3MinSliceSizeInBytes;
+    uint32_t L3MaxSliceSizeInBytes;
+    uint32_t RecommendedL3SizeInBytes;
+    uint32_t Reserved2;
+} PH_ONLINE_JIT_CPU_AFFINITY_INFO;
+
+int32_t PhOnlineJitQueryRecommendedCpuAffinityForSize(
+    uint64_t WorkingSetSizeInBytes,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo);
+
+int32_t PhOnlineJitGetTableRecommendedCpuAffinity(
+    const PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo);
+```
+
+Both calls are strictly read-only and never modify process or thread affinity. Zero-initialize `AffinityInfo` and set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_CPU_AFFINITY_INFO)` (or zero). A smaller nonzero `SizeOfStruct` or a null pointer returns `E_INVALIDARG`.
+
+On Windows and Linux, the query inspects the caller's permitted CPUs (`GetSystemCpuSetInformation` / group affinity on Windows, `sched_getaffinity` and sysfs cache topology on Linux). When at least one permitted CPU is available, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION` is set, `RecommendedCpuId` identifies the single best logical processor, and `RecommendedGroupMask` gives the 64-bit mask within `RecommendedProcessorGroup` of all permitted processors sharing the recommended performance class and L3 slice capacity. On hosts with unequal L3 slices such as dual-CCD AMD 3D V-Cache processors, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3` is set: working sets up to `L2MaxCoreSizeInBytes` prefer the smaller higher-clocked Frequency CCD, while larger working sets set `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3` and prefer the larger 3D V-Cache CCD. On platforms without per-CPU affinity discovery such as macOS, both routines return `S_OK` with `Flags == 0` and `RecommendedCpuId == UINT32_MAX`.
 
 ### Raw COM bridges {#sec-jit-raw}
 
@@ -8650,7 +8689,7 @@ A downstream consumer that needs an exact element count, such as a hardware ROM 
 
 #### Cache skew
 
-Presets and explicit bank sizes already enable [`--UseCacheSkew`]{.ph-term-tip data-ph-tip="cache-skew"}. Add it to plain `--UseFastRange` when Bank 1 is larger than 32 KiB and both loads of a lookup are hot. Skew moves the start of Bank 2 to byte offset 2,112 modulo 4,096, which is 33 cache lines past a 4 KiB boundary. Two loads that would otherwise share an L1 set and a page offset then land in different sets.
+`--UseFastRange`, presets, and explicit bank sizes enable [`--UseCacheSkew`]{.ph-term-tip data-ph-tip="cache-skew"} automatically once Bank 1 exceeds 32 KiB unless `--TableElements`, `--DisableCacheSkew`, or literal `--Seeds` (without `--UseCacheSkew`) is supplied. Whenever Bank 1 exceeds 32 KiB, skew moves the start of Bank 2 to byte offset 2,112 modulo 4,096, which is 33 cache lines past a 4 KiB boundary. Two loads that would otherwise share an L1 set and a linear-address way-predictor bucket then land in different sets. Tables with Bank 1 at or below 32 KiB keep equal bank counts with zero byte overhead.
 
 #### A fixed vertex count
 
@@ -8672,8 +8711,9 @@ The solver never grows the table after failures. Earlier releases resized after 
 
 | Combination | Result |
 |---|---|
-| `--UseFastRange` alone | Valid. Symmetric banks, no skew. |
-| `--UseFastRange --UseCacheSkew` | Valid. Equal banks with the second one offset. |
+| `--UseFastRange` alone | Valid. Automatic `+33`-line skew once Bank 1 exceeds 32 KiB; equal banks at or below 32 KiB. |
+| `--UseFastRange --DisableCacheSkew` | Valid. Equal unskewed banks at every size. |
+| `--UseFastRange --UseCacheSkew` | Valid. Explicit skew above 32 KiB and 64-byte Bank-1 alignment at or below 32 KiB (also applies when literal `--Seeds` are supplied). |
 | A preset, or any explicit bank ratio or count, with no other layout flag | Valid. Implies FastRange, the bipartite graph and skew. |
 | A preset with `--DisableCacheSkew` | Valid. Unequal banks without the offset. |
 | One ratio for Bank 1 and one element count for Bank 2 | Valid. Each bank is sized by one method. |
@@ -11121,6 +11161,7 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Task | API |
 |:---|:---|
 | Build a table in memory and query it | [`build_table`](#sec-python-build-table), [`Table`](#sec-python-table) |
+| Query recommended CPU / CCD placement | [`query_recommended_cpu_affinity`](#sec-python-cpu-affinity), [`CpuAffinityRecommendation`](#sec-python-cpu-affinity) |
 | Choose an algorithm, hash and code generator | [`TableAlgorithm`](#sec-python-algorithm), [`GoodHashFunction`](#sec-python-hash), [`TableBackend`](#sec-python-backend) |
 | Get a configuration for a described workload | [`advise_configuration`](#sec-python-advise), [`load_advisor_catalog`](#sec-python-catalog) |
 | Write or read a `.phwasm1` bundle | [`pack_wasm_bundle`](#sec-python-pack), [`inspect_wasm_bundle`](#sec-python-inspect) |
@@ -11386,6 +11427,21 @@ Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit
 #### `close` and the context manager {#sec-python-close}
 
 A `with` block closes the table on exit. `close()` does the same and may be called more than once. Queries after that raise `RuntimeError`. Metadata such as `key_count` stays readable.
+
+#### `recommended_cpu_affinity` and `query_recommended_cpu_affinity` {#sec-python-cpu-affinity}
+
+```python
+def query_recommended_cpu_affinity(
+    working_set_bytes: int,
+    *,
+    library_path: Path | str | None = None,
+) -> CpuAffinityRecommendation: ...
+
+class Table:
+    def recommended_cpu_affinity(self) -> CpuAffinityRecommendation: ...
+```
+
+Both calls inspect cache topology and the caller's permitted CPUs without changing process or thread affinity. `Table.recommended_cpu_affinity()` evaluates `table.table_size_bytes`. On dual-CCD AMD 3D V-Cache processors, `CpuAffinityRecommendation.asymmetric_l3` is `True`; tables up to `l2_max_core_bytes` recommend the smaller higher-clocked Frequency CCD (`prefer_large_l3 == False`), while larger tables set `prefer_large_l3 == True` and recommend the larger 3D V-Cache CCD via `recommended_cpu_id` and `recommended_group_mask` (all permitted cores in `recommended_processor_group` sharing the chosen class and L3 slice capacity, counted across groups by `recommended_matching_cpu_count` out of `permitted_cpu_count`, alongside `l1_data_cache_bytes`, `l3_min_slice_bytes`, `l3_max_slice_bytes`, and `recommended_l3_bytes`). On platforms without per-CPU affinity discovery, `has_recommendation` is `False` and `recommended_cpu_id` is `None`.
 
 ### Batch buffers and NumPy {#sec-python-buffers}
 
@@ -12490,19 +12546,19 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 | Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch` |
 | Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
 | 128-bit projection | `PhDownsizeKeys128`, `PhOnlineJitGetDownsizePlan128`, `PhFoldKey128` |
-| Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics` |
+| Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity` |
 | CUDA source, PTX and data export | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor` |
 | Raw core table | `PhOnlineCreateRawTableWithConcurrency` |
 
 : Functions exported by `perfecthash-sys`. {#tbl-rust-sys-functions}
 
-`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot` is present when the selected SDK header declares it. The bundled build always includes it.
+`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize` and `PhOnlineJitGetTableRecommendedCpuAffinity` are present when the selected SDK header declares them. The bundled build always includes them.
 
 | Group | Types and constants |
 |---|---|
 | Opaque handles | `PH_ONLINE_JIT_CONTEXT`, `PH_ONLINE_JIT_TABLE` |
 | Verification | `PH_ONLINE_JIT_VERIFY`, `PH_ONLINE_JIT_ENTRY32` (8 bytes), `PH_ONLINE_JIT_ENTRY64` (16 bytes) |
-| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS` |
+| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CPU_AFFINITY_INFO`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS` |
 | 128-bit keys | `PH_KEY128`, `PH_DOWNSIZE_PLAN128` |
 | Enumerations (as `u32`) | `PH_ONLINE_JIT_HASH_FUNCTION` with `PhOnlineJitHash*`, `PH_ONLINE_JIT_BACKEND` with `PhOnlineJitBackend*`, `PH_ONLINE_JIT_MAX_ISA` with `PhOnlineJitMaxIsa*` |
 | Create flags | `PH_ONLINE_JIT_CREATE_FLAG_*`: `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FASTRANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` |
@@ -16666,7 +16722,7 @@ On 4 KiB pages, if $1.05N$ entries fit in 8 MiB, every active preset caps the Ba
 
 ### The `+33` cache-line skew {#sec-solvers-skew}
 
-Active presets and explicit sizes enable [cache skew]{.ph-term-tip data-ph-tip="cache-skew"}. `PhChm01SkewBank` in `Chm01.h` pads Bank 1 so that Bank 2 starts 2,112 bytes past a 4,096-byte boundary:
+FastRange, active presets, and explicit bank sizes enable [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} automatically unless `--TableElements` or `--DisableCacheSkew` is supplied. `PhChm01SkewBank` in `Chm01.h` pads Bank 1 so that Bank 2 starts 2,112 bytes past a 4,096-byte boundary:
 
 ```c
 Page   = Assigned16 ? 2048 : 1024;    // elements per 4 KiB
@@ -18120,8 +18176,8 @@ AMD's L1d [way predictor]{.ph-term-tip data-ph-tip="utag-way-predictor"} makes t
 
 The skew costs no instructions. The Bank 2 base address is a constant either way. It applies when Bank 1 exceeds 32 KiB:
 
-- on by default for asymmetric presets and custom bank sizes;
-- off for plain `--UseFastRange`, unless you add `--UseCacheSkew`;
+- on by default for `--UseFastRange`, asymmetric presets, and custom bank sizes (unless `--TableElements` fixes an exact symmetric count);
+- zero-overhead (no extra elements) when Bank 1 is at or below 32 KiB;
 - removable with `--DisableCacheSkew` for a control run.
 
 See [Asymmetric FastRange](https://perfecthash.trent.me/algorithms.html#sec-asymmetric-fastrange).
