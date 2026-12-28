@@ -206,10 +206,16 @@
       target.getAttribute("src") ||
       "";
 
+    if (dimsEl) {
+      dimsEl.textContent = "";
+      dimsEl.hidden = true;
+    }
     imgEl.src = fullSrc;
     imgEl.alt = target.getAttribute("alt") || "";
     rawLink.href = fullSrc;
-    updateDimensionsBadge();
+    if (imgEl.complete) {
+      updateDimensionsBadge();
+    }
 
     const captionHtml = extractCaptionHtml(target);
     captionEl.innerHTML = captionHtml;
@@ -252,7 +258,7 @@
 
   function bindImages() {
     items = collectImages();
-    items.forEach(function (img, idx) {
+    items.forEach(function (img) {
       if (img.dataset.phLightboxBound === "1") return;
       img.dataset.phLightboxBound = "1";
       img.classList.add("ph-lightbox-trigger");
@@ -270,15 +276,20 @@
         figure.classList.add("ph-has-lightbox");
       }
 
+      function activate() {
+        const idx = items.indexOf(img);
+        openAt(idx >= 0 ? idx : 0, img);
+      }
+
       img.addEventListener("click", function (ev) {
         ev.preventDefault();
-        openAt(idx, img);
+        activate();
       });
 
       img.addEventListener("keydown", function (ev) {
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
-          openAt(idx, img);
+          activate();
         }
       });
     });
