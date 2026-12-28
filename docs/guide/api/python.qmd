@@ -751,9 +751,9 @@ Probes whether the active Python interpreter was built with `Py_GIL_DISABLED=1` 
 | `is_free_threaded_build` | `() -> bool` | `True` when `Py_GIL_DISABLED` is `1`. |
 | `is_gil_enabled` | `() -> bool` | `False` when `sys._is_gil_enabled()` reports the GIL disabled at run time. |
 | `require_free_threading` | `(context: str = "perfecthash server") -> None` | Raises `RuntimeError` unless `is_free_threaded_build()` is `True` and `is_gil_enabled()` is `False`. |
-| `default_worker_threads` | `(requested: Optional[int] = None) -> int` | Returns `requested` when set (`>= 1`), `1` when the GIL is enabled, or `min(available_cores, 16)` without the GIL. |
-| `RuntimeThreadingInfo` | `.current(workers: Optional[int] = None) -> RuntimeThreadingInfo` | Frozen Pydantic model with `python_version`, `abiflags`, `free_threaded_build`, `gil_enabled`, `worker_threads` and `badge_text`. |
-| `ParallelChunkExecutor` | `(workers: Optional[int] = None)` | Context-managed `ThreadPoolExecutor` wrapper whose `.map(fn, chunks)` returns results in input order. |
+| `default_worker_threads` | <code>(requested: int &#124; None = None) -&gt; int</code> | Returns `requested` when set (`>= 1`), `1` when the GIL is enabled, or `min(available_cores, 16)` without the GIL. |
+| `RuntimeThreadingInfo` | <code>.current(workers: int &#124; None = None) -&gt; RuntimeThreadingInfo</code> | Frozen Pydantic model with `python_version`, `abiflags`, `free_threaded_build`, `gil_enabled`, `worker_threads` and `badge_text`. |
+| `ParallelChunkExecutor` | <code>(workers: int &#124; None = None)</code> | Context-managed `ThreadPoolExecutor` wrapper whose `.map(fn, chunks)` returns results in input order. |
 
 : `perfecthash._freethreading` exports. {#tbl-python-freethreading}
 
@@ -767,16 +767,12 @@ Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](
 | `phscope_io.ModuleRecord`, `FunctionRecord`, `EpochMeta`, `Spike` | Frozen dataclasses mirroring `PH_SCOPE_MODULE_RECORD` (`32` bytes), `PH_SCOPE_FUNCTION_RECORD` (`24` bytes), `PH_SCOPE_EPOCH_META` (`72` bytes, with `.scatter_ratio`), and 60-epoch EMA spike rankings (`count`, `prior_ema`, `delta`, `sigma`, `pages_4k`). |
 | `phscope_io.compute_epoch_metrics`, `diff_phscope`, `generate_synthetic_phscope` | Standalone epoch metric calculator, two-trace `(module, symbol)` aligner returning `ScopeDiffReport`, and deterministic 5-phase synthetic compiler trace generator. |
 | `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None)` (`"lld"`, `"msvc"`, `"fdata"`). Stop viewers before closing `artifact`. |
-| `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`). `tui.render_tui_frame(snapshot, ...)` renders a single deterministic ANSI frame string. |
+| `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`). `tui.render_tui_frame(snapshot: ScopeArtifact, ...)` renders a single deterministic ANSI frame string. |
 
 : `perfecthash.ui` classes and functions. {#tbl-python-ui}
 
 ```python
-from perfecthash.ui.phscope_io import (
-    ScopeArtifact,
-    diff_phscope,
-    generate_synthetic_phscope,
-)
+from perfecthash.ui.phscope_io import diff_phscope, generate_synthetic_phscope
 from perfecthash.ui.tui import render_tui_frame
 
 before = generate_synthetic_phscope(packed=False, epochs=60, functions=128)
@@ -799,7 +795,7 @@ GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTel
 | Symbol | Purpose |
 |:---|:---|
 | `TelemetryIndex(entry_vas, *, byte_sizes=None, module_indices=None, symbols=None, module_names=None, build_ids=None, build_id=None, cache_dir=None)` | Builds or loads a Build-ID-cached `.phtbl` `CompactPilot` index over strictly ascending 64-bit VAs (`.function_count`, `.cache_hit`, `.lookup(va)`, `.lookup_batch(vas)`, `.resolve_containing_function(pc)`). Unknown addresses return `INVALID_ORDINAL` (`0xFFFFFFFF`). |
-| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, `.poll_epoch(epoch=0) -> Optional[RetiredEpochView]`, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
 | `start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)` | Opens Linux `perf_event_open` LBR or PMU cycle rings returning `LinuxPerfCapture` (`.flags`, `.poll() -> int`, `.close()`). |
 | `ingest_perf_data(session, path, *, module_path=None, workers=1)` | Parses seekable uncompressed `PERFILE2` `perf.data` with `1..64` C worker threads and returns a `PerfDataEdgeBatch` yielding `PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)`. |
 | `find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes and `build*` trees. |
@@ -858,7 +854,7 @@ ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
 | `ph bolt optimize BINARY -o OUT` | Convert `--perf-data` or `--scope` (or record LBR with `--run`), run `llvm-bolt` (`-infer-fall-throughs` on LBR), and optionally run `--verify`. |
 | `ph bolt verify BEFORE AFTER` | Run paired `A/B/B/A` executable timings (`perf stat` `iTLB-load-misses:u` and `L1-icache-load-misses:u` on Linux) or compare two `.phscope` page footprints. |
 | `ph bolt icall-ldflags` | Print shell-quoted Clang link inputs (`IcallPgoAdapter.c`, `--wrap=__llvm_profile_instrument_target`, `libPerfectHashIcallPgo.so`). |
-| `ph bolt icall-run -- PROGRAM [ARG ...]` | Preload `libPerfectHashIcallPgo.so`, run a `-fprofile-generate` workload and summarize updated `.profraw` indirect-call totals. |
+| `ph bolt icall-run -- PROGRAM [ARG ...]` | Preload `libPerfectHashIcallPgo.so` (link static `compiler-rt` binaries with `icall-ldflags` first), run a `-fprofile-generate` workload and summarize updated `.profraw` indirect-call totals. |
 
 : `ph bolt` commands. Benchmarks and caveats: [Live Execution Waterfalls & Temporal Code Layout](../scope-and-bolt.qmd#sec-bolt-workflows). {#tbl-python-cli-bolt}
 

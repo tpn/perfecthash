@@ -6,24 +6,24 @@ Every preset in the [Interactive Configuration Advisor](advisor.qmd) maps to a r
 
 | Example directory | Domain chapter | Key type & lookup mode | Advisor preset |
 |:---|:---|:---|:---|
-| `examples/cmake-fetchcontent-consumer` | [HPC & Systems](examples-hpc-systems.qmd) | `FetchContent` + `find_package` (`online-rawdog-jit`) | `compiler-keywords` |
-| `examples/cpp-console-online-rawdog-jit` | [HPC & Systems](examples-hpc-systems.qmd) | 32-bit `PerfectHashOnlineRawdog.h` | `compiler-keywords` |
-| `examples/cpp-console-online-jit` | [HPC & Systems](examples-hpc-systems.qmd) | RawDog JIT vs. LLVM JIT CLI driver | `sqlite-dimension-join` |
-| `examples/sqlite-online-jit` | [Databases & GPU](examples-databases.qmd) | SQLite virtual table A/B vs. B-tree join (`1..16` SIMD widths) | `sqlite-dimension-join` |
-| `examples/cpp-cuda-device-view-join-remap` | [Databases & GPU](examples-databases.qmd) | Device `uint64_t` `CompactPilot` + `static_mphf_ref` exact row remap | `gpu-columnar-join` |
-| `examples/cpp-console-online-cuda-nvrtc` | [Databases & GPU](examples-databases.qmd) | CPU `Chm01` vs. GPU `Chm02` vs. device `CompactPilot` + PTX/LTO/AOT | `gpu-columnar-join` |
-| `examples/cpp-console-cuco-static-map-bench` | [Databases & GPU](examples-databases.qmd) | `cuCollections` `cuco::static_map<uint64_t, uint32_t>` baseline | `gpu-columnar-join` |
-| `examples/cpp-console-cuco-static-multiset-bench` | [Databases & GPU](examples-databases.qmd) | `cuCollections` `cuco::static_multiset<uint64_t>` baseline | `gpu-columnar-join` |
-| `examples/tpch-query-probes` | [Databases & GPU](examples-databases.qmd) | TPC-H SF10 `q5`/`q8`/`q21` build keys & skewed probe streams | `gpu-columnar-join` |
-| `examples/string-prefix-perfecthash` | [AI & Tokenizers](examples-ai-llm.qmd) | `PhString` & `PhPrefix` vs. Rust/gperf controls | `llm-bpe-tokenizer` |
-| `examples/llm-tokenizer-perfecthash` | [AI & Tokenizers](examples-ai-llm.qmd) | `cl100k` & `o200k` longest-prefix BPE scanning verified vs. `tiktoken` | `llm-bpe-tokenizer` |
-| `examples/llm-inference-kernels` | [AI & Tokenizers](examples-ai-llm.qmd) | CUDA shared-memory staged `CompactPilot` for KV/adapter lookup | `llm-inference-routing` |
-| `examples/downsize-64-128` | [Net, HFT & RTL](examples-net-hft.qmd) | Checked 64- & 128-bit `PhDownsizeKeys128` vs. Abseil/XXH3 & `cuco` | `ipv6-xdp-routing` |
-| `examples/networking-ipv6-xdp` | [Net, HFT & RTL](examples-net-hft.qmd) | IPv6 RIB extraction, 128-to-32 projection, and eBPF/XDP verifier checks | `ipv6-xdp-routing` |
-| `examples/hft-ticker-routing` | [Net, HFT & RTL](examples-net-hft.qmd) | Checked CPU ticker routing + synthesizable `router.sv` SystemVerilog | `hft-ticker-routing`, `fpga-verilog-router` |
-| `examples/hpc-sparse-and-kmer` | [HPC & Systems](examples-hpc-systems.qmd) | 10M+ 64-bit sparse assembly & k-mers with 32-key prefetch ring | `hpc-kmer-sparse` |
-| `examples/game-engine-lookups` | [HPC & Systems](examples-hpc-systems.qmd) | Cook-time 128-bit asset GUIDs for CPU streaming & GPU shaders | `game-engine-cook` |
-| `examples/persistent-columnar-and-elf` | [HPC & Systems](examples-hpc-systems.qmd) | Memory-mapped `CompactPilot` columnar dictionaries & ELF symbol tables | `persistent-columnar-elf` |
+| `examples/cmake-fetchcontent-consumer` | [HPC & Game Engines](examples-hpc-systems.qmd) | `FetchContent` + `find_package` (`online-rawdog-jit`) | `compiler-keywords` |
+| `examples/cpp-console-online-rawdog-jit` | [HPC & Game Engines](examples-hpc-systems.qmd) | 32-bit `PerfectHashOnlineRawdog.h` | `compiler-keywords` |
+| `examples/cpp-console-online-jit` | [HPC & Game Engines](examples-hpc-systems.qmd) | RawDog JIT vs. LLVM JIT CLI driver | `sqlite-dimension-join` |
+| `examples/sqlite-online-jit` | [Databases & GPU Joins](examples-databases.qmd) | SQLite virtual table A/B vs. B-tree join (`1..16` SIMD widths) | `sqlite-dimension-join` |
+| `examples/cpp-cuda-device-view-join-remap` | [Databases & GPU Joins](examples-databases.qmd) | Device `uint64_t` `CompactPilot` + `static_mphf_ref` exact row remap | `gpu-columnar-join` |
+| `examples/cpp-console-online-cuda-nvrtc` | [Databases & GPU Joins](examples-databases.qmd) | CPU `Chm01` vs. GPU `Chm02` vs. device `CompactPilot` + PTX/LTO/AOT | `gpu-columnar-join` |
+| `examples/cpp-console-cuco-static-map-bench` | [Databases & GPU Joins](examples-databases.qmd) | `cuCollections` `cuco::static_map<uint64_t, uint32_t>` baseline | `gpu-columnar-join` |
+| `examples/cpp-console-cuco-static-multiset-bench` | [Databases & GPU Joins](examples-databases.qmd) | `cuCollections` `cuco::static_multiset<uint64_t>` baseline | `gpu-columnar-join` |
+| `examples/tpch-query-probes` | [Databases & GPU Joins](examples-databases.qmd) | TPC-H SF10 `q5`/`q8`/`q21` build keys & skewed probe streams | `gpu-columnar-join` |
+| `examples/string-prefix-perfecthash` | [LLM Tokenizers & Inference](examples-ai-llm.qmd) | `PhString` & `PhPrefix` vs. Rust/gperf controls | `llm-bpe-tokenizer` |
+| `examples/llm-tokenizer-perfecthash` | [LLM Tokenizers & Inference](examples-ai-llm.qmd) | `cl100k` & `o200k` longest-prefix BPE scanning verified vs. `tiktoken` | `llm-bpe-tokenizer` |
+| `examples/llm-inference-kernels` | [LLM Tokenizers & Inference](examples-ai-llm.qmd) | CUDA shared-memory staged `CompactPilot` for KV/adapter lookup | `llm-inference-routing` |
+| `examples/downsize-64-128` | [Networking & FPGA RTL](examples-net-hft.qmd) | Checked 64- & 128-bit `PhDownsizeKeys128` vs. Abseil/XXH3 & `cuco` | `ipv6-xdp-routing` |
+| `examples/networking-ipv6-xdp` | [Networking & FPGA RTL](examples-net-hft.qmd) | IPv6 RIB extraction, 128-to-32 projection, and eBPF/XDP verifier checks | `ipv6-xdp-routing` |
+| `examples/hft-ticker-routing` | [Networking & FPGA RTL](examples-net-hft.qmd) | Checked CPU ticker routing + synthesizable `router.sv` SystemVerilog | `hft-ticker-routing`, `fpga-verilog-router` |
+| `examples/hpc-sparse-and-kmer` | [HPC & Game Engines](examples-hpc-systems.qmd) | 10M+ 64-bit sparse assembly & k-mers with 32-key prefetch ring | `hpc-kmer-sparse` |
+| `examples/game-engine-lookups` | [HPC & Game Engines](examples-hpc-systems.qmd) | Cook-time 128-bit asset GUIDs for CPU streaming & GPU shaders | `game-engine-cook` |
+| `examples/persistent-columnar-and-elf` | [HPC & Game Engines](examples-hpc-systems.qmd) | Memory-mapped `CompactPilot` columnar dictionaries & ELF symbol tables | `persistent-columnar-elf` |
 
 : Runnable `examples/` directories mapped to guide chapters and advisor presets. {#tbl-examples-map}
 

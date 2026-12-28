@@ -138,7 +138,7 @@ The diagram below traces how hardware branch samples, compiler entry hooks, and 
         <path class="ph-sb-cold" d="M360,8 h44 v24 h-44 z"/>
         <text x="383" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Pages 0x480..0x51F</text>
       </g>
-      <text x="42" y="744" class="ph-sb-mono" font-size="11.6px" fill="var(--ph-diag-amber-code, #fde68a)">64K Linux VM: 171.8 ActivePages4K / 7.7 Ideal = 22.26x Scatter</text>
+      <text x="42" y="744" class="ph-sb-mono" font-size="11.6px" fill="var(--ph-diag-amber-code, #fde68a)">64K-handler Linux: 171.8 ActivePages4K / 7.7 Ideal = 22.26x Scatter</text>
       <text x="42" y="766" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">29.17M user iTLB load misses and 94.82M L1i misses across 7 x 2 MiB</text>
       <text x="42" y="784" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">regions; frequency sort still touches 173.0 pages/epoch (21.76x).</text>
     </g>
@@ -160,7 +160,7 @@ The diagram below traces how hardware branch samples, compiler entry hooks, and 
         <path class="ph-sb-cold" d="M308,8 h128 v24 h-128 z"/>
         <text x="372" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Phases 2..N &amp; Cold Tail</text>
       </g>
-      <text x="552" y="744" class="ph-sb-mono" font-size="11.6px" fill="var(--ph-diag-green-code, #86efac)">64K Linux VM: 9.2 ActivePages4K / 8.0 Ideal = 1.14x Scatter</text>
+      <text x="552" y="744" class="ph-sb-mono" font-size="11.6px" fill="var(--ph-diag-green-code, #86efac)">64K-handler Linux: 9.2 ActivePages4K / 8.0 Ideal = 1.14x Scatter</text>
       <text x="552" y="766" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">4,258 user iTLB load misses (-99.985%) and 16.31M L1i misses (-82.8%),</text>
       <text x="552" y="784" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">fitting each phase inside 1.02 aligned 2 MiB regions (1.26x speedup).</text>
     </g>
@@ -405,12 +405,13 @@ ph bolt verify before.phscope after.phscope
 ### `icall-ldflags` & `icall-run`
 
 ```bash
-# 1. Compile C++ translation units with -std=c++17 -c, then link with the
-#    static compiler-rt wrap adapter (IcallPgoAdapter.c is compiled as C at link)
+# 1. Compile C++ sources with -std=c++17 -c, then link with icall-ldflags.
+#    IcallPgoAdapter.c carries extern "C" guards so clang++ compiles it as C++
+#    (-Wno-deprecated silences clang++'s C-filename notice; C builds use clang).
 clang++ -O2 -std=c++17 -pthread -fprofile-generate \
   -mllvm -vp-counters-per-site=80 -c query.cpp -o query.o
 ICALL_FLAGS="$(ph bolt icall-ldflags)"
-eval "clang++ -O2 -pthread -fprofile-generate query.o -o query.pgo.gen $ICALL_FLAGS"
+eval "clang++ -O2 -pthread -Wno-deprecated -fprofile-generate query.o -o query.pgo.gen $ICALL_FLAGS"
 
 # 2. Execute training under ph bolt icall-run and inspect folded call totals on stderr
 LLVM_VP_MAX_NUM_VALS_PER_SITE=80 \
@@ -431,7 +432,7 @@ clang++ -O2 -std=c++17 -pthread -fprofile-use=query.profdata \
 | `ph bolt optimize BINARY -o OUT [--perf-data PATH] [--scope PATH] [--run ARGS] [--verify] [--rounds N] [--llvm-bolt BIN] [--perf-bin BIN] [--no-pmu] [--workers 1..64] [--require-nogil]` | Unstripped ELF linked with `--emit-relocs`; LLVM BOLT 19+. Pass one of `--perf-data`, `--scope`, or `--run` (or combine `--perf-data` / `--scope` with `--run` when `--verify` is set). | Converts profile (or records `cycles:u -j any,u` when given `--run` alone), runs `llvm-bolt` (`-reorder-functions=cdsort`, plus `-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions` on LBR profiles), stages atomically beside `OUT`, and prints JSON. |
 | `ph bolt verify BEFORE AFTER [--run ARGS] [--rounds 1] [--perf-bin BIN] [--no-pmu]` | Two executables or two `.phscope` v1 files | Executables: runs `rounds` paired `A/B/B/A` trials and prints JSON median paired speedup plus `duration_time`, `iTLB-load-misses:u`, and `L1-icache-load-misses:u` deltas. Traces: prints mean and p95 `ActivePages4K` and `ScatterRatio` deltas. |
 | `ph bolt icall-ldflags [--library PATH] [--adapter PATH]` | Linux Clang `-fprofile-generate` build | Shell-quoted link inputs: `<path>/IcallPgoAdapter.c -Wl,--wrap=__llvm_profile_instrument_target <path>/libPerfectHashIcallPgo.so -Xlinker -rpath -Xlinker <dir>`. |
-| `ph bolt icall-run [--library PATH] [--env KEY=VAL] -- PROGRAM [ARGS...]` | Linux instrumented executable | Preloads `libPerfectHashIcallPgo.so`, defaults `LLVM_PROFILE_FILE` to `default_%m.profraw` unless set, runs the target, and summarizes updated `.profraw` sites, site-targets, and indirect-call totals via `llvm-profdata`. |
+| `ph bolt icall-run [--library PATH] [--env KEY=VAL] -- PROGRAM [ARGS...]` | Linux `-fprofile-generate` executable (standard static `compiler-rt` binaries must first be linked with `ph bolt icall-ldflags`) | Preloads `libPerfectHashIcallPgo.so`, defaults `LLVM_PROFILE_FILE` to `default_%m.profraw` unless set, runs the target, and summarizes updated `.profraw` sites, site-targets, and indirect-call totals via `llvm-profdata`. |
 
 : `ph bolt` CLI subcommands and options. {#tbl-bolt-cli}
 
@@ -454,7 +455,7 @@ All measurements below come from reproducible C++17 evaluation workloads with pa
 
 ### 1. `ph bolt fdata` vs. LLVM 19.1.7 `perf2bolt` {#sec-bench-fdata}
 
-Workload: generated C++17 bytecode interpreter with `8,192` independently compiled operators and `32` phase dispatchers, compiled on Linux x86-64 (`AMD Ryzen Threadripper PRO 7975WX`, 32 cores / 64 threads, Linux 6.8) with Clang 18 (`-O2 -ffunction-sections -fPIE`) and `ld.lld` 19.1.7 (`-pie --emit-relocs --build-id`). Input recording: `178.7 MiB` uncompressed `perf.data` (`cycles:u -c 25000 -j any,u`, `417,602` samples, `6,681,606` branch entries). Converter timings are medians across four alternating forward/reverse passes pinned to 16 logical CPUs, including CLI startup, file writes, and process teardown.
+Workload: generated C++17 bytecode interpreter with `8,192` independently compiled operators and `32` phase dispatchers, compiled on Linux x86-64 (`AMD Ryzen Threadripper PRO 7975WX`, 32 cores / 64 threads) with Clang 18 (`-O2 -ffunction-sections -fPIE`) and `ld.lld` 19.1.7 (`-pie --emit-relocs --build-id`). Input recording: `178.7 MiB` uncompressed `perf.data` (`cycles:u -c 25000 -j any,u`, `417,602` samples, `6,681,606` branch entries). Converter timings are medians across four alternating forward/reverse passes pinned to 16 logical CPUs, including CLI startup, file writes, and process teardown.
 
 | Converter | Workers | Median wall (`s`) | Min-max (`s`) | Median peak RSS (`KiB`) | Speedup vs. `perf2bolt` |
 |:---|---:|---:|---:|---:|---:|
@@ -478,7 +479,7 @@ Workload: generated C++17 bytecode interpreter with `8,192` independently compil
 | `ph bolt fdata` (PMU IP-only `no_lbr`, `cdsort` only) | 3 | 0.6663 | 0.5640 | 1.181x | -89.98% |
 | `ph bolt optimize --run` (automatic capture + rewrite) | 2 | 0.6641 | 0.5016 | 1.323x | -82.35% |
 
-: Paired `A/B/B/A` execution timings of the `llvm-bolt`-rewritten binaries (`-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions`). `Before` and `After` report separate arm medians across trials, whereas `Paired speedup` is the median of the per-pair `A / B` ratios within each `A/B/B/A` round. {#tbl-bench-fdata-exec}
+: Paired `A/B/B/A` execution timings of the `llvm-bolt`-rewritten binaries (`-infer-fall-throughs -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions` for `ph` LBR profiles; `-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions` for `perf2bolt` CFG profiles; `-reorder-functions=cdsort` alone for `no_lbr`). `Before` and `After` report separate arm medians across trials, whereas `Paired speedup` is the median of the per-pair `A / B` ratios within each `A/B/B/A` round. {#tbl-bench-fdata-exec}
 
 ::: {.callout-note}
 ## Why `ph bolt fdata` is 7.1x faster and why `-infer-fall-throughs` is required
@@ -488,7 +489,7 @@ Workload: generated C++17 bytecode interpreter with `8,192` independently compil
 
 ### 2. Temporal-phase vs. flat-frequency linker ordering {#sec-bench-order}
 
-Workload: relinking unchanged object files of phase-dispatched C++17 integer bytecode evaluators at `8,192` handlers (`32` phases × `256` commands), `16,384` handlers (`32` phases × `512` commands, Windows sensitivity run), and `65,536` handlers (`512` phases × `128` longer commands spanning over `2 MiB` of code). Median wall times cover all six permutations of `(unordered, frequency, temporal-phase)` pinned to one core.
+Workload: relinking unchanged object files of phase-dispatched C++17 integer bytecode evaluators at `8,192` handlers (`32` phases × `256` commands; timed at `4,000,000` steps/bank, traced at `10,000,000` steps/bank), `16,384` handlers (`32` phases × `512` commands, Windows sensitivity run; same timed and traced step counts), and `65,536` handlers (`512` phases × `128` longer commands spanning over `2 MiB` of code; timed at `250,000` steps/bank, traced at `1,500,000` steps/bank). Median wall times cover all six permutations of `(unordered, frequency, temporal-phase)` pinned to one logical core, while `.phscope` epoch counts and `ScatterRatio` come from the separate `10 ms`-cadence instrumented trace runs.
 
 | Handlers (`ld.lld`) | Linker layout | Median (`s`) | `iTLB-load-misses` | `L1-icache-load-misses` | Mean `ActivePages4K` | Mean `ScatterRatio` | Aligned `2 MiB` regions |
 |:---|:---|---:|---:|---:|---:|---:|---:|
@@ -513,9 +514,9 @@ Workload: relinking unchanged object files of phase-dispatched C++17 integer byt
 | `65,536` (`512 x 128`) | `frequency` | 2.3396 | 1,328 | 178.23 | 16.55x | 8.00 |
 | `65,536` (`512 x 128`) | `temporal-phase` | 2.1706 | 1,211 | 11.56 | 1.06x | 1.02 |
 
-: Windows 11 x64 relink wall times and `.phscope` virtual-page scatter (`MSVC 19.52 /Gy` + `link 14.52 /ORDER`). Hardware instruction-fetch PMU counters for these identical PE64 binaries appear in @tbl-bench-win-pmu. {#tbl-bench-order-win}
+: Windows 11 x64 relink wall times (`4M` or `250K` timed steps/bank) and `.phscope` virtual-page scatter (`10M` or `1.5M` traced steps/bank, `MSVC 19.52 /Gy` + `link 14.52 /ORDER`, within-host paired comparisons). Hardware instruction-fetch PMU counters for these identical PE64 binaries appear in @tbl-bench-win-pmu. {#tbl-bench-order-win}
 
-To inspect hardware instruction-fetch counters on Windows 11 x64, the identical SHA-verified MSVC executables above were profiled on an `Intel Core i9-14900K` performance core using strict Windows Performance Recorder (`WPR` / [xperf]{.ph-term-tip data-ph-tip="xperf"}) context-switch PMU collection across 54 scored launches:
+To inspect hardware instruction-fetch counters on Windows 11 x64, the identical SHA-verified MSVC executables above were replayed on an `Intel Core i9-14900K` performance core at shorter strict-WPR step counts (`1,000,000` steps/bank for `8,192`, `800,000` for `16,384`, and `40,000` for `65,536`) using Windows Performance Recorder (`WPR` / [xperf]{.ph-term-tip data-ph-tip="xperf"}) context-switch PMU collection across 54 scored launches:
 
 | Handlers | MSVC `/ORDER` layout | `ITLB_MISSES.WALK_COMPLETED` | `L2_RQSTS.ALL_CODE_RD` | `ITLB_MISSES.STLB_HIT` | `ICACHE_DATA.STALLS` | On-CPU (`ms`) |
 |:---|:---|---:|---:|---:|---:|---:|
@@ -579,4 +580,4 @@ That training gain depends on target arrival order and call-site cardinality. In
 To build custom telemetry pipelines in C or Python, or embed `.phscope` v1 streaming inside your own tools:
 
 - [`PhTelemetry.h` C API and `.phscope` v1 binary specification](api/c-telemetry.qmd#sec-api-c-telemetry) covers `PhTelemetryOpenOrCreateCachedIndex64`, `PhTelemetrySessionCreate`, `PhTelemetryStartLinuxPerfCapture`, `PhTelemetryIngestPerfDataFile`, the 128/32/24/72-byte wire records, and both Linux ELF shims.
-- [Python API and `ph` CLI Reference](api/python.qmd#sec-python-ui) covers `ScopeArtifact`, `ScopeLiveServer`, `ScopeTuiRunner`, `diff_phscope`, `perfecthash._freethreading`, and `perfecthash._telemetry`.
+- [Python API and `ph` CLI Reference](api/python.qmd#sec-python-scope-telemetry) covers `ScopeArtifact`, `ScopeLiveServer`, `ScopeTuiRunner`, `diff_phscope`, `perfecthash._freethreading`, and `perfecthash._telemetry`.

@@ -59,7 +59,7 @@ Finish all concurrent calls on a handle before releasing it, and release handles
 2. `PhTelemetrySessionClose(Session)` before closing its `Index`.
 3. `PhTelemetryCloseIndex(Index)` last.
 
-`PhTelemetryCloseScopeFile(&View)` unmaps a `PH_SCOPE_VIEW` and zeros the struct; keep the underlying `.phscope` file unmodified while mapped. `PhTelemetryFreeEdges(Edges)` releases the edge array allocated by `PhTelemetryIngestPerfDataFile`. All release routines accept `NULL` (or an already zeroed `PH_SCOPE_VIEW`) as a no-op. In Python, `perfecthash._telemetry` enforces the same dependency chain with reference-counted `_Handle` wrappers so an in-flight GIL-free `ctypes` call cannot outlive its parent native object.
+`PhTelemetryCloseScopeFile(&View)` unmaps a `PH_SCOPE_VIEW` and zeros the struct; keep the underlying `.phscope` file unmodified while mapped. `PhTelemetryFreeEdges(Edges)` releases the edge array allocated by `PhTelemetryIngestPerfDataFile`. The four `_In_opt_` handle release routines accept `NULL` as a no-op, and `PhTelemetryCloseScopeFile` (`_Inout_`) safely treats an already zeroed `PH_SCOPE_VIEW` (or `NULL` in the implementation) as a no-op. In Python, `perfecthash._telemetry` enforces the same dependency chain with reference-counted `_Handle` wrappers so an in-flight GIL-free `ctypes` call cannot outlive its parent native object.
 
 ### CMake linkage and dynamic library loading {#sec-telemetry-cmake}
 
@@ -743,7 +743,7 @@ PhTelemetryFreeEdges(
 | `Session` | Inout | No | Dedicated session reserved exclusively during ingestion. When `PERF_SAMPLE_TIME` is present and `Session`'s `EpochPeriodNs > 0`, non-empty windows retire automatically in timestamp order; otherwise call `PhTelemetrySessionRotateEpoch` afterward. |
 | `Path` | In | No | Seekable, uncompressed `PERFILE2` `perf.data` recording with a uniform `perf_event_attr` sample layout and no `PERF_SAMPLE_READ` (compressed `PERF_RECORD_COMPRESSED` records return `PH_TELEMETRY_NOT_IMPLEMENTED`). |
 | `ModulePath` | In | Yes | `NULL` matches raw process VAs. A valid local little-endian ELF64 path translates matching executable `PERF_RECORD_MMAP`/`MMAP2` segments to link-time VAs (following `PERF_RECORD_FORK` parent mappings; multi-process recordings require `PERF_SAMPLE_TID`). A bare module name with no local file translates to file offsets. |
-| `Workers` | In | | `1 .. 64` parallel parser threads (`0` selects `1`). Worker-local edge hash tables merge and sort deterministically so `*Edges` order and totals never depend on thread scheduling. |
+| `Workers` | In | n/a | `1 .. 64` parallel parser threads (`0` selects `1`). Worker-local edge hash tables merge and sort deterministically so `*Edges` order and totals never depend on thread scheduling. |
 | `Edges`, `EdgeCount` | Out | No | Receives sorted `PH_TELEMETRY_EDGE` records (`NULL` and `0` when no LBR edges resolved). Free `*Edges` with `PhTelemetryFreeEdges`. |
 
 : `PhTelemetryIngestPerfDataFile` parameters. {#tbl-telemetry-perf-ingest}
@@ -845,7 +845,7 @@ PhIcallPgoFoldCount(
 
 `libPerfectHashIcallPgo.so` coalesces Clang `-fprofile-generate` indirect-call value updates (`__llvm_profile_instrument_target` and `__llvm_profile_instrument_target_value`) inside thread-local hash stripes and flushes one weighted update per distinct `(Data, ValueIndex, TargetValue)` triple on thread exit:
 
-- **Dynamic compiler-rt**: `LD_PRELOAD=/path/to/libPerfectHashIcallPgo.so` interposes `__llvm_profile_instrument_target` directly via `RTLD_NEXT`.
+- **Shared profile runtime (`LD_PRELOAD` only)**: In custom builds that link a dynamically exported profile runtime, `LD_PRELOAD=/path/to/libPerfectHashIcallPgo.so` interposes `__llvm_profile_instrument_target` directly via `RTLD_NEXT`.
 - **Static compiler-rt (default Clang Linux link)**: Clang links `libclang_rt.profile` privately into the executable with hidden symbol visibility, so `LD_PRELOAD` alone cannot interpose it. Compile the installed `IcallPgoAdapter.c` (`find_icall_pgo_adapter_path()`, installed in both `bin/` and `include/PerfectHash/`) into the final link alongside `-Wl,--wrap=__llvm_profile_instrument_target` and `libPerfectHashIcallPgo.so` (either via `-lPerfectHashIcallPgo` or by expanding `ph bolt icall-ldflags`, which prints the resolved `IcallPgoAdapter.c` path, `-Wl,--wrap=__llvm_profile_instrument_target`, the resolved `libPerfectHashIcallPgo.so` path, and `-Xlinker -rpath -Xlinker <dir>`). Do not mix dynamic interposition and `--wrap` writers on the same thread.
 - Join worker threads before process exit. If your application triggers manual profile dumps (`__llvm_profile_write_file`) before threads exit, call `PhIcallPgoFlush()` on each participating thread first. `PhIcallPgoFoldCount()` returns the cumulative number of folded `(site, target)` updates flushed to `compiler-rt` across the process.
 

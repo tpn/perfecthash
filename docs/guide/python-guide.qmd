@@ -1,10 +1,10 @@
 # Python CLI and Programmatic API {#sec-python-guide}
 
-The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scripts and shell workflows directly to the native PerfectHash C libraries. Table solving and lookups execute in compiled machine code rather than Python loops, while free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`) scale parallel execution waterfalls and binary layout tools across CPU cores.
+The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scripts and `ph` (`python -m perfecthash`) shell workflows directly to the native PerfectHash C libraries. Table solving and lookups execute in compiled machine code rather than Python loops, while free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`) scale parallel execution waterfalls and binary layout tools across CPU cores.
 
 | Track | Entry points | What it does |
 |:---|:---|:---|
-| In-process native tables | `perfecthash.build_table`, `BuildTableOptions` | Solves `chm01` or `pilot_mphf` ([CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}) tables in memory and runs scalar or zero-copy batch queries. |
+| In-process native tables | `perfecthash.build_table`, `BuildTableOptions`, `ph build-online` | Solves `chm01` or `pilot_mphf` ([CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}) tables in memory and runs scalar or zero-copy batch queries. |
 | Configuration advisor & WASM | `advise_configuration`, `pack_wasm_bundle`, `ph advise`, `ph wasm` | Recommends algorithms and layouts from workload descriptions and packs `.phwasm1` bundles. |
 | Offline codegen wrappers | `CreateRequest`, `BulkCreateRequest`, `ph create`, `ph bulk-create` | Validates native solver options and drives `PerfectHashCreate` and `PerfectHashBulkCreate`. |
 | Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
@@ -161,6 +161,6 @@ When resolving `PerfectHashOnlineCore`, `PerfectHashCreate`, or `PerfectHashBulk
 2. Wheel-bundled native directories under `perfecthash/_native/`.
 3. Explicit prefix overrides `PERFECTHASH_PREFIX` and `PERFECTHASH_INSTALL_PREFIX`.
 4. Active Python or Conda environment prefixes (`sys.prefix`, `CONDA_PREFIX`).
-5. Local source-checkout CMake build directories (`build/`, `install/`).
+5. Source-checkout build trees (`build*/lib`, `build*/bin`, `build/`; Windows also checks `src/x64/Release`).
 
 `perfecthash._telemetry` (`find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_library_dirs()` / `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.
