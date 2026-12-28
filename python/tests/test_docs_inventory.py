@@ -467,3 +467,78 @@ def test_generated_diagrams_in_sync_and_mermaid_free() -> None:
     for qmd in (ROOT / "docs" / "guide").rglob("*.qmd"):
         text = qmd.read_text(encoding="utf-8")
         assert "```{mermaid}" not in text, f"Raw Mermaid block found in {qmd}"
+
+
+def test_quarto_navbar_search_configuration_and_site_validator(
+    tmp_path: Path,
+) -> None:
+    quarto_text = (ROOT / "docs" / "guide" / "_quarto.yml").read_text(encoding="utf-8")
+    search_block = re.search(
+        r"^  search:\n((?:    .+\n)+)", quarto_text, flags=re.MULTILINE
+    )
+    assert search_block is not None, "Missing website.search block in _quarto.yml"
+    search_kv = dict(
+        re.findall(r"^    ([\w-]+):\s*(.+?)\s*$", search_block[1], flags=re.MULTILINE)
+    )
+    assert search_kv["location"] == "navbar"
+    assert search_kv["type"] == "textbox"
+    assert search_kv["copy-button"] == "true"
+    assert search_kv["show-item-context"] == "true"
+
+    lang_block = re.search(
+        r"^language:\n((?:  .+\n)+)", quarto_text, flags=re.MULTILINE
+    )
+    assert lang_block is not None, "Missing language block in _quarto.yml"
+    placeholder_match = re.search(
+        r'^  search-text-placeholder:\s*"([^"]+)"\s*$',
+        lang_block[1],
+        flags=re.MULTILINE,
+    )
+    assert placeholder_match is not None
+    placeholder = placeholder_match[1]
+    assert placeholder.strip()
+
+    page = tmp_path / "index.html"
+    opts = {
+        "location": "navbar",
+        "type": "textbox",
+        "copy-button": True,
+        "show-item-context": True,
+        "language": {"search-text-placeholder": placeholder},
+    }
+    page.write_text(
+        '<div id="quarto-search"></div>'
+        f'<script id="quarto-search-options" type="application/json">'
+        f"{json.dumps(opts)}</script>",
+        encoding="utf-8",
+    )
+    (tmp_path / "search.json").write_text(
+        json.dumps([{"href": "index.html#intro", "title": "Home", "text": "Body"}]),
+        encoding="utf-8",
+    )
+    site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+
+    with pytest.raises(RuntimeError, match="missing rendered guide chapters"):
+        site._check_search_index_and_widget(
+            tmp_path, [page], {"index.html", "faqs.html"}
+        )
+
+    overlay_opts = {**opts, "type": "overlay"}
+    page.write_text(
+        '<div id="quarto-search"></div>'
+        f'<script id="quarto-search-options" type="application/json">'
+        f"{json.dumps(overlay_opts)}</script>",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="type='textbox'"):
+        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+
+    empty_ph_opts = {**opts, "language": {"search-text-placeholder": "   "}}
+    page.write_text(
+        '<div id="quarto-search"></div>'
+        f'<script id="quarto-search-options" type="application/json">'
+        f"{json.dumps(empty_ph_opts)}</script>",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="empty search-text-placeholder"):
+        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
