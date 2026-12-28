@@ -2275,7 +2275,14 @@ Return Value:
     Search.HashShift = Table->HashShift;
     Search.NumberOfDevices = DeviceCount;
     Search.BaseSeed = BaseSeed;
-    Search.MaxAttempts = Limit;
+    //
+    // PhGraphAttemptLimit() returns (~0U) (UNBOUNDED_GRAPH_SOLVING_ATTEMPTS)
+    // when no explicit --MaxSolveAttempts budget was supplied. Map that
+    // 32-bit sentinel to 0 (unbounded 64-bit) so multi-GPU contraction
+    // searches are not truncated at 4.29B candidates.
+    //
+
+    Search.MaxAttempts = (Limit == (~0U)) ? 0ULL : (ULONGLONG)Limit;
     Search.HostKeys = (const ULONG *)Table->Keys->KeyArrayBaseAddress;
     Search.DeviceOrdinals = DeviceOrdinals;
     Search.StopFlag = &CtrlCPressed;

@@ -415,8 +415,9 @@ BuildFixedSeed1ContractedPairs(
     _In_ uint32_t NumberOfVertices,
     _In_ uint32_t HashShift,
     _In_ uint32_t Seed1,
-    _Out_ std::vector<uint32_t> *OutVertex1,
-    _Out_ std::vector<FIXED_SEED1_PAIR_KEY> *OutPairs,
+    _In_ bool NeedPairs,
+    _Out_opt_ std::vector<uint32_t> *OutVertex1,
+    _Out_opt_ std::vector<FIXED_SEED1_PAIR_KEY> *OutPairs,
     _Out_ uint64_t *OutCycleEnergyQ2
     )
 {
@@ -424,12 +425,14 @@ BuildFixedSeed1ContractedPairs(
         uint32_t FirstKey;
         uint32_t SecondKey;
         uint32_t Delta;
+        uint32_t DeltaCount;
     } RAW_PAIR;
 
     std::vector<uint32_t> BucketCounts(NumberOfVertices, 0u);
     std::vector<uint32_t> BucketOffsets(NumberOfVertices + 1u, 0u);
     std::vector<uint32_t> BucketCursor;
     std::vector<uint32_t> BucketKeys(NumberOfKeys);
+    std::vector<uint32_t> LocalVertex1(NumberOfKeys);
     std::vector<RAW_PAIR> RawPairs;
     std::unordered_map<uint32_t, uint32_t> DeltaCounts;
     uint64_t CycleEnergyQ2 = 0ULL;
@@ -437,12 +440,11 @@ BuildFixedSeed1ContractedPairs(
     uint32_t BucketIndex;
     size_t PairIndex;
 
-    OutVertex1->resize(NumberOfKeys);
     for (KeyIndex = 0; KeyIndex < NumberOfKeys; KeyIndex++) {
         const uint32_t Key = HostKeys[KeyIndex];
         const uint32_t Bucket = (Key * Seed1) >> HashShift;
 
-        (*OutVertex1)[KeyIndex] = Bucket;
+        LocalVertex1[KeyIndex] = Bucket;
         BucketCounts[Bucket]++;
     }
 
@@ -452,7 +454,7 @@ BuildFixedSeed1ContractedPairs(
     }
     BucketCursor = BucketOffsets;
     for (KeyIndex = 0; KeyIndex < NumberOfKeys; KeyIndex++) {
-        const uint32_t Bucket = (*OutVertex1)[KeyIndex];
+        const uint32_t Bucket = LocalVertex1[KeyIndex];
 
         BucketKeys[BucketCursor[Bucket]++] = HostKeys[KeyIndex];
     }
@@ -469,9 +471,12 @@ BuildFixedSeed1ContractedPairs(
         for (MemberIndex = Begin + 1u; MemberIndex < End; MemberIndex++) {
             const uint32_t Delta = BucketKeys[MemberIndex] - BucketKeys[Begin];
 
-            RawPairs.push_back({ BucketKeys[Begin],
-                                 BucketKeys[MemberIndex],
-                                 Delta });
+            if (NeedPairs) {
+                RawPairs.push_back({ BucketKeys[Begin],
+                                     BucketKeys[MemberIndex],
+                                     Delta,
+                                     0u });
+            }
             DeltaCounts[Delta]++;
         }
     }
@@ -482,26 +487,36 @@ BuildFixedSeed1ContractedPairs(
         CycleEnergyQ2 += (Count * (Count - 1ULL)) / 2ULL;
     }
 
+    *OutCycleEnergyQ2 = CycleEnergyQ2;
+    if (!NeedPairs) {
+        return;
+    }
+
+    for (PairIndex = 0; PairIndex < RawPairs.size(); PairIndex++) {
+        RawPairs[PairIndex].DeltaCount = DeltaCounts[RawPairs[PairIndex].Delta];
+    }
+
     std::sort(
         RawPairs.begin(),
         RawPairs.end(),
-        [&](const RAW_PAIR &Left, const RAW_PAIR &Right) {
-            const uint32_t LeftCount = DeltaCounts[Left.Delta];
-            const uint32_t RightCount = DeltaCounts[Right.Delta];
-
-            if (LeftCount != RightCount) {
-                return LeftCount > RightCount;
+        [](const RAW_PAIR &Left, const RAW_PAIR &Right) {
+            if (Left.DeltaCount != Right.DeltaCount) {
+                return Left.DeltaCount > Right.DeltaCount;
             }
             return Left.Delta < Right.Delta;
         }
     );
 
-    OutPairs->resize(RawPairs.size());
-    for (PairIndex = 0; PairIndex < RawPairs.size(); PairIndex++) {
-        (*OutPairs)[PairIndex].FirstKey = RawPairs[PairIndex].FirstKey;
-        (*OutPairs)[PairIndex].SecondKey = RawPairs[PairIndex].SecondKey;
+    if (OutVertex1) {
+        *OutVertex1 = std::move(LocalVertex1);
     }
-    *OutCycleEnergyQ2 = CycleEnergyQ2;
+    if (OutPairs) {
+        OutPairs->resize(RawPairs.size());
+        for (PairIndex = 0; PairIndex < RawPairs.size(); PairIndex++) {
+            (*OutPairs)[PairIndex].FirstKey = RawPairs[PairIndex].FirstKey;
+            (*OutPairs)[PairIndex].SecondKey = RawPairs[PairIndex].SecondKey;
+        }
+    }
 }
 
 static
@@ -838,9 +853,6 @@ GraphCuSearchFixedSeed1Contraction(
 
     Finalists.reserve(KeepCount);
     {
-        std::vector<uint32_t> TempVertex1;
-        std::vector<FIXED_SEED1_PAIR_KEY> TempPairs;
-
         for (FinalistIndex = 0; FinalistIndex < KeepCount; FinalistIndex++) {
             const uint32_t Idx = Order[FinalistIndex];
             const uint32_t Seed1 = CandidateSeeds[Idx];
@@ -855,8 +867,9 @@ GraphCuSearchFixedSeed1Contraction(
                                            NumberOfVertices,
                                            HashShift,
                                            Seed1,
-                                           &TempVertex1,
-                                           &TempPairs,
+                                           false,
+                                           nullptr,
+                                           nullptr,
                                            &CycleEnergyQ2);
             Finalists.push_back({ CycleEnergyQ2, CandidateC2[Idx], Seed1 });
         }
@@ -911,6 +924,7 @@ GraphCuSearchFixedSeed1Contraction(
                                            NumberOfVertices,
                                            HashShift,
                                            Seed1,
+                                           true,
                                            &HostVertex1,
                                            &HostPairs,
                                            &UnusedQ2);

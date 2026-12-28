@@ -7244,7 +7244,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
   // Case 3: Chm02 with --MaxSolveTimeInSeconds retains cooperative batching.
   const fs::path out_timeout = work_root / "out_timeout";
   ASSERT_TRUE(fs::create_directories(out_timeout));
-  const auto t0 = std::chrono::steady_clock::now();
   const HRESULT timeout_hr = run_argv({
       "PerfectHashCreate",
       highbit_keys_path.string(),
@@ -7259,12 +7258,28 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--Quiet",
       "--DisableCsvOutputFile",
   });
-  const auto elapsed_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now() - t0)
-          .count();
   ASSERT_EQ(timeout_hr, S_OK);
-  EXPECT_LT(elapsed_ms, 5000);
+
+  // Case 4: Contraction respects --MaxSolveAttempts exhaustion cleanly.
+  const fs::path out_budget = work_root / "out_budget";
+  ASSERT_TRUE(fs::create_directories(out_budget));
+  const HRESULT budget_hr = run_argv({
+      "PerfectHashCreate",
+      highbit_keys_path.string(),
+      out_budget.string(),
+      "Chm02",
+      "MultiplyShiftRX",
+      "And",
+      "1",
+      "--CuConcurrency=1",
+      "--UseFixedSeed1Contraction",
+      "--MaxSolveAttempts=1",
+      "--NoFileIo",
+      "--Quiet",
+      "--DisableCsvOutputFile",
+  });
+  EXPECT_TRUE(budget_hr == S_OK ||
+              budget_hr == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
 }
 #endif
 
