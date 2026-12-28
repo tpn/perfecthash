@@ -472,18 +472,31 @@ def test_generated_diagrams_in_sync_and_mermaid_free() -> None:
 def test_quarto_navbar_search_configuration_and_site_validator(
     tmp_path: Path,
 ) -> None:
-    import yaml
-
-    quarto_cfg = yaml.safe_load(
-        (ROOT / "docs" / "guide" / "_quarto.yml").read_text(encoding="utf-8")
+    quarto_text = (ROOT / "docs" / "guide" / "_quarto.yml").read_text(encoding="utf-8")
+    search_block = re.search(
+        r"^  search:\n((?:    .+\n)+)", quarto_text, flags=re.MULTILINE
     )
-    search_cfg = quarto_cfg["website"]["search"]
-    assert search_cfg["location"] == "navbar"
-    assert search_cfg["type"] == "textbox"
-    assert search_cfg["copy-button"] is True
-    assert search_cfg["show-item-context"] is True
-    placeholder = quarto_cfg["language"]["search-text-placeholder"]
-    assert isinstance(placeholder, str) and placeholder.strip()
+    assert search_block is not None, "Missing website.search block in _quarto.yml"
+    search_kv = dict(
+        re.findall(r"^    ([\w-]+):\s*(.+?)\s*$", search_block[1], flags=re.MULTILINE)
+    )
+    assert search_kv["location"] == "navbar"
+    assert search_kv["type"] == "textbox"
+    assert search_kv["copy-button"] == "true"
+    assert search_kv["show-item-context"] == "true"
+
+    lang_block = re.search(
+        r"^language:\n((?:  .+\n)+)", quarto_text, flags=re.MULTILINE
+    )
+    assert lang_block is not None, "Missing language block in _quarto.yml"
+    placeholder_match = re.search(
+        r'^  search-text-placeholder:\s*"([^"]+)"\s*$',
+        lang_block[1],
+        flags=re.MULTILINE,
+    )
+    assert placeholder_match is not None
+    placeholder = placeholder_match[1]
+    assert placeholder.strip()
 
     page = tmp_path / "index.html"
     opts = {
