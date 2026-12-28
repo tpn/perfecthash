@@ -17,6 +17,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.request import urlopen
 
+from ..ui import ScopeTargetController
 from ..ui.phscope_io import ScopeArtifact
 from ..ui.server import ScopeLiveServer
 from ..ui.tui import ScopeTuiRunner
@@ -91,6 +92,7 @@ class Display:
         trace: ScopeArtifact,
         *,
         live: bool = False,
+        controller: ScopeTargetController | None = None,
         after: ScopeArtifact | None = None,
     ) -> Iterator[Viewers]:
         with ExitStack() as stack:
@@ -104,6 +106,7 @@ class Display:
                         host=self.host,
                         port=self.port,
                         workers=self.workers,
+                        controller=controller,
                     )
                 )
                 print(server.url, file=sys.stderr, flush=True)

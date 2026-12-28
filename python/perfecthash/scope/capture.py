@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
@@ -26,8 +26,9 @@ from types import FrameType
 from .. import _telemetry as native
 from .._freethreading import ParallelChunkExecutor
 from ..ui.phscope_io import ScopeArtifact
+from ..ui.server import ScopeLiveServer
 from . import symbols, windows
-from .live import Checkpoints, Display, check_destination, save_capture
+from .live import Checkpoints, Display, Viewers, check_destination, save_capture
 from .perf import Perf, prepare, process_fd
 
 
@@ -38,6 +39,52 @@ class Options:
     banks: int = 4
     duration_s: float | None = None
     save: Path | None = None
+    pdb: tuple[str, ...] = ()
+    force_pdb: bool = False
+    modules: tuple[str, ...] = ()
+    symbol_filter: str = ""
+    max_functions: int | None = None
+    counter_mode: str = "ring_simd"
+    granularity: str = "entry"
+
+
+@dataclass(frozen=True)
+class StudioSampling:
+    """Retire the regular sampling stream into an existing browser session."""
+
+    server: ScopeLiveServer
+    stop: Event
+    ready: Future[None]
+    pdbs: symbols.PdbMap
+    progress: Callable[[int], None]
+
+
+def resolve_target(
+    mappings: tuple[symbols.Mapping, ...],
+    options: Options,
+    workers: int | None,
+    *,
+    pdbs: symbols.PdbMap | None = None,
+) -> symbols.Symbols:
+    hook = options.mode == "hook"
+    if hook and not options.modules:
+        # Toolhelp puts the main executable first. Never patch every loaded
+        # DLL by default.
+        mappings = mappings[:1]
+    elif options.modules:
+        mappings = symbols.select(mappings, options.modules, exact=pdbs is not None)
+    if options.pdb:
+        pdbs = symbols.pdb_overrides(mappings, options.pdb, force=options.force_pdb)
+    if not (pdbs or hook or options.symbol_filter or options.max_functions):
+        return symbols.resolve(mappings, workers)
+    return symbols.resolve(
+        mappings,
+        workers,
+        pdbs=pdbs,
+        symbol_filter=options.symbol_filter,
+        max_functions=options.max_functions or (16384 if hook else None),
+        hook=hook,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,9 +158,12 @@ def _consume(
     flags: int,
     options: Options,
     display: Display,
+    studio: StudioSampling | None = None,
 ) -> int:
     start = time.monotonic()
-    table = symbols.resolve(mappings, display.workers)
+    table = resolve_target(
+        mappings, options, display.workers, pdbs=studio.pdbs if studio else None
+    )
     if len(table.modules) > 1:
         flags |= native.MULTI_MODULE_64
     with ExitStack() as stack:
@@ -127,16 +177,21 @@ def _consume(
             file=sys.stderr,
             flush=True,
         )
-        trace = stack.enter_context(
-            ScopeArtifact(
-                table.modules,
-                table.functions,
-                flags=flags,
-                target_arch=table.target_arch,
-                epoch_period_ns=options.period_ns,
-            )
+        trace = ScopeArtifact(
+            table.modules,
+            table.functions,
+            flags=flags,
+            target_arch=table.target_arch,
+            epoch_period_ns=options.period_ns,
         )
-        views = stack.enter_context(display.open(trace, live=True))
+        if studio:
+            # The browser keeps the trace for replay after the producer exits.
+            studio.server.reset_artifact(trace)
+            views = Viewers(studio.server, None)
+            studio.ready.set_result(None)
+        else:
+            stack.enter_context(trace)
+            views = stack.enter_context(display.open(trace, live=True))
         checkpoints = Checkpoints(options.save, trace, stack)
         executor = (
             views.server.executor
@@ -168,6 +223,8 @@ def _consume(
                         phase_id=phase,
                         executor=executor,
                     )
+                if studio:
+                    studio.progress(total)
                 checkpoints.update()
                 if views.done():
                     stop.set()
@@ -212,6 +269,7 @@ def _sample(
     options: Options,
     display: Display,
     gate: socket.socket | None = None,
+    studio: StudioSampling | None = None,
 ) -> int:
     with ExitStack() as stack:
         # Linux timestamps must match the perf clock. On Windows use
@@ -239,7 +297,7 @@ def _sample(
                 gate.sendall(b"1")
         else:
             target = stack.enter_context(windows.open_process(pid))
-            flags = 0
+            flags = native.PSS_SAMPLED
             start = clock()
         elapsed = (clock() - attaching) / 1e6
         print(
@@ -249,7 +307,7 @@ def _sample(
         )
         limit = start + int(seconds * 1e9) if seconds else None
         stream: Stream = SimpleQueue()
-        stop = Event()
+        stop = studio.stop if studio else Event()
         pool = stack.enter_context(ThreadPoolExecutor(1, "scope-retire"))
         worker: Future[int] | None = None
         modules = WindowsImages()
@@ -280,6 +338,7 @@ def _sample(
                     flags,
                     options,
                     display,
+                    studio,
                 )
             while True:
                 now = clock()
@@ -340,7 +399,7 @@ def _sample(
                             return code
                         raise ValueError("no usable executable mappings recorded")
                     worker = pool.submit(
-                        _consume, stream, stop, images, flags, options, display
+                        _consume, stream, stop, images, flags, options, display, studio
                     )
                 if worker is not None and worker.done():
                     worker.result()
@@ -522,13 +581,30 @@ def capture(
         check_destination(options.save)
     if options.duration_s is not None and not 0 < options.duration_s < math.inf:
         raise ValueError("duration must be positive and finite")
+    if options.force_pdb and not options.pdb:
+        raise ValueError("--force-pdb requires --pdb")
+    if sys.platform != "win32" and (options.pdb or options.mode == "pss"):
+        raise ValueError("PDBs and PSS sampling require Windows")
     if options.mode == "hook":
+        if sys.platform == "win32":
+            from .studio import run_hook
+
+            if pid is not None:
+                return run_hook(pid, options, display)
+            if not command:
+                raise ValueError("expected a command after --")
+            with _child(command) as child:
+                return run_hook(
+                    child.pid, options, replace(display, interactive=False), child
+                )
         if not command:
             raise ValueError("hook mode requires launching an instrumented command")
         return _hook(command, options, display)
-    if sys.platform != "linux" and (sys.platform != "win32" or options.mode != "auto"):
+    if sys.platform != "linux" and (
+        sys.platform != "win32" or options.mode not in ("auto", "pss")
+    ):
         raise ValueError(
-            "use auto on Windows for native x64 snapshots, or lbr/pmu on Linux"
+            "use auto or pss on Windows for native x64 snapshots, or lbr/pmu on Linux"
         )
     if native.find_telemetry_library_path() is None:
         raise FileNotFoundError(
