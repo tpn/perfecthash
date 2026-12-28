@@ -15,7 +15,6 @@ Abstract:
 --*/
 
 #define _GNU_SOURCE
-#include <dlfcn.h>
 #include <elf.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -47,6 +46,7 @@ typedef struct _PH_HOOK_IMAGE {
     PPH_SCOPE_FUNCTION_RECORD Functions;
     char *Strings;
     size_t Capacity;
+    int32_t Status;
 } PH_HOOK_IMAGE, *PPH_HOOK_IMAGE;
 
 static __thread PH_HOOK_RING Ring;
@@ -204,11 +204,13 @@ PhAddString(
     Size = strlen(String) + 1;
     Offset = Image->Header.StringsSize;
     if (Size > UINT32_MAX - Offset) {
+        Image->Status = PH_TELEMETRY_OVERFLOW;
         return 0;
     }
     if (Offset + Size > Image->Capacity) {
         Strings = realloc(Image->Strings, (Offset + Size) * 2);
         if (!Strings) {
+            Image->Status = PH_TELEMETRY_NO_MEMORY;
             return 0;
         }
         Image->Strings = Strings;
@@ -296,6 +298,30 @@ PhReadElf(
     }
 }
 
+static
+int
+PhFindLoadBias(
+    _In_ struct dl_phdr_info *Info,
+    _In_ size_t Size,
+    _Inout_ void *Context
+    )
+{
+    uint64_t *Address = Context;
+    const ElfW(Phdr) *Segment;
+    uint16_t Index;
+
+    (void)Size;
+    for (Index = 0; Index < Info->dlpi_phnum; Index++) {
+        Segment = &Info->dlpi_phdr[Index];
+        if (Segment->p_type == PT_LOAD &&
+            *Address - Info->dlpi_addr - Segment->p_vaddr < Segment->p_memsz) {
+            *Address = Info->dlpi_addr;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 //
 // /proc/self/maps yields address-ordered segment bounds, including
 // anonymous executable mappings. For a loaded ELF object use the loader's
@@ -318,8 +344,7 @@ PhBuildModules(
     uint32_t Index;
     uint32_t ModuleIndex;
     PPH_SCOPE_MODULE_RECORD Module;
-    struct link_map *Map;
-    Dl_info Info;
+    uint64_t Bias;
     const void *Base;
     size_t Size;
     const char *Path;
@@ -356,11 +381,10 @@ PhBuildModules(
                  Image->Functions[Index].EntryVa - Module->BaseVa <
                  Module->ByteSize);
 
-        if (*Path == '/' &&
-            dladdr1((void *)(uintptr_t)Va, &Info, (void **)&Map,
-                    RTLD_DL_LINKMAP) &&
+        Bias = Va;
+        if (*Path == '/' && dl_iterate_phdr(PhFindLoadBias, &Bias) &&
             !PhMapFile(Path, &Base, &Size)) {
-            PhReadElf(Image, ModuleIndex, Map->l_addr, Base, Size);
+            PhReadElf(Image, ModuleIndex, Bias, Base, Size);
             PhUnmapFile(Base, Size);
         }
     }
@@ -385,7 +409,7 @@ PhCompareFunctions(
 }
 
 static
-void
+int32_t
 PhWriteTrace(
     _In_ uint64_t DurationNs
     )
@@ -401,7 +425,7 @@ PhWriteTrace(
     PPH_SCOPE_FUNCTION_RECORD Function;
 
     if (Totals.Used > UINT32_MAX) {
-        return;
+        return PH_TELEMETRY_OVERFLOW;
     }
     Count = (uint32_t)Totals.Used;
     Image.Modules = calloc(Count ? Count : 1, sizeof(*Image.Modules));
@@ -409,6 +433,7 @@ PhWriteTrace(
     Counts = calloc(Count ? Count : 1, sizeof(*Counts));
     PhAddString(&Image, "");
     if (!Image.Modules || !Image.Functions || !Counts || !Image.Strings) {
+        Image.Status = PH_TELEMETRY_NO_MEMORY;
         goto Cleanup;
     }
     for (Index = 0; Index < Totals.Capacity; Index++) {
@@ -434,6 +459,9 @@ PhWriteTrace(
         fputs("Function counts saturated at UINT32_MAX.\n", stderr);
     }
     PhBuildModules(&Image);
+    if (Image.Status) {
+        goto Cleanup;
+    }
     Image.Header.Flags = PH_SCOPE_FLAG_EXACT_HOOK;
     if (Image.Header.NumberOfModules > 1) {
         Image.Header.Flags |= PH_SCOPE_FLAG_MULTI_MODULE_64;
@@ -447,10 +475,16 @@ PhWriteTrace(
     Image.Header.NumberOfEpochs = 1;
     Meta.DurationNs = DurationNs;
     Data = Counts;
-    if (!PhComputeEpoch(Image.Functions, Count, Counts, NULL, NULL, NULL,
-                        &Meta)) {
-        PhTelemetryWriteScopeFile(Output, &Image.Header, Image.Modules,
-                                  Image.Functions, &Meta, &Data, Image.Strings);
+    Image.Status = PhComputeEpoch(Image.Functions, Count, Counts, NULL,
+                                  NULL, NULL, &Meta);
+    if (!Image.Status) {
+        Image.Status = PhTelemetryWriteScopeFile(Output,
+                                                &Image.Header,
+                                                Image.Modules,
+                                                Image.Functions,
+                                                &Meta,
+                                                &Data,
+                                                Image.Strings);
     }
 
 Cleanup:
@@ -458,6 +492,7 @@ Cleanup:
     free(Image.Functions);
     free(Image.Modules);
     free(Image.Strings);
+    return Image.Status;
 }
 
 static
@@ -469,6 +504,7 @@ PhHookExit(
     PPH_HOOK_RING Current;
     uint64_t DurationNs;
     int Publish;
+    int32_t Status;
 
     Busy = 1;
     DurationNs = PhNow() - StartNs;
@@ -478,8 +514,12 @@ PhHookExit(
     }
     Publish = atomic_exchange(&Enabled, 0);
     pthread_mutex_unlock(&Lock);
-    if (Publish) {
-        PhWriteTrace(DurationNs);
+    Status = Publish ? PhWriteTrace(DurationNs) : PH_TELEMETRY_BUILD_FAILED;
+    if (Status) {
+        fprintf(stderr,
+                "PerfectHashHookShim failed to write %s (status %" PRId32 ")\n",
+                Output,
+                Status);
     }
     free(Totals.Slots);
     free(Output);
@@ -495,11 +535,13 @@ PhHookStart(
     const char *Path;
 
     Path = getenv("PERFECTHASH_SCOPE_OUT");
-    if (!Path || !*Path || pthread_key_create(&ThreadKey, PhThreadExit)) {
+    if (!Path || !*Path) {
         return;
     }
     Output = strdup(Path);
-    if (!Output || atexit(PhHookExit)) {
+    if (!Output || pthread_key_create(&ThreadKey, PhThreadExit) ||
+        atexit(PhHookExit)) {
+        fprintf(stderr, "PerfectHashHookShim failed to initialize %s.\n", Path);
         free(Output);
         return;
     }

@@ -25,11 +25,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(PhTelemetryHookCheck HookCheck.c)
     target_link_libraries(PhTelemetryHookCheck PRIVATE PhTelemetry)
     set(scope_file "${CMAKE_CURRENT_BINARY_DIR}/hook.phscope")
+    add_test(NAME PhTelemetryHookClean
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${scope_file}")
+    set_tests_properties(PhTelemetryHookClean PROPERTIES FIXTURES_SETUP clean_hook)
     add_test(NAME PhTelemetryHookTests COMMAND PhTelemetryHookTests)
     set_tests_properties(PhTelemetryHookTests PROPERTIES
-        ENVIRONMENT "PERFECTHASH_SCOPE_OUT=${scope_file}" FIXTURES_SETUP hook)
+        ENVIRONMENT "PERFECTHASH_SCOPE_OUT=${scope_file}"
+        FIXTURES_REQUIRED clean_hook FIXTURES_SETUP hook)
     add_test(NAME PhTelemetryHookCheck COMMAND PhTelemetryHookCheck "${scope_file}")
     set_tests_properties(PhTelemetryHookCheck PROPERTIES FIXTURES_REQUIRED hook)
+    add_test(NAME PhTelemetryHookWriteFailure COMMAND PhTelemetryHookTests)
+    set_tests_properties(PhTelemetryHookWriteFailure PROPERTIES
+        ENVIRONMENT "PERFECTHASH_SCOPE_OUT=${CMAKE_CURRENT_BINARY_DIR}/."
+        PASS_REGULAR_EXPRESSION "PerfectHashHookShim failed to write")
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)

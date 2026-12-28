@@ -27,7 +27,7 @@ Abstract:
 #define CHECK(Expression)                                             \
     do {                                                              \
         if (!(Expression)) {                                          \
-            fprintf(stderr, "Line %d failed: %s\\n",                   \
+            fprintf(stderr, "Line %d failed: %s\n",                    \
                     __LINE__, #Expression);                           \
             return 1;                                                 \
         }                                                             \
@@ -118,6 +118,7 @@ TestEpochs(
     uint32_t Written;
     uint32_t Counts[4];
     uint32_t Encoding;
+    uint32_t Epoch;
     PH_SCOPE_VIEW View;
     PH_SCOPE_HEADER Bad;
     FILE *File;
@@ -165,6 +166,24 @@ TestEpochs(
         CHECK(!View.Header);
     }
     CHECK(!remove(PH_TEST_PATH));
+
+    //
+    // Decay the EMA for ordinal 1 until its delta rounds to the same
+    // float as the delta for ordinal 3. The exact ordering must survive.
+    //
+    for (Epoch = 3; Epoch < 512; Epoch++) {
+        CHECK(!PhTelemetrySessionRotateEpoch(Session, Epoch * 10, 10, 0));
+    }
+    CHECK(!PhTelemetrySessionPushVa64(Session, 0x1001));
+    CHECK(!PhTelemetrySessionPushVa64(Session, 0x7fff00001111));
+    CHECK(!PhTelemetrySessionRotateEpoch(Session, Epoch * 10, 10, 0));
+    CHECK(!PhTelemetrySessionPollEpoch(Session, Epoch, &Meta, Counts, 4));
+    CHECK(Meta.TopSpikeOrdinal == 3);
+    CHECK(!PhTelemetryGetEpochTopSpikes(Session, Epoch, Spikes, 2, &Written));
+    CHECK(Written == 2 && Spikes[0].Delta == Spikes[1].Delta);
+    CHECK(Spikes[0].Ordinal == Meta.TopSpikeOrdinal && Spikes[1].Ordinal == 1);
+    CHECK(!PhTelemetryGetEpochTopSpikes(Session, Epoch, Spikes, 1, &Written));
+    CHECK(Written == 1 && Spikes[0].Ordinal == Meta.TopSpikeOrdinal);
     PhTelemetrySessionClose(Session);
     return 0;
 }

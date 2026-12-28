@@ -7,6 +7,7 @@ from __future__ import annotations
 import ctypes as ct
 import os
 import sys
+import sysconfig
 from array import array
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, suppress
@@ -33,16 +34,26 @@ MULTI_MODULE_64 = 8
 SYNTHETIC = 16
 
 
+def _library_variants(directory: Path) -> Iterator[Path]:
+    yield directory
+    if sys.platform != "win32":
+        yield directory.with_name("lib64")
+        multiarch = sysconfig.get_config_var("MULTIARCH")
+        if multiarch:
+            yield directory / multiarch
+
+
 def _library_dirs() -> Iterator[Path]:
-    yield from installed_library_dirs()
+    for installed in installed_library_dirs():
+        yield from _library_variants(installed)
     root = source_checkout_root(__file__)
     if root is not None:
         subdir = "bin" if sys.platform == "win32" else "lib"
         for build in sorted(root.glob("build*")):
-            directory = build / subdir
-            yield directory
-            for config in ("Release", "RelWithDebInfo", "Debug", "MinSizeRel"):
-                yield directory / config
+            for directory in _library_variants(build / subdir):
+                yield directory
+                for config in ("Release", "RelWithDebInfo", "Debug", "MinSizeRel"):
+                    yield directory / config
 
 
 def _find(name: str) -> Path | None:
@@ -496,7 +507,9 @@ def ingest_perf_data(
 ) -> PerfDataEdgeBatch:
     """Ingest perf.data into a dedicated session and return aggregated edges.
 
-    With a local module_path, resolve MMAP records to ELF link-time VAs.
+    Use uncompressed recordings with a common sample layout. With a local
+    module_path, resolve MMAP records to little-endian ELF64 link-time VAs.
+    Module translation for multiple processes requires PERF_SAMPLE_TID.
     A bare name without a local file uses file offsets. None uses process VAs.
     Timestamped input and a nonzero epoch period retire nonempty windows.
     Otherwise call rotate_epoch after ingestion.

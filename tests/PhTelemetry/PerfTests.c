@@ -74,6 +74,92 @@ typedef struct _PH_TEST_SAMPLE {
     uint64_t Branches[3][3];
 } PH_TEST_SAMPLE, *PPH_TEST_SAMPLE;
 
+static
+int
+WriteHeader(
+    _In_ FILE *File,
+    _In_ const struct perf_event_attr *Attr,
+    _In_ size_t Size
+    )
+{
+    uint64_t Ids[2] = { 0 };
+    uint64_t Header[13] = { 0 };
+
+    memcpy(Header, "PERFILE2", 8);
+    Header[1] = sizeof(Header);
+    Header[2] = sizeof(*Attr) + sizeof(Ids);
+    Header[3] = sizeof(Header);
+    Header[4] = Header[2];
+    Header[5] = Header[3] + Header[4];
+    Header[6] = Size;
+    CHECK(fwrite(Header, sizeof(Header), 1, File) == 1);
+    CHECK(fwrite(Attr, sizeof(*Attr), 1, File) == 1);
+    CHECK(fwrite(Ids, sizeof(Ids), 1, File) == 1);
+    return 0;
+}
+
+static
+int
+TestRecordTypes(
+    _Inout_ PH_TELEMETRY_SESSION *Session
+    )
+{
+    FILE *File;
+    struct perf_event_attr Attr = { 0 };
+    struct perf_event_header Record = { 0 };
+    PH_TEST_MMAP Map = { 0 };
+    PH_TELEMETRY_EDGE *Edges;
+    uint64_t Count;
+    uint64_t Ip = 0x70000001;
+    const uint32_t Types[] = { 0, 81, 83 };
+    uint32_t Index;
+
+    // Distinguish an empty capture from either format of compressed data.
+    Attr.size = sizeof(Attr);
+    Attr.sample_type = PERF_SAMPLE_IP;
+    for (Index = 0; Index < 3; Index++) {
+        Record.type = Types[Index];
+        Record.size = sizeof(Record);
+        File = fopen(PH_TEST_FILE, "wb");
+        CHECK(File);
+        CHECK(!WriteHeader(File, &Attr, Index ? sizeof(Record) : 0));
+        if (Index) {
+            CHECK(fwrite(&Record, sizeof(Record), 1, File) == 1);
+        }
+        CHECK(!fclose(File));
+        CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, NULL, 1,
+                                             &Edges, &Count) ==
+              (Index ? PH_TELEMETRY_NOT_IMPLEMENTED : 0));
+        CHECK(!Edges && !Count);
+    }
+
+    // Two processes map different offsets. The sample has no PID.
+    Map.Header.type = PERF_RECORD_MMAP2;
+    Map.Header.size = offsetof(PH_TEST_MMAP, TidPair);
+    Map.Pid = 42;
+    Map.Address = 0x70000000;
+    Map.Length = 0x1000;
+    Map.FileOffset = 0x2000;
+    memcpy(Map.Filename, "/test/image", sizeof("/test/image"));
+    Record.type = PERF_RECORD_SAMPLE;
+    Record.size = sizeof(Record) + sizeof(Ip);
+    File = fopen(PH_TEST_FILE, "wb");
+    CHECK(File);
+    CHECK(!WriteHeader(File, &Attr, 2 * Map.Header.size + Record.size));
+    CHECK(fwrite(&Map, Map.Header.size, 1, File) == 1);
+    Map.Pid = 43;
+    Map.FileOffset = 0x1000;
+    CHECK(fwrite(&Map, Map.Header.size, 1, File) == 1);
+    CHECK(fwrite(&Record, sizeof(Record), 1, File) == 1);
+    CHECK(fwrite(&Ip, sizeof(Ip), 1, File) == 1);
+    CHECK(!fclose(File));
+    CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 1,
+                                         &Edges, &Count) ==
+          PH_TELEMETRY_NOT_IMPLEMENTED);
+    CHECK(!Edges && !Count);
+    return 0;
+}
+
 //
 // Record a later sample first, as can happen with per-CPU buffers. Split
 // the same edge across workers. Map another process at the same address.
@@ -88,8 +174,6 @@ WriteCapture(
 {
     FILE *File;
     struct perf_event_attr Attr = { 0 };
-    uint64_t Ids[2] = { 0 };
-    uint64_t Header[13] = { 0 };
     PH_TEST_MMAP Map = { 0 };
     PH_TEST_FORK Fork = { 0 };
     PH_TEST_SAMPLE Sample = { 0 };
@@ -132,18 +216,10 @@ WriteCapture(
     Map.FileOffset = 0x1000;
     memcpy(Map.Filename, "/test/image", sizeof("/test/image"));
 
-    memcpy(Header, "PERFILE2", 8);
-    Header[1] = sizeof(Header);
-    Header[2] = sizeof(Attr) + sizeof(Ids);
-    Header[3] = sizeof(Header);
-    Header[4] = Header[2];
-    Header[5] = Header[3] + Header[4];
-    Header[6] = 3 * sizeof(Map) + sizeof(Fork) + 400 * Sample.Header.size;
     File = fopen(PH_TEST_FILE, "wb");
     CHECK(File);
-    CHECK(fwrite(Header, sizeof(Header), 1, File) == 1);
-    CHECK(fwrite(&Attr, sizeof(Attr), 1, File) == 1);
-    CHECK(fwrite(Ids, sizeof(Ids), 1, File) == 1);
+    CHECK(!WriteHeader(File, &Attr, 4 * sizeof(Map) + sizeof(Fork) +
+                       400 * Sample.Header.size));
     for (Index = 0; Index < 400; Index++) {
         Sample.Time = Index % 2 ? 10 : 210;
         Sample.Count = Index % 2 ? 1 : 3;
@@ -160,6 +236,10 @@ WriteCapture(
     Map.FileOffset = 0x2000;
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
     Map.Pid = 43;
+    CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
+    // A later child remap at the same time must not apply retroactively.
+    Map.Pid = Sample.Pid;
+    Map.Time = 210;
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
     CHECK(fclose(File) == 0);
     return 0;
@@ -188,12 +268,21 @@ main(
     CHECK(PhTelemetryStartLinuxPerfCapture(Session, -1, 0, 0,
                                            &Capture, &Flags) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(!TestRecordTypes(Session));
     CHECK(!WriteCapture(1, 1));
     CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 4,
                                          &Edges, &Count) ==
           PH_TELEMETRY_INVALID_IMAGE);
     CHECK(!Edges && !Count);
     CHECK(!WriteCapture(1, 0));
+    CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE,
+                                         PH_TEST_FILE "/absent", 1,
+                                         &Edges, &Count) ==
+          PH_TELEMETRY_IO_ERROR);
+    CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE,
+                                         "./" PH_TEST_FILE, 1,
+                                         &Edges, &Count) ==
+          PH_TELEMETRY_INVALID_IMAGE);
     CHECK(!PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 4,
                                           &Edges, &Count));
     CHECK(Count == 1);

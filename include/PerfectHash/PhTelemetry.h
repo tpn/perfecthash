@@ -241,7 +241,9 @@ PhTelemetryResolveContainingFunction64(
 
 //
 // Sessions borrow Index. Producer calls may run concurrently with epoch
-// rotation. A rotation drains each producer to its published cursor.
+// rotation. Each producing thread reserves a ring until session close.
+// Reuse worker threads for long captures. A rotation drains each producer
+// to its published cursor.
 // Unknown addresses are ignored. Rotate before polling or saving. Poll
 // copies a retired epoch by zero-based position, returning NO_EPOCH when
 // unavailable. If a counter saturates, rotation publishes the epoch with
@@ -336,11 +338,13 @@ typedef struct _PH_TELEMETRY_EDGE {
 // the calling thread, Inherit includes future child tasks. Flags reports
 // LBR or IP sampling. Poll counts resolved events, not lost samples.
 //
-// Ingest requires a stable, seekable PERFILE2 image with a common sample
-// layout and no PERF_SAMPLE_READ. Use 1..64 workers (0 selects 1).
-// NULL ModulePath uses process VAs. A local ELF path translates matching
-// mappings to link-time addresses. A basename without a local image uses
-// file offsets. Reserve Session exclusively during ingestion. Timed samples
+// Ingest requires a stable, seekable, uncompressed PERFILE2 image with a
+// common sample layout and no PERF_SAMPLE_READ. Use 1..64 workers (0
+// selects 1). NULL ModulePath uses process VAs. A local little-endian
+// ELF64 path translates matching mappings to link-time addresses. A bare
+// name without a local image uses file offsets. Module translation across
+// multiple processes requires PERF_SAMPLE_TID.
+// Reserve Session exclusively during ingestion. Timed samples
 // and a nonzero session period retire nonempty windows automatically.
 // Both sources set sampling flags. Release edges with PhTelemetryFreeEdges.
 //

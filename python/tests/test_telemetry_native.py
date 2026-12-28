@@ -68,6 +68,28 @@ def test_library_discovery(
         assert telemetry.find_icall_pgo_library_path() is None
 
 
+@pytest.mark.parametrize("libdir", ["lib64", "lib/aarch64-linux-gnu"])
+def test_unix_library_layouts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, libdir: str
+) -> None:
+    package = tmp_path / "_native"
+    prefix = tmp_path / "prefix"
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sysconfig, "get_config_var", lambda name: "aarch64-linux-gnu")
+    monkeypatch.setattr("perfecthash.discovery.package_native_root", lambda: package)
+    monkeypatch.setattr("perfecthash.discovery.install_prefixes", lambda: (prefix,))
+    monkeypatch.setattr(telemetry, "source_checkout_root", lambda path: tmp_path)
+    for directory in (
+        tmp_path / "build-test" / libdir / "Release",
+        prefix / libdir,
+        package / "lib",
+    ):
+        directory.mkdir(parents=True)
+        library = directory / "libPerfectHashTelemetry.so"
+        library.touch()
+        assert telemetry.find_telemetry_library_path() == library
+
+
 @requires_native
 def test_index_cache_and_ranges(tmp_path: Path) -> None:
     for expected in (False, True):

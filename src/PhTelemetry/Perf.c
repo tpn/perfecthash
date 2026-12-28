@@ -37,6 +37,10 @@ Abstract:
 #define PERF_SAMPLE_BRANCH_HW_INDEX (1ULL << 17)
 #endif
 
+// User-space perf records are outside the kernel perf_event.h enum.
+#define PH_PERF_RECORD_COMPRESSED  81u
+#define PH_PERF_RECORD_COMPRESSED2 83u
+
 #define PH_PERF_BATCH 256
 #define PH_PERF_PAGES 64
 #define PH_PERF_MAX_WORKERS 64
@@ -375,8 +379,10 @@ PhMapAddress(
     }
     for (Index = Input->MapCount; Index; Index--) {
         Map = &Input->Maps[Index - 1];
-        if ((Pid && Map->Pid != Pid) || Map->Time > Sample->Time ||
-            (!Input->SampleIdAll && Map->Record >= Sample->Record)) {
+        if (((Input->SampleType & PERF_SAMPLE_TID) && Map->Pid != Pid) ||
+            Map->Time > Sample->Time ||
+            ((!Input->SampleIdAll || Map->Time == Sample->Time) &&
+             Map->Record >= Sample->Record)) {
             continue;
         }
         //
@@ -384,9 +390,7 @@ PhMapAddress(
         // as of that instant. Later remaps in the parent are already past.
         //
         if (Map->Parent) {
-            if (Pid) {
-                Pid = Map->Parent;
-            }
+            Pid = Map->Parent;
             continue;
         }
         Relative = *Pc - Map->Start;
@@ -640,46 +644,86 @@ PhCompareMapTimes(
     return (A->Time > B->Time) - (A->Time < B->Time);
 }
 
-//
-// The executable PT_LOAD containing this file offset gives the link-time
-// symbol address. Account for the page rounding of a segment's start.
-//
-
 static
-uint64_t
-PhLinkAddress(
-    _In_opt_ const uint8_t *Image,
-    _In_ size_t Size,
-    _In_ uint64_t Offset,
-    _In_ uint64_t Length
+int
+PhValidModule(
+    _In_reads_bytes_(Size) const uint8_t *Image,
+    _In_ size_t Size
     )
 {
     Elf64_Ehdr Header;
     Elf64_Phdr Segment;
     size_t Index;
+    int Executable = 0;
 
-    if (!Image || Size < sizeof(Header)) {
-        return Offset;
+    if (Size < sizeof(Header)) {
+        return 0;
     }
     memcpy(&Header, Image, sizeof(Header));
     if (memcmp(Header.e_ident, ELFMAG, SELFMAG) ||
         Header.e_ident[EI_CLASS] != ELFCLASS64 ||
         Header.e_ident[EI_DATA] != ELFDATA2LSB ||
+        (Header.e_type != ET_EXEC && Header.e_type != ET_DYN) ||
         Header.e_phentsize != sizeof(Segment) || Header.e_phoff > Size ||
         Header.e_phnum > (Size - Header.e_phoff) / sizeof(Segment)) {
-        return Offset;
+        return 0;
     }
     for (Index = 0; Index < Header.e_phnum; Index++) {
         memcpy(&Segment, Image + Header.e_phoff + Index * sizeof(Segment),
                sizeof(Segment));
-        if (Segment.p_type == PT_LOAD && (Segment.p_flags & PF_X) &&
-            ((Offset <= Segment.p_offset &&
-              Segment.p_offset - Offset < Length) ||
-             Offset - Segment.p_offset < Segment.p_filesz)) {
-            return Offset + Segment.p_vaddr - Segment.p_offset;
+        if (Segment.p_type == PT_LOAD && (Segment.p_flags & PF_X)) {
+            if (Segment.p_offset > Size ||
+                Segment.p_filesz > Size - Segment.p_offset ||
+                Segment.p_filesz > Segment.p_memsz ||
+                Segment.p_memsz > UINT64_MAX - Segment.p_vaddr) {
+                return 0;
+            }
+            Executable |= Segment.p_filesz != 0;
         }
     }
-    return Offset;
+    return Executable;
+}
+
+//
+// Translate only executable PT_LOAD mappings in a validated local image.
+// A segment's start may have been rounded down to a page boundary.
+//
+
+static
+int
+PhLinkAddress(
+    _In_ const uint8_t *Image,
+    _Inout_ PH_PERF_MAP *Map
+    )
+{
+    Elf64_Ehdr Header;
+    Elf64_Phdr Segment;
+    size_t Index;
+    uint64_t Gap;
+
+    memcpy(&Header, Image, sizeof(Header));
+    for (Index = 0; Index < Header.e_phnum; Index++) {
+        memcpy(&Segment, Image + Header.e_phoff + Index * sizeof(Segment),
+               sizeof(Segment));
+        if (Segment.p_type != PT_LOAD || !(Segment.p_flags & PF_X) ||
+            !Segment.p_filesz) {
+            continue;
+        }
+        if (Map->Offset < Segment.p_offset) {
+            Gap = Segment.p_offset - Map->Offset;
+            if (Gap >= Map->Size || Gap > Segment.p_vaddr) {
+                continue;
+            }
+            Map->Offset = Segment.p_vaddr - Gap;
+            return 1;
+        }
+        Gap = Map->Offset - Segment.p_offset;
+        if (Gap < Segment.p_filesz) {
+            Map->Offset = Segment.p_vaddr + Gap;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static
@@ -689,7 +733,6 @@ PhCollectRecords(
     _In_reads_bytes_(Length) const uint8_t *Data,
     _In_ size_t Length,
     _In_opt_ const void *Image,
-    _In_ size_t ImageSize,
     _Out_ PH_PERF_SAMPLE **Samples,
     _Out_ size_t *Count
     )
@@ -730,6 +773,10 @@ PhCollectRecords(
         memcpy(&Header, Data, sizeof(Header));
         if (Header.size < sizeof(Header) || Header.size > Length) {
             return PH_TELEMETRY_INVALID_IMAGE;
+        }
+        if (Header.type == PH_PERF_RECORD_COMPRESSED ||
+            Header.type == PH_PERF_RECORD_COMPRESSED2) {
+            return PH_TELEMETRY_NOT_IMPLEMENTED;
         }
         if (Header.type == PERF_RECORD_SAMPLE) {
             if (*Count == Slots) {
@@ -793,6 +840,11 @@ PhCollectRecords(
                 }
                 Map->Pid = PhPerfDword(Data + 8);
                 Map->Parent = Fork ? PhPerfDword(Data + 12) : 0;
+                // Without sample PIDs we can only resolve one process.
+                if (!(Type & PERF_SAMPLE_TID) &&
+                    (Fork || Map->Pid != Input->Maps[0].Pid)) {
+                    return PH_TELEMETRY_NOT_IMPLEMENTED;
+                }
                 if (!Fork) {
                     Name = (const char *)(Data + Field);
                     Slash = strrchr(Name, '/');
@@ -803,9 +855,8 @@ PhCollectRecords(
                     Map->Start = PhPerfWord(Data + 16);
                     Map->Size = PhPerfWord(Data + 24);
                     Map->Offset = PhPerfWord(Data + 32);
-                    if (Map->Match) {
-                        Map->Offset = PhLinkAddress(Image, ImageSize, Map->Offset,
-                                                    Map->Size);
+                    if (Map->Match && Image) {
+                        Map->Match = PhLinkAddress(Image, Map);
                     }
                 }
             }
@@ -954,12 +1005,19 @@ PhTelemetryIngestPerfDataFile(
             Absolute = realpath(ModulePath, NULL);
         }
         Input.Module = Absolute ? Absolute : ModulePath;
-        if (PhMapFile(ModulePath, &Image, &ImageSize)) {
+        Result = PhMapFile(ModulePath, &Image, &ImageSize);
+        if (Result) {
             Image = NULL;
+            if (strchr(ModulePath, '/') || Result != PH_TELEMETRY_IO_ERROR ||
+                errno != ENOENT) {
+                goto Cleanup;
+            }
+        } else if (!PhValidModule(Image, ImageSize)) {
+            Result = PH_TELEMETRY_INVALID_IMAGE;
+            goto Cleanup;
         }
     }
-    Result = PhCollectRecords(&Input, Data, Length, Image, ImageSize,
-                              &Samples, &Count);
+    Result = PhCollectRecords(&Input, Data, Length, Image, &Samples, &Count);
     if (Result || !Count) {
         goto Cleanup;
     }

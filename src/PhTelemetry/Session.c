@@ -536,7 +536,7 @@ PhTelemetryGetEpochTopSpikes(
     uint32_t Index;
     uint32_t Position;
     uint32_t Count = 0;
-    float Delta;
+    double Delta;
 
     if (!Session || !Written || (Capacity && !Spikes)) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
@@ -549,23 +549,33 @@ PhTelemetryGetEpochTopSpikes(
     }
     Snapshot = Session->History[Epoch];
     PH_UNLOCK(Session);
+
+    //
+    // Rank sparse indices at the same precision as PhComputeEpoch.
+    // Convert to public ordinals and floats only after selection.
+    //
     for (Index = 0; Index < Snapshot.Meta.ActiveFunctions; Index++) {
-        Delta = (float)Snapshot.Deltas[Index];
+        Delta = Snapshot.Deltas[Index];
         if (Delta <= 0) {
             continue;
         }
         Position = Count;
-        while (Position && Spikes[Position - 1].Delta < Delta) {
+        while (Position &&
+               Snapshot.Deltas[Spikes[Position - 1].Ordinal] < Delta) {
             if (Position < Capacity) {
-                Spikes[Position] = Spikes[Position - 1];
+                Spikes[Position].Ordinal = Spikes[Position - 1].Ordinal;
             }
             Position--;
         }
         if (Position < Capacity) {
-            Spikes[Position].Ordinal = Snapshot.Pairs[2 * (size_t)Index];
-            Spikes[Position].Delta = Delta;
+            Spikes[Position].Ordinal = Index;
             Count += Count < Capacity;
         }
+    }
+    for (Position = 0; Position < Count; Position++) {
+        Index = Spikes[Position].Ordinal;
+        Spikes[Position].Ordinal = Snapshot.Pairs[2 * (size_t)Index];
+        Spikes[Position].Delta = (float)Snapshot.Deltas[Index];
     }
     *Written = Count;
     return PH_TELEMETRY_SUCCESS;
