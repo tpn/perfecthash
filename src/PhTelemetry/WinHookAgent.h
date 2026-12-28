@@ -42,6 +42,7 @@ typedef struct _PH_WIN_THREAD {
     ULONG64 Drops[2];
     PNT_TIB Tib;
     PVOID StackBase;
+    PVOID InterruptedStack;
     PH_SHADOW_FRAME Frames[PH_SHADOW_SIZE];
     DECLSPEC_ALIGN(64) volatile ULONG Head;
     DECLSPEC_ALIGN(64) volatile ULONG Tail;
@@ -76,6 +77,16 @@ PhWinHookEntryThunk(
 
 VOID
 PhWinHookExitThunk(
+    VOID
+    );
+
+BOOL
+PhIsHookCode(
+    _In_ ULONG64 Rip
+    );
+
+BOOL
+PhHiddenContinuation(
     VOID
     );
 

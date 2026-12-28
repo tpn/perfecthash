@@ -25,6 +25,7 @@ extern "C" {
     ULONG PhBranch(ULONG Value);
     ULONG PhHot(ULONG Value);
     ULONG PhTiny(VOID);
+    ULONG PhStep(VOID);
     ULONG PhResume(const ULONG *Address);
     extern BYTE PhAdjacent, PhNeighbor[];
     extern ULONG PhDataLabel;
@@ -130,6 +131,25 @@ static WORKER Workers[8];
 static std::atomic<bool> Running{false};
 static volatile LONG Gate;
 static volatile LONG Blocked;
+static PVOID Alternate;
+static PVOID Original;
+static bool Step;
+
+static
+VOID
+WINAPI
+PauseHandler(
+    _In_opt_ PVOID Parameter
+    )
+{
+    InterlockedExchange(&Blocked, 1);
+    while (InterlockedCompareExchange(&Blocked, 1, 1) == 1) {
+        Sleep(1);
+    }
+    if (Parameter) {
+        SwitchToFiber(Original);
+    }
+}
 
 static
 LONG
@@ -138,25 +158,52 @@ ContinueAfterStop(
     _Inout_ PEXCEPTION_POINTERS Exception
     )
 {
-    if (Exception->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
-        InterlockedCompareExchange(&Blocked, 1, 0) != 0) {
+    PCONTEXT Context = Exception->ContextRecord;
+    DWORD Code = Exception->ExceptionRecord->ExceptionCode;
+
+    if (Step && Code == EXCEPTION_SINGLE_STEP) {
+        if (Context->Rip == (ULONG64)PhHot) {
+            Context->EFlags |= 0x100;
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
+        if (Context->Rip != (ULONG64)PhHot - 5) {
+            ExitProcess(6);
+        }
+        Context->EFlags &= ~0x100;
+        PauseHandler(nullptr);
+    } else if (!Step && Code == EXCEPTION_ACCESS_VIOLATION) {
+        if (Alternate) {
+            SwitchToFiber(Alternate);
+        } else {
+            PauseHandler(nullptr);
+        }
+        Context->Rcx = (ULONG64)&PhDataLabel;
+    } else {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    while (InterlockedCompareExchange(&Blocked, 1, 1) == 1) {
-        Sleep(1);
-    }
-    Exception->ContextRecord->Rcx = (ULONG64)&PhDataLabel;
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
 static
 void
 ResumeAfterFault(
-    void
+    _In_ bool Fiber
     )
 {
-    if (PhResume(nullptr) != 124) {
+    if (Fiber) {
+        Original = ConvertThreadToFiber(nullptr);
+        Alternate = CreateFiber(0, PauseHandler, Original);
+        if (!Original || !Alternate) {
+            ExitProcess(7);
+        }
+    }
+    if (Step ? PhStep() != 42 : PhResume(nullptr) != 124) {
         ExitProcess(5);
+    }
+    if (Fiber) {
+        DeleteFiber(Alternate);
+        Alternate = nullptr;
+        ConvertFiberToThread();
     }
 }
 
@@ -313,9 +360,17 @@ main(
             ReportFunction((ULONG_PTR)PhResume, 0);
             putchar('\n');
             Reply = nullptr;
-        } else if (!strcmp(Command, "block")) {
+        } else if (!strcmp(Command, "step-site")) {
+            ReportFunction((ULONG_PTR)PhHot, (ULONG_PTR)&PhHotEnd);
+            putchar('\n');
+            Reply = nullptr;
+        } else if (!strcmp(Command, "block") ||
+                   !strcmp(Command, "fiber") ||
+                   !strcmp(Command, "step")) {
+            Step = !strcmp(Command, "step");
+            InterlockedExchange(&Blocked, 0);
             Handler = AddVectoredExceptionHandler(0, ContinueAfterStop);
-            Held = std::thread(ResumeAfterFault);
+            Held = std::thread(ResumeAfterFault, !strcmp(Command, "fiber"));
             while (!InterlockedCompareExchange(&Blocked, 1, 1)) {
                 Sleep(1);
             }

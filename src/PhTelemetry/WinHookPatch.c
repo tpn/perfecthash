@@ -71,6 +71,7 @@ static ULONG PhPatchCount;
 static PPH_SUSPENDED PhSuspended;
 static ULONG PhSuspendedCount;
 static ULONG PhAgentSize;
+static volatile LONG PhArmed;
 
 static
 BOOL
@@ -464,6 +465,36 @@ PhHasRip(
     return FALSE;
 }
 
+BOOL
+PhIsHookCode(
+    _In_ ULONG64 Rip
+    )
+{
+    ULONG Index;
+    PPH_PATCH Patch;
+    PPH_SLAB Slab;
+
+    if (!PhArmed) {
+        return FALSE;
+    }
+    if (Rip - (ULONG64)PhAgentModule < PhAgentSize) {
+        return TRUE;
+    }
+    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+        if (Rip - (ULONG64)Slab < sizeof(*Slab)) {
+            return TRUE;
+        }
+    }
+    for (Index = 0; Index < PhPatchCount; Index++) {
+        Patch = &PhPatches[Index];
+        if (Patch->Installed && Patch->Length == 7 &&
+            Rip - (ULONG64)Patch->Address < 5) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 //
 // During exception dispatch the current RIP may be in a user handler
 // while the saved machine context still resumes inside a slab or thunk.
@@ -482,7 +513,6 @@ PhPendingContinuation(
     ULONG_PTR End;
     MEMORY_BASIC_INFORMATION Region;
     PCONTEXT Saved;
-    PPH_SLAB Slab;
 
     for (Index = 0; Index < PhSuspendedCount; Index++) {
         Cursor = PhSuspended[Index].Rsp;
@@ -498,13 +528,8 @@ PhPendingContinuation(
                 Saved->Rsp < Cursor || Saved->Rsp > End) {
                 continue;
             }
-            if (Saved->Rip - (ULONG64)PhAgentModule < PhAgentSize) {
+            if (PhIsHookCode(Saved->Rip)) {
                 return TRUE;
-            }
-            for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
-                if (Saved->Rip - (ULONG64)Slab < sizeof(*Slab)) {
-                    return TRUE;
-                }
             }
         }
     }
@@ -642,6 +667,7 @@ PhInstallPatches(
             Status->SkippedCounts[PH_HOOK_SKIP_UNSUPPORTED_INSN]++;
         }
     }
+    InterlockedExchange(&PhArmed, TRUE);
     InterlockedExchange(&PhHooksEnabled, TRUE);
     PhResume();
     return PH_TELEMETRY_SUCCESS;
@@ -665,6 +691,16 @@ PhRemovePatches(
 
     for (Attempt = 0; Attempt < 64; Attempt++) {
         if (PhSuspend()) {
+            //
+            // A saved single-step RIP might resume at the hotpatch E9.
+            // Check before replacing even one pre-pad with its old bytes.
+            //
+
+            if (PhHiddenContinuation() || PhPendingContinuation()) {
+                PhResume();
+                Sleep(1);
+                continue;
+            }
             Safe = TRUE;
             for (Index = 0; Index < PhPatchCount; Index++) {
                 Patch = &PhPatches[Index];
@@ -689,7 +725,10 @@ PhRemovePatches(
                 }
             }
             if (Safe) {
-                Safe = !PhPendingContinuation() && PhRestoreThreads();
+                Safe = PhRestoreThreads();
+            }
+            if (Safe) {
+                InterlockedExchange(&PhArmed, FALSE);
             }
             PhResume();
             if (Safe) {

@@ -123,18 +123,22 @@ def exercise(target: Path, agent: Path) -> None:
 
             # The saved exception context points into the trampoline even
             # while the faulting thread is executing its handler elsewhere.
-            with attach_one("resume-site") as pending:
-                status = pending.poll()
-                check(status.hooked_functions == 1, status)
-                send("block", "blocked")
-                try:
+            for command in ("block", "fiber", "step"):
+                site = "step-site" if command == "step" else "resume-site"
+                with attach_one(site) as pending:
+                    status = pending.poll()
+                    check(status.hooked_functions == 1, status)
+                    if command == "step":
+                        check(status.hotpatched_functions == 1, status)
+                    send(command, "blocked")
+                    try:
+                        pending.stop()
+                    except OSError:
+                        pass
+                    else:
+                        raise AssertionError("detached with a pending continuation")
+                    send("unblock", "resumed")
                     pending.stop()
-                except OSError:
-                    pass
-                else:
-                    raise AssertionError("detached with a pending continuation")
-                send("unblock", "resumed")
-                pending.stop()
             send("quit", "bye")
             result = child.wait(timeout=5)
             check(result == 0, result)

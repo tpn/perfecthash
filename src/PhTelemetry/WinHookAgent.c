@@ -283,8 +283,23 @@ PhWinHookVehRestore(
 {
     PPH_WIN_THREAD Thread;
 
-    (void)Exception;
     Thread = PhCurrent;
+    //
+    // The next handler can switch fibers and hide the dispatcher frame
+    // from a scan of the active stack. Remember which stack must be
+    // visible at detach, including in entry-only mode.
+    //
+
+    if (PhIsHookCode(Exception->ContextRecord->Rip)) {
+        if (!Thread && !PhBusy) {
+            PhBusy = TRUE;
+            Thread = PhRegisterThread();
+            PhBusy = FALSE;
+        }
+        if (Thread && !Thread->InterruptedStack) {
+            Thread->InterruptedStack = Thread->Tib->StackBase;
+        }
+    }
     if (Thread && Thread->Depth) {
         PhRestoreFrames(Thread);
     }
@@ -307,6 +322,26 @@ PhCollectRegistrations(
         PhThreads = List;
         List = Next;
     }
+}
+
+BOOL
+PhHiddenContinuation(
+    VOID
+    )
+{
+    PSLIST_ENTRY Link;
+    PPH_WIN_THREAD Thread;
+
+    PhCollectRegistrations();
+    for (Link = PhThreads; Link; Link = Link->Next) {
+        Thread = CONTAINING_RECORD(Link, PH_WIN_THREAD, Link);
+        if (Thread->InterruptedStack &&
+            WaitForSingleObject(Thread->Handle, 0) != WAIT_OBJECT_0 &&
+            Thread->Tib->StackBase != Thread->InterruptedStack) {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 BOOL

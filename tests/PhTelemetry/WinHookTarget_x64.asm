@@ -57,6 +57,21 @@ PhHot PROC
 PhHot ENDP
 PhHotEnd:
 
+; Trap first at PhHot and then just after the EB F9 detour.
+PUBLIC PhStep
+PhStep PROC FRAME
+        sub     rsp, 40
+        .allocstack 40
+        .endprolog
+        mov     ecx, 19
+        pushfq
+        or      dword ptr [rsp], 100h
+        popfq
+        call    PhHot
+        add     rsp, 40
+        ret
+PhStep ENDP
+
 ALIGN 16
         db      16 dup (0)
 PhTiny PROC
