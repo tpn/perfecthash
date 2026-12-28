@@ -103,9 +103,9 @@ PrepareCMakeListsTextFileChm01(
     //
 
 #define OUTPUT_FILE4(Suffix) \
-    OUTPUT_RAW("    ");     \
-    OUTPUT_STRING(Name);    \
-    OUTPUT_RAW(Suffix);     \
+    OUTPUT_RAW("    ");      \
+    OUTPUT_STRING(Name);     \
+    OUTPUT_RAW(Suffix);      \
     OUTPUT_RAW("\n");
 
     //
@@ -113,9 +113,9 @@ PrepareCMakeListsTextFileChm01(
     //
 
 #define OUTPUT_FILE8(Suffix) \
-    OUTPUT_RAW("        ");     \
-    OUTPUT_STRING(Name);    \
-    OUTPUT_RAW(Suffix);     \
+    OUTPUT_RAW("        ");  \
+    OUTPUT_STRING(Name);     \
+    OUTPUT_RAW(Suffix);      \
     OUTPUT_RAW("\n");
 
     OUTPUT_FILE4(".c");

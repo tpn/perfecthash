@@ -36,13 +36,13 @@ namespace {
 
 constexpr uint64_t Seed = 0x2021050819811025ULL;
 
-#define REQUIRE(Condition)                                                    \
-    do {                                                                      \
-        if (!(Condition)) {                                                   \
-            std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__,            \
-                         #Condition);                                         \
-            return false;                                                     \
-        }                                                                     \
+#define REQUIRE(Condition)                                          \
+    do {                                                            \
+        if (!(Condition)) {                                         \
+            std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, \
+                         #Condition);                               \
+            return false;                                           \
+        }                                                           \
     } while (false)
 
 bool

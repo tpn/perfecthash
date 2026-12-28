@@ -493,10 +493,10 @@ Return Value:
     InsertTailFileWork(Context, &Verb##Name.ListEntry); \
     SubmitThreadpoolWork(Context->FileWork);
 
-#define SUBMIT_PREPARE_FILE_WORK() \
+#define SUBMIT_PREPARE_FILE_WORK()                            \
     PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
 
-#define SUBMIT_SAVE_FILE_WORK() \
+#define SUBMIT_SAVE_FILE_WORK()                            \
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
 
     ASSERT(Context->FileWorkList->Vtbl->IsEmpty(Context->FileWorkList));
@@ -1227,7 +1227,7 @@ End:
     InsertTailFileWork(Context, &Verb##Name.ListEntry); \
     SubmitThreadpoolWork(Context->FileWork);
 
-#define SUBMIT_CLOSE_FILE_WORK() \
+#define SUBMIT_CLOSE_FILE_WORK()                                  \
     CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CLOSE_FILE_WORK)
 
     SUBMIT_CLOSE_FILE_WORK();
@@ -1251,7 +1251,7 @@ End:
         CloseFileErrorCount++;                                       \
     }
 
-#define CHECK_ALL_CLOSE_ERRORS() \
+#define CHECK_ALL_CLOSE_ERRORS()                              \
     CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_CHECK_CLOSE_ERRORS)
 
     CHECK_ALL_CLOSE_ERRORS();

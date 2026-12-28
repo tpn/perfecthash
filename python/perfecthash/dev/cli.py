@@ -14,13 +14,15 @@ from typing import Annotated, Literal
 
 import typer
 
-from . import cfg_rvas, codegen, notices, tsa, wasm_build
+from .._repo import _is_repo_root, resolve_repo_root
+from . import cfg_rvas, codegen, lint, notices, raw_cstrings, tsa, wasm_build
 
 app = typer.Typer(no_args_is_help=True, help=__doc__)
 cfg_app = typer.Typer(no_args_is_help=True, help=cfg_rvas.__doc__)
 app.add_typer(cfg_app, name="cfg-rvas")
 
 InputFile = Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)]
+OutputFormatOption = Annotated[Literal["text", "json"], typer.Option("--format")]
 
 
 @contextmanager
@@ -32,9 +34,34 @@ def _handle_errors() -> Iterator[None]:
         raise typer.Exit(2) from exc
 
 
+def _echo_lint_report(report: lint.LintReport, output_format: str) -> None:
+    if output_format == "json":
+        typer.echo(json.dumps(report.to_dict()))
+        return
+    if not report.checks:
+        typer.echo("No staged files to check.")
+        return
+    for item in report.checks:
+        prefix = "PASS" if item.ok else "FAIL"
+        typer.echo(f"[{prefix}] {item.name}: {item.summary}")
+        for detail in item.details:
+            typer.echo(f"  {detail}")
+    if not report.ok:
+        typer.echo(
+            "Hint: run `uv run ph dev lint --fix` to auto-format and sync headers.",
+            err=True,
+        )
+
+
 @app.command("tsa")
 def align(
-    paths: Annotated[list[Path], typer.Argument(exists=True)],
+    paths: Annotated[
+        list[Path] | None,
+        typer.Argument(
+            exists=True,
+            help="Files or directories to align (defaults to the repository root).",
+        ),
+    ] = None,
     width: Annotated[
         int | None,
         typer.Option(
@@ -48,13 +75,21 @@ def align(
     check: Annotated[
         bool, typer.Option(help="Report drift without writing files.")
     ] = False,
-    output_format: Annotated[
-        Literal["text", "json"], typer.Option("--format")
-    ] = "text",
+    output_format: OutputFormatOption = "text",
 ) -> None:
     """Align multiline #define continuations in C/C++ and CUDA files or trees."""
     with _handle_errors():
-        checked, changed = tsa.align_files(paths, width=width, check=check)
+        if paths:
+            targets = paths
+        else:
+            repo = resolve_repo_root()
+            if not _is_repo_root(repo):
+                raise ValueError(
+                    "Pass explicit PATHS when running `ph dev tsa` "
+                    "outside a PerfectHash checkout"
+                )
+            targets = [repo]
+        checked, changed = tsa.align_files(targets, width=width, check=check)
     if output_format == "json":
         typer.echo(
             json.dumps({"checked": checked, "changed": [str(p) for p in changed]})
@@ -63,6 +98,121 @@ def align(
         for path in changed:
             typer.echo(f"{'Would align' if check else 'Aligned'} {path}")
     if check and changed:
+        raise typer.Exit(1)
+
+
+@app.command("raw-c-strings")
+def sync_raw_c_strings_command(
+    check: Annotated[
+        bool,
+        typer.Option(
+            help="Verify *_RawCString.h headers match their source templates."
+        ),
+    ] = False,
+    root: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            help="Repository checkout root (auto-detected by default).",
+        ),
+    ] = None,
+    output_format: OutputFormatOption = "text",
+) -> None:
+    """Regenerate or check embedded src/PerfectHash/*_RawCString.h headers."""
+    with _handle_errors():
+        checked, changed = raw_cstrings.sync_raw_cstrings(root, check=check)
+    if output_format == "json":
+        typer.echo(
+            json.dumps({"checked": checked, "changed": [str(p) for p in changed]})
+        )
+    else:
+        for path in changed:
+            typer.echo(f"{'Would update' if check else 'Updated'} {path}")
+    if check and changed:
+        raise typer.Exit(1)
+
+
+@app.command("lint")
+def lint_command(
+    paths: Annotated[
+        list[Path] | None,
+        typer.Argument(
+            exists=True,
+            help="Optional subset of files or directories (defaults to full checkout).",
+        ),
+    ] = None,
+    staged: Annotated[
+        bool,
+        typer.Option("--staged", help="Check only files staged in the Git index."),
+    ] = False,
+    fix: Annotated[
+        bool,
+        typer.Option(
+            "--fix",
+            help="Apply tsa, RawCString sync, ruff --fix, black and cargo fmt fixes.",
+        ),
+    ] = False,
+    output_format: OutputFormatOption = "text",
+) -> None:
+    """Run fast source style, formatting, RawCString and hygiene checks."""
+    with _handle_errors():
+        report = lint.run_lint(paths=paths, staged=staged, fix=fix)
+    _echo_lint_report(report, output_format)
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+@app.command("pre-commit")
+def pre_commit_command(
+    all_files: Annotated[
+        bool,
+        typer.Option(
+            "--all-files",
+            help="Check the entire repository instead of only staged files.",
+        ),
+    ] = False,
+    output_format: OutputFormatOption = "text",
+) -> None:
+    """Run staged pre-commit checks invoked by Git hooks."""
+    with _handle_errors():
+        report = lint.run_lint(staged=not all_files)
+    _echo_lint_report(report, output_format)
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+@app.command("install-hooks")
+def install_hooks_command(
+    check: Annotated[
+        bool,
+        typer.Option("--check", help="Verify local Git pre-commit hook installation."),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force", help="Overwrite an existing custom .git/hooks/pre-commit file."
+        ),
+    ] = False,
+    output_format: OutputFormatOption = "text",
+) -> None:
+    """Install local Git pre-commit hooks for this checkout and its worktrees."""
+    with _handle_errors():
+        info = lint.install_hooks(check=check, force=force)
+    if output_format == "json":
+        typer.echo(json.dumps(info))
+    elif check:
+        state = "configured" if info["configured"] else "not configured"
+        typer.echo(
+            f"Git hooks {state} (core.hooksPath={info['hooks_path']}, "
+            f"common_hook={info['common_hook']})"
+        )
+    else:
+        typer.echo(
+            f"Installed Git hooks: core.hooksPath={info['hooks_path']} "
+            f"({info['tracked_hook']}, fallback {info['common_hook']})"
+        )
+    if check and not info["configured"]:
         raise typer.Exit(1)
 
 

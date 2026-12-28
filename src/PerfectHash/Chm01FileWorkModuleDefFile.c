@@ -90,14 +90,14 @@ PrepareModuleDefFileChm01(
     OUTPUT_RAW(#Export);                    \
     OUTPUT_RAW("\n");
 
-#define WRITE_KEY_COUNTER_EXPORTS(Write)             \
-    Write(ConfigureThreadCounters);                  \
-    Write(InterlockedIncrementBsearch);              \
-    Write(InterlockedIncrementBsearchBranchless);    \
-    Write(InterlockedIncrementLinear);               \
-    Write(Increment);                                \
-    Write(IncrementBsearch);                         \
-    Write(IncrementBsearchBranchless);               \
+#define WRITE_KEY_COUNTER_EXPORTS(Write)          \
+    Write(ConfigureThreadCounters);               \
+    Write(InterlockedIncrementBsearch);           \
+    Write(InterlockedIncrementBsearchBranchless); \
+    Write(InterlockedIncrementLinear);            \
+    Write(Increment);                             \
+    Write(IncrementBsearch);                      \
+    Write(IncrementBsearchBranchless);            \
     Write(IncrementLinear)
 
     WRITE_CPH_EXPORT(Index);

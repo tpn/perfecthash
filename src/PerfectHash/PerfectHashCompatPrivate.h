@@ -42,7 +42,7 @@ Abstract:
 #include <sys/sysctl.h>
 #endif
 
-#define FREE_PTR(P) \
+#define FREE_PTR(P)                                               \
     if ((P) != NULL && *(P) != NULL) { free(*(P)); *(P) = NULL; }
 
 //

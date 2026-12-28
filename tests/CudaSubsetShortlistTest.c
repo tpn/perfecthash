@@ -164,8 +164,8 @@ SameWinner(
     BOOLEAN Mixed = Ranked->State.UsingAssigned16 &&
                     !Ranked->State.CoverageUsesAssigned16;
 
-#define FIELD(Table, Name)                                       \
-    ((Table)->State.CoverageUsesAssigned16 ?                      \
+#define FIELD(Table, Name)                                \
+    ((Table)->State.CoverageUsesAssigned16 ?              \
      (Table)->Coverage16->Name : (Table)->Coverage->Name)
 
     return (Left && Right && Ranked->Coverage && Ordered->Coverage &&

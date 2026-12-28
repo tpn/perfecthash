@@ -109,9 +109,9 @@ GraphDispatchHashId(
     _In_ const Operation &Run
     )
 {
-#define PH_DISPATCH_HASH(Name)                                       \
-    case PerfectHashHash##Name##FunctionId:                          \
-        return Run(_GRAPH_SCALAR_HASH<                               \
+#define PH_DISPATCH_HASH(Name)                                         \
+    case PerfectHashHash##Name##FunctionId:                            \
+        return Run(_GRAPH_SCALAR_HASH<                                 \
                    PerfectHashHash##Name##FunctionId, Layout>{Table});
 
     switch ((ULONG)Table->HashFunctionId) {

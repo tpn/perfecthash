@@ -3,22 +3,38 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INSTALL_PYTHON="${ROOT}/.venv/bin/python"
-ARGS=(
-  hook-impl
-  --config="${ROOT}/.pre-commit-config.yaml"
-  --hook-type=pre-commit
-  --hook-dir "${HOOK_DIR}"
-  --
-  "$@"
-)
 
-if [[ -x "${INSTALL_PYTHON}" ]]; then
-  exec env -u PYTHONPATH "${INSTALL_PYTHON}" -mpre_commit "${ARGS[@]}"
-elif command -v pre-commit >/dev/null 2>&1; then
-  exec env -u PYTHONPATH pre-commit "${ARGS[@]}"
+find_venv_python() {
+  local dir candidate
+  for dir in "$@"; do
+    [[ -n "${dir}" ]] || continue
+    for candidate in "${dir}/bin/python" "${dir}/Scripts/python.exe"; do
+      if [[ -x "${candidate}" ]]; then
+        printf '%s\n' "${candidate}"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+COMMON_VENV=""
+if COMMON_GIT_DIR="$(git -C "${ROOT}" rev-parse --git-common-dir 2>/dev/null)"; then
+  if COMMON_ROOT="$(cd "${ROOT}" && cd "${COMMON_GIT_DIR}/.." 2>/dev/null && pwd)"; then
+    COMMON_VENV="${COMMON_ROOT}/.venv"
+  fi
+fi
+
+if VENV_PYTHON="$(find_venv_python "${UV_PROJECT_ENVIRONMENT:-}" "${ROOT}/.venv" "${COMMON_VENV}")"; then
+  VENV_BIN="$(dirname "${VENV_PYTHON}")"
+  export PATH="${VENV_BIN}:${PATH}"
+  export PERFECTHASH_REPO_ROOT="${ROOT}"
+  exec env PYTHONPATH="${ROOT}/python" "${VENV_PYTHON}" -m perfecthash dev pre-commit
+elif command -v uv >/dev/null 2>&1; then
+  cd "${ROOT}"
+  export PERFECTHASH_REPO_ROOT="${ROOT}"
+  exec env -u PYTHONPATH uv run --group dev ph dev pre-commit
 else
-  printf '%s\n' '`pre-commit` not found. Run: env -u PYTHONPATH uv sync' >&2
+  printf '%s\n' 'Missing dev Python environment for pre-commit. Run: env -u PYTHONPATH uv sync --group dev' >&2
   exit 1
 fi

@@ -8,22 +8,52 @@ This chapter covers the developer commands under `ph dev` and `ph docs`, the bui
 
 | Command | Purpose |
 |---|---|
+| `lint` | Run fast tree-wide or `--staged` style, `tsa`, `raw-c-strings`, Python/JS/Rust and hygiene checks (`--fix` formats in place). |
+| `pre-commit` | Run staged pre-commit checks from `.githooks/pre-commit`. |
+| `install-hooks` | Configure local Git `pre-commit` hooks for the checkout and its worktrees. |
 | `tsa` | Align macro continuation backslashes. |
+| `raw-c-strings` | Regenerate or verify `src/PerfectHash/*_RawCString.h` headers from their templates. |
 | `cfg-rvas dump`, `cfg-rvas scan` | Extract Control Flow Guard function tables from Windows images as key files. |
 | `check-notices` | Verify license files inside built packages. |
 | `build-wasm` | Build and verify the WebAssembly runtime and SDK assets. |
 | `gen-message-table` | Embed the binary message table in C for non-Windows builds. |
 | `gen-rawdog-header` | Embed an assembled RawDog blob in a C header. |
 
+### `ph dev lint`, `pre-commit` and `install-hooks` {#sec-dev-lint}
+
+```sh
+uv run ph dev lint [PATHS...] [--staged] [--fix] [--format text|json]
+uv run ph dev pre-commit [--all-files] [--format text|json]
+uv run ph dev install-hooks [--check] [--force]
+```
+
+`ph dev lint` runs the fast preflight checks that gate both local commits and CI builds:
+
+- `tsa` multiline `#define` backslash alignment across tracked C, C++ and CUDA files (excluding vendored `examples/sqlite-online-jit/sqlite/`).
+- `raw-c-strings` byte-for-byte parity across all 28 `src/PerfectHash/*_RawCString.h` headers and their source templates.
+- `filework-order` contiguity and stream-ordering invariants in `src/PerfectHash/PerfectHashFileWork.h`.
+- `ruff`, `black` and strict `mypy` on the Python package and helper scripts, plus Python syntax checks across `tests/` and `examples/`.
+- JavaScript/ESM syntax checks (`node --check`), `cargo fmt --check` when Cargo and `rustfmt` are installed, JSON/YAML config validation, Conda staged-recipe script parity, and merge-conflict or removed-header hygiene checks.
+
+Pass `--fix` to apply `tsa`, `raw-c-strings`, `ruff --fix`, `black` and `cargo fmt` updates in one pass. `ph dev install-hooks` points `core.hooksPath` at `.githooks` and installs a common `.git/hooks/pre-commit` fallback shim so every worktree runs `ph dev pre-commit` on staged index blobs before committing. In CI, `.github/actions/preflight` runs `ph dev lint` and `ph docs check-api --strict` on `ubuntu-24.04` before starting the heavy Linux, Windows, macOS, Rust and Conda build jobs.
+
 ### `ph dev tsa` {#sec-dev-tsa}
 
 ```sh
-uv run ph dev tsa PATHS... [--width N] [--check] [--format text|json]
+uv run ph dev tsa [PATHS...] [--width N] [--check] [--format text|json]
 ```
 
-Aligns the continuation backslashes of multiline `#define` directives in C, C++ and CUDA files or directory trees. It handles `.c`, `.h`, `.cpp`, `.hpp`, `.cu`, `.cuh` and `.inc`. By default each macro is aligned tightly, with its backslashes one space past its own longest line. Other continued lines, including string literals, are left alone. `--width N` sets an optional minimum for the 1-based backslash column. A macro with a longer line still goes past it.
+Aligns the continuation backslashes of multiline `#define` directives in C, C++ and CUDA files or directory trees. It handles `.c`, `.h`, `.cpp`, `.hpp`, `.cu`, `.cuh` and `.inc`. When `PATHS` is omitted, it walks the repository checkout while pruning build trees, worktrees and vendored third-party snapshots. By default each macro is aligned tightly, with its backslashes one space past its own longest line. Other continued lines, including string literals, are left alone. `--width N` sets an optional minimum for the 1-based backslash column. A macro with a longer line still goes past it.
 
-`--check` writes nothing and exits `1` when a file would change. Run it on the files you added or edited. The tree as a whole does not pass, because some older macros keep their backslashes in a different column. See [the style rules](nt-runtime-and-cnf.qmd#sec-cnf-tsa).
+`--check` writes nothing and exits `1` when a file would change. The entire tree is kept aligned and checked by `ph dev lint`. See [the style rules](nt-runtime-and-cnf.qmd#sec-cnf-tsa).
+
+### `ph dev raw-c-strings` {#sec-dev-raw-c-strings}
+
+```sh
+uv run ph dev raw-c-strings [--check] [--format text|json]
+```
+
+Regenerates or checks all 28 `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
 
 ### `ph dev cfg-rvas` {#sec-dev-cfg-rvas}
 
@@ -76,6 +106,7 @@ The old entry points remain as thin wrappers so existing build rules and habits 
 | `scripts/build_wasm.py` | `ph dev build-wasm` |
 | `scripts/check-package-notices.py` | `ph dev check-notices` |
 | `bin/tsa.bat` | `ph dev tsa`, through `bin/ph.py` |
+| `src/PerfectHash/update-raw-c-string-files.bat` | `ph dev raw-c-strings`, through `bin/ph.py` |
 
 ## `ph docs`: documentation tools {#sec-dev-ph-docs}
 
@@ -438,8 +469,8 @@ Run the checks that match your change:
 
 | Change | Check |
 |---|---|
-| Any change | `ctest --preset ctest-fast-release` passes. |
-| New source files | `ph dev tsa --check` reports no drift on them. |
+| Any change | `uv run ph dev lint` and `ctest --preset ctest-fast-release` pass. |
+| Compiled-table templates | `uv run ph dev raw-c-strings` updates matching `*_RawCString.h` headers (`ph dev lint` verifies parity). |
 | A specific component | Its own suite passes: CLI codegen for file work, `-L cuda` for CUDA, pytest for Python, `ph dev build-wasm` for WebAssembly, Cargo for Rust. |
 | New status codes | They are regenerated on Windows and committed with the `.mc` change. |
 | New public symbols | They are documented, and `ph docs check-api` passes. |

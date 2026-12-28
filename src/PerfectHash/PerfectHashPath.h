@@ -131,7 +131,7 @@ typedef union _PERFECT_HASH_PATH_FLAGS {
 C_ASSERT(sizeof(PERFECT_HASH_PATH_FLAGS) == sizeof(ULONG));
 typedef PERFECT_HASH_PATH_FLAGS *PPERFECT_HASH_PATH_FLAGS;
 
-#define IsBaseNameValidCIdentifier(Path) \
+#define IsBaseNameValidCIdentifier(Path)       \
     ((Path)->Flags.BaseNameIsValidCIdentifier)
 
 #define IsCharReplacementDisabled(Path) ((Path)->Flags.DisableCharReplacement)

@@ -628,8 +628,8 @@ CheckCase(
                 BestScore = Other->State.CoverageUsesAssigned16 ?
                             Other->Coverage16->Score : Other->Coverage->Score;
             }
-#define REFERENCE_FIELD(Name)                                         \
-    Reference[Slot].Name = Other->State.CoverageUsesAssigned16 ?       \
+#define REFERENCE_FIELD(Name)                                    \
+    Reference[Slot].Name = Other->State.CoverageUsesAssigned16 ? \
         Other->Coverage16->Name : Other->Coverage->Name
 
             REFERENCE_FIELD(WindowedEndpointCacheLines);
@@ -740,7 +740,7 @@ CheckCase(
         }
     }
 
-#define FIELD(Name) (Table->State.CoverageUsesAssigned16 ? \
+#define FIELD(Name) (Table->State.CoverageUsesAssigned16 ?            \
                      Table->Coverage16->Name : Table->Coverage->Name)
 
     if (PrimaryAttempt) {

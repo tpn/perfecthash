@@ -73,7 +73,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    name: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run preflight checks
+        uses: ./.github/actions/preflight
+
   build-test:
+    needs: lint
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -284,6 +298,7 @@ jobs:
 
   cuda-compile:
     name: CUDA 13.5 compile (x64)
+    needs: lint
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -329,6 +344,7 @@ jobs:
           cmake --build build-cuda --config Release --target PerfectHashCuda --parallel 2
 
   masm:
+    needs: lint
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -422,6 +438,7 @@ jobs:
           }
 
   arm64-jit:
+    needs: lint
     runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v4

@@ -101,10 +101,10 @@ FileWorkItemCallbackChm01(
         goto Error;                                                  \
     }
 
-#define CHECK_ALL_PREPARE_ERRORS() \
+#define CHECK_ALL_PREPARE_ERRORS()                        \
     PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_CHECK_ERRORS)
 
-#define CHECK_ALL_SAVE_ERRORS() \
+#define CHECK_ALL_SAVE_ERRORS()                        \
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_CHECK_ERRORS)
 
 

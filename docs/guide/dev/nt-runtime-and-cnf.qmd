@@ -116,16 +116,17 @@ Multi-line macros keep their backslashes in one column so the body reads as a bl
 `ph dev tsa` does the alignment. By default it places each macro's backslashes in one column, one space past that macro's longest line, as in the example above. It touches only multiline `#define` directives. Other continued lines, including string literals, are left alone.
 
 ```sh
+uv run ph dev tsa
+uv run ph dev tsa --check
 uv run ph dev tsa src/PerfectHash/MyNewFile.h
-uv run ph dev tsa --check src/PerfectHash/MyNewFile.h
 ```
 
-`--check` reports files that would change and exits `1` without writing. `--width 80` sets an optional minimum column: backslashes go to column 80, or further right when a macro has a line too long for that. The command accepts files or directory trees and handles `.c`, `.h`, `.cpp`, `.hpp`, `.cu`, `.cuh` and `.inc`.
+`--check` reports files that would change and exits `1` without writing. When no paths are given, `ph dev tsa` walks the repository checkout while skipping build directories, worktrees and vendored third-party snapshots (`examples/sqlite-online-jit/sqlite/`). `--width 80` sets an optional minimum column: backslashes go to column 80, or further right when a macro has a line too long for that. The command accepts files or directory trees and handles `.c`, `.h`, `.cpp`, `.hpp`, `.cu`, `.cuh` and `.inc`.
 
 ::: {.callout-note}
-## The existing tree is not fully aligned
+## Tree-wide alignment is enforced by `ph dev lint`
 
-With the default tight alignment, `ph dev tsa --check` reports 52 of the 252 `.c` and `.h` files under `src/PerfectHash` and `include/PerfectHash` as of this writing. Use the tool on macros you add or edit. Do not realign a whole file inside a functional change, and do not use a tree-wide `--check` as a gate.
+All tracked C, C++ and CUDA sources in the repository are aligned under the default tight per-macro rule. `uv run ph dev lint` runs `ph dev tsa --check` across the tree alongside the `*_RawCString.h` template check and Python/JS/Rust formatters. Run `uv run ph dev install-hooks` once per clone so Git runs `ph dev pre-commit` on staged files before every commit; CI runs the same preflight gate before starting native builds.
 :::
 
 ## The component model {#sec-cnf-components}
@@ -403,4 +404,4 @@ Start the file with the `/*++ ... --*/` banner and include `stdafx.h` first. The
 | `PerfectHash.vcxproj`, `PerfectHash.vcxproj.filters` | Mirror the CMake entry. |
 | Public header and `PerfectHash.def` | Declare exported routines in the header and add them to the `.def` file. |
 
-Before you commit, check its macros with `ph dev tsa --check`. Build with both a Windows toolchain and Clang or GCC when you can. The warning sets differ, and `-Wdeclaration-after-statement` only fires on the latter.
+Before you commit, run `uv run ph dev lint` (or install the pre-commit hook with `uv run ph dev install-hooks`). Build with both a Windows toolchain and Clang or GCC when you can. The warning sets differ, and `-Wdeclaration-after-statement` only fires on the latter.

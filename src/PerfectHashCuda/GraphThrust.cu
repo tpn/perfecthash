@@ -1012,7 +1012,7 @@ Return Value:
     Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
     Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
-#define ZERO_ASSIGNED_ARRAY(Name) \
+#define ZERO_ASSIGNED_ARRAY(Name)                            \
     CU_ZERO(Coverage->Name, Info->Name##SizeInBytes, Stream)
 
     //ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerPage);

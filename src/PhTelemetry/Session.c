@@ -38,7 +38,7 @@ typedef _Atomic uint32_t PH_CURSOR;
 #define PH_LOCK(Session) pthread_mutex_lock(&(Session)->Lock)
 #define PH_UNLOCK(Session) pthread_mutex_unlock(&(Session)->Lock)
 #define PH_READ(Cursor) atomic_load_explicit(&(Cursor), memory_order_acquire)
-#define PH_PUBLISH(Cursor, Value) \
+#define PH_PUBLISH(Cursor, Value)                                   \
     atomic_store_explicit(&(Cursor), (Value), memory_order_release)
 #endif
 

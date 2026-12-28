@@ -552,17 +552,17 @@ RawDogFreePilotCode(
 //
 
 #define RAWDOG_PILOT_PRODUCT(Index) (((Index) + 1ULL) * 0x9E3779B97F4A7C15ULL)
-#define RAWDOG_PILOT_COEFF(Index)                                   \
-    (((RAWDOG_PILOT_PRODUCT(Index) ^                                \
-       (RAWDOG_PILOT_PRODUCT(Index) >> 30)) *                       \
+#define RAWDOG_PILOT_COEFF(Index)             \
+    (((RAWDOG_PILOT_PRODUCT(Index) ^          \
+       (RAWDOG_PILOT_PRODUCT(Index) >> 30)) * \
       0xBF58476D1CE4E5B9ULL) | 1ULL)
 
-#define RAWDOG_PILOT_QUARTET(Index)                                 \
-    RAWDOG_PILOT_COEFF(Index), RAWDOG_PILOT_COEFF((Index) + 1),     \
+#define RAWDOG_PILOT_QUARTET(Index)                                  \
+    RAWDOG_PILOT_COEFF(Index), RAWDOG_PILOT_COEFF((Index) + 1),      \
     RAWDOG_PILOT_COEFF((Index) + 2), RAWDOG_PILOT_COEFF((Index) + 3)
 
-#define RAWDOG_PILOT_ROW(Index)                                     \
-    RAWDOG_PILOT_QUARTET(Index), RAWDOG_PILOT_QUARTET((Index) + 4), \
+#define RAWDOG_PILOT_ROW(Index)                                           \
+    RAWDOG_PILOT_QUARTET(Index), RAWDOG_PILOT_QUARTET((Index) + 4),       \
     RAWDOG_PILOT_QUARTET((Index) + 8), RAWDOG_PILOT_QUARTET((Index) + 12)
 
 static const ULONGLONG RawDogPilotLut[] = {
@@ -3160,12 +3160,12 @@ RawDogEmitIndex32BatchEx(
 // RCX = current scratch block during the vector phase, hash for scalar probes.
 //
 
-#define X64_PILOT_BYTES(...)                            \
-    do {                                                \
-        const BYTE Instruction[] = { __VA_ARGS__ };     \
-        RawDogEmitBytes(Buf,                            \
-                        Instruction,                    \
-                        sizeof(Instruction));           \
+#define X64_PILOT_BYTES(...)                        \
+    do {                                            \
+        const BYTE Instruction[] = { __VA_ARGS__ }; \
+        RawDogEmitBytes(Buf,                        \
+                        Instruction,                \
+                        sizeof(Instruction));       \
     } while (0)
 
 static

@@ -112,10 +112,10 @@ GraphCuSelectHashLayoutKernel(
         return Select(Id, GRAPH_CU_LAYOUT<Layout::ClassicPow2>{});
     };
 
-#define EXPAND_AS_HASH_KERNEL(Name)                                     \
-    case PerfectHashHash##Name##FunctionId:                             \
-        return SelectLayout(                                            \
-            GRAPH_CU_HASH_ID<PerfectHashHash##Name##FunctionId>{}       \
+#define EXPAND_AS_HASH_KERNEL(Name)                               \
+    case PerfectHashHash##Name##FunctionId:                       \
+        return SelectLayout(                                      \
+            GRAPH_CU_HASH_ID<PerfectHashHash##Name##FunctionId>{} \
         );
 
     switch (Graph->HashFunctionId) {

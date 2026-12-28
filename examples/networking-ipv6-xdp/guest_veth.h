@@ -58,7 +58,7 @@ typedef struct _ENABLE_LINK {
     unsigned int Mode;
 } ENABLE_LINK, *PENABLE_LINK;
 
-#define LINK_NEST(Type, Field, Id) \
+#define LINK_NEST(Type, Field, Id)                                \
     { sizeof(Type) - offsetof(Type, Field), (Id) | NLA_F_NESTED }
 
 static

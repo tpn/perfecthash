@@ -496,14 +496,14 @@ struct WORKSPACE {
 };
 
 #define PH_GF2_TRY(Expression)                  \
-    do {                                         \
-        cudaError_t Status = (Expression);       \
-        if (Status != cudaSuccess) {             \
-            if (Submitted) {                     \
-                (void)cudaStreamSynchronize(0);  \
-            }                                    \
-            return Status;                       \
-        }                                        \
+    do {                                        \
+        cudaError_t Status = (Expression);      \
+        if (Status != cudaSuccess) {            \
+            if (Submitted) {                    \
+                (void)cudaStreamSynchronize(0); \
+            }                                   \
+            return Status;                      \
+        }                                       \
     } while (0)
 
 template<uint32_t Bits>

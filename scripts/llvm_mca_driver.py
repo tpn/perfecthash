@@ -11,7 +11,6 @@ import pathlib
 import subprocess
 import sys
 
-
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 JIT_DUMPS = REPO_ROOT / "build" / "jit-dumps"
 
@@ -81,7 +80,9 @@ def insert_mca_markers(lines: list[str], function: str) -> list[str]:
     return out
 
 
-def generate_mca_input(input_path: pathlib.Path, function: str, output_path: pathlib.Path) -> None:
+def generate_mca_input(
+    input_path: pathlib.Path, function: str, output_path: pathlib.Path
+) -> None:
     lines = input_path.read_text(encoding="utf-8").splitlines(keepends=True)
     out_lines = insert_mca_markers(lines, function)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,9 +119,13 @@ def run_llvm_mca(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run llvm-mca on selected JIT functions.")
+    parser = argparse.ArgumentParser(
+        description="Run llvm-mca on selected JIT functions."
+    )
     parser.add_argument("--preset", choices=sorted(PRESETS.keys()))
-    parser.add_argument("--input", type=pathlib.Path, help="Intel-syntax assembly input")
+    parser.add_argument(
+        "--input", type=pathlib.Path, help="Intel-syntax assembly input"
+    )
     parser.add_argument("--function", help="Function label to analyze")
     parser.add_argument("--llvm-bin", help="Path to LLVM bin directory")
     parser.add_argument("--mtriple", default="x86_64-pc-windows-msvc")

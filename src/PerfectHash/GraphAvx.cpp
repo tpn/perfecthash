@@ -44,7 +44,7 @@ EXTERN_C_END
 
 #if defined(__GNUC__) || defined(__clang__)
 #define PH_TARGET_AVX2 __attribute__((target("avx2")))
-#define PH_TARGET_AVX512 \
+#define PH_TARGET_AVX512                                                   \
     __attribute__((target("avx512f,avx512bw,avx512vl,avx512dq,avx512cd")))
 #define PH_INLINE_AVX2 PH_TARGET_AVX2 static inline __attribute__((always_inline))
 #define PH_INLINE_AVX512 PH_TARGET_AVX512 static inline __attribute__((always_inline))
@@ -488,26 +488,26 @@ using Ops = AVX512_OPS;
 
 EXTERN_C_BEGIN
 
-#define PH_AVX_ENTRY(Name, Width, Isa, Target, Kernel, Pairs)             \
-_Must_inspect_result_                                                    \
-_Success_(return >= 0)                                                   \
-_Requires_exclusive_lock_held_(Graph->Lock)                              \
-Target                                                                   \
-HRESULT                                                                  \
-GraphHashKeys##Width##Name##_##Isa(                                      \
-    _In_ PGRAPH Graph,                                                   \
-    _In_ ULONG NumberOfKeys,                                             \
-    _In_reads_(NumberOfKeys) PKEY Keys                                   \
-    )                                                                    \
-{                                                                        \
-    return Kernel::Dispatch<PerfectHashHash##Name##FunctionId>(           \
-        Graph, NumberOfKeys, Keys, Graph->Pairs);                        \
+#define PH_AVX_ENTRY(Name, Width, Isa, Target, Kernel, Pairs)   \
+_Must_inspect_result_                                           \
+_Success_(return >= 0)                                          \
+_Requires_exclusive_lock_held_(Graph->Lock)                     \
+Target                                                          \
+HRESULT                                                         \
+GraphHashKeys##Width##Name##_##Isa(                             \
+    _In_ PGRAPH Graph,                                          \
+    _In_ ULONG NumberOfKeys,                                    \
+    _In_reads_(NumberOfKeys) PKEY Keys                          \
+    )                                                           \
+{                                                               \
+    return Kernel::Dispatch<PerfectHashHash##Name##FunctionId>( \
+        Graph, NumberOfKeys, Keys, Graph->Pairs);               \
 }
 
-#define PH_AVX_ENTRIES(Name)                                                 \
-    PH_AVX_ENTRY(Name,   , AVX2, PH_TARGET_AVX2, Avx2, VertexPairs)          \
-    PH_AVX_ENTRY(Name, 16, AVX2, PH_TARGET_AVX2, Avx2, Vertex16Pairs)        \
-    PH_AVX_ENTRY(Name,   , AVX512, PH_TARGET_AVX512, Avx512, VertexPairs)    \
+#define PH_AVX_ENTRIES(Name)                                                \
+    PH_AVX_ENTRY(Name,   , AVX2, PH_TARGET_AVX2, Avx2, VertexPairs)         \
+    PH_AVX_ENTRY(Name, 16, AVX2, PH_TARGET_AVX2, Avx2, Vertex16Pairs)       \
+    PH_AVX_ENTRY(Name,   , AVX512, PH_TARGET_AVX512, Avx512, VertexPairs)   \
     PH_AVX_ENTRY(Name, 16, AVX512, PH_TARGET_AVX512, Avx512, Vertex16Pairs)
 
 PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_AVX_ENTRIES)

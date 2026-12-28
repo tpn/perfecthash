@@ -18,9 +18,15 @@ require_cmd() {
 require_cmd git
 require_cmd roborev
 
-printf '%s\n' "Configuring worktree-local Git hooks..."
+printf '%s\n' "Configuring repository and worktree-local Git hooks..."
+git config --local core.hooksPath .githooks
 git config extensions.worktreeConfig true
 git config --worktree core.hooksPath .githooks
+if [[ -x "${repo_root}/.venv/bin/python" ]]; then
+  env PYTHONPATH="${repo_root}/python" "${repo_root}/.venv/bin/python" -m perfecthash dev install-hooks || printf '%s\n' "Warning: ph dev install-hooks did not update common hook shim." >&2
+elif command -v uv >/dev/null 2>&1; then
+  env -u PYTHONPATH uv run --group dev ph dev install-hooks || printf '%s\n' "Warning: ph dev install-hooks did not update common hook shim." >&2
+fi
 
 printf '%s\n' "Installing or updating Roborev skills..."
 roborev skills install

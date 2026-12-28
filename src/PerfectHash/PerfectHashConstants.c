@@ -18,13 +18,13 @@ Abstract:
 #define NULL_STRING RCS("")
 #define NULL_UNICODE_STRING RCS(L"")
 
-#define VERIFY_ALGORITHM_ARRAY_SIZE(Name) \
+#define VERIFY_ALGORITHM_ARRAY_SIZE(Name)                          \
     C_ASSERT(ARRAYSIZE(Name) == PerfectHashInvalidAlgorithmId + 1)
 
-#define VERIFY_HASH_ARRAY_SIZE(Name) \
+#define VERIFY_HASH_ARRAY_SIZE(Name)                                  \
     C_ASSERT(ARRAYSIZE(Name) == PerfectHashInvalidHashFunctionId + 1)
 
-#define VERIFY_MASK_ARRAY_SIZE(Name) \
+#define VERIFY_MASK_ARRAY_SIZE(Name)                                  \
     C_ASSERT(ARRAYSIZE(Name) == PerfectHashInvalidMaskFunctionId + 1)
 
 //
@@ -48,7 +48,7 @@ Abstract:
 //      type as the enum type name differs slightly (has _TABLE_ in it).
 //
 
-#define PERFECT_HASH_BEST_COVERAGE_TYPE_ID \
+#define PERFECT_HASH_BEST_COVERAGE_TYPE_ID   \
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID
 
 PERFECT_HASH_ENUM_TABLE_ENTRY(EXPAND_AS_IS_VALID_ID_FUNC);
@@ -96,7 +96,7 @@ const HRESULT InvalidEnumNameHResults[] = {
 // Declare the array of enum ID bounds for each type.
 //
 
-#define EXPAND_AS_ENUM_ID_BOUNDS(Name, Upper) \
+#define EXPAND_AS_ENUM_ID_BOUNDS(Name, Upper)                    \
     { PerfectHashNull##Name##Id, PerfectHashInvalid##Name##Id },
 
 const ENUM_ID_BOUNDS_TUPLE EnumIdBoundsTuples[] = {
@@ -195,7 +195,7 @@ VERIFY_HASH_ARRAY_SIZE(HashRoutineNumberOfSeeds);
 // Define the array of SEED_MASKS for each hash routine.
 //
 
-#define EXPAND_AS_HASH_SEED_MASKS(Name, NumberOfSeeds, SeedMasksX) \
+#define EXPAND_AS_HASH_SEED_MASKS(Name, NumberOfSeeds, SeedMasksX)       \
     const SEED_MASKS PerfectHashTableHash##Name##SeedMasks = SeedMasksX;
 
 PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_HASH_SEED_MASKS)
@@ -328,29 +328,29 @@ const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE IndexImplStringTuples[] = {
 
 const BYTE NumberOfIndexImplStrings = ARRAYSIZE(IndexImplStringTuples);
 
-#define DEFINE_PH_RAW_INDEX_CSTR(SymName, DeclLines, BodyLines)                \
-DECLSPEC_ALIGN(16)                                                             \
-static const CHAR SymName##CStr[] =                                            \
-    "\nDECLARE_INDEX_ROUTINE()\n{\n"                                           \
-    "    CPHINDEX Index;\n"                                                    \
-    DeclLines                                                                  \
-    "\n"                                                                       \
-    BodyLines                                                                  \
-    "    return Index;\n"                                                      \
-    "}\n\n#ifndef CPH_INLINE_ROUTINES\n\nDECLARE_INDEX_IACA_ROUTINE()\n{\n"    \
-    "    CPHINDEX Index;\n"                                                    \
-    DeclLines                                                                  \
-    "\n"                                                                       \
-    "    IACA_VC_START();\n"                                                   \
-    BodyLines                                                                  \
-    "    IACA_VC_END();\n"                                                     \
-    "    return Index;\n"                                                      \
-    "}\n\n#endif\n\n";                                                         \
-static const STRING SymName##CString = {                                       \
-    sizeof(SymName##CStr) - sizeof(CHAR),                                      \
-    sizeof(SymName##CStr),                                                     \
-    IF_WIN64_ELSE(0, )                                                         \
-    (PCHAR)&SymName##CStr,                                                     \
+#define DEFINE_PH_RAW_INDEX_CSTR(SymName, DeclLines, BodyLines)             \
+DECLSPEC_ALIGN(16)                                                          \
+static const CHAR SymName##CStr[] =                                         \
+    "\nDECLARE_INDEX_ROUTINE()\n{\n"                                        \
+    "    CPHINDEX Index;\n"                                                 \
+    DeclLines                                                               \
+    "\n"                                                                    \
+    BodyLines                                                               \
+    "    return Index;\n"                                                   \
+    "}\n\n#ifndef CPH_INLINE_ROUTINES\n\nDECLARE_INDEX_IACA_ROUTINE()\n{\n" \
+    "    CPHINDEX Index;\n"                                                 \
+    DeclLines                                                               \
+    "\n"                                                                    \
+    "    IACA_VC_START();\n"                                                \
+    BodyLines                                                               \
+    "    IACA_VC_END();\n"                                                  \
+    "    return Index;\n"                                                   \
+    "}\n\n#endif\n\n";                                                      \
+static const STRING SymName##CString = {                                    \
+    sizeof(SymName##CStr) - sizeof(CHAR),                                   \
+    sizeof(SymName##CStr),                                                  \
+    IF_WIN64_ELSE(0, )                                                      \
+    (PCHAR)&SymName##CStr,                                                  \
 }
 
 #ifdef _WIN64
@@ -463,11 +463,11 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyXorShiftMultiplyRXAnd,
 // bank and load the cold bank first.  Bank 1's size is also Bank 2's base.
 //
 
-#define PH_FAST_RANGE_INDEX_SUFFIX                                         \
-    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * BANK1_ELEMENTS) >> 32);\n"      \
-    "    V2 = (CPHDKEY32)(((CPHDKEY64)U2 * BANK2_ELEMENTS) >> 32);\n"      \
-    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"        \
-    "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"                          \
+#define PH_FAST_RANGE_INDEX_SUFFIX                                              \
+    "    V1 = (CPHDKEY32)(((CPHDKEY64)U1 * BANK1_ELEMENTS) >> 32);\n"           \
+    "    V2 = (CPHDKEY32)(((CPHDKEY64)U2 * BANK2_ELEMENTS) >> 32);\n"           \
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"             \
+    "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"                               \
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01Native64And,
@@ -627,7 +627,7 @@ const BYTE NumberOfFastRangeIndexImplStrings = ARRAYSIZE(FastRangeIndexImplStrin
 // Random Number Generators
 //
 
-#define EXPAND_AS_RNG_NAME(Name, Upper) \
+#define EXPAND_AS_RNG_NAME(Name, Upper)                               \
     const UNICODE_STRING PerfectHash##Name##RngName = RCS(L"" #Name);
 
 PERFECT_HASH_RNG_TABLE_ENTRY(EXPAND_AS_RNG_NAME);
@@ -645,7 +645,7 @@ const PCUNICODE_STRING RngNames[] = {
 // CUDA Random Number Generators
 //
 
-#define EXPAND_AS_CU_RNG_NAME(Name, Upper, Implemented) \
+#define EXPAND_AS_CU_RNG_NAME(Name, Upper, Implemented)                 \
     const UNICODE_STRING PerfectHash##Name##CuRngName = RCS(L"" #Name);
 
 PERFECT_HASH_CU_RNG_TABLE_ENTRY(EXPAND_AS_CU_RNG_NAME);
@@ -663,7 +663,7 @@ const PCUNICODE_STRING CuRngNames[] = {
 // CPU arch
 //
 
-#define EXPAND_AS_CPU_ARCH_NAME(Name, Upper) \
+#define EXPAND_AS_CPU_ARCH_NAME(Name, Upper)                              \
     const UNICODE_STRING PerfectHash##Name##CpuArchName = RCS(L"" #Name);
 
 PERFECT_HASH_CPU_ARCH_TABLE_ENTRY(EXPAND_AS_CPU_ARCH_NAME);
@@ -681,7 +681,7 @@ const PCUNICODE_STRING CpuArchNames[] = {
 // Interface
 //
 
-#define EXPAND_AS_INTERFACE_NAME(Name, Upper, Guid) \
+#define EXPAND_AS_INTERFACE_NAME(Name, Upper, Guid)                         \
     const UNICODE_STRING PerfectHash##Name##InterfaceName = RCS(L"" #Name);
 
 PERFECT_HASH_INTERFACE_TABLE_ENTRY(EXPAND_AS_INTERFACE_NAME);
@@ -699,7 +699,7 @@ const PCUNICODE_STRING InterfaceNames[] = {
 // Algorithm
 //
 
-#define EXPAND_AS_ALGORITHM_NAME(Name, Upper) \
+#define EXPAND_AS_ALGORITHM_NAME(Name, Upper)                               \
     const UNICODE_STRING PerfectHash##Name##AlgorithmName = RCS(L"" #Name);
 
 PERFECT_HASH_ALGORITHM_TABLE_ENTRY(EXPAND_AS_ALGORITHM_NAME);
@@ -718,7 +718,7 @@ VERIFY_ALGORITHM_ARRAY_SIZE(AlgorithmNames);
 // Hash Function
 //
 
-#define EXPAND_AS_HASH_FUNCTION_NAME(Name, NumberOfSeeds, SeedMasks) \
+#define EXPAND_AS_HASH_FUNCTION_NAME(Name, NumberOfSeeds, SeedMasks)           \
     const UNICODE_STRING PerfectHashHash##Name##FunctionName = RCS(L"" #Name);
 
 PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_HASH_FUNCTION_NAME)
@@ -737,7 +737,7 @@ VERIFY_HASH_ARRAY_SIZE(HashFunctionNames);
 // Mask Function
 //
 
-#define EXPAND_AS_MASK_FUNCTION_NAME(Name, Upper) \
+#define EXPAND_AS_MASK_FUNCTION_NAME(Name, Upper)                              \
     const UNICODE_STRING PerfectHash##Name##MaskFunctionName = RCS(L"" #Name);
 
 PERFECT_HASH_MASK_FUNCTION_TABLE_ENTRY(EXPAND_AS_MASK_FUNCTION_NAME);
@@ -766,8 +766,8 @@ VERIFY_MASK_ARRAY_SIZE(MaskFunctionNames);
 //
 
 #define EXPAND_AS_FULL_COVERAGE_TYPE_NAME(Name, Comparison, Comparator) \
-    const UNICODE_STRING                                                 \
-        PerfectHash##Comparison##Name##BestCoverageTypeName =             \
+    const UNICODE_STRING                                                \
+        PerfectHash##Comparison##Name##BestCoverageTypeName =           \
             RCS(L"" #Comparison #Name);
 
 LEGACY_BEST_COVERAGE_TYPE_TABLE(EXPAND_AS_BEST_COVERAGE_TYPE_NAME,
@@ -981,10 +981,10 @@ const UNICODE_STRING BinFileExtension = RCS(L"bin");
 const UNICODE_STRING RustFileExtension = RCS(L"rs");
 const UNICODE_STRING SystemVerilogFileExtension = RCS(L"sv");
 
-#define VERIFY_FILE_WORK_ARRAY_SIZE(Name) \
+#define VERIFY_FILE_WORK_ARRAY_SIZE(Name)            \
     C_ASSERT(ARRAYSIZE(Name) == NUMBER_OF_FILES + 2)
 
-#define VERIFY_CONTEXT_FILE_WORK_ARRAY_SIZE(Name) \
+#define VERIFY_CONTEXT_FILE_WORK_ARRAY_SIZE(Name)            \
     C_ASSERT(ARRAYSIZE(Name) == NUMBER_OF_CONTEXT_FILES + 2)
 
 #define EXPAND_AS_FILE_WORK_ITEM_EXTENSION( \
@@ -1288,7 +1288,7 @@ extern COMPONENT_LOCK_SERVER ComponentLockServer;
 // IClassFactory).
 //
 
-#define VERIFY_VTBL_SIZE(Name, Count) \
+#define VERIFY_VTBL_SIZE(Name, Count)                                  \
     C_ASSERT((sizeof(Name##_VTBL) / sizeof(ULONG_PTR)) == (5 + Count))
 
 //

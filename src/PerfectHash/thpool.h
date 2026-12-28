@@ -67,7 +67,7 @@ threadpool thpool_init(int num_threads);
  */
 typedef void (*threadpool_callback)(void*);
 int thpool_add_work(threadpool, threadpool_callback, void* arg_p);
-#define ThreadpoolAddWork(Pool, Func, Arg) \
+#define ThreadpoolAddWork(Pool, Func, Arg)                              \
     thpool_add_work((Pool), (threadpool_callback)(Func), (void *)(Arg))
 
 

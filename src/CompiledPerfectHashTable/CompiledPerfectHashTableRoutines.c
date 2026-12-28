@@ -32,13 +32,13 @@ DECLARE_DELETE_ROUTINE()
 }
 
 #if defined(_WIN32) && CPH_VALUE_SIZE_IN_BYTES == 8
-#define CPH_INTERLOCKED_INCREMENT(Index) \
+#define CPH_INTERLOCKED_INCREMENT(Index)                                           \
     ((CPHVALUE)_InterlockedIncrement64((volatile LONGLONG *)&TABLE_VALUES[Index]))
 #elif defined(_WIN32)
-#define CPH_INTERLOCKED_INCREMENT(Index) \
+#define CPH_INTERLOCKED_INCREMENT(Index)                                     \
     ((CPHVALUE)_InterlockedIncrement((volatile LONG *)&TABLE_VALUES[Index]))
 #else
-#define CPH_INTERLOCKED_INCREMENT(Index) \
+#define CPH_INTERLOCKED_INCREMENT(Index)          \
     __sync_add_and_fetch(&TABLE_VALUES[Index], 1)
 #endif
 
@@ -242,17 +242,17 @@ IncrementCounter(
 // an array subscript or let a padded hash index escape a private row.
 //
 
-#define DEFINE_COUNTER(Name, Search, Update)    \
-DECLARE_KEYED_ROUTINE(CPHVALUE, Name)           \
-{                                               \
-    CPHINDEX Index;                             \
-                                                \
-    Index = Search(Key);                        \
-    if (Index >= NUMBER_OF_KEYS) {              \
-        return 0;                               \
-    }                                           \
-                                                \
-    return Update(Index);                       \
+#define DEFINE_COUNTER(Name, Search, Update) \
+DECLARE_KEYED_ROUTINE(CPHVALUE, Name)        \
+{                                            \
+    CPHINDEX Index;                          \
+                                             \
+    Index = Search(Key);                     \
+    if (Index >= NUMBER_OF_KEYS) {           \
+        return 0;                            \
+    }                                        \
+                                             \
+    return Update(Index);                    \
 }
 
 #define CPH_BRANCHLESS CPH_KEYED_FUNCTION(IndexBsearchBranchless)

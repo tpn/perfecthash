@@ -66,24 +66,24 @@ VOID
     );
 typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
 
-#define PH_ONLINE_JIT_PAGE_FLAGS (                 \
-    PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES |        \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES  \
+#define PH_ONLINE_JIT_PAGE_FLAGS (                \
+    PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES |       \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES \
 )
 
-#define PH_ONLINE_JIT_VALID_CREATE_FLAGS (        \
-    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |         \
-    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |\
-    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |   \
-    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |     \
-    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |     \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS | \
-    PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |        \
-    PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |        \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW |\
-    PH_ONLINE_JIT_PAGE_FLAGS                      \
+#define PH_ONLINE_JIT_VALID_CREATE_FLAGS (         \
+    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |          \
+    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER | \
+    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |    \
+    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |      \
+    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |          \
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |          \
+    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |      \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS |  \
+    PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |         \
+    PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |         \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW | \
+    PH_ONLINE_JIT_PAGE_FLAGS                       \
 )
 
 static
@@ -946,11 +946,11 @@ PhEstimateCudaSourceBytes(
     return S_OK;
 }
 
-#define PH_ONLINE_CUDA_INDENT() do {      \
-    *Output++ = ' ';                      \
-    *Output++ = ' ';                      \
-    *Output++ = ' ';                      \
-    *Output++ = ' ';                      \
+#define PH_ONLINE_CUDA_INDENT() do { \
+    *Output++ = ' ';                 \
+    *Output++ = ' ';                 \
+    *Output++ = ' ';                 \
+    *Output++ = ' ';                 \
 } while (0)
 
 /*++
@@ -5140,13 +5140,13 @@ PhChm01Index32BatchPrefetchInternal(
     // inlined loops keeps the hash switch out of the per-key path.
     //
 
-#define PH_PREFETCH_HASH(Name)                                            \
-    case PerfectHashHash##Name##FunctionId:                               \
-        return PhChm01Index32BatchPrefetchLoop(                           \
-            InnerTable,                                                   \
-            Keys,                                                         \
-            NumberOfKeys,                                                 \
-            Indexes,                                                      \
+#define PH_PREFETCH_HASH(Name)                  \
+    case PerfectHashHash##Name##FunctionId:     \
+        return PhChm01Index32BatchPrefetchLoop( \
+            InnerTable,                         \
+            Keys,                               \
+            NumberOfKeys,                       \
+            Indexes,                            \
             PerfectHashHash##Name##FunctionId);
 
     switch ((ULONG)InnerTable->HashFunctionId) {

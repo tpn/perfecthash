@@ -25,22 +25,22 @@ namespace {
 
 using namespace PerfectHash::Gf2;
 
-#define CHECK(Expression)                                               \
-    do {                                                                \
-        if (!(Expression)) {                                            \
+#define CHECK(Expression)                                                  \
+    do {                                                                   \
+        if (!(Expression)) {                                               \
             fprintf(stderr, "Line %d failed %s\n", __LINE__, #Expression); \
-            return false;                                               \
-        }                                                               \
+            return false;                                                  \
+        }                                                                  \
     } while (0)
 
-#define CUDA_CHECK(Expression)                                          \
-    do {                                                                \
-        cudaError_t Error = (Expression);                               \
-        if (Error != cudaSuccess) {                                     \
-            fprintf(stderr, "Line %d failed %s (%s)\n", __LINE__,       \
-                    #Expression, cudaGetErrorString(Error));            \
-            return false;                                               \
-        }                                                               \
+#define CUDA_CHECK(Expression)                                    \
+    do {                                                          \
+        cudaError_t Error = (Expression);                         \
+        if (Error != cudaSuccess) {                               \
+            fprintf(stderr, "Line %d failed %s (%s)\n", __LINE__, \
+                    #Expression, cudaGetErrorString(Error));      \
+            return false;                                         \
+        }                                                         \
     } while (0)
 
 typedef struct _HALF_MAP {

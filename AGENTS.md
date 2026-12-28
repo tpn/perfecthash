@@ -9,7 +9,7 @@
 
 ## API documentation and developer tools
 - Follow `skills/api-docs/SKILL.md` when translating Cutler and binding contracts into Quarto chapters. Run `uv run ph docs inventory` and `uv run ph docs check-api` to compare source and guide coverage.
-- Use `uv run ph docs build` and `uv run ph docs check` for the guide. Use `uv run ph dev --help` for source alignment, key extraction, code generation, WASM builds and package notice checks.
+- Use `uv run ph docs build` and `uv run ph docs check` for the guide. Use `uv run ph dev lint` (`--fix` to format/sync) for fast preflight checks (`tsa` macro alignment, `raw-c-strings` sync, `PerfectHashFileWork.h` ordering invariants, `ruff`, `black`, `mypy`, JS/Rust/config hygiene), `uv run ph dev install-hooks` to configure local Git `pre-commit` hooks, and `uv run ph dev --help` for key extraction, code generation, WASM builds and package notice checks.
 
 ## How to add new generated files
 - Add a new entry to `src/PerfectHash/PerfectHashFileWork.h` in the `VERB_FILE_WORK_TABLE` macro with the right suffix/extension/EOF size; keep invariants (streams follow their owning files, VC project entries stay contiguous, context file entries stay contiguous).

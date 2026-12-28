@@ -42,10 +42,10 @@ GRAPH_ASSIGN GraphAssignWithCycles3;
 
 #if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
 #if !defined(PH_MAC)
-#define PH_DECLARE_AVX_HASH_KEYS(Name)               \
-    GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX2;      \
-    GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX512;    \
-    GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX2;    \
+#define PH_DECLARE_AVX_HASH_KEYS(Name)              \
+    GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX2;     \
+    GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX512;   \
+    GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX2;   \
     GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX512;
 
 PH_DECLARE_AVX_HASH_KEYS(MultiplyShiftR)
@@ -142,19 +142,19 @@ GraphSelectSimdHashKeysRoutine(
             (TableCreateFlags.TryUseAvx2HashFunction != FALSE) &&
             PhGraphHostHasAvx2(Rtl);
 
-#define PH_DISPATCH_X64_HASH_KEYS(Name)                                        \
-        case PerfectHashHash##Name##FunctionId:                                \
-            if (UseAvx512) {                                                   \
-                Graph->Vtbl->HashKeys = UseAssigned16                          \
-                    ? GraphHashKeys16##Name##_AVX512                           \
-                    : GraphHashKeys##Name##_AVX512;                            \
-                Graph->Flags.UsedAvx512HashFunction = TRUE;                    \
-            } else if (UseAvx2) {                                              \
-                Graph->Vtbl->HashKeys = UseAssigned16                          \
-                    ? GraphHashKeys16##Name##_AVX2                             \
-                    : GraphHashKeys##Name##_AVX2;                              \
-                Graph->Flags.UsedAvx2HashFunction = TRUE;                      \
-            }                                                                  \
+#define PH_DISPATCH_X64_HASH_KEYS(Name)                     \
+        case PerfectHashHash##Name##FunctionId:             \
+            if (UseAvx512) {                                \
+                Graph->Vtbl->HashKeys = UseAssigned16       \
+                    ? GraphHashKeys16##Name##_AVX512        \
+                    : GraphHashKeys##Name##_AVX512;         \
+                Graph->Flags.UsedAvx512HashFunction = TRUE; \
+            } else if (UseAvx2) {                           \
+                Graph->Vtbl->HashKeys = UseAssigned16       \
+                    ? GraphHashKeys16##Name##_AVX2          \
+                    : GraphHashKeys##Name##_AVX2;           \
+                Graph->Flags.UsedAvx2HashFunction = TRUE;   \
+            }                                               \
             break;
 
         switch ((ULONG)HashFunctionId) {
@@ -2989,31 +2989,31 @@ SkipGraphVtblHackery:
     // Allocate (or reallocate) arrays.
     //
 
-#define ALLOC_ARRAY_BYTES(Name, Type, Bytes)        \
-    if (!Graph->Name) {                             \
-        Graph->Name = (Type)(                       \
-            Allocator->Vtbl->AlignedMalloc(         \
-                Allocator,                          \
-                (ULONG_PTR)(Bytes),                 \
-                YMMWORD_ALIGNMENT                   \
-            )                                       \
-        );                                          \
-    } else {                                        \
-        Graph->Name = (Type)(                       \
-            Allocator->Vtbl->AlignedReAlloc(        \
-                Allocator,                          \
-                Graph->Name,                        \
-                (ULONG_PTR)(Bytes),                 \
-                YMMWORD_ALIGNMENT                   \
-            )                                       \
-        );                                          \
-    }                                               \
-    if (!Graph->Name) {                             \
-        Result = E_OUTOFMEMORY;                     \
-        goto Error;                                 \
+#define ALLOC_ARRAY_BYTES(Name, Type, Bytes) \
+    if (!Graph->Name) {                      \
+        Graph->Name = (Type)(                \
+            Allocator->Vtbl->AlignedMalloc(  \
+                Allocator,                   \
+                (ULONG_PTR)(Bytes),          \
+                YMMWORD_ALIGNMENT            \
+            )                                \
+        );                                   \
+    } else {                                 \
+        Graph->Name = (Type)(                \
+            Allocator->Vtbl->AlignedReAlloc( \
+                Allocator,                   \
+                Graph->Name,                 \
+                (ULONG_PTR)(Bytes),          \
+                YMMWORD_ALIGNMENT            \
+            )                                \
+        );                                   \
+    }                                        \
+    if (!Graph->Name) {                      \
+        Result = E_OUTOFMEMORY;              \
+        goto Error;                          \
     }
 
-#define ALLOC_ARRAY(Name, Type) \
+#define ALLOC_ARRAY(Name, Type)                            \
     ALLOC_ARRAY_BYTES(Name, Type, Info->Name##SizeInBytes)
 
     //
@@ -3784,7 +3784,7 @@ ResetBuffers:
         Coverage->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
         Coverage->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
-#define ZERO_ASSIGNED_ARRAY(Name) \
+#define ZERO_ASSIGNED_ARRAY(Name)                           \
         ZeroMemory(Coverage->Name, Info->Name##SizeInBytes)
 
         ZERO_ASSIGNED_ARRAY(NumberOfAssignedPerPage);
@@ -3831,7 +3831,7 @@ ResetBuffers:
         Coverage16->NumberOfAssignedPerCacheLine = NumberOfAssignedPerCacheLine;
         Coverage16->SubsetHitsPerGpuSector = SubsetHitsPerGpuSector;
 
-#define ZERO_ASSIGNED16_ARRAY(Name) \
+#define ZERO_ASSIGNED16_ARRAY(Name)                           \
         ZeroMemory(Coverage16->Name, Info->Name##SizeInBytes)
 
         ZERO_ASSIGNED16_ARRAY(NumberOfAssignedPerPage);

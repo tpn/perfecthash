@@ -403,14 +403,14 @@ SameWinner(
         return FALSE;
     }
 
-#define FIELD(Table, Name)                                         \
-    ((Table)->State.CoverageUsesAssigned16 ?                      \
+#define FIELD(Table, Name)                                  \
+    ((Table)->State.CoverageUsesAssigned16 ?                \
      &(Table)->Coverage16->Name : &(Table)->Coverage->Name)
-#define CHECK(Name)                                                      \
-    if (memcmp(FIELD(Cpu, Name), FIELD(Cuda, Name),                     \
-               sizeof(Cpu->Coverage->Name))) {                          \
-        fprintf(stderr, "Different winner field " #Name "\n");         \
-        return FALSE;                                                   \
+#define CHECK(Name)                                            \
+    if (memcmp(FIELD(Cpu, Name), FIELD(Cuda, Name),            \
+               sizeof(Cpu->Coverage->Name))) {                 \
+        fprintf(stderr, "Different winner field " #Name "\n"); \
+        return FALSE;                                          \
     }
 
     CHECK(Attempt);

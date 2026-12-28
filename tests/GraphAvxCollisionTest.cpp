@@ -23,10 +23,10 @@ Abstract:
 EXTERN_C_BEGIN
 #include "stdafx.h"
 
-#define DECLARE_AVX_HASH(Name)                           \
-    extern GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX2;   \
-    extern GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX2; \
-    extern GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX512; \
+#define DECLARE_AVX_HASH(Name)                             \
+    extern GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX2;     \
+    extern GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX2;   \
+    extern GRAPH_HASH_KEYS GraphHashKeys##Name##_AVX512;   \
     extern GRAPH_HASH_KEYS GraphHashKeys16##Name##_AVX512;
 
 PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(DECLARE_AVX_HASH)
@@ -48,11 +48,11 @@ typedef struct _HASH_RUNNERS {
     PERFECT_HASH_HASH_FUNCTION_ID HashId;
 } HASH_RUNNERS;
 
-#define AVX2_RUNNERS(Name)                                            \
-    { GraphHashKeys16##Name##_AVX2, GraphHashKeys##Name##_AVX2,       \
+#define AVX2_RUNNERS(Name)                                      \
+    { GraphHashKeys16##Name##_AVX2, GraphHashKeys##Name##_AVX2, \
       PerfectHashHash##Name##FunctionId },
-#define AVX512_RUNNERS(Name)                                          \
-    { GraphHashKeys16##Name##_AVX512, GraphHashKeys##Name##_AVX512,   \
+#define AVX512_RUNNERS(Name)                                        \
+    { GraphHashKeys16##Name##_AVX512, GraphHashKeys##Name##_AVX512, \
       PerfectHashHash##Name##FunctionId },
 
 constexpr HASH_RUNNERS Avx2[] = {

@@ -1554,12 +1554,12 @@ Return Value:
     // Determine if the incoming argument matches any of our known parameters.
     //
 
-#define EXPAND_AS_IS_TABLE_CREATE_PARAM(Name)                        \
-    if (IS_EQUAL(Name)) {                                            \
-        TableParamFound = IsValidPerfectHashTableCreateParameterId(  \
-            TableCreateParameter##Name##Id                           \
-        );                                                           \
-        break;                                                       \
+#define EXPAND_AS_IS_TABLE_CREATE_PARAM(Name)                       \
+    if (IS_EQUAL(Name)) {                                           \
+        TableParamFound = IsValidPerfectHashTableCreateParameterId( \
+            TableCreateParameter##Name##Id                          \
+        );                                                          \
+        break;                                                      \
     }
 
     do {
@@ -1779,14 +1779,14 @@ Return Value:
 // subsequence with zero. Parse the entire RNG value once, checking overflow.
 //
 
-#define ADD_RNG_PARAMETER(Name)                                              \
-    if (IS_EQUAL(Name)) {                                                    \
-        if (!TryParseULongLongFromUnicodeString(ValueString,                 \
-                                                &LocalParam.AsULongLong)) {  \
-            return E_INVALIDARG;                                             \
-        }                                                                    \
-        SET_PARAM_ID(Name);                                                  \
-        goto AddParam;                                                       \
+#define ADD_RNG_PARAMETER(Name)                                             \
+    if (IS_EQUAL(Name)) {                                                   \
+        if (!TryParseULongLongFromUnicodeString(ValueString,                \
+                                                &LocalParam.AsULongLong)) { \
+            return E_INVALIDARG;                                            \
+        }                                                                   \
+        SET_PARAM_ID(Name);                                                 \
+        goto AddParam;                                                      \
     }
 
     if (IS_EQUAL(MaxSolveAttempts) || IS_EQUAL(TableElements)) {
@@ -1852,7 +1852,7 @@ Return Value:
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(FunctionHookCallbackIgnoreRip);
 
-#define IS_VALUE_EQUAL(ValueName) \
+#define IS_VALUE_EQUAL(ValueName)                              \
     Rtl->RtlEqualUnicodeString(ValueString, &ValueName, FALSE)
 
     if (IS_EQUAL(TuneBestGraphOrder)) {

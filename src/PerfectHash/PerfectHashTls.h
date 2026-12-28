@@ -125,7 +125,7 @@ typedef PERFECT_HASH_TLS_CONTEXT_FLAGS *PPERFECT_HASH_TLS_CONTEXT_FLAGS;
     IsGlobalComponentInterfaceId(Id) &&                    \
     !TlsContextIsGlobalComponentDisabled(TlsContext, Id)
 
-#define TlsContextCustomAllocatorDetailsPresent(TlsContext) \
+#define TlsContextCustomAllocatorDetailsPresent(TlsContext)         \
     (TlsContext && TlsContext->Flags.CustomAllocatorDetailsPresent)
 
 typedef struct _PERFECT_HASH_TLS_CONTEXT {

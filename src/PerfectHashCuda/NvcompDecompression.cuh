@@ -258,11 +258,11 @@ Return Value:
 
 --*/
 {
-#define PH_NVCOMP_CASE(Codec, Prefix)                                         \
-    case Codec:                                                              \
-        return InvokeNvcomp<decltype(&Prefix##GetTempSizeAsync),              \
-                            decltype(&Prefix##Async)>(                        \
-            Plan, Maximum, Total, Prefix##DefaultOpts,                        \
+#define PH_NVCOMP_CASE(Codec, Prefix)                            \
+    case Codec:                                                  \
+        return InvokeNvcomp<decltype(&Prefix##GetTempSizeAsync), \
+                            decltype(&Prefix##Async)>(           \
+            Plan, Maximum, Total, Prefix##DefaultOpts,           \
             #Prefix "GetTempSizeAsync", #Prefix "Async")
 
     switch (Plan->Codec) {

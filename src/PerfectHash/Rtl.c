@@ -1072,7 +1072,7 @@ Return Value:
 #define CPUID(Func) __cpuid((PINT)&CpuInfo.AsIntArray, Func)
 #define CPUIDEX(Func, Sub) __cpuidex((PINT)&CpuInfo.AsIntArray, Func, Sub)
 #else
-#define CPUID(Func) \
+#define CPUID(Func)                                                   \
     __cpuid(Func, CpuInfo.Eax, CpuInfo.Ebx, CpuInfo.Ecx, CpuInfo.Edx)
 #define CPUIDEX(Func, Sub)                                            \
     __cpuid_count(Func, Sub,                                          \

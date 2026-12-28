@@ -356,19 +356,19 @@ OutputSystemVerilogHash(
 // The two address spaces coincide in classic mode.
 //
 
-#define SV_PARAMETER(Name, Value)                           \
-    do {                                                    \
-        OUTPUT_RAW("    localparam int unsigned " #Name     \
-                   " = ");                                  \
-        OUTPUT_INT(Value);                                  \
-        OUTPUT_RAW(";\n");                                  \
+#define SV_PARAMETER(Name, Value)                       \
+    do {                                                \
+        OUTPUT_RAW("    localparam int unsigned " #Name \
+                   " = ");                              \
+        OUTPUT_INT(Value);                              \
+        OUTPUT_RAW(";\n");                              \
     } while (0)
 
-#define SV_FLAG(Name, Value)                                \
-    do {                                                    \
-        OUTPUT_RAW("    localparam bit " #Name " = 1'b");   \
-        OUTPUT_CHR((Value) ? '1' : '0');                    \
-        OUTPUT_RAW(";\n");                                  \
+#define SV_FLAG(Name, Value)                              \
+    do {                                                  \
+        OUTPUT_RAW("    localparam bit " #Name " = 1'b"); \
+        OUTPUT_CHR((Value) ? '1' : '0');                  \
+        OUTPUT_RAW(";\n");                                \
     } while (0)
 
 //
@@ -376,10 +376,10 @@ OutputSystemVerilogHash(
 // needs one more bit than the logical element count.
 //
 
-#define SV_ROM_SIZE(Name, Count)                                        \
-    OUTPUT_RAW("    localparam int unsigned " #Name "_ADDR_BITS =\n"    \
-               "        (" #Count " <= 1) ? 1 : $clog2(" #Count ");\n"  \
-               "    localparam logic [32:0] " #Name "_DEPTH = "         \
+#define SV_ROM_SIZE(Name, Count)                                       \
+    OUTPUT_RAW("    localparam int unsigned " #Name "_ADDR_BITS =\n"   \
+               "        (" #Count " <= 1) ? 1 : $clog2(" #Count ");\n" \
+               "    localparam logic [32:0] " #Name "_DEPTH = "        \
                "33'd1 << " #Name "_ADDR_BITS;\n")
 
 _Use_decl_annotations_

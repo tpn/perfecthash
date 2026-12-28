@@ -54,13 +54,13 @@ constexpr auto Wide = PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
 constexpr auto GpuSolve = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
 std::string Label = "PTX options";
 
-#define REQUIRE(Expression)                                              \
-    do {                                                                 \
-        if (!(Expression)) {                                             \
-            std::fprintf(stderr, "[%s] line %d: %s\n", Label.c_str(),     \
-                         __LINE__, #Expression);                          \
-            std::exit(1);                                                \
-        }                                                                \
+#define REQUIRE(Expression)                                           \
+    do {                                                              \
+        if (!(Expression)) {                                          \
+            std::fprintf(stderr, "[%s] line %d: %s\n", Label.c_str(), \
+                         __LINE__, #Expression);                      \
+            std::exit(1);                                             \
+        }                                                             \
     } while (false)
 
 std::string

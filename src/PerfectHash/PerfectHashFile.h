@@ -242,10 +242,10 @@ typedef PERFECT_HASH_FILE_STATE *PPERFECT_HASH_FILE_STATE;
     File->State.IsMapped = FALSE; \
     File->State.IsUnmapped = TRUE
 
-#define NumberOfPagesForFile(File) \
+#define NumberOfPagesForFile(File)                                \
     (ULONG)BYTES_TO_PAGES(File->FileInfo.AllocationSize.QuadPart)
 
-#define NumberOfPagesForPendingEndOfFile(File) \
+#define NumberOfPagesForPendingEndOfFile(File)             \
     (ULONG)BYTES_TO_PAGES(File->PendingEndOfFile.QuadPart)
 
 #define GetActivePath(File) (                              \

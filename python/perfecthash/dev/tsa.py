@@ -9,9 +9,39 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 SOURCE_SUFFIXES = {".c", ".h", ".cpp", ".hpp", ".cu", ".cuh", ".inc"}
+PRUNED_DIR_NAMES = frozenset(
+    {
+        ".computelab",
+        ".git",
+        ".hg",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".roborev",
+        ".ruff_cache",
+        ".svn",
+        ".tox",
+        ".venv",
+        ".worktrees",
+        "CMakeFiles",
+        "__pycache__",
+        "_site",
+        "node_modules",
+        "target",
+    }
+)
+VENDORED_REL_PREFIXES = ("examples/sqlite-online-jit/sqlite/",)
 _DEFINE_RE = re.compile(
     r"^(?:\ufeff)?[ \t]*#[ \t]*define[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
 )
+
+
+def is_vendored_source(path: Path | str) -> bool:
+    """Return True when *path* lies inside a vendored third-party snapshot."""
+    posix = Path(path).as_posix()
+    return any(
+        posix.startswith(prefix) or f"/{prefix}" in posix
+        for prefix in VENDORED_REL_PREFIXES
+    )
 
 
 def _split_line_ending(line: str) -> tuple[str, str]:
@@ -97,12 +127,42 @@ def align_trailing_slashes(text: str, width: int | None = None) -> str:
     return "".join(lines)
 
 
+def _should_prune_dir(entry: Path, walk_root: Path) -> bool:
+    name = entry.name
+    if name in PRUNED_DIR_NAMES:
+        return True
+    if (name == "build" or name.startswith("build-")) and (
+        (entry / "CMakeCache.txt").exists()
+        or (entry / "build.ninja").exists()
+        or (walk_root / "CMakePresets.json").exists()
+    ):
+        return True
+    return (
+        name == "sqlite"
+        and entry.parent.name == "sqlite-online-jit"
+        and (entry / "sqlite3.c").is_file()
+    )
+
+
+def _walk_dir(directory: Path, walk_root: Path) -> Iterator[Path]:
+    for entry in sorted(directory.iterdir()):
+        if entry.is_symlink():
+            continue
+        if entry.is_dir():
+            if not _should_prune_dir(entry, walk_root):
+                yield from _walk_dir(entry, walk_root)
+        elif (
+            entry.suffix.lower() in SOURCE_SUFFIXES
+            and entry.is_file()
+            and not is_vendored_source(entry)
+        ):
+            yield entry
+
+
 def _sources(paths: Iterable[Path]) -> Iterator[Path]:
     for path in paths:
         if path.is_dir():
-            for candidate in sorted(path.rglob("*")):
-                if candidate.suffix.lower() in SOURCE_SUFFIXES and candidate.is_file():
-                    yield candidate
+            yield from _walk_dir(path, path)
         elif path.suffix.lower() in SOURCE_SUFFIXES:
             yield path
         else:

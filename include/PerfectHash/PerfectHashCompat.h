@@ -1569,7 +1569,7 @@ InitOnceComplete(
 #define EXCEPTION_COLLIDED_UNWIND 0x40      // Collided exception handler call
 #define EXCEPTION_SOFTWARE_ORIGINATE 0x80   // Exception originated in software
 
-#define EXCEPTION_UNWIND (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND | \
+#define EXCEPTION_UNWIND (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND |        \
                           EXCEPTION_TARGET_UNWIND | EXCEPTION_COLLIDED_UNWIND)
 
 #define IS_UNWINDING(Flag) ((Flag & EXCEPTION_UNWIND) != 0)
@@ -3369,7 +3369,7 @@ FormatMessageA(
 // Our helpers.
 //
 
-#define FREE_PTR(P) \
+#define FREE_PTR(P)                                               \
     if ((P) != NULL && *(P) != NULL) { free(*(P)); *(P) = NULL; }
 
 PCHAR

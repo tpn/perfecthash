@@ -453,10 +453,10 @@ Return Value:
                       FileWorkItemCallbackChm01,      \
                       &Verb##Name);
 
-#define SUBMIT_PREPARE_FILE_WORK() \
+#define SUBMIT_PREPARE_FILE_WORK()                                \
     PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CHM02_PREPARE)
 
-#define SUBMIT_SAVE_FILE_WORK() \
+#define SUBMIT_SAVE_FILE_WORK()                            \
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
 
     ASSERT(Context->FileWorkList->Vtbl->IsEmpty(Context->FileWorkList));
@@ -1038,25 +1038,25 @@ End:
         EndOfFile = NULL;
     }
 
-#define EXPAND_AS_SUBMIT_CLOSE_FILE_WORK(               \
-    Verb, VUpper, Name, Upper,                          \
-    EofType, EofValue,                                  \
-    Suffix, Extension, Stream, Base                     \
-)                                                       \
-    ASSERT(!NoFileIo(Table));                           \
-    ZeroStructInline(Verb##Name);                       \
-    Verb##Name.FileWorkId = FileWork##Verb##Name##Id;   \
-    Verb##Name.Context = Context;                       \
-    Verb##Name.EndOfFile = EndOfFile;                   \
-    if (Result == S_OK ||                               \
-        (Prepare##Name.FilePointer &&                   \
-         *Prepare##Name.FilePointer)) {                 \
-        ThreadpoolAddWork(FileWorkThreadpool,           \
-                          FileWorkItemCallbackChm01,    \
-                          &Verb##Name);                 \
+#define EXPAND_AS_SUBMIT_CLOSE_FILE_WORK(             \
+    Verb, VUpper, Name, Upper,                        \
+    EofType, EofValue,                                \
+    Suffix, Extension, Stream, Base                   \
+)                                                     \
+    ASSERT(!NoFileIo(Table));                         \
+    ZeroStructInline(Verb##Name);                     \
+    Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
+    Verb##Name.Context = Context;                     \
+    Verb##Name.EndOfFile = EndOfFile;                 \
+    if (Result == S_OK ||                             \
+        (Prepare##Name.FilePointer &&                 \
+         *Prepare##Name.FilePointer)) {               \
+        ThreadpoolAddWork(FileWorkThreadpool,         \
+                          FileWorkItemCallbackChm01,  \
+                          &Verb##Name);               \
     }
 
-#define SUBMIT_CLOSE_FILE_WORK() \
+#define SUBMIT_CLOSE_FILE_WORK()                                  \
     CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CLOSE_FILE_WORK)
 
     SUBMIT_CLOSE_FILE_WORK();
@@ -1080,7 +1080,7 @@ End:
         CloseFileErrorCount++;                                       \
     }
 
-#define CHECK_ALL_CLOSE_ERRORS() \
+#define CHECK_ALL_CLOSE_ERRORS()                              \
     CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_CHECK_CLOSE_ERRORS)
 
     CHECK_ALL_CLOSE_ERRORS();

@@ -35,7 +35,7 @@ Abstract:
     LARGE_INTEGER Start;                \
     LARGE_INTEGER End
 
-#define START_GRAPH_COUNTER() \
+#define START_GRAPH_COUNTER()       \
     QueryPerformanceCounter(&Start)
 
 #define STOP_GRAPH_COUNTER(Name)                                            \
@@ -50,10 +50,10 @@ Abstract:
     Graph->Name##ElapsedCycles.QuadPart = 0;      \
     Graph->Name##ElapsedMicroseconds.QuadPart = 0
 
-#define COPY_GRAPH_COUNTER(Name)                \
-    Table->Name##ElapsedCycles.QuadPart =       \
-        Graph->Name##ElapsedCycles.QuadPart;    \
-    Table->Name##ElapsedMicroseconds.QuadPart = \
+#define COPY_GRAPH_COUNTER(Name)                  \
+    Table->Name##ElapsedCycles.QuadPart =         \
+        Graph->Name##ElapsedCycles.QuadPart;      \
+    Table->Name##ElapsedMicroseconds.QuadPart =   \
         Graph->Name##ElapsedMicroseconds.QuadPart
 
 #define DECL_GRAPH_COUNTERS_WITHIN_STRUCT()            \

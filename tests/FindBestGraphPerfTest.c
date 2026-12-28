@@ -70,9 +70,9 @@ typedef enum _SEARCH_MODE {
 // tests are exactly representable as doubles for the chosen table sizes.
 //
 
-#define FIELD_VALUE(Graph, Name)                         \
-    (IsUsingAssigned16(Graph) ?                          \
-     (DOUBLE)(Graph)->Assigned16MemoryCoverage.Name :   \
+#define FIELD_VALUE(Graph, Name)                      \
+    (IsUsingAssigned16(Graph) ?                       \
+     (DOUBLE)(Graph)->Assigned16MemoryCoverage.Name : \
      (DOUBLE)(Graph)->AssignedMemoryCoverage.Name)
 
 static
@@ -86,11 +86,11 @@ CompareCoverage(
     DOUBLE Left;
     DOUBLE Right;
 
-#define COMPARE_FIELD(Name, Comparator)                 \
-    Left = FIELD_VALUE(Candidate, Name);                \
-    Right = FIELD_VALUE(Best, Name);                    \
-    if (Left != Right) {                               \
-        return (Left Comparator Right) ? 1 : -1;       \
+#define COMPARE_FIELD(Name, Comparator)          \
+    Left = FIELD_VALUE(Candidate, Name);         \
+    Right = FIELD_VALUE(Best, Name);             \
+    if (Left != Right) {                         \
+        return (Left Comparator Right) ? 1 : -1; \
     }
 
     if (Type == BestCoverageTypeLowestSlopeId) {
@@ -100,9 +100,9 @@ CompareCoverage(
         return 0;
     }
 
-#define COMPARE_PREDICATE(Name, Direction, Comparator)    \
-    case BestCoverageType##Direction##Name##Id:          \
-        COMPARE_FIELD(Name, Comparator);                 \
+#define COMPARE_PREDICATE(Name, Direction, Comparator) \
+    case BestCoverageType##Direction##Name##Id:        \
+        COMPARE_FIELD(Name, Comparator);               \
         return 0;
 
     switch ((ULONG)Type) {
@@ -233,9 +233,9 @@ SolveEager(
         return Result;
     }
 
-#define RECORD_TRAVERSALS(Coverage)                         \
+#define RECORD_TRAVERSALS(Coverage)                                   \
     (Coverage).MaxGraphTraversalDepth = Graph->MaximumTraversalDepth; \
-    (Coverage).TotalGraphTraversals = Graph->TotalTraversals;        \
+    (Coverage).TotalGraphTraversals = Graph->TotalTraversals;         \
     (Coverage).NumberOfEmptyVertices = Graph->NumberOfEmptyVertices;  \
     (Coverage).NumberOfCollisionsDuringAssignment = Graph->Collisions
 

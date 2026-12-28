@@ -633,7 +633,7 @@ C_ASSERT((sizeof(ASSIGNED16) >> 1) == ASSIGNED16_SHIFT);
 #define NUM_ASSIGNED16_PER_LARGE_PAGE   (LARGE_PAGE_SIZE / sizeof(ASSIGNED16))
 #define NUM_ASSIGNED16_PER_CACHE_LINE   (CACHE_LINE_SIZE / sizeof(ASSIGNED16))
 #define NUM_ASSIGNED16_PER_GPU_SECTOR   (GPU_SECTOR_SIZE / sizeof(ASSIGNED16))
-#define NUM_ASSIGNED16_PER_GPU_CACHE_LINE \
+#define NUM_ASSIGNED16_PER_GPU_CACHE_LINE      \
     (GPU_CACHE_LINE_SIZE / sizeof(ASSIGNED16))
 
 //
@@ -1132,13 +1132,13 @@ C_ASSERT(sizeof(GRAPH_FLAGS) == sizeof(ULONG));
 #define SkipGraphVerification(Graph) ((Graph)->Flags.SkipVerification != FALSE)
 #define HasSeedMasks(Graph) ((Graph)->Flags.HasSeedMasks != FALSE)
 #define HasUserSeeds(Graph) ((Graph)->Flags.HasUserSeeds != FALSE)
-#define AlwaysRespectCuKernelRuntimeLimit(Graph) \
+#define AlwaysRespectCuKernelRuntimeLimit(Graph)                \
     ((Graph)->Flags.AlwaysRespectCuKernelRuntimeLimit != FALSE)
-#define WantsAssignedMemoryCoverage(Graph) \
+#define WantsAssignedMemoryCoverage(Graph)       \
     ((Graph)->Flags.WantsAssignedMemoryCoverage)
-#define WantsAssignedMemoryCoverageForKeysSubset(Graph) \
+#define WantsAssignedMemoryCoverageForKeysSubset(Graph)       \
     ((Graph)->Flags.WantsAssignedMemoryCoverageForKeysSubset)
-#define WantsCuRandomHostSeeds(Graph) \
+#define WantsCuRandomHostSeeds(Graph)                \
     ((Graph)->Flags.WantsCuRandomHostSeeds != FALSE)
 #define IsGraphParanoid(Graph) ((Graph)->Flags.Paranoid != FALSE)
 //
@@ -1147,9 +1147,9 @@ C_ASSERT(sizeof(GRAPH_FLAGS) == sizeof(ULONG));
 // This applies to both GRAPH and the CUDA batch packet.
 //
 
-#define IsGraphFastRange(Graph) (                                      \
-    ((ULONGLONG)(Graph)->Bank1Vertices + (Graph)->Bank2Vertices) ==     \
-        (ULONGLONG)(Graph)->NumberOfVertices                            \
+#define IsGraphFastRange(Graph) (                                   \
+    ((ULONGLONG)(Graph)->Bank1Vertices + (Graph)->Bank2Vertices) == \
+        (ULONGLONG)(Graph)->NumberOfVertices                        \
 )
 
 #define IsUsingAssigned16(Graph) ((Graph)->Flags.UsingAssigned16 != FALSE)
@@ -2358,32 +2358,32 @@ GetEndpointLocalityScratchSizeInBytes(
 // Locking macro helpers.
 //
 
-#define TryAcquireGraphLockExclusive(Graph) \
+#define TryAcquireGraphLockExclusive(Graph)  \
     TryAcquireSRWLockExclusive(&Graph->Lock)
 
-#define AcquireGraphLockExclusive(Graph) \
+#define AcquireGraphLockExclusive(Graph)  \
     AcquireSRWLockExclusive(&Graph->Lock)
 
-#define ReleaseGraphLockExclusive(Graph) \
+#define ReleaseGraphLockExclusive(Graph)  \
     ReleaseSRWLockExclusive(&Graph->Lock)
 
-#define TryAcquireGraphLockShared(Graph) \
+#define TryAcquireGraphLockShared(Graph)  \
     TryAcquireSRWLockShared(&Graph->Lock)
 
-#define AcquireGraphLockShared(Graph) \
+#define AcquireGraphLockShared(Graph)  \
     AcquireSRWLockShared(&Graph->Lock)
 
-#define ReleaseGraphLockShared(Graph) \
+#define ReleaseGraphLockShared(Graph)  \
     ReleaseSRWLockShared(&Graph->Lock)
 
 //
 // Graph bit helpers.
 //
 
-#define TestGraphBit(Name, BitNumber) \
+#define TestGraphBit(Name, BitNumber)                    \
     (TestBit64(Graph->Name.Buffer, (LONGLONG)BitNumber))
 
-#define SetGraphBit(Name, BitNumber) \
+#define SetGraphBit(Name, BitNumber)                  \
     SetBit64(Graph->Name.Buffer, (LONGLONG)BitNumber)
 
 //
