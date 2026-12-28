@@ -72,21 +72,7 @@ Choose a multiplier that covers the longest line the file writes per key or per 
 
 ### Prepare, save, close {#sec-codegen-stages}
 
-```{mermaid}
-sequenceDiagram
-    participant M as "Main thread (Chm01.c)"
-    participant F as "File work pool"
-    participant S as "Solver pool"
-    M->>F: "Submit Prepare for every file"
-    M->>S: "Submit graphs"
-    F-->>F: "Create path, map file, write headers"
-    S-->>M: "SucceededEvent (a graph solved)"
-    M->>F: "Submit Save for every file"
-    F-->>F: "Wait on prepare event, write body"
-    M->>M: "Verify graph, wait on save events"
-    M->>F: "Submit Close for every file"
-    F-->>F: "Truncate to bytes written, close"
-```
+{{< include ../assets/diagrams/_codegen-filework.qmd >}}
 
 Prepare work is submitted before solving starts, so files are created and their fixed preambles written while the solver runs. Save work is submitted once a graph has won. Each save callback waits on its file's prepare event first, so a save never runs ahead of its prepare.
 

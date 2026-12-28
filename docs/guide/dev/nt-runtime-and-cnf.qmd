@@ -329,18 +329,7 @@ Informational codes have bit 31 clear, so `SUCCEEDED` is true and `FAILED` is fa
 
 ### From `.mc` to the header and message table {#sec-cnf-mc-build}
 
-```{mermaid}
-flowchart TD
-    A["PerfectHashErrors.mc"] --> B["mc.exe (Windows build)"]
-    B --> C["include/PerfectHash/PerfectHashErrors.h<br/>checked in"]
-    B --> D["PerfectHashErrors_English.bin<br/>checked in"]
-    B --> E["PerfectHashErrors.rc and .dbg"]
-    E --> F["rc.exe embeds the table in PerfectHash.dll"]
-    F --> G["FormatMessage at run time (Windows)"]
-    D --> H["ph dev gen-message-table (Linux, macOS build)"]
-    H --> I["PerfectHashErrors_EnglishBin.c and .h<br/>in the build tree"]
-    I --> J["PerfectHashGetMessageStringFromBin at run time"]
-```
+{{< include ../assets/diagrams/_cnf-mc-pipeline.qmd >}}
 
 On Windows, each build runs `mc.exe` over the message file and the ETW manifest together. See [ETW build wiring](windows-etw.qmd#sec-etw-build) for the exact command. `mc.exe` writes `PerfectHashErrors.h`, which the build copies to `include/PerfectHash/`, and the binary message table `PerfectHashErrors_English.bin`. The resource compiler embeds that table in `PerfectHash.dll`, and `PerfectHashPrintError` looks text up with `FormatMessage`.
 
