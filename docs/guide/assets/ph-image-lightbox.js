@@ -19,6 +19,7 @@
 
   let overlay = null;
   let cardEl = null;
+  let toolbarEl = null;
   let stageEl = null;
   let imgEl = null;
   let captionEl = null;
@@ -37,6 +38,7 @@
   let zoomLabel = "1:1 Actual Pixels";
   let returnFocusEl = null;
   let dragState = null;
+  let backdropPressed = false;
 
   function isBlogArticlePage() {
     const path = window.location.pathname || "";
@@ -90,11 +92,22 @@
     const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
 
-    // Reserve room for flanking prev/next buttons (>900px) plus toolbar/caption chrome.
+    // Reserve room for flanking prev/next buttons (>900px) plus measured toolbar/caption chrome.
     const sideAllowance = vw > 900 ? 168 : 24;
-    const chromeHeight = captionEl && !captionEl.hidden ? 148 : 88;
-    const maxStageW = Math.min(vw - sideAllowance, 1720, Math.round(nw * 1.38));
-    const maxStageH = Math.max(240, Math.min(vh * 0.92 - chromeHeight, Math.round(nh * 1.38)));
+    const maxStageW = Math.max(180, Math.min(vw - sideAllowance, 1720, Math.round(nw * 1.38)));
+
+    // Pre-seed card width so wrapped caption height reflects the candidate width.
+    if (!zoomed) {
+      cardEl.style.width = `${maxStageW}px`;
+    }
+    const toolbarH = (toolbarEl && toolbarEl.offsetHeight) || 46;
+    const captionH =
+      captionEl && !captionEl.hidden ? captionEl.offsetHeight || 56 : 0;
+    const outerMargin = vh > 600 ? 44 : 16;
+    const maxStageH = Math.max(
+      110,
+      Math.min(vh * 0.94 - toolbarH - captionH - outerMargin, Math.round(nh * 1.38))
+    );
 
     let fitW = maxStageW;
     let fitH = fitW / aspect;
@@ -102,7 +115,7 @@
       fitH = maxStageH;
       fitW = fitH * aspect;
     }
-    fitW = Math.max(280, Math.round(fitW));
+    fitW = Math.max(180, Math.round(fitW));
     fittedWidth = fitW;
 
     if (nw > fitW * 1.12) {
@@ -198,16 +211,17 @@
   function ensureOverlay() {
     if (overlay) return overlay;
 
-    overlay = document.createElement("div");
+    overlay = document.createElement("dialog");
     overlay.className = "ph-lightbox-overlay";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", "High-resolution image viewer");
+    overlay.style.background = "rgba(4, 7, 13, 0.86)";
+    overlay.style.border = "0";
+    overlay.style.margin = "0";
     overlay.hidden = true;
     overlay.innerHTML = `
       <button type="button" class="ph-lightbox-nav ph-lightbox-prev" data-ph-lb-prev aria-label="Previous image">‹</button>
       <div class="ph-lightbox-card" data-ph-lb-card>
-        <header class="ph-lightbox-toolbar">
+        <header class="ph-lightbox-toolbar" data-ph-lb-toolbar>
           <div class="ph-lightbox-meta">
             <span class="ph-lightbox-counter" data-ph-lb-counter></span>
             <span class="ph-lightbox-dims" data-ph-lb-dims hidden></span>
@@ -229,6 +243,7 @@
     document.body.appendChild(overlay);
 
     cardEl = overlay.querySelector("[data-ph-lb-card]");
+    toolbarEl = overlay.querySelector("[data-ph-lb-toolbar]");
     stageEl = overlay.querySelector("[data-ph-lb-stage]");
     imgEl = overlay.querySelector("[data-ph-lb-img]");
     captionEl = overlay.querySelector("[data-ph-lb-caption]");
@@ -299,10 +314,29 @@
       step(1);
     });
 
+    overlay.addEventListener("mousedown", function (ev) {
+      backdropPressed = ev.target === overlay;
+    });
+
     overlay.addEventListener("click", function (ev) {
-      if (ev.target === overlay) {
+      const cleanBackdropClick =
+        backdropPressed &&
+        ev.target === overlay &&
+        !(stageEl && stageEl.dataset.phJustDragged === "1");
+      backdropPressed = false;
+      if (cleanBackdropClick) {
         closeLightbox();
       }
+    });
+
+    overlay.addEventListener("close", function () {
+      overlay.hidden = true;
+      document.documentElement.classList.remove("ph-lightbox-open");
+      setZoom(false);
+      if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+        returnFocusEl.focus({ preventScroll: true });
+      }
+      returnFocusEl = null;
     });
 
     document.addEventListener("keydown", onDocumentKeyDown);
@@ -319,6 +353,10 @@
     zoomed = false;
     overlay.classList.remove("is-zoomed");
     zoomBtn.setAttribute("aria-pressed", "false");
+    if (stageEl) {
+      stageEl.scrollTop = 0;
+      stageEl.scrollLeft = 0;
+    }
 
     const fullSrc =
       target.getAttribute("data-ph-full-src") ||
@@ -372,6 +410,13 @@
     const el = ensureOverlay();
     el.hidden = false;
     document.documentElement.classList.add("ph-lightbox-open");
+    if (!el.open) {
+      if (typeof el.showModal === "function") {
+        el.showModal();
+      } else {
+        el.setAttribute("open", "");
+      }
+    }
     renderCurrent();
     requestAnimationFrame(function () {
       syncCardGeometry();
@@ -381,6 +426,10 @@
 
   function closeLightbox() {
     if (!overlay || overlay.hidden) return;
+    if (overlay.open && typeof overlay.close === "function") {
+      overlay.close();
+      return;
+    }
     overlay.hidden = true;
     document.documentElement.classList.remove("ph-lightbox-open");
     setZoom(false);

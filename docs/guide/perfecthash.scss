@@ -1577,6 +1577,14 @@ html.ph-lightbox-open {
 .ph-lightbox-overlay {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  margin: 0;
+  border: none;
   z-index: 10000;
   display: flex;
   align-items: center;
@@ -1587,7 +1595,12 @@ html.ph-lightbox-open {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 
-  &[hidden] {
+  &::backdrop {
+    background: transparent;
+  }
+
+  &[hidden],
+  &:not([open]) {
     display: none !important;
   }
 }
@@ -1761,6 +1774,8 @@ html.ph-lightbox-open {
 }
 
 .ph-lightbox-caption {
+  max-height: 22dvh;
+  overflow-y: auto;
   padding: 0.72rem 1.05rem;
   border-top: 1px solid rgba(148, 163, 184, 0.18);
   background: #0f1724;
