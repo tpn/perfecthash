@@ -7,6 +7,7 @@ import sys
 import weakref
 from array import array
 from collections.abc import Buffer, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, overload
 
@@ -14,11 +15,13 @@ from perfecthash.discovery import installed_library_dirs, source_checkout_root
 from perfecthash.hash_functions import GoodHashFunction
 
 from ._batch import (
+    BatchMode,
     IndexBatch,
     KeyArray,
     Keys,
     Out,
     _coerce_key_array,
+    _PhKey128,
     _validate_int_key,
 )
 
@@ -32,10 +35,14 @@ PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
 PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
 PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
 PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
-PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES = 1 << 16
 PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
 PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW = 1 << 10
 PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW = 1 << 11
+PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES = 1 << 12
+PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES = 1 << 13
+PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 = 1 << 14
+PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD = 1 << 15
+PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES = 1 << 16
 
 PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION = 1 << 0
 PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3 = 1 << 1
@@ -76,6 +83,25 @@ _REGISTERED_WINDOWS_DLL_DIRS: set[Path] = set()
 
 class OnlineLibraryNotFoundError(RuntimeError):
     pass
+
+
+class _PhDownsizePlan128(ctypes.Structure):
+    _fields_ = [
+        ("Mask", _PhKey128),
+        ("Seed", ctypes.c_uint64),
+        ("LowBits", ctypes.c_uint32),
+        ("OutputBits", ctypes.c_uint32),
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class DownsizePlan128:
+    """Native projection used by a 128-bit table, with both mask limbs combined."""
+
+    mask: int
+    seed: int
+    low_bits: int
+    output_bits: int
 
 
 class _PhOnlineJitTableInfo(ctypes.Structure):
@@ -364,45 +390,45 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         ]
         library.PhOnlineJitSetFastRangeOptions.restype = ctypes.c_int32
 
-    library.PhOnlineJitCreateTable32.argtypes = [
-        _ContextPointer,
-        ctypes.c_int32,
-        ctypes.POINTER(ctypes.c_uint32),
-        ctypes.c_uint64,
-        ctypes.POINTER(_TablePointer),
-    ]
-    library.PhOnlineJitCreateTable32.restype = ctypes.c_int32
-
-    if hasattr(library, "PhOnlineJitCreateTable32Ex"):
-        library.PhOnlineJitCreateTable32Ex.argtypes = [
+    for bits, key_type in (
+        (32, ctypes.c_uint32),
+        (64, ctypes.c_uint64),
+        (128, _PhKey128),
+    ):
+        create_args = [
             _ContextPointer,
             ctypes.c_int32,
+            ctypes.POINTER(key_type),
+            ctypes.c_uint64,
+        ]
+        name = f"PhOnlineJitCreateTable{bits}"
+        create = getattr(library, name, None)
+        if create is not None:
+            create.argtypes = [*create_args, ctypes.POINTER(_TablePointer)]
+            create.restype = ctypes.c_int32
+        create_ex = getattr(library, name + "Ex", None)
+        if create_ex is not None:
+            create_ex.argtypes = [
+                *create_args,
+                ctypes.c_uint32,
+                ctypes.POINTER(_TablePointer),
+            ]
+            create_ex.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitGetDownsizePlan128"):
+        library.PhOnlineJitGetDownsizePlan128.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(_PhDownsizePlan128),
+        ]
+        library.PhOnlineJitGetDownsizePlan128.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitFind128"):
+        library.PhOnlineJitFind128.argtypes = [
+            _TablePointer,
+            _PhKey128,
             ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_uint64,
-            ctypes.c_uint32,
-            ctypes.POINTER(_TablePointer),
         ]
-        library.PhOnlineJitCreateTable32Ex.restype = ctypes.c_int32
-
-    library.PhOnlineJitCreateTable64.argtypes = [
-        _ContextPointer,
-        ctypes.c_int32,
-        ctypes.POINTER(ctypes.c_uint64),
-        ctypes.c_uint64,
-        ctypes.POINTER(_TablePointer),
-    ]
-    library.PhOnlineJitCreateTable64.restype = ctypes.c_int32
-
-    if hasattr(library, "PhOnlineJitCreateTable64Ex"):
-        library.PhOnlineJitCreateTable64Ex.argtypes = [
-            _ContextPointer,
-            ctypes.c_int32,
-            ctypes.POINTER(ctypes.c_uint64),
-            ctypes.c_uint64,
-            ctypes.c_uint32,
-            ctypes.POINTER(_TablePointer),
-        ]
-        library.PhOnlineJitCreateTable64Ex.restype = ctypes.c_int32
+        library.PhOnlineJitFind128.restype = ctypes.c_int32
 
     library.PhOnlineJitCompileTableEx.argtypes = [
         _ContextPointer,
@@ -457,41 +483,24 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
     ]
     library.PhOnlineJitIndex64.restype = ctypes.c_int32
 
-    if hasattr(library, "PhOnlineJitIndex32Batch"):
-        library.PhOnlineJitIndex32Batch.argtypes = [
-            _TablePointer,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        library.PhOnlineJitIndex32Batch.restype = ctypes.c_int32
-
-    if hasattr(library, "PhOnlineJitIndex64Batch"):
-        library.PhOnlineJitIndex64Batch.argtypes = [
-            _TablePointer,
-            ctypes.POINTER(ctypes.c_uint64),
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        library.PhOnlineJitIndex64Batch.restype = ctypes.c_int32
-
-    if hasattr(library, "PhOnlineJitIndex32BatchPrefetch"):
-        library.PhOnlineJitIndex32BatchPrefetch.argtypes = [
-            _TablePointer,
-            ctypes.POINTER(ctypes.c_uint32),
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        library.PhOnlineJitIndex32BatchPrefetch.restype = ctypes.c_int32
-
-    if hasattr(library, "PhOnlineJitIndex64BatchPrefetch"):
-        library.PhOnlineJitIndex64BatchPrefetch.argtypes = [
-            _TablePointer,
-            ctypes.POINTER(ctypes.c_uint64),
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_uint32),
-        ]
-        library.PhOnlineJitIndex64BatchPrefetch.restype = ctypes.c_int32
+    for name, key_type in (
+        ("PhOnlineJitIndex32Batch", ctypes.c_uint32),
+        ("PhOnlineJitIndex64Batch", ctypes.c_uint64),
+        ("PhOnlineJitIndex32BatchPrefetch", ctypes.c_uint32),
+        ("PhOnlineJitIndex64BatchPrefetch", ctypes.c_uint64),
+        ("PhOnlineJitIndex32BatchStreaming", ctypes.c_uint32),
+        ("PhOnlineJitIndex128Batch", _PhKey128),
+        ("PhOnlineJitFind128Batch", _PhKey128),
+    ):
+        batch = getattr(library, name, None)
+        if batch is not None:
+            batch.argtypes = [
+                _TablePointer,
+                ctypes.POINTER(key_type),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            batch.restype = ctypes.c_int32
 
     if hasattr(library, "PhOnlineJitPrepareExactEntries"):
         library.PhOnlineJitPrepareExactEntries.argtypes = [
@@ -556,6 +565,13 @@ def _check_hresult(name: str, result: int) -> None:
         raise RuntimeError(f"{name} failed with HRESULT 0x{result & 0xFFFFFFFF:08X}")
 
 
+def _call_optional(library: ctypes.CDLL, name: str, *args: object) -> int:
+    function = getattr(library, name, None)
+    if function is None:
+        raise NotImplementedError(f"Loaded PerfectHash library lacks {name}")
+    return int(function(*args))
+
+
 def _cleanup_jit_handles(
     library: ctypes.CDLL,
     context: _ContextPointer,
@@ -583,7 +599,7 @@ class OnlineJitTable(IndexBatch):
         hash_function: GoodHashFunction,
         key_count: int,
         keys_snapshot: tuple[int, ...] | None,
-        key_size_bytes: Literal[4, 8],
+        key_size_bytes: Literal[4, 8, 16],
         preserve_order: bool,
         effective_backend_id: int,
         effective_vector_width: int,
@@ -596,7 +612,8 @@ class OnlineJitTable(IndexBatch):
         self._key_count = key_count
         self._keys_snapshot = keys_snapshot
         self._entries: array[int] | None = None
-        self.key_size_bytes: Literal[4, 8] = key_size_bytes
+        self._exact128 = False
+        self.key_size_bytes: Literal[4, 8, 16] = key_size_bytes
         self.hash_function = hash_function
         self.preserve_order = preserve_order
         self.effective_backend_id = effective_backend_id
@@ -675,6 +692,8 @@ class OnlineJitTable(IndexBatch):
 
     def index(self, key: int) -> int:
         self._ensure_open()
+        if self.key_size_bytes == 16:
+            return self.index_many([key])[0]
         result_index = ctypes.c_uint32()
         if self.key_size_bytes == 4:
             validated = _validate_int_key(
@@ -698,8 +717,47 @@ class OnlineJitTable(IndexBatch):
             _check_hresult("PhOnlineJitIndex64", result)
         return int(result_index.value)
 
+    def find128(self, key: int) -> int:
+        """Return a verified slot or 0xFFFFFFFF on a 128-bit table."""
+        self._ensure_open()
+        if self.key_size_bytes != 16:
+            raise ValueError("find128 requires a 128-bit table")
+        if not self._exact128:
+            raise NotImplementedError("find128 requires exact=True")
+        key = _validate_int_key(key, max_value=(1 << 128) - 1, range_name="uint128")
+        pair = _PhKey128(key & 0xFFFFFFFFFFFFFFFF, key >> 64)
+        slot = ctypes.c_uint32()
+        name = "PhOnlineJitFind128"
+        status = _call_optional(
+            self._library, name, self._table, pair, ctypes.byref(slot)
+        )
+        _check_hresult(name, status)
+        return slot.value
+
+    def get_downsize_plan128(self) -> DownsizePlan128 | None:
+        """Return the successful projection, or None for direct 128-bit AES."""
+        self._ensure_open()
+        if self.key_size_bytes != 16:
+            raise ValueError("get_downsize_plan128 requires a 128-bit table")
+        plan = _PhDownsizePlan128()
+        name = "PhOnlineJitGetDownsizePlan128"
+        status = _call_optional(self._library, name, self._table, ctypes.byref(plan))
+        if status == PH_E_NOT_IMPLEMENTED:
+            return None
+        _check_hresult(name, status)
+        return DownsizePlan128(
+            mask=plan.Mask.Low | (plan.Mask.High << 64),
+            seed=plan.Seed,
+            low_bits=plan.LowBits,
+            output_bits=plan.OutputBits,
+        )
+
     def _prepare_exact(self, keys: KeyArray) -> None:
         width = self.key_size_bytes
+        if width == 16:
+            # Wide tables own the original keys in slot order.
+            self._exact128 = True
+            return
         name = f"PhOnlineJitLookupExact{8 * width}"
         lookup = getattr(self._library, name, None)
         if lookup is None:
@@ -722,7 +780,7 @@ class OnlineJitTable(IndexBatch):
             # For builds without the packing helper, only construction
             # needs the scatter. Lookups still make one native call.
             slots = (ctypes.c_uint32 * count)()
-            self._dispatch_batch(keys, count, slots, False)
+            self._dispatch_batch(keys, count, slots, "index")
             ctypes.memset(entries.buffer_info()[0], 0xFF, count * width * 2)
             for key, slot in zip(keys, slots, strict=True):
                 row_offset = (slot * 2 + 1) * width
@@ -747,22 +805,54 @@ class OnlineJitTable(IndexBatch):
         self, keys: Keys, *, out: Buffer | None = None
     ) -> list[int] | Buffer:
         """Return verified slots, using 0xFFFFFFFF for each nonmember."""
-        if self._entries is None:
+        if self._entries is None and not self._exact128:
             self._ensure_open()
             raise NotImplementedError(
                 "Exact lookup requires a compatible library and exact=True"
             )
-        return self._batch(keys, out, exact=True)[0]
+        return self._batch(keys, out, mode="exact")[0]
+
+    @overload
+    def index_batch_streaming(self, keys: Keys, *, out: None = None) -> list[int]: ...
+
+    @overload
+    def index_batch_streaming(self, keys: Keys, *, out: Out) -> Out: ...
+
+    def index_batch_streaming(
+        self, keys: Keys, *, out: Buffer | None = None
+    ) -> list[int] | Buffer:
+        """Index known members using asymmetric FastRange Bank 2 prefetch."""
+        self._ensure_open()
+        if self.key_size_bytes != 4:
+            raise ValueError("index_batch_streaming requires 32-bit keys")
+        return self._batch(keys, out, mode="streaming")[0]
 
     def _dispatch_batch(
         self,
         keys: KeyArray,
         count: int,
         out: ctypes.Array[ctypes.c_uint32],
-        exact: bool,
+        mode: BatchMode,
     ) -> None:
         bits = 8 * self.key_size_bytes
-        if exact:
+        if mode == "streaming":
+            name = "PhOnlineJitIndex32BatchStreaming"
+            status = _call_optional(self._library, name, self._table, keys, count, out)
+            if status == PH_E_NOT_IMPLEMENTED:
+                raise NotImplementedError("Stream64 requires asymmetric FastRange CHM")
+            _check_hresult(name, status)
+            return
+        if bits == 128:
+            name = (
+                "PhOnlineJitFind128Batch"
+                if mode == "exact"
+                else "PhOnlineJitIndex128Batch"
+            )
+            _check_hresult(
+                name, _call_optional(self._library, name, self._table, keys, count, out)
+            )
+            return
+        if mode == "exact":
             entries = self._entries
             assert entries is not None
             verify = _PhOnlineJitVerify(
@@ -811,10 +901,13 @@ def build_jit_table(
     disable_odd_seeds: bool = False,
     compact_pilot: bool = False,
     pilot_aes: bool = False,
+    pilot_try_low64: bool = False,
+    pilot_try_fold: bool = False,
+    large_pages: bool | None = None,
     prefetch: bool = False,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
-    key_size_bytes: Literal[4, 8] = 4,
+    key_size_bytes: Literal[4, 8, 16] = 4,
     compile_jit: bool = True,
     library_path: str | Path | None = None,
 ) -> OnlineJitTable:
@@ -828,6 +921,20 @@ def build_jit_table(
     """
     if pilot_aes and not compact_pilot:
         raise ValueError("pilot_aes requires CompactPilot (pilot_mphf)")
+    if pilot_try_low64 or pilot_try_fold:
+        if not compact_pilot or key_size_bytes != 16:
+            raise ValueError(
+                "pilot_try_low64 and pilot_try_fold require 128-bit CompactPilot"
+            )
+        if pilot_aes or (pilot_try_low64 and pilot_try_fold):
+            raise ValueError(
+                "pilot_try_low64, pilot_try_fold and pilot_aes are mutually exclusive"
+            )
+    if key_size_bytes == 16:
+        if compact_pilot and large_pages is not None:
+            raise ValueError("128-bit CompactPilot requires large_pages=None")
+        if backend_id == PH_ONLINE_JIT_BACKEND_LLVM_JIT and compile_jit:
+            raise ValueError("128-bit tables do not support LLVM JIT")
     if max_solve_attempts is not None:
         if (
             not isinstance(max_solve_attempts, int)
@@ -862,8 +969,8 @@ def build_jit_table(
             "bipartite, fast_range, and disable_odd_seeds flags only apply "
             "to the chm01 algorithm"
         )
-    if key_size_bytes not in (4, 8):
-        raise ValueError(f"key_size_bytes must be 4 or 8, got {key_size_bytes}")
+    if key_size_bytes not in (4, 8, 16):
+        raise ValueError(f"key_size_bytes must be 4, 8 or 16, got {key_size_bytes}")
     if vector_width not in (0, 1, 2, 4, 8, 16):
         raise ValueError(
             f"vector_width must be one of 0, 1, 2, 4, 8, 16; got {vector_width}"
@@ -903,6 +1010,10 @@ def build_jit_table(
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
         if pilot_aes:
             create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES
+        elif pilot_try_low64:
+            create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64
+        elif pilot_try_fold:
+            create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD
     elif fast_range:
         create_flags |= (
             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
@@ -915,6 +1026,13 @@ def build_jit_table(
             PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW
             if cache_skew
             else PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW
+        )
+
+    if large_pages is not None:
+        create_flags |= (
+            PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES
+            if large_pages
+            else PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES
         )
 
     if disable_odd_seeds:
@@ -944,68 +1062,25 @@ def build_jit_table(
             )
             _check_hresult("PhOnlineJitSetFastRangeOptions", result)
 
-        if key_size_bytes == 4:
-            if hasattr(library, "PhOnlineJitCreateTable32Ex"):
-                result = library.PhOnlineJitCreateTable32Ex(
-                    context,
-                    _JIT_HASH_FUNCTIONS[hash_function],
-                    c_keys,
-                    ctypes.c_uint64(count),
-                    ctypes.c_uint32(create_flags),
-                    ctypes.byref(table),
-                )
-                _check_hresult("PhOnlineJitCreateTable32Ex", result)
-            else:
-                if (
-                    preserve_order
-                    or bipartite
-                    or fast_range
-                    or disable_odd_seeds
-                    or compact_pilot
-                ):
-                    raise NotImplementedError(
-                        "Loaded PerfectHash library does not support "
-                        "extended create flags"
-                    )
-                result = library.PhOnlineJitCreateTable32(
-                    context,
-                    _JIT_HASH_FUNCTIONS[hash_function],
-                    c_keys,
-                    ctypes.c_uint64(count),
-                    ctypes.byref(table),
-                )
-                _check_hresult("PhOnlineJitCreateTable32", result)
+        name = f"PhOnlineJitCreateTable{8 * key_size_bytes}"
+        args = (
+            context,
+            _JIT_HASH_FUNCTIONS[hash_function],
+            c_keys,
+            ctypes.c_uint64(count),
+        )
+        if getattr(library, name + "Ex", None) is not None:
+            name += "Ex"
+            result = getattr(library, name)(
+                *args, ctypes.c_uint32(create_flags), ctypes.byref(table)
+            )
+        elif create_flags == PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS:
+            result = _call_optional(library, name, *args, ctypes.byref(table))
         else:
-            if hasattr(library, "PhOnlineJitCreateTable64Ex"):
-                result = library.PhOnlineJitCreateTable64Ex(
-                    context,
-                    _JIT_HASH_FUNCTIONS[hash_function],
-                    c_keys,
-                    ctypes.c_uint64(count),
-                    ctypes.c_uint32(create_flags),
-                    ctypes.byref(table),
-                )
-                _check_hresult("PhOnlineJitCreateTable64Ex", result)
-            else:
-                if (
-                    preserve_order
-                    or bipartite
-                    or fast_range
-                    or disable_odd_seeds
-                    or compact_pilot
-                ):
-                    raise NotImplementedError(
-                        "Loaded PerfectHash library does not support "
-                        "extended create flags"
-                    )
-                result = library.PhOnlineJitCreateTable64(
-                    context,
-                    _JIT_HASH_FUNCTIONS[hash_function],
-                    c_keys,
-                    ctypes.c_uint64(count),
-                    ctypes.byref(table),
-                )
-                _check_hresult("PhOnlineJitCreateTable64", result)
+            raise NotImplementedError(
+                f"Loaded PerfectHash library lacks {name}Ex for extended create flags"
+            )
+        _check_hresult(name, result)
 
         if compile_jit:
 

@@ -281,3 +281,138 @@ fn streaming_prefetch_and_strict_width() -> Result<(), Error> {
         .is_err());
     Ok(())
 }
+
+#[cfg(perfecthash_pilot_aes)]
+#[test]
+fn pilot_aes_keeps_exact_membership() -> Result<(), Error> {
+    use perfecthash::CreateFlags;
+    let mut ctx = Context::new()?;
+    let keys = keys();
+    assert_eq!(
+        ctx.builder()
+            .create_flags(CreateFlags::PILOT_AES)
+            .compile(&keys)
+            .err(),
+        Some(Error::HResult(0x80070057u32 as i32))
+    );
+    let wide: Vec<_> = keys
+        .iter()
+        .map(|&key| u64::from(key).wrapping_mul(0x9e3779b97f4a7c15))
+        .collect();
+    let flags = CreateFlags::PILOT_AES;
+    let narrow = ctx
+        .builder()
+        .mode(CompactPilot)
+        .backend(Backend::Auto)
+        .create_flags(flags)
+        .compile(&keys)?;
+    let table = ctx
+        .builder()
+        .mode(CompactPilot)
+        .backend(Backend::Auto)
+        .create_flags(flags)
+        .compile(&wide)?;
+    let mut slots = vec![MISS; keys.len()];
+    narrow.lookup_exact(&keys, &mut slots)?;
+    permutation(&slots);
+    assert_eq!(narrow.lookup_one(1)?, None);
+    table.lookup_exact(&wide, &mut slots)?;
+    permutation(&slots);
+    assert_eq!(table.lookup_one(1)?, None);
+    Ok(())
+}
+
+#[cfg(perfecthash_cache_skew)]
+#[test]
+fn skew_flags_require_chm_and_are_exclusive() -> Result<(), Error> {
+    use perfecthash::CreateFlags as F;
+    let mut ctx = Context::new()?;
+    let keys = keys();
+    for flags in [F::CACHE_SKEW, F::DISABLE_CACHE_SKEW] {
+        let table = ctx.builder().create_flags(flags).compile(&keys)?;
+        assert_eq!(table.lookup_one(0)?, Some(table.index(0)));
+        assert_eq!(
+            ctx.builder()
+                .mode(CompactPilot)
+                .create_flags(flags)
+                .compile(&keys)
+                .err(),
+            Some(Error::HResult(0x80070057u32 as i32))
+        );
+    }
+    assert_eq!(
+        ctx.builder()
+            .create_flags(F::CACHE_SKEW | F::DISABLE_CACHE_SKEW)
+            .compile(&keys)
+            .err(),
+        Some(Error::HResult(0x80070057u32 as i32))
+    );
+    Ok(())
+}
+
+#[cfg(perfecthash_large_pages)]
+#[test]
+fn page_overrides_work_in_both_modes() -> Result<(), Error> {
+    use perfecthash::CreateFlags as F;
+    let mut ctx = Context::new()?;
+    let keys = keys();
+    for mode in [Chm01, CompactPilot] {
+        let both = F::LARGE_PAGES | F::DISABLE_LARGE_PAGES;
+        assert_eq!(
+            ctx.builder()
+                .mode(mode)
+                .create_flags(both)
+                .compile(&keys)
+                .err(),
+            Some(Error::HResult(0x80070057u32 as i32))
+        );
+        for flags in [F::LARGE_PAGES, F::DISABLE_LARGE_PAGES] {
+            let table = ctx
+                .builder()
+                .mode(mode)
+                .create_flags(both)
+                .create_flags(flags)
+                .compile(&keys)?;
+            assert_eq!(table.lookup_one(0)?, Some(table.index(0)));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(perfecthash_streaming, perfecthash_fast_range_options))]
+#[test]
+fn stream64_needs_asymmetric_banks_and_preserves_batch_results() -> Result<(), Error> {
+    let mut ctx = Context::new()?;
+    let keys = keys();
+    let table = ctx.builder().fast_range_ratios(0.5, 2.5).compile(&keys)?;
+    let mut expected = vec![MISS; keys.len()];
+    table.index_many(&keys, &mut expected)?;
+    permutation(&expected);
+    let mut out = vec![MISS; keys.len()];
+    for n in [0, 1, 63, 64, 65, 128, 129, keys.len()] {
+        table.index_many_streaming(&keys[..n], &mut out[..n])?;
+        assert_eq!(out[..n], expected[..n]);
+    }
+    assert_eq!(
+        table.index_many_streaming(&keys, &mut out[..1]),
+        Err(Error::LengthMismatch)
+    );
+    out.fill(MISS);
+    table.index_many(&keys, &mut out)?;
+    assert_eq!(out, expected);
+
+    // A later builder must never inherit the previous context's bank sizing.
+    for mode in [Chm01, CompactPilot] {
+        let other = ctx.builder().mode(mode).compile(&keys)?;
+        assert_eq!(
+            other.index_many_streaming(&keys, &mut out),
+            Err(Error::HResult(0xe0040230u32 as i32))
+        );
+    }
+    assert!(ctx
+        .builder()
+        .fast_range_ratios(f64::NAN, 1.0)
+        .compile(&keys)
+        .is_err());
+    Ok(())
+}

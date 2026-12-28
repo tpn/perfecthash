@@ -5,6 +5,8 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Task | API |
 |:---|:---|
 | Build a table in memory and query it | [`build_table`](#sec-python-build-table), [`Table`](#sec-python-table) |
+| Check a UUID or other 128-bit integer | [`Table.find128`, `Table.get_downsize_plan128`](#sec-python-wide) |
+| Stream known 32-bit keys through unequal banks | [`Table.index_batch_streaming`](#sec-python-stream64) |
 | Query recommended CPU / CCD placement | [`query_recommended_cpu_affinity`](#sec-python-cpu-affinity), [`CpuAffinityRecommendation`](#sec-python-cpu-affinity) |
 | Choose an algorithm, hash and code generator | [`TableAlgorithm`](#sec-python-algorithm), [`GoodHashFunction`](#sec-python-hash), [`TableBackend`](#sec-python-backend) |
 | Get a configuration for a described workload | [`advise_configuration`](#sec-python-advise), [`load_advisor_catalog`](#sec-python-catalog) |
@@ -38,7 +40,7 @@ with build_table([30, 10, 50, 20, 40]) as table:
     print(count, slots.tolist())                # 2 [3, 4]
 ```
 
-There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} calls `index`, `index_many` and `index_into` require every key to be in the build set. A key outside the set still returns some integer, which says nothing about membership. The [checked]{.ph-term-tip data-ph-tip="checked-lookup"} call `lookup_exact_many` compares the full original key and returns `0xFFFFFFFF` for each absent key.
+There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} calls `index`, `index_many`, `index_batch_streaming` and `index_into` require every key to be in the build set. A key outside the set still returns some integer, which says nothing about membership. The [checked]{.ph-term-tip data-ph-tip="checked-lookup"} calls `find128` and `lookup_exact_many` compare the full original key and return `0xFFFFFFFF` for each absent key.
 
 ### Choose an algorithm {#sec-python-algorithm}
 
@@ -51,8 +53,9 @@ There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="uncheck
 | Structure | [Acyclic graph]{.ph-term-tip data-ph-tip="chm01"} with two table reads per lookup | [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, one pilot byte per bucket plus a remap array |
 | Slot meaning | Sorted rank of the key, or its input position with `preserve_order=True` | A distinct slot in `range(key_count)` in an order chosen by the solver |
 | Index size, 300,000 32-bit keys | 111.85 [bits per key]{.ph-term-tip data-ph-tip="bpk"}, or 67.20 with `fast_range=True` | 2.66 bits per key |
-| Literal key `0` | Needs `bipartite=True` or `fast_range=True` | Accepted |
+| Literal key `0` | Needs `bipartite=True` or `fast_range=True` for 32- and 64-bit input. Wide tables use separate banks automatically. | Accepted |
 | 64-bit keys | A mask of at most 32 bits must separate the whole set | Hashed at full width |
+| 128-bit keys | Projects to 32 bits and uses separate banks | Projects to 64 bits or uses both words directly with AES |
 | Unchecked nonmember | Can return a value of `key_count` or more | Returns some slot in `range(key_count)` |
 | Layout options | `bipartite`, `fast_range`, bank sizes, skew, `disable_odd_seeds` | None of these |
 | Hash selection | `hash_function` | Fixed mixer. `hash_function` has no effect. |
@@ -113,10 +116,13 @@ def build_table(
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
     pilot_aes: bool = False,
+    pilot_try_low64: bool = False,
+    pilot_try_fold: bool = False,
+    large_pages: bool | None = None,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
     vector_width: int = 16,
-    key_size_bytes: Literal[4, 8] = 4,
+    key_size_bytes: Literal[4, 8, 16] = 4,
     library_path: str | Path | None = None,
 ) -> Table: ...
 ```
@@ -135,14 +141,17 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 | `fast_range` | Size the banks without rounding to a power of two. Implies `bipartite`. |
 | `bank1_ratio`, `bank2_ratio` | Elements per key in each FastRange bank. The solver derives a missing ratio from the other. |
 | `asymmetry_preset` | `"Auto"`, `"L1"`, `"L2"` or `"L3"` bank sizing. Cannot be combined with a ratio. |
-| `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew only with a ratio or preset. |
+| `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew with a ratio or preset and on plain FastRange when Bank 1 exceeds 32 KiB. |
 | `disable_odd_seeds` | Draw raw random `Chm01` multipliers. The default forces them odd. |
 | `prefetch` | Request software prefetch in batch index calls. |
 | `pilot_aes` | Select the [CPU-only CompactPilot mapping](c-online-jit.qmd#sec-jit-create-128) with two AES rounds. Requires `algorithm="pilot_mphf"`. The default uses SplitMix64. |
+| `pilot_try_low64` | Try the low 64 bits first for [128-bit CompactPilot](#sec-python-wide). |
+| `pilot_try_fold` | Try combining both 64-bit words first. Choose at most one of this option, `pilot_try_low64` and `pilot_aes`. |
+| `large_pages` | `None` keeps native policy. `True` requests large pages and `False` requests ordinary pages. 128-bit CompactPilot requires `None`. |
 | `deep_prefetch_batch` | Try a 32-key lookahead for CompactPilot batches when `vector_width` is 0 or 16. |
-| `exact` | Store the entries needed by `lookup_exact_many`. |
+| `exact` | Enable `lookup_exact_many` and, for 128-bit keys, `find128`. |
 | `vector_width` | Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16. |
-| `key_size_bytes` | Key width, 4 or 8. |
+| `key_size_bytes` | Key width in bytes. For 4 or 8, use integers or native buffers. For 16, supply an iterable of unsigned Python integers. |
 | `library_path` | Native library to load instead of the [default search](#sec-python-library). |
 
 : `build_table` parameters. {#tbl-python-build-table}
@@ -150,6 +159,8 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 Any value for `bank1_ratio`, `bank2_ratio`, `asymmetry_preset` or `cache_skew` turns on FastRange, including `cache_skew=False`.
 
 For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
+
+On Linux and Windows the default policy tries large pages once the lookup buffer reaches the system large page size. `large_pages=True` sets `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` even for smaller buffers and allows FastRange bank sizing to account for large pages. Allocation is best effort. A successful build does not guarantee large-page residency. `large_pages=False` sets `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`.
 
 The solver stops after 4,096 `Chm01` attempts. To change that limit, call `perfecthash.online.jit.build_jit_table` with `max_solve_attempts`.
 
@@ -262,6 +273,55 @@ def index_into(self, keys, out: Buffer) -> int: ...
 
 Both write one unchecked slot per key in input order. `index_many` returns a list, or the `out` object itself if you supply one. `index_into` always writes to `out` and returns the number of keys. Elements of `out` past that count keep their old values.
 
+#### `index_batch_streaming` {#sec-python-stream64}
+
+```python
+def index_batch_streaming(self, keys, *, out: Buffer | None = None) -> list[int] | Buffer: ...
+```
+
+`Table.index_batch_streaming` calls `PhOnlineJitIndex32BatchStreaming` for known members. Stream64 prefetches only Bank 2, with a lead of 64 keys. Short batches use direct loads. The return value and buffer rules match `index_many`. Other calls keep their original prefetch policy.
+
+```python
+from perfecthash import build_table
+
+keys = list(range(4096))
+with build_table(keys, hash_function="XorShiftMultiplyRX", bank1_ratio=0.5,
+                 bank2_ratio=2.5, large_pages=False) as table:
+    assert table.index_batch_streaming(keys) == table.index_many(keys)
+```
+
+The method raises `ValueError` for keys wider than 32 bits and `NotImplementedError` for libraries without Stream64 or layouts other than asymmetric FastRange CHM. If the banks round to equal sizes, use `index_many` instead. See `test_index_batch_streaming` in `python/tests/test_table.py`.
+
+#### `find128` and `get_downsize_plan128` {#sec-python-wide}
+
+```python
+def find128(self, key: int) -> int: ...
+def get_downsize_plan128(self) -> DownsizePlan128 | None: ...
+```
+
+Pass `key_size_bytes=16` for integers from `0` through `2**128 - 1`, including `uuid.UUID.int`. Python packs each into a `PH_KEY128` pair with the low word first. Both `PhOnlineJitCreateTable128` and its flag-taking variant `PhOnlineJitCreateTable128Ex` retain the original keys in slot order. Use the automatic backend or RawDog. Explicit LLVM JIT is unavailable.
+
+```python
+from perfecthash import build_table
+
+keys = [(9 << 64) | 3, (1 << 64) | 5, (4 << 64) | 7]
+absent = (2 << 64) | 3
+with build_table(
+    keys, key_size_bytes=16, algorithm="pilot_mphf", pilot_try_low64=True
+) as table:
+    plan = table.get_downsize_plan128()
+    assert plan is not None and plan.mask == (1 << 64) - 1
+    slot = table.index(keys[0])
+    assert table.find128(absent) == 0xFFFFFFFF
+    assert table.lookup_exact_many([keys[0], absent]) == [slot, 0xFFFFFFFF]
+```
+
+The absent key shares its low word with a member. `Table.find128` and `lookup_exact_many` compare both words through `PhOnlineJitFind128` and `PhOnlineJitFind128Batch`. Both require `exact=True`. For known members, `index`, `index_many` and `index_into` use `PhOnlineJitIndex128Batch` without checking membership.
+
+For 128-bit CompactPilot, `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64` tries the low word and `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD` tries the low word XOR a multiple of the high word. If distinct keys collide, the planner retries with the full keys. Duplicate inputs still fail.
+
+`Table.get_downsize_plan128` calls `PhOnlineJitGetDownsizePlan128` and returns the successful [projection](c-online-jit.qmd#sec-jit-create-128). The frozen `DownsizePlan128` holds the combined 128-bit `mask`, the fold `seed`, the number of selected low-word bits (`low_bits`) and the projected width (`output_bits`, 32 or 64). Direct AES hashing returns `None` unless a collision required a projection. Both methods in this section raise `ValueError` on narrower tables. See `test_wide_pilot_mapping` and `test_wide_pilot_collision_fallback` in `python/tests/test_table.py`.
+
 #### `lookup_exact_many` {#sec-python-lookup-exact}
 
 ```python
@@ -270,7 +330,7 @@ def lookup_exact_many(self, keys, *, out: Buffer | None = None) -> list[int] | B
 
 Returns the slot for each member and `0xFFFFFFFF` for each absent key. Slots equal the result of `index_many` for members. The table must have been built with `exact=True`, the default. Otherwise the call raises `NotImplementedError`.
 
-Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit key or 16 bytes per 64-bit key. For CompactPilot that is most of the total: 2.66 bits per key for the index and 64 bits for exact entries of 32-bit keys. Pass `exact=False` if every query is a known member. [Pure Perfect Hash vs. Exact Membership](../checked-lookups.qmd#sec-checked-lookups) covers other ways to store keys.
+Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit key or 16 bytes per 64-bit key. For CompactPilot that is most of the total: 2.66 bits per key for the index and 64 bits for exact entries of 32-bit keys. Pass `exact=False` if every query is a known member. For 128-bit tables this disables checked calls but the native table still stores 16 bytes per original key. [Pure Perfect Hash vs. Exact Membership](../checked-lookups.qmd#sec-checked-lookups) covers other ways to store keys.
 
 #### `close` and the context manager {#sec-python-close}
 
@@ -726,7 +786,16 @@ To choose the programs, pass `create_binary` or `bulk_create_binary`, or set `PE
 
 ### `CreateRequest` {#sec-python-create-request}
 
-Requires `keys_path`, `output_dir` and `hash_function`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
+Requires `keys_path`, `output_dir` and `hash_function`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. It also accepts `use_fixed_seed1_contraction=True` (default `False`). The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
+
+For a difficult set of nonzero 32-bit solver keys, preview a CUDA first-winner search.
+
+```bash
+ph create keys/input.keys out --algorithm Chm02 --hash-function MultiplyShiftRX \
+  --maximum-concurrency 1 --use-fixed-seed1-contraction --emit-c-argv
+```
+
+The translation includes `--UseFixedSeed1Contraction` and selects device 0. This search requires classic `Chm02 MultiplyShiftRX And` with odd seeds. Omit bipartite and FastRange layouts, graph ranking and tuning. To limit the search use `--max-solve-attempts` or `--max-solve-time-in-seconds`. The native solver checks key values after loading and any downsizing.
 
 ### `BulkCreateRequest` {#sec-python-bulk-create-request}
 

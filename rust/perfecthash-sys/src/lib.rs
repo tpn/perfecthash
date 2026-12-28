@@ -83,10 +83,20 @@ pub const PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE: u32 = 1 << 5;
 pub const PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT: u32 = 1 << 6;
 pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS: u32 = 1 << 7;
 pub const PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE: u32 = 1 << 8;
+#[cfg(perfecthash_cache_skew)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW: u32 = 1 << 10;
+#[cfg(perfecthash_cache_skew)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW: u32 = 1 << 11;
+#[cfg(perfecthash_large_pages)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES: u32 = 1 << 12;
+#[cfg(perfecthash_large_pages)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES: u32 = 1 << 13;
 #[cfg(perfecthash_pilot_projection)]
 pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64: u32 = 1 << 14;
 #[cfg(perfecthash_pilot_projection)]
 pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD: u32 = 1 << 15;
+#[cfg(perfecthash_pilot_aes)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES: u32 = 1 << 16;
 #[cfg(perfecthash_pilot_projection)]
 pub const PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH: u32 = 1 << 0;
@@ -320,6 +330,13 @@ unsafe extern "C" {
         CuConcurrency: u32,
         MaxSolveAttempts: u32,
     ) -> i32;
+    #[cfg(perfecthash_fast_range_options)]
+    pub fn PhOnlineJitSetFastRangeOptions(
+        Context: *mut PH_ONLINE_JIT_CONTEXT,
+        Bank1Ratio: f64,
+        Bank2Ratio: f64,
+        Preset: u32,
+    ) -> i32;
     pub fn PhOnlineJitSetDeterministicRngSeed(
         Context: *mut PH_ONLINE_JIT_CONTEXT,
         RngSeed: u64,
@@ -531,6 +548,13 @@ unsafe extern "C" {
         Indexes: *mut u32,
     ) -> i32;
     pub fn PhOnlineJitIndex32BatchPrefetch(
+        Table: *mut PH_ONLINE_JIT_TABLE,
+        Keys: *const u32,
+        NumberOfKeys: usize,
+        Indexes: *mut u32,
+    ) -> i32;
+    #[cfg(perfecthash_streaming)]
+    pub fn PhOnlineJitIndex32BatchStreaming(
         Table: *mut PH_ONLINE_JIT_TABLE,
         Keys: *const u32,
         NumberOfKeys: usize,

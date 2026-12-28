@@ -264,6 +264,7 @@
   function buildSnippets(opts) {
     const {
       algorithm,
+      nativeWide,
       hash_function,
       mask_function,
       bipartite,
@@ -489,8 +490,14 @@
       `# target_link_libraries(app PRIVATE ${linkTarget})`;
 
     const createFlags = [];
-    if (compact_pilot) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT");
-    else if (fast_range) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE");
+    if (compact_pilot) {
+      createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT");
+      if (nativeWide) {
+        createFlags.push(platform === "portable"
+          ? "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64"
+          : "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES");
+      }
+    } else if (fast_range) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE");
     else if (bipartite) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE");
     if (algorithm === "Chm02") createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE");
     const flagExpr = createFlags.length ? createFlags.join(" | ") : "0u";
@@ -512,6 +519,29 @@
         `uint32_t Id = ${queryFn}(Table, (PH_STRING_VIEW)${queryArg});\n` +
         `// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\n` +
         `PhStringDestroy(Table);`;
+    } else if (nativeWide) {
+      const lookup = checked ? "PhOnlineJitFind128Batch" : "PhOnlineJitIndex128Batch";
+      cCpp =
+        "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n" +
+        "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n" +
+        "PH_ONLINE_JIT_TABLE *Table = NULL;\n" +
+        "int32_t Status = PhOnlineJitOpen(&Ctx);\n" +
+        "if (Status == 0) {\n" +
+        "    Status = PhOnlineJitCreateTable128Ex(\n" +
+        `        Ctx, PhOnlineJitHash${hash_function}, Keys128, Count,\n` +
+        `        ${flagExpr}, &Table);\n` +
+        "}\n" +
+        (platform === "portable" ? "" :
+          "if (Status == 0) {\n" +
+          "    Status = PhOnlineJitCompileTable(\n" +
+          "        Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n" +
+          "}\n") +
+        "if (Status == 0) {\n" +
+        `    Status = ${lookup}(Table, ProbeKeys128, ProbeCount, OutSlots);\n` +
+        "}\n" +
+        "PhOnlineJitReleaseTable(Table);\n" +
+        "PhOnlineJitClose(Ctx);\n" +
+        "return Status;";
     } else if (key_domain === "u128-wide") {
       const projBits = compact_pilot ? "64" : "32";
       cCpp =
@@ -566,10 +596,17 @@
       if (fast_range) pyKwargs.push("fast_range=True");
       else if (bipartite) pyKwargs.push("bipartite=True");
     }
-    if (is64) pyKwargs.push("key_size_bytes=8");
+    if (nativeWide) {
+      pyKwargs.push("key_size_bytes=16");
+      if (compact_pilot) {
+        pyKwargs.push(platform === "portable" ? "pilot_try_low64=True" : "pilot_aes=True");
+      }
+    } else if (is64) pyKwargs.push("key_size_bytes=8");
     if (probe_pattern === "vector-batch" || key_count >= 250000) pyKwargs.push("prefetch=True");
     let query;
-    if (checked && key_domain !== "u128-wide") {
+    if (checked && nativeWide) {
+      query = "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss";
+    } else if (checked) {
       const entryBytes = is64 ? 16 : 8;
       query =
         `    # Packed verification uses ${entryBytes} bytes per key.\n` +
@@ -585,11 +622,10 @@
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       pythonApi =
         `# Note: ${algorithm} byte-span/prefix dictionaries use PhString.h (C/C++17).\n` +
-        `# Python build_table() currently targets 32-bit and 64-bit integer sequences.`;
-    } else if (key_domain === "u128-wide") {
+        `# Python build_table() accepts integer keys.`;
+    } else if (key_domain === "u128-wide" && !nativeWide) {
       pythonApi =
-        `# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n` +
-        `# For projected inputs use PhDownsizeKeys128 (C/C++17).\n` +
+        `# For this target, project with PhDownsizeKeys128 (C/C++17).\n` +
         `# Exact membership requires checking the original 128-bit keys.`;
     } else if (algorithm === "Chm02") {
       pythonApi =
@@ -1161,6 +1197,62 @@
       }
     }
 
+    if (
+      lifecycle === "offline-codegen" &&
+      algorithm === "Chm02" &&
+      key_domain === "u32-clustered" &&
+      !andOverflow
+    ) {
+      notes.push({
+        severity: "info",
+        code: "fixed-seed1-contraction",
+        message:
+          "For fewer lookup instructions on nonzero keys, try a separate first-winner Chm02 MultiplyShiftRX And build with --UseFixedSeed1Contraction (--use-fixed-seed1-contraction in ph create). Omit FastRange, bipartite and best-graph options. Four Blackwell GPUs tested about 25M graphs/s on a clustered address set.",
+      });
+    }
+
+    const nativeWide = key_domain === "u128-wide" && lifecycle === "online-jit" && !isCuda;
+    if (!isCuda && lifecycle !== "hardware-rtl") {
+      if (key_domain === "u128-wide" && compactPilot) {
+        notes.push({
+          severity: "info",
+          code: "pilot-aes",
+          message:
+            "For CPU-only online tables, benchmark PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES (pilot_aes=True). 128-bit D32 lookups ran about 1.2x to 2.8x faster on x86 AES-NI/VAES and Arm64 FEAT_AES. Keep the default mapping for export.",
+        });
+        notes.push({
+          severity: "info",
+          code: "pilot-first-projection",
+          message:
+            "Without AES, try PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 (pilot_try_low64=True) or PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD (pilot_try_fold=True), never both. A collision triggers the normal projection planner. Trying the low word first built one million unsorted UUIDv4 keys 1.8x faster.",
+        });
+      }
+      if (isString) {
+        notes.push({
+          severity: "info",
+          code: "string-aes",
+          message:
+            "For symbols, URLs or paths longer than 16 bytes, try PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES). Hardware AES projects 16-byte slices. Miss-heavy symbol batches ran about 2.0x to 2.9x faster. Benchmark prefix scans separately.",
+        });
+      }
+      if (effectiveCount >= 262144) {
+        notes.push({
+          severity: "info",
+          code: "x3d-affinity",
+          message:
+            "On AMD X3D chips with asymmetric 3D V-Cache, pass the working set in bytes to query_recommended_cpu_affinity or PhOnlineJitQueryRecommendedCpuAffinityForSize for a CCD recommendation. The query never pins workers.",
+        });
+        if (algorithm === "Chm01" && key_domain.startsWith("u32-")) {
+          notes.push({
+            severity: "info",
+            code: "chm-stream64",
+            message:
+              "For known members on Xeon or Cortex-X925, benchmark PhOnlineJitIndex32BatchStreaming (table.index_batch_streaming in Python). Stream64 prefetches Bank 2 at a 64-key lead and requires asymmetric FastRange with unequal banks.",
+          });
+        }
+      }
+    }
+
     if (host_language === "python") docs.push("python-guide.html");
     if (checked && !docs.includes("checked-lookups.html")) docs.push("checked-lookups.html");
     if (
@@ -1225,12 +1317,12 @@
     examples = dedupe(examples);
 
     const pythonTable = usesPythonTable(resolved, compactPilot);
-    if (pythonTable && checked) verificationId = "checked-keys";
+    if ((pythonTable || nativeWide) && checked) verificationId = "checked-keys";
 
     const footprints = computeFootprints(
       effectiveCount,
       key_domain,
-      requestedCheck,
+      requestedCheck || nativeWide,
       layoutId,
       isCuda,
       pythonTable,
@@ -1242,7 +1334,7 @@
 
     const snippets = buildSnippets({
       algorithm,
-      layout_id: layoutId,
+      nativeWide,
       hash_function: hashFunction,
       mask_function: maskFunction,
       bipartite,

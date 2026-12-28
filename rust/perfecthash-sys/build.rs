@@ -279,8 +279,7 @@ impl Libraries {
         &self,
         out: &Path,
         deps: Option<&Path>,
-        pilot_import: bool,
-        cpu_affinity: bool,
+        capabilities: &[(&str, bool)],
     ) -> Result<(), String> {
         let mut rustc = std::process::Command::new(env::var_os("RUSTC").unwrap());
         rustc
@@ -303,13 +302,12 @@ impl Libraries {
         }
         // A direct rustc invocation does not get Cargo's test and
         // build-script cfg declarations, even with --check-cfg in RUSTFLAGS.
-        rustc.arg("--check-cfg=cfg(test,perfecthash_bundled,perfecthash_pilot_import)");
-        rustc.arg("--check-cfg=cfg(perfecthash_pilot_projection,perfecthash_cpu_affinity)");
-        if pilot_import {
-            rustc.arg("--cfg=perfecthash_pilot_import");
-        }
-        if cpu_affinity {
-            rustc.arg("--cfg=perfecthash_cpu_affinity");
+        rustc.arg("--check-cfg=cfg(test,perfecthash_bundled)");
+        for &(name, enabled) in capabilities {
+            rustc.arg(format!("--check-cfg=cfg({name})"));
+            if enabled {
+                rustc.arg(format!("--cfg={name}"));
+            }
         }
         // Additional --emit values in RUSTFLAGS are cumulative.
         rustc.arg("--emit=link");
@@ -341,7 +339,7 @@ impl Libraries {
         // Only retry if the driver or linker rejected the extra flag.
         // An ordinary unresolved symbol must not trigger a second probe.
         if deps.is_some() && linker::unsupported_dependency_flag(&error) {
-            self.check(out, None, pilot_import, cpu_affinity)
+            self.check(out, None, capabilities)
         } else {
             Err(error.into_owned())
         }
@@ -637,14 +635,7 @@ fn static_libs(os: &str) -> Vec<String> {
     libs
 }
 
-fn link(
-    os: &str,
-    arch: &str,
-    dirs: &[PathBuf],
-    external: bool,
-    pilot_import: bool,
-    cpu_affinity: bool,
-) {
+fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, capabilities: &[(&str, bool)]) {
     let windows = os == "windows";
     // Only external Unix archives may use the upstream C++ pool.
     let runtime = if external && !windows {
@@ -807,7 +798,7 @@ fn link(
                 if !import {
                     probe.libs.extend_from_slice(&system);
                 }
-                let result = probe.check(&out, dependencies.as_deref(), pilot_import, cpu_affinity);
+                let result = probe.check(&out, dependencies.as_deref(), capabilities);
                 if let Some(path) = &dependencies {
                     track_probe(&out, (&core, &companion), &runtime, path, result.is_ok());
                     if let Runtime::Local(file) = &runtime {
@@ -889,31 +880,58 @@ fn main() {
             && declarations.contains("PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"),
         "PerfectHash SDK lacks D32 or exact lookup support"
     );
-    // CompactPilot import was added without changing the hash ABI. Require
-    // it in the link probe only when the selected SDK header declares it.
-    let pilot_import = declarations.contains("PhOnlineJitImportCompactPilot(");
-    println!("cargo:rustc-check-cfg=cfg(perfecthash_pilot_import)");
-    if pilot_import {
-        println!("cargo:rustc-cfg=perfecthash_pilot_import");
-    }
-    let cpu_affinity = declarations.contains("PhOnlineJitGetTableRecommendedCpuAffinity(");
-    println!("cargo:rustc-check-cfg=cfg(perfecthash_cpu_affinity)");
-    if cpu_affinity {
-        println!("cargo:rustc-cfg=perfecthash_cpu_affinity");
-    }
-    // These flags add no symbols. Older ABI 3 SDKs can still link.
-    println!("cargo:rustc-check-cfg=cfg(perfecthash_pilot_projection)");
-    if !external
-        || (declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64")
-            && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD")
-            && declarations.contains("PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER"))
-    {
-        println!("cargo:rustc-cfg=perfecthash_pilot_projection");
+    // Optional APIs have appeared without changes to the hash ABI. Use
+    // the same header decisions for the sys crate, link probe and safe API.
+    let capabilities = [
+        (
+            "perfecthash_pilot_import",
+            declarations.contains("PhOnlineJitImportCompactPilot("),
+        ),
+        (
+            "perfecthash_cpu_affinity",
+            declarations.contains("PhOnlineJitGetTableRecommendedCpuAffinity("),
+        ),
+        (
+            "perfecthash_pilot_projection",
+            !external
+                || (declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64")
+                    && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD")
+                    && declarations.contains("PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER")),
+        ),
+        (
+            "perfecthash_pilot_aes",
+            declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES"),
+        ),
+        (
+            "perfecthash_cache_skew",
+            declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW")
+                && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW"),
+        ),
+        (
+            "perfecthash_large_pages",
+            declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES")
+                && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES"),
+        ),
+        (
+            "perfecthash_fast_range_options",
+            declarations.contains("PhOnlineJitSetFastRangeOptions("),
+        ),
+        (
+            "perfecthash_streaming",
+            declarations.contains("PhOnlineJitIndex32BatchStreaming("),
+        ),
+    ];
+    for (name, enabled) in capabilities {
+        println!("cargo:rustc-check-cfg=cfg({name})");
+        if enabled {
+            println!("cargo:rustc-cfg={name}");
+            println!("cargo::metadata={name}=1");
+        }
     }
     println!(
         "cargo:rustc-env=PERFECTHASH_HEADER_DIR={}",
         include.display()
     );
     println!("cargo:rustc-env=PERFECTHASH_TARGET={target}");
-    link(&os, &arch, &dirs, external, pilot_import, cpu_affinity);
+    link(&os, &arch, &dirs, external, &capabilities);
 }

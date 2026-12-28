@@ -16,6 +16,7 @@ from .online.jit import (
     PH_ONLINE_JIT_BACKEND_LLVM_JIT,
     PH_ONLINE_JIT_BACKEND_RAWDOG_JIT,
     CpuAffinityRecommendation,
+    DownsizePlan128,
     OnlineJitTable,
     build_jit_table,
 )
@@ -110,10 +111,13 @@ class BuildTableOptions(BaseModel):
     disable_odd_seeds: bool = False
     prefetch: bool = False
     pilot_aes: bool = False
+    pilot_try_low64: bool = False
+    pilot_try_fold: bool = False
+    large_pages: bool | None = None
     deep_prefetch_batch: bool = True
     exact: bool = True
     vector_width: int = 16
-    key_size_bytes: Literal[4, 8] = 4
+    key_size_bytes: Literal[4, 8, 16] = 4
     library_path: Path | None = None
 
 
@@ -190,6 +194,21 @@ class Table:
         """Release the native table and context. Repeated calls have no effect."""
         self._impl.close()
 
+    def get_downsize_plan128(self) -> DownsizePlan128 | None:
+        """Return the projection used for 128-bit keys, or None for direct AES.
+
+        The result reflects any fallback after a speculative projection
+        collided. The projection alone cannot establish membership.
+        """
+        return self._impl.get_downsize_plan128()
+
+    def find128(self, key: int) -> int:
+        """Check both limbs on a 128-bit table and return the slot or 0xFFFFFFFF.
+
+        Requires ``exact=True``. For a batch, use :meth:`lookup_exact_many`.
+        """
+        return self._impl.find128(key)
+
     def index(self, key: int) -> int:
         """Return the slot for one build key without checking membership.
 
@@ -215,6 +234,7 @@ class Table:
 
         Args:
             keys: Native uint32 or uint64 buffer, or an iterable of integers.
+                For 128-bit keys supply an iterable of unsigned Python integers.
             out: Writable uint32 buffer with at least one element per key. It
                 must not overlap ``keys``.
 
@@ -222,6 +242,22 @@ class Table:
             A list of slots, or ``out`` itself when supplied.
         """
         return self._impl.index_many(keys, out=out)
+
+    @overload
+    def index_batch_streaming(self, keys: Keys, *, out: None = None) -> list[int]: ...
+
+    @overload
+    def index_batch_streaming(self, keys: Keys, *, out: Out) -> Out: ...
+
+    def index_batch_streaming(
+        self, keys: Keys, *, out: Buffer | None = None
+    ) -> list[int] | Buffer:
+        """Index known 32-bit members with a 64-key prefetch lead on Bank 2.
+
+        Buffer rules match :meth:`index_many`. Only asymmetric FastRange CHM
+        tables support this per-call hint. Short batches use direct loads.
+        """
+        return self._impl.index_batch_streaming(keys, out=out)
 
     @overload
     def lookup_exact_many(self, keys: Keys, *, out: None = None) -> list[int]: ...
@@ -280,10 +316,13 @@ def build_table(
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
     pilot_aes: bool = False,
+    pilot_try_low64: bool = False,
+    pilot_try_fold: bool = False,
+    large_pages: bool | None = None,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
     vector_width: int = 16,
-    key_size_bytes: Literal[4, 8] = 4,
+    key_size_bytes: Literal[4, 8, 16] = 4,
     library_path: str | Path | None = None,
 ) -> Table:
     """Build a perfect hash table and compile its lookup code.
@@ -308,12 +347,21 @@ def build_table(
         disable_odd_seeds: Draw raw Chm01 multipliers.
         prefetch: Request software prefetch for batch index calls.
         pilot_aes: Select the CPU-only AES mapping for CompactPilot.
+        pilot_try_low64: Try projecting 128-bit CompactPilot keys onto the
+            low word first. A collision triggers the normal planner.
+        pilot_try_fold: Try folding both words first. Select at most one of
+            this option, ``pilot_try_low64`` and ``pilot_aes``.
+        large_pages: Request large pages (``True``) or ordinary pages
+            (``False``). The default follows native policy and is required
+            for 128-bit CompactPilot.
         deep_prefetch_batch: Try 32-key lookahead for CompactPilot when
             ``vector_width`` is 0 or 16.
-        exact: Store key and slot entries for :meth:`Table.lookup_exact_many`,
-            using 8 bytes per 32-bit key or 16 bytes per 64-bit key.
+        exact: Enable :meth:`Table.lookup_exact_many` and :meth:`Table.find128`.
+            Verification adds 8 bytes per 32-bit key or 16 bytes per 64-bit
+            key. Wide tables always retain the original 128-bit keys.
         vector_width: Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16.
-        key_size_bytes: Input key width, 4 or 8.
+        key_size_bytes: Input key width, 4, 8 or 16. For width 16 use an
+            iterable of unsigned Python integers.
         library_path: Native library to load in place of the default search.
 
     Returns:
@@ -371,6 +419,9 @@ def build_table(
         disable_odd_seeds=disable_odd_seeds if not is_pilot else False,
         prefetch=prefetch,
         pilot_aes=pilot_aes,
+        pilot_try_low64=pilot_try_low64,
+        pilot_try_fold=pilot_try_fold,
+        large_pages=large_pages,
         deep_prefetch_batch=deep_prefetch_batch,
         exact=exact,
         vector_width=vector_width,
@@ -398,6 +449,9 @@ def build_table(
         disable_odd_seeds=options.disable_odd_seeds,
         compact_pilot=is_pilot,
         pilot_aes=options.pilot_aes,
+        pilot_try_low64=options.pilot_try_low64,
+        pilot_try_fold=options.pilot_try_fold,
+        large_pages=options.large_pages,
         prefetch=options.prefetch,
         deep_prefetch_batch=options.deep_prefetch_batch,
         exact=options.exact,
@@ -416,7 +470,7 @@ def build_table(
         impl,
         algorithm=options.algorithm,
         backend=resolved_backend,
-        bipartite=options.bipartite,
+        bipartite=options.bipartite or (options.key_size_bytes == 16 and not is_pilot),
         fast_range=options.fast_range,
         disable_odd_seeds=options.disable_odd_seeds,
         prefetch=options.prefetch,

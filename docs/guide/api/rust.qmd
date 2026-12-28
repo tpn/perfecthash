@@ -6,6 +6,7 @@ Two crates in the repository's `rust/` workspace expose the online runtime to Ru
 |---|---|
 | Build from `&[u32]` or `&[u64]` | [`Context::new`](#sec-rust-context), [`Context::builder`](#sec-rust-context), [`TableBuilder::compile`](#sec-rust-compile) |
 | Look up keys known to be members | [`Table32::index`](#sec-rust-index), [`Table64::index64`](#sec-rust-index), [`index_many`](#sec-rust-index) |
+| Prefetch Bank 2 for a batch of known members | [`Table32::index_many_streaming`](#sec-rust-streaming) |
 | Look up arbitrary keys | [`Table::lookup_one`](#sec-rust-lookup), [`Table::lookup_exact`](#sec-rust-lookup) |
 | Inspect the compiled code | [`Table::backend`](#sec-rust-introspection), [`Table::vector_width`](#sec-rust-introspection) |
 | Fix solver seeds, measure table bytes, hash 128-bit keys | [`perfecthash-sys`](#sec-rust-sys) |
@@ -97,7 +98,7 @@ An SDK built with the original C++ thread pool can abort the process when thread
 | `u32` keys | Yes | Yes |
 | `u64` keys | Only if a [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"} of at most 32 bits separates the whole set | Any distinct values, hashed at full width |
 | Maximum keys | `1 << 30` | `u32::MAX` |
-| Index size | `4 * P` bytes through 32,768 keys, then `8 * P`, where `P` is the key count rounded up to a power of two (minimum 8) | About 2.68 [bits per key]{.ph-term-tip data-ph-tip="bpk"} for large sets |
+| Default index size | `4 * P` bytes through 32,768 keys, then `8 * P`, where `P` is the key count rounded up to a power of two (minimum 8) | About 2.68 [bits per key]{.ph-term-tip data-ph-tip="bpk"} for large sets |
 | `HashFunction` | Selects the lookup hash | Recorded, but the solver uses its own bucket hash |
 | Solver workers | Always 1 | Configurable with the bundled build |
 | Unchecked nonmember | May return a value of `len` or more | Returns some slot in `0..len` |
@@ -105,7 +106,7 @@ An SDK built with the original C++ thread pool can abort the process when thread
 
 : `TableMode` comparison. `len` is the number of build keys. {#tbl-rust-modes}
 
-Start with `Chm01` for `u32` sets that fit in cache. Choose `CompactPilot` for large sets, or for `u64` values such as random hashes that need more than 32 separating bits. [Key Widths and Injective Downsizing](../key-widths.qmd) explains which 64-bit sets can be projected. The safe crate uses power-of-two CHM banks. Reach FastRange sizing through `perfecthash-sys`.
+Start with `Chm01` for `u32` sets that fit in cache. Choose `CompactPilot` for large sets, or for `u64` values such as random hashes that need more than 32 separating bits. [Key Widths and Injective Downsizing](../key-widths.qmd) explains which 64-bit sets can be projected. CHM banks default to powers of two. Use [`TableBuilder::fast_range_ratios`](#sec-rust-create-flags) to size them separately.
 
 The `Chm01` limit of one solver applies to construction. Parallel CHM workers can race on the winning graph and shared context state, so the crate fixes the count at one. Queries on the finished table have no such limit.
 
@@ -135,7 +136,7 @@ impl Context {
 
 `Context::new` compares the native library's hash ABI with version 3 and opens a factory. A mismatch returns `Error::IncompatibleAbi(found)` before any factory is opened. This check matters mostly for external SDKs.
 
-`Context::builder` starts a table with these defaults: `TableMode::Chm01`, `HashFunction::MultiplyShiftRX`, `Backend::RawDog`, `VectorWidth::X16`, no compile flags, `max_concurrency(0)` and `max_solve_attempts(4096)`. The builder holds `&mut Context`, so one context cannot run two builds at once. After `compile` returns, reuse the context for the next table.
+`Context::builder` starts a table with these defaults: `TableMode::Chm01`, `HashFunction::MultiplyShiftRX`, `Backend::RawDog`, `VectorWidth::X16`, no creation or compile flags, `max_concurrency(0)` and `max_solve_attempts(4096)`. The builder holds `&mut Context`, so one context cannot run two builds at once. After `compile` returns, reuse the context for the next table.
 
 ### Ownership and threads {#sec-rust-threads}
 
@@ -157,6 +158,8 @@ The native library frees its shared components when the first factory it opened 
 | `TableBuilder::hash_function` | `HashFunction` | `MultiplyShiftRX` | Selects the CHM hash. `CompactPilot` ignores it for hashing. |
 | `TableBuilder::backend` | `Backend` | `RawDog` | Selects the code generator. |
 | `TableBuilder::vector_width` | `VectorWidth` | `X16` | Requests the number of keys per batch step. |
+| `TableBuilder::create_flags` | [`CreateFlags`](#sec-rust-create-flags) | empty | Replaces the creation flags for this build. |
+| `TableBuilder::fast_range_ratios` | Two `f64` values | `0.0, 0.0` | Sizes the first and second CHM banks in elements per key. |
 | `TableBuilder::compile_flags` | `CompileFlags` | empty | Replaces the whole flag set. A second call discards the first. |
 | `TableBuilder::max_concurrency` | `u32` | `0` | Caps `CompactPilot` construction workers. `0` selects the native default. |
 | `TableBuilder::max_solve_attempts` | `u32` | `4096` | Caps `Chm01` graph attempts. Must be positive. `CompactPilot` ignores it. |
@@ -223,6 +226,26 @@ The width counts logical keys, or [lanes]{.ph-term-tip data-ph-tip="simd-lanes"}
 
 Leave the builder at its `X16` default for batch work. `Auto` disables SIMD batches for `Chm01`. Any batch length is valid: a partial final step needs no padding.
 
+### `CreateFlags` and FastRange banks {#sec-rust-create-flags}
+
+`CreateFlags::default()` leaves the native allocation and hash choices in effect.
+Combine flags with `|`. Each pair of opposite flags is mutually exclusive.
+`TableBuilder::compile` returns `Error::HResult(0x80070057u32 as i32)` for
+conflicting flags or a flag that the solver cannot use.
+
+| Flag | Solver | Effect |
+|---|---|---|
+| `CreateFlags::PILOT_AES` | CompactPilot | Use two AES rounds for the CPU mapping. This can change slots. Choose `Backend::Auto` to allow portable lookup on CPUs without AES instructions. |
+| `CreateFlags::CACHE_SKEW`, `CreateFlags::DISABLE_CACHE_SKEW` | Chm01 | Use FastRange and force [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} on or off. |
+| `CreateFlags::LARGE_PAGES`, `CreateFlags::DISABLE_LARGE_PAGES` | Both | Request large pages even for small lookup buffers, or request ordinary pages. The OS decides which pages back the buffer. |
+
+: Creation flags for the safe crate. {#tbl-rust-create-flags}
+
+`fast_range_ratios(bank1, bank2)` takes positive ratios for `Chm01`. A zero
+asks the solver to derive that bank from the other. Two zeros restore default
+sizing. Custom ratios enable skew unless you disable it. Each new builder
+starts with the defaults, even when it reuses the same context.
+
 ### `CompileFlags` {#sec-rust-flags}
 
 `CompileFlags::default()` is empty. Combine constants with the `|` operator:
@@ -248,12 +271,13 @@ Use D32 when the index and verification entries are much larger than the last-le
 | `Table32::index` | One `u32` | Arbitrary value | None |
 | `Table64::index64` | One `u64` | Arbitrary value | `Result` |
 | `Table32::index_many`, `Table64::index_many` | Slice | Arbitrary value in each output | `Result` |
+| `Table32::index_many_streaming` | Slice of `u32` members | Arbitrary value in each output | `Result` |
 | `Table::lookup_one` | One key | `None` | `Result` |
 | `Table::lookup_exact` | Slice | `MISS` in the matching output | `Result` |
 
 : Query methods. A hit from exact lookup returns the same slot as indexing. {#tbl-rust-query}
 
-Batch methods write one `u32` to `out` for each key. The slices must have equal lengths, or the call returns `Error::LengthMismatch` and leaves `out` unchanged. Two empty slices succeed. Read `out` only after `Ok`.
+Batch methods write one `u32` to `out` for each key. The slices must have equal lengths, or the call returns `Error::LengthMismatch` and leaves `out` unchanged. Two empty slices succeed on a supported layout. Read `out` only after `Ok`.
 
 ### Unchecked index {#sec-rust-index}
 
@@ -269,6 +293,38 @@ impl Table64 {
 ```
 
 An [unchecked index]{.ph-term-tip data-ph-tip="unchecked-index"} is correct only for a key from the build set. For any other key it can return a member's slot, and with `Chm01` a value past the end of your payload array. `Table32::index` has no error channel and returns `MISS` if the native call fails. Prefer `index_many` for more than a few keys. One native call covers the whole slice, so prefetch can look past each vector boundary.
+
+### Stream 32-bit members {#sec-rust-streaming}
+
+`Table32::index_many_streaming(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error>`
+calls [`PhOnlineJitIndex32BatchStreaming`](c-online-jit.qmd#sec-jit-lookup-streaming).
+Stream64 prefetches only Bank 2 with a lead of 64 keys. Shorter calls use direct
+loads. The call leaves `index_many` unchanged.
+
+Use it for known members of a FastRange `Chm01` table with unequal banks.
+Other layouts, including banks that round to equal sizes, return
+`Error::HResult(0xe0040230u32 as i32)` even for an empty batch.
+
+```rust
+use perfecthash::{Context, CreateFlags, Error};
+
+fn main() -> Result<(), Error> {
+    let keys: Vec<u32> = (1..=257).collect();
+    let table = Context::new()?.builder()
+        .fast_range_ratios(0.5, 2.5)
+        .create_flags(CreateFlags::DISABLE_CACHE_SKEW | CreateFlags::LARGE_PAGES)
+        .compile(&keys)?;
+    let mut streamed = vec![0; keys.len()];
+    let mut checked = vec![0; keys.len()];
+    table.index_many_streaming(&keys, &mut streamed)?;
+    table.lookup_exact(&keys, &mut checked)?;
+    assert_eq!(streamed, checked);
+    assert_eq!(table.lookup_one(0)?, None);
+    Ok(())
+}
+```
+
+See `rust/perfecthash/tests/tables.rs` for comparisons at the 64-key boundary.
 
 ### Exact membership {#sec-rust-lookup}
 
@@ -473,10 +529,10 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 
 | Group | Functions |
 |---|---|
-| Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
+| Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | Create and release | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitReleaseTable` |
 | Compile | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
-| Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch` |
+| Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming` |
 | Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
 | 128-bit projection | `PhDownsizeKeys128`, `PhOnlineJitGetDownsizePlan128`, `PhFoldKey128` |
 | Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity` |
@@ -485,7 +541,15 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 
 : Functions exported by `perfecthash-sys`. {#tbl-rust-sys-functions}
 
-`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize` and `PhOnlineJitGetTableRecommendedCpuAffinity` are present when the selected SDK header declares them. The bundled build always includes them.
+`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro.
+
+The bundled build includes all the entries here. With an external SDK the header
+controls which optional functions are available. These include
+`PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`,
+`PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineJitSetFastRangeOptions`
+and `PhOnlineJitIndex32BatchStreaming`. The link probe checks each enabled
+function. Older headers can also omit AES, skew and page flags. The safe
+crate exposes the corresponding methods and constants only when supported.
 
 | Group | Types and constants |
 |---|---|
@@ -495,6 +559,7 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 | 128-bit keys | `PH_KEY128`, `PH_DOWNSIZE_PLAN128` |
 | Enumerations (as `u32`) | `PH_ONLINE_JIT_HASH_FUNCTION` with `PhOnlineJitHash*`, `PH_ONLINE_JIT_BACKEND` with `PhOnlineJitBackend*`, `PH_ONLINE_JIT_MAX_ISA` with `PhOnlineJitMaxIsa*` |
 | Create flags | `PH_ONLINE_JIT_CREATE_FLAG_*`: `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FASTRANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` |
+| Optional CPU creation flags | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` |
 | Compile flags | `PH_ONLINE_JIT_COMPILE_FLAG_*`: `STRICT_VECTOR_WIDTH`, `PREFETCH_BATCH`, `DEEP_PREFETCH_BATCH` |
 | CUDA export flags | `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*`, `PH_ONLINE_JIT_CUDA_PTX_FLAG_*`, `PH_ONLINE_JIT_CUDA_DOWNSIZE_*` |
 | Limits and versions | `PH_ONLINE_JIT_HASH_ABI_VERSION` (3), `PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS` (4096), `PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS` (128), `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (100), `PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER` |
@@ -502,7 +567,7 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 
 : Types and constants exported by `perfecthash-sys`. Structs also have `PPH_*` pointer aliases where the C header defines them. {#tbl-rust-sys-types}
 
-The bindings omit some of the C header: best-graph and FastRange bank options, large-page and cache-skew flags, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitGetScalarIndex32Function`, and tables created from device keys. The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` needs an external SDK built with CUDA.
+The bindings omit best-graph options, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitGetScalarIndex32Function` and tables created from device keys. The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` needs an external SDK built with CUDA.
 
 ### Rules the safe crate normally enforces {#sec-rust-sys-rules}
 

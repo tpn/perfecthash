@@ -11,8 +11,18 @@ from collections.abc import Buffer, Iterable
 from itertools import islice
 from typing import Literal, TypeVar, overload
 
+
+class _PhKey128(ctypes.Structure):
+    _fields_ = [("Low", ctypes.c_uint64), ("High", ctypes.c_uint64)]
+
+
 Keys = Iterable[int] | Buffer
-KeyArray = ctypes.Array[ctypes.c_uint32] | ctypes.Array[ctypes.c_uint64]
+KeyArray = (
+    ctypes.Array[ctypes.c_uint32]
+    | ctypes.Array[ctypes.c_uint64]
+    | ctypes.Array[_PhKey128]
+)
+BatchMode = Literal["index", "exact", "streaming"]
 Out = TypeVar("Out", bound=Buffer)
 
 
@@ -73,7 +83,7 @@ def _uint_view(data: Buffer, width: int) -> memoryview:
 def _coerce_key_array(
     keys: Keys,
     *,
-    key_size_bytes: Literal[4, 8],
+    key_size_bytes: Literal[4, 8, 16],
     allow_empty: bool = False,
     capacity: int | None = None,
 ) -> tuple[KeyArray, int, tuple[int, ...] | None]:
@@ -93,6 +103,8 @@ def _coerce_key_array(
             and keys.format.lstrip("@=<>!") in ("b", "B")
         )
     ):
+        if width == 16:
+            raise ValueError("expected an iterable of uint128 integers")
         view = _uint_view(keys, width)
     else:
         if isinstance(keys, memoryview):
@@ -109,10 +121,22 @@ def _coerce_key_array(
         )
         if not allow_empty:
             snapshot = tuple(validated)
-        packed = array(
-            "I" if width == 4 else "Q",
-            validated if snapshot is None else snapshot,
-        )
+        integers = validated if snapshot is None else snapshot
+        if width == 16:
+            # PH_KEY128 is two native uint64 limbs, low first on every host.
+            packed = array(
+                "Q",
+                (
+                    word
+                    for key in integers
+                    for word in (key & 0xFFFFFFFFFFFFFFFF, key >> 64)
+                ),
+            )
+            count = len(packed) // 2
+            if not count and not allow_empty:
+                raise ValueError("keys must not be empty")
+            return (_PhKey128 * count).from_buffer(packed), count, snapshot
+        packed = array("I" if width == 4 else "Q", integers)
         view = memoryview(packed)
 
     count = len(view)
@@ -150,14 +174,14 @@ class IndexBatch:
         keys: KeyArray,
         count: int,
         out: ctypes.Array[ctypes.c_uint32],
-        exact: bool,
+        mode: BatchMode,
     ) -> None:
         raise NotImplementedError
 
-    key_size_bytes: Literal[4, 8]
+    key_size_bytes: Literal[4, 8, 16]
 
     def _batch(
-        self, keys: Keys, out: Buffer | None, *, exact: bool = False
+        self, keys: Keys, out: Buffer | None, *, mode: BatchMode = "index"
     ) -> tuple[list[int] | Buffer, int]:
         self._ensure_open()
         if out is not None:
@@ -177,13 +201,14 @@ class IndexBatch:
             view = memoryview(allocated)
         if len(view) < count:
             raise ValueError(f"output buffer too small: need at least {count} elements")
-        if count:
+        # Stream64 also checks the layout on an empty batch.
+        if count or mode == "streaming":
             dest = (ctypes.c_uint32 * count).from_buffer(view)
             src, dst = ctypes.addressof(source), ctypes.addressof(dest)
             if src < dst + ctypes.sizeof(dest) and dst < src + ctypes.sizeof(source):
                 raise ValueError("input and output buffers must not overlap")
             self._ensure_open()
-            self._dispatch_batch(source, count, dest, exact)
+            self._dispatch_batch(source, count, dest, mode)
         return (allocated.tolist() if out is None else out), count
 
     @overload

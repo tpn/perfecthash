@@ -50,6 +50,8 @@ def _render(
         argv.append("--UseFastRange")
     elif request.use_bipartite_graph:
         argv.append("--UseBipartiteGraph")
+    if isinstance(request, CreateRequest) and request.use_fixed_seed1_contraction:
+        argv.append("--UseFixedSeed1Contraction")
     if request.disable_odd_seeds:
         argv.append("--DisableOddSeeds")
     if request.use_cache_skew:
