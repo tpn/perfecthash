@@ -1,0 +1,167 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+"""Portable profile fixtures and real MMAP translation when telemetry is present."""
+
+from __future__ import annotations
+
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from perfecthash import _telemetry
+from perfecthash._freethreading import is_gil_enabled
+from perfecthash.bolt.elf_symbols import Symbol, read_symbols
+from perfecthash.bolt.fdata import convert, format_profile
+from perfecthash.bolt.profiles import Profile, load_profile
+from perfecthash.cli import app
+from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord, ScopeArtifact
+
+
+def _elf(binary: Path, base: int) -> None:
+    """An ELF64 PT_LOAD, .text, .symtab (reverse locals) and .strtab."""
+    image = bytearray(1024)
+    image[:7] = b"\x7fELF\x02\x01\x01"
+    struct.pack_into("<HHIQQQ", image, 16, 2 if base else 3, 62, 1, base + 128, 64, 256)
+    struct.pack_into("<5H", image, 52, 64, 56, 1, 64, 4)
+    struct.pack_into("<II6Q", image, 64, 1, 5, 0, base, base, 1024, 1024, 4096)
+    struct.pack_into("<II4Q", image, 320, 0, 1, 6, base + 128, 128, 128)
+    struct.pack_into("<II4QIIQQ", image, 384, 0, 2, 0, 0, 512, 96, 3, 3, 8, 24)
+    struct.pack_into("<II4Q", image, 448, 0, 3, 0, 0, 608, 16)
+    for i, va in enumerate((160, 128, 192), 1):
+        local = i != 3
+        struct.pack_into(
+            "<IBBHQQ",
+            image,
+            512 + 24 * i,
+            1 if local else 7,
+            2 if local else 18,
+            0,
+            1,
+            base + va,
+            32,
+        )
+    image[608:620] = b"\0local\0main\0"
+    binary.write_bytes(image)
+
+
+@pytest.mark.parametrize("base", [0, 0x400000])
+@pytest.mark.parametrize("encoding", [0, 1])
+def test_scope_cli(tmp_path: Path, base: int, encoding: int) -> None:
+    binary, trace, output = (tmp_path / n for n in ("demo", "events", "out.fdata"))
+    _elf(binary, base)
+    symbols = read_symbols(binary)
+    assert [s.bolt_name for s in symbols] == ["local/1", "local/2", "main"]
+    load = 0 if base else 0x80000000
+    scope = ScopeArtifact(
+        [ModuleRecord(0, 10, "other"), ModuleRecord(load, 1024, "/bin/demo")],
+        [FunctionRecord(1, 4, 0, "main")]
+        + [FunctionRecord(load + s.va, s.size, 1, s.name) for s in symbols],
+    )
+    scope.append_epoch([100, 2, 1, 0])
+    scope.append_epoch([5, 0, 4, 6])
+    scope.write(trace, encoding=encoding)
+    runner = CliRunner()
+    options = ["--binary", str(binary), "-o", str(output), "--workers", "4"]
+    args = ["bolt", "fdata", str(trace), *options]
+    result = runner.invoke(app, [*args, "--require-nogil"])
+    assert result.exit_code == (2 if is_gil_enabled() else 0), result.output
+    assert runner.invoke(app, args).exit_code == 0
+    alias = runner.invoke(app, ["bolt", "fdata", "--perf-data", str(trace), *options])
+    assert alias.exit_code == 0, alias.output
+    assert output.read_bytes() == b"no_lbr\n1 local/1 0 2\n1 local/2 0 5\n1 main 0 6\n"
+    result = runner.invoke(
+        app, ["bolt", "order", str(trace), *options, "--strategy", "frequency"]
+    )
+    assert result.exit_code == 0, result.output
+    assert output.read_text().splitlines() == ["main", "local"]
+    assert runner.invoke(app, [*args, "--perf-data", str(trace)]).exit_code == 2
+    with pytest.raises(ValueError, match="overwrite"):
+        convert(trace, binary, binary, 1)
+
+
+def test_branch_format() -> None:
+    symbols = (Symbol("init", 0, 123, "init/1"), Symbol("a b", 128, 45, "a b\\c"))
+    edges = struct.pack("@IIIIQQ", 0, 0x3A, 1, 0xB, 123, 9)
+    edges += struct.pack("@IIIIQQ", 1, 16, 0, 0, 1, 0)
+    profile = Profile(symbols, (), edges)
+    for workers in (1, 2, 16):
+        count, data = format_profile(profile, workers)
+        assert count == 2
+        assert b"".join(data) == (
+            b"1 init/1 3a 1 a\\ b\\\\c b 9 123\n1 a\\ b\\\\c 10 1 init/1 0 0 1\n"
+        )
+
+
+def test_invalid_input(tmp_path: Path) -> None:
+    image = tmp_path / "bad"
+    image.write_bytes(b"not a trace")
+    with pytest.raises(ValueError, match="PHSCOPE1"):
+        load_profile(image, image, 1)
+    with pytest.raises(ValueError, match="ELF64"):
+        read_symbols(image)
+    _elf(image, 0)
+    image.write_bytes(image.read_bytes()[:550])
+    with pytest.raises(ValueError, match="symbol"):
+        read_symbols(image)
+    with pytest.raises(ValueError, match="workers"):
+        load_profile(image, image, 65)
+
+
+def test_pe_order(tmp_path: Path) -> None:
+    binary, trace, output = (tmp_path / n for n in ("app.exe", "trace", "order"))
+    binary.write_bytes(b"MZ" + bytes(58) + struct.pack("<I4s20xH", 64, b"PE", 0x20B))
+    scope = ScopeArtifact(
+        [ModuleRecord(0, 512, r"C:\bin\APP.EXE")],
+        [FunctionRecord(128, 20, 0, "?Run@@YAXXZ"), FunctionRecord(160, 16, 0, "_C")],
+    )
+    scope.append_epoch([10, 1])
+    scope.write(trace)
+    result = CliRunner().invoke(
+        app,
+        [
+            "bolt",
+            "order",
+            str(trace),
+            "--binary",
+            str(binary),
+            "--format",
+            "msvc",
+            "-o",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert output.read_text().splitlines() == ["?Run@@YAXXZ", "C"]
+    with pytest.raises(ValueError, match="ELF"):
+        convert(trace, binary, output, 1)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or _telemetry.find_telemetry_library_path() is None,
+    reason="requires Linux native perf ingestion",
+)
+@pytest.mark.parametrize("base", [0, 0x400000])
+@pytest.mark.parametrize("lbr", [True, False])
+def test_perf_mmap(tmp_path: Path, base: int, lbr: bool) -> None:
+    binary, trace, output = (tmp_path / n for n in ("demo", "perf.data", "out"))
+    _elf(binary, base)
+    load = base or 0x90000000
+    path = bytes(binary.resolve()) + b"\0"
+    data = struct.pack("<IHHIIQQQ", 1, 2, 40 + len(path), 1, 1, load, 1024, 0) + path
+    for time in (100, 10_000_100):
+        if lbr:
+            data += struct.pack("<IHH5Q", 9, 2, 48, time, 1, load + 143, load + 192, 1)
+        else:
+            data += struct.pack("<IHH2Q", 9, 2, 24, load + 194, time)
+    header = struct.pack("<8s6Q48x", b"PERFILE2", 104, 96, 104, 96, 200, len(data))
+    attr = struct.pack("<II16xQ40xQ16x", 0, 80, (2048 if lbr else 1) | 4, 17)
+    trace.write_bytes(header + attr + data)
+    assert load_profile(trace, binary, 2).epochs == ({2: 1}, {2: 1})
+    for workers in (1, 4):
+        assert convert(trace, binary, output, workers) == 1
+        assert output.read_bytes() == (
+            b"1 local/1 f 1 main 0 2 2\n" if lbr else b"no_lbr\n1 main 0 2\n"
+        )
