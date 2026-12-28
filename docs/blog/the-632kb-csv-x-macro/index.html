@@ -81,8 +81,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-c5e0b5ec7eb8fef26e731851577afc74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../../site_libs/bootstrap/bootstrap-dark-0d007d150fc98dd33a3fffadc442ddd6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-b82e97665cdf0cece7eced4e13f47035.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-84667f8cbbc1a3818391b3902cc8da9b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -114,7 +114,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../../assets/ph-tooltips.js" defer=""></script>
 <script src="../../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../../assets/ph-url-state.js" defer=""></script>
-<script src="../../assets/ph-lightbox.js" defer=""></script>
+<script src="../../assets/ph-image-lightbox.js" defer=""></script>
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -148,7 +148,6 @@ window.Quarto = {
 
 <link rel="stylesheet" href="../../assets/comic-mono.css">
 <link rel="stylesheet" href="../../assets/ph-tooltips.css">
-<link rel="stylesheet" href="../../assets/ph-blog.css">
 <meta property="og:title" content="6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header – PerfectHash">
 <meta property="og:description" content="Proving that unassisted humans are every bit as capable of shipping abhorrent, instruction-cache-melting slop as autonomous agents, we dissect PerfectHash’s 632 KB February 2020 CSV X-macro against 27 open-source codebases and hand the ELF disassembly to four frontier models.">
 <meta property="og:image" content="https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/blog-hero.png">
@@ -541,7 +540,7 @@ window.Quarto = {
 <section id="three-models-zero-cross-talk-one-shared-hallucination-of-bespoke-luxury-commas" class="level2">
 <h2 class="anchored" data-anchor-id="three-models-zero-cross-talk-one-shared-hallucination-of-bespoke-luxury-commas">Three Models, Zero Cross-Talk, One Shared Hallucination of Bespoke Luxury Commas</h2>
 <p>Before we walk through the source and disassembly line by line, here is what happened when we locked Carbon, Astra 6.3 Ultra, and Fable 5.2 in isolated blind rooms, forbade them from reading each other’s prompts or drafts, pointed all three at <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateBestCsv.h"><code>src/PerfectHash/*Csv*.h</code></a> and <code>libPerfectHash.so</code>, and asked each model to render the “vibe” of Trent’s CSV writer using its preferred frontier image generator (locking SHA-256 digests before reveal).</p>
-<p>Without a single word of coordination, all three models independently fixated on the exact same crime in the disassembly: treating individual <code>0x2c</code> ASCII commas like priceless luxury artifacts. <em>(Click any illustration to open the full-resolution modal viewer and toggle <code>1:1 Actual Pixels</code> to read the placards.)</em></p>
+<p>Without a single word of coordination, all three models independently fixated on the exact same crime in the disassembly: treating individual <code>0x2c</code> ASCII commas like priceless luxury artifacts. <em>(Click any illustration to open the full-resolution modal viewer and use <code>Zoom In</code> / <code>1:1 Actual Pixels</code> to inspect the placards.)</em></p>
 <div class="ph-blind-gallery">
   <figure class="ph-blind-figure figure">
     <img src="carbon-take.png" data-ph-lightbox="true" alt="Carbon's blind take: isometric semiconductor cleanroom cutaway contrasting a tiny 25.6 KB Chm01 Swiss watch mechanism under glass against a towering 632 KB BulkCreateBestCsv.h monolith with 398 KB of spacebar and a steam press firing brass commas into an overflowing 32 KiB L1i cache." class="figure-img">
