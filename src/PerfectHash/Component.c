@@ -161,6 +161,61 @@ CreateGlobalComponent(
 }
 
 //
+// QueryInterface can expose the same object as IUnknown or IClassFactory.
+// Each needs its own typed vtable. Keep two stable views and their shared
+// owner in the allocation after the concrete object. This leaves all
+// component sizes, field offsets and primary vtables unchanged.
+//
+
+typedef struct _COMPONENT_VIEWS {
+    PIUNKNOWN_VTBL Unknown;
+    PICLASSFACTORY_VTBL ClassFactory;
+    PCOMPONENT Owner;
+} COMPONENT_VIEWS, *PCOMPONENT_VIEWS;
+
+static
+HRESULT
+QueryComponentView(
+    _In_ PCOMPONENT Component,
+    _In_ REFIID InterfaceId,
+    _COM_Outptr_ PVOID *Interface
+    )
+{
+    //
+    // Compiled tables override QueryInterface to expose JIT interfaces.
+    //
+
+    if (Component->Id == PerfectHashTableInterfaceId) {
+        PPERFECT_HASH_TABLE Table = (PPERFECT_HASH_TABLE)Component;
+
+        return Table->Vtbl->QueryInterface(Table, InterfaceId, Interface);
+    }
+
+    return ComponentQueryInterface(Component, InterfaceId, Interface);
+}
+
+#define VIEW_OWNER(Address, Field) \
+    CONTAINING_RECORD(Address, COMPONENT_VIEWS, Field)->Owner
+
+DEFINE_COMPONENT_METHODS(UnknownView,
+                         PIUNKNOWN,
+                         VIEW_OWNER(Self, Unknown),
+                         QueryComponentView)
+
+DEFINE_COMPONENT_METHODS(FactoryView,
+                         PICLASSFACTORY,
+                         VIEW_OWNER(Self, ClassFactory),
+                         QueryComponentView)
+
+static IUNKNOWN_VTBL UnknownViewVtbl = {
+    COMPONENT_METHODS(UnknownView),
+};
+
+static ICLASSFACTORY_VTBL FactoryViewVtbl = {
+    COMPONENT_METHODS(FactoryView),
+};
+
+//
 // Component functions.
 //
 
@@ -173,9 +228,9 @@ CreateComponent(
 {
     PVOID Interface;
     SIZE_T AllocSize;
+    PCOMPONENT_VIEWS Views;
     HRESULT Result;
     HANDLE HeapHandle;
-    PIUNKNOWN Unknown;
     USHORT InterfaceOffset;
     SIZE_T Index;
     SIZE_T NumberOfFunctions;
@@ -203,13 +258,20 @@ CreateComponent(
 
     AllocSize = ComponentSizes[Id];
 
-    Component = (PCOMPONENT)HeapAlloc(HeapHandle, HEAP_ZERO_MEMORY, AllocSize);
+    Component = (PCOMPONENT)HeapAlloc(HeapHandle,
+                                      HEAP_ZERO_MEMORY,
+                                      AllocSize + sizeof(*Views));
     if (!Component) {
         SYS_ERROR(HeapAlloc);
         TlsContext->LastError = GetLastError();
         TlsContext->LastResult = E_OUTOFMEMORY;
         return NULL;
     }
+
+    Views = (PCOMPONENT_VIEWS)RtlOffsetToPointer(Component, AllocSize);
+    Views->Unknown = &UnknownViewVtbl;
+    Views->ClassFactory = &FactoryViewVtbl;
+    Views->Owner = Component;
 
     Component->Id = Id;
     Component->SizeOfStruct = (ULONG)AllocSize;
@@ -253,10 +315,9 @@ CreateComponent(
     // the initializer fails.  Ditto for incrementing the component count.
     //
 
-    Unknown = &Component->Unknown;
-    ASSERT(Unknown->ReferenceCount == 0);
-    Unknown->Vtbl->AddRef(Unknown);
-    ASSERT(Unknown->ReferenceCount == 1);
+    ASSERT(Component->ReferenceCount == 0);
+    ComponentAddRef(Component);
+    ASSERT(Component->ReferenceCount == 1);
 
     if (InterlockedIncrement(&ComponentCount) == 1) {
 
@@ -298,15 +359,13 @@ CreateComponent(
             if (AcquiredGlobalLock) {
                 ReleaseGlobalComponentsLockExclusive();
             }
-            Unknown->Vtbl->Release(Unknown);
+            ComponentRelease(Component);
             Component = NULL;
         }
     }
 
     return Component;
 }
-
-COMPONENT_QUERY_INTERFACE ComponentQueryInterface;
 
 _Use_decl_annotations_
 HRESULT
@@ -316,8 +375,7 @@ ComponentQueryInterface(
     PVOID *Interface
     )
 {
-    BOOLEAN Match;
-    PIUNKNOWN Unknown;
+    PCOMPONENT_VIEWS Views;
     PCOMPONENT NewComponent;
     PERFECT_HASH_INTERFACE_ID Id;
 
@@ -346,45 +404,35 @@ ComponentQueryInterface(
     }
 
     //
-    // Fast-path: return self if ID matches current component ID or the request
-    // is for IUnknown or IClassFactory (which all of our components support).
+    // Preserve the original address for the primary interface and one
+    // canonical address per base interface for the object's lifetime.
     //
 
-    Match = (
-        Id == Component->Id                         ||
-        Id == PerfectHashIUnknownInterfaceId        ||
-        Id == PerfectHashIClassFactoryInterfaceId
-    );
-
-    if (Match) {
-        Unknown = &Component->Unknown;
-        *Interface = Unknown;
-        Unknown->Vtbl->AddRef(Unknown);
+    if (Id == Component->Id) {
+        *Interface = Component;
+    } else if (Id == PerfectHashIUnknownInterfaceId ||
+               Id == PerfectHashIClassFactoryInterfaceId) {
+        Views = (PCOMPONENT_VIEWS)RtlOffsetToPointer(
+            Component,
+            ComponentSizes[Component->Id]
+        );
+        if (Id == PerfectHashIUnknownInterfaceId) {
+            *Interface = &Views->Unknown;
+        } else {
+            *Interface = &Views->ClassFactory;
+        }
+    } else {
+        NewComponent = CreateComponent(Id, NULL);
+        if (!NewComponent) {
+            return E_OUTOFMEMORY;
+        }
+        *Interface = NewComponent;
         return S_OK;
     }
 
-    //
-    // Create a new instance of the requested interface.
-    //
-    // (Should we support this, or should we force creation of new objects
-    //  to go through CreateInstance()?)
-    //
-
-    NewComponent = CreateComponent(Id, NULL);
-    if (!NewComponent) {
-        return E_OUTOFMEMORY;
-    }
-
-    //
-    // Update the caller's pointer and return success.
-    //
-
-    *Interface = NewComponent;
-
+    ComponentAddRef(Component);
     return S_OK;
 }
-
-COMPONENT_ADD_REF ComponentAddRef;
 
 _Use_decl_annotations_
 ULONG
@@ -400,8 +448,6 @@ ComponentAddRef(
 
     return (ULONG)Count;
 }
-
-COMPONENT_RELEASE ComponentRelease;
 
 _Use_decl_annotations_
 ULONG
@@ -499,8 +545,6 @@ ComponentRelease(
     return (ULONG)RefCount;
 }
 
-COMPONENT_CREATE_INSTANCE ComponentCreateInstance;
-
 _Use_decl_annotations_
 HRESULT
 ComponentCreateInstance(
@@ -510,7 +554,6 @@ ComponentCreateInstance(
     PVOID *Interface
     )
 {
-    PIUNKNOWN Unknown;
     HRESULT Result = S_OK;
     PERFECT_HASH_INTERFACE_ID Id;
     PCOMPONENT NewComponent = NULL;
@@ -588,8 +631,7 @@ ComponentCreateInstance(
         // count to reflect the new reference being obtained by the caller.
         //
 
-        Unknown = &NewComponent->Unknown;
-        Unknown->Vtbl->AddRef(Unknown);
+        ComponentAddRef(NewComponent);
 
     } else {
 
@@ -637,8 +679,6 @@ End:
 
     return Result;
 }
-
-COMPONENT_LOCK_SERVER ComponentLockServer;
 
 _Use_decl_annotations_
 HRESULT

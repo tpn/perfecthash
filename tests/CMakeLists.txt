@@ -76,6 +76,13 @@ if(NOT CARGO_EXECUTABLE)
     set(CARGO_EXECUTABLE "")
 endif()
 
+add_executable(perfecthash_component_callbacks ComponentCallbacksTest.c)
+perfecthash_apply_common_definitions(perfecthash_component_callbacks)
+set_target_properties(perfecthash_component_callbacks PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(perfecthash_component_callbacks PRIVATE PerfectHash)
+add_test(NAME perfecthash.component.callbacks COMMAND perfecthash_component_callbacks)
+set_tests_properties(perfecthash.component.callbacks PROPERTIES LABELS fast)
+
 add_executable(perfecthash_unit_tests
     ContextTest.c
     PerfectHashArgvTests.cpp

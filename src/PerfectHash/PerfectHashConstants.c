@@ -1274,11 +1274,35 @@ const SHORT GlobalComponentsInterfaceOffsets[] = {
 };
 VERIFY_ARRAY_SIZE(GlobalComponentsInterfaceOffsets);
 
-extern COMPONENT_QUERY_INTERFACE ComponentQueryInterface;
-extern COMPONENT_ADD_REF ComponentAddRef;
-extern COMPONENT_RELEASE ComponentRelease;
-extern COMPONENT_CREATE_INSTANCE ComponentCreateInstance;
-extern COMPONENT_LOCK_SERVER ComponentLockServer;
+#define DEFINE_PRIMARY_METHODS(Name, Type)                              \
+    DEFINE_COMPONENT_METHODS(Name, Type, (PCOMPONENT)Self,              \
+                             ComponentQueryInterface)
+
+//
+// The lifecycle arrays take PCOMPONENT. Call each implementation directly
+// with the corresponding concrete pointer, including PGRAPH for GraphCu.
+//
+
+#define DEFINE_COMPONENT_LIFECYCLE(Name, Type)                          \
+static                                                                  \
+HRESULT                                                                 \
+STDAPICALLTYPE                                                          \
+Name##ComponentInitialize(                                              \
+    _In_ PCOMPONENT Component                                           \
+    )                                                                   \
+{                                                                       \
+    return Name##Initialize((Type)Component);                           \
+}                                                                       \
+                                                                        \
+static                                                                  \
+VOID                                                                    \
+STDAPICALLTYPE                                                          \
+Name##ComponentRundown(                                                 \
+    _In_ _Post_invalid_ PCOMPONENT Component                            \
+    )                                                                   \
+{                                                                       \
+    Name##Rundown((Type)Component);                                     \
+}
 
 //
 // Define a helper macro for catching compile-time errors where additional vtbl
@@ -1295,12 +1319,10 @@ extern COMPONENT_LOCK_SERVER ComponentLockServer;
 // IUnknown
 //
 
+DEFINE_PRIMARY_METHODS(IUnknownComponent, PIUNKNOWN)
+
 const IUNKNOWN_VTBL IUnknownInterface = {
-    (PIUNKNOWN_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PIUNKNOWN_ADD_REF)&ComponentAddRef,
-    (PIUNKNOWN_RELEASE)&ComponentRelease,
-    (PIUNKNOWN_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PIUNKNOWN_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(IUnknownComponent),
 };
 VERIFY_VTBL_SIZE(IUNKNOWN, 0);
 
@@ -1308,12 +1330,10 @@ VERIFY_VTBL_SIZE(IUNKNOWN, 0);
 // IClassFactory
 //
 
+DEFINE_PRIMARY_METHODS(IClassFactoryComponent, PICLASSFACTORY)
+
 const ICLASSFACTORY_VTBL IClassFactoryInterface = {
-    (PICLASSFACTORY_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PICLASSFACTORY_ADD_REF)&ComponentAddRef,
-    (PICLASSFACTORY_RELEASE)&ComponentRelease,
-    (PICLASSFACTORY_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PICLASSFACTORY_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(IClassFactoryComponent),
 };
 VERIFY_VTBL_SIZE(ICLASSFACTORY, 0);
 
@@ -1321,12 +1341,11 @@ VERIFY_VTBL_SIZE(ICLASSFACTORY, 0);
 // PerfectHashKeys
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashKeysComponent, PPERFECT_HASH_KEYS)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashKeys, PPERFECT_HASH_KEYS)
+
 const PERFECT_HASH_KEYS_VTBL PerfectHashKeysInterface = {
-    (PPERFECT_HASH_KEYS_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_KEYS_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_KEYS_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_KEYS_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_KEYS_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashKeysComponent),
     &PerfectHashKeysLoad,
     &PerfectHashKeysGetFlags,
     &PerfectHashKeysGetAddress,
@@ -1339,12 +1358,11 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_KEYS, 5);
 // PerfectHashContext
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashContextComponent, PPERFECT_HASH_CONTEXT)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashContext, PPERFECT_HASH_CONTEXT)
+
 const PERFECT_HASH_CONTEXT_VTBL PerfectHashContextInterface = {
-    (PPERFECT_HASH_CONTEXT_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_CONTEXT_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_CONTEXT_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_CONTEXT_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_CONTEXT_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashContextComponent),
     &PerfectHashContextSetMaximumConcurrency,
     &PerfectHashContextGetMaximumConcurrency,
     &PerfectHashContextSetBaseOutputDirectory,
@@ -1369,12 +1387,11 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_CONTEXT, 12);
 // PerfectHashTable
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashTableComponent, PPERFECT_HASH_TABLE)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashTable, PPERFECT_HASH_TABLE)
+
 const PERFECT_HASH_TABLE_VTBL PerfectHashTableInterface = {
-    (PPERFECT_HASH_TABLE_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_TABLE_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_TABLE_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_TABLE_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_TABLE_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashTableComponent),
     &PerfectHashTableCreate,
     &PerfectHashTableLoad,
     &PerfectHashTableGetFlags,
@@ -1404,12 +1421,11 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_TABLE, 22);
 // Rtl
 //
 
+DEFINE_PRIMARY_METHODS(RtlComponent, PRTL)
+DEFINE_COMPONENT_LIFECYCLE(Rtl, PRTL)
+
 const RTL_VTBL RtlInterface = {
-    (PRTL_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PRTL_ADD_REF)&ComponentAddRef,
-    (PRTL_RELEASE)&ComponentRelease,
-    (PRTL_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PRTL_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(RtlComponent),
     &RtlGenerateRandomBytes,
     &RtlPrintSysError,
     &RtlCreateBuffer,
@@ -1434,12 +1450,11 @@ VERIFY_VTBL_SIZE(RTL, 12);
 // Allocator
 //
 
+DEFINE_PRIMARY_METHODS(AllocatorComponent, PALLOCATOR)
+DEFINE_COMPONENT_LIFECYCLE(Allocator, PALLOCATOR)
+
 const ALLOCATOR_VTBL AllocatorInterface = {
-    (PALLOCATOR_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PALLOCATOR_ADD_REF)&ComponentAddRef,
-    (PALLOCATOR_RELEASE)&ComponentRelease,
-    (PALLOCATOR_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PALLOCATOR_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(AllocatorComponent),
     &AllocatorMalloc,
     &AllocatorCalloc,
     &AllocatorReAlloc,
@@ -1466,12 +1481,11 @@ VERIFY_VTBL_SIZE(ALLOCATOR, 18);
 // PerfectHashFile
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashFileComponent, PPERFECT_HASH_FILE)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashFile, PPERFECT_HASH_FILE)
+
 const PERFECT_HASH_FILE_VTBL PerfectHashFileInterface = {
-    (PPERFECT_HASH_FILE_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_FILE_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_FILE_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_FILE_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_FILE_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashFileComponent),
     &PerfectHashFileLoad,
     &PerfectHashFileCreate,
     &PerfectHashFileGetFlags,
@@ -1496,12 +1510,11 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_FILE, 12);
 // PerfectHashPath
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashPathComponent, PPERFECT_HASH_PATH)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashPath, PPERFECT_HASH_PATH)
+
 const PERFECT_HASH_PATH_VTBL PerfectHashPathInterface = {
-    (PPERFECT_HASH_PATH_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_PATH_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_PATH_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_PATH_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_PATH_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashPathComponent),
     &PerfectHashPathCopy,
     &PerfectHashPathCreate,
     &PerfectHashPathReset,
@@ -1520,12 +1533,11 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_PATH, 5 + 1);
 // PerfectHashDirectory
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashDirectoryComponent, PPERFECT_HASH_DIRECTORY)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashDirectory, PPERFECT_HASH_DIRECTORY)
+
 const PERFECT_HASH_DIRECTORY_VTBL PerfectHashDirectoryInterface = {
-    (PPERFECT_HASH_DIRECTORY_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_DIRECTORY_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_DIRECTORY_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_DIRECTORY_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_DIRECTORY_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashDirectoryComponent),
     &PerfectHashDirectoryOpen,
     &PerfectHashDirectoryCreate,
     &PerfectHashDirectoryGetFlags,
@@ -1548,12 +1560,11 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_DIRECTORY, 4 + 5);
 // GuardedList
 //
 
+DEFINE_PRIMARY_METHODS(GuardedListComponent, PGUARDED_LIST)
+DEFINE_COMPONENT_LIFECYCLE(GuardedList, PGUARDED_LIST)
+
 const GUARDED_LIST_VTBL GuardedListInterface = {
-    (PGUARDED_LIST_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PGUARDED_LIST_ADD_REF)&ComponentAddRef,
-    (PGUARDED_LIST_RELEASE)&ComponentRelease,
-    (PGUARDED_LIST_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PGUARDED_LIST_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(GuardedListComponent),
     &GuardedListIsEmpty,
     &GuardedListQueryDepth,
     &GuardedListInsertHead,
@@ -1575,11 +1586,7 @@ VERIFY_VTBL_SIZE(GUARDED_LIST, 10);
 //
 
 const GUARDED_LIST_VTBL GuardedListTsxInterface = {
-    (PGUARDED_LIST_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PGUARDED_LIST_ADD_REF)&ComponentAddRef,
-    (PGUARDED_LIST_RELEASE)&ComponentRelease,
-    (PGUARDED_LIST_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PGUARDED_LIST_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(GuardedListComponent),
     &GuardedListIsEmptyTsx,
     &GuardedListQueryDepthTsx,
     &GuardedListInsertHeadTsx,
@@ -1604,12 +1611,11 @@ VERIFY_VTBL_SIZE(GUARDED_LIST, 10);
 // Graph
 //
 
+DEFINE_PRIMARY_METHODS(GraphComponent, PGRAPH)
+DEFINE_COMPONENT_LIFECYCLE(Graph, PGRAPH)
+
 GRAPH_VTBL GraphInterface = {
-    (PGRAPH_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PGRAPH_ADD_REF)&ComponentAddRef,
-    (PGRAPH_RELEASE)&ComponentRelease,
-    (PGRAPH_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PGRAPH_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(GraphComponent),
     &GraphSetInfo,
     &GraphEnterSolvingLoop,
     &GraphVerify,
@@ -1650,12 +1656,10 @@ GRAPH_IS_ACYCLIC GraphCuIsAcyclic;
 GRAPH_ASSIGN GraphCuAssign;
 GRAPH_VERIFY GraphCuVerify;
 
+DEFINE_COMPONENT_LIFECYCLE(GraphCu, PGRAPH)
+
 GRAPH_CU_VTBL GraphCuInterface = {
-    (PGRAPH_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PGRAPH_ADD_REF)&ComponentAddRef,
-    (PGRAPH_RELEASE)&ComponentRelease,
-    (PGRAPH_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PGRAPH_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(GraphComponent),
     &GraphSetInfo,
     &GraphEnterSolvingLoop,
     &GraphCuVerify,
@@ -1680,12 +1684,13 @@ VERIFY_VTBL_SIZE(GRAPH_CU, 15);
 // Cu
 //
 
+DEFINE_PRIMARY_METHODS(CuComponent, PCU)
+#ifdef PH_USE_CUDA
+DEFINE_COMPONENT_LIFECYCLE(Cu, PCU)
+#endif
+
 CU_VTBL CuInterface = {
-    (PCU_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PCU_ADD_REF)&ComponentAddRef,
-    (PCU_RELEASE)&ComponentRelease,
-    (PCU_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PCU_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(CuComponent),
     &LoadCuDeviceAttributes,
 };
 VERIFY_VTBL_SIZE(CU, 1);
@@ -1694,12 +1699,11 @@ VERIFY_VTBL_SIZE(CU, 1);
 // Rng
 //
 
+DEFINE_PRIMARY_METHODS(RngComponent, PRNG)
+DEFINE_COMPONENT_LIFECYCLE(Rng, PRNG)
+
 RNG_VTBL RngInterface = {
-    (PRNG_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PRNG_ADD_REF)&ComponentAddRef,
-    (PRNG_RELEASE)&ComponentRelease,
-    (PRNG_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PRNG_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(RngComponent),
     &RngInitializePseudo,
     &RngGenerateRandomBytes,
     &RngGetCurrentOffset,
@@ -1710,12 +1714,11 @@ VERIFY_VTBL_SIZE(RNG, 3);
 // PerfectHashOnline
 //
 
+DEFINE_PRIMARY_METHODS(PerfectHashOnlineComponent, PPERFECT_HASH_ONLINE)
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashOnline, PPERFECT_HASH_ONLINE)
+
 const PERFECT_HASH_ONLINE_VTBL PerfectHashOnlineInterface = {
-    (PPERFECT_HASH_ONLINE_QUERY_INTERFACE)&ComponentQueryInterface,
-    (PPERFECT_HASH_ONLINE_ADD_REF)&ComponentAddRef,
-    (PPERFECT_HASH_ONLINE_RELEASE)&ComponentRelease,
-    (PPERFECT_HASH_ONLINE_CREATE_INSTANCE)&ComponentCreateInstance,
-    (PPERFECT_HASH_ONLINE_LOCK_SERVER)&ComponentLockServer,
+    COMPONENT_METHODS(PerfectHashOnlineComponent),
     &PerfectHashOnlineCreateTableFromKeys,
     &PerfectHashOnlineCompileTable,
 };
@@ -1765,31 +1768,31 @@ const PCOMPONENT_INITIALIZE ComponentInitializeRoutines[] = {
     NULL, // IUnknown
     NULL, // IClassFactory
 
-    (PCOMPONENT_INITIALIZE)&PerfectHashKeysInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashContextInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashTableInitialize,
-    (PCOMPONENT_INITIALIZE)&RtlInitialize,
-    (PCOMPONENT_INITIALIZE)&AllocatorInitialize,
+    PerfectHashKeysComponentInitialize,
+    PerfectHashContextComponentInitialize,
+    PerfectHashTableComponentInitialize,
+    RtlComponentInitialize,
+    AllocatorComponentInitialize,
 #ifdef PH_ONLINE_ONLY
     NULL,
     NULL,
     NULL,
 #else
-    (PCOMPONENT_INITIALIZE)&PerfectHashFileInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashPathInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashDirectoryInitialize,
+    PerfectHashFileComponentInitialize,
+    PerfectHashPathComponentInitialize,
+    PerfectHashDirectoryComponentInitialize,
 #endif
-    (PCOMPONENT_INITIALIZE)&GuardedListInitialize,
-    (PCOMPONENT_INITIALIZE)&GraphInitialize,
+    GuardedListComponentInitialize,
+    GraphComponentInitialize,
 #ifdef PH_USE_CUDA
-    (PCOMPONENT_INITIALIZE)&GraphCuInitialize,
-    (PCOMPONENT_INITIALIZE)&CuInitialize,
+    GraphCuComponentInitialize,
+    CuComponentInitialize,
 #else
     NULL,
     NULL,
 #endif
-    (PCOMPONENT_INITIALIZE)&RngInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashOnlineInitialize,
+    RngComponentInitialize,
+    PerfectHashOnlineComponentInitialize,
 
     NULL,
 };
@@ -1801,31 +1804,31 @@ const PCOMPONENT_RUNDOWN ComponentRundownRoutines[] = {
     NULL, // IUnknown
     NULL, // IClassFactory
 
-    (PCOMPONENT_RUNDOWN)&PerfectHashKeysRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashContextRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashTableRundown,
-    (PCOMPONENT_RUNDOWN)&RtlRundown,
-    (PCOMPONENT_RUNDOWN)&AllocatorRundown,
+    PerfectHashKeysComponentRundown,
+    PerfectHashContextComponentRundown,
+    PerfectHashTableComponentRundown,
+    RtlComponentRundown,
+    AllocatorComponentRundown,
 #ifdef PH_ONLINE_ONLY
     NULL,
     NULL,
     NULL,
 #else
-    (PCOMPONENT_RUNDOWN)&PerfectHashFileRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashPathRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashDirectoryRundown,
+    PerfectHashFileComponentRundown,
+    PerfectHashPathComponentRundown,
+    PerfectHashDirectoryComponentRundown,
 #endif
-    (PCOMPONENT_RUNDOWN)&GuardedListRundown,
-    (PCOMPONENT_RUNDOWN)&GraphRundown,
+    GuardedListComponentRundown,
+    GraphComponentRundown,
 #ifdef PH_USE_CUDA
-    (PCOMPONENT_RUNDOWN)&GraphCuRundown,
-    (PCOMPONENT_RUNDOWN)&CuRundown,
+    GraphCuComponentRundown,
+    CuComponentRundown,
 #else
     NULL,
     NULL,
 #endif
-    (PCOMPONENT_RUNDOWN)&RngRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashOnlineRundown,
+    RngComponentRundown,
+    PerfectHashOnlineComponentRundown,
 
     NULL,
 };
