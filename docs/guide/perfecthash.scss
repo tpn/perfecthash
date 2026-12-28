@@ -126,6 +126,123 @@ $code-block-border-left: #0b7285;
   }
 }
 
+// Unify desktop/widescreen page layouts onto centered content with non-wrapping LHS sidebars.
+@media (min-width: 992px) {
+  nav#quarto-sidebar.sidebar.sidebar-navigation:not(.rollup) {
+    background-color: transparent;
+    border-right: 1px solid $border-color !important;
+    padding-left: 0.35rem;
+  }
+
+  #quarto-sidebar {
+    > * {
+      padding-right: 0.85rem;
+    }
+
+    .sidebar-menu-container {
+      min-width: 0;
+    }
+
+    .sidebar-item {
+      font-size: 0.9rem;
+      line-height: 1.38;
+    }
+
+    .sidebar-section .sidebar-item {
+      font-size: 0.875rem;
+    }
+
+    .sidebar-item-container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+    }
+
+    .sidebar-item-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  // 1. Sidebar chapters (with RHS On-this-page TOC): symmetric left/right 1fr outer margins.
+  body.nav-sidebar.floating:not(.fullcontent) #quarto-content.page-columns {
+    grid-template-columns:
+      [screen-start] 1.5rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset] 330px
+      [body-start] 1.75rem
+      [body-content-start] minmax(0, 880px)
+      [body-content-end] 1.75rem
+      [body-end body-end-outset] 230px
+      [page-end-inset page-end] 1fr
+      [screen-end-inset] 1.5rem
+      [screen-end];
+  }
+
+  // 2. Sidebar chapters with toc: false (fullcontent): symmetric left/right 1fr outer margins.
+  body.nav-sidebar.floating.fullcontent #quarto-content.page-columns {
+    grid-template-columns:
+      [screen-start] 1.5rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset] 330px
+      [body-start] 1.75rem
+      [body-content-start] minmax(0, 920px)
+      [body-content-end body-end body-end-outset page-end-inset page-end] 1fr
+      [screen-end-inset] 1.5rem
+      [screen-end];
+  }
+
+  // 3. No-sidebar article chapters with RHS TOC (e.g., FAQs, Glossary): center [article + TOC].
+  body:not(.nav-sidebar):not(.fullcontent) #quarto-content.page-layout-article.page-columns {
+    grid-template-columns:
+      [screen-start] 1.5rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset body-start body-content-start] minmax(0, 900px)
+      [body-content-end] 2rem
+      [body-end body-end-outset] 240px
+      [page-end-inset page-end] 1fr
+      [screen-end-inset] 1.5rem
+      [screen-end];
+  }
+
+  // 4. No-sidebar article chapters without RHS TOC: center article cleanly.
+  body:not(.nav-sidebar).fullcontent #quarto-content.page-layout-article.page-columns {
+    grid-template-columns:
+      [screen-start] 1.5rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset body-start body-content-start] minmax(0, 960px)
+      [body-content-end body-end body-end-outset page-end-inset page-end] 1fr
+      [screen-end-inset] 1.5rem
+      [screen-end];
+  }
+}
+
+@media (min-width: 992px) and (max-width: 1380px) {
+  body.nav-sidebar.floating:not(.fullcontent) #quarto-content.page-columns {
+    grid-template-columns:
+      [screen-start] 1.25rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset] 324px
+      [body-start] 1.25rem
+      [body-content-start] minmax(0, 860px)
+      [body-content-end] 1.25rem
+      [body-end body-end-outset] 196px
+      [page-end-inset page-end] 1fr
+      [screen-end-inset] 1.25rem
+      [screen-end];
+  }
+}
+
+// 5. Full-layout landing & app pages (Home, Advisor): span symmetric screen-inset track and center.
+#quarto-content.page-layout-full:not(:has(.ph-research-page-wrap)) > main.content.column-page {
+  grid-column: screen-start-inset / screen-end-inset;
+  width: 100%;
+  max-width: 1340px;
+  margin-inline: auto;
+}
+
 #title-block-header {
   padding-bottom: 0.9rem;
   margin-bottom: 1.4rem;
@@ -200,9 +317,11 @@ main {
   }
 
   code,
-  a[href$="llms.txt"] {
+  a[href$="llms.txt"],
+  a[href$="llms-full.txt"] {
     font-family: $font-family-monospace;
-    white-space: nowrap;
+    white-space: nowrap !important;
+    overflow-wrap: normal !important;
   }
 }
 
@@ -334,9 +453,11 @@ button:focus-visible {
   --phl-card: #ffffff;
   --phl-border: #d0d7de;
   --phl-muted: #52606d;
-  max-width: 1220px;
+  width: 100%;
+  max-width: 1340px;
   margin: 0 auto;
   padding: 0.5rem 0.25rem 2rem;
+  box-sizing: border-box;
 }
 
 body.quarto-dark .ph-landing,

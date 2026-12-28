@@ -271,20 +271,20 @@ def test_check_api_enforces_complete_identifiers(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("page", "prefix", "banner"),
+    ("page", "prefix", "body_html"),
     [
-        ("index.html", "", True),
-        ("api/c-online-jit.html", "../", True),
-        ("dev/tools/index.html", "../../", True),
-        ("advisor.html", "", False),
-        ("research/index.html", "../", False),
-        ("benchmark/index.html", "../", False),
+        ("index.html", "", '<div class="ph-landing"><p>body</p></div>'),
+        ("api/c-online-jit.html", "../", "<p>body</p>"),
+        ("dev/tools/index.html", "../../", "<p>body</p>"),
+        ("advisor.html", "", '<div class="ph-landing"><p>body</p></div>'),
+        ("research/index.html", "../", "<div data-ph-research></div><p>body</p>"),
+        ("benchmark/index.html", "../", "<p>body</p>"),
     ],
 )
 def test_html_depth_source_and_idempotence(
     page: str,
     prefix: str,
-    banner: bool,
+    body_html: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -294,12 +294,14 @@ def test_html_depth_source_and_idempotence(
     (tmp_path / source).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / source).write_text("# Example", encoding="utf-8")
     title = (
-        '<header id="title-block-header"><h1>Example</h1></header>' if prefix else ""
+        '<header id="title-block-header"><h1>Example</h1></header>'
+        if prefix and page != "research/index.html"
+        else ""
     )
     html = (
         '<head><link href="assets/ph-tooltips.css">'
         '<script src="assets/ph-url-state.js"></script></head>'
-        f'<main class="content">{title}<p>body</p></main>'
+        f'<main class="content">{title}{body_html}</main>'
     )
     actual = site._prepare_guide_html(html, rel, "https://example.org/guide/")
     assert site._prepare_guide_html(actual, rel, "https://example.org/guide/") == actual
@@ -309,18 +311,30 @@ def test_html_depth_source_and_idempotence(
     raw = "https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/"
     assert f'href="{raw}{source.as_posix()}"' in actual.split("</head>")[0]
     assert 'href="https://example.org/guide/llms-full.txt"' in actual
-    assert ("ph-agent-source-callout" in actual) == banner
-    if banner:
-        assert f'href="{prefix}llms.txt"' in actual
+    assert "ph-agent-source-callout" in actual
+    assert f'href="{prefix}llms.txt"' in actual
+    if page == "research/index.html":
+        assert 'href="catalog.json"' in actual
+        assert (
+            actual.index("<div data-ph-research>")
+            < actual.index("ph-agent-source-callout")
+            < actual.index("<p>")
+        )
+    elif page == "advisor.html":
+        assert 'href="advisor-presets.json"' in actual
+        assert (
+            actual.index('<div class="ph-landing">')
+            < actual.index("ph-agent-source-callout")
+            < actual.index("<p>")
+        )
+    else:
         assert (
             actual.index(title or "<main")
             < actual.index("ph-agent-source-callout")
             < actual.index("<p>")
         )
-        with pytest.raises(RuntimeError, match="callout"):
-            site._check_guide_html(
-                actual.replace("ph-agent-source-callout", "other"), rel
-            )
+    with pytest.raises(RuntimeError, match="callout"):
+        site._check_guide_html(actual.replace("ph-agent-source-callout", "other"), rel)
     with pytest.raises(RuntimeError, match="alternate"):
         site._check_guide_html(actual.replace(raw, "invalid"), rel)
     (tmp_path / source).unlink()

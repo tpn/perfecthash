@@ -8,9 +8,7 @@ format:
   html:
     include-in-header:
       - text: |
-          <link rel="stylesheet" href="../assets/ph-tooltips.css" />
           <link rel="stylesheet" href="../assets/ph-research.css" />
-          <script src="../assets/ph-tooltips.js" defer></script>
           <script src="../assets/research-data.js" defer></script>
           <script src="../assets/ph-research.js" defer></script>
 ---
@@ -20,11 +18,12 @@ format:
   <div data-ph-research></div>
   <noscript>
     <div class="ph-research-noscript" style="max-width:68rem;margin:1.5rem auto;padding:1.25rem;border:1px solid rgba(128,128,128,0.3);border-radius:12px;">
-      <p><strong>PerfectHash Research, Lineage &amp; Novel Contributions (1960 to 2026)</strong></p>
-      <p>Enable JavaScript to switch between the chronological timeline, the prior-art foundations view, and the first-party novel contributions view. With JavaScript active, you can filter milestones by lookup contract, open plain-English hover definitions, and inspect any of the 80 primary PDFs or six forensic code exhibits in the right-hand inline split-screen reader.</p>
+      <p><strong>PerfectHash Research, Lineage, Novel Contributions &amp; Engineering Boundaries (1960 to 2026)</strong></p>
+      <p>Enable JavaScript to switch between the chronological timeline and interactive OpenAlex citation/influence graph, the prior-art foundations &amp; cross-hardware SOTA table, the 15 first-party novel contributions, and the candid SOTA engineering boundaries view. With JavaScript active, you can sort and heat-map benchmark columns, open plain-English hover definitions, and inspect any of the 80 primary PDFs or six forensic code exhibits in the right-hand inline split-screen reader.</p>
       <p>Plain-text and standalone HTML equivalents remain directly readable without JavaScript.</p>
       <ul>
-        <li><a href="../llms-full.txt"><code>llms-full.txt</code></a> provides the full plain-text documentation corpus across all three views.</li>
+        <li><a href="../llms-full.txt"><code>llms-full.txt</code></a> provides the full plain-text documentation corpus across all four research sections.</li>
+        <li><a href="catalog.json"><code>catalog.json</code></a> provides the complete structured JSON research dataset.</li>
         <li><a href="exhibits/cmph-modulus-autopsy.html">CMPH 2.0 Wrapping Subtraction and Dead Modulus Autopsy</a></li>
         <li><a href="exhibits/nbperf-xor-and-int32-autopsy.html">NetBSD nbperf XOR Trick, Sux4J Lazy Gaussian Elimination, and int32_t Sign Bug</a></li>
         <li><a href="exhibits/hash-primitives-evolution.html">Hash Primitives from Dietzfelbinger Multiply-Shift through SplitMix64 and GxHash</a></li>

@@ -31,9 +31,10 @@
 }
 
 #quarto-document-content > #title-block-header,
+#quarto-document-content > .ph-agent-source-callout,
 #quarto-document-content > .ph-bench-wide-col {
   grid-column: screen-start-inset / screen-end-inset;
-  max-width: 1600px;
+  max-width: 1540px;
   width: 100%;
   margin-inline: auto;
 }

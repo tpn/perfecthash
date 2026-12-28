@@ -55,7 +55,7 @@ website:
   sidebar:
     - id: get-started
       title: "Get Started"
-      style: docked
+      style: floating
       contents:
         - text: "Install & Build Profiles"
           href: install.qmd
@@ -64,7 +64,7 @@ website:
 
     - id: user-guide
       title: "User Guide"
-      style: docked
+      style: floating
       collapse-level: 2
       contents:
         - section: "Core Concepts"
@@ -96,7 +96,7 @@ website:
 
     - id: examples
       title: "Examples"
-      style: docked
+      style: floating
       contents:
         - text: "Overview & Matrix"
           href: playbooks.qmd
@@ -111,7 +111,7 @@ website:
 
     - id: api
       title: "API"
-      style: docked
+      style: floating
       collapse-level: 2
       contents:
         - text: "Overview & Language Matrix"
@@ -153,7 +153,7 @@ website:
 
     - id: developer-guide
       title: "Developer Guide"
-      style: docked
+      style: floating
       collapse-level: 2
       contents:
         - text: "Architecture & End-to-End Trace"
@@ -205,6 +205,11 @@ execute:
 
 format:
   html:
+    grid:
+      sidebar-width: 330px
+      body-width: 900px
+      margin-width: 250px
+      gutter-width: 1.5rem
     theme:
       dark: [darkly, perfecthash.scss, theme-dark.scss]
       light: [flatly, perfecthash.scss, theme-light.scss]
