@@ -3552,12 +3552,21 @@ X64EmitPilotAesVector(
                                    Bytes == 8 ? 0x7E : 0x6F),
                             (BYTE)(0x40 | (Reg << 3)),
                             (BYTE)(Reg * Bytes));
+            if (Bytes < 16) {
+                // vpshufd xmm, xmm, 14h builds {Key, rotr64(Key,32)}.
+                X64_PILOT_BYTES(0xC5, 0xF9, 0x70,
+                                (BYTE)(0xC0 | (Reg << 3) | Reg), 0x14);
+            }
         }
     } else {
         X64EmitPilotLoad(Buf, Bytes, Width);
         if (Bytes < 16) {
-            // Interleave even and odd keys separately with zero.
-            X64EmitVecXor(Buf, 2, 2, 2, Width);
+            // Swap dwords per qword, then pair each key with its rotation.
+            if (Width == 16) {
+                X64_PILOT_BYTES(0x62, 0xF1, 0x7D, 0x48, 0x70, 0xD0, 0xB1);
+            } else {
+                X64_PILOT_BYTES(0xC5, 0xFD, 0x70, 0xD0, 0xB1);
+            }
             X64EmitPilotUnpack(Buf, Width, 1, 0, 2, TRUE);
             X64EmitPilotUnpack(Buf, Width, 0, 0, 2, FALSE);
         } else if (Width == 16) {
@@ -3697,7 +3706,12 @@ X64EmitPilotScalarBucket(
         } else if (Table->KeySizeInBytes == 8) {
             X64_PILOT_BYTES(0xF3, 0x41, 0x0F, 0x7E, 0); // movq xmm0,[r8]
         } else {
-            X64_PILOT_BYTES(0xF3, 0x41, 0x0F, 0x6F, 0); // movdqu xmm0,[r8]
+            // Match the two scalar stores of a by-value key on x64.
+            X64_PILOT_BYTES(0xF3, 0x41, 0x0F, 0x7E, 0); // movq xmm0,[r8]
+            X64_PILOT_BYTES(0x41, 0x0F, 0x16, 0x40, 8); // movhps xmm0,[r8+8]
+        }
+        if (Table->KeySizeInBytes < 16) {
+            X64_PILOT_BYTES(0x66, 0x0F, 0x70, 0xC0, 0x14); // pshufd
         }
         X64_PILOT_BYTES(0xF3, 0x0F, 0x6F, 0x08);     // movdqu xmm1, [rax]
         X64_PILOT_BYTES(0x66, 0x0F, 0xEF, 0xC1);     // pxor xmm0, xmm1
@@ -5294,6 +5308,10 @@ A64EmitPilotBucket(
         } else {
             RawDogEmitU32(Buf, 0xBC40441Bu); // ldr s27, [x0], #4
         }
+        if (Table->KeySizeInBytes < 16) {
+            RawDogEmitU32(Buf, 0x4EA00B7Cu); // rev64 v28.4s, v27.4s
+            RawDogEmitU32(Buf, 0x4EDC3B7Bu); // zip1 v27.2d, v27.2d, v28.2d
+        }
         RawDogEmitU32(Buf, 0x4E284B1Bu); // aese v27.16b, v24.16b
         RawDogEmitU32(Buf, 0x4E286B7Bu); // aesmc v27.16b, v27.16b
         RawDogEmitU32(Buf, 0x4E284B3Bu); // aese v27.16b, v25.16b
@@ -5374,7 +5392,7 @@ A64EmitPilotSve2Locate(
         //
         // p2 allows at most two keys. A predicated structure load
         // deinterleaves full pairs, even at the one-key tail. Shorter
-        // keys have zero high halves in v28. Pack the two folded
+        // keys supply rotated high halves in v28. Pack the two folded
         // hashes into the active low 128 bits of z0.
         //
 
@@ -5385,6 +5403,7 @@ A64EmitPilotSve2Locate(
             // ld1d/ld1w z27.d, p0/z, [x0, x13, lsl #3/#2]
             RawDogEmitU32(Buf, Table->KeySizeInBytes == 8 ?
                                0xA5ED401Bu : 0xA56D401Bu);
+            RawDogEmitU32(Buf, 0x4EA00B7Cu); // rev64 v28.4s, v27.4s
         }
         RawDogEmitU32(Buf, 0x4EDC3B60u); // zip1 v0.2d, v27.2d, v28.2d
         RawDogEmitU32(Buf, 0x4EDC7B61u); // zip2 v1.2d, v27.2d, v28.2d
@@ -5607,7 +5626,6 @@ A64EmitPilotSve2(
         if (Width > 2) {
             Width = 2;
         }
-        RawDogEmitU32(Buf, 0x4F00E41Cu); // movi v28.16b, #0
     } else {
         RawDogEmitU32(Buf, 0x05E03870u);  // mov z16.d, x3
         RawDogEmitU32(Buf, 0x05E03891u);  // mov z17.d, x4

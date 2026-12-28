@@ -32,6 +32,12 @@ Abstract:
 #endif
 #endif
 
+//
+// Include the public API before the compatibility layer defines _WIN64
+// on non-Windows systems in standalone builds of the solver.
+//
+
+#include <PerfectHash/PerfectHashOnlineJit.h>
 #include <PerfectHash/PerfectHash.h>
 
 #ifndef EXTERN_C_BEGIN
@@ -287,7 +293,10 @@ PhPilotHashKey(
     )
 {
     if (Table->UseAes) {
-        return PhPilotHashKey(Table, PH_KEY128{ Key, 0 });
+        // Rotate the second copy to spread aligned keys across columns.
+        const uint64_t High = (Key >> 32) | (Key << 32);
+
+        return PhPilotHashKey(Table, PH_KEY128{ Key, High });
     }
     return PhPilotMix64(Key ^ Table->GlobalSeed);
 }
@@ -2186,8 +2195,8 @@ PhPilotPrepareScatter(
 
 //
 // A shard full of duplicate keys can overflow on every attempt, before
-// the per-bucket duplicate check ever runs.  On exhaustion only, reuse
-// the scatter buffer to distinguish bad input from a failed search.
+// the per-bucket duplicate check ever runs. Reuse the scatter buffer
+// after a failed phase to distinguish repeated input from a hash collision.
 //
 
 template<typename KeyType>
@@ -2244,6 +2253,7 @@ PhPilotMphfCreateInternal(
     uint32_t ThreadCount = 1u;
     uint64_t SeedCursor;
     uint32_t Attempt;
+    bool Distinct = false;
 
     if (!ARGUMENT_PRESENT(TablePointer)) {
         return E_POINTER;
@@ -2422,19 +2432,22 @@ PhPilotMphfCreateInternal(
             Table->Attempts = Attempt;
             break;
         }
-        if (UseAes && sizeof(KeyType) <= 8 &&
-            Result == PH_E_DUPLICATE_KEYS_DETECTED) {
-            //
-            // A 64-bit projection collision need not mean duplicate
-            // input. Retry with new round keys before the exact check.
-            //
+        if constexpr (sizeof(KeyType) <= sizeof(uint64_t)) {
+            if (UseAes && Result == PH_E_DUPLICATE_KEYS_DETECTED) {
+                //
+                // Workers have finished this attempt. Check input once
+                // before retrying distinct keys with fresh round keys.
+                //
 
-            if (Attempt == 1u) {
+                if (!Distinct) {
+                    if (PhPilotDiagnoseFailure<KeyType>(&Shared) ==
+                        PH_E_DUPLICATE_KEYS_DETECTED) {
+                        break;
+                    }
+                    Distinct = true;
+                }
                 Result = S_FALSE;
-                continue;
             }
-            Result = S_FALSE;
-            break;
         }
         if (Result != S_FALSE) {
             break;
@@ -2450,7 +2463,7 @@ PhPilotMphfCreateInternal(
             // Let the full-width planner distinguish repeated pairs.
             Result = PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED;
         } else {
-            Result = PhPilotDiagnoseFailure<KeyType>(&Shared);
+            Result = Distinct ? E_FAIL : PhPilotDiagnoseFailure<KeyType>(&Shared);
         }
     }
     if (Result != S_OK) {
@@ -2628,7 +2641,7 @@ PhPilotLocateKeys(
     }
 }
 
-template<bool SingleShard, typename KeyType>
+template<bool SingleShard, bool UseAes, typename KeyType>
 static
 VOID
 PhPilotIndexBatch(
@@ -2651,7 +2664,8 @@ PhPilotIndexBatch(
     size_t Index;
 
     memcpy(&Snapshot, Source, offsetof(PH_PILOT_MPHF_TABLE, AesKeys));
-    if (Snapshot.UseAes) {
+    Snapshot.UseAes = UseAes;
+    if constexpr (UseAes) {
         Snapshot.AesKeys = Source->AesKeys;
     }
 
@@ -2701,10 +2715,21 @@ PhPilotIndexKeys(
     _In_ bool Prefetch
     )
 {
-    if (Table->NumParts == 1u) {
-        PhPilotIndexBatch<true>(Prefetch, Table, Keys, Count, Indexes);
+    //
+    // Specialize once per batch. The portable prefetch loop must not
+    // check the hash or pilot coefficient mode on each iteration.
+    //
+
+    if (sizeof(KeyType) == sizeof(PH_KEY128) || Table->UseAes) {
+        if (Table->NumParts == 1u) {
+            PhPilotIndexBatch<true, true>(Prefetch, Table, Keys, Count, Indexes);
+        } else {
+            PhPilotIndexBatch<false, true>(Prefetch, Table, Keys, Count, Indexes);
+        }
+    } else if (Table->NumParts == 1u) {
+        PhPilotIndexBatch<true, false>(Prefetch, Table, Keys, Count, Indexes);
     } else {
-        PhPilotIndexBatch<false>(Prefetch, Table, Keys, Count, Indexes);
+        PhPilotIndexBatch<false, false>(Prefetch, Table, Keys, Count, Indexes);
     }
 }
 

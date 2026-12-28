@@ -70,7 +70,7 @@ PhKeys128AreSorted(
     return TRUE;
 }
 
-static inline
+FORCEINLINE
 uint64_t
 PhProject128(
     _In_ PRTL Rtl,
@@ -587,6 +587,32 @@ PhOnlineJitGetDownsizePlan128(
     return S_OK;
 }
 
+FORCEINLINE
+VOID
+PhVerify128Slots(
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_(Count) const PH_KEY128 *Keys,
+    _In_ SIZE_T Count,
+    _Inout_updates_(Count) uint32_t *Indexes
+    )
+{
+    SIZE_T Index;
+    uint32_t Slot;
+    PH_KEY128 Exact;
+
+    for (Index = 0; Index < Count; Index++) {
+        Slot = Indexes[Index];
+        if (Slot < Table->Count128) {
+            Exact = Table->Ordered128[Slot];
+            if (Exact.Low == Keys[Index].Low &&
+                Exact.High == Keys[Index].High) {
+                continue;
+            }
+        }
+        Indexes[Index] = UINT32_MAX;
+    }
+}
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex128Batch(
@@ -655,7 +681,6 @@ PhOnlineJitFind128Batch(
     _Out_writes_(NumberOfKeys) uint32_t *Indexes
     )
 {
-    SIZE_T Index;
     SIZE_T Count;
     HRESULT Result;
 
@@ -672,19 +697,7 @@ PhOnlineJitFind128Batch(
         if (FAILED(Result)) {
             return Result;
         }
-        for (Index = 0; Index < Count; Index++) {
-            uint32_t Slot = Indexes[Index];
-
-            if (Slot < Table->Count128) {
-                PH_KEY128 Exact = Table->Ordered128[Slot];
-
-                if (Exact.Low == Keys[Index].Low &&
-                    Exact.High == Keys[Index].High) {
-                    continue;
-                }
-            }
-            Indexes[Index] = UINT32_MAX;
-        }
+        PhVerify128Slots(Table, Keys, Count, Indexes);
         Keys += Count;
         Indexes += Count;
         NumberOfKeys -= Count;
@@ -700,5 +713,26 @@ PhOnlineJitFind128(
     _Out_ uint32_t *Index
     )
 {
-    return PhOnlineJitFind128Batch(Table, &Key, 1, Index);
+    uint64_t Projected;
+
+    if (!Table || !Table->Ordered128 || !Index) {
+        return E_INVALIDARG;
+    }
+    if (!Table->PilotBatch) {
+        return PhOnlineJitFind128Batch(Table, &Key, 1, Index);
+    }
+
+    //
+    // The scalar RawDog entry accepts one key without batch scratch,
+    // including on tables compiled for deep prefetch.
+    //
+
+    if (Table->Plan128.OutputBits) {
+        Projected = PhProject128(Table->ProjectionRtl, &Table->Plan128, Key);
+        Table->PilotBatch(&Projected, Index, 1, NULL);
+    } else {
+        Table->PilotBatch(&Key, Index, 1, NULL);
+    }
+    PhVerify128Slots(Table, &Key, 1, Index);
+    return S_OK;
 }

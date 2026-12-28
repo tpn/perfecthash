@@ -737,7 +737,11 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
                 E_INVALIDARG);
       for (size_t Index = 0; Index < 519; Index++) {
         uint32_t Slot;
-        ASSERT_EQ(PhOnlineJitIndex64(Table, Keys[Index], &Slot), S_OK);
+        if constexpr (sizeof(Key) == 4) {
+          ASSERT_EQ(PhOnlineJitIndex32(Table, Keys[Index], &Slot), S_OK);
+        } else {
+          ASSERT_EQ(PhOnlineJitIndex64(Table, Keys[Index], &Slot), S_OK);
+        }
         ASSERT_EQ(Slot, Expected[Index]);
       }
     }
@@ -769,10 +773,14 @@ TEST(PerfectHashOnlineJitTests, PilotAesStructuredInputs) {
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
       Owner(Context, &PhOnlineJitClose);
   ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 2), S_OK);
+  std::vector<uint32_t> Narrow{0};
   std::vector<uint64_t> Small{0}, Aligned;
   std::vector<PH_KEY128> Large{{0, 0}}, Pairs;
   for (unsigned Shift = 0; Shift < 64; Shift += 8) {
     for (uint64_t Byte = 1; Byte < 256; ++Byte) {
+      if (Shift < 32) {
+        Narrow.push_back(static_cast<uint32_t>(Byte << Shift));
+      }
       Small.push_back(Byte << Shift);
       Large.push_back({Byte << Shift, 0});
       Large.push_back({0, Byte << Shift});
@@ -782,6 +790,8 @@ TEST(PerfectHashOnlineJitTests, PilotAesStructuredInputs) {
     Aligned.push_back(0x7F0000000000ULL + (Index << 12));
     Pairs.push_back({Index >> 12, Index << 32});
   }
+  CheckPilotAes(Context, Narrow, PhOnlineJitCreateTable32Ex,
+                PhOnlineJitIndex32Batch);
   for (auto Keys : {&Small, &Aligned}) {
     CheckPilotAes(Context, *Keys, PhOnlineJitCreateTable64Ex,
                   PhOnlineJitIndex64Batch);

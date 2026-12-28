@@ -380,7 +380,7 @@ The 1.5% margin and the both-directions rule keep timing noise from changing the
 
 ### CPU-only AES mapping {#sec-solvers-pilot-aes}
 
-The optional `PILOT_AES` mapping uses one 128-bit state per key. A 32-bit or 64-bit key occupies the low end with zeros above it. A `PH_KEY128` supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.
+The optional `PILOT_AES` mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word $K$, with 32-bit keys extended by zeros. The high word is $K$ rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A `PH_KEY128` supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.
 
 For each attempt, `PhAesDeriveKeys` draws six consecutive SplitMix64 words from the global seed, pairing them into three round keys. XOR the first pair into the input before the first round. Changing only the final XOR would leave the same relative structure across retries. Two rounds spread changes in a single byte across the state. XOR the two output limbs to get `Hx`. The high 32 bits of `Hx` times the shard count supply both the shard and the remainder used for quadratic bucket skew.
 

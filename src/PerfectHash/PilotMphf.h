@@ -21,6 +21,8 @@ Abstract:
 
 #pragma once
 
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
 #ifdef _PERFECT_HASH_INTERNAL_BUILD
 #include "stdafx.h"
 #else
@@ -30,7 +32,6 @@ Abstract:
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <PerfectHash/PerfectHashOnlineJit.h>
 #include "PhAes.h"
 #ifndef PH_WINDOWS
 #include <unistd.h>
