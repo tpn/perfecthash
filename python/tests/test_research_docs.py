@@ -247,7 +247,10 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     restore_gh_pages_archive(gh_docs, restored_site)
     staged_direct = stage_blog_media(
         tmp_path / "direct-stage",
-        {"schema_version": 1, "files": {"blog/demo-post/hero.png": {"sha256": blog_img_sha}}},
+        {
+            "schema_version": 1,
+            "files": {"blog/demo-post/hero.png": {"sha256": blog_img_sha}},
+        },
     )
     assert len(staged_direct) == 1
     assert staged_direct[0].read_bytes() == blog_img_bytes
