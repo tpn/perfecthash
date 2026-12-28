@@ -1950,11 +1950,11 @@ def _build_novel() -> list[dict[str, Any]]:
                 " <code>8.83 &times; 10^13</code> additive quadruples), single-node"
                 " CPU search ran <code>&gt;17.2 CPU-hours</code> without solving and"
                 " <code>209M</code> unbiased random 4x B300 draws saw zero hits, yet"
-                " solutions <em>do</em> exist: exhaustive <code>S1</code>-contracted"
-                " Blackwell search across <code>19.33B</code> candidates on 4x B200"
+                " solutions <em>do</em> exist: Fixed-<code>Seed1</code> collision"
+                " contraction across <code>19.33B</code> candidates on 4x B200"
                 " and 4x B300 found <strong>7 independently verified"
                 " <code>MultiplyShiftRX</code> solutions</strong> (<code>p = 3.62"
-                " &times; 10^-10</code> = <code>1 in 2.76 billion</code>,"
+                " &times; 10^-10</code> = <strong>1 in 2.76 billion</strong>,"
                 " <code>N_99.9% = 19.1 billion</code>), hitting the first verified"
                 " solution in <strong>24.5 to 25.0 seconds</strong>.</p>"
             ),
@@ -1990,18 +1990,52 @@ def _build_novel() -> list[dict[str, Any]]:
                 " <code>HashKeys</code>, <code>0.363-0.417 ns/key</code> AOT lookup;"
                 " <code>HologramWorld-31016</code> solves in <code>43 ms</code> on 1x"
                 " RTX 5080 and <code>msedge-283263</code> solves in <code>24.5-25.0"
-                " s</code> on 4x B200/B300, ~<code>12.5 s</code> projected on 8x"
-                " B200/B300). If you are willing to pay <strong>one extra"
+                " s</code> on 4x B200/B300 via <code>Chm02"
+                " --UseFixedSeed1Contraction</code>, ~<code>12.5 s</code> projected"
+                " on 8x B200/B300). If you are willing to pay <strong>one extra"
                 " <code>GF(2)</code> right-xorshift</strong> (<code>+2</code> native"
                 " SIMD ops, <code>1-2</code> cycles per leg,"
                 " <code>0.053 ns/key</code> AVX-512 <code>HashKeys</code>),"
                 " <code>XorShiftMultiplyRX</code> performs"
                 f" {tip('cross-ring-mixing', 'cross-ring mixing')} before odd"
                 " multiplication, shattering additive linearity and lifting solve"
-                " probability by <strong>4 to 9 orders of magnitude</strong> to"
-                " <code>21.96%-58.10%</code> on Classic Pow2 (<code>N_99.9% = 8 to"
-                " 28</code>) and <code>25.25%-26.85%</code> on tight"
-                " <code>2.10N</code> FastRange (<code>N_99.9% = 23 to 24</code>).</p>"
+                " odds by <strong>4 to 9 orders of magnitude</strong> from"
+                " <code>1 in 33,453</code> / <strong>1 in 2.76 billion</strong> to"
+                " <code>1 in 1.7</code> to <code>1 in 4.6</code> on Classic Pow2"
+                " (<code>21.96%-58.10%</code>, <code>N_99.9% = 8 to 28</code>) and"
+                " <code>1 in 3.2</code> to <code>1 in 4.0</code> across symmetric and"
+                " asymmetric FastRange layouts (<code>25.25%-31.65%</code>,"
+                " <code>N_99.9% = 19 to 24</code>).</p>"
+                '<table class="ph-mini-table"><thead><tr>'
+                "<th>Dataset &amp; Layout</th><th>Hash &amp; Mode</th>"
+                "<th>Solve Ratio p</th><th>Solve Odds</th><th>N_99.9%</th>"
+                "</tr></thead><tbody>"
+                "<tr><td><code>HologramWorld-31016</code> Pow2</td>"
+                "<td><code>MultiplyShiftR</code> (raw / odd)</td>"
+                "<td><code>0.00044%</code> / <code>0.00169%</code></td>"
+                "<td><code>1 in 224,774</code> / <code>1 in 59,011</code></td>"
+                "<td><code>1.55M</code> / <code>408K</code></td></tr>"
+                "<tr><td><code>HologramWorld-31016</code> Pow2</td>"
+                "<td><code>MultiplyShiftRX</code> (odd / c2 sieve)</td>"
+                "<td><code>0.00299%</code> / <code>0.0601%</code></td>"
+                "<td><code>1 in 33,453</code> / <code>1 in 1,663</code></td>"
+                "<td><code>231K</code> / <code>11.5K</code></td></tr>"
+                "<tr><td><code>HologramWorld-31016</code> FastRange</td>"
+                "<td><code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td>"
+                "<td><code>0.00053%</code> / <code>26.85%-31.65%</code></td>"
+                "<td><code>1 in 188,725</code> / <code>1 in 3.2-3.7</code></td>"
+                "<td><code>1.30M</code> / <code>19-23</code></td></tr>"
+                "<tr><td><code>msedge-283263</code> Pow2</td>"
+                "<td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td>"
+                "<td><code>3.62e-10</code></td>"
+                "<td><strong>1 in 2.76 billion</strong></td>"
+                "<td><code>19.1B</code></td></tr>"
+                "<tr><td><code>msedge-283263</code> Pow2 / FastRange</td>"
+                "<td><code>XorShiftMultiplyRX</code></td>"
+                "<td><code>58.10%</code> / <code>25.25%-29.78%</code></td>"
+                "<td><code>1 in 1.7</code> / <code>1 in 3.4-4.0</code></td>"
+                "<td><code>8</code> / <code>20-24</code></td></tr>"
+                "</tbody></table>"
             ),
             "applies_html": (
                 '<p class="ph-applies-intro">Any static key set with shared high-bit'
@@ -2054,18 +2088,21 @@ def _build_novel() -> list[dict[str, Any]]:
                 ),
                 "claimed_html": (
                     "<code>MultiplyShiftRX</code> Classic Pow2:"
-                    " <code>HologramWorld-31016</code> <code>p = 0.00299%</code>"
-                    " (<code>N_99.9% = 231K</code>, <code>43 ms</code> 1x RTX 5080);"
-                    " <code>msedge-283263</code> <code>p = 3.62e-10</code>"
-                    " (<code>N_99.9% = 19.1B</code>, solved in <strong>24.5-25.0"
+                    " <code>HologramWorld-31016</code> <code>1 in 33,453</code>"
+                    " (<code>p = 0.00299%</code>, <code>N_99.9% = 231K</code>,"
+                    " <code>43 ms</code> 1x RTX 5080); <code>msedge-283263</code>"
+                    " <strong>1 in 2.76 billion</strong> (<code>p = 3.62e-10</code>,"
+                    " <code>N_99.9% = 19.1B</code>, solved in <strong>24.5-25.0"
                     " s</strong> on 4x B200/B300)."
                 ),
                 "rerun_html": (
                     "Paying +1 xorshift (<code>XorShiftMultiplyRX</code>, 1-2 cyc):"
-                    " <code>HologramWorld-31016</code> jumps to <code>p ="
-                    " 21.96%-26.85%</code> (<code>N_99.9% = 23-28</code>);"
-                    " <code>msedge-283263</code> hits <code>58.10%</code> Pow2 /"
-                    " <code>25.25%</code> FastRange (<code>N_99.9% = 8-24</code>)."
+                    " <code>HologramWorld-31016</code> jumps to <code>1 in"
+                    " 3.2-4.6</code> (<code>p = 21.96%-31.65%</code>,"
+                    " <code>N_99.9% = 19-28</code>); <code>msedge-283263</code>"
+                    " hits <code>1 in 1.7</code> Pow2 (<code>58.10%</code>) /"
+                    " <code>1 in 3.4-4.0</code> FastRange (<code>N_99.9% ="
+                    " 8-24</code>)."
                 ),
                 "perfecthash_html": (
                     "13,637-table OS binary corpus solves <strong>26.8x</strong>"
@@ -2099,6 +2136,13 @@ def _build_novel() -> list[dict[str, Any]]:
             ],
             "source_links": [
                 {
+                    "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
+                    "url": (
+                        "https://github.com/tpn/perfecthash/blob/main/"
+                        "src/PerfectHashCuda/FixedSeed1Contraction.cu"
+                    ),
+                },
+                {
                     "label": "src/PerfectHash/Graph.c",
                     "url": f"{base_blob}/src/PerfectHash/Graph.c",
                 },
@@ -2131,12 +2175,14 @@ def _build_novel() -> list[dict[str, Any]]:
                 f" {tip('c2-sieve', 'L1/L2 c2 pair-collision histogram sieve')}"
                 " to select sub-Poisson low-collision legs before building any"
                 " 2-graph, and for extreme offline <code>MultiplyShiftRX</code>"
-                " targets apply <strong><code>S1</code>-bucket spanning-star"
-                " contraction</strong>: contracting a low-<code>Q_2</code> Leg-1"
-                " seed's colliding buckets into ~32K edges catches equal-sum 4-cycles"
-                " in ~1,830 pairs per candidate (<code>57x</code> less work than full"
-                " 283K-key checking, running at <code>24.7M graphs/s</code> on 4x"
-                " B200 and ~<code>50M/s</code> on 8x B200).</p>"
+                " targets apply <strong>Fixed-<code>Seed1</code> collision"
+                " contraction</strong> (shipped in <code>Chm02"
+                " --UseFixedSeed1Contraction</code>): contracting a"
+                " low-<code>Q_2</code> Leg-1 seed's colliding buckets into ~32K"
+                " spanning-star pairs catches equal-sum 4-cycles in ~1,830 pairs per"
+                " candidate (<code>57x</code> less work than full 283K-key checking,"
+                " sustaining <code>24.9M graphs/s</code> on 4x B200 and"
+                " ~<code>50M/s</code> on 8x B200).</p>"
             ),
             "code_sample": {
                 "title": (
@@ -2176,12 +2222,14 @@ def _build_novel() -> list[dict[str, Any]]:
                     " s</code> 1x RTX 5080)."
                 ),
                 "perfecthash_html": (
-                    "<code>S1</code>-contracted Blackwell search cracks 283K"
-                    " <code>msedge-283263</code> <code>MultiplyShiftRX</code>"
-                    " (<code>7</code> verified winners in <code>19.33B</code> draws,"
-                    " <code>p = 3.62e-10</code>, fastest hit <strong>24.5-25.0"
-                    " s</strong> on 4x B200/B300), unlocking <code>0.417"
-                    " ns/key</code> minimal-ALU AOT tables."
+                    "Fixed-<code>Seed1</code> collision contraction"
+                    " (<code>Chm02 --UseFixedSeed1Contraction</code>) solves"
+                    " <code>HologramWorld-31016</code> in <code>69 ms</code> and"
+                    " 283K <code>msedge-283263</code> end-to-end in <strong>26.4"
+                    " s</strong> on 4x B200 (<code>24.9M/s</code>; 7 earlier"
+                    " sweep winners in <code>19.33B</code> draws, <strong>1 in"
+                    " 2.76 billion</strong>, fastest hit <code>24.5-25.0"
+                    " s</code>)."
                 ),
             },
         },
@@ -2459,11 +2507,13 @@ def _build_novel() -> list[dict[str, Any]]:
                 " holding <code>&alpha;_1 &alpha;_2 = 1.10</code> preserves (and"
                 " slightly improves) the geometric solve ratio across all three"
                 " geometries: symmetric <code>1.05N / 1.05N</code> hits"
-                " <code>p = 25.3%-26.9%</code> (<code>N_99.9% = 23-24</code>),"
-                " L2-asymmetric <code>0.44N / 2.50N</code> hits"
-                " <code>25.9%-27.9%</code> (<code>N_99.9% = 22-24</code>), and"
-                " L1-asymmetric <code>0.20N / 5.50N</code> hits"
-                " <code>29.8%-31.7%</code> (<code>N_99.9% = 19-20</code>). On"
+                " <code>1 in 3.7-4.0</code> (<code>p = 25.3%-26.9%</code>,"
+                " <code>N_99.9% = 23-24</code>), L2-asymmetric <code>0.44N /"
+                " 2.50N</code> hits <code>1 in 3.6-3.9</code>"
+                " (<code>25.9%-27.9%</code>, <code>N_99.9% = 22-24</code>), and"
+                " L1-asymmetric <code>0.20N / 5.50N</code> hits <code>1 in"
+                " 3.2-3.4</code> (<code>29.8%-31.7%</code>, <code>N_99.9% ="
+                " 19-20</code>). On"
                 " <code>4 KiB</code> pages we cap asymmetry at <code>0.44N /"
                 " 2.50N</code>; when <code>64 KiB</code> or <code>2 MiB</code>"
                 " large pages expand DTLB reach, <code>0.20N / 5.50N</code> on"

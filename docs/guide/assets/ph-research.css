@@ -1770,6 +1770,38 @@ html[data-bs-theme="dark"] .ph-entry-body a[data-source] {
   font-weight: 600;
 }
 
+.ph-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
+  background: var(--phr-bg);
+  border: 1px solid var(--phr-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.ph-mini-table th,
+.ph-mini-table td {
+  padding: 0.36rem 0.55rem;
+  border-bottom: 1px solid var(--phr-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ph-mini-table th {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--phr-muted);
+  background: var(--phr-panel);
+}
+
+.ph-mini-table tr:last-child td {
+  border-bottom: none;
+}
+
 .ph-applies-item span {
   color: var(--phr-muted);
 }
