@@ -28,12 +28,9 @@ Abstract:
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
 static int PoolRequested;
+static int DenyKeys;
 static int KeyRequested;
 static int NameRequested;
-
-//
-// Install the host's handler before the static library's constructors.
-//
 
 static
 void
@@ -44,6 +41,11 @@ HostHandler(
     (void)Signal;
 }
 
+//
+// Let runtime preinitialization (including ASan's own TLS setup) finish.
+// Arm key denial before the static library's default-priority constructors.
+//
+
 __attribute__((constructor(101)))
 static
 void
@@ -52,8 +54,11 @@ InstallHandler(
     )
 {
     signal(SIGINT, HostHandler);
+    DenyKeys = 1;
 }
 
+extern __typeof__(pthread_key_create) RealKey
+    __asm__("__real_pthread_key_create");
 extern __typeof__(pthread_key_create) DenyKey
     __asm__("__wrap_pthread_key_create");
 extern __typeof__(GetComputerNameA) DenyName
@@ -65,8 +70,9 @@ DenyKey(
     _In_opt_ void (*Destructor)(void *)
     )
 {
-    (void)Key;
-    (void)Destructor;
+    if (!DenyKeys) {
+        return RealKey(Key, Destructor);
+    }
     KeyRequested = 1;
     return EAGAIN;
 }
@@ -115,6 +121,7 @@ main(
         int Correct;
         int ExpectedRandom;
         struct sigaction Action;
+        pthread_key_t Probe;
         PICLASSFACTORY Factory;
         PPERFECT_HASH_CONTEXT Context;
         HRESULT Result;
@@ -172,9 +179,15 @@ main(
         }
         Correct = (PhStringFind(Table, Keys[1]) == 1);
         PhStringDestroy(Table);
-        return !Correct || PoolRequested || KeyRequested || NameRequested ||
-               PerfectHashTlsGetContext() != NULL || rand() != ExpectedRandom ||
-               sigaction(SIGINT, NULL, &Action) || Action.sa_handler != HostHandler;
+        if (!Correct || PoolRequested || KeyRequested || NameRequested ||
+            PerfectHashTlsGetContext() != NULL || rand() != ExpectedRandom ||
+            sigaction(SIGINT, NULL, &Action) ||
+            Action.sa_handler != HostHandler) {
+            return 1;
+        }
+
+        // A missing wrap or inactive guard must not yield a false pass.
+        return pthread_key_create(&Probe, NULL) != EAGAIN || !KeyRequested;
     }
 #endif
 
