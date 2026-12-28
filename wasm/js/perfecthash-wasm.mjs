@@ -1643,11 +1643,12 @@ export class PerfectHashWasmEngine {
       if (this._aborted) throw new Error("Benchmark cancelled.");
 
       const buildFromPinned = (seeds, banks) => {
-        if (
-          Array.isArray(banks) &&
-          banks.length >= 2 &&
-          typeof this.E.PhWasmBuildChm01FromSeedsEx === "function"
-        ) {
+        if (Array.isArray(banks) && banks.length >= 2) {
+          if (typeof this.E.PhWasmBuildChm01FromSeedsEx !== "function") {
+            throw new Error(
+              "Loaded perfecthash-core.wasm lacks PhWasmBuildChm01FromSeedsEx required for resized-bank fixed seeds."
+            );
+          }
           return this.E.PhWasmBuildChm01FromSeedsEx(
             keysPtr,
             numberOfKeys,
@@ -1704,7 +1705,7 @@ export class PerfectHashWasmEngine {
           outDescPtr
         );
         if (
-          st !== 0 &&
+          st === 6 &&
           config.forceLiveSolve !== true &&
           solvePolicy.hasPinnedSeeds &&
           Array.isArray(solvePolicy.pinnedSeeds)
