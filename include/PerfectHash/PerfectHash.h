@@ -6340,7 +6340,10 @@ Return Value:
                                           PPV(&ClassFactory));
 
     if (FAILED(Result)) {
-        PH_ERROR(PerfectHashDllGetClassObject, Result);
+        PerfectHashPrintError("PerfectHashDllGetClassObject",
+                              __FILE__,
+                              __LINE__,
+                              (ULONG)Result);
         return Result;
     }
 

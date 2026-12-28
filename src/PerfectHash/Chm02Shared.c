@@ -409,6 +409,18 @@ MaterializeChm02Winner(
     }
 
     if (IsCuGraph(Graph)) {
+        PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
+
+        //
+        // Place the fresh output before its first CPU or DMA write.
+        // Large-page mappings already have a fixed placement.
+        //
+
+        if (Output && !LargePages && Device->Locality) {
+            Device->Locality->PlaceHost(&Device->LocalityInfo,
+                                         Output,
+                                         SizeInBytes);
+        }
         Result = WaitForChm02WinnerStream(Graph, Output, SizeInBytes,
                                           &CopyPending);
         if (FAILED(Result)) {
@@ -418,9 +430,6 @@ MaterializeChm02Winner(
             );
 
             if (CopyPending) {
-                PPH_CU_DEVICE_CONTEXT Device;
-
-                Device = Graph->CuSolveContext->DeviceContext;
                 ASSERT(!Device->PendingOutput);
                 Device->PendingOutput = Output;
                 Device->PendingOutputSize = ReleaseSize;
@@ -483,6 +492,79 @@ ReleaseChm02Pool(
     Allocator->Vtbl->FreePointer(Allocator, PPV(&Context->CuSolveContexts));
     RELEASE(Context->Cu);
     return Result;
+}
+
+//
+// Split only a group of independent workers on the same primary. Wait
+// until its last record is initialized before transferring ownership of
+// one stream to each record. Every subsequent allocation must obtain the
+// same domain or the worker returns to its ordinary stream.
+//
+
+static
+VOID
+InitializeChm02Locality(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG WorkerIndex
+    )
+{
+    ULONG Index;
+    ULONG Count = 0;
+    PH_CU_PARTITION_SET Set;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PPH_CU_DEVICE_CONTEXT Workers = Runtime->CuDeviceContexts->DeviceContexts;
+    PPH_CU_DEVICE_CONTEXT Device = &Workers[WorkerIndex];
+    PPH_CU_LOCALITY_INFO Info = &Device->LocalityInfo;
+    PCPH_CU_LOCALITY_INTERFACE Api;
+
+    if (!Runtime->GetLocality) {
+        return;
+    }
+    Api = Runtime->GetLocality(sizeof(*Api));
+    if (!Api || Api->Query(Device->Ordinal, Info) != S_OK) {
+        return;
+    }
+    Device->Locality = Api;
+    if (!Info->LocalityDomainSplitSupported ||
+        !Info->VirtualAddressManagementSupported ||
+        Info->LocalityDomainCount < 2 ||
+        !Context->Table || !Context->Table->Keys ||
+        Context->Table->Keys->NumberOfKeys.QuadPart <= (1u << 20) ||
+        Context->Table->CuAttemptStride ||
+        Runtime->CuPtxPath || Runtime->CuCudaDevRuntimeLibPath) {
+        return;
+    }
+    for (Index = 0; Index < Runtime->NumberOfContexts; Index++) {
+        if (Workers[Index].Ordinal == Device->Ordinal) {
+            if (Index > WorkerIndex || !Workers[Index].Locality) {
+                return;
+            }
+            Count++;
+        }
+    }
+    if (Count != Info->LocalityDomainCount ||
+        Api->PartitionCreate(Device->Ordinal, Count, 0, &Set) != S_OK) {
+        return;
+    }
+    if (!Set.SplitByLocalityDomain) {
+        Api->PartitionDestroy(&Set);
+        return;
+    }
+
+    Count = 0;
+    for (Index = 0; Index <= WorkerIndex; Index++) {
+        PPH_CU_DEVICE_CONTEXT Worker = &Workers[Index];
+
+        if (Worker->Ordinal != Device->Ordinal) {
+            continue;
+        }
+        Worker->Domain.NumberOfPartitions = 1;
+        Worker->Domain.SplitByLocalityDomain = TRUE;
+        Worker->Domain.DeviceOrdinal = Device->Ordinal;
+        Worker->Domain.Partitions[0] = Set.Partitions[Count++];
+        Worker->DefaultStream = Worker->Stream;
+        Worker->Stream = (CU_STREAM)Worker->Domain.Partitions[0].Stream;
+    }
 }
 
 //
@@ -911,6 +993,7 @@ Return Value:
 
         CuResult = InitializeChm02MemoryPool(DeviceContext);
         CU_CHECK(CuResult, InitializeChm02MemoryPool);
+        InitializeChm02Locality(Context, Index);
 
         if (CuCudaDevRuntimeLibPath != NULL) {
             CuResult = Cu->Vtbl->LoadCuDeviceAttributes(Cu,
@@ -1089,6 +1172,7 @@ Return Value:
         //
 
         SolveContext->Stream = DeviceContext->Stream;
+        DeviceContext->WorkerStream = &SolveContext->Stream;
 
         if (DebugCuda) {
             fprintf(stderr, "[Chm02] Solver %u CUDA device %d\n",
@@ -1631,7 +1715,11 @@ Return Value:
     //
 
     Info->CuVertexLocksSizeInBytes = (
-        sizeof(ULONG) * 2ULL * (ULONGLONG)NumberOfVertices
+        //
+        // A narrow incidence array cannot hold one Link64 per vertex.
+        // Reserve a second pair of frontiers for its forest.
+        //
+        sizeof(ULONG) * (UseAssigned16 ? 4ULL : 2ULL) * NumberOfVertices
     );
 
     Info->CuEdgeLocksSizeInBytes = (
@@ -1639,6 +1727,105 @@ Return Value:
     );
 
     return Result;
+}
+
+//
+// Give the worker a local copy when its host can span NUMA nodes.
+// Small coherent jobs use the local pages directly. The ordinary
+// device upload remains available if placement or registration fails.
+//
+
+static
+CU_RESULT
+StageChm02Keys(
+    _Inout_ PPH_CU_DEVICE_CONTEXT Device,
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ SIZE_T Bytes,
+    _In_ BOOLEAN Sharded
+    )
+{
+    PPH_CU_LOCALITY_INFO Info = &Device->LocalityInfo;
+    PCPH_CU_LOCALITY_INTERFACE Api = Device->Locality;
+    PCU Cu = Device->Cu;
+    CU_RESULT CuResult;
+    CU_MEM_HOST_REGISTER_FLAGS Flags = { 0 };
+    PVOID Staging = NULL;
+    ULONGLONG Count = Keys->NumberOfKeys.QuadPart;
+    BOOLEAN InPlace;
+
+    //
+    // A bulk solve can move from independent workers to a single
+    // ordered coordinator. Its cooperative grid needs the whole device.
+    //
+
+    if (Device->Domain.NumberOfPartitions &&
+        (Count <= (1u << 20) || Sharded)) {
+        CuResult = DisableChm02Partition(Device);
+        if (CU_FAILED(CuResult)) {
+            return CuResult;
+        }
+    }
+    if (Device->StagedKeys && !Device->KeysInPlace) {
+        //
+        // A previous unregister may have failed. Never overwrite an
+        // outstanding registration with the next table's staging range.
+        //
+
+        CuResult = DrainChm02RundownStream(Device, NULL);
+        if (CU_FAILED(CuResult)) {
+            return CuResult;
+        }
+    }
+    if (Device->KeysInPlace) {
+        CuResult = Cu->StreamSynchronize(Device->Stream);
+        if (CU_FAILED(CuResult)) {
+            return CuResult;
+        }
+        Api->FreeHost(Device->StagedKeys, Device->StagedBytes);
+        Device->StagedKeys = NULL;
+        Device->StagedBytes = 0;
+        Device->KeysInPlace = FALSE;
+        Device->KeysBaseAddress = 0;
+        Device->KeysSizeInBytes = 0;
+    }
+    if (!Api || Info->HostNumaNode < 0 ||
+        (!Info->IsCoherentHost &&
+         Info->NumberOfBindableCpus == Info->NumberOfAllowedCpus)) {
+        return CUDA_SUCCESS;
+    }
+    //
+    // Touch pages only after placement succeeds. Registration or the
+    // coherent host copy will populate them before the first GPU read.
+    //
+
+    if (Api->AllocateHost(Info, Bytes, PH_CU_HOST_FLAG_BIND, &Staging) != S_OK) {
+        Api->FreeHost(Staging, Bytes);
+        return CUDA_SUCCESS;
+    }
+
+    InPlace = PhCuLocalityUseHost(Info, Count);
+    if (InPlace) {
+        if (Device->KeysBaseAddress) {
+            CuResult = FreeChm02Buffer(Device, Device->KeysBaseAddress);
+            Device->KeysBaseAddress = 0;
+            Device->KeysSizeInBytes = 0;
+            if (CU_FAILED(CuResult)) {
+                Api->FreeHost(Staging, Bytes);
+                return CuResult;
+            }
+        }
+        Device->KeysBaseAddress = (CU_DEVICE_POINTER)Staging;
+        Device->KeysSizeInBytes = Bytes;
+        Device->KeysInPlace = TRUE;
+    } else {
+        Device->KeysRegistered = CU_SUCCEEDED(
+            Cu->MemHostRegister(Staging, Bytes, Flags)
+        );
+    }
+    CopyMemory(Staging, Keys->KeyArrayBaseAddress, Bytes);
+    Device->StagedKeys = Staging;
+    Device->StagedBytes = Bytes;
+    return CUDA_SUCCESS;
 }
 
 HRESULT
@@ -1704,6 +1891,13 @@ Return Value:
         CuResult = ReleaseChm02BatchScratch(DeviceContext);
         CU_CHECK(CuResult, MemFree);
 
+        CuResult = StageChm02Keys(DeviceContext,
+                                  Keys,
+                                  KeysSizeInBytes,
+                                  (BOOLEAN)(Context->Table &&
+                                            Context->Table->CuAttemptStride));
+        CU_CHECK(CuResult, StageChm02Keys);
+
         if (DeviceContext->KeysBaseAddress == 0) {
 
             //
@@ -1765,13 +1959,17 @@ Return Value:
         //
 
         ASSERT(!DeviceContext->PendingKeys);
-        Keys->Vtbl->AddRef(Keys);
-        DeviceContext->PendingKeys = Keys;
-        CuResult = Cu->MemcpyHtoDAsync(DeviceContext->KeysBaseAddress,
-                                       KeysBaseAddress,
-                                       KeysSizeInBytes,
-                                       DeviceContext->Stream);
-        CU_CHECK(CuResult, MemcpyHtoDAsync);
+        if (!DeviceContext->KeysInPlace) {
+            PVOID Source = DeviceContext->StagedKeys;
+
+            Keys->Vtbl->AddRef(Keys);
+            DeviceContext->PendingKeys = Keys;
+            CuResult = Cu->MemcpyHtoDAsync(DeviceContext->KeysBaseAddress,
+                                           Source ? Source : KeysBaseAddress,
+                                           KeysSizeInBytes,
+                                           DeviceContext->Stream);
+            CU_CHECK(CuResult, MemcpyHtoDAsync);
+        }
 
         //
         // Pop the context off this thread.
@@ -2074,6 +2272,7 @@ ResetChm02Batch(
     Runtime->Current = NULL;
     Runtime->DeviceCount = 0;
     Runtime->RankedSubset = FALSE;
+    Runtime->ValidateBatch = FALSE;
     Runtime->Ordered = (BOOLEAN)(
         Context->CuConcurrency == Context->MaximumConcurrency &&
         Context->RngId == PerfectHashRngPhilox43210Id &&

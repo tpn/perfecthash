@@ -546,6 +546,12 @@ CreateCuRuntimeContext(
     //
 
 #ifdef PH_WINDOWS
+    CuRuntimeContext->GetLocality = (PPH_CU_LOCALITY_GET_INTERFACE)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "PhCuLocalityGetInterfaceV1")
+    );
+    CuRuntimeContext->PrepareLink64 = (PPH_CU_PREPARE_LINK64)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuPrepareLink64V1")
+    );
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
     );
@@ -561,6 +567,12 @@ CreateCuRuntimeContext(
                            "GraphCuSearchFixedSeed1Contraction")
         );
 #else
+    CuRuntimeContext->GetLocality = (PPH_CU_LOCALITY_GET_INTERFACE)(
+        dlsym(Cu->PerfectHashCudaModule, "PhCuLocalityGetInterfaceV1")
+    );
+    CuRuntimeContext->PrepareLink64 = (PPH_CU_PREPARE_LINK64)(
+        dlsym(Cu->PerfectHashCudaModule, "GraphCuPrepareLink64V1")
+    );
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
     );
@@ -575,7 +587,8 @@ CreateCuRuntimeContext(
             dlsym(Cu->PerfectHashCudaModule,
                   "GraphCuSearchFixedSeed1Contraction")
         );
-    if (!CuRuntimeContext->LaunchWideBatch ||
+    if (!CuRuntimeContext->GetLocality || !CuRuntimeContext->PrepareLink64 ||
+        !CuRuntimeContext->LaunchWideBatch ||
         !CuRuntimeContext->LaunchShardBatch ||
         !CuRuntimeContext->RankSubset ||
         !CuRuntimeContext->SearchFixedSeed1Contraction) {
@@ -1113,6 +1126,39 @@ ReadChm02BufferId(
 }
 
 //
+// Only the worker that owns this stream can change it. A mapping can
+// fail even when the device has enough memory overall. Finish submitted
+// work before moving the worker and its borrower to the ordinary stream.
+// Existing mappings remain valid there until their normal release.
+//
+
+_Use_decl_annotations_
+CU_RESULT
+DisableChm02Partition(
+    PPH_CU_DEVICE_CONTEXT DeviceContext
+    )
+{
+    CU_RESULT CuResult;
+
+    if (!DeviceContext->Domain.NumberOfPartitions) {
+        return CUDA_SUCCESS;
+    }
+
+    CuResult = DeviceContext->Cu->StreamSynchronize(DeviceContext->Stream);
+    if (CU_FAILED(CuResult)) {
+        return CuResult;
+    }
+    ReleaseChm02Retry(&DeviceContext->Retry);
+    DeviceContext->Stream = DeviceContext->DefaultStream;
+    if (DeviceContext->WorkerStream) {
+        *DeviceContext->WorkerStream = DeviceContext->Stream;
+    }
+    DeviceContext->DefaultStream = NULL;
+    DeviceContext->Locality->PartitionDestroy(&DeviceContext->Domain);
+    return CUDA_SUCCESS;
+}
+
+//
 // Capture identity at allocation, before asynchronous work can cause
 // subsequent queries to fail. A live record owns its address until
 // release. An ambiguous free reserves that slot for ID checks only.
@@ -1136,6 +1182,20 @@ AllocateChm02Buffer(
             continue;
         }
 
+        if (DeviceContext->Domain.NumberOfPartitions) {
+            PPH_CU_LARGE_ALLOCATION Mapping = &DeviceContext->Mappings[Index];
+
+            if (DeviceContext->Locality->PartitionAllocate(
+                    &DeviceContext->Domain, 0, Bytes, Mapping) == S_OK) {
+                *Address = Buffer->Address = (CU_DEVICE_POINTER)Mapping->Address;
+                Buffer->Deferred = FALSE;
+                return CUDA_SUCCESS;
+            }
+            CuResult = DisableChm02Partition(DeviceContext);
+            if (CU_FAILED(CuResult)) {
+                return CuResult;
+            }
+        }
         if (DeviceContext->MemoryPool) {
             CuResult = DeviceContext->AllocateAsync(Address,
                                                      Bytes,
@@ -1169,6 +1229,22 @@ ReleaseChm02Buffer(
     ULONGLONG Current;
     CU_RESULT CuResult;
     CU_DEVICE_POINTER Address = Buffer->Address;
+    PPH_CU_LARGE_ALLOCATION Mapping;
+
+    Mapping = &DeviceContext->Mappings[Buffer - DeviceContext->Buffers];
+    if (Mapping->Address) {
+        if (FAILED(DeviceContext->Locality->LargeFree(Mapping))) {
+            //
+            // Leave both slots occupied. Rundown retries with the owning
+            // context current, even after a failed graph cleanup.
+            //
+
+            DeviceContext->RundownFailed = TRUE;
+            return CUDA_ERROR_UNKNOWN;
+        }
+        Buffer->Address = 0;
+        return CUDA_SUCCESS;
+    }
 
     //
     // Fill in a missing ID only before the first free. A later ID
@@ -1343,7 +1419,8 @@ HasChm02PendingTransfers(
     _In_ PPH_CU_DEVICE_CONTEXT Device
     )
 {
-    return (Device->PendingKeys || Device->PendingAttributes ||
+    return ((Device->StagedKeys && !Device->KeysInPlace) ||
+            Device->PendingKeys || Device->PendingAttributes ||
             Device->PendingGraphInfo || Device->PendingOutput ||
             Device->PendingBatch ||
             Device->PendingHost[0].Allocator ||
@@ -1351,7 +1428,7 @@ HasChm02PendingTransfers(
 }
 
 static
-VOID
+CU_RESULT
 ReleaseChm02PendingTransfers(
     _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
     )
@@ -1360,8 +1437,30 @@ ReleaseChm02PendingTransfers(
     ULONG Array;
     PALLOCATOR Allocator;
     PPH_CU_HOST_ARRAYS Host;
+    CU_RESULT Result = CUDA_SUCCESS;
 
     RELEASE(DeviceContext->PendingKeys);
+    if (DeviceContext->StagedKeys && !DeviceContext->KeysInPlace) {
+        if (DeviceContext->KeysRegistered) {
+            Result = DeviceContext->Cu->MemHostUnregister(
+                DeviceContext->StagedKeys
+            );
+        }
+        if (CU_FAILED(Result)) {
+            //
+            // Keep the registration and its backing pages together.
+            // HasChm02PendingTransfers will request another cleanup pass.
+            //
+
+            DeviceContext->RundownFailed = TRUE;
+        } else {
+            DeviceContext->Locality->FreeHost(DeviceContext->StagedKeys,
+                                               DeviceContext->StagedBytes);
+            DeviceContext->StagedKeys = NULL;
+            DeviceContext->StagedBytes = 0;
+            DeviceContext->KeysRegistered = FALSE;
+        }
+    }
     if (DeviceContext->PendingAttributes) {
         free(DeviceContext->PendingAttributes);
         DeviceContext->PendingAttributes = NULL;
@@ -1392,6 +1491,7 @@ ReleaseChm02PendingTransfers(
             RELEASE(Host->Allocator);
         }
     }
+    return Result;
 }
 
 //
@@ -1441,7 +1541,7 @@ FenceChm02PendingOutput(
             CuResult = Cu->EventQuery(Event);
         }
         if (CU_SUCCEEDED(CuResult)) {
-            ReleaseChm02PendingTransfers(DeviceContext);
+            (void)ReleaseChm02PendingTransfers(DeviceContext);
             Complete = TRUE;
         }
     }
@@ -1476,7 +1576,11 @@ DrainChm02RundownStream(
         *Drained = Complete;
     }
     if (Complete && HasChm02PendingTransfers(DeviceContext)) {
-        ReleaseChm02PendingTransfers(DeviceContext);
+        CU_RESULT Cleanup = ReleaseChm02PendingTransfers(DeviceContext);
+
+        if (CU_SUCCEEDED(Result)) {
+            Result = Cleanup;
+        }
     }
     return Result;
 }
@@ -1507,7 +1611,8 @@ FreeCuDeviceContextBuffers(
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
 
-        if (DeviceContext->MemoryPool && !Drained) {
+        if ((DeviceContext->MemoryPool || DeviceContext->KeysInPlace ||
+             DeviceContext->Domain.NumberOfPartitions) && !Drained) {
             ULONG Attempt;
 
             //
@@ -1529,13 +1634,35 @@ FreeCuDeviceContextBuffers(
         }
     }
 
+    if (Drained && DeviceContext->KeysInPlace) {
+        DeviceContext->Locality->FreeHost(DeviceContext->StagedKeys,
+                                           DeviceContext->StagedBytes);
+        DeviceContext->StagedKeys = NULL;
+        DeviceContext->StagedBytes = 0;
+        DeviceContext->KeysInPlace = FALSE;
+    }
+
     //
     // A failed graph push leaves all its addresses for this last drain.
+    //
+
+    ReleaseChm02Retry(&DeviceContext->Retry);
+
+    //
+    // Release all allocations still owned by this worker.
     //
 
     for (Index = 0; Index < ARRAYSIZE(DeviceContext->Buffers); Index++) {
         Buffer = &DeviceContext->Buffers[Index];
         if (Buffer->Address && !Buffer->Deferred) {
+            if (!Drained && DeviceContext->Mappings[Index].Address) {
+                //
+                // A VMM range cannot be released by cuMemFreeAsync.
+                //
+
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                continue;
+            }
             if (!DeviceContext->MemoryPool || Drained) {
                 CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
             } else {
@@ -1566,6 +1693,14 @@ FreeCuDeviceContextBuffers(
             if (CU_FAILED(CuResult)) {
                 CU_ERROR(FreeCuDeviceContextBuffers_MemFree, CuResult);
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                if (Drained && DeviceContext->Mappings[Index].Address) {
+                    //
+                    // Retry a partial VMM release once before teardown.
+                    // Preserve the first failure even on recovery.
+                    //
+
+                    (void)ReleaseChm02Buffer(DeviceContext, Buffer);
+                }
             }
         }
     }
@@ -1602,6 +1737,10 @@ FreeCuDeviceContextBuffers(
         // risk destroying a caller's stream that reused the handle.
         //
 
+        if (DeviceContext->Domain.NumberOfPartitions) {
+            DeviceContext->Locality->PartitionDestroy(&DeviceContext->Domain);
+            DeviceContext->Stream = DeviceContext->DefaultStream;
+        }
         CuResult = Cu->StreamDestroy(DeviceContext->Stream);
         if (CU_FAILED(CuResult)) {
             CU_ERROR(FreeCuDeviceContextBuffers_StreamDestroy, CuResult);

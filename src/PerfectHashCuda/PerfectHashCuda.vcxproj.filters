@@ -26,6 +26,15 @@
     <CudaCompile Include="Graph.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
+    <CudaCompile Include="Link64.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
+    <CudaCompile Include="Link64Extra.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
+    <CudaCompile Include="Link64Contraction.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
     <CudaCompile Include="Decompression.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
@@ -43,6 +52,9 @@
     <ClCompile Include="Random.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CuLocality.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\include\PerfectHash\no_sal2.h">
@@ -58,6 +70,24 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Coverage.cuh">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\PerfectHash\CuLocality.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLocality.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Link64.cuh">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLink64.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLink64Contraction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Link64Private.cuh">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="DecompressionPrivate.cuh">

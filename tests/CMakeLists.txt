@@ -954,6 +954,83 @@ if(PERFECTHASH_HAS_CUDA)
         set_tests_properties(perfecthash.cuda.coverage PROPERTIES
             LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
 
+        add_executable(perfecthash_cuda_link64_test CudaLink64Test.c)
+        target_link_libraries(perfecthash_cuda_link64_test PRIVATE
+            PerfectHashCuda CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_link64_test PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_link64_test PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHashCuda")
+        add_test(NAME perfecthash.cuda.link64
+            COMMAND perfecthash_cuda_link64_test)
+        set_tests_properties(perfecthash.cuda.link64 PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77
+            TIMEOUT 900)
+
+        add_executable(perfecthash_cuda_contraction_test
+            CudaLink64ContractionTest.cu)
+        target_link_libraries(perfecthash_cuda_contraction_test PRIVATE
+            PerfectHashCuda CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_contraction_test PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_contraction_test PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHashCuda")
+        add_test(NAME perfecthash.cuda.link64.contraction
+            COMMAND perfecthash_cuda_contraction_test)
+        set_tests_properties(perfecthash.cuda.link64.contraction PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77
+            TIMEOUT 300)
+
+        # Benchmark for the Link64 solver and the locality helpers.  It
+        # is built with the tests and run by hand, apart from one small
+        # screen run that keeps its verdict readback honest.
+        add_executable(perfecthash_cuda_link64_bench CudaLink64Bench.c)
+        set_target_properties(perfecthash_cuda_link64_bench PROPERTIES
+            OUTPUT_NAME PhCudaLink64Bench)
+        target_link_libraries(perfecthash_cuda_link64_bench PRIVATE
+            PerfectHashCuda CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_link64_bench PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_link64_bench PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHashCuda")
+        add_test(NAME perfecthash.cuda.link64.bench-screen-16
+            COMMAND perfecthash_cuda_link64_bench --Keys=16
+                --Variants=screen,screen-global --Rounds=2)
+        set_tests_properties(perfecthash.cuda.link64.bench-screen-16 PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77
+            TIMEOUT 300)
+
+        # Both Link64 clients are C and keep their declarations at the
+        # top of each block, as the locality helpers do.
+        if(NOT MSVC)
+            target_compile_options(perfecthash_cuda_link64_test PRIVATE
+                -Werror=declaration-after-statement)
+            target_compile_options(perfecthash_cuda_link64_bench PRIVATE
+                -Werror=declaration-after-statement)
+        endif()
+
+        # Three solves in one process, with batch validation on for the
+        # second only: Link64 must step aside for exactly that one.
+        add_executable(perfecthash_cuda_link64_replay_test
+            CudaLink64ReplayTest.c
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_link_libraries(perfecthash_cuda_link64_replay_test PRIVATE
+            PerfectHashOnlineCoreStatic CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_link64_replay_test PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_link64_replay_test PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_dependencies(perfecthash_cuda_link64_replay_test PerfectHashCuda)
+        if(UNIX)
+            set_property(TARGET perfecthash_cuda_link64_replay_test APPEND
+                PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:PerfectHashCuda>")
+        endif()
+        add_test(NAME perfecthash.cuda.link64.replay
+            COMMAND perfecthash_cuda_link64_replay_test)
+        set_tests_properties(perfecthash.cuda.link64.replay PROPERTIES
+            LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77
+            TIMEOUT 300)
+
         set(stale_cuda_dir "${CMAKE_CURRENT_BINARY_DIR}/stale-cuda-plugin")
         add_library(perfecthash_stale_cuda_plugin SHARED StaleCudaPlugin.c)
         add_executable(perfecthash_stale_cuda_plugin_client StaleCudaPluginClient.c)
@@ -2162,6 +2239,17 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 --library-dir $<TARGET_FILE_DIR:PerfectHash>
         )
 
+        # The default Link64 path must fail the same attempts and pick the same
+        # seeds as the peel, and its saved tables must index every key.
+        add_test(
+            NAME perfecthash.cuda.chm02.link64
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_link64.py
+                --exe $<TARGET_FILE:PerfectHashCreateExe>
+                --library-dir $<TARGET_FILE_DIR:PerfectHash>
+        )
+        set_tests_properties(perfecthash.cuda.chm02.link64 PROPERTIES
+            TIMEOUT 900)
+
         # Exercise the CLI and on-disk result as well as the online oracle.
         # The old fixture treated adjacent budgets and a shifted probe
         # window as exclusions. They now have the same replay contract.
@@ -2268,6 +2356,7 @@ with tempfile.TemporaryDirectory() as root:
             perfecthash.cuda.cmake.arch-default
             perfecthash.cuda.chm02.bipartite-fastrange-fixed
             perfecthash.cuda.chm02.best-graph
+            perfecthash.cuda.chm02.link64
             perfecthash.cuda.chm02.subset-refill
             perfecthash.cuda.chm02.load-index-roundtrip
             perfecthash.cuda.chm02.hologram.nofileio

@@ -387,6 +387,9 @@ ReleaseChm02GraphDeviceArrays(
                     DeviceContext->RundownFailed = TRUE;
                 }
 
+                if (Drained) {
+                    ReleaseChm02Retry(&DeviceContext->Retry);
+                }
                 if (Drained || !DeviceContext->MemoryPool) {
                     FreeChm02Buffers(DeviceContext,
                                      ARRAYSIZE(Buffers),
@@ -1265,6 +1268,7 @@ Return Value:
 
     ASSERT(DeviceGraph != NULL);
 
+    ReleaseChm02Retry(&DeviceContext->Retry);
     Result = ReleaseGraphCuDeviceArrays(Graph);
     if (FAILED(Result)) {
         goto Error;
@@ -2329,8 +2333,11 @@ Return Value:
     //
 
     if (Runtime->UseBatch &&
-        !(Graph->Attempt == 1 && Graph->NumberOfKeys > 65536 &&
-          FirstSolvedGraphWins(Context))) {
+        !(Graph->Attempt == 1 && FirstSolvedGraphWins(Context) &&
+          (Graph->NumberOfKeys > 65536 ||
+           (Context->KeysSubset && Runtime->PrepareLink64 &&
+            !IsDisableOddSeeds(Context->Table) &&
+            !Runtime->ValidateBatch && !Context->Table->CuAttemptStride)))) {
         Runtime->Current = NULL;
         if (Runtime->Cursor == Runtime->Available) {
             Result = PrepareChm02Candidates(Graph);
@@ -2360,6 +2367,7 @@ Return Value:
     // Assigned is zeroed on device inside GraphCuAssign on the winning solve.
     //
 
+    SolveContext->DeviceContext->Retry.LinkIsClear = FALSE;
     if (Graph->Flags.Vertices3Dirty &&
         (!Runtime->Current || Runtime->ValidateBatch ||
          Runtime->Current->Deleted == Graph->NumberOfKeys)) {
@@ -2376,6 +2384,8 @@ Return Value:
             goto Error;
         }
         Graph->Flags.Vertices3Dirty = FALSE;
+        SolveContext->DeviceContext->Retry.LinkIsClear =
+            (BOOLEAN)!IsUsingAssigned16(Graph);
     }
 
     Graph->OrderIndex = (LONG)Graph->NumberOfKeys;
@@ -2576,6 +2586,15 @@ End:
     return Result;
 }
 
+FORCEINLINE
+VOID
+CaptureCuElapsedMicroseconds(
+    _In_ PGRAPH Graph,
+    _In_ LARGE_INTEGER Start,
+    _In_ LARGE_INTEGER End,
+    _Out_ PLARGE_INTEGER Elapsed
+    );
+
 GRAPH_LOAD_NEW_SEEDS GraphCuLoadNewSeeds;
 
 _Use_decl_annotations_
@@ -2590,11 +2609,46 @@ GraphCuLoadNewSeeds(
     CU_RESULT CuResult;
     PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
     PPH_CU_CANDIDATE Candidate = Runtime->Current;
+    PPH_CU_LINK64_RETRY Retry = &Graph->CuSolveContext->DeviceContext->Retry;
+    LARGE_INTEGER Start;
+    LARGE_INTEGER EndTime;
 
+    Retry->Verdict = S_FALSE;
     Result = GraphLoadNewSeeds(Graph);
     if (FAILED(Result)) {
         PH_ERROR(GraphCuLoadNewSeeds, Result);
         goto End;
+    }
+
+    //
+    // Reusing the first bank changes the seed stream. Preserve explicit
+    // seeds, sharded searches, coverage rankings and ordered batches.
+    // Match GraphLoadNewSeeds for raw draws, including its periodic
+    // fallback. On unsharded searches Attempt is the seed attempt.
+    // Each retry still consumes one ordinary attempt and one RNG draw.
+    //
+
+    if (Runtime->PrepareLink64 && !Candidate && !Graph->CpuGraph &&
+        FirstSolvedGraphWins(Graph->Context) &&
+        !Graph->Context->UserSeeds &&
+        !Graph->Context->Table->CuAttemptStride &&
+        !IsDisableOddSeeds(Graph->Context->Table) &&
+        !(Graph->Attempt > 64 && (Graph->Attempt & 3) == 0) &&
+        (!Graph->Context->Table->TableCreateParameters ||
+         !Graph->Context->Table->TableCreateParameters->Flags.HasSeedMaskCounts) &&
+        (Graph->ThreadAttempt > 2 || Graph->Context->KeysSubset)) {
+        QueryPerformanceCounter(&Start);
+        Result = Runtime->PrepareLink64(Graph, Retry);
+        QueryPerformanceCounter(&EndTime);
+        CaptureCuElapsedMicroseconds(Graph, Start, EndTime,
+                                     &Retry->ElapsedMicroseconds);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        if (Retry->Verdict == PH_E_GRAPH_CYCLIC_FAILURE) {
+            Graph->Flags.Vertices3Dirty = TRUE;
+            return S_OK;
+        }
     }
 
     //
@@ -2976,6 +3030,11 @@ GraphCuAddKeys(
 
     Cu = Graph->CuSolveContext->DeviceContext->Cu;
 
+    if (Graph->CuSolveContext->DeviceContext->Retry.Verdict ==
+        PH_E_GRAPH_CYCLIC_FAILURE) {
+        return S_OK;
+    }
+
     if (Candidate) {
         if (Candidate->WarpCollision) {
             Expected = PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE;
@@ -3064,8 +3123,16 @@ GraphCuIsAcyclic(
 
     QueryPerformanceCounter(&Start);
 
-    if (Candidate && !Runtime->ValidateBatch &&
-        Candidate->Deleted != Graph->NumberOfKeys) {
+    if (SolveContext->DeviceContext->Retry.Verdict != S_FALSE) {
+        Result = SolveContext->DeviceContext->Retry.Verdict;
+        Graph->CuIsAcyclicPhase1Attempts = 1;
+        if (Result == S_OK) {
+            Graph->DeletedEdgeCount = Graph->NumberOfKeys;
+            Graph->OrderIndex = 0;
+            Graph->Flags.IsAcyclic = TRUE;
+        }
+    } else if (Candidate && !Runtime->ValidateBatch &&
+               Candidate->Deleted != Graph->NumberOfKeys) {
         Graph->DeletedEdgeCount = Candidate->Deleted;
         Graph->OrderIndex = (LONG)(Graph->NumberOfKeys - Candidate->Deleted);
         Result = PH_E_GRAPH_CYCLIC_FAILURE;
@@ -3118,6 +3185,11 @@ GraphCuIsAcyclic(
             Highest = Previous;
         }
         if (!Compare) {
+            if (SolveContext->DeviceContext->Retry.Verdict ==
+                PH_E_GRAPH_CYCLIC_FAILURE) {
+                Graph->CuIsAcyclicElapsedMicroseconds =
+                    SolveContext->DeviceContext->Retry.ElapsedMicroseconds;
+            }
             return Result;
         }
     } else if (FAILED(Result)) {
@@ -3344,6 +3416,10 @@ Acyclic:
                                  Start,
                                  End,
                                  &Graph->CuIsAcyclicElapsedMicroseconds);
+    if (SolveContext->DeviceContext->Retry.Verdict != S_FALSE) {
+        Graph->CuIsAcyclicElapsedMicroseconds.QuadPart +=
+            SolveContext->DeviceContext->Retry.ElapsedMicroseconds.QuadPart;
+    }
 
     return Result;
 }
