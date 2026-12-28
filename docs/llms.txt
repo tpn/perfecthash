@@ -22,6 +22,7 @@
 - Cache-line & GPU-sector graph search: `--FindBestGraph` ([Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html))
 - Definitions of K* (break-even pass count), bpk, CHM peeling, CompactPilot, RawDog JIT, and SOTA baselines: [Glossary & Notation](https://perfecthash.trent.me/glossary.html)
 - 1960-2026 perfect hashing & fast hash function literature, 80 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash contributions, and candid SOTA engineering boundaries: [Research, Lineage & Novel Contributions](https://perfecthash.trent.me/research/)
+- Engineering dispatches, deep-dive autopsies, and multi-agent retrospectives: [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 
 ## Guide Chapters
 - [Home & Execution Model Overview](https://perfecthash.trent.me/index.html)
@@ -30,6 +31,7 @@
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
 - [Interactive Mobile & WebAssembly Benchmark Lab](https://perfecthash.trent.me/benchmark/)
 - [Research, Lineage & Novel Contributions Hub (1960-2026)](https://perfecthash.trent.me/research/)
+- [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 - [When & When Not to Use PerfectHash (SOTA Wins & Alternatives)](https://perfecthash.trent.me/when-to-use.html)
 - [Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)](https://perfecthash.trent.me/algorithms.html)
 - [Curated Hash Functions and Odd Seed Rules](https://perfecthash.trent.me/hash-functions.html)
@@ -60,6 +62,7 @@
 - [Python API and `ph` CLI Reference](https://perfecthash.trent.me/api/python.html)
 - [Rust API Reference](https://perfecthash.trent.me/api/rust.html)
 - [WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK](https://perfecthash.trent.me/api/wasm.html)
+- [6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header](https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/)
 - [FileWork Code Generation and the RawDog JIT](https://perfecthash.trent.me/dev/codegen-and-rawdog.html)
 - [CUDA Solver (Chm02) and Device Runtime Internals](https://perfecthash.trent.me/dev/cuda-internals.html)
 - [Debugger and Profiling Walkthrough](https://perfecthash.trent.me/dev/debugger-walkthrough.html)

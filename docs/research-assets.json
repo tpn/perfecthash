@@ -1,5 +1,11 @@
 {
   "files": {
+    "blog/the-632kb-csv-x-macro/astra-signoff.mp4": "6928148cc039ce30f8e7f101e0dfcccdaaf5a8bb7d4438df1da7c1e9d78afc00",
+    "blog/the-632kb-csv-x-macro/astra-take.png": "088842895a26b8f596cd22e02f485ed58d7eb5cc1081d9136434fbcd232caf92",
+    "blog/the-632kb-csv-x-macro/blog-hero.png": "236f1d97f56c3cfd9f6d9bb195d1f65188767f3a06c1b7dec7753855edec90d6",
+    "blog/the-632kb-csv-x-macro/carbon-take.png": "e16464035b01a3e2ad5c517ef25ba8495438f939039c47f9c79b359116c3e6d6",
+    "blog/the-632kb-csv-x-macro/fable-take.png": "56d2b52dbc7ab2f2660f3ec657fbf9d1273f065a5981b4a4419f852f76131656",
+    "blog/the-632kb-csv-x-macro/video-poster.jpg": "67ac359407bcb82ed902ffbf08473a93cd6c9d3c574b1381fd18a5cc3a0e1ab7",
     "pdf-viewer/LICENSE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     "pdf-viewer/build/pdf.mjs": "3ab3d2fee1200547309d5f5e4116066a1ccb6277451b9533aebe618530eb62ca",
     "pdf-viewer/build/pdf.sandbox.mjs": "279b3cc4d0b78ecba09a53b3dbfcc16a86644927ac4479bef3d33b6a3cee92f2",
