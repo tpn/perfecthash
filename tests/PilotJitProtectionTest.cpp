@@ -43,8 +43,10 @@ TestHasNeon()
 #endif
 
 //
-// Give the public dispatcher two valid leaf entries with different effects.
-// The base returns slot zero. The entry at +16 returns slot one.
+// Give the public dispatcher distinct entries so we can observe its choice.
+// The base returns slot zero. The D32 entry at +16 returns slot one.
+// On x64 the scalar entry at +64 echoes the key. The last byte
+// distinguishes the scalar extension from an old batch ending in RET.
 //
 
 static_assert(PH_PILOT_D32_ENTRY_OFFSET == 16);
@@ -57,6 +59,10 @@ __asm__(".pushsection .text\n"
         "endbr64\nmovl $0, (%rsi)\nret\n"
         ".balign 16\n"
         "endbr64\nmovl $1, (%rsi)\nret\n"
+        ".fill 64 - (. - PilotDispatchProbe), 1, 0xcc\n"
+        "endbr64\nmovl %esi, (%rdx)\nxorl %eax, %eax\nret\n"
+        ".fill 318 - (. - PilotDispatchProbe), 1, 0xcc\n"
+        ".byte 0xc3, 0xcc\n"
 #elif defined(__aarch64__)
         "hint #34\nstr wzr, [x1]\nret\n"     // bti c
         ".balign 16\n"
@@ -122,12 +128,25 @@ CheckPilotDispatch(
         ASSERT_EQ(IndexBatch(&Recording, Keys.data(), 1, &Output), S_OK);
         EXPECT_EQ(Output, Slot);
         if constexpr (sizeof(Key) == 4) {
-            // Index32 uses the base entry even on a D32 mapping. Select
-            // a key whose portable lookup would return the other slot.
+            // A legacy mapping uses the base entry even in D32 mode.
+            // The portable lookup would return the other slot.
             Output = UINT32_MAX;
             ASSERT_EQ(PhOnlineJitIndex32(&Recording, Entries[1].Key, &Output),
                       S_OK);
             EXPECT_EQ(Output, 0u);
+#if defined(__x86_64__)
+            // The same function pointer can name a replacement mapping.
+            // Check the active length and trailer on every lookup.
+            Recording.PilotCodeSize = 320;
+            ASSERT_EQ(PhOnlineJitIndex32(&Recording, UINT32_MAX, &Output),
+                      S_OK);
+            EXPECT_EQ(Output, UINT32_MAX);
+            Recording.PilotCodeSize = 319;
+            ASSERT_EQ(PhOnlineJitIndex32(&Recording, Entries[1].Key, &Output),
+                      S_OK);
+            EXPECT_EQ(Output, 0u);
+            Recording.PilotCodeSize = 0;
+#endif
         }
         for (const auto &EntryValue : Entries) {
             Output = 0;

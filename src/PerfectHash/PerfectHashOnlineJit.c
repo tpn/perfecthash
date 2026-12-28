@@ -4399,10 +4399,8 @@ PhOnlineJitIndex32x2(
 }
 
 //
-// Only compiled Pilot needs an addressable key. Keep its frame off both
-// portable paths so they can pass the key in a register and tail-call
-// the lookup. At count one even a D32 mapping needs no scratch at its
-// base entry.
+// Keep the addressable key in its own frame for batch-only mappings.
+// At count one even a D32 mapping needs no scratch at its base entry.
 //
 
 static
@@ -4417,6 +4415,43 @@ PhRunPilotCompiledScalar32(
     Batch(&Key, Index, 1, NULL);
     return S_OK;
 }
+
+#if defined(PH_RAWDOG_X64)
+
+//
+// Keep the mapping check out of the CHM and portable paths. The
+// scalar entry takes the same arguments as PhOnlineJitIndex32.
+// Check the current mapping each time. A legacy compiler can
+// replace it with one containing only the batch entry.
+//
+
+static
+DECLSPEC_NOINLINE
+int32_t
+PhRunPilotScalar32(
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _In_ uint32_t Key,
+    _Out_ uint32_t *Index
+    )
+{
+    const BYTE *Code;
+    SIZE_T Size;
+    PH_PILOT_SCALAR32_FUNCTION Scalar;
+
+    Code = (const BYTE *)(ULONG_PTR)Table->PilotBatch;
+    Size = Table->PilotCodeSize;
+    if (PH_JIT_UNLIKELY(Size < PH_PILOT_SCALAR32_SIZE ||
+                        Code[Size - 1] != PH_PILOT_SCALAR32_TAG)) {
+        return PhRunPilotCompiledScalar32(Table->PilotBatch, Key, Index);
+    }
+
+    Scalar = (PH_PILOT_SCALAR32_FUNCTION)(ULONG_PTR)(
+        Code + Size - PH_PILOT_SCALAR32_SIZE
+    );
+    return Scalar(Table, Key, Index);
+}
+
+#endif
 
 PH_ONLINE_JIT_API
 int32_t
@@ -4480,7 +4515,11 @@ PhOnlineJitIndex32(
             return PH_E_NOT_IMPLEMENTED;
         }
         if (PH_JIT_UNLIKELY(Table->PilotBatch != NULL)) {
+#if defined(PH_RAWDOG_X64)
+            return PhRunPilotScalar32(Table, Key, Index);
+#else
             return PhRunPilotCompiledScalar32(Table->PilotBatch, Key, Index);
+#endif
         }
         return PhPilotMphfLookup32(Table->PilotTable, Key, Index);
     }

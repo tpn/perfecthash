@@ -49,6 +49,24 @@ struct _PH_PILOT_MPHF_TABLE;
 #define PH_PILOT_D32_ENTRY_OFFSET 16u
 #define PH_PILOT_BATCH_SCRATCH_QWORDS (3u * 16u * 3u)
 
+//
+// x64 32-bit Pilot mappings may end with one by-value entry. A legacy
+// mapping ends in a batch RET (0xc3). The new entry ends in at least
+// one INT3 padding byte. Keep the tag with the code so recompilation
+// by an older library cannot leave a stale pointer in the wrapper.
+//
+
+#define PH_PILOT_SCALAR32_SIZE 256u
+#define PH_PILOT_SCALAR32_TAG 0xccu
+
+typedef
+int32_t
+(*PH_PILOT_SCALAR32_FUNCTION)(
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _In_ uint32_t Key,
+    _Out_ uint32_t *Index
+    );
+
 typedef
 VOID
 (*PH_PILOT_BATCH_FUNCTION)(
