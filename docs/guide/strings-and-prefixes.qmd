@@ -64,6 +64,57 @@ as `PhStringFindBatch`. Use a separate output array with one result per
 query. The prefix filter skips lengths that cannot match, then the lookup
 checks the candidate bytes.
 
+## Long shared-prefix strings (`PH_STRING_CREATE_FLAG_AES`) {#sec-phstring-aes}
+
+By default, `PhStringCreate(Keys, Count)` (equivalent to `PhStringCreateEx(Keys, Count, 0)`) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (`Excess` rows). Every probe that lands on a shared 32-bit code must scan that slot's candidate row range, even though full-byte comparison still prevents false hits.
+
+Pass `PH_STRING_CREATE_FLAG_AES` (`0x1u`) to [`PhStringCreateEx`](api/c-dict-and-string.qmd#sec-phstring-create) or the two-argument C++17 `PhString` constructor to project keys of 16 bytes or longer through [two pre-whitened AES rounds]{.ph-term-tip data-ph-tip="pilot-aes"}:
+
+::: {.panel-tabset}
+
+### C
+
+```c
+PPH_STRING_TABLE Symbols = PhStringCreateEx(
+    Keys,
+    Count,
+    PH_STRING_CREATE_FLAG_AES
+);
+if (!Symbols) {
+    return 1;
+}
+PhStringFindBatch(Symbols, Queries, QueryCount, Results);
+PhStringDestroy(Symbols);
+```
+
+### C++17
+
+```cpp
+#include <PerfectHash/PhString.hpp>
+
+perfecthash::PhString Symbols(Keys, PH_STRING_CREATE_FLAG_AES);
+uint32_t Id = Symbols.Find({"_ZN4llvm12DenseMapBaseE", 23});
+```
+
+:::
+
+Length groups shorter than 16 bytes keep the default byte-offset selector unchanged. For each length group of 16 bytes or longer, the builder locates the first and last varying columns across a sample of keys, hashes one 16-byte window at the start of the varying span (plus a second seeded 16-byte window at `Length - 16` when differences span wider than 16 bytes), and folds intervening blocks with a 13-bit rotate-and-XOR if sampled codes still collide. All reads stay bounded within `[0, Length)`, and hardware AES (`AES-NI` on x86-64, `AESE` + `AESMC` on ARM64) matches the portable software fallback bit for bit.
+
+| CPU and OS | 50K LLVM `_ZN...` band | Build (`ms`, default -> AES) | Batch hits (`ns`, default -> AES) | Batch 95% miss (`ns`, default -> AES) | Longest 95% miss (`ns`, default -> AES) |
+|:---|---:|---:|---:|---:|---:|
+| Intel Xeon E5-2698 v4 (Broadwell), Linux | `16–64 B` | `45.24 -> 19.51` | `101.74 -> 85.26` | `97.57 -> 44.62` | `743.95 -> 605.60` |
+| Intel Xeon E5-2698 v4 (Broadwell), Linux | `65–256 B` | `204.09 -> 28.36` | `116.30 -> 130.34` | `115.52 -> 57.10` | `1551.88 -> 1609.95` |
+| Arm Cortex-X925, Linux | `16–64 B` | `14.88 -> 8.06` | `60.32 -> 59.18` | `57.27 -> 27.07` | `201.82 -> 147.44` |
+| Arm Cortex-X925, Linux | `65–256 B` | `46.68 -> 13.28` | `134.47 -> 108.30` | `92.97 -> 39.61` | `427.43 -> 424.04` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Linux | `16–64 B` | `24.60 -> 12.21` | `59.39 -> 43.28` | `57.62 -> 21.69` | `351.64 -> 171.55` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Linux | `65–256 B` | `113.86 -> 17.12` | `104.75 -> 82.22` | `95.38 -> 38.14` | `636.76 -> 443.48` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Windows | `16–64 B` | `26.92 -> 16.12` | `107.29 -> 85.63` | `122.17 -> 39.93` | `388.75 -> 283.37` |
+| AMD Ryzen Threadripper PRO 7975WX (Zen 4), Windows | `65–256 B` | `73.29 -> 21.42` | `169.13 -> 123.75` | `181.86 -> 66.97` | `820.54 -> 705.20` |
+
+: Median construction and query times on two 50,000-symbol LLVM `_ZN...` corpora (`Excess` collision rows dropped from `3,615 -> 6` at `16–64 B` and `2,991 -> 0` at `65–256 B`). {#tbl-phstring-aes}
+
+Benchmark both `0` and `PH_STRING_CREATE_FLAG_AES` on your own corpus. Wider AES projections cut 95%-miss `PhStringFindBatch` latency by `2.02×` to `3.06×` and build time by `1.67×` to `7.20×` on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.
+
 ## Build and test the SDK and example
 
 Run these commands from the repository root. The SDK runs the C and C++

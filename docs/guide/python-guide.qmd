@@ -57,6 +57,25 @@ Use `index_many` when every probe belongs to the build set. When probes can miss
 
 The figures in @tbl-python-guide-algorithms and the `table_size_bytes` and `bits_per_key` properties measure the index alone. By default Python also stores packed verification entries for `lookup_exact_many`: budget an extra 8 bytes per `uint32` key or 16 bytes per `uint64` key, or pass `exact=False` when all queries are guaranteed members.
 
+For CPU-only `pilot_mphf` tables on ARM64 or AVX2-only x86-64 hosts, pass `pilot_aes=True` to `build_table` (or `compact_pilot=True, pilot_aes=True` to `perfecthash.online.jit.build_jit_table`) to enable [two-round AES hashing]{.ph-term-tip data-ph-tip="pilot-aes"} and arithmetic pilot coefficients (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`):
+
+```python
+import numpy as np
+from perfecthash import build_table
+
+keys64 = np.arange(1, 200_001, dtype=np.uint64) * np.uint64(0x9E3779B97F4A7C15)
+with build_table(
+    keys64,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    pilot_aes=True,
+) as table:
+    out = np.empty(len(keys64), dtype=np.uint32)
+    table.index_many(keys64, out=out)
+```
+
+`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback. Python `build_table` accepts 4-byte (`uint32`) and 8-byte (`uint64`) keys; use the [C or C++17 online API](online-jit.qmd#sec-online-pilot-aes) for direct 16-byte `PH_KEY128` tables.
+
 ### Table metadata properties {#sec-python-guide-metadata}
 
 | Property | Type | Meaning |
