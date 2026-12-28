@@ -279,7 +279,11 @@ python3 tests/check_cuda_chm02_best_graph.py \
 
 On Linux, if another build is on `LD_LIBRARY_PATH`, add `--library-dir build-cuda/lib/Release`.
 
-The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. At 11 attempts there are seven solutions. At 12 there are eight, and the eighth wins with seeds 37031609, 1296881941 and 1310. At 256 there are 122 and the winner is unchanged.
+The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. Both solvers find seven solutions in 11 attempts, eight in 12 and 122 in 256. They choose different zero vertices, so the same seeds can give different scores.
+
+Link64 ranks attempt 3 first at both short budgets. At 256 attempts it selects attempt 112 with a line score of 414,459 and a sector score of 208,837. Replaying its seeds 2766001564, 877235322 and 5123 with Chm01 graph implementation 3 reproduces the same occupancy histogram.
+
+The table shows the peeling run (`PH_CUDA_LINK64=0`). Its eighth solution wins at attempt 12 with seeds 37031609, 1296881941 and 1310. It remains the winner at 256 attempts.
 
 | Attempt | `HighestScore`, 64 B | `HighestGpuSectorScore`, 32 B | Used 64 B lines |
 |---:|---:|---:|---:|

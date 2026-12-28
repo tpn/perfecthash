@@ -14,7 +14,7 @@ from pathlib import Path
 
 # Each row is a new record on the same search stream under both objectives.
 # Attempt, line score, sector score, used lines, Seed1, Seed2, Seed3.
-RECORDS = [
+PEEL_RECORDS = [
     (1, 247061, 131759, 4072, 3301947689, 3348912149, 281),
     (2, 324488, 166716, 4061, 2407625857, 44179191, 535),
     (3, 404303, 203619, 3555, 3850445723, 1454553123, 2568),
@@ -23,8 +23,19 @@ RECORDS = [
 ]
 
 
-def check(row, objective, attempts, solutions):
-    records = [r for r in RECORDS if r[0] <= attempts]
+# Link64 anchors each tree at the Chm01 reference leaf. Replaying these
+# seeds with Chm01 graph implementation 3 gives the same occupancy bins.
+LINK64_RECORDS = [
+    (1, 277851, 142753, 4048, 3301947689, 3348912149, 281),
+    (2, 297504, 152404, 4072, 2407625857, 44179191, 535),
+    (3, 384898, 194376, 3910, 3850445723, 1454553123, 2568),
+    (18, 400248, 202482, 3221, 283523777, 3829795117, 286),
+    (112, 414459, 208837, 2475, 2766001564, 877235322, 5123),
+]
+
+
+def check(row, objective, attempts, solutions, history):
+    records = [r for r in history if r[0] <= attempts]
     index = 1 if objective == "HighestScore" else 2
     winner, score, _, used, *seeds = records[-1]
     expected = {
@@ -76,9 +87,17 @@ def check(row, objective, attempts, solutions):
 
 
 def run(exe, root, device, library_dir):
+    for solver, history in (("link64", LINK64_RECORDS), ("peel", PEEL_RECORDS)):
+        out = root / solver
+        out.mkdir()
+        run_solver(exe, out, device, library_dir, solver, history)
+
+
+def run_solver(exe, root, device, library_dir, solver, history):
     keys = root / "Sequential31016.keys"
     keys.write_bytes(struct.pack("<31016I", *range(1, 31017)))
     env = os.environ.copy()
+    env["PH_CUDA_LINK64"] = "1" if solver == "link64" else "0"
     if library_dir is not None and os.name == "posix":
         env["LD_LIBRARY_PATH"] = os.pathsep.join(
             filter(None, [str(library_dir), env.get("LD_LIBRARY_PATH")])
@@ -122,10 +141,10 @@ def run(exe, root, device, library_dir):
                 encoding="utf-8", errors="surrogateescape", newline=""
             ) as stream:
                 (row,) = csv.DictReader(stream)
-            check(row, objective, attempts, solutions)
+            check(row, objective, attempts, solutions, history)
             best = f"BestGraph{int(row['NewBestGraphCount'])}_"
             print(
-                f"{objective} {attempts} attempts, {solutions} solutions, "
+                f"{solver} {objective} {attempts} attempts, {solutions} solutions, "
                 f"best #{row['AttemptThatFoundBestGraph']}, "
                 f"line score {row['Score']}, {row['NumberOfUsedCacheLines']} "
                 f"used lines, objective {row[best + 'Value']}, "
