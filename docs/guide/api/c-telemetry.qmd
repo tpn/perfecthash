@@ -1,0 +1,926 @@
+# C API: `PhTelemetry.h` and `.phscope` v1 {#sec-api-c-telemetry}
+
+`include/PerfectHash/PhTelemetry.h` indexes function entry addresses with [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, aggregates multi-threaded virtual-address streams into $N$-buffered fixed-period epochs, ingests Linux hardware branch captures, and reads or writes zero-copy `.phscope` v1 [memory-mapped]{.ph-term-tip data-ph-tip="mmap-sidecar"} execution traces. It backs the [`ph scope` and `ph bolt`](../scope-and-bolt.qmd#sec-scope-and-bolt) workflows and the Python `perfecthash._telemetry` bridge.
+
+| Capability | Primary calls | Target | Supported OSes |
+|:---|:---|:---|:---|
+| Map function entry VAs to ordinals `0..N-1` (with Build-ID `.phtbl` cache) and resolve interior PCs | [`PhTelemetryCreateIndex64`](#sec-telemetry-index-create), [`PhTelemetryOpenOrCreateCachedIndex64`](#sec-telemetry-index-create), [`PhTelemetryLookupBatch64`](#sec-telemetry-index-lookup), [`PhTelemetryResolveContainingFunction64`](#sec-telemetry-index-lookup) | `PerfectHash::PhTelemetry` (`PerfectHashTelemetry`) | Linux, Windows, macOS |
+| Collect concurrent per-thread VA streams into $N$-buffered epochs and rank 60-epoch EMA spikes | [`PhTelemetrySessionCreate`](#sec-telemetry-session-create), [`PhTelemetrySessionPushBatch64`](#sec-telemetry-session-push), [`PhTelemetrySessionRotateEpoch`](#sec-telemetry-session-rotate), [`PhTelemetrySessionPollEpoch`](#sec-telemetry-session-poll), [`PhTelemetryGetEpochTopSpikes`](#sec-telemetry-session-spikes) | `PerfectHash::PhTelemetry` | Cross-platform (POSIX & Win64) |
+| Read and write `.phscope` v1 binary trace files (`DENSE_U32` or `SPARSE_ORD_COUNT_U32`) | [`PhTelemetryWriteScopeFile`](#sec-telemetry-scope-io), [`PhTelemetrySessionWriteScopeFile`](#sec-telemetry-session-write), [`PhTelemetryReadScopeFile`](#sec-telemetry-scope-io), [`PhTelemetryCloseScopeFile`](#sec-telemetry-scope-io) | `PerfectHashTelemetry` | All desktop targets |
+| Sample live Linux `perf_event_open` rings or ingest uncompressed `PERFILE2` `perf.data` in parallel | [`PhTelemetryStartLinuxPerfCapture`](#sec-telemetry-perf-live), [`PhTelemetryPollLinuxPerfCapture`](#sec-telemetry-perf-live), [`PhTelemetryIngestPerfDataFile`](#sec-telemetry-perf-ingest) | `PerfectHash::PhTelemetry` | Linux (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
+| Count exact `-finstrument-functions` entries or fold Clang `-fprofile-generate` indirect calls | [`PhHookRecordEntry`](#sec-telemetry-hook-shim), [`PhIcallPgoFlush`](#sec-telemetry-icall-shim), [`PhIcallPgoFoldCount`](#sec-telemetry-icall-shim) | `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c` | Linux ELF64 |
+
+: `PhTelemetry.h` surface overview by task. {#tbl-telemetry-overview}
+
+## Status codes and handle lifetime {#sec-telemetry-status}
+
+Like [`PhDict.h`](c-dict-and-string.qmd#sec-phdict-status), `PhTelemetry.h` status routines return `int32_t` with `0` for success and small negative integers for errors rather than facility-4 [HRESULT]{.ph-term-tip data-ph-tip="hresult"} codes. All file and directory paths are UTF-8. On POSIX, newly created or atomically replaced `.phtbl` cache files and `.phscope` traces are created owner-only (`0600`, subject to `umask`).
+
+| Constant | Value | Meaning | Python `perfecthash._telemetry` exception |
+|:---|---:|:---|:---|
+| `PH_TELEMETRY_SUCCESS` | `0` | Operation succeeded. | Normal return |
+| `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), `Workers > 64`, or insufficient output capacity. | `ValueError` |
+| `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, or ELF64 image. | `ValueError` |
+| `PH_TELEMETRY_NO_MEMORY` | `-3` | Heap or thread-local storage allocation failed. | `MemoryError` |
+| `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, or `perf_event_open` failed (`errno` preserved on Linux perf startup). | `OSError` |
+| `PH_TELEMETRY_BUILD_FAILED` | `-5` | `CompactPilot` solve or ordinal verification failed. | `RuntimeError` |
+| `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | Linux perf routine called on a non-Linux OS, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
+| `PH_TELEMETRY_OVERFLOW` | `-7` | Counter saturated at `UINT32_MAX` during the retired epoch, string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
+| `PH_TELEMETRY_NO_EPOCH` | `-8` | Requested zero-based epoch index has not retired yet. | `None` from `poll_epoch()`, or `IndexError` |
+| `PH_TELEMETRY_INVALID_ORDINAL` | `UINT32_MAX` | Sentinel returned when an address does not match an indexed function. | `INVALID_ORDINAL` (`0xFFFFFFFF`) |
+
+: `PhTelemetry.h` status codes and Python exception mapping. {#tbl-telemetry-status}
+
+### Trace flags and payload encodings {#sec-telemetry-flags}
+
+| Macro | Value | Role |
+|:---|---:|:---|
+| `PH_SCOPE_FLAG_LBR_SAMPLED` | `1u` (`1 << 0`) | `PH_SCOPE_HEADER.Flags`: hardware Last Branch Record sampling. |
+| `PH_SCOPE_FLAG_EXACT_HOOK` | `2u` (`1 << 1`) | `PH_SCOPE_HEADER.Flags`: exact compiler entry instrumentation (`libPerfectHashHookShim.so`). |
+| `PH_SCOPE_FLAG_PMU_IP_SAMPLED` | `4u` (`1 << 2`) | `PH_SCOPE_HEADER.Flags`: PMU instruction-pointer sampling without branch stacks. |
+| `PH_SCOPE_FLAG_MULTI_MODULE_64` | `8u` (`1 << 3`) | `PH_SCOPE_HEADER.Flags`: function table spans multiple modules (`NumberOfModules > 1`). |
+| `PH_SCOPE_FLAG_SYNTHETIC` | `16u` (`1 << 4`) | `PH_SCOPE_HEADER.Flags`: synthetic or fixture-generated trace. |
+| `PH_SCOPE_ENCODING_DENSE_U32` | `0u` | `EpochEncoding`: each epoch stores `NumberOfFunctions` contiguous `uint32_t` counts (`RecordCount == N`). |
+| `PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32` | `1u` | `EpochEncoding`: each epoch stores `RecordCount` strictly ascending `{uint32_t Ordinal, uint32_t Count}` pairs (`8` bytes/active function). |
+
+: `.phscope` v1 header flags and epoch payload encodings. {#tbl-telemetry-flags}
+
+### Ownership and mandatory close order {#sec-telemetry-ownership}
+
+Three opaque handles form a borrowing chain:
+
+```text
+PH_TELEMETRY_CAPTURE  --borrows-->  PH_TELEMETRY_SESSION  --borrows-->  PH_TELEMETRY_INDEX
+```
+
+Finish all concurrent calls on a handle before releasing it, and release handles strictly from leaf to root:
+
+1. `PhTelemetryStopLinuxPerfCapture(Capture)` before closing its `Session`.
+2. `PhTelemetrySessionClose(Session)` before closing its `Index`.
+3. `PhTelemetryCloseIndex(Index)` last.
+
+`PhTelemetryCloseScopeFile(&View)` unmaps a `PH_SCOPE_VIEW` and zeros the struct; keep the underlying `.phscope` file unmodified while mapped. `PhTelemetryFreeEdges(Edges)` releases the edge array allocated by `PhTelemetryIngestPerfDataFile`. All release routines accept `NULL` (or an already zeroed `PH_SCOPE_VIEW`) as a no-op. In Python, `perfecthash._telemetry` enforces the same dependency chain with reference-counted `_Handle` wrappers so an in-flight GIL-free `ctypes` call cannot outlive its parent native object.
+
+### CMake linkage and dynamic library loading {#sec-telemetry-cmake}
+
+Installed SDK builds export the static `PerfectHash::PhTelemetry` target (named `libPerfectHashTelemetry.a` on Unix so SDK packaging collects all `libPerfectHash*` archives) alongside the shared library `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `libPerfectHashTelemetry.dylib`, or `PerfectHashTelemetry.dll`):
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(TelemetryConsumer LANGUAGES C)
+find_package(PerfectHash CONFIG REQUIRED)
+
+add_executable(scope_collector main.c)
+target_link_libraries(scope_collector PRIVATE PerfectHash::PhTelemetry)
+```
+
+On Linux and macOS, `PerfectHashTelemetry` sets `$ORIGIN` / `@loader_path/.` runtime search paths so loading the shared library through `dlopen` or Python `ctypes` resolves its sibling `PerfectHashOnlineCore` dependency automatically without `LD_LIBRARY_PATH` overrides. On Linux, SDK installation also places `libPerfectHashHookShim.so` and `libPerfectHashIcallPgo.so` in `lib/` and installs `IcallPgoAdapter.c` in both `bin/` and `include/PerfectHash/`.
+
+## `.phscope` v1 binary container specification {#sec-phscope-v1-format}
+
+A `.phscope` v1 file is a position-independent, little-endian binary image shared byte-for-byte by `src/PhTelemetry/Scope.c` and `python/perfecthash/ui/phscope_io.py`. Every section offset (`ModulesOffset`, `FunctionsOffset`, `EpochsMetaOffset`, `EpochsDataOffset`, `StringsOffset`) starts on a `64`-byte boundary padded with `0x00` bytes.
+
+### 1. `PH_SCOPE_HEADER` (`128` bytes at offset `0`, Python `<8sIIQIIIIQQQQQQII32s`) {#sec-phscope-header}
+
+```c
+typedef struct _PH_SCOPE_HEADER {
+    char Magic[8];
+    uint32_t Version;
+    uint32_t Flags;
+    uint64_t EpochPeriodNs;
+    uint32_t NumberOfFunctions;
+    uint32_t NumberOfModules;
+    uint32_t NumberOfEpochs;
+    uint32_t EpochEncoding;
+    uint64_t ModulesOffset;
+    uint64_t FunctionsOffset;
+    uint64_t EpochsMetaOffset;
+    uint64_t EpochsDataOffset;
+    uint64_t EpochsDataSize;
+    uint64_t StringsOffset;
+    uint32_t StringsSize;
+    uint32_t TargetArch;
+    uint8_t Reserved[32];
+} PH_SCOPE_HEADER, *PPH_SCOPE_HEADER;
+```
+
+| Offset | Field | Type | Invariant |
+|---:|:---|:---|:---|
+| `0` | `Magic[8]` | `char[8]` | Exact ASCII bytes `"PHSCOPE1"` (no NUL terminator). |
+| `8` | `Version` | `uint32_t` | `1`. |
+| `12` | `Flags` | `uint32_t` | Bitmask of `PH_SCOPE_FLAG_*` (@tbl-telemetry-flags). |
+| `16` | `EpochPeriodNs` | `uint64_t` | Target epoch cadence in nanoseconds (`10000000` for `10 ms`). |
+| `24` | `NumberOfFunctions` | `uint32_t` | Function count `N` (canonical ordinals `0 .. N - 1`). |
+| `28` | `NumberOfModules` | `uint32_t` | Module count `M`. |
+| `32` | `NumberOfEpochs` | `uint32_t` | Retired epoch count `E`. |
+| `36` | `EpochEncoding` | `uint32_t` | `0` (`DENSE_U32`) or `1` (`SPARSE_ORD_COUNT_U32`). |
+| `40` | `ModulesOffset` | `uint64_t` | Byte offset (multiple of 64) to `M` `PH_SCOPE_MODULE_RECORD` entries (`128` in canonical writes). |
+| `48` | `FunctionsOffset` | `uint64_t` | File position (64-byte aligned) of the `N` `PH_SCOPE_FUNCTION_RECORD` items. |
+| `56` | `EpochsMetaOffset` | `uint64_t` | Section start (multiple of 64) for `E` `PH_SCOPE_EPOCH_META` records. |
+| `64` | `EpochsDataOffset` | `uint64_t` | Aligned start offset of the packed epoch count buffer. |
+| `72` | `EpochsDataSize` | `uint64_t` | Unpadded byte length of all epoch payloads. |
+| `80` | `StringsOffset` | `uint64_t` | Aligned byte position of the UTF-8 NUL-terminated string arena. |
+| `88` | `StringsSize` | `uint32_t` | Byte length of the string table (`>= 1`; byte `0` and byte `StringsSize - 1` must be `'\0'`). |
+| `92` | `TargetArch` | `uint32_t` | `0` = unknown, `1` = `x86_64`, `2` = `aarch64`. |
+| `96` | `Reserved[32]` | `uint8_t[32]` | `32` zero bytes (enforced by Python reader and zeroed by C writer). |
+
+: `PH_SCOPE_HEADER` binary layout (`sizeof(PH_SCOPE_HEADER) == 128`). {#tbl-phscope-header}
+
+### 2. Module, function and 72-byte epoch metadata records {#sec-phscope-records}
+
+```c
+typedef struct _PH_SCOPE_MODULE_RECORD {
+    uint64_t BaseVa;
+    uint64_t ByteSize;
+    uint32_t NameStringOffset;
+    uint32_t BuildIdStringOffset;
+    uint32_t FirstFuncOrdinal;
+    uint32_t FunctionCount;
+} PH_SCOPE_MODULE_RECORD, *PPH_SCOPE_MODULE_RECORD;
+
+typedef struct _PH_SCOPE_FUNCTION_RECORD {
+    uint64_t EntryVa;
+    uint32_t ByteSize;
+    uint32_t ModuleIndex;
+    uint32_t SymbolStringOffset;
+    uint32_t ClusterId;
+} PH_SCOPE_FUNCTION_RECORD, *PPH_SCOPE_FUNCTION_RECORD;
+
+typedef struct _PH_SCOPE_EPOCH_META {
+    uint64_t StartNs;
+    uint64_t DurationNs;
+    uint64_t TotalEvents;
+    uint32_t ActiveFunctions;
+    uint32_t ActivePages4K;
+    uint32_t IdealPackedPages4K;
+    uint32_t PhaseId;
+    float AdjacentCosine;
+    float EntropyBits;
+    uint64_t DataRelOffset;
+    uint32_t RecordCount;
+    uint32_t TopSpikeOrdinal;
+    float TopSpikeDelta;
+    float ReservedF;
+} PH_SCOPE_EPOCH_META, *PPH_SCOPE_EPOCH_META;
+```
+
+| Struct | Stride & pack format | Field contract |
+|:---|:---|:---|
+| `PH_SCOPE_MODULE_RECORD` | `32` bytes (`<QQIIII`) | `FirstFuncOrdinal + FunctionCount <= NumberOfFunctions`. String offsets are relative to `StringsOffset` (`0` selects the empty string). |
+| `PH_SCOPE_FUNCTION_RECORD` | `24` bytes (`<QIIII`) | Indexed by canonical ordinal `0 .. N - 1`. `ByteSize` defaults to `16` when symbol size is unknown; `ModuleIndex < NumberOfModules`. |
+| `PH_SCOPE_EPOCH_META` | `72` bytes (`<QQQIIIIffQIIff`, `offsetof(DataRelOffset) == 48`) | `ActivePages4K` counts distinct `4 KiB` pages (`va >> 12`) touched by active `[EntryVa, EntryVa + max(ByteSize, 1) - 1]` intervals; `IdealPackedPages4K` is `(sum(max(ByteSize, 16)) + 4095) / 4096` (`0` when empty); `AdjacentCosine` is in `[0.0, 1.0]` against the prior non-empty epoch; `EntropyBits` is $-\sum p_i \log_2 p_i$; `DataRelOffset` is bytes from `EpochsDataOffset`; `TopSpikeOrdinal` is `UINT32_MAX` when no active function exceeds its 60-epoch prior EMA (`alpha = 2 / 61`); `ReservedF` is `0.0f`. |
+
+: Record layouts verified by `_Static_assert` in `src/PhTelemetry/Scope.c`. {#tbl-phscope-records}
+
+### Direct `.phscope` file I/O (`PH_SCOPE_VIEW`) {#sec-telemetry-scope-io}
+
+```c
+typedef struct _PH_SCOPE_VIEW {
+    const PH_SCOPE_HEADER *Header;
+    const PH_SCOPE_MODULE_RECORD *Modules;
+    const PH_SCOPE_FUNCTION_RECORD *Functions;
+    const PH_SCOPE_EPOCH_META *Epochs;
+    const uint32_t *Data;
+    const char *Strings;
+    size_t Size;
+} PH_SCOPE_VIEW, *PPH_SCOPE_VIEW;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryWriteScopeFile(
+    _In_z_ const char *Path,
+    _In_ const PH_SCOPE_HEADER *Header,
+    _In_ const PH_SCOPE_MODULE_RECORD *Modules,
+    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
+    _In_opt_ const PH_SCOPE_EPOCH_META *Epochs,
+    _In_opt_ const uint32_t *const *Counts,
+    _In_ const char *Strings
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryReadScopeFile(
+    _In_z_ const char *Path,
+    _Out_ PPH_SCOPE_VIEW View
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryCloseScopeFile(
+    _Inout_ PPH_SCOPE_VIEW View
+    );
+```
+
+| Parameter | Dir | Extent | Null | Effect |
+|:---|:---|:---|:---|:---|
+| `Path` | In | NUL-terminated | No | Destination or source UTF-8 file path. `PhTelemetryWriteScopeFile` stages a sibling temporary file and renames atomically. |
+| `Header` | In | 1 | No | Supplies `Flags`, `EpochPeriodNs`, `NumberOfFunctions`, `NumberOfModules`, `NumberOfEpochs`, `EpochEncoding`, `StringsSize`, and `TargetArch`. The writer computes `Magic`, `Version`, section offsets, `EpochsDataSize`, and zeros `Reserved`. |
+| `Modules` | In | `Header->NumberOfModules` | No | Module descriptors validated against `NumberOfFunctions` and `StringsSize`. |
+| `Functions` | In | `Header->NumberOfFunctions` | No | Function descriptors in canonical ordinal order. |
+| `Epochs` | In | `Header->NumberOfEpochs` | Only when `NumberOfEpochs == 0` | Per-epoch timing and metric records. The writer recomputes `ActiveFunctions`, `TotalEvents`, `DataRelOffset`, and `RecordCount` from `Counts`. |
+| `Counts` | In | `Header->NumberOfEpochs` pointers, each of `NumberOfFunctions` `uint32_t` words | Only when `NumberOfEpochs == 0` | Dense per-epoch count arrays; converted on the fly when `EpochEncoding == PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32`. |
+| `Strings` | In | `Header->StringsSize` bytes | No | NUL-terminated UTF-8 string arena (`Strings[0] == '\0'` and `Strings[StringsSize - 1] == '\0'`). |
+| `View` | Out / Inout | 1 | No | Populated with read-only pointers into the validated file mapping on `PhTelemetryReadScopeFile`, and unmapped + zeroed by `PhTelemetryCloseScopeFile`. |
+
+: Direct `.phscope` file I/O parameters. {#tbl-telemetry-scope-io}
+
+### Decoding dense vs. sparse epoch payloads from `PH_SCOPE_VIEW` {#sec-phscope-payload-walk}
+
+`PhTelemetryReadScopeFile` validates section alignment, non-overlap, string table NUL boundaries, monotonic sparse ordinals, and exact agreement between stored `TotalEvents` / `ActiveFunctions` and the payload words before returning `PH_TELEMETRY_SUCCESS`. Callers reading `View.Data` directly advance by `Meta->DataRelOffset / sizeof(uint32_t)` words from `View.Data`:
+
+::: {.panel-tabset}
+
+### C
+
+```c
+static
+void
+InspectEpochPayload(
+    _In_ const PH_SCOPE_VIEW *View,
+    _In_ uint32_t EpochIndex
+    )
+{
+    const PH_SCOPE_EPOCH_META *Meta = &View->Epochs[EpochIndex];
+    const uint32_t *Words = View->Data + (Meta->DataRelOffset / 4);
+    uint32_t Cursor;
+    uint32_t Ordinal;
+    uint32_t Count;
+    const char *Symbol;
+
+    if (View->Header->EpochEncoding == PH_SCOPE_ENCODING_DENSE_U32) {
+        for (Ordinal = 0; Ordinal < Meta->RecordCount; Ordinal++) {
+            Count = Words[Ordinal];
+            if (Count != 0) {
+                Symbol = View->Strings +
+                         View->Functions[Ordinal].SymbolStringOffset;
+                printf("  ord=%u (%s): %u\n", Ordinal, Symbol, Count);
+            }
+        }
+    } else {
+        for (Cursor = 0; Cursor < Meta->RecordCount; Cursor++) {
+            Ordinal = Words[2 * Cursor];
+            Count = Words[2 * Cursor + 1];
+            Symbol = View->Strings +
+                     View->Functions[Ordinal].SymbolStringOffset;
+            printf("  ord=%u (%s): %u\n", Ordinal, Symbol, Count);
+        }
+    }
+}
+```
+
+### Python
+
+```python
+from perfecthash.ui.phscope_io import ScopeArtifact
+
+
+def inspect_epoch_payload(trace_file: str, epoch_index: int) -> None:
+    # ScopeArtifact.open validates the header, section bounds, and counts,
+    # and exposes sparse active {ordinal: count} views regardless of encoding.
+    with ScopeArtifact.open(trace_file) as trace:
+        meta = trace.meta(epoch_index)
+        for ordinal, count in trace.counts(epoch_index).items():
+            symbol = trace.functions[ordinal].symbol
+            print(f"  ord={ordinal} ({symbol}): {count}")
+        print(f"scatter={meta.scatter_ratio:.2f}x phase={meta.phase_id}")
+```
+
+:::
+
+## Function address indexing and `.phtbl` caching {#sec-telemetry-index}
+
+### Create or load a cached index {#sec-telemetry-index-create}
+
+```c
+typedef struct _PH_TELEMETRY_SYMBOLS {
+    uint32_t NumberOfFunctions;
+    uint32_t NumberOfModules;
+    const uint32_t *ByteSizes;
+    const uint32_t *ModuleIndices;
+    const char *const *Symbols;
+    const char *const *ModuleNames;
+    const char *const *BuildIds;
+} PH_TELEMETRY_SYMBOLS, *PPH_TELEMETRY_SYMBOLS;
+```
+
+`PhTelemetryCreateIndex64` and `PhTelemetryCreateIndex32` construct an in-memory `CompactPilot` index without consulting disk:
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetryCreateIndex64(
+    _In_ const uint64_t *EntryVas,
+    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _Out_ PPH_TELEMETRY_INDEX *Index
+    );
+```
+
+For relative virtual addresses ([RVAs]{.ph-term-tip data-ph-tip="rva"}) or 32-bit targets, `PhTelemetryCreateIndex32` accepts `uint32_t` keys:
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetryCreateIndex32(
+    _In_ const uint32_t *EntryVas,
+    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _Out_ PPH_TELEMETRY_INDEX *Index
+    );
+```
+
+`PhTelemetryOpenOrCreateCachedIndex64` adds persistent Build-ID `.phtbl` caching on 64-bit address sets, and `PhTelemetryCloseIndex` releases any index handle:
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetryOpenOrCreateCachedIndex64(
+    _In_ const uint64_t *EntryVas,
+    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_z_ const char *BuildId,
+    _In_z_ const char *CacheDir,
+    _Out_ uint32_t *CacheHit,
+    _Out_ PPH_TELEMETRY_INDEX *Index
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryCloseIndex(
+    _In_opt_ PPH_TELEMETRY_INDEX Index
+    );
+```
+
+| Parameter | Dir | Extent | Null | Effect |
+|:---|:---|:---|:---|:---|
+| `EntryVas` | In | `Symbols->NumberOfFunctions` | No | Strictly increasing (`EntryVas[i] > EntryVas[i - 1]`) 64-bit or 32-bit function entry addresses. Copied during construction. |
+| `Symbols` | In | 1 | No | `NumberOfFunctions >= 1`. `NumberOfModules == 0` defaults to `1`. Optional `ByteSizes` entries of `0` (or `NULL` array) default to `16` bytes. Optional `ModuleIndices` must be nondecreasing and `< NumberOfModules`. Optional `Symbols`, `ModuleNames`, and `BuildIds` string arrays are copied into an owned arena. |
+| `BuildId` | In | NUL-terminated | No | Non-empty module or composite Build-ID string hashed with FNV-1a-64 to name `<CacheDir>/<16-hex>.phtbl`. |
+| `CacheDir` | In | NUL-terminated | No | Non-empty directory path for `.phtbl` `PHTABLE1` snapshots. If loading misses or fails digest/bijection checks, a fresh `CompactPilot` index is solved and best-effort published; an unwritable directory still returns `PH_TELEMETRY_SUCCESS` with `*CacheHit = 0`. |
+| `CacheHit` | Out | 1 | No | Set to `1` when `<hash>.phtbl` matched the `PHTABLE1` header, FNV-1a-64 key/payload digests, and full bijection check; `0` otherwise. |
+| `Index` | Out / In | 1 | `CloseIndex` accepts `NULL` | Receives the immutable index handle (`NULL` on error). Compiled with RawDog `DEEP_PREFETCH_BATCH` width 16 when executable memory is available, with automatic portable fallback. |
+
+: Index construction and cache parameters. {#tbl-telemetry-index-create}
+
+### Batch exact lookup and interior PC containment {#sec-telemetry-index-lookup}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetryLookupBatch64(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_reads_(Count) const uint64_t *Vas,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Ordinals
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryLookupBatch32(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_reads_(Count) const uint32_t *Vas,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Ordinals
+    );
+
+PH_TELEMETRY_API
+uint32_t
+PhTelemetryResolveContainingFunction64(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_ uint64_t Pc
+    );
+```
+
+- `PhTelemetryLookupBatch64` and `PhTelemetryLookupBatch32` probe the `CompactPilot` table, translate each candidate slot through `SlotToOrdinal[Slot]`, and verify `Functions[Ordinal].EntryVa == Vas[i]` on every lane. Non-entry or unknown addresses receive `PH_TELEMETRY_INVALID_ORDINAL` (`UINT32_MAX`). `Count == 0` succeeds immediately.
+- `PhTelemetryResolveContainingFunction64` maps an interior instruction pointer (such as a PMU cycle sample or LBR branch source) to the enclosing function ordinal in `[EntryVa, EntryVa + ByteSize)` by narrowing via a `64 KiB` (`Pc >> 16`) page-prefix directory and walking `PrefixEnd` bounds so inner nested or overlapping symbols resolve accurately. Returns `PH_TELEMETRY_INVALID_ORDINAL` on a miss or `NULL` `Index`.
+- All three lookup calls are read-only and lock-free across any number of concurrent threads.
+
+### `.phtbl` Build-ID cache verification and 64 KiB containment directory {#sec-telemetry-phtbl}
+
+When `PhTelemetryOpenOrCreateCachedIndex64` receives a `BuildId` and `CacheDir`, it hashes `BuildId` with 64-bit FNV-1a (`offset_basis = 14695981039346656037`, `prime = 1099511628211`) to form `<CacheDir>/<16-hex>.phtbl`. Each cache image stores a `PHTABLE1` header containing the `BuildId` digest, an FNV-1a-64 digest over the entire `EntryVas` key array, a `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, the packed `CompactPilot` pilot/remap payload, and an overall FNV-1a-64 checksum. On load, `PhTelemetry` verifies:
+
+1. Exact `PHTABLE1` magic, `BuildId` digest, `EntryVas` digest, `NumberOfKeys == NumberOfFunctions`, `KeySizeInBytes == 8`, and header-plus-payload checksum.
+2. Successful `PhOnlineJitImportCompactPilot` reconstruction followed by a full `PhMapOrdinals` batch probe across all `NumberOfFunctions` input addresses confirming every slot in `0 .. N - 1` appears once without collision.
+
+If any check fails (for example, after a corrupted cache write or key-set change under a reused tag), `PhTelemetry` discards the cached table, solves a fresh `CompactPilot` table in memory, and atomically overwrites `<hash>.phtbl` via a temporary sibling file.
+
+To keep interior instruction-pointer resolution fast on binaries with hundreds of thousands of symbols without storing one lookup entry per byte of code, `Index.c` partitions sorted functions by upper `64 KiB` virtual page prefix (`EntryVa >> 16`) and maintains a monotonic `PrefixEnd[Ordinal] = max(PrefixEnd[Ordinal - 1], EntryVa + ByteSize - 1)` array. `PhTelemetryResolveContainingFunction64` runs two tiny binary searches (first over distinct `64 KiB` page prefixes, then within that prefix's `[First, Limit)` ordinal span) before walking backward only while `PrefixEnd >= Pc`, handling functions that straddle `64 KiB` boundaries as well as nested inner assembly labels inside an outer routine's `[EntryVa, EntryVa + ByteSize)` range.
+
+## Concurrent sessions and $N$-buffered epochs {#sec-telemetry-session}
+
+### Create and close a session {#sec-telemetry-session-create}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySessionCreate(
+    _In_ PPH_TELEMETRY_INDEX Index,
+    _In_ uint32_t Buffers,
+    _In_ uint64_t EpochPeriodNs,
+    _In_ uint32_t Flags,
+    _Out_ PPH_TELEMETRY_SESSION *Session
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetrySessionClose(
+    _In_opt_ PPH_TELEMETRY_SESSION Session
+    );
+```
+
+`Buffers` must be in `2 .. 8` (returns `PH_TELEMETRY_INVALID_ARGUMENT` outside that range). When `Index` spans more than one module, `PH_SCOPE_FLAG_MULTI_MODULE_64` is ORed into `Flags` automatically. `EpochPeriodNs` records the target cadence in the `.phscope` header and drives automatic window retirement during timestamped `PhTelemetryIngestPerfDataFile` replay (`0` disables automatic replay windows).
+
+### Push virtual addresses from producer threads {#sec-telemetry-session-push}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySessionPushVa64(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint64_t Va
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySessionPushBatch64(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_reads_(Count) const uint64_t *Vas,
+    _In_ size_t Count
+    );
+```
+
+Each calling OS thread lazily allocates one 64-byte-aligned `2,048`-entry SPSC ring owned by `Session` until `PhTelemetrySessionClose` (so partial chunks survive producer thread exit; reuse worker threads during long captures to avoid unbounded ring growth). Pushes write into the thread-local ring with release cursor publication and only acquire the session lock on initial thread registration or synchronous full-ring drain. Unknown addresses resolve to `PH_TELEMETRY_INVALID_ORDINAL` during drain and are ignored.
+
+### Rotate, poll, inspect spikes and save {#sec-telemetry-session-rotate}
+
+#### `PhTelemetrySessionRotateEpoch` {#sec-telemetry-session-rotate-fn}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySessionRotateEpoch(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint64_t StartNs,
+    _In_ uint64_t DurationNs,
+    _In_ uint32_t PhaseId
+    );
+```
+
+Drains every registered producer ring up to its published `Head`, computes the 72-byte `PH_SCOPE_EPOCH_META` metrics and 60-epoch EMA deltas in `double` precision, stores sparse `{Ordinal, Count}` history, and advances to the next zeroed count buffer when the epoch was non-empty. If any ordinal counter reached `UINT32_MAX`, the epoch still retires with the clamped `UINT32_MAX` count, clears the saturation flag, and returns `PH_TELEMETRY_OVERFLOW` once. Always rotate before polling or writing a `.phscope` file.
+
+#### `PhTelemetrySessionPollEpoch` {#sec-telemetry-session-poll}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySessionPollEpoch(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint32_t Epoch,
+    _Out_ PPH_SCOPE_EPOCH_META Meta,
+    _Out_writes_(Capacity) uint32_t *Counts,
+    _In_ size_t Capacity
+    );
+```
+
+Copies retired zero-based `Epoch` metadata into `*Meta` and expands its sparse history into `Counts[0 .. NumberOfFunctions - 1]` (`Capacity` must be `>= NumberOfFunctions`). Returns `PH_TELEMETRY_NO_EPOCH` (`-8`) when `Epoch` has not retired.
+
+#### `PhTelemetryGetEpochTopSpikes` {#sec-telemetry-session-spikes}
+
+```c
+typedef struct _PH_TELEMETRY_SPIKE {
+    uint32_t Ordinal;
+    float Delta;
+} PH_TELEMETRY_SPIKE, *PPH_TELEMETRY_SPIKE;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryGetEpochTopSpikes(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint32_t Epoch,
+    _Out_writes_(Capacity) PPH_TELEMETRY_SPIKE Spikes,
+    _In_ uint32_t Capacity,
+    _Out_ uint32_t *Written
+    );
+```
+
+Writes up to `Capacity` positive `Count - PriorEma` winners for retired `Epoch` in descending `double`-precision delta order into `Spikes` and stores the count in `*Written`.
+
+#### `PhTelemetrySessionWriteScopeFile` {#sec-telemetry-session-write}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySessionWriteScopeFile(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_z_ const char *Path,
+    _In_ uint32_t Encoding
+    );
+```
+
+Atomically writes all retired epochs using `PH_SCOPE_ENCODING_DENSE_U32` (`0`) or `PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32` (`1`).
+
+## Synchronized C and Python example {#sec-telemetry-example}
+
+Both tabs index the same four function entry addresses with Build-ID caching, resolve an interior instruction pointer, retire two `10 ms` epochs across a phase change, inspect the leading 60-epoch EMA spike (`gc_sweep`, ordinal `2`), and round-trip a sparse `.phscope` v1 file. Compare with `tests/PhTelemetry/Test.c` and `python/tests/test_telemetry_native.py`.
+
+::: {.panel-tabset}
+
+### C
+
+Link `PerfectHash::PhTelemetry`:
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+#include <PerfectHash/PhTelemetry.h>
+
+int
+main(
+    void
+    )
+{
+    const uint64_t EntryVas[4] = { 0x401000, 0x401040, 0x404000, 0x408000 };
+    const uint32_t ByteSizes[4] = { 48, 64, 96, 32 };
+    const char *SymbolNames[4] = {
+        "parse_header", "decode_op", "gc_sweep", "emit_word"
+    };
+    const char *ModuleNames[1] = { "vm" };
+    const uint64_t Queries[3] = { 0x401000, 0x404000, 0x409999 };
+    const uint64_t Epoch0Vas[3] = { 0x401000, 0x401040, 0x401040 };
+    const uint64_t Epoch1Vas[5] = {
+        0x401040, 0x404000, 0x404000, 0x404000, 0x408000
+    };
+    PH_TELEMETRY_SYMBOLS Symbols = { 0 };
+    PPH_TELEMETRY_INDEX Index = NULL;
+    PPH_TELEMETRY_SESSION Session = NULL;
+    PH_SCOPE_EPOCH_META Meta = { 0 };
+    PH_TELEMETRY_SPIKE Spikes[2] = { 0 };
+    PH_SCOPE_VIEW View = { 0 };
+    uint32_t Ordinals[3] = { 0 };
+    uint32_t Counts[4] = { 0 };
+    uint32_t Written = 0;
+    uint32_t CacheHit = 0;
+    uint32_t Interior = 0;
+
+    Symbols.NumberOfFunctions = 4;
+    Symbols.NumberOfModules = 1;
+    Symbols.ByteSizes = ByteSizes;
+    Symbols.Symbols = SymbolNames;
+    Symbols.ModuleNames = ModuleNames;
+
+    if (PhTelemetryOpenOrCreateCachedIndex64(EntryVas,
+                                             &Symbols,
+                                             "demo-build-01",
+                                             ".",
+                                             &CacheHit,
+                                             &Index) != PH_TELEMETRY_SUCCESS) {
+        return 1;
+    }
+
+    (void)PhTelemetryLookupBatch64(Index, Queries, 3, Ordinals);
+    Interior = PhTelemetryResolveContainingFunction64(Index, 0x401050);
+    printf("Ordinals: %u %u %u (interior=%u)\n",
+           Ordinals[0], Ordinals[1], Ordinals[2], Interior);
+    // Prints: Ordinals: 0 2 4294967295 (interior=1)
+
+    if (PhTelemetrySessionCreate(Index, 4, 10000000ULL, 0, &Session) !=
+        PH_TELEMETRY_SUCCESS) {
+        PhTelemetryCloseIndex(Index);
+        return 1;
+    }
+
+    (void)PhTelemetrySessionPushBatch64(Session, Epoch0Vas, 3);
+    (void)PhTelemetrySessionRotateEpoch(Session, 0, 10000000ULL, 0);
+    (void)PhTelemetrySessionPushBatch64(Session, Epoch1Vas, 5);
+    (void)PhTelemetrySessionRotateEpoch(Session, 10000000ULL, 10000000ULL, 1);
+
+    if (PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 4) ==
+        PH_TELEMETRY_SUCCESS &&
+        PhTelemetryGetEpochTopSpikes(Session, 1, Spikes, 2, &Written) ==
+        PH_TELEMETRY_SUCCESS) {
+        printf("Epoch 1: events=%llu pages=%u/%u spike_ord=%u delta=%.2f\n",
+               (unsigned long long)Meta.TotalEvents,
+               Meta.ActivePages4K,
+               Meta.IdealPackedPages4K,
+               Spikes[0].Ordinal,
+               Spikes[0].Delta);
+        // Prints: Epoch 1: events=5 pages=3/1 spike_ord=2 delta=3.00
+    }
+
+    (void)PhTelemetrySessionWriteScopeFile(
+        Session, "vm.phscope", PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32
+    );
+    if (PhTelemetryReadScopeFile("vm.phscope", &View) ==
+        PH_TELEMETRY_SUCCESS) {
+        printf("Mapped epochs=%u top=%s\n",
+               View.Header->NumberOfEpochs,
+               View.Strings +
+                   View.Functions[View.Epochs[1].TopSpikeOrdinal]
+                       .SymbolStringOffset);
+        // Prints: Mapped epochs=2 top=gc_sweep
+        PhTelemetryCloseScopeFile(&View);
+    }
+
+    PhTelemetrySessionClose(Session);
+    PhTelemetryCloseIndex(Index);
+    return 0;
+}
+```
+
+### Python
+
+```python
+from pathlib import Path
+import tempfile
+
+from perfecthash._telemetry import TelemetryIndex, TelemetrySession
+from perfecthash.ui.phscope_io import ScopeArtifact
+
+vas = [0x401000, 0x401040, 0x404000, 0x408000]
+sizes = [48, 64, 96, 32]
+names = ["parse_header", "decode_op", "gc_sweep", "emit_word"]
+
+with tempfile.TemporaryDirectory() as tmp:
+    with TelemetryIndex(
+        vas,
+        byte_sizes=sizes,
+        symbols=names,
+        module_names=["vm"],
+        build_id="demo-build-01",
+        cache_dir=tmp,
+    ) as index:
+        print(index.lookup_batch([0x401000, 0x404000, 0x409999]))
+        # (0, 2, 4294967295)
+        print(index.resolve_containing_function(0x401050))
+        # 1
+
+        with TelemetrySession(index, buffers=4, epoch_period_ns=10_000_000) as session:
+            session.push_batch([0x401000, 0x401040, 0x401040])
+            session.rotate_epoch(start_ns=0, duration_ns=10_000_000, phase_id=0)
+            session.push_batch([0x401040, 0x404000, 0x404000, 0x404000, 0x408000])
+            session.rotate_epoch(start_ns=10_000_000, duration_ns=10_000_000, phase_id=1)
+
+            ep1 = session.poll_epoch(1)
+            assert ep1 is not None
+            print(ep1.total_events, ep1.active_pages_4k, ep1.scatter_ratio)
+            # 5 3 3.0
+            print([(o, round(d, 2)) for o, d in session.top_spikes(1, k=2)])
+            # [(2, 3.0), (3, 1.0)]
+
+            trace_path = Path(tmp) / "vm.phscope"
+            session.write_scope_file(trace_path, sparse=True)
+            with ScopeArtifact.open(trace_path) as trace:
+                print(len(trace), trace.spikes(1, top=1)[0].symbol)
+                # 2 gc_sweep
+```
+
+:::
+
+## Linux `perf_event_open` live capture and `perf.data` batch ingestion {#sec-telemetry-perf}
+
+On non-Linux platforms, `PhTelemetryStartLinuxPerfCapture`, `PhTelemetryPollLinuxPerfCapture`, and `PhTelemetryIngestPerfDataFile` return `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`).
+
+### Live `perf_event_open` rings {#sec-telemetry-perf-live}
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetryStartLinuxPerfCapture(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ int32_t Pid,
+    _In_ uint64_t SamplePeriod,
+    _In_ uint32_t Inherit,
+    _Out_ PPH_TELEMETRY_CAPTURE *Capture,
+    _Out_ uint32_t *Flags
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPollLinuxPerfCapture(
+    _Inout_ PPH_TELEMETRY_CAPTURE Capture,
+    _Out_ uint64_t *Events
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryStopLinuxPerfCapture(
+    _In_opt_ PPH_TELEMETRY_CAPTURE Capture
+    );
+```
+
+- `PhTelemetryStartLinuxPerfCapture` opens user-space `PERF_COUNT_HW_CPU_CYCLES` rings (`exclude_kernel = 1`, `exclude_hv = 1`), negotiating `PERF_SAMPLE_BRANCH_ANY_CALL`, `PERF_SAMPLE_BRANCH_ANY`, and IP-only sampling in order. `Pid == 0` samples the calling thread; `Inherit` (`0` or `1`) allocates one `64`-page ring per online CPU so inherited child tasks can be `mmap`-polled. `*Flags` receives `PH_SCOPE_FLAG_LBR_SAMPLED` or `PH_SCOPE_FLAG_PMU_IP_SAMPLED` (also ORed into `Session`).
+- `PhTelemetryPollLinuxPerfCapture` drains available ring samples, resolves targets against `Session`'s index (exact entry match first, then `PhTelemetryResolveContainingFunction64`), pushes canonical entry VAs into `Session`, and writes resolved hit count to `*Events` (unresolved PCs and lost kernel records are not counted in `*Events`). Serialize `Poll` and `Stop` calls on one `Capture`, and call `PhTelemetryStopLinuxPerfCapture` before closing `Session`.
+
+### Parallel `PERFILE2` `perf.data` ingestion {#sec-telemetry-perf-ingest}
+
+```c
+typedef struct _PH_TELEMETRY_EDGE {
+    uint32_t SrcFuncOrdinal;
+    uint32_t SrcOffset;
+    uint32_t DstFuncOrdinal;
+    uint32_t DstOffset;
+    uint64_t Count;
+    uint64_t Mispredicts;
+} PH_TELEMETRY_EDGE, *PPH_TELEMETRY_EDGE;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryIngestPerfDataFile(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_z_ const char *Path,
+    _In_opt_ const char *ModulePath,
+    _In_ uint32_t Workers,
+    _Out_ PPH_TELEMETRY_EDGE *Edges,
+    _Out_ uint64_t *EdgeCount
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryFreeEdges(
+    _In_opt_ PPH_TELEMETRY_EDGE Edges
+    );
+```
+
+| Parameter | Dir | Null | Effect |
+|:---|:---|:---|:---|
+| `Session` | Inout | No | Dedicated session reserved exclusively during ingestion. When `PERF_SAMPLE_TIME` is present and `Session`'s `EpochPeriodNs > 0`, non-empty windows retire automatically in timestamp order; otherwise call `PhTelemetrySessionRotateEpoch` afterward. |
+| `Path` | In | No | Seekable, uncompressed `PERFILE2` `perf.data` recording with a uniform `perf_event_attr` sample layout and no `PERF_SAMPLE_READ` (compressed `PERF_RECORD_COMPRESSED` records return `PH_TELEMETRY_NOT_IMPLEMENTED`). |
+| `ModulePath` | In | Yes | `NULL` matches raw process VAs. A valid local little-endian ELF64 path translates matching executable `PERF_RECORD_MMAP`/`MMAP2` segments to link-time VAs (following `PERF_RECORD_FORK` parent mappings; multi-process recordings require `PERF_SAMPLE_TID`). A bare module name with no local file translates to file offsets. |
+| `Workers` | In | | `1 .. 64` parallel parser threads (`0` selects `1`). Worker-local edge hash tables merge and sort deterministically so `*Edges` order and totals never depend on thread scheduling. |
+| `Edges`, `EdgeCount` | Out | No | Receives sorted `PH_TELEMETRY_EDGE` records (`NULL` and `0` when no LBR edges resolved). Free `*Edges` with `PhTelemetryFreeEdges`. |
+
+: `PhTelemetryIngestPerfDataFile` parameters. {#tbl-telemetry-perf-ingest}
+
+::: {.panel-tabset}
+
+### C
+
+```c
+// Ingest an uncompressed perf.data LBR capture across 16 C worker threads,
+// format BOLT branch edges, and persist automatic 10 ms .phscope epochs.
+PPH_TELEMETRY_SESSION Session = NULL;
+PPH_TELEMETRY_EDGE Edges = NULL;
+uint64_t EdgeCount = 0;
+uint64_t Item;
+int32_t Status;
+
+Status = PhTelemetrySessionCreate(Index, 4, 10000000ULL, 0, &Session);
+if (Status == PH_TELEMETRY_SUCCESS) {
+    Status = PhTelemetryIngestPerfDataFile(Session,
+                                           "perf.data",
+                                           "/abs/path/to/app",
+                                           16,
+                                           &Edges,
+                                           &EdgeCount);
+    if (Status == PH_TELEMETRY_SUCCESS) {
+        for (Item = 0; Item < EdgeCount; Item++) {
+            // Edges[Item] is sorted by (SrcFuncOrdinal, SrcOffset, DstFuncOrdinal, DstOffset)
+        }
+        PhTelemetryFreeEdges(Edges);
+        (void)PhTelemetrySessionWriteScopeFile(
+            Session, "perf.phscope", PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32
+        );
+    }
+    PhTelemetrySessionClose(Session);
+}
+```
+
+### Python
+
+```python
+from pathlib import Path
+from perfecthash import _telemetry as pht
+
+
+def convert_perf_capture(
+    entry_vas: list[int],
+    byte_sizes: list[int],
+    symbols: list[str],
+    perf_path: Path,
+    elf_path: Path,
+    scope_out: Path,
+) -> int:
+    with (
+        pht.TelemetryIndex(entry_vas, byte_sizes=byte_sizes, symbols=symbols) as index,
+        pht.TelemetrySession(index, epoch_period_ns=10_000_000) as session,
+    ):
+        edges = pht.ingest_perf_data(
+            session, perf_path, module_path=elf_path.resolve(), workers=16
+        )
+        session.write_scope_file(scope_out, sparse=True)
+        return sum(edge.count for edge in edges)
+```
+
+:::
+
+## Linux ELF instrumentation shims {#sec-telemetry-shims}
+
+On Linux (`#ifdef __linux__`), `PhTelemetry.h` declares the entry points exported by two standalone glibc-only shared libraries built alongside `libPerfectHashTelemetry.so`.
+
+### Exact function-entry hook (`libPerfectHashHookShim.so`) {#sec-telemetry-hook-shim}
+
+```c
+void
+PhHookRecordEntry(
+    _In_ uint64_t Va
+    );
+```
+
+`libPerfectHashHookShim.so` exports `PhHookRecordEntry` plus GCC/Clang's `__cyg_profile_func_enter` and `__cyg_profile_func_exit` callbacks for executables compiled with `-finstrument-functions` (discovered in Python via `find_hook_shim_path()`):
+
+- Setting `PERFECTHASH_SCOPE_OUT=/path/to/out.phscope` in the environment arms a `2,048`-entry thread-local ring per instrumented thread. Full rings drain into a process-wide striped hash table, and thread exit drains remaining entries via a `pthread_key_t` destructor.
+- At normal `atexit` shutdown, the shim resolves loaded ELF relocation biases via `/proc/self/maps` and `dl_iterate_phdr`, maps local `.symtab`/`.dynsym` function names and byte sizes, and writes a single-epoch `PH_SCOPE_FLAG_EXACT_HOOK` `.phscope` v1 file.
+- Join all instrumented threads before `main` returns, exclude signal handlers from `-finstrument-functions` (`__attribute__((no_instrument_function))`), and allow normal process exit. Recursive entries inside the shim are suppressed per thread; counts exceeding `UINT32_MAX` clamp to `UINT32_MAX` with a diagnostic on `stderr`.
+
+### Multi-threaded Clang indirect-call PGO shim (`libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c`) {#sec-telemetry-icall-shim}
+
+```c
+void
+PhIcallPgoFlush(
+    void
+    );
+
+uint64_t
+PhIcallPgoFoldCount(
+    void
+    );
+```
+
+`libPerfectHashIcallPgo.so` coalesces Clang `-fprofile-generate` indirect-call value updates (`__llvm_profile_instrument_target` and `__llvm_profile_instrument_target_value`) inside thread-local hash stripes and flushes one weighted update per distinct `(Data, ValueIndex, TargetValue)` triple on thread exit:
+
+- **Dynamic compiler-rt**: `LD_PRELOAD=/path/to/libPerfectHashIcallPgo.so` interposes `__llvm_profile_instrument_target` directly via `RTLD_NEXT`.
+- **Static compiler-rt (default Clang Linux link)**: Clang links `libclang_rt.profile` privately into the executable with hidden symbol visibility, so `LD_PRELOAD` alone cannot interpose it. Compile the installed `IcallPgoAdapter.c` (`find_icall_pgo_adapter_path()`, installed in both `bin/` and `include/PerfectHash/`) into the final link with `-Wl,--wrap=__llvm_profile_instrument_target -lPerfectHashIcallPgo` (printed automatically by `ph bolt icall-ldflags`). Do not mix dynamic interposition and `--wrap` writers on the same thread.
+- Join worker threads before process exit. If your application triggers manual profile dumps (`__llvm_profile_write_file`) before threads exit, call `PhIcallPgoFlush()` on each participating thread first. `PhIcallPgoFoldCount()` returns the cumulative number of folded `(site, target)` updates flushed to `compiler-rt` across the process.
+
+## Concurrency and multi-producer stress guarantees {#sec-telemetry-concurrency}
+
+`PhTelemetry` separates read-only address translation from mutable epoch state so high-core-count servers and free-threaded Python `3.14t` / `3.15t` collectors run without global contention:
+
+| Handle or call family | Thread-safety contract | Internal synchronization |
+|:---|:---|:---|
+| `PH_TELEMETRY_INDEX` (`LookupBatch64`, `LookupBatch32`, `ResolveContainingFunction64`) | Immutable after creation; safe for arbitrary concurrent readers with zero locks. | Pure read-only probes over solved `CompactPilot` pilots, remaps, `SlotToOrdinal`, `Pages`, and `PrefixEnd`. |
+| `PH_TELEMETRY_SESSION` (`PushVa64`, `PushBatch64`) | Safe across arbitrary concurrent producer threads while `RotateEpoch`, `PollEpoch`, or `GetEpochTopSpikes` execute on consumer threads. | Each producer thread writes to its own 64-byte-aligned 2,048-entry TLS SPSC ring (`atomic_store_explicit(..., memory_order_release)` on POSIX, `InterlockedExchange` on Windows). The session mutex (`pthread_mutex_t` / `SRWLOCK`) is acquired only on first thread registration or when a 2,048-entry ring fills between rotations. |
+| `PH_TELEMETRY_SESSION` (`RotateEpoch`, `PollEpoch`, `GetEpochTopSpikes`, `WriteScopeFile`) | Internally serialized by the session lock. | `RotateEpoch` drains every registered ring up to its acquire-loaded `Head`, snapshots sparse `{Ordinal, Count}` pairs and `double` EMA deltas, and rotates the active count bank. `PollEpoch` and `GetEpochTopSpikes` copy metadata under the lock and format outputs outside the lock. |
+| `PH_TELEMETRY_CAPTURE` (`PollLinuxPerfCapture`, `StopLinuxPerfCapture`) | Serialize `Poll` and `Stop` on a single `Capture` handle (`perfecthash._telemetry.LinuxPerfCapture` wraps both in a `threading.Lock`). | Drains per-CPU kernel `perf_event_mmap_page` buffers with `__ATOMIC_ACQUIRE` / `__ATOMIC_RELEASE` barriers and forwards resolved batches into `Session`. |
+| `PhTelemetryIngestPerfDataFile` | Reserve `Session` exclusively for the duration of the call. | Spawns `1 .. 64` internal `pthread` workers with disjoint sample ranges and private open-addressed edge hash tables, merges and sorts edges deterministically after `pthread_join`, and replays ordered windows into `Session` on the calling thread. |
+| Handle destruction (`StopLinuxPerfCapture`, `SessionClose`, `CloseIndex`, `CloseScopeFile`) | Exclusive: no concurrent call may remain in flight on the handle being closed or on any handle that borrows it. | `Close` frees TLS keys, rings, count banks, and memory mappings immediately. |
+
+: Thread-safety and locking rules across `PhTelemetry.h`. {#tbl-telemetry-concurrency}
+
+### Multi-threaded producer C and Python pattern {#sec-telemetry-mt-pattern}
+
+When running long-lived captures with worker pools, keep a fixed pool of worker threads rather than spawning and destroying thousands of ephemeral OS threads against one `PH_TELEMETRY_SESSION`, because each distinct thread that calls `PhTelemetrySessionPush*` registers a `16 KiB` (`2,048 * 8`-byte) ring that persists until `PhTelemetrySessionClose` so trailing samples from exited threads are never lost before the next rotation.
+
+::: {.panel-tabset}
+
+### C
+
+```c
+// Fixed worker threads push batches concurrently while a timer thread
+// rotates 10 ms epochs and polls retired snapshots (see tests/PhTelemetry/Test.c).
+static
+void *
+TelemetryWorker(
+    _In_ void *Context
+    )
+{
+    PPH_TELEMETRY_SESSION Session = (PPH_TELEMETRY_SESSION)Context;
+    uint64_t Batch[256];
+    size_t Slot;
+
+    for (Slot = 0; Slot < 256; Slot++) {
+        Batch[Slot] = 0x401000ULL;
+    }
+    (void)PhTelemetrySessionPushBatch64(Session, Batch, 256);
+    return NULL;
+}
+```
+
+### Python
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+from perfecthash import _telemetry as pht
+
+
+def collect_parallel_batches(
+    index: pht.TelemetryIndex, batches: list[list[int]]
+) -> int:
+    # Reuse a bounded pool so each OS worker reuses its 2,048-entry TLS ring.
+    with pht.TelemetrySession(index, buffers=8) as session:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(session.push_batch, batches))
+        session.rotate_epoch(start_ns=0, duration_ns=10_000_000, phase_id=0)
+        retired = session.poll_epoch(0)
+        return 0 if retired is None else retired.total_events
+```
+
+:::
+
+## Common error conditions and recovery {#sec-telemetry-diagnostics}
+
+| Return status | Typical cause | Recommended caller handling |
+|:---|:---|:---|
+| `PH_TELEMETRY_OVERFLOW` (`-7`) from `PhTelemetrySessionRotateEpoch` | At least one function ordinal accumulated more than `UINT32_MAX` (`4,294,967,295`) hits inside a single epoch window. | The epoch has already been retired with the saturated counter clamped to `UINT32_MAX`, the active buffer has been zeroed, and the saturation flag has been cleared. Log the saturation notice and continue polling or shorten `EpochPeriodNs`. |
+| `PH_TELEMETRY_NO_EPOCH` (`-8`) from `PollEpoch` or `GetEpochTopSpikes` | The requested zero-based `Epoch` index is greater than or equal to the number of retired epochs (`NumberOfEpochs`). | Call `PhTelemetrySessionRotateEpoch` before polling manual pushes or untimed `perf.data` sessions, and poll sequentially until `PH_TELEMETRY_NO_EPOCH` indicates caught-up state. |
+| `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`) from `PhTelemetryIngestPerfDataFile` | Input `perf.data` uses Zstandard compression (`PERF_RECORD_COMPRESSED` / `COMPRESSED2`), includes `PERF_SAMPLE_READ`, mixes incompatible `perf_event_attr` layouts, or translates multiple processes without `PERF_SAMPLE_TID`. | Record uncompressed seekable `PERFILE2` files (`perf record` without `-z`) using a uniform event group that retains `PERF_SAMPLE_TID` whenever child processes or kernel mappings appear. |
+| `PH_TELEMETRY_INVALID_IMAGE` (`-2`) from `PhTelemetryReadScopeFile` | Header magic or version mismatch, unaligned section offset (not a multiple of 64), string table missing leading/trailing NUL, unsorted sparse ordinals, or payload sum mismatching `TotalEvents`. | Treat the file as untrusted or incomplete; `PhTelemetryReadScopeFile` unmaps the file and leaves `*View` zeroed on failure. Always publish `.phscope` updates via atomic rename rather than in-place mutation. |
+
+: Diagnostic status conditions and recovery rules for `PhTelemetry.h` callers. {#tbl-telemetry-diagnostics}

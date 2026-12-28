@@ -93,6 +93,8 @@ website:
               href: cuda-gpu.qmd
             - text: "Strings & Prefixes"
               href: strings-and-prefixes.qmd
+            - text: "Scope & BOLT Code Layout"
+              href: scope-and-bolt.qmd
 
     - id: examples
       title: "Examples"
@@ -124,6 +126,8 @@ website:
               href: api/c-online-jit.qmd
             - text: "PhDict & PhString (C)"
               href: api/c-dict-and-string.qmd
+            - text: "PhTelemetry & .phscope (C)"
+              href: api/c-telemetry.qmd
             - text: "Compiled Tables & Core COM"
               href: api/c-compiled-and-com.qmd
         - section: "C++17 & CUDA"

@@ -1,14 +1,17 @@
 # Python CLI and Programmatic API {#sec-python-guide}
 
-The `perfecthash` Python package (`tpn-perfecthash` on PyPI) provides two deliberately distinct tracks plus the configuration advisor:
+The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scripts and shell workflows directly to the native PerfectHash C libraries. Table solving and lookups execute in compiled machine code rather than Python loops, while free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`) scale parallel execution waterfalls and binary layout tools across CPU cores.
 
-1. **In-process native tables** via `perfecthash.build_table()` (backed by the native Online JIT / `CompactPilot` C ABI—table lookups stay in compiled C/SIMD, never pure Python loops).
-2. **Command-line workflows** via `ph` (`python -m perfecthash`):
-   - `ph advise`: flag-driven Markdown/JSON configuration advisor ([Configuration Advisor](advisor.qmd), [Agent & JSON Automation](agent-guide.qmd)).
-   - `ph build-online`: build and verify an in-memory `chm01` or `pilot_mphf` table directly from a `.keys` file.
-   - `ph create` / `ph bulk-create`: Python-idiomatic wrappers around offline `PerfectHashCreate` and `PerfectHashBulkCreate`.
+| Track | Entry points | What it does |
+|:---|:---|:---|
+| In-process native tables | `perfecthash.build_table`, `BuildTableOptions` | Solves `chm01` or `pilot_mphf` ([CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}) tables in memory and runs scalar or zero-copy batch queries. |
+| Configuration advisor & WASM | `advise_configuration`, `pack_wasm_bundle`, `ph advise`, `ph wasm` | Recommends algorithms and layouts from workload descriptions and packs `.phwasm1` bundles. |
+| Offline codegen wrappers | `CreateRequest`, `BulkCreateRequest`, `ph create`, `ph bulk-create` | Validates native solver options and drives `PerfectHashCreate` and `PerfectHashBulkCreate`. |
+| Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
 
-## Programmatic API (`perfecthash.build_table`)
+: Four tracks in the `perfecthash` Python package. Full symbol reference: [Python API Reference](api/python.qmd#sec-api-python). {#tbl-python-guide-tracks}
+
+## Programmatic API (`perfecthash.build_table`) {#sec-python-guide-api}
 
 ```python
 from array import array
@@ -37,48 +40,58 @@ with build_table(
     assert out[0] == single_slot and out[1] == 0xFFFFFFFF
 ```
 
-For an explicit CPU CHM attempt limit, use
-`perfecthash.online.jit.build_jit_table(keys, fast_range=True, max_solve_attempts=4096)`.
-The higher-level `build_table` uses the default 4,096-attempt budget.
-The limit applies to CHM only. Close the returned table after use.
+For an explicit CPU CHM attempt limit, call `perfecthash.online.jit.build_jit_table(keys, fast_range=True, max_solve_attempts=4096)` and close the returned table after use. The higher-level `build_table` uses the default 4,096-attempt budget, which applies to CHM only.
 
-Use `index_many` when all probes are members. For possible misses,
-`lookup_exact_many` checks the original key and writes `0xFFFFFFFF` on a miss.
-Use aligned, one-dimensional, contiguous buffers in native byte order. Match
-the input type to the table's key width (uint32 or uint64). Pass a separate
-writable uint32 buffer as `out=` to avoid allocating a result list. It needs
-at least one element per probe.
+Use `index_many` when every probe belongs to the build set. When probes can miss, `lookup_exact_many` checks the stored key and writes `0xFFFFFFFF` on a miss. Pass aligned, one-dimensional, contiguous buffers in native byte order matching the table's key width (`uint32` or `uint64`), and supply a separate writable `uint32` buffer as `out=` with at least one element per probe to avoid list allocation.
 
-### Choosing `chm01` vs. `pilot_mphf` in Python
+### Choosing `chm01` vs. `pilot_mphf` in Python {#sec-python-guide-choose}
 
 | Parameter | `algorithm="chm01"` | `algorithm="pilot_mphf"` (`CompactPilot`) |
-|---|---|---|
-| Typical index memory | ~33–68 bits/key (`fast_range=True`) | **~2.65–2.68 bits/key** |
-| 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | **Full 64-bit entropy supported** |
+|:---|:---|:---|
+| Typical index memory | ~33-68 bits/key (`fast_range=True`) | ~2.65-2.68 bits/key |
+| 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | Full 64-bit entropy supported |
 | Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
-| Best for | Lowest scalar point-lookup latency & small/medium sets | Large tables ($\ge 250\text{K}$ keys) & arbitrary 64-bit hashes |
+| Best fit | Lowest scalar point-lookup latency on small or medium sets | Large tables ($\ge 250\text{K}$ keys) and arbitrary 64-bit hashes |
 
-The table sizes above and the `table_size_bytes` and `bits_per_key` properties
-measure the index. By default Python also stores packed verification entries
-for exact lookups. Budget another 8 bytes per uint32 key or 16 bytes per
-uint64 key. Use `exact=False` for an index-only table if all probes are members.
+: Comparing `chm01` and `pilot_mphf` in `build_table`. {#tbl-python-guide-algorithms}
 
-### Table metadata properties
+The figures in @tbl-python-guide-algorithms and the `table_size_bytes` and `bits_per_key` properties measure the index alone. By default Python also stores packed verification entries for `lookup_exact_many`: budget an extra 8 bytes per `uint32` key or 16 bytes per `uint64` key, or pass `exact=False` when all queries are guaranteed members.
 
-Every `Table` context manager exposes:
+### Table metadata properties {#sec-python-guide-metadata}
 
-- `table.algorithm` (`TableAlgorithm.Chm01` or `TableAlgorithm.PilotMphf`)
-- `table.backend` (`TableBackend`)
-- `table.hash_function` (`GoodHashFunction`)
-- `table.key_count` (`int`)
-- `table.table_size_bytes` (`int`) and `table.bits_per_key` (`float`)
-- `table.vector_width` (`int`) and `table.library_path` (`Path`)
+| Property | Type | Meaning |
+|:---|:---|:---|
+| `table.algorithm` | `TableAlgorithm` | `TableAlgorithm.Chm01` or `TableAlgorithm.PilotMphf` |
+| `table.backend` | `TableBackend` | Active lookup backend (`Auto` indicates portable fallback) |
+| `table.hash_function` | `GoodHashFunction` | Requested `Chm01` hash function |
+| `table.key_count` | `int` | Number of distinct build keys |
+| `table.table_size_bytes`, `table.bits_per_key` | `int`, `float` | Solved index byte footprint and bits per key |
+| `table.vector_width`, `table.library_path` | `int`, `Path` | Effective logical batch width and loaded native library path |
 
-## Python CLI (`ph`)
+: Metadata properties on an open `Table`. {#tbl-python-guide-props}
 
-If the tools are outside the installation or the usual build directories,
-set `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY` to the
-executable paths. Even `--dry-run` resolves the executable.
+## Free-threaded waterfalls, `perfecthash.ui` and `ph bolt` {#sec-python-guide-scope-bolt}
+
+On free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`), `perfecthash._freethreading` scales parallel epoch reductions, WebGL2 + RFC 6455 WebSocket streaming (`ScopeLiveServer`), 60 Hz ANSI/Braille rendering (`ScopeTuiRunner`), `perf.data` LBR ingestion (`perfecthash._telemetry`), and linker ordering across up to 16 worker threads by default (and up to 64 explicit `--workers` in `ph bolt`). Pass `--require-nogil` to assert at startup that the GIL is disabled.
+
+```python
+from perfecthash.ui.phscope_io import diff_phscope, generate_synthetic_phscope
+
+with (
+    generate_synthetic_phscope(packed=False, epochs=60, functions=128) as before,
+    generate_synthetic_phscope(packed=True, epochs=60, functions=128) as after,
+):
+    report = diff_phscope(before, after, rows=32)
+    top = before.spikes(36, top=1)[0]
+    print(f"{top.symbol}: delta={top.delta:.1f}, scatter {report.before.mean_scatter_ratio:.2f}x -> {report.after.mean_scatter_ratio:.2f}x")
+    # Hitch_0077: delta=50000.0, scatter 26.17x -> 1.50x
+```
+
+See [Live Execution Waterfalls & Temporal Code Layout](scope-and-bolt.qmd#sec-scope-and-bolt) for end-to-end architecture diagrams, `ph scope` and `ph bolt` workflows, and benchmark caveats, and [`PhTelemetry.h`](api/c-telemetry.qmd#sec-api-c-telemetry) for the underlying C ABI and `.phscope` v1 binary format.
+
+## Python CLI (`ph`) {#sec-python-guide-cli}
+
+If native offline executables live outside the active installation or standard build directories, point `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY` at their paths (`--dry-run` also resolves the binary path).
 
 ::: {.panel-tabset}
 
@@ -124,14 +137,28 @@ ph bulk-create "$PWD/keys" "$PWD/out" \
   --skip-test-after-create
 ```
 
+## `ph scope` & `ph bolt`
+
+```bash
+# Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2
+python3.14t -X gil=0 -m perfecthash scope run \
+  --mode auto --both --require-nogil --save run.phscope -- ./my_app
+
+# Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata
+ph bolt order run.phscope \
+  --binary ./my_app -o symbols.order --strategy temporal-phase --format lld
+uv run --python 3.14t python -X gil=0 -m perfecthash bolt fdata perf.data \
+  --binary ./my_app -o my_app.fdata --workers 16 --require-nogil
+```
+
 :::
 
-## Native binary and library discovery order
+## Native binary and library discovery order {#sec-python-guide-discovery}
 
-When resolving `PerfectHashOnlineCore` or `PerfectHashCreate`, `perfecthash.discovery` searches in deterministic installation-first order:
+When resolving `PerfectHashOnlineCore`, `PerfectHashTelemetry`, or `PerfectHashCreate`, `perfecthash.discovery` searches five locations in deterministic installation-first order:
 
 1. Explicit environment overrides (`PERFECTHASH_LIBRARY_PATH`, `PERFECTHASH_CREATE_BINARY`, `PERFECTHASH_BULK_CREATE_BINARY`).
 2. Wheel-bundled native directories under `perfecthash/_native/`.
-3. Explicit prefix variable `PERFECTHASH_PREFIX`.
-4. Active Python / Conda environment prefix (`sys.prefix`, `CONDA_PREFIX`).
-5. Local source-tree CMake build directories (`build/`, `install/`).
+3. Explicit prefix override `PERFECTHASH_PREFIX` (and `PERFECTHASH_INSTALL_PREFIX`).
+4. Active Python or Conda environment prefixes (`sys.prefix`, `CONDA_PREFIX`).
+5. Local source-checkout CMake build trees (`build*/lib`, `build*/bin`, `install/`).
