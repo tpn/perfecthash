@@ -132,6 +132,16 @@ CreateGlobalComponent(
 
     AcquireGlobalComponentsLockExclusive();
 
+    //
+    // If the original factory has gone away, no one owns the cache.
+    // Give the caller the sole reference to a private instance instead.
+    //
+
+    if (!GlobalComponents.FirstComponent) {
+        ReleaseGlobalComponentsLockExclusive();
+        return CreateComponent(Id, OuterUnknown);
+    }
+
     TlsContext->Flags.GlobalComponentLockAcquired = TRUE;
 
     InitOnce = GetGlobalComponentInitOnce(Id);
@@ -143,6 +153,14 @@ CreateGlobalComponent(
                                   CreateGlobalComponentCallback,
                                   &Params,
                                   PPV(&Component));
+
+    //
+    // Take the caller's reference before teardown can drop the cache's.
+    //
+
+    if (Success) {
+        ComponentAddRef(Component);
+    }
 
     ReleaseGlobalComponentsLockExclusive();
 
@@ -358,17 +376,6 @@ ComponentQueryInterface(
         //
 
         TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
-        if (TlsContext == &LocalTlsContext) {
-
-            //
-            // The original factory may already have released its global
-            // references. Let this standalone query own its dependencies.
-            //
-
-            TlsContext->Flags.DisableGlobalRtlComponent = TRUE;
-            TlsContext->Flags.DisableGlobalAllocatorComponent = TRUE;
-        }
-
         *Interface = CreateComponent(Id, NULL);
         Result = *Interface ? S_OK : TlsContext->LastResult;
         PerfectHashTlsClearContextIfActive(&LocalTlsContext);
@@ -416,10 +423,6 @@ ComponentRelease(
         return (ULONG)RefCount;
     }
 
-    NewComponentCount = InterlockedDecrement(&ComponentCount);
-
-    ASSERT(NewComponentCount >= 0);
-
     //
     // Obtain the TLS context to see if the global component lock has already
     // been acquired.
@@ -428,10 +431,17 @@ ComponentRelease(
     TlsContext = PerfectHashTlsGetContext();
 
     AcquiredGlobalLock = FALSE;
-    if (TlsContext != NULL && !TlsContext->Flags.GlobalComponentLockAcquired) {
+    if (!TlsContext || !TlsContext->Flags.GlobalComponentLockAcquired) {
         AcquireGlobalComponentsLockExclusive();
         AcquiredGlobalLock = TRUE;
     }
+
+    //
+    // Serialize the transition to zero with registration of a new owner.
+    //
+
+    NewComponentCount = InterlockedDecrement(&ComponentCount);
+    ASSERT(NewComponentCount >= 0);
 
     if (GlobalComponents.FirstComponent != Component) {
         if (AcquiredGlobalLock) {
@@ -549,37 +559,27 @@ ComponentCreateInstance(
 
     if (TlsContextTryCreateGlobalComponent(TlsContext, Id)) {
 
-        SHORT Offset;
-
         //
-        // Determine if there's a TLS override for this component.
+        // An override can be supplied by the caller. Use its typed vtable
+        // without assuming the private component layout.
         //
 
-        Offset = ComponentInterfaceTlsContextOffsets[Id];
-        NewComponent = *((PCOMPONENT *)RtlOffsetToPointer(TlsContext, Offset));
-
-        if (!NewComponent) {
-
-            //
-            // No TLS override was set.  Create a new global component.
-            //
-
+        if (Id == PerfectHashAllocatorInterfaceId && TlsContext->Allocator) {
+            PALLOCATOR Allocator = TlsContext->Allocator;
+            Allocator->Vtbl->AddRef(Allocator);
+            NewComponent = (PCOMPONENT)Allocator;
+        } else if (Id == PerfectHashRtlInterfaceId && TlsContext->Rtl) {
+            PRTL Rtl = TlsContext->Rtl;
+            Rtl->Vtbl->AddRef(Rtl);
+            NewComponent = (PCOMPONENT)Rtl;
+        } else {
             NewComponent = CreateGlobalComponent(Id, OuterUnknown);
-
             if (!NewComponent) {
                 Result = TlsContext->LastResult;
                 PH_ERROR(CreateGlobalComponent, Result);
                 goto Error;
             }
         }
-
-        //
-        // If we get here, a TLS component was provided, or we created a new
-        // global component.  Either way, we need to increment the reference
-        // count to reflect the new reference being obtained by the caller.
-        //
-
-        ComponentAddRef(NewComponent);
 
     } else {
 

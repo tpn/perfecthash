@@ -36,6 +36,20 @@ PerfectHashDllCanUnloadNow(
         }                                                                   \
     } while (0)
 
+static PALLOCATOR_ADD_REF OriginalAddRef;
+static ULONG AllocatorReferences;
+
+static
+ULONG
+STDAPICALLTYPE
+CountAllocatorAddRef(
+    _In_ PALLOCATOR Allocator
+    )
+{
+    AllocatorReferences++;
+    return OriginalAddRef(Allocator);
+}
+
 INT
 main(
     VOID
@@ -52,6 +66,10 @@ main(
     PPERFECT_HASH_TABLE RoundTrip;
     PPERFECT_HASH_TABLE_VTBL Vtbl;
     PVOID Output;
+    HRESULT Result;
+    PALLOCATOR Allocator;
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = { 0 };
+    ULONG DuplicateKeys[] = { 1, 1 };
 
     CHECK(PerfectHashDllCanUnloadNow() == S_OK);
     CHECK(PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
@@ -97,7 +115,45 @@ main(
                                      PPV(&Online)) == S_OK);
     CHECK(Same->Vtbl->Release(Same) == 1);
     CHECK(View->Vtbl->Release(View) == 0);
+
+    //
+    // The allocator supplied by the caller controls its own references.
+    // Duplicate keys exercise cleanup before the solver starts.
+    //
+
+    CHECK(Online->Vtbl->QueryInterface(Online, &IID_PERFECT_HASH_ALLOCATOR,
+                                       PPV(&Allocator)) == S_OK);
+    OriginalAddRef = Allocator->Vtbl->AddRef;
+    Allocator->Vtbl->AddRef = CountAllocatorAddRef;
+    Parameters.SizeOfStruct = sizeof(Parameters);
+    Parameters.Allocator = Allocator;
+    Result = Online->Vtbl->CreateTableFromKeys(
+        Online,
+        PerfectHashChm01AlgorithmId,
+        PerfectHashHashMultiplyShiftRFunctionId,
+        PerfectHashAndMaskFunctionId,
+        sizeof(ULONG),
+        2,
+        DuplicateKeys,
+        NULL,
+        NULL,
+        &Parameters,
+        &Table
+    );
+    Allocator->Vtbl->AddRef = OriginalAddRef;
+    CHECK(Result == PH_E_DUPLICATE_KEYS_DETECTED);
+    CHECK(Table == NULL);
+    CHECK(AllocatorReferences > 0);
+    CHECK(Allocator->Vtbl->Release(Allocator) == 0);
     CHECK(Factory->Vtbl->Release(Factory) == 0);
+
+    //
+    // A surviving component can still create objects after cache teardown.
+    //
+
+    CHECK(Online->Vtbl->CreateInstance(Online, NULL, &IID_PERFECT_HASH_KEYS,
+                                       PPV(&Keys)) == S_OK);
+    CHECK(Keys->Vtbl->Release(Keys) == 0);
 
 #ifdef PH_USE_CUDA
     Output = Online;
