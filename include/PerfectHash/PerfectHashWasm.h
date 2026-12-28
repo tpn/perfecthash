@@ -301,6 +301,24 @@ PhWasmBuildChm01FromSeeds(
     _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
     );
 
+PH_WASM_EXPORT(PhWasmBuildChm01FromSeedsEx)
+uint32_t
+PhWasmBuildChm01FromSeedsEx(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ uint32_t Flags,
+    _In_ uint32_t Bank1Elements,
+    _In_ uint32_t Bank2Elements,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    );
+
 PH_WASM_EXPORT(PhWasmSolveCompactPilot)
 uint32_t
 PhWasmSolveCompactPilot(

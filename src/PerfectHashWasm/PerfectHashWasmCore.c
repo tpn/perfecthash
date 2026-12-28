@@ -1260,6 +1260,8 @@ PhWasmSolveChm01Internal(
     _In_ uint32_t Flags,
     _In_ uint32_t MaxSolveAttempts,
     _In_ uint64_t RngSeed,
+    _In_ uint32_t OverrideBank1Elements,
+    _In_ uint32_t OverrideBank2Elements,
     _In_opt_ const uint32_t *PinnedSeeds,
     _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
     )
@@ -1280,6 +1282,8 @@ PhWasmSolveChm01Internal(
     uint32_t IndexMask;
     uint32_t AssignedBytes;
     uint32_t TableBytes;
+    uint64_t TotalVertices64;
+    uint64_t TableBytes64;
     uint64_t DownsizeBitmap;
     PH_WASM_TABLE_DESCRIPTOR *Table;
     void *TableData;
@@ -1346,13 +1350,29 @@ PhWasmSolveChm01Internal(
 
     if (UsingFastRange) {
         UsingAssigned16 = (NumberOfKeys <= 65536u) ? 1u : 0u;
-        Bank1Elements = PhWasmComputeInitialFastRangeHalf(NumberOfKeys);
-        if (UsingAssigned16) {
-            Bank1Elements = PhWasmAlignUp32(Bank1Elements, 32u);
-        }
-        Bank2Elements = Bank1Elements;
-        if (UsingCacheSkew) {
-            Bank1Elements = PhWasmSkewBank(Bank1Elements, UsingAssigned16);
+        if (OverrideBank1Elements != 0u || OverrideBank2Elements != 0u) {
+            if (OverrideBank1Elements == 0u ||
+                OverrideBank2Elements == 0u ||
+                OverrideBank1Elements < NumberOfKeys ||
+                OverrideBank2Elements < NumberOfKeys) {
+                return PhWasmStatusInvalidArg;
+            }
+            TotalVertices64 = (uint64_t)OverrideBank1Elements +
+                              (uint64_t)OverrideBank2Elements;
+            if (TotalVertices64 > 0x3FFFFFFFULL) {
+                return PhWasmStatusInvalidArg;
+            }
+            Bank1Elements = OverrideBank1Elements;
+            Bank2Elements = OverrideBank2Elements;
+        } else {
+            Bank1Elements = PhWasmComputeInitialFastRangeHalf(NumberOfKeys);
+            if (UsingAssigned16) {
+                Bank1Elements = PhWasmAlignUp32(Bank1Elements, 32u);
+            }
+            Bank2Elements = Bank1Elements;
+            if (UsingCacheSkew) {
+                Bank1Elements = PhWasmSkewBank(Bank1Elements, UsingAssigned16);
+            }
         }
         NumberOfEdges = NumberOfKeys;
         NumberOfVertices = Bank1Elements + Bank2Elements;
@@ -1360,9 +1380,31 @@ PhWasmSolveChm01Internal(
         HashMask = 0u;
         IndexMask = UsingAssigned16 ? 0x0000FFFFu : 0xFFFFFFFFu;
     } else {
-        NumberOfEdges = (NumberOfKeys < 8u)
-            ? 8u
-            : PhWasmRoundUpPowerOfTwo32(NumberOfKeys);
+        if (OverrideBank1Elements != 0u || OverrideBank2Elements != 0u) {
+            if (UsingBipartite) {
+                if (OverrideBank1Elements < 8u ||
+                    OverrideBank1Elements != OverrideBank2Elements ||
+                    OverrideBank1Elements < NumberOfKeys ||
+                    OverrideBank1Elements > 0x40000000u ||
+                    (OverrideBank1Elements & (OverrideBank1Elements - 1u)) != 0u) {
+                    return PhWasmStatusInvalidArg;
+                }
+                NumberOfEdges = OverrideBank1Elements;
+            } else {
+                if (OverrideBank2Elements != 0u ||
+                    OverrideBank1Elements < 16u ||
+                    (OverrideBank1Elements >> 1u) < NumberOfKeys ||
+                    OverrideBank1Elements > 0x80000000u ||
+                    (OverrideBank1Elements & (OverrideBank1Elements - 1u)) != 0u) {
+                    return PhWasmStatusInvalidArg;
+                }
+                NumberOfEdges = OverrideBank1Elements >> 1u;
+            }
+        } else {
+            NumberOfEdges = (NumberOfKeys < 8u)
+                ? 8u
+                : PhWasmRoundUpPowerOfTwo32(NumberOfKeys);
+        }
         if (NumberOfEdges == 0u || NumberOfEdges > 0x40000000u) {
             return PhWasmStatusInvalidArg;
         }
@@ -1401,7 +1443,11 @@ PhWasmSolveChm01Internal(
         AssignedBytes = 4u;
     }
 
-    TableBytes = NumberOfVertices * AssignedBytes;
+    TableBytes64 = (uint64_t)NumberOfVertices * (uint64_t)AssignedBytes;
+    if (TableBytes64 > (uint64_t)UINT32_MAX) {
+        return PhWasmStatusInvalidArg;
+    }
+    TableBytes = (uint32_t)TableBytes64;
     BaseHeapMark = PhWasmGetHeapMark();
 
     //
@@ -1666,6 +1712,8 @@ PhWasmSolveChm01(
         Flags,
         MaxSolveAttempts,
         RngSeed,
+        0u,
+        0u,
         NULL,
         OutTable
     );
@@ -1702,6 +1750,48 @@ PhWasmBuildChm01FromSeeds(
         Flags,
         1u,
         0ULL,
+        0u,
+        0u,
+        PinnedSeeds,
+        OutTable
+    );
+}
+
+uint32_t
+PhWasmBuildChm01FromSeedsEx(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ uint32_t Flags,
+    _In_ uint32_t Bank1Elements,
+    _In_ uint32_t Bank2Elements,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    )
+{
+    uint32_t PinnedSeeds[5];
+
+    PinnedSeeds[0] = Seed1;
+    PinnedSeeds[1] = Seed2;
+    PinnedSeeds[2] = Seed3;
+    PinnedSeeds[3] = Seed4;
+    PinnedSeeds[4] = Seed5;
+
+    return PhWasmSolveChm01Internal(
+        Keys,
+        NumberOfKeys,
+        KeySizeInBytes,
+        HashFunctionId,
+        Flags,
+        1u,
+        0ULL,
+        Bank1Elements,
+        Bank2Elements,
         PinnedSeeds,
         OutTable
     );
