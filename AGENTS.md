@@ -34,6 +34,33 @@
 - Use `skills/perfecthash-release-engineering/SKILL.md` for tag-first release cutting, release workflow validation, release-notes/doc synchronization, and release automation audits.
 - Release versioning rule: reserve patch (`X.Y.Z`) bumps for release-oriented non-functional fixes only. Use a minor or major bump for functional changes, new features, or user-visible behavior changes.
 
+## macOS Pre-PR Verification (`ssh air`)
+- GitHub-hosted macOS runners (`.github/workflows/macos.yml` and the `macos-*` legs of `.github/workflows/rust.yml`) are disabled on `pull_request` (they still run on `push` to `main` and `workflow_dispatch`).
+- Before opening or updating any PR that touches native C/C++ sources or headers, CMake/build configs, CLI/codegen, Python bindings/CLI, or `rust/**` (skip only for pure docs/markdown/UI/WASM/CUDA-only changes), run equivalent macOS verification on `ssh -x air` (Apple Silicon macOS 15, 8 cores / 16 GB RAM) and record the result in the PR description or ledger:
+  - **Isolation & cleanup**: Never mutate `~/src/perfecthash` on `air`. Stream the committed tree into a unique `/tmp/ph-air-<slug>-$$` directory, cap build concurrency at `-j 6`, and always remove `/tmp/ph-air-<slug>-$$` on exit (`trap`):
+    ```bash
+    REMOTE_TMP="/tmp/ph-air-$(basename "$PWD")-$$"
+    trap 'ssh -x -o BatchMode=yes air "rm -rf $REMOTE_TMP" >/dev/null 2>&1 || true' EXIT
+    git archive --format=tar HEAD | gzip -1 | ssh -x -o BatchMode=yes air "mkdir -p $REMOTE_TMP/src && tar -xzf - -C $REMOTE_TMP/src"
+    ```
+  - **Baseline native `arm64` gate (~55s, required for all non-excluded PRs)**: Activate the matching Conda toolchain (`dev-macos_os-macos_arch-arm64_py-313_cuda-none_compiler-llvm`), pass `-D_LIBCPP_DISABLE_AVAILABILITY` for LLVM 21 `libc++` `<charconv>` under `MACOSX_DEPLOYMENT_TARGET=14.0`, build Release, and run `fast` CTests:
+    ```bash
+    ssh -x -o BatchMode=yes air "set -euo pipefail
+      source \"\$HOME/mambaforge/etc/profile.d/conda.sh\"
+      conda activate dev-macos_os-macos_arch-arm64_py-313_cuda-none_compiler-llvm
+      export MACOSX_DEPLOYMENT_TARGET=14.0
+      export CXXFLAGS=\"\${CXXFLAGS:-} -D_LIBCPP_DISABLE_AVAILABILITY\"
+      cd $REMOTE_TMP/src
+      cmake --preset ninja-multi -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF
+      cmake --build build --config Release -j 6
+      ctest --test-dir build -C Release -L fast --no-tests=error --output-on-failure -j 4"
+    ```
+  - **Scope-matched checks on `air`**:
+    - *CLI / `PerfectHashFileWork` / codegen edits*: also run `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]' --output-on-failure -j 3`.
+    - *Public headers / `OnlineJit` / SDK / x86-64 Darwin or CMake export edits*: install to `"$REMOTE_TMP/prefix"` and build + `ctest` `tests/installed-online-jit` (with `DYLD_LIBRARY_PATH` and `DYLD_FALLBACK_LIBRARY_PATH` unset), and verify Intel `x86_64` Mach-O compilation/linking in a clean subshell (`unset CC CXX CFLAGS CXXFLAGS LDFLAGS SDKROOT CONDA_BUILD_SYSROOT && CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset ninja-multi-macos-x86_64 -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF -DPERFECTHASH_ENABLE_LLVM=OFF && cmake --build build-macos-x86_64 --config Release -j 6`; compile-verify only—do not run AVX/VAES x86_64 JIT tests under Rosetta 2).
+    - *Python edits (`python/**`, packaging)*: install `"$REMOTE_TMP/prefix"` and run `PERFECTHASH_PREFIX="$REMOTE_TMP/prefix" env -u PYTHONPATH pytest -q python/tests`.
+    - *Rust / `OnlineCore` FFI edits (`rust/**`)*: run `(cd "$REMOTE_TMP/src/rust" && cargo test --workspace)` (~15s).
+
 ## Roborev Workflow
 - Repo-local Roborev defaults live in `.roborev.toml`; review scope and operating notes live in `ROBOREV-CONTEXT.md`, `ROBOREV-LOCAL.md`, and `ROBOREV-PLAYBOOK.md`.
 - For new machines or fresh clones, use `ROBOREV-BOOTSTRAP.md` and `scripts/bootstrap-roborev-local.sh` instead of `roborev init`; this repo already tracks its Roborev config and hook scripts.

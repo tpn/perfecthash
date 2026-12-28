@@ -60,13 +60,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-24.04
-          - ubuntu-24.04-arm
-          # GitHub retired macos-14. Keep its deployment target on both Macs.
-          - macos-15
-          - macos-15-intel
-          - windows-latest
+        # Standard PR builds skip hosted macOS runners (Darwin is verified pre-PR
+        # on local macOS hardware); main pushes and manual dispatch run both Macs.
+        # GitHub retired macos-14; keep its deployment target on both Macs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-15-intel", "windows-latest"]') }}
     defaults:
       run:
         working-directory: rust
