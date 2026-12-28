@@ -302,11 +302,10 @@ static
 SIZE_T
 RawDogMappingSize(
     _In_ SIZE_T Length,
-    _In_ SIZE_T RuntimePageSize
+    _In_ SIZE_T RuntimePageSize,
+    _In_ SIZE_T Prefix
     )
 {
-    SIZE_T Prefix = RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
-
     if (Length > SIZE_MAX - Prefix - (RuntimePageSize - 1u)) {
         return 0;
     }
@@ -334,6 +333,7 @@ RawDogFinalizeExecutableBytes(
     )
 {
     SIZE_T RuntimePageSize;
+    SIZE_T Prefix;
     SIZE_T AllocSize;
     PVOID HintAddress = NULL;
     PBYTE Code;
@@ -357,7 +357,8 @@ RawDogFinalizeExecutableBytes(
     }
 
     RuntimePageSize = RawDogQueryRuntimePageSize();
-    AllocSize = RawDogMappingSize(Length, RuntimePageSize);
+    Prefix = RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+    AllocSize = RawDogMappingSize(Length, RuntimePageSize, Prefix);
     if (!AllocSize) {
         return E_OUTOFMEMORY;
     }
@@ -395,7 +396,7 @@ RawDogFinalizeExecutableBytes(
         return E_OUTOFMEMORY;
     }
 
-    Entry = Code + RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+    Entry = Code + Prefix;
     memcpy(Entry, Bytes, Length);
 
     Success = VirtualProtect(Code,
@@ -582,6 +583,36 @@ RawDogBuildEmitSpecFromTable(
 }
 
 //
+// A table may be recompiled or released by a different library. Record
+// prefix ownership in the code, never by reading before an unknown entry.
+// Prefixed Pilot kernels start with two consecutive landing instructions.
+// Legacy kernels have only one. Both instructions are no-ops on entry and
+// the D32 compatibility stub still fits before the fixed +16 entry.
+//
+
+#if defined(PH_RAWDOG_X64)
+#define RAWDOG_PILOT_LANDING_PAD 0xFA1E0FF3u // endbr64
+#else
+#define RAWDOG_PILOT_LANDING_PAD 0xD503245Fu // bti c
+#endif
+
+static
+VOID
+RawDogInitPilotBuffer(
+    _Out_ PRAWDOG_EMIT_BUFFER Buffer,
+    _Out_writes_(Capacity) PBYTE Storage,
+    _In_ SIZE_T Capacity
+    )
+{
+    SIZE_T Prefix = RAWDOG_CODE_PREFIX_SIZE(1u);
+
+    RawDogBufInit(Buffer, Storage, Capacity);
+    if (Prefix) {
+        RawDogEmitU32(Buffer, RAWDOG_PILOT_LANDING_PAD);
+    }
+}
+
+//
 // Pilot owns the mapping length. On POSIX map the code directly via the
 // shared 17-page rotating VA hint ring so that rapid table rebuilds avoid
 // recycled-VA BTB/VIPT aliasing without querying CPU topology, initializing
@@ -616,6 +647,7 @@ RawDogFinalizePilotCode(
     PVOID HintAddress;
     SIZE_T Size;
     SIZE_T RuntimePageSize;
+    SIZE_T Prefix;
     SIZE_T AllocSize;
     ULONG_PTR ObservedState;
     int SavedErrno;
@@ -631,7 +663,8 @@ RawDogFinalizePilotCode(
     }
 
     RuntimePageSize = RawDogQueryRuntimePageSize();
-    AllocSize = RawDogMappingSize(Size, RuntimePageSize);
+    Prefix = RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+    AllocSize = RawDogMappingSize(Size, RuntimePageSize, Prefix);
     if (!AllocSize) {
         errno = ENOMEM;
         return E_OUTOFMEMORY;
@@ -672,7 +705,7 @@ RawDogFinalizePilotCode(
                                     ObservedState,
                                     Code);
 
-    Entry = Code + RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+    Entry = Code + Prefix;
     memcpy(Entry, Buffer->Data, Size);
     if (mprotect(Code, AllocSize, PROT_READ | PROT_EXEC) != 0) {
         Error = errno;
@@ -746,24 +779,31 @@ RawDogFreePilotCode(
     SIZE_T Size
     )
 {
-#if defined(PH_WINDOWS)
-    UNREFERENCED_PARAMETER(Size);
-    if (Code != NULL) {
-        RawDogFreeExecutableBytes(Code);
-    }
-#else
+    static const ULONG Tag[] = {
+        RAWDOG_PILOT_LANDING_PAD,
+        RAWDOG_PILOT_LANDING_PAD
+    };
     SIZE_T RuntimePageSize;
+    SIZE_T Prefix;
+    PBYTE Base;
+#if !defined(PH_WINDOWS)
     SIZE_T FreeSize;
+#endif
 
     if (Code == NULL || Size == 0u) {
         return;
     }
 
     RuntimePageSize = RawDogQueryRuntimePageSize();
-    FreeSize = RawDogMappingSize(Size, RuntimePageSize);
+    Prefix = (Size >= sizeof(Tag) && !memcmp(Code, Tag, sizeof(Tag))) ?
+             RuntimePageSize : 0;
+    Base = (PBYTE)Code - Prefix;
+#if defined(PH_WINDOWS)
+    VirtualFree(Base, 0, MEM_RELEASE);
+#else
+    FreeSize = RawDogMappingSize(Size, RuntimePageSize, Prefix);
     if (FreeSize) {
-        munmap((PBYTE)Code - RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize),
-               FreeSize);
+        munmap(Base, FreeSize);
     }
 #endif
 }
@@ -4161,7 +4201,7 @@ RawDogEmitPilotBatchEx(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    RawDogBufInit(Buf, Storage, sizeof(Storage));
+    RawDogInitPilotBuffer(Buf, Storage, sizeof(Storage));
     if (DeepPrefetch) {
         //
         // Older callers provide only one block. Discard their scratch
@@ -5912,7 +5952,7 @@ RawDogEmitPilotBatchEx(
         return E_INVALIDARG;
     }
 
-    RawDogBufInit(&Buffer, Storage, sizeof(Storage));
+    RawDogInitPilotBuffer(&Buffer, Storage, sizeof(Storage));
     if (DeepPrefetch) {
         //
         // Match the x64 entry layout. Only the second entry accepts

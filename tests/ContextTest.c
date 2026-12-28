@@ -61,6 +61,8 @@ TestLowMemoryEvent(
 #endif
 
 #if defined(PH_HAS_RAWDOG_JIT)
+#include "ChmOnline01RawDogEmit.h"
+
 //
 // The emitter is compiled as C. C++ callers can have different sanitizer
 // flags, so determine whether the prefix is present in a C translation unit.
@@ -71,11 +73,6 @@ TestRawDogHasCodePrefix(
     VOID
     )
 {
-#if defined(__clang__)
-#if __has_feature(undefined_behavior_sanitizer)
-    return TRUE;
-#endif
-#endif
-    return FALSE;
+    return RAWDOG_CODE_PREFIX_SIZE(1u) != 0;
 }
 #endif

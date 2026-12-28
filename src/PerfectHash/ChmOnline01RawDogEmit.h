@@ -42,7 +42,21 @@ Abstract:
 #endif
 
 #ifndef RAWDOG_CODE_PREFIX_SIZE
+#if defined(__ELF__)
+//
+// A C++ caller can have Clang's function check even when the C compiler
+// does not. A weak reference detects a linked UBSan runtime without
+// adding a runtime dependency to ordinary builds.
+//
+
+extern VOID RawDogUbsanOnReport(VOID)
+    __asm__("__ubsan_on_report") __attribute__((weak));
+
+#define RAWDOG_CODE_PREFIX_SIZE(PageSize)          \
+    (RawDogUbsanOnReport ? (PageSize) : (SIZE_T)0)
+#else
 #define RAWDOG_CODE_PREFIX_SIZE(PageSize) ((SIZE_T)0)
+#endif
 #endif
 
 #if defined(PH_HAS_RAWDOG_JIT)

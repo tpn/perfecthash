@@ -203,6 +203,36 @@ static void CheckRawDogEntry(const void *entry) {
   }
 }
 
+#if defined(__linux__)
+TEST(PerfectHashOnlineJitTests, ReleaseLegacyPilotPreservesPreviousPage) {
+  PH_ONLINE_JIT_CONTEXT *context = nullptr;
+  PH_ONLINE_JIT_TABLE *table = nullptr;
+  const uint32_t keys[] = {1, 3, 7};
+  ASSERT_EQ(PhOnlineJitOpen(&context), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      client(context, PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitCreateTable32Ex(
+                context, PhOnlineJitHashMultiplyShiftRX, keys, 3,
+                PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &table), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      owner(table, PhOnlineJitReleaseTable);
+
+  // Model a legacy, unprefixed entry next to a live, unrelated page.
+  const size_t page = getpagesize();
+  auto *base = static_cast<BYTE *>(mmap(nullptr, 2 * page,
+      PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0));
+  ASSERT_NE(base, MAP_FAILED);
+  base[0] = 42;
+  table->PilotBatch = reinterpret_cast<PH_PILOT_BATCH_FUNCTION>(base + page);
+  table->PilotCodeSize = page;
+  owner.reset();
+  unsigned char state;
+  ASSERT_EQ(mincore(base, page, &state), 0);
+  EXPECT_EQ(base[0], 42);
+  EXPECT_EQ(munmap(base, page), 0);
+}
+#endif
+
 // Check the cap and the host independently of the last installed probe.
 static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
 #if defined(_M_X64) || defined(__x86_64__)
