@@ -24,6 +24,49 @@ Abstract:
         }                                                       \
     } while (0)
 
+static
+int
+CheckInlineCopies(
+    void
+    )
+{
+    _Alignas(ULONG) CHAR Line[] = ".xxxx.";
+    PCHAR Output = Line + 1;
+    BYTE Input[40];
+    BYTE Buffer[40];
+    BYTE Expected[40];
+    SIZE_T Source;
+    SIZE_T Dest;
+    SIZE_T Length;
+    SIZE_T Index;
+
+    INDENT();
+    CHECK_RTL(Output == Line + 5);
+    CHECK_RTL(!memcmp(Line, ".    .", sizeof(Line)));
+
+    for (Index = 0; Index < sizeof(Input); Index++) {
+        Input[Index] = (BYTE)(Index + 1);
+    }
+
+    //
+    // Vary both alignments independently and check the bytes on either
+    // side of the copy, including empty and partial final words.
+    //
+
+    for (Source = 0; Source < 8; Source++) {
+        for (Dest = 0; Dest < 8; Dest++) {
+            for (Length = 0; Length <= 33; Length++) {
+                memset(Buffer, 0, sizeof(Buffer));
+                memset(Expected, 0, sizeof(Expected));
+                memcpy(Expected + Dest, Input + Source, Length);
+                CopyInline(Buffer + Dest, Input + Source, Length);
+                CHECK_RTL(!memcmp(Buffer, Expected, sizeof(Buffer)));
+            }
+        }
+    }
+    return 0;
+}
+
 int
 main(
     void
@@ -62,6 +105,20 @@ main(
     ULONG Word = 0xfffffff3;
     ULONGLONG Pair = 0xfffffff3fffffff3ULL;
     RTL_BITMAP Bitmap = { 0 };
+
+    CHECK_RTL(!CheckInlineCopies());
+
+    //
+    // Cover negative exponent adjustments, a subnormal result, the
+    // square root normalization boundary and low-word integer parity.
+    //
+
+    CHECK_RTL(__ieee754_pow(0.5, 3.0) == 0.125);
+    CHECK_RTL(__ieee754_pow(2.0, -1074.0) == 0x1p-1074);
+    CHECK_RTL(__ieee754_pow(2.0, 1023.0) == 0x1p1023);
+    CHECK_RTL(__ieee754_pow(0.25, 0.5) == 0.5);
+    CHECK_RTL(__ieee754_pow(0x1p-1043, 0.5) == 0x1.6a09e667f3bcdp-522);
+    CHECK_RTL(__ieee754_pow(-1.0, 2097153.0) == -1.0);
 
     CHECK_RTL(RtlCompareMemory("abc", "abc", 3) == 3);
     CHECK_RTL(RtlCompareMemory("abc", "abc", 0) == 0);

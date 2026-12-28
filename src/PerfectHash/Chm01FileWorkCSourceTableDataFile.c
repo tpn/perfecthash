@@ -37,7 +37,6 @@ SaveCSourceTableDataFileChm01(
     ULONG Value;
     USHORT Value16;
     ULONG Count;
-    PULONG Long;
     PULONG Seed;
     PGRAPH Graph;
     PULONG Source;
@@ -53,7 +52,6 @@ SaveCSourceTableDataFileChm01(
     PTABLE_INFO_ON_DISK TableInfo;
     ULONGLONG SplitIndex;
     ULONGLONG TotalNumberOfElements;
-    const ULONG Indent = 0x20202020;
 
     //
     // Initialize aliases.

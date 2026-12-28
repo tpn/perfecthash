@@ -33,7 +33,6 @@ PrepareCSourceKeysFileChm01(
     PCHAR Base;
     PCHAR Output;
     ULONG Count;
-    PULONG Long;
     ULONGLONG Index;
     ULONGLONG NumberOfKeys;
     PCSTRING Name;
@@ -42,7 +41,6 @@ PrepareCSourceKeysFileChm01(
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_TABLE Table;
-    const ULONG Indent = 0x20202020;
 
     //
     // Initialize aliases.

@@ -1509,36 +1509,27 @@ CopyMemoryInline(
     _In_ SIZE_T SizeInBytes
     )
 {
-    PDWORD64 Dest = (PDWORD64)Dst;
-    PDWORD64 Source = (PDWORD64)Src;
-    PCHAR TrailingDest;
-    PCHAR TrailingSource;
-    SIZE_T TrailingBytes;
-    SIZE_T NumberOfQuadwords;
+    PBYTE Dest = (PBYTE)Dst;
+    const BYTE *Source = (const BYTE *)Src;
+    DWORD64 Word;
 
-    NumberOfQuadwords = SizeInBytes >> 3;
-    TrailingBytes = SizeInBytes - (NumberOfQuadwords << 3);
+    //
+    // The input and output can both be unaligned, e.g. strings packed
+    // into a CSV row. Fixed-size copies allow native unaligned moves
+    // without imposing alignment or aliasing requirements on either end.
+    //
 
-    while (NumberOfQuadwords) {
-
-        //
-        // N.B. If you hit an exception on this next line, and the call stack
-        //      contains PrepareBulkCreateCsvFile(), you probably need to adjust
-        //      the number of pages used for the temporary row buffer in either
-        //      the BulkCreateBestCsv.h or BulkCreateCsv.h header (e.g. bump
-        //      BULK_CREATE_BEST_CSV_ROW_BUFFER_NUMBER_OF_PAGES by one).
-        //
-
-        *Dest++ = *Source++;
-        NumberOfQuadwords--;
+    while (SizeInBytes >= sizeof(Word)) {
+        memcpy(&Word, Source, sizeof(Word));
+        memcpy(Dest, &Word, sizeof(Word));
+        Source += sizeof(Word);
+        Dest += sizeof(Word);
+        SizeInBytes -= sizeof(Word);
     }
 
-    TrailingDest = (PCHAR)Dest;
-    TrailingSource = (PCHAR)Source;
-
-    while (TrailingBytes) {
-        *TrailingDest++ = *TrailingSource++;
-        TrailingBytes--;
+    while (SizeInBytes) {
+        *Dest++ = *Source++;
+        SizeInBytes--;
     }
 }
 

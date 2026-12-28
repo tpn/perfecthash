@@ -27,7 +27,6 @@ SaveCppHeaderOnlyFileChm01(
     PCHAR Base;
     PCHAR Output;
     ULONG Count;
-    PULONG Long;
     ULONGLONG Index;
     PCSTRING Name;
     PULONG Seeds;
@@ -54,7 +53,6 @@ SaveCppHeaderOnlyFileChm01(
     PPERFECT_HASH_TABLE Table;
     PTABLE_INFO_ON_DISK TableInfo;
     ULONGLONG TotalNumberOfElements;
-    const ULONG Indent = 0x20202020;
 
     //
     // Initialize aliases.
