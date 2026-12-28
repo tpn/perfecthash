@@ -4,7 +4,15 @@
 #include <PerfectHash/PerfectHashOnlineRawdog.h>
 #include <PerfectHash/PerfectHash.h>
 #include <PerfectHash/PerfectHashOnlineJitPrivate.h>
+#ifdef _MSC_VER
+// Internal inline helpers include the solver's getenv-based worker policy.
+#pragma warning(push)
+#pragma warning(disable: 4514 4996)
+#endif
 #include <PerfectHash/PilotMphf.h>
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 #ifdef PH_LINUX
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -714,8 +722,8 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
       ASSERT_LT(Count, Keys.size());
       std::fill_n(Actual.begin(), Count + 1, UINT32_MAX);
       ASSERT_EQ(IndexBatch(Table, Keys.data(), Count, Actual.data()), S_OK);
-      ASSERT_TRUE(std::equal(Actual.begin(), Actual.begin() + Count,
-                             Expected.begin()));
+      ASSERT_TRUE(std::equal(Actual.data(), Actual.data() + Count,
+                             Expected.data()));
       ASSERT_EQ(Actual[Count], UINT32_MAX);
     }
     if constexpr (sizeof(Key) == 16) {
@@ -730,6 +738,10 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
                                         Actual.data()), S_OK);
       ASSERT_EQ(Actual, Expected);
       uint32_t Slot;
+      for (size_t Index : {size_t{0}, size_t{518}, Keys.size() - 1}) {
+        ASSERT_EQ(PhOnlineJitFind128(Table, Keys[Index], &Slot), S_OK);
+        ASSERT_EQ(Slot, Expected[Index]);
+      }
       ASSERT_EQ(PhOnlineJitFind128(Table, {UINT64_MAX, UINT64_MAX}, &Slot), S_OK);
       ASSERT_EQ(Slot, UINT32_MAX);
     } else {
@@ -817,6 +829,42 @@ TEST(PerfectHashOnlineJitTests, PilotAesStructuredInputs) {
   EXPECT_EQ(PhOnlineJitCreateTable64Ex(Context, Hash, Small.data(), Small.size(),
                 PilotAes, &Table), PH_E_DUPLICATE_KEYS_DETECTED);
   EXPECT_EQ(Table, nullptr);
+}
+
+TEST(PerfectHashOnlineJitTests, PilotAesProjectedRecovery) {
+  // Two rows from the page-aligned input that forced projection at 50M.
+  // The pairs are distinct but produce the same first direct Pilot hash.
+  constexpr uint64_t Base = 0x7e0000000000ULL;
+  constexpr uint64_t Seed = 0x2021050819811025ULL;
+  const PH_KEY128 Keys[] = {{Base + 33406433ULL * 4096, 0},
+                            {Base + 38960623ULL * 4096, 0}};
+  PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      Client(Context, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(Context, Seed, 1), S_OK);
+  PH_ONLINE_JIT_TABLE *Table = nullptr;
+  ASSERT_EQ(PhOnlineJitCreateTable128Ex(Context, PhOnlineJitHashMultiplyShiftRX,
+                                       Keys, 2, PilotAes, &Table), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      Owner(Table, &PhOnlineJitReleaseTable);
+  PH_DOWNSIZE_PLAN128 Plan{};
+  ASSERT_EQ(PhOnlineJitGetDownsizePlan128(Table, &Plan), S_OK);
+  ASSERT_EQ(Plan.OutputBits, 64u);
+  CheckPilotAesExports(Table);
+  uint32_t Slots[2];
+  ASSERT_EQ(PhOnlineJitIndex128Batch(Table, Keys, 2, Slots), S_OK);
+  ASSERT_LT(Slots[0], 2u);
+  ASSERT_EQ(Slots[1], 1u - Slots[0]);
+  ASSERT_EQ(PhOnlineJitCompileTable(Context, Table, PhOnlineJitBackendAuto,
+                                   0, PhOnlineJitMaxIsaAuto), S_OK);
+  for (size_t Index = 0; Index < 2; ++Index) {
+    uint32_t Slot;
+    ASSERT_EQ(PhOnlineJitFind128(Table, Keys[Index], &Slot), S_OK);
+    EXPECT_EQ(Slot, Slots[Index]);
+    ASSERT_EQ(PhOnlineJitFind128(Table, {Keys[Index].Low, 1}, &Slot), S_OK);
+    EXPECT_EQ(Slot, UINT32_MAX);
+  }
 }
 
 TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {

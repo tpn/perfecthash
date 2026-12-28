@@ -20,7 +20,12 @@ Abstract:
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX
 #endif
+#if __has_include(<PerfectHash/PhAes.h>)
+#include <PerfectHash/PhAes.h>
+#else
+// Standalone examples compile this file through a forwarding include.
 #include "../PerfectHash/PhAes.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -203,9 +208,9 @@ static Id ProjectWindows(const Selection &S, const unsigned char *Bytes)
     struct Parameters {
         PH_AES_KEYS First, Last;
 #ifdef PH_STRING_TEST_SOFTWARE
-        bool Hardware = false;
+        uint64_t Hardware = 0;
 #else
-        bool Hardware = PhAesAvailable() != 0;
+        uint64_t Hardware = PhAesAvailable() != 0;
 #endif
 
         Parameters()
@@ -284,9 +289,9 @@ static Selection SelectWindows(Id Length, const std::vector<Id> &Ids,
             Sample[I] = ProjectWindows(S,
                 reinterpret_cast<const unsigned char *>(Q.data()));
         }
-        const auto Stop = Sample.begin() + N;
-        std::sort(Sample.begin(), Stop);
-        if (std::adjacent_find(Sample.begin(), Stop) != Stop) {
+        const auto Stop = Sample.data() + N;
+        std::sort(Sample.data(), Stop);
+        if (std::adjacent_find(Sample.data(), Stop) != Stop) {
             S.Projection = Mode::Fold;
         }
     }

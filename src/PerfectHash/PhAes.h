@@ -36,6 +36,12 @@ Abstract:
 #endif
 #endif
 
+#ifdef _MSC_VER
+// Each translation unit uses a different subset of the inline helpers.
+#pragma warning(push)
+#pragma warning(disable: 4514)
+#endif
+
 #ifndef _In_
 #define PH_AES_UNDEF_IN
 #define _In_
@@ -186,12 +192,13 @@ PhAesHashSoftware(
         Words[1] = Keys->Round[Round][1];
         for (Index = 0; Index < 16; Index += 4) {
             const uint8_t *Column = &State[Index];
-            uint8_t Sum = Column[0] ^ Column[1] ^ Column[2] ^ Column[3];
+            uint8_t Sum = (uint8_t)(Column[0] ^ Column[1] ^
+                                    Column[2] ^ Column[3]);
             unsigned Row;
 
             for (Row = 0; Row < 4; Row++) {
-                uint8_t Pair = Column[Row] ^ Column[(Row + 1) & 3];
-                uint8_t Byte = Column[Row] ^ Sum ^ PhAesDouble(Pair);
+                uint8_t Pair = (uint8_t)(Column[Row] ^ Column[(Row + 1) & 3]);
+                uint8_t Byte = (uint8_t)(Column[Row] ^ Sum ^ PhAesDouble(Pair));
 
                 Words[Index / 8] ^= (uint64_t)Byte << (8 * ((Index + Row) % 8));
             }
@@ -256,4 +263,8 @@ PhAesHashHardware(
 #ifdef PH_AES_UNDEF_OUT
 #undef _Out_
 #undef PH_AES_UNDEF_OUT
+#endif
+
+#ifdef _MSC_VER
+#pragma warning(pop)
 #endif

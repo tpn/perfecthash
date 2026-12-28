@@ -42,6 +42,13 @@ extern "C" {
 #else
 #define PH_ONLINE_JIT_API __declspec(dllimport)
 #endif
+#elif defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD) && \
+      defined(PERFECT_HASH_ONLINE_JIT_BUILD)
+//
+// A second library in global scope may assume the portable Pilot mapping.
+// Bind calls within the shared library to its own table implementation.
+//
+#define PH_ONLINE_JIT_API __attribute__((visibility("protected")))
 #elif defined(__GNUC__) || defined(__clang__)
 #define PH_ONLINE_JIT_API __attribute__((visibility("default")))
 #else
@@ -600,10 +607,12 @@ PhOnlineJitFind128Batch(
 // pipeline when requested and supported.
 //
 // Large CompactPilot tables also request prefetch automatically. For
-// prefetch requests (including BatchPrefetch calls) of 64 or more keys,
-// CompactPilot uses the portable pipeline if the native probe lacks
-// prefetch or has only the one-vector SVE2 lead. Shorter batches can
-// use the native probe. D32 keeps its native 32-key lookahead.
+// prefetch requests (including BatchPrefetch calls) of 64 or more 32-
+// or 64-bit keys, CompactPilot uses the portable pipeline if the native
+// probe lacks prefetch. With a one-vector SVE2 lead, SplitMix64 also
+// switches to the portable pipeline while PILOT_AES keeps the native
+// probe. Direct 128-bit AES tables always use installed code when present.
+// Shorter batches can use native probes. D32 keeps its 32-key lookahead.
 // PhOnlineJitLookupExact32 and PhOnlineJitLookupExact64 use the installed
 // batch producer when available, regardless of its prefetch support.
 //

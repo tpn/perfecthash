@@ -489,7 +489,7 @@ RawDog writes machine code directly and has no dependencies. Compiling a `PILOT_
 
 CompactPilot lookup works without compilation. `Auto` can select portable lookup when RawDog was omitted from the build or executable memory is unavailable, on a table with no installed code. It then reports `PhOnlineJitBackendAuto` and width `1`, or returns `PH_E_NOT_IMPLEMENTED` when the request was strict with a width above 1. LLVM returns `PH_E_NOT_IMPLEMENTED`.
 
-`DEEP_PREFETCH_BATCH` requires width `16` or `0` and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. D32 keeps its native 32-key lookahead.
+`DEEP_PREFETCH_BATCH` requires width `16` or `0` and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For 32- and 64-bit prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. With the short SVE2 lead, SplitMix64 also uses the portable pipeline. AES keeps the SVE2 probe. Direct 128-bit AES tables always use the installed probe when present. D32 keeps its native 32-key lookahead.
 
 #### Compile failures {#sec-jit-compile-failures}
 

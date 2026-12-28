@@ -29,6 +29,7 @@ apache-2-0-files = [
     "vendor/src/PhDict/PhDictInternal.h",
     "vendor/src/PhString/CMakeLists.txt",
     "vendor/src/PhString/PhString.cpp",
+    "vendor/src/PerfectHash/ChmOnline01RawDogEmit.c",
     "vendor/src/PerfectHash/GraphAvx.cpp",
     "vendor/src/PerfectHash/GraphAvxHash.hpp",
     "vendor/src/PerfectHash/GraphCoverage.cpp",
