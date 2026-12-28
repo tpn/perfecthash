@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-0a9f0353a28668a0a82a2e1d47d70666.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-c1f77990b06ff063b5510574d19803f1.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-3979778c1ec3d2aa26bc2664a930aa13.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-89cbfea8b66c569b30a59b70e9e2cd94.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -555,11 +555,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-rust-hash" id="toc-sec-rust-hash" class="nav-link" data-scroll-target="#sec-rust-hash"><code>HashFunction</code></a></li>
   <li><a href="#sec-rust-backend" id="toc-sec-rust-backend" class="nav-link" data-scroll-target="#sec-rust-backend"><code>Backend</code></a></li>
   <li><a href="#sec-rust-width" id="toc-sec-rust-width" class="nav-link" data-scroll-target="#sec-rust-width"><code>VectorWidth</code></a></li>
+  <li><a href="#sec-rust-create-flags" id="toc-sec-rust-create-flags" class="nav-link" data-scroll-target="#sec-rust-create-flags"><code>CreateFlags</code> and FastRange banks</a></li>
   <li><a href="#sec-rust-flags" id="toc-sec-rust-flags" class="nav-link" data-scroll-target="#sec-rust-flags"><code>CompileFlags</code></a></li>
   </ul></li>
   <li><a href="#sec-rust-query" id="toc-sec-rust-query" class="nav-link" data-scroll-target="#sec-rust-query">Query a table</a>
   <ul class="collapse">
   <li><a href="#sec-rust-index" id="toc-sec-rust-index" class="nav-link" data-scroll-target="#sec-rust-index">Unchecked index</a></li>
+  <li><a href="#sec-rust-streaming" id="toc-sec-rust-streaming" class="nav-link" data-scroll-target="#sec-rust-streaming">Stream 32-bit members</a></li>
   <li><a href="#sec-rust-lookup" id="toc-sec-rust-lookup" class="nav-link" data-scroll-target="#sec-rust-lookup">Exact membership</a></li>
   <li><a href="#sec-rust-introspection" id="toc-sec-rust-introspection" class="nav-link" data-scroll-target="#sec-rust-introspection">Introspection</a></li>
   </ul></li>
@@ -621,18 +623,22 @@ Table&nbsp;1: Rust entry points by task.
 <td><a href="#sec-rust-index"><code>Table32::index</code></a>, <a href="#sec-rust-index"><code>Table64::index64</code></a>, <a href="#sec-rust-index"><code>index_many</code></a></td>
 </tr>
 <tr class="odd">
+<td>Prefetch Bank 2 for a batch of known members</td>
+<td><a href="#sec-rust-streaming"><code>Table32::index_many_streaming</code></a></td>
+</tr>
+<tr class="even">
 <td>Look up arbitrary keys</td>
 <td><a href="#sec-rust-lookup"><code>Table::lookup_one</code></a>, <a href="#sec-rust-lookup"><code>Table::lookup_exact</code></a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Inspect the compiled code</td>
 <td><a href="#sec-rust-introspection"><code>Table::backend</code></a>, <a href="#sec-rust-introspection"><code>Table::vector_width</code></a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Fix solver seeds, measure table bytes, hash 128-bit keys</td>
 <td><a href="#sec-rust-sys"><code>perfecthash-sys</code></a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Embed a table at build time with no native library</td>
 <td><a href="#sec-rust-offline">Generated Rust source</a></td>
 </tr>
@@ -862,7 +868,7 @@ Table&nbsp;5: <code>TableMode</code> comparison. <code>len</code> is the number 
 <td><code>u32::MAX</code></td>
 </tr>
 <tr class="even">
-<td>Index size</td>
+<td>Default index size</td>
 <td><code>4 * P</code> bytes through 32,768 keys, then <code>8 * P</code>, where <code>P</code> is the key count rounded up to a power of two (minimum 8)</td>
 <td>About 2.68 <span class="ph-term-tip" data-ph-tip="bpk">bits per key</span> for large sets</td>
 </tr>
@@ -891,7 +897,7 @@ Table&nbsp;5: <code>TableMode</code> comparison. <code>len</code> is the number 
 </div>
 </figure>
 </div>
-<p>Start with <code>Chm01</code> for <code>u32</code> sets that fit in cache. Choose <code>CompactPilot</code> for large sets, or for <code>u64</code> values such as random hashes that need more than 32 separating bits. <a href="../key-widths.html">Key Widths and Injective Downsizing</a> explains which 64-bit sets can be projected. The safe crate uses power-of-two CHM banks. Reach FastRange sizing through <code>perfecthash-sys</code>.</p>
+<p>Start with <code>Chm01</code> for <code>u32</code> sets that fit in cache. Choose <code>CompactPilot</code> for large sets, or for <code>u64</code> values such as random hashes that need more than 32 separating bits. <a href="../key-widths.html">Key Widths and Injective Downsizing</a> explains which 64-bit sets can be projected. CHM banks default to powers of two. Use <a href="#sec-rust-create-flags"><code>TableBuilder::fast_range_ratios</code></a> to size them separately.</p>
 <p>The <code>Chm01</code> limit of one solver applies to construction. Parallel CHM workers can race on the winning graph and shared context state, so the crate fixes the count at one. Queries on the finished table have no such limit.</p>
 <p>Every <code>Table&lt;K&gt;</code> also stores the original keys for exact lookup. That costs 8 bytes per <code>u32</code> key or 16 bytes per <code>u64</code> key in either mode, and it dominates the memory of a <code>CompactPilot</code> table.</p>
 <section id="sec-rust-keys" class="level3">
@@ -912,7 +918,7 @@ Table&nbsp;5: <code>TableMode</code> comparison. <code>len</code> is the number 
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">pub</span> <span class="kw">fn</span> builder(<span class="op">&amp;</span><span class="kw">mut</span> <span class="kw">self</span>) <span class="op">-&gt;</span> TableBuilder<span class="op">&lt;</span><span class="ot">'_</span><span class="op">&gt;;</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>Context::new</code> compares the native library’s hash ABI with version 3 and opens a factory. A mismatch returns <code>Error::IncompatibleAbi(found)</code> before any factory is opened. This check matters mostly for external SDKs.</p>
-<p><code>Context::builder</code> starts a table with these defaults: <code>TableMode::Chm01</code>, <code>HashFunction::MultiplyShiftRX</code>, <code>Backend::RawDog</code>, <code>VectorWidth::X16</code>, no compile flags, <code>max_concurrency(0)</code> and <code>max_solve_attempts(4096)</code>. The builder holds <code>&amp;mut Context</code>, so one context cannot run two builds at once. After <code>compile</code> returns, reuse the context for the next table.</p>
+<p><code>Context::builder</code> starts a table with these defaults: <code>TableMode::Chm01</code>, <code>HashFunction::MultiplyShiftRX</code>, <code>Backend::RawDog</code>, <code>VectorWidth::X16</code>, no creation or compile flags, <code>max_concurrency(0)</code> and <code>max_solve_attempts(4096)</code>. The builder holds <code>&amp;mut Context</code>, so one context cannot run two builds at once. After <code>compile</code> returns, reuse the context for the next table.</p>
 <section id="sec-rust-threads" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-threads">Ownership and threads</h3>
 <p><code>Table&lt;K&gt;</code> holds an <code>Arc</code> to the native factory and owns its compiled code and verification entries. It has no borrow of the <code>Context</code> binding or the input slice, so both can go out of scope first.</p>
@@ -931,12 +937,6 @@ Table&nbsp;6: <code>TableBuilder</code> configuration methods.
 </figcaption>
 <div aria-describedby="tbl-rust-builder-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>Method</th>
@@ -969,6 +969,18 @@ Table&nbsp;6: <code>TableBuilder</code> configuration methods.
 <td><code>VectorWidth</code></td>
 <td><code>X16</code></td>
 <td>Requests the number of keys per batch step.</td>
+</tr>
+<tr class="odd">
+<td><code>TableBuilder::create_flags</code></td>
+<td><a href="#sec-rust-create-flags"><code>CreateFlags</code></a></td>
+<td>empty</td>
+<td>Replaces the creation flags for this build.</td>
+</tr>
+<tr class="even">
+<td><code>TableBuilder::fast_range_ratios</code></td>
+<td>Two <code>f64</code> values</td>
+<td><code>0.0, 0.0</code></td>
+<td>Sizes the first and second CHM banks in elements per key.</td>
 </tr>
 <tr class="odd">
 <td><code>TableBuilder::compile_flags</code></td>
@@ -1200,6 +1212,51 @@ Table&nbsp;10: <code>VectorWidth</code> requests.
 </div>
 <p>Leave the builder at its <code>X16</code> default for batch work. <code>Auto</code> disables SIMD batches for <code>Chm01</code>. Any batch length is valid: a partial final step needs no padding.</p>
 </section>
+<section id="sec-rust-create-flags" class="level3">
+<h3 class="anchored" data-anchor-id="sec-rust-create-flags"><code>CreateFlags</code> and FastRange banks</h3>
+<p><code>CreateFlags::default()</code> leaves the native allocation and hash choices in effect. Combine flags with <code>|</code>. Each pair of opposite flags is mutually exclusive. <code>TableBuilder::compile</code> returns <code>Error::HResult(0x80070057u32 as i32)</code> for conflicting flags or a flag that the solver cannot use.</p>
+<div id="tbl-rust-create-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-create-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;11: Creation flags for the safe crate.
+</figcaption>
+<div aria-describedby="tbl-rust-create-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Flag</th>
+<th>Solver</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CreateFlags::PILOT_AES</code></td>
+<td>CompactPilot</td>
+<td>Use two AES rounds for the CPU mapping. This can change slots. Choose <code>Backend::Auto</code> to allow portable lookup on CPUs without AES instructions.</td>
+</tr>
+<tr class="even">
+<td><code>CreateFlags::CACHE_SKEW</code>, <code>CreateFlags::DISABLE_CACHE_SKEW</code></td>
+<td>Chm01</td>
+<td>Use FastRange and force <span class="ph-term-tip" data-ph-tip="cache-skew">cache skew</span> on or off.</td>
+</tr>
+<tr class="odd">
+<td><code>CreateFlags::LARGE_PAGES</code>, <code>CreateFlags::DISABLE_LARGE_PAGES</code></td>
+<td>Both</td>
+<td>Request large pages even for small lookup buffers, or request ordinary pages. The OS decides which pages back the buffer.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>fast_range_ratios(bank1, bank2)</code> takes positive ratios for <code>Chm01</code>. A zero asks the solver to derive that bank from the other. Two zeros restore default sizing. Custom ratios enable skew unless you disable it. Each new builder starts with the defaults, even when it reuses the same context.</p>
+</section>
 <section id="sec-rust-flags" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-flags"><code>CompileFlags</code></h3>
 <p><code>CompileFlags::default()</code> is empty. Combine constants with the <code>|</code> operator:</p>
@@ -1207,7 +1264,7 @@ Table&nbsp;10: <code>VectorWidth</code> requests.
 <div id="tbl-rust-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;11: <code>CompileFlags</code> constants.
+Table&nbsp;12: <code>CompileFlags</code> constants.
 </figcaption>
 <div aria-describedby="tbl-rust-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1252,7 +1309,7 @@ Table&nbsp;11: <code>CompileFlags</code> constants.
 <div id="tbl-rust-query" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-query-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;12: Query methods. A hit from exact lookup returns the same slot as indexing.
+Table&nbsp;13: Query methods. A hit from exact lookup returns the same slot as indexing.
 </figcaption>
 <div aria-describedby="tbl-rust-query-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1290,12 +1347,18 @@ Table&nbsp;12: Query methods. A hit from exact lookup returns the same slot as i
 <td><code>Result</code></td>
 </tr>
 <tr class="even">
+<td><code>Table32::index_many_streaming</code></td>
+<td>Slice of <code>u32</code> members</td>
+<td>Arbitrary value in each output</td>
+<td><code>Result</code></td>
+</tr>
+<tr class="odd">
 <td><code>Table::lookup_one</code></td>
 <td>One key</td>
 <td><code>None</code></td>
 <td><code>Result</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>Table::lookup_exact</code></td>
 <td>Slice</td>
 <td><code>MISS</code> in the matching output</td>
@@ -1306,7 +1369,7 @@ Table&nbsp;12: Query methods. A hit from exact lookup returns the same slot as i
 </div>
 </figure>
 </div>
-<p>Batch methods write one <code>u32</code> to <code>out</code> for each key. The slices must have equal lengths, or the call returns <code>Error::LengthMismatch</code> and leaves <code>out</code> unchanged. Two empty slices succeed. Read <code>out</code> only after <code>Ok</code>.</p>
+<p>Batch methods write one <code>u32</code> to <code>out</code> for each key. The slices must have equal lengths, or the call returns <code>Error::LengthMismatch</code> and leaves <code>out</code> unchanged. Two empty slices succeed on a supported layout. Read <code>out</code> only after <code>Ok</code>.</p>
 <section id="sec-rust-index" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-index">Unchecked index</h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">impl</span> Table32 <span class="op">{</span></span>
@@ -1319,14 +1382,36 @@ Table&nbsp;12: Query methods. A hit from exact lookup returns the same slot as i
 <span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>An <span class="ph-term-tip" data-ph-tip="unchecked-index">unchecked index</span> is correct only for a key from the build set. For any other key it can return a member’s slot, and with <code>Chm01</code> a value past the end of your payload array. <code>Table32::index</code> has no error channel and returns <code>MISS</code> if the native call fails. Prefer <code>index_many</code> for more than a few keys. One native call covers the whole slice, so prefetch can look past each vector boundary.</p>
 </section>
+<section id="sec-rust-streaming" class="level3">
+<h3 class="anchored" data-anchor-id="sec-rust-streaming">Stream 32-bit members</h3>
+<p><code>Table32::index_many_streaming(&amp;self, keys: &amp;[u32], out: &amp;mut [u32]) -&gt; Result&lt;(), Error&gt;</code> calls <a href="../api/c-online-jit.html#sec-jit-lookup-streaming"><code>PhOnlineJitIndex32BatchStreaming</code></a>. Stream64 prefetches only Bank 2 with a lead of 64 keys. Shorter calls use direct loads. The call leaves <code>index_many</code> unchanged.</p>
+<p>Use it for known members of a FastRange <code>Chm01</code> table with unequal banks. Other layouts, including banks that round to equal sizes, return <code>Error::HResult(0xe0040230u32 as i32)</code> even for an empty batch.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>Context<span class="op">,</span> CreateFlags<span class="op">,</span> <span class="bu">Error</span><span class="op">};</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">1</span><span class="op">..=</span><span class="dv">257</span>)<span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?.</span>builder()</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>fast_range_ratios(<span class="dv">0.5</span><span class="op">,</span> <span class="dv">2.5</span>)</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>create_flags(<span class="pp">CreateFlags::</span>DISABLE_CACHE_SKEW <span class="op">|</span> <span class="pp">CreateFlags::</span>LARGE_PAGES)</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile(<span class="op">&amp;</span>keys)<span class="op">?;</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> streamed <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> keys<span class="op">.</span>len()]<span class="op">;</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> checked <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> keys<span class="op">.</span>len()]<span class="op">;</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    table<span class="op">.</span>index_many_streaming(<span class="op">&amp;</span>keys<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> streamed)<span class="op">?;</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    table<span class="op">.</span>lookup_exact(<span class="op">&amp;</span>keys<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> checked)<span class="op">?;</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(streamed<span class="op">,</span> checked)<span class="op">;</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(table<span class="op">.</span>lookup_one(<span class="dv">0</span>)<span class="op">?,</span> <span class="cn">None</span>)<span class="op">;</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>See <code>rust/perfecthash/tests/tables.rs</code> for comparisons at the 64-key boundary.</p>
+</section>
 <section id="sec-rust-lookup" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-lookup">Exact membership</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">pub</span> <span class="kw">const</span> MISS<span class="op">:</span> <span class="dt">u32</span> <span class="op">=</span> <span class="dt">u32</span><span class="pp">::</span><span class="cn">MAX</span><span class="op">;</span></span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="kw">impl</span><span class="op">&lt;</span>K<span class="op">:</span> PerfectHashKey<span class="op">&gt;</span> Table<span class="op">&lt;</span>K<span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">pub</span> <span class="kw">fn</span> lookup_exact(<span class="op">&amp;</span><span class="kw">self</span><span class="op">,</span> keys<span class="op">:</span> <span class="op">&amp;</span>[K]<span class="op">,</span> out<span class="op">:</span> <span class="op">&amp;</span><span class="kw">mut</span> [<span class="dt">u32</span>]) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;;</span></span>
-<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">pub</span> <span class="kw">fn</span> lookup_one(<span class="op">&amp;</span><span class="kw">self</span><span class="op">,</span> key<span class="op">:</span> K) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">Option</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;,</span> <span class="bu">Error</span><span class="op">&gt;;</span></span>
-<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">pub</span> <span class="kw">const</span> MISS<span class="op">:</span> <span class="dt">u32</span> <span class="op">=</span> <span class="dt">u32</span><span class="pp">::</span><span class="cn">MAX</span><span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">impl</span><span class="op">&lt;</span>K<span class="op">:</span> PerfectHashKey<span class="op">&gt;</span> Table<span class="op">&lt;</span>K<span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">pub</span> <span class="kw">fn</span> lookup_exact(<span class="op">&amp;</span><span class="kw">self</span><span class="op">,</span> keys<span class="op">:</span> <span class="op">&amp;</span>[K]<span class="op">,</span> out<span class="op">:</span> <span class="op">&amp;</span><span class="kw">mut</span> [<span class="dt">u32</span>]) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;;</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">pub</span> <span class="kw">fn</span> lookup_one(<span class="op">&amp;</span><span class="kw">self</span><span class="op">,</span> key<span class="op">:</span> K) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">Option</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;,</span> <span class="bu">Error</span><span class="op">&gt;;</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A <span class="ph-term-tip" data-ph-tip="checked-lookup">checked lookup</span> finds the candidate slot and compares the original key stored there. It compares all 64 bits of a <code>u64</code> key, including bits that <code>Chm01</code> discarded when it downsized the set. No slot can equal <code>MISS</code>, because the largest valid slot is <code>len - 1</code>.</p>
 <p><code>Table32::lookup_exact_32</code> and <code>Table64::lookup_exact_64</code> are width-specific names for <code>Table::lookup_exact</code>.</p>
 </section>
@@ -1335,7 +1420,7 @@ Table&nbsp;12: Query methods. A hit from exact lookup returns the same slot as i
 <div id="tbl-rust-introspection" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-introspection-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;13: <code>Table&lt;K&gt;</code> metadata.
+Table&nbsp;14: <code>Table&lt;K&gt;</code> metadata.
 </figcaption>
 <div aria-describedby="tbl-rust-introspection-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1371,125 +1456,125 @@ Table&nbsp;13: <code>Table&lt;K&gt;</code> metadata.
 <section id="sec-rust-example-chm" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-example-chm">Attach payloads to a 32-bit table</h3>
 <p>Place each payload at its key’s slot after the build. Queries then read <code>prices[slot]</code> directly.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>Backend<span class="op">,</span> Context<span class="op">,</span> <span class="bu">Error</span><span class="op">,</span> HashFunction<span class="op">,</span> TableMode<span class="op">,</span> VectorWidth<span class="op">,</span> MISS<span class="op">};</span></span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> items<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u64</span>)<span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">0</span><span class="op">..</span><span class="dv">5_000u32</span>)</span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>map(<span class="op">|</span>i<span class="op">|</span> (i <span class="op">*</span> <span class="dv">8</span> <span class="op">+</span> <span class="dv">0x1000</span><span class="op">,</span> <span class="dt">u64</span><span class="pp">::</span>from(i) <span class="op">*</span> <span class="dv">100</span>))</span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>collect()<span class="op">;</span></span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">=</span> items<span class="op">.</span>iter()<span class="op">.</span>map(<span class="op">|</span>item<span class="op">|</span> item<span class="op">.</span><span class="dv">0</span>)<span class="op">.</span>collect()<span class="op">;</span></span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?</span></span>
-<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>builder()</span>
-<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>mode(<span class="pp">TableMode::</span>Chm01)</span>
-<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>hash_function(<span class="pp">HashFunction::</span>MultiplyShiftRX)</span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>backend(<span class="pp">Backend::</span>RawDog)</span>
-<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>vector_width(<span class="pp">VectorWidth::</span>X16)</span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile(<span class="op">&amp;</span>keys)<span class="op">?;</span></span>
-<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="pp">println!</span>(<span class="st">"{:?} {:?}"</span><span class="op">,</span> table<span class="op">.</span>backend()<span class="op">,</span> table<span class="op">.</span>vector_width())<span class="op">;</span></span>
-<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Every key is a member, so unchecked indexing is valid here.</span></span>
-<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> slots <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> keys<span class="op">.</span>len()]<span class="op">;</span></span>
-<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    table<span class="op">.</span>index_many(<span class="op">&amp;</span>keys<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> slots)<span class="op">?;</span></span>
-<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> prices <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> keys<span class="op">.</span>len()]<span class="op">;</span></span>
-<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> (<span class="op">&amp;</span>slot<span class="op">,</span> <span class="op">&amp;</span>(_<span class="op">,</span> price)) <span class="kw">in</span> slots<span class="op">.</span>iter()<span class="op">.</span>zip(<span class="op">&amp;</span>items) <span class="op">{</span></span>
-<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>        prices[slot <span class="kw">as</span> <span class="dt">usize</span>] <span class="op">=</span> price<span class="op">;</span></span>
-<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    <span class="co">// These probes may be absent.</span></span>
-<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> probes <span class="op">=</span> [<span class="dv">0x1000</span><span class="op">,</span> <span class="dv">0x1001</span><span class="op">,</span> <span class="dv">0x1008</span><span class="op">,</span> <span class="dv">0</span>]<span class="op">;</span></span>
-<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> found <span class="op">=</span> [<span class="dv">0</span><span class="op">;</span> <span class="dv">4</span>]<span class="op">;</span></span>
-<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>    table<span class="op">.</span>lookup_exact(<span class="op">&amp;</span>probes<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> found)<span class="op">?;</span></span>
-<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> result <span class="op">=</span> found<span class="op">.</span>map(<span class="op">|</span>slot<span class="op">|</span> (slot <span class="op">!=</span> MISS)<span class="op">.</span>then(<span class="op">||</span> prices[slot <span class="kw">as</span> <span class="dt">usize</span>]))<span class="op">;</span></span>
-<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(result<span class="op">,</span> [<span class="cn">Some</span>(<span class="dv">0</span>)<span class="op">,</span> <span class="cn">None</span><span class="op">,</span> <span class="cn">Some</span>(<span class="dv">100</span>)<span class="op">,</span> <span class="cn">None</span>])<span class="op">;</span></span>
-<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
-<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>Backend<span class="op">,</span> Context<span class="op">,</span> <span class="bu">Error</span><span class="op">,</span> HashFunction<span class="op">,</span> TableMode<span class="op">,</span> VectorWidth<span class="op">,</span> MISS<span class="op">};</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> items<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span>(<span class="dt">u32</span><span class="op">,</span> <span class="dt">u64</span>)<span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">0</span><span class="op">..</span><span class="dv">5_000u32</span>)</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>map(<span class="op">|</span>i<span class="op">|</span> (i <span class="op">*</span> <span class="dv">8</span> <span class="op">+</span> <span class="dv">0x1000</span><span class="op">,</span> <span class="dt">u64</span><span class="pp">::</span>from(i) <span class="op">*</span> <span class="dv">100</span>))</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">=</span> items<span class="op">.</span>iter()<span class="op">.</span>map(<span class="op">|</span>item<span class="op">|</span> item<span class="op">.</span><span class="dv">0</span>)<span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>builder()</span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>mode(<span class="pp">TableMode::</span>Chm01)</span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>hash_function(<span class="pp">HashFunction::</span>MultiplyShiftRX)</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>backend(<span class="pp">Backend::</span>RawDog)</span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>vector_width(<span class="pp">VectorWidth::</span>X16)</span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile(<span class="op">&amp;</span>keys)<span class="op">?;</span></span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>    <span class="pp">println!</span>(<span class="st">"{:?} {:?}"</span><span class="op">,</span> table<span class="op">.</span>backend()<span class="op">,</span> table<span class="op">.</span>vector_width())<span class="op">;</span></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Every key is a member, so unchecked indexing is valid here.</span></span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> slots <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> keys<span class="op">.</span>len()]<span class="op">;</span></span>
+<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>    table<span class="op">.</span>index_many(<span class="op">&amp;</span>keys<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> slots)<span class="op">?;</span></span>
+<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> prices <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> keys<span class="op">.</span>len()]<span class="op">;</span></span>
+<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> (<span class="op">&amp;</span>slot<span class="op">,</span> <span class="op">&amp;</span>(_<span class="op">,</span> price)) <span class="kw">in</span> slots<span class="op">.</span>iter()<span class="op">.</span>zip(<span class="op">&amp;</span>items) <span class="op">{</span></span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>        prices[slot <span class="kw">as</span> <span class="dt">usize</span>] <span class="op">=</span> price<span class="op">;</span></span>
+<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a>    <span class="co">// These probes may be absent.</span></span>
+<span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> probes <span class="op">=</span> [<span class="dv">0x1000</span><span class="op">,</span> <span class="dv">0x1001</span><span class="op">,</span> <span class="dv">0x1008</span><span class="op">,</span> <span class="dv">0</span>]<span class="op">;</span></span>
+<span id="cb10-28"><a href="#cb10-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> found <span class="op">=</span> [<span class="dv">0</span><span class="op">;</span> <span class="dv">4</span>]<span class="op">;</span></span>
+<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a>    table<span class="op">.</span>lookup_exact(<span class="op">&amp;</span>probes<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> found)<span class="op">?;</span></span>
+<span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> result <span class="op">=</span> found<span class="op">.</span>map(<span class="op">|</span>slot<span class="op">|</span> (slot <span class="op">!=</span> MISS)<span class="op">.</span>then(<span class="op">||</span> prices[slot <span class="kw">as</span> <span class="dt">usize</span>]))<span class="op">;</span></span>
+<span id="cb10-31"><a href="#cb10-31" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(result<span class="op">,</span> [<span class="cn">Some</span>(<span class="dv">0</span>)<span class="op">,</span> <span class="cn">None</span><span class="op">,</span> <span class="cn">Some</span>(<span class="dv">100</span>)<span class="op">,</span> <span class="cn">None</span>])<span class="op">;</span></span>
+<span id="cb10-32"><a href="#cb10-32" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
+<span id="cb10-33"><a href="#cb10-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="sec-rust-example-d32" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-example-d32">Share a 64-bit table across threads</h3>
 <p>Each reader borrows the same table and writes to its own part of the output. The <code>Context</code> is a temporary that goes away before the queries begin.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>CompileFlags<span class="op">,</span> Context<span class="op">,</span> <span class="bu">Error</span><span class="op">,</span> TableMode<span class="op">,</span> MISS<span class="op">};</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u64</span><span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">1</span><span class="op">..=</span><span class="dv">500_000u64</span>)</span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>map(<span class="op">|</span>i<span class="op">|</span> i<span class="op">.</span>wrapping_mul(<span class="dv">0x9e37_79b9_7f4a_7c15</span>))</span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>collect()<span class="op">;</span></span>
-<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?</span></span>
-<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>builder()</span>
-<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>mode(<span class="pp">TableMode::</span>CompactPilot)</span>
-<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>max_concurrency(<span class="dv">8</span>)</span>
-<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile_flags(<span class="pp">CompileFlags::</span>DEEP_PREFETCH_BATCH)</span>
-<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile(<span class="op">&amp;</span>keys)<span class="op">?;</span></span>
-<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Flip the low bit of every fourth key to create misses.</span></span>
-<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> probes<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u64</span><span class="op">&gt;</span> <span class="op">=</span> keys</span>
-<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>iter()</span>
-<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>enumerate()</span>
-<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>map(<span class="op">|</span>(i<span class="op">,</span> <span class="op">&amp;</span>key)<span class="op">|</span> <span class="cf">if</span> i <span class="op">%</span> <span class="dv">4</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">{</span> key <span class="op">^</span> <span class="dv">1</span> <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span> key <span class="op">}</span>)</span>
-<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>collect()<span class="op">;</span></span>
-<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> slots <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> probes<span class="op">.</span>len()]<span class="op">;</span></span>
-<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> chunk <span class="op">=</span> probes<span class="op">.</span>len()<span class="op">.</span>div_ceil(<span class="dv">4</span>)<span class="op">;</span></span>
-<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>    <span class="pp">std::thread::</span>scope(<span class="op">|</span>scope<span class="op">|</span> <span class="op">{</span></span>
-<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> readers<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span>_<span class="op">&gt;</span> <span class="op">=</span> probes</span>
-<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>chunks(chunk)</span>
-<span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>zip(slots<span class="op">.</span>chunks_mut(chunk))</span>
-<span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>map(<span class="op">|</span>(input<span class="op">,</span> output)<span class="op">|</span> <span class="op">{</span></span>
-<span id="cb10-28"><a href="#cb10-28" aria-hidden="true" tabindex="-1"></a>                <span class="kw">let</span> table <span class="op">=</span> <span class="op">&amp;</span>table<span class="op">;</span></span>
-<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a>                scope<span class="op">.</span>spawn(<span class="kw">move</span> <span class="op">||</span> table<span class="op">.</span>lookup_exact(input<span class="op">,</span> output))</span>
-<span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span>)</span>
-<span id="cb10-31"><a href="#cb10-31" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>collect()<span class="op">;</span></span>
-<span id="cb10-32"><a href="#cb10-32" aria-hidden="true" tabindex="-1"></a>        readers</span>
-<span id="cb10-33"><a href="#cb10-33" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>into_iter()</span>
-<span id="cb10-34"><a href="#cb10-34" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>try_for_each(<span class="op">|</span>reader<span class="op">|</span> reader<span class="op">.</span>join()<span class="op">.</span>unwrap())</span>
-<span id="cb10-35"><a href="#cb10-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span>)<span class="op">?;</span></span>
-<span id="cb10-36"><a href="#cb10-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-37"><a href="#cb10-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> misses <span class="op">=</span> slots<span class="op">.</span>iter()<span class="op">.</span>filter(<span class="op">|&amp;&amp;</span>slot<span class="op">|</span> slot <span class="op">==</span> MISS)<span class="op">.</span>count()<span class="op">;</span></span>
-<span id="cb10-38"><a href="#cb10-38" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(misses<span class="op">,</span> <span class="dv">125_000</span>)<span class="op">;</span></span>
-<span id="cb10-39"><a href="#cb10-39" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
-<span id="cb10-40"><a href="#cb10-40" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>CompileFlags<span class="op">,</span> Context<span class="op">,</span> <span class="bu">Error</span><span class="op">,</span> TableMode<span class="op">,</span> MISS<span class="op">};</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u64</span><span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">1</span><span class="op">..=</span><span class="dv">500_000u64</span>)</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>map(<span class="op">|</span>i<span class="op">|</span> i<span class="op">.</span>wrapping_mul(<span class="dv">0x9e37_79b9_7f4a_7c15</span>))</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>builder()</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>mode(<span class="pp">TableMode::</span>CompactPilot)</span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>max_concurrency(<span class="dv">8</span>)</span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile_flags(<span class="pp">CompileFlags::</span>DEEP_PREFETCH_BATCH)</span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>compile(<span class="op">&amp;</span>keys)<span class="op">?;</span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Flip the low bit of every fourth key to create misses.</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> probes<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u64</span><span class="op">&gt;</span> <span class="op">=</span> keys</span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>iter()</span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>enumerate()</span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>map(<span class="op">|</span>(i<span class="op">,</span> <span class="op">&amp;</span>key)<span class="op">|</span> <span class="cf">if</span> i <span class="op">%</span> <span class="dv">4</span> <span class="op">==</span> <span class="dv">0</span> <span class="op">{</span> key <span class="op">^</span> <span class="dv">1</span> <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span> key <span class="op">}</span>)</span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> slots <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0</span><span class="op">;</span> probes<span class="op">.</span>len()]<span class="op">;</span></span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> chunk <span class="op">=</span> probes<span class="op">.</span>len()<span class="op">.</span>div_ceil(<span class="dv">4</span>)<span class="op">;</span></span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>    <span class="pp">std::thread::</span>scope(<span class="op">|</span>scope<span class="op">|</span> <span class="op">{</span></span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> readers<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span>_<span class="op">&gt;</span> <span class="op">=</span> probes</span>
+<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>chunks(chunk)</span>
+<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>zip(slots<span class="op">.</span>chunks_mut(chunk))</span>
+<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>map(<span class="op">|</span>(input<span class="op">,</span> output)<span class="op">|</span> <span class="op">{</span></span>
+<span id="cb11-28"><a href="#cb11-28" aria-hidden="true" tabindex="-1"></a>                <span class="kw">let</span> table <span class="op">=</span> <span class="op">&amp;</span>table<span class="op">;</span></span>
+<span id="cb11-29"><a href="#cb11-29" aria-hidden="true" tabindex="-1"></a>                scope<span class="op">.</span>spawn(<span class="kw">move</span> <span class="op">||</span> table<span class="op">.</span>lookup_exact(input<span class="op">,</span> output))</span>
+<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span>)</span>
+<span id="cb11-31"><a href="#cb11-31" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb11-32"><a href="#cb11-32" aria-hidden="true" tabindex="-1"></a>        readers</span>
+<span id="cb11-33"><a href="#cb11-33" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>into_iter()</span>
+<span id="cb11-34"><a href="#cb11-34" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>try_for_each(<span class="op">|</span>reader<span class="op">|</span> reader<span class="op">.</span>join()<span class="op">.</span>unwrap())</span>
+<span id="cb11-35"><a href="#cb11-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span>)<span class="op">?;</span></span>
+<span id="cb11-36"><a href="#cb11-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-37"><a href="#cb11-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> misses <span class="op">=</span> slots<span class="op">.</span>iter()<span class="op">.</span>filter(<span class="op">|&amp;&amp;</span>slot<span class="op">|</span> slot <span class="op">==</span> MISS)<span class="op">.</span>count()<span class="op">;</span></span>
+<span id="cb11-38"><a href="#cb11-38" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(misses<span class="op">,</span> <span class="dv">125_000</span>)<span class="op">;</span></span>
+<span id="cb11-39"><a href="#cb11-39" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
+<span id="cb11-40"><a href="#cb11-40" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Long input chunks keep the 32-key ring full. On a CPU without AVX2, AVX-512 or NEON, <code>compile</code> fails with <code>HResult(0xe0040230)</code>. Build again without the flag in that case.</p>
 </section>
 <section id="sec-rust-example-errors" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-example-errors">Bound the search and handle errors</h3>
 <p>This helper tries <code>Chm01</code> with a small budget. It switches to <code>CompactPilot</code> when the 64-bit set has no 32-bit projection or the attempts run out. Other errors go back to the caller.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>Context<span class="op">,</span> <span class="bu">Error</span><span class="op">,</span> Table64<span class="op">,</span> TableMode<span class="op">};</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> NOT_IMPLEMENTED<span class="op">:</span> <span class="dt">i32</span> <span class="op">=</span> <span class="dv">0xe0040230u32</span> <span class="kw">as</span> <span class="dt">i32</span><span class="op">;</span></span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> ATTEMPTS_EXHAUSTED<span class="op">:</span> <span class="dt">i32</span> <span class="op">=</span> <span class="dv">0xe0040082u32</span> <span class="kw">as</span> <span class="dt">i32</span><span class="op">;</span></span>
-<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> DUPLICATE_KEYS<span class="op">:</span> <span class="dt">i32</span> <span class="op">=</span> <span class="dv">0xe0040211u32</span> <span class="kw">as</span> <span class="dt">i32</span><span class="op">;</span></span>
-<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> build(context<span class="op">:</span> <span class="op">&amp;</span><span class="kw">mut</span> Context<span class="op">,</span> keys<span class="op">:</span> <span class="op">&amp;</span>[<span class="dt">u64</span>]) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>Table64<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">match</span> context<span class="op">.</span>builder()<span class="op">.</span>max_solve_attempts(<span class="dv">128</span>)<span class="op">.</span>compile(keys) <span class="op">{</span></span>
-<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>        <span class="cn">Err</span>(<span class="bu">Error</span><span class="pp">::</span>HResult(NOT_IMPLEMENTED <span class="op">|</span> ATTEMPTS_EXHAUSTED)) <span class="op">=&gt;</span> context</span>
-<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>builder()</span>
-<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>mode(<span class="pp">TableMode::</span>CompactPilot)</span>
-<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>compile(keys)<span class="op">,</span></span>
-<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>        result <span class="op">=&gt;</span> result<span class="op">,</span></span>
-<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> context <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?;</span></span>
-<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>    <span class="co">// These 34 keys need more than 32 bits to tell them apart.</span></span>
-<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> keys <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0u64</span>]<span class="op">;</span></span>
-<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a>    keys<span class="op">.</span>extend((<span class="dv">0</span><span class="op">..</span><span class="dv">33</span>)<span class="op">.</span>map(<span class="op">|</span>bit<span class="op">|</span> <span class="dv">1u64</span> <span class="op">&lt;&lt;</span> bit))<span class="op">;</span></span>
-<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> build(<span class="op">&amp;</span><span class="kw">mut</span> context<span class="op">,</span> <span class="op">&amp;</span>keys)<span class="op">?;</span></span>
-<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert!</span>(table<span class="op">.</span>lookup_one(<span class="dv">1</span> <span class="op">&lt;&lt;</span> <span class="dv">32</span>)<span class="op">?.</span>is_some())<span class="op">;</span></span>
-<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(table<span class="op">.</span>lookup_one(<span class="dv">3</span>)<span class="op">?,</span> <span class="cn">None</span>)<span class="op">;</span></span>
-<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(build(<span class="op">&amp;</span><span class="kw">mut</span> context<span class="op">,</span> <span class="op">&amp;</span>[])<span class="op">.</span>err()<span class="op">,</span> <span class="cn">Some</span>(<span class="bu">Error</span><span class="pp">::</span>EmptyKeys))<span class="op">;</span></span>
-<span id="cb11-28"><a href="#cb11-28" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(</span>
-<span id="cb11-29"><a href="#cb11-29" aria-hidden="true" tabindex="-1"></a>        build(<span class="op">&amp;</span><span class="kw">mut</span> context<span class="op">,</span> <span class="op">&amp;</span>[<span class="dv">7</span><span class="op">,</span> <span class="dv">7</span>])<span class="op">.</span>err()<span class="op">,</span></span>
-<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>        <span class="cn">Some</span>(<span class="bu">Error</span><span class="pp">::</span>HResult(DUPLICATE_KEYS))</span>
-<span id="cb11-31"><a href="#cb11-31" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
-<span id="cb11-32"><a href="#cb11-32" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(</span>
-<span id="cb11-33"><a href="#cb11-33" aria-hidden="true" tabindex="-1"></a>        table<span class="op">.</span>lookup_exact(<span class="op">&amp;</span>keys<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> [])<span class="op">,</span></span>
-<span id="cb11-34"><a href="#cb11-34" aria-hidden="true" tabindex="-1"></a>        <span class="cn">Err</span>(<span class="bu">Error</span><span class="pp">::</span>LengthMismatch)</span>
-<span id="cb11-35"><a href="#cb11-35" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
-<span id="cb11-36"><a href="#cb11-36" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
-<span id="cb11-37"><a href="#cb11-37" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash::</span><span class="op">{</span>Context<span class="op">,</span> <span class="bu">Error</span><span class="op">,</span> Table64<span class="op">,</span> TableMode<span class="op">};</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> NOT_IMPLEMENTED<span class="op">:</span> <span class="dt">i32</span> <span class="op">=</span> <span class="dv">0xe0040230u32</span> <span class="kw">as</span> <span class="dt">i32</span><span class="op">;</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> ATTEMPTS_EXHAUSTED<span class="op">:</span> <span class="dt">i32</span> <span class="op">=</span> <span class="dv">0xe0040082u32</span> <span class="kw">as</span> <span class="dt">i32</span><span class="op">;</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> DUPLICATE_KEYS<span class="op">:</span> <span class="dt">i32</span> <span class="op">=</span> <span class="dv">0xe0040211u32</span> <span class="kw">as</span> <span class="dt">i32</span><span class="op">;</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> build(context<span class="op">:</span> <span class="op">&amp;</span><span class="kw">mut</span> Context<span class="op">,</span> keys<span class="op">:</span> <span class="op">&amp;</span>[<span class="dt">u64</span>]) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>Table64<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">match</span> context<span class="op">.</span>builder()<span class="op">.</span>max_solve_attempts(<span class="dv">128</span>)<span class="op">.</span>compile(keys) <span class="op">{</span></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>        <span class="cn">Err</span>(<span class="bu">Error</span><span class="pp">::</span>HResult(NOT_IMPLEMENTED <span class="op">|</span> ATTEMPTS_EXHAUSTED)) <span class="op">=&gt;</span> context</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>builder()</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>mode(<span class="pp">TableMode::</span>CompactPilot)</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>compile(keys)<span class="op">,</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>        result <span class="op">=&gt;</span> result<span class="op">,</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="bu">Error</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> context <span class="op">=</span> <span class="pp">Context::</span>new()<span class="op">?;</span></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>    <span class="co">// These 34 keys need more than 32 bits to tell them apart.</span></span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> keys <span class="op">=</span> <span class="pp">vec!</span>[<span class="dv">0u64</span>]<span class="op">;</span></span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>    keys<span class="op">.</span>extend((<span class="dv">0</span><span class="op">..</span><span class="dv">33</span>)<span class="op">.</span>map(<span class="op">|</span>bit<span class="op">|</span> <span class="dv">1u64</span> <span class="op">&lt;&lt;</span> bit))<span class="op">;</span></span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> table <span class="op">=</span> build(<span class="op">&amp;</span><span class="kw">mut</span> context<span class="op">,</span> <span class="op">&amp;</span>keys)<span class="op">?;</span></span>
+<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert!</span>(table<span class="op">.</span>lookup_one(<span class="dv">1</span> <span class="op">&lt;&lt;</span> <span class="dv">32</span>)<span class="op">?.</span>is_some())<span class="op">;</span></span>
+<span id="cb12-25"><a href="#cb12-25" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(table<span class="op">.</span>lookup_one(<span class="dv">3</span>)<span class="op">?,</span> <span class="cn">None</span>)<span class="op">;</span></span>
+<span id="cb12-26"><a href="#cb12-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(build(<span class="op">&amp;</span><span class="kw">mut</span> context<span class="op">,</span> <span class="op">&amp;</span>[])<span class="op">.</span>err()<span class="op">,</span> <span class="cn">Some</span>(<span class="bu">Error</span><span class="pp">::</span>EmptyKeys))<span class="op">;</span></span>
+<span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(</span>
+<span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a>        build(<span class="op">&amp;</span><span class="kw">mut</span> context<span class="op">,</span> <span class="op">&amp;</span>[<span class="dv">7</span><span class="op">,</span> <span class="dv">7</span>])<span class="op">.</span>err()<span class="op">,</span></span>
+<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a>        <span class="cn">Some</span>(<span class="bu">Error</span><span class="pp">::</span>HResult(DUPLICATE_KEYS))</span>
+<span id="cb12-31"><a href="#cb12-31" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb12-32"><a href="#cb12-32" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(</span>
+<span id="cb12-33"><a href="#cb12-33" aria-hidden="true" tabindex="-1"></a>        table<span class="op">.</span>lookup_exact(<span class="op">&amp;</span>keys<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> [])<span class="op">,</span></span>
+<span id="cb12-34"><a href="#cb12-34" aria-hidden="true" tabindex="-1"></a>        <span class="cn">Err</span>(<span class="bu">Error</span><span class="pp">::</span>LengthMismatch)</span>
+<span id="cb12-35"><a href="#cb12-35" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb12-36"><a href="#cb12-36" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
+<span id="cb12-37"><a href="#cb12-37" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="sec-rust-errors" class="level2">
@@ -1498,7 +1583,7 @@ Table&nbsp;13: <code>Table&lt;K&gt;</code> metadata.
 <div id="tbl-rust-errors" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-errors-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;14: <code>Error</code> variants.
+Table&nbsp;15: <code>Error</code> variants.
 </figcaption>
 <div aria-describedby="tbl-rust-errors-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1553,7 +1638,7 @@ Table&nbsp;14: <code>Error</code> variants.
 <tr class="even">
 <td><code>Error::HResult(i32)</code></td>
 <td>A native call failed. The value is the original HRESULT.</td>
-<td>See <a href="#tbl-rust-hresults" class="quarto-xref">Table&nbsp;15</a>.</td>
+<td>See <a href="#tbl-rust-hresults" class="quarto-xref">Table&nbsp;16</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -1563,7 +1648,7 @@ Table&nbsp;14: <code>Error</code> variants.
 <div id="tbl-rust-hresults" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-hresults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;15: Frequent native failures. <code>Error::HResult</code> holds the same bits as a signed <code>i32</code>. See <a href="../api/errors.html">Error Codes</a> for the full list.
+Table&nbsp;16: Frequent native failures. <code>Error::HResult</code> holds the same bits as a signed <code>i32</code>. See <a href="../api/errors.html">Error Codes</a> for the full list.
 </figcaption>
 <div aria-describedby="tbl-rust-hresults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1613,7 +1698,7 @@ Table&nbsp;15: Frequent native failures. <code>Error::HResult</code> holds the s
 <div id="tbl-rust-sys-functions" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-sys-functions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;16: Functions exported by <code>perfecthash-sys</code>.
+Table&nbsp;17: Functions exported by <code>perfecthash-sys</code>.
 </figcaption>
 <div aria-describedby="tbl-rust-sys-functions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1630,7 +1715,7 @@ Table&nbsp;16: Functions exported by <code>perfecthash-sys</code>.
 <tbody>
 <tr class="odd">
 <td>Context</td>
-<td><code>PhOnlineJitGetHashAbiVersion</code>, <code>PhOnlineJitOpen</code>, <code>PhOnlineJitClose</code>, <code>PhOnlineJitSetMaxConcurrency</code>, <code>PhOnlineJitSetMaxSolveAttempts</code>, <code>PhOnlineJitSetDeterministicRngSeed</code>, <code>PhOnlineJitSetCreateSeeds</code>, <code>PhOnlineJitSetCudaSolveOptions</code></td>
+<td><code>PhOnlineJitGetHashAbiVersion</code>, <code>PhOnlineJitOpen</code>, <code>PhOnlineJitClose</code>, <code>PhOnlineJitSetMaxConcurrency</code>, <code>PhOnlineJitSetMaxSolveAttempts</code>, <code>PhOnlineJitSetFastRangeOptions</code>, <code>PhOnlineJitSetDeterministicRngSeed</code>, <code>PhOnlineJitSetCreateSeeds</code>, <code>PhOnlineJitSetCudaSolveOptions</code></td>
 </tr>
 <tr class="even">
 <td>Create and release</td>
@@ -1642,7 +1727,7 @@ Table&nbsp;16: Functions exported by <code>perfecthash-sys</code>.
 </tr>
 <tr class="even">
 <td>Index known members</td>
-<td><code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex64</code>, <code>PhOnlineJitIndex32x2</code>, <code>PhOnlineJitIndex32x4</code>, <code>PhOnlineJitIndex32x8</code>, <code>PhOnlineJitIndex32x16</code>, <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code>, <code>PhOnlineJitIndex32BatchPrefetch</code>, <code>PhOnlineJitIndex64BatchPrefetch</code></td>
+<td><code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex64</code>, <code>PhOnlineJitIndex32x2</code>, <code>PhOnlineJitIndex32x4</code>, <code>PhOnlineJitIndex32x8</code>, <code>PhOnlineJitIndex32x16</code>, <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code>, <code>PhOnlineJitIndex32BatchPrefetch</code>, <code>PhOnlineJitIndex64BatchPrefetch</code>, <code>PhOnlineJitIndex32BatchStreaming</code></td>
 </tr>
 <tr class="odd">
 <td>Exact lookup</td>
@@ -1669,11 +1754,12 @@ Table&nbsp;16: Functions exported by <code>perfecthash-sys</code>.
 </div>
 </figure>
 </div>
-<p><code>PhFoldKey128</code> and <code>PH_ONLINE_JIT_TAG8</code> are safe <code>const fn</code> translations of the C inline helper and macro. <code>PhOnlineJitImportCompactPilot</code>, <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code> and <code>PhOnlineJitGetTableRecommendedCpuAffinity</code> are present when the selected SDK header declares them. The bundled build always includes them.</p>
+<p><code>PhFoldKey128</code> and <code>PH_ONLINE_JIT_TAG8</code> are safe <code>const fn</code> translations of the C inline helper and macro.</p>
+<p>The bundled build includes all the entries here. With an external SDK the header controls which optional functions are available. These include <code>PhOnlineJitImportCompactPilot</code>, <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code>, <code>PhOnlineJitGetTableRecommendedCpuAffinity</code>, <code>PhOnlineJitSetFastRangeOptions</code> and <code>PhOnlineJitIndex32BatchStreaming</code>. The link probe checks each enabled function. Older headers can also omit AES, skew and page flags. The safe crate exposes the corresponding methods and constants only when supported.</p>
 <div id="tbl-rust-sys-types" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-sys-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;17: Types and constants exported by <code>perfecthash-sys</code>. Structs also have <code>PPH_*</code> pointer aliases where the C header defines them.
+Table&nbsp;18: Types and constants exported by <code>perfecthash-sys</code>. Structs also have <code>PPH_*</code> pointer aliases where the C header defines them.
 </figcaption>
 <div aria-describedby="tbl-rust-sys-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1713,18 +1799,22 @@ Table&nbsp;17: Types and constants exported by <code>perfecthash-sys</code>. Str
 <td><code>PH_ONLINE_JIT_CREATE_FLAG_*</code>: <code>SORT_KEYS</code>, <code>PRESERVE_KEY_ORDER</code>, <code>KEYS_ARE_SORTED</code>, <code>NO_ASSIGNED16</code>, <code>BIPARTITE</code>, <code>FASTRANGE</code>, <code>COMPACT_PILOT</code>, <code>DISABLE_ODD_SEEDS</code>, <code>CUDA_SOLVE</code>, <code>PILOT_TRY_LOW64</code>, <code>PILOT_TRY_FOLD</code></td>
 </tr>
 <tr class="odd">
+<td>Optional CPU creation flags</td>
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>, <code>PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW</code>, <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW</code>, <code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code>, <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></td>
+</tr>
+<tr class="even">
 <td>Compile flags</td>
 <td><code>PH_ONLINE_JIT_COMPILE_FLAG_*</code>: <code>STRICT_VECTOR_WIDTH</code>, <code>PREFETCH_BATCH</code>, <code>DEEP_PREFETCH_BATCH</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CUDA export flags</td>
 <td><code>PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*</code>, <code>PH_ONLINE_JIT_CUDA_PTX_FLAG_*</code>, <code>PH_ONLINE_JIT_CUDA_DOWNSIZE_*</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Limits and versions</td>
 <td><code>PH_ONLINE_JIT_HASH_ABI_VERSION</code> (3), <code>PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS</code> (4096), <code>PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS</code> (128), <code>PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF</code> (100), <code>PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Status codes</td>
 <td><code>PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code> (<code>0xe0040082</code>), <code>PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED</code> (<code>0xe004041f</code>)</td>
 </tr>
@@ -1733,7 +1823,7 @@ Table&nbsp;17: Types and constants exported by <code>perfecthash-sys</code>. Str
 </div>
 </figure>
 </div>
-<p>The bindings omit some of the C header: best-graph and FastRange bank options, large-page and cache-skew flags, <code>PhOnlineJitPrepareExactEntries</code>, <code>PhOnlineJitGetScalarIndex32Function</code>, and tables created from device keys. The bundled library has no CUDA solver, so <code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code> needs an external SDK built with CUDA.</p>
+<p>The bindings omit best-graph options, <code>PhOnlineJitPrepareExactEntries</code>, <code>PhOnlineJitGetScalarIndex32Function</code> and tables created from device keys. The bundled library has no CUDA solver, so <code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code> needs an external SDK built with CUDA.</p>
 <section id="sec-rust-sys-rules" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-sys-rules">Rules the safe crate normally enforces</h3>
 <ul>
@@ -1747,59 +1837,59 @@ Table&nbsp;17: Types and constants exported by <code>perfecthash-sys</code>. Str
 <section id="sec-rust-metrics" class="level3">
 <h3 class="anchored" data-anchor-id="sec-rust-metrics">Replay a seed and read table metrics</h3>
 <p>Add <code>perfecthash-sys</code> from the same Git revision as <code>perfecthash</code>. Cargo permits only one version per build, because the crate declares <code>links = "PerfectHashOnlineCore"</code>.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash_sys::</span><span class="op">*;</span></span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">std::</span><span class="op">{</span><span class="pp">mem::</span>size_of<span class="op">,</span> <span class="pp">ptr::</span>null_mut<span class="op">};</span></span>
-<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> metrics(keys<span class="op">:</span> <span class="op">&amp;</span>[<span class="dt">u32</span>]<span class="op">,</span> flags<span class="op">:</span> <span class="dt">u32</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>PH_ONLINE_JIT_TABLE_METRICS<span class="op">,</span> <span class="dt">i32</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> context <span class="op">=</span> null_mut()<span class="op">;</span></span>
-<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> table <span class="op">=</span> null_mut()<span class="op">;</span></span>
-<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> metrics <span class="op">=</span> PH_ONLINE_JIT_TABLE_METRICS <span class="op">{</span></span>
-<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>        SizeOfStruct<span class="op">:</span> <span class="pp">size_of::</span><span class="op">&lt;</span>PH_ONLINE_JIT_TABLE_METRICS<span class="op">&gt;</span>() <span class="kw">as</span> <span class="dt">u32</span><span class="op">,</span></span>
-<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">..</span><span class="bu">Default</span><span class="pp">::</span><span class="kw">default</span>()</span>
-<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
-<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> check <span class="op">=</span> <span class="op">|</span>status<span class="op">:</span> <span class="dt">i32</span><span class="op">|</span> <span class="cf">if</span> status <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">{</span> <span class="cn">Err</span>(status) <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span> <span class="cn">Ok</span>(()) <span class="op">};</span></span>
-<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    <span class="co">// SAFETY: this program uses one thread. The key slice and output pointers</span></span>
-<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    <span class="co">// stay valid for each call, and the table is released before its context.</span></span>
-<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">unsafe</span> <span class="op">{</span></span>
-<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>        check(PhOnlineJitOpen(<span class="op">&amp;</span><span class="kw">mut</span> context))<span class="op">?;</span></span>
-<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> result <span class="op">=</span> check(PhOnlineJitSetMaxConcurrency(context<span class="op">,</span> <span class="dv">1</span>))</span>
-<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>and_then(<span class="op">|</span>()<span class="op">|</span> check(PhOnlineJitSetDeterministicRngSeed(context<span class="op">,</span> <span class="dv">42</span><span class="op">,</span> <span class="dv">1</span>)))</span>
-<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>and_then(<span class="op">|</span>()<span class="op">|</span> <span class="op">{</span></span>
-<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>                check(PhOnlineJitCreateTable32Ex(</span>
-<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>                    context<span class="op">,</span></span>
-<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>                    PhOnlineJitHashMultiplyShiftRX<span class="op">,</span></span>
-<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a>                    keys<span class="op">.</span>as_ptr()<span class="op">,</span></span>
-<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a>                    keys<span class="op">.</span>len() <span class="kw">as</span> <span class="dt">u64</span><span class="op">,</span></span>
-<span id="cb12-25"><a href="#cb12-25" aria-hidden="true" tabindex="-1"></a>                    flags<span class="op">,</span></span>
-<span id="cb12-26"><a href="#cb12-26" aria-hidden="true" tabindex="-1"></a>                    <span class="op">&amp;</span><span class="kw">mut</span> table<span class="op">,</span></span>
-<span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a>                ))</span>
-<span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span>)</span>
-<span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>and_then(<span class="op">|</span>()<span class="op">|</span> check(PhOnlineJitGetTableMetrics(table<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> metrics)))<span class="op">;</span></span>
-<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a>        PhOnlineJitReleaseTable(table)<span class="op">;</span></span>
-<span id="cb12-31"><a href="#cb12-31" aria-hidden="true" tabindex="-1"></a>        PhOnlineJitClose(context)<span class="op">;</span></span>
-<span id="cb12-32"><a href="#cb12-32" aria-hidden="true" tabindex="-1"></a>        result<span class="op">.</span>map(<span class="op">|</span>()<span class="op">|</span> metrics)</span>
-<span id="cb12-33"><a href="#cb12-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb12-34"><a href="#cb12-34" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb12-35"><a href="#cb12-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb12-36"><a href="#cb12-36" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="dt">i32</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb12-37"><a href="#cb12-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">0</span><span class="op">..</span><span class="dv">100_000u32</span>)<span class="op">.</span>map(<span class="op">|</span>i<span class="op">|</span> i<span class="op">.</span>wrapping_mul(<span class="dv">2654435761</span>))<span class="op">.</span>collect()<span class="op">;</span></span>
-<span id="cb12-38"><a href="#cb12-38" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> flags <span class="kw">in</span> [</span>
-<span id="cb12-39"><a href="#cb12-39" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE<span class="op">,</span></span>
-<span id="cb12-40"><a href="#cb12-40" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT<span class="op">,</span></span>
-<span id="cb12-41"><a href="#cb12-41" aria-hidden="true" tabindex="-1"></a>    ] <span class="op">{</span></span>
-<span id="cb12-42"><a href="#cb12-42" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> first <span class="op">=</span> metrics(<span class="op">&amp;</span>keys<span class="op">,</span> flags)<span class="op">?;</span></span>
-<span id="cb12-43"><a href="#cb12-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> again <span class="op">=</span> metrics(<span class="op">&amp;</span>keys<span class="op">,</span> flags)<span class="op">?;</span></span>
-<span id="cb12-44"><a href="#cb12-44" aria-hidden="true" tabindex="-1"></a>        <span class="pp">assert_eq!</span>(first<span class="op">.</span>NumberOfAttempts<span class="op">,</span> again<span class="op">.</span>NumberOfAttempts)<span class="op">;</span></span>
-<span id="cb12-45"><a href="#cb12-45" aria-hidden="true" tabindex="-1"></a>        <span class="pp">println!</span>(</span>
-<span id="cb12-46"><a href="#cb12-46" aria-hidden="true" tabindex="-1"></a>            <span class="st">"{} bytes, {:.2} bits/key, {} attempts"</span><span class="op">,</span></span>
-<span id="cb12-47"><a href="#cb12-47" aria-hidden="true" tabindex="-1"></a>            first<span class="op">.</span>TableDataSizeInBytes<span class="op">,</span></span>
-<span id="cb12-48"><a href="#cb12-48" aria-hidden="true" tabindex="-1"></a>            first<span class="op">.</span>TableDataSizeInBytes <span class="kw">as</span> <span class="dt">f64</span> <span class="op">*</span> <span class="dv">8.0</span> <span class="op">/</span> keys<span class="op">.</span>len() <span class="kw">as</span> <span class="dt">f64</span><span class="op">,</span></span>
-<span id="cb12-49"><a href="#cb12-49" aria-hidden="true" tabindex="-1"></a>            first<span class="op">.</span>NumberOfAttempts<span class="op">,</span></span>
-<span id="cb12-50"><a href="#cb12-50" aria-hidden="true" tabindex="-1"></a>        )<span class="op">;</span></span>
-<span id="cb12-51"><a href="#cb12-51" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb12-52"><a href="#cb12-52" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
-<span id="cb12-53"><a href="#cb12-53" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">perfecthash_sys::</span><span class="op">*;</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">std::</span><span class="op">{</span><span class="pp">mem::</span>size_of<span class="op">,</span> <span class="pp">ptr::</span>null_mut<span class="op">};</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> metrics(keys<span class="op">:</span> <span class="op">&amp;</span>[<span class="dt">u32</span>]<span class="op">,</span> flags<span class="op">:</span> <span class="dt">u32</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>PH_ONLINE_JIT_TABLE_METRICS<span class="op">,</span> <span class="dt">i32</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> context <span class="op">=</span> null_mut()<span class="op">;</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> table <span class="op">=</span> null_mut()<span class="op">;</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> <span class="kw">mut</span> metrics <span class="op">=</span> PH_ONLINE_JIT_TABLE_METRICS <span class="op">{</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>        SizeOfStruct<span class="op">:</span> <span class="pp">size_of::</span><span class="op">&lt;</span>PH_ONLINE_JIT_TABLE_METRICS<span class="op">&gt;</span>() <span class="kw">as</span> <span class="dt">u32</span><span class="op">,</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">..</span><span class="bu">Default</span><span class="pp">::</span><span class="kw">default</span>()</span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> check <span class="op">=</span> <span class="op">|</span>status<span class="op">:</span> <span class="dt">i32</span><span class="op">|</span> <span class="cf">if</span> status <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">{</span> <span class="cn">Err</span>(status) <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span> <span class="cn">Ok</span>(()) <span class="op">};</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>    <span class="co">// SAFETY: this program uses one thread. The key slice and output pointers</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>    <span class="co">// stay valid for each call, and the table is released before its context.</span></span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">unsafe</span> <span class="op">{</span></span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>        check(PhOnlineJitOpen(<span class="op">&amp;</span><span class="kw">mut</span> context))<span class="op">?;</span></span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> result <span class="op">=</span> check(PhOnlineJitSetMaxConcurrency(context<span class="op">,</span> <span class="dv">1</span>))</span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>and_then(<span class="op">|</span>()<span class="op">|</span> check(PhOnlineJitSetDeterministicRngSeed(context<span class="op">,</span> <span class="dv">42</span><span class="op">,</span> <span class="dv">1</span>)))</span>
+<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>and_then(<span class="op">|</span>()<span class="op">|</span> <span class="op">{</span></span>
+<span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>                check(PhOnlineJitCreateTable32Ex(</span>
+<span id="cb13-21"><a href="#cb13-21" aria-hidden="true" tabindex="-1"></a>                    context<span class="op">,</span></span>
+<span id="cb13-22"><a href="#cb13-22" aria-hidden="true" tabindex="-1"></a>                    PhOnlineJitHashMultiplyShiftRX<span class="op">,</span></span>
+<span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a>                    keys<span class="op">.</span>as_ptr()<span class="op">,</span></span>
+<span id="cb13-24"><a href="#cb13-24" aria-hidden="true" tabindex="-1"></a>                    keys<span class="op">.</span>len() <span class="kw">as</span> <span class="dt">u64</span><span class="op">,</span></span>
+<span id="cb13-25"><a href="#cb13-25" aria-hidden="true" tabindex="-1"></a>                    flags<span class="op">,</span></span>
+<span id="cb13-26"><a href="#cb13-26" aria-hidden="true" tabindex="-1"></a>                    <span class="op">&amp;</span><span class="kw">mut</span> table<span class="op">,</span></span>
+<span id="cb13-27"><a href="#cb13-27" aria-hidden="true" tabindex="-1"></a>                ))</span>
+<span id="cb13-28"><a href="#cb13-28" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span>)</span>
+<span id="cb13-29"><a href="#cb13-29" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span>and_then(<span class="op">|</span>()<span class="op">|</span> check(PhOnlineJitGetTableMetrics(table<span class="op">,</span> <span class="op">&amp;</span><span class="kw">mut</span> metrics)))<span class="op">;</span></span>
+<span id="cb13-30"><a href="#cb13-30" aria-hidden="true" tabindex="-1"></a>        PhOnlineJitReleaseTable(table)<span class="op">;</span></span>
+<span id="cb13-31"><a href="#cb13-31" aria-hidden="true" tabindex="-1"></a>        PhOnlineJitClose(context)<span class="op">;</span></span>
+<span id="cb13-32"><a href="#cb13-32" aria-hidden="true" tabindex="-1"></a>        result<span class="op">.</span>map(<span class="op">|</span>()<span class="op">|</span> metrics)</span>
+<span id="cb13-33"><a href="#cb13-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-34"><a href="#cb13-34" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb13-35"><a href="#cb13-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-36"><a href="#cb13-36" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span>()<span class="op">,</span> <span class="dt">i32</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb13-37"><a href="#cb13-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> keys<span class="op">:</span> <span class="dt">Vec</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">=</span> (<span class="dv">0</span><span class="op">..</span><span class="dv">100_000u32</span>)<span class="op">.</span>map(<span class="op">|</span>i<span class="op">|</span> i<span class="op">.</span>wrapping_mul(<span class="dv">2654435761</span>))<span class="op">.</span>collect()<span class="op">;</span></span>
+<span id="cb13-38"><a href="#cb13-38" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> flags <span class="kw">in</span> [</span>
+<span id="cb13-39"><a href="#cb13-39" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE<span class="op">,</span></span>
+<span id="cb13-40"><a href="#cb13-40" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT<span class="op">,</span></span>
+<span id="cb13-41"><a href="#cb13-41" aria-hidden="true" tabindex="-1"></a>    ] <span class="op">{</span></span>
+<span id="cb13-42"><a href="#cb13-42" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> first <span class="op">=</span> metrics(<span class="op">&amp;</span>keys<span class="op">,</span> flags)<span class="op">?;</span></span>
+<span id="cb13-43"><a href="#cb13-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">let</span> again <span class="op">=</span> metrics(<span class="op">&amp;</span>keys<span class="op">,</span> flags)<span class="op">?;</span></span>
+<span id="cb13-44"><a href="#cb13-44" aria-hidden="true" tabindex="-1"></a>        <span class="pp">assert_eq!</span>(first<span class="op">.</span>NumberOfAttempts<span class="op">,</span> again<span class="op">.</span>NumberOfAttempts)<span class="op">;</span></span>
+<span id="cb13-45"><a href="#cb13-45" aria-hidden="true" tabindex="-1"></a>        <span class="pp">println!</span>(</span>
+<span id="cb13-46"><a href="#cb13-46" aria-hidden="true" tabindex="-1"></a>            <span class="st">"{} bytes, {:.2} bits/key, {} attempts"</span><span class="op">,</span></span>
+<span id="cb13-47"><a href="#cb13-47" aria-hidden="true" tabindex="-1"></a>            first<span class="op">.</span>TableDataSizeInBytes<span class="op">,</span></span>
+<span id="cb13-48"><a href="#cb13-48" aria-hidden="true" tabindex="-1"></a>            first<span class="op">.</span>TableDataSizeInBytes <span class="kw">as</span> <span class="dt">f64</span> <span class="op">*</span> <span class="dv">8.0</span> <span class="op">/</span> keys<span class="op">.</span>len() <span class="kw">as</span> <span class="dt">f64</span><span class="op">,</span></span>
+<span id="cb13-49"><a href="#cb13-49" aria-hidden="true" tabindex="-1"></a>            first<span class="op">.</span>NumberOfAttempts<span class="op">,</span></span>
+<span id="cb13-50"><a href="#cb13-50" aria-hidden="true" tabindex="-1"></a>        )<span class="op">;</span></span>
+<span id="cb13-51"><a href="#cb13-51" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-52"><a href="#cb13-52" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(())</span>
+<span id="cb13-53"><a href="#cb13-53" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The two flag values are the ones the safe crate passes for <code>Chm01</code> and <code>CompactPilot</code>. <code>TableDataSizeInBytes</code> covers the index only. Add 8 bytes per <code>u32</code> key or 16 per <code>u64</code> key for the entries held by a safe <code>Table&lt;K&gt;</code>.</p>
 </section>
 </section>
@@ -1809,7 +1899,7 @@ Table&nbsp;17: Types and constants exported by <code>perfecthash-sys</code>. Str
 <div id="tbl-rust-aot" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-rust-aot-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;18: Runtime crate and generated source.
+Table&nbsp;19: Runtime crate and generated source.
 </figcaption>
 <div aria-describedby="tbl-rust-aot-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1856,34 +1946,34 @@ Table&nbsp;18: Runtime crate and generated source.
 </div>
 </figure>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> tables</span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'0x100000007\n42\n3\n'</span> <span class="op">&gt;</span> Sample.txt</span>
-<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/Sample.txt"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/tables"</span> Chm01 MultiplyShiftRX And 1</span>
-<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> test <span class="at">--manifest-path</span> tables/Sample_Chm01_MultiplyShiftRX_And/Cargo.toml</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> tables</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'0x100000007\n42\n3\n'</span> <span class="op">&gt;</span> Sample.txt</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/Sample.txt"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/tables"</span> Chm01 MultiplyShiftRX And 1</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> test <span class="at">--manifest-path</span> tables/Sample_Chm01_MultiplyShiftRX_And/Cargo.toml</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The table directory contains <code>Cargo.toml</code>, <code>&lt;Table&gt;_RustLib.rs</code>, a test program and a benchmark program. Every generated package is named <code>perfecthash_generated</code>, so rename it in <code>Cargo.toml</code> if one build uses several tables.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[dependencies]</span></span>
-<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="dt">sample</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">package</span><span class="op"> =</span> <span class="st">"perfecthash_generated"</span><span class="op">, </span><span class="dt">path</span><span class="op"> =</span> <span class="st">"tables/Sample_Chm01_MultiplyShiftRX_And"</span><span class="op"> }</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[dependencies]</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="dt">sample</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">package</span><span class="op"> =</span> <span class="st">"perfecthash_generated"</span><span class="op">, </span><span class="dt">path</span><span class="op"> =</span> <span class="st">"tables/Sample_Chm01_MultiplyShiftRX_And"</span><span class="op"> }</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>index(key)</code> is unchecked and takes <code>OriginalKeyType</code>, here <code>u64</code>. Compare the stored key to reject nonmembers, and use <code>get</code> because a nonmember’s slot can be out of range:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> lookup(key<span class="op">:</span> <span class="dt">u64</span>) <span class="op">-&gt;</span> <span class="dt">Option</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> slot <span class="op">=</span> <span class="pp">sample::</span>index(key)<span class="op">;</span></span>
-<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    (<span class="pp">sample::</span>KEYS_STORAGE<span class="op">.</span>get(slot <span class="kw">as</span> <span class="dt">usize</span>) <span class="op">==</span> <span class="cn">Some</span>(<span class="op">&amp;</span>key))<span class="op">.</span>then_some(slot)</span>
-<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">{</span></span>
-<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(lookup(<span class="dv">42</span>)<span class="op">,</span> <span class="cn">Some</span>(<span class="dv">1</span>))<span class="op">;</span></span>
-<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(lookup(<span class="dv">43</span>)<span class="op">,</span> <span class="cn">None</span>)<span class="op">;</span></span>
-<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode rust code-with-copy"><code class="sourceCode rust"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> lookup(key<span class="op">:</span> <span class="dt">u64</span>) <span class="op">-&gt;</span> <span class="dt">Option</span><span class="op">&lt;</span><span class="dt">u32</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">let</span> slot <span class="op">=</span> <span class="pp">sample::</span>index(key)<span class="op">;</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    (<span class="pp">sample::</span>KEYS_STORAGE<span class="op">.</span>get(slot <span class="kw">as</span> <span class="dt">usize</span>) <span class="op">==</span> <span class="cn">Some</span>(<span class="op">&amp;</span>key))<span class="op">.</span>then_some(slot)</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> main() <span class="op">{</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(lookup(<span class="dv">42</span>)<span class="op">,</span> <span class="cn">Some</span>(<span class="dv">1</span>))<span class="op">;</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>    <span class="pp">assert_eq!</span>(lookup(<span class="dv">43</span>)<span class="op">,</span> <span class="cn">None</span>)<span class="op">;</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The library file uses only <code>core</code> items outside its tests, but it does not declare <code>#![no_std]</code>. For an embedded target, include the file as a module of your own <code>no_std</code> crate with <code>#[path = "..."]</code>.</p>
 <p><code>PerfectHashCreate</code> omits Rust output for native 64-bit CHM tables. See <a href="../offline-codegen.html">Offline CLI and Generated Artifacts</a> for output modes, layouts and the other languages.</p>
 </section>
 <section id="sec-rust-verify" class="level2">
 <h2 class="anchored" data-anchor-id="sec-rust-verify">Verify a checkout</h2>
 <p>Run these commands from <code>rust/</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> fmt <span class="at">--check</span></span>
-<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> clippy <span class="at">--workspace</span> <span class="at">--all-targets</span> <span class="at">--</span> <span class="at">-D</span> warnings</span>
-<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> test <span class="at">--workspace</span></span>
-<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> doc <span class="at">--workspace</span> <span class="at">--no-deps</span> <span class="at">--open</span></span>
-<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> run <span class="at">--release</span> <span class="at">-p</span> perfecthash <span class="at">--example</span> timing</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> fmt <span class="at">--check</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> clippy <span class="at">--workspace</span> <span class="at">--all-targets</span> <span class="at">--</span> <span class="at">-D</span> warnings</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> test <span class="at">--workspace</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> doc <span class="at">--workspace</span> <span class="at">--no-deps</span> <span class="at">--open</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> run <span class="at">--release</span> <span class="at">-p</span> perfecthash <span class="at">--example</span> timing</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>examples/timing.rs</code> reports the effective backend, the vector width and the time per key for a 65,536-key <code>Chm01</code> batch. <code>perfecthash/tests/tables.rs</code> covers all six hashes in both modes and key widths, including batch tails, projection aliases and concurrent readers.</p>
 
 

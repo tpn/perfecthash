@@ -431,7 +431,13 @@
         "PhPrefix indexes arbitrary byte spans (including embedded NULs) without caller padding, returning zero-based build IDs or PH_STRING_MISS.",
         "PhPrefixLongest pairs per-length perfect hash tables with a root bloom prefilter to prune dead prefix lengths on BPE/WordPiece token streams."
       ],
-      "notes": [],
+      "notes": [
+        {
+          "severity": "info",
+          "code": "string-aes",
+          "message": "For symbols, URLs or paths longer than 16 bytes, try PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES). Hardware AES projects 16-byte slices. Miss-heavy symbol batches ran about 2.0x to 2.9x faster. Benchmark prefix scans separately."
+        }
+      ],
       "footprints": [
         {
           "id": "chm-and",
@@ -503,7 +509,7 @@
         "python_cli": "# Note: PhPrefix is exposed via the C/C++17 PhString SDK (PhString.h / PhString.hpp).\n# Query the advisor from Python CLI instead:\nph advise --key-domain string-prefixes",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PhString.h>\n\nPH_STRING_VIEW Vocab[] = {{\"alpha\", 5}, {\"beta\", 4}};\nPPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\nuint32_t Id = PhPrefixLongest(Table, (PH_STRING_VIEW){\"alphabet\", 8});\n// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\nPhStringDestroy(Table);",
-        "python_api": "# Note: PhPrefix byte-span/prefix dictionaries use PhString.h (C/C++17).\n# Python build_table() currently targets 32-bit and 64-bit integer sequences.",
+        "python_api": "# Note: PhPrefix byte-span/prefix dictionaries use PhString.h (C/C++17).\n# Python build_table() accepts integer keys.",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
@@ -757,7 +763,7 @@
         "python_cli": "# Use PhDownsizeKeys128 to project to 32 bits first. Check the result before writing the .keys file.\nph create \"$PWD/keys/projected32.keys\" \"$PWD/out\" --hash-function XorShiftMultiplyRX --graph-impl 3 --fast-range --max-solve-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nint32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nif (Status != 0) {\n    PhOnlineJitClose(Ctx);\n    return Status;\n}\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
-        "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
+        "python_api": "# For this target, project with PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
@@ -1005,7 +1011,7 @@
         "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --bipartite --max-solve-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys32, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact32(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
-        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", bipartite=True) as table:\n    # Packed verification uses 8 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
+        "python_api": "from perfecthash.online import build_jit_table\n\nwith build_jit_table(keys, compile_jit=False, hash_function=\"MultiplyShiftR\", bipartite=True) as table:\n    # Packed verification uses 8 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
@@ -1073,7 +1079,13 @@
         "CompactPilot produces a minimal [0, N) perfect hash at ~2.68 bits/key and handles full-width 64-bit keys natively without downsizing limits.",
         "Enable PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH on x64/ARM64 to pipeline a 32-key RawDog lookahead ring across DRAM-bound batches."
       ],
-      "notes": [],
+      "notes": [
+        {
+          "severity": "info",
+          "code": "x3d-affinity",
+          "message": "On AMD X3D chips with asymmetric 3D V-Cache, pass the working set in bytes to query_recommended_cpu_affinity or PhOnlineJitQueryRecommendedCpuAffinityForSize for a CCD recommendation. The query never pins workers."
+        }
+      ],
       "footprints": [
         {
           "id": "chm-and",
@@ -1199,7 +1211,13 @@
         "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
         "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
       ],
-      "notes": [],
+      "notes": [
+        {
+          "severity": "info",
+          "code": "x3d-affinity",
+          "message": "On AMD X3D chips with asymmetric 3D V-Cache, pass the working set in bytes to query_recommended_cpu_affinity or PhOnlineJitQueryRecommendedCpuAffinityForSize for a CCD recommendation. The query never pins workers."
+        }
+      ],
       "footprints": [
         {
           "id": "chm-and",
@@ -1262,7 +1280,7 @@
         "python_cli": "# Use PhDownsizeKeys128 to project to 32 bits first. Check the result before writing the .keys file.\nph create \"$PWD/keys/projected32.keys\" \"$PWD/out\" --hash-function XorShiftMultiplyRX --graph-impl 3 --fast-range --max-solve-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nint32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nif (Status != 0) {\n    PhOnlineJitClose(Ctx);\n    return Status;\n}\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
-        "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
+        "python_api": "# For this target, project with PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },

@@ -408,28 +408,36 @@ ph advise --key-domain u128-wide --membership checked-exact --format json
 
 # Interactive Configuration Advisor (https://perfecthash.trent.me/advisor.html)
 
-CHM recommendations keep the vertex count fixed for the entire search.
-The **Native C CLI** tab uses `--MaxSolveAttempts=4096` for first-winner
-searches or `--MaxAttempts=4096` to bound ranked searches even when the
-score stops improving. The **Python CLI** command `ph create` uses the
-[layout default](https://perfecthash.trent.me/reference.html#fixed-sizing-and-solve-limits), which can
-reach 4,294,967,295 attempts on classic graphs. Use the native command
-for an explicit limit or ranked search.
+Choose a workload preset or answer the nine questions. The first question
+checks whether the keys change too often for a static table. Adjust Distinct
+Keys to see how the memory estimate changes across power-of-two boundaries.
+
+The offline CLI examples keep the CHM vertex count fixed. For a first-winner
+search they use `--MaxSolveAttempts=4096` or `--max-solve-attempts 4096`.
+The online Python CLI uses the native CHM default of 4,096 attempts.
+Ranked searches use `--MaxAttempts=4096` or
+`--max-attempts 4096` so they stop even if the score never improves.
+See [fixed sizing and solve limits](https://perfecthash.trent.me/reference.html#fixed-sizing-and-solve-limits).
 
 Use a fresh directory for each full-source run. Check `TableCreateResult`
-for `S_OK` before using the output. The code fragments omit error handling.
-Check API return values before using a table or compiling it.
-
-Walk through the 9 multiple-choice questions below—starting with an upfront **Workload Fit & Mutability Check** that flags when another SOTA data structure beats PerfectHash—or pick one of the **12 Workload Presets** to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
+for `S_OK` before using the output. Check API return values before using a
+table or compiling it.
 
 ### Reading the advisor outputs
 
-- **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
-- **Choose the array to measure.** For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in `_Unity.c` and `_TableData.c`. Both `ph create` and `PerfectHashCreate` write these files. The estimate excludes Python list storage and the separate C++ header-only table.
-- **Compare generated C arrays** by changing the key count from 65,536 to 65,537. At the default sizing, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.
-- **Probe a persistent uint64 dictionary** with the C++ or Python example after exporting `index.ph` with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is `UINT32_MAX`.
-- **Share a recommendation** by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](https://perfecthash.trent.me/agent-guide.html).
-- **CHM table sizes.** FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
+The notes describe options you can measure separately. For [128-bit CompactPilot](https://perfecthash.trent.me/api/python.html#sec-python-wide), choose one of AES, low-word projection or folding. For large CPU tables, the [X3D affinity query](https://perfecthash.trent.me/api/python.html#sec-python-cpu-affinity) takes bytes. [Stream64](https://perfecthash.trent.me/api/python.html#sec-python-stream64) requires unequal FastRange banks. On CUDA, [fixed-Seed1 contraction](https://perfecthash.trent.me/api/python.html#sec-python-create-request) needs its own classic first-winner build.
+
+The pipeline shows the projection, solver, layout, hash, lookup tier and membership check. Select another node to see how it changes the recommendation.
+
+For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in `_Unity.c` and `_TableData.c`. Both `ph create` and `PerfectHashCreate` write these files. The estimate excludes Python list storage and the separate C++ header-only table.
+
+Compare generated C arrays by changing the key count from 65,536 to 65,537. At the default sizing, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.
+
+Probe a persistent `uint64` dictionary with the C++ or Python example after exporting `index.ph` with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is `UINT32_MAX`.
+
+Share a recommendation by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](https://perfecthash.trent.me/agent-guide.html).
+
+FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
 
 ---
 
@@ -2516,7 +2524,7 @@ with build_table(
     fast_range=True,                  # smooth ~2.10N bipartite sizing (zero-key safe)
     prefetch=False,                   # set True for large DRAM-bound batch streams
     vector_width=16,
-    key_size_bytes=4,                 # 4 (uint32) or 8 (uint64)
+    key_size_bytes=4,                 # 4 or 8 for buffers, also 16 for Python integers
 ) as table:
     single_slot = table.index(35)
     all_slots = table.index_many(memoryview(keys))
@@ -2538,6 +2546,7 @@ Use `index_many` when every probe belongs to the build set. When probes can miss
 |:---|:---|:---|
 | Typical index memory | ~33-68 bits/key (`fast_range=True`) | ~2.65-2.68 bits/key |
 | 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | Full 64-bit entropy supported |
+| 128-bit integers (`key_size_bytes=16`) | Projects to 32 bits | Projects to 64 bits or hashes both words with AES |
 | Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
 | Best fit | Lowest scalar point-lookup latency on small or medium sets | Large tables ($\ge 250\text{K}$ keys) and arbitrary 64-bit hashes |
 
@@ -2562,7 +2571,9 @@ with build_table(
     table.index_many(keys64, out=out)
 ```
 
-`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback. Python `build_table` accepts 4-byte (`uint32`) and 8-byte (`uint64`) keys; use the [C or C++17 online API](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes) for direct 16-byte `PH_KEY128` tables.
+`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback.
+
+For UUIDs, pass the integer values to `build_table` with `key_size_bytes=16`. With CompactPilot you can also try `pilot_try_low64=True` or `pilot_try_fold=True` in place of AES. The native table retains both words even with `exact=False`. See the [128-bit lookup example](https://perfecthash.trent.me/api/python.html#sec-python-wide) for a miss that shares a projected value with a member.
 
 ### Table metadata properties {#sec-python-guide-metadata}
 
@@ -11446,6 +11457,8 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Task | API |
 |:---|:---|
 | Build a table in memory and query it | [`build_table`](#sec-python-build-table), [`Table`](#sec-python-table) |
+| Check a UUID or other 128-bit integer | [`Table.find128`, `Table.get_downsize_plan128`](#sec-python-wide) |
+| Stream known 32-bit keys through unequal banks | [`Table.index_batch_streaming`](#sec-python-stream64) |
 | Query recommended CPU / CCD placement | [`query_recommended_cpu_affinity`](#sec-python-cpu-affinity), [`CpuAffinityRecommendation`](#sec-python-cpu-affinity) |
 | Choose an algorithm, hash and code generator | [`TableAlgorithm`](#sec-python-algorithm), [`GoodHashFunction`](#sec-python-hash), [`TableBackend`](#sec-python-backend) |
 | Get a configuration for a described workload | [`advise_configuration`](#sec-python-advise), [`load_advisor_catalog`](#sec-python-catalog) |
@@ -11479,7 +11492,7 @@ with build_table([30, 10, 50, 20, 40]) as table:
     print(count, slots.tolist())                # 2 [3, 4]
 ```
 
-There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} calls `index`, `index_many` and `index_into` require every key to be in the build set. A key outside the set still returns some integer, which says nothing about membership. The [checked]{.ph-term-tip data-ph-tip="checked-lookup"} call `lookup_exact_many` compares the full original key and returns `0xFFFFFFFF` for each absent key.
+There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} calls `index`, `index_many`, `index_batch_streaming` and `index_into` require every key to be in the build set. A key outside the set still returns some integer, which says nothing about membership. The [checked]{.ph-term-tip data-ph-tip="checked-lookup"} calls `find128` and `lookup_exact_many` compare the full original key and return `0xFFFFFFFF` for each absent key.
 
 ### Choose an algorithm {#sec-python-algorithm}
 
@@ -11492,8 +11505,9 @@ There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="uncheck
 | Structure | [Acyclic graph]{.ph-term-tip data-ph-tip="chm01"} with two table reads per lookup | [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, one pilot byte per bucket plus a remap array |
 | Slot meaning | Sorted rank of the key, or its input position with `preserve_order=True` | A distinct slot in `range(key_count)` in an order chosen by the solver |
 | Index size, 300,000 32-bit keys | 111.85 [bits per key]{.ph-term-tip data-ph-tip="bpk"}, or 67.20 with `fast_range=True` | 2.66 bits per key |
-| Literal key `0` | Needs `bipartite=True` or `fast_range=True` | Accepted |
+| Literal key `0` | Needs `bipartite=True` or `fast_range=True` for 32- and 64-bit input. Wide tables use separate banks automatically. | Accepted |
 | 64-bit keys | A mask of at most 32 bits must separate the whole set | Hashed at full width |
+| 128-bit keys | Projects to 32 bits and uses separate banks | Projects to 64 bits or uses both words directly with AES |
 | Unchecked nonmember | Can return a value of `key_count` or more | Returns some slot in `range(key_count)` |
 | Layout options | `bipartite`, `fast_range`, bank sizes, skew, `disable_odd_seeds` | None of these |
 | Hash selection | `hash_function` | Fixed mixer. `hash_function` has no effect. |
@@ -11554,10 +11568,13 @@ def build_table(
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
     pilot_aes: bool = False,
+    pilot_try_low64: bool = False,
+    pilot_try_fold: bool = False,
+    large_pages: bool | None = None,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
     vector_width: int = 16,
-    key_size_bytes: Literal[4, 8] = 4,
+    key_size_bytes: Literal[4, 8, 16] = 4,
     library_path: str | Path | None = None,
 ) -> Table: ...
 ```
@@ -11576,14 +11593,17 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 | `fast_range` | Size the banks without rounding to a power of two. Implies `bipartite`. |
 | `bank1_ratio`, `bank2_ratio` | Elements per key in each FastRange bank. The solver derives a missing ratio from the other. |
 | `asymmetry_preset` | `"Auto"`, `"L1"`, `"L2"` or `"L3"` bank sizing. Cannot be combined with a ratio. |
-| `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew only with a ratio or preset. |
+| `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew with a ratio or preset and on plain FastRange when Bank 1 exceeds 32 KiB. |
 | `disable_odd_seeds` | Draw raw random `Chm01` multipliers. The default forces them odd. |
 | `prefetch` | Request software prefetch in batch index calls. |
 | `pilot_aes` | Select the [CPU-only CompactPilot mapping](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-create-128) with two AES rounds. Requires `algorithm="pilot_mphf"`. The default uses SplitMix64. |
+| `pilot_try_low64` | Try the low 64 bits first for [128-bit CompactPilot](#sec-python-wide). |
+| `pilot_try_fold` | Try combining both 64-bit words first. Choose at most one of this option, `pilot_try_low64` and `pilot_aes`. |
+| `large_pages` | `None` keeps native policy. `True` requests large pages and `False` requests ordinary pages. 128-bit CompactPilot requires `None`. |
 | `deep_prefetch_batch` | Try a 32-key lookahead for CompactPilot batches when `vector_width` is 0 or 16. |
-| `exact` | Store the entries needed by `lookup_exact_many`. |
+| `exact` | Enable `lookup_exact_many` and, for 128-bit keys, `find128`. |
 | `vector_width` | Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16. |
-| `key_size_bytes` | Key width, 4 or 8. |
+| `key_size_bytes` | Key width in bytes. For 4 or 8, use integers or native buffers. For 16, supply an iterable of unsigned Python integers. |
 | `library_path` | Native library to load instead of the [default search](#sec-python-library). |
 
 : `build_table` parameters. {#tbl-python-build-table}
@@ -11591,6 +11611,8 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 Any value for `bank1_ratio`, `bank2_ratio`, `asymmetry_preset` or `cache_skew` turns on FastRange, including `cache_skew=False`.
 
 For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
+
+On Linux and Windows the default policy tries large pages once the lookup buffer reaches the system large page size. `large_pages=True` sets `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` even for smaller buffers and allows FastRange bank sizing to account for large pages. Allocation is best effort. A successful build does not guarantee large-page residency. `large_pages=False` sets `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`.
 
 The solver stops after 4,096 `Chm01` attempts. To change that limit, call `perfecthash.online.jit.build_jit_table` with `max_solve_attempts`.
 
@@ -11703,6 +11725,55 @@ def index_into(self, keys, out: Buffer) -> int: ...
 
 Both write one unchecked slot per key in input order. `index_many` returns a list, or the `out` object itself if you supply one. `index_into` always writes to `out` and returns the number of keys. Elements of `out` past that count keep their old values.
 
+#### `index_batch_streaming` {#sec-python-stream64}
+
+```python
+def index_batch_streaming(self, keys, *, out: Buffer | None = None) -> list[int] | Buffer: ...
+```
+
+`Table.index_batch_streaming` calls `PhOnlineJitIndex32BatchStreaming` for known members. Stream64 prefetches only Bank 2, with a lead of 64 keys. Short batches use direct loads. The return value and buffer rules match `index_many`. Other calls keep their original prefetch policy.
+
+```python
+from perfecthash import build_table
+
+keys = list(range(4096))
+with build_table(keys, hash_function="XorShiftMultiplyRX", bank1_ratio=0.5,
+                 bank2_ratio=2.5, large_pages=False) as table:
+    assert table.index_batch_streaming(keys) == table.index_many(keys)
+```
+
+The method raises `ValueError` for keys wider than 32 bits and `NotImplementedError` for libraries without Stream64 or layouts other than asymmetric FastRange CHM. If the banks round to equal sizes, use `index_many` instead. See `test_index_batch_streaming` in `python/tests/test_table.py`.
+
+#### `find128` and `get_downsize_plan128` {#sec-python-wide}
+
+```python
+def find128(self, key: int) -> int: ...
+def get_downsize_plan128(self) -> DownsizePlan128 | None: ...
+```
+
+Pass `key_size_bytes=16` for integers from `0` through `2**128 - 1`, including `uuid.UUID.int`. Python packs each into a `PH_KEY128` pair with the low word first. Both `PhOnlineJitCreateTable128` and its flag-taking variant `PhOnlineJitCreateTable128Ex` retain the original keys in slot order. Use the automatic backend or RawDog. Explicit LLVM JIT is unavailable.
+
+```python
+from perfecthash import build_table
+
+keys = [(9 << 64) | 3, (1 << 64) | 5, (4 << 64) | 7]
+absent = (2 << 64) | 3
+with build_table(
+    keys, key_size_bytes=16, algorithm="pilot_mphf", pilot_try_low64=True
+) as table:
+    plan = table.get_downsize_plan128()
+    assert plan is not None and plan.mask == (1 << 64) - 1
+    slot = table.index(keys[0])
+    assert table.find128(absent) == 0xFFFFFFFF
+    assert table.lookup_exact_many([keys[0], absent]) == [slot, 0xFFFFFFFF]
+```
+
+The absent key shares its low word with a member. `Table.find128` and `lookup_exact_many` compare both words through `PhOnlineJitFind128` and `PhOnlineJitFind128Batch`. Both require `exact=True`. For known members, `index`, `index_many` and `index_into` use `PhOnlineJitIndex128Batch` without checking membership.
+
+For 128-bit CompactPilot, `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64` tries the low word and `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD` tries the low word XOR a multiple of the high word. If distinct keys collide, the planner retries with the full keys. Duplicate inputs still fail.
+
+`Table.get_downsize_plan128` calls `PhOnlineJitGetDownsizePlan128` and returns the successful [projection](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-create-128). The frozen `DownsizePlan128` holds the combined 128-bit `mask`, the fold `seed`, the number of selected low-word bits (`low_bits`) and the projected width (`output_bits`, 32 or 64). Direct AES hashing returns `None` unless a collision required a projection. Both methods in this section raise `ValueError` on narrower tables. See `test_wide_pilot_mapping` and `test_wide_pilot_collision_fallback` in `python/tests/test_table.py`.
+
 #### `lookup_exact_many` {#sec-python-lookup-exact}
 
 ```python
@@ -11711,7 +11782,7 @@ def lookup_exact_many(self, keys, *, out: Buffer | None = None) -> list[int] | B
 
 Returns the slot for each member and `0xFFFFFFFF` for each absent key. Slots equal the result of `index_many` for members. The table must have been built with `exact=True`, the default. Otherwise the call raises `NotImplementedError`.
 
-Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit key or 16 bytes per 64-bit key. For CompactPilot that is most of the total: 2.66 bits per key for the index and 64 bits for exact entries of 32-bit keys. Pass `exact=False` if every query is a known member. [Pure Perfect Hash vs. Exact Membership](https://perfecthash.trent.me/checked-lookups.html#sec-checked-lookups) covers other ways to store keys.
+Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit key or 16 bytes per 64-bit key. For CompactPilot that is most of the total: 2.66 bits per key for the index and 64 bits for exact entries of 32-bit keys. Pass `exact=False` if every query is a known member. For 128-bit tables this disables checked calls but the native table still stores 16 bytes per original key. [Pure Perfect Hash vs. Exact Membership](https://perfecthash.trent.me/checked-lookups.html#sec-checked-lookups) covers other ways to store keys.
 
 #### `close` and the context manager {#sec-python-close}
 
@@ -12167,7 +12238,16 @@ To choose the programs, pass `create_binary` or `bulk_create_binary`, or set `PE
 
 ### `CreateRequest` {#sec-python-create-request}
 
-Requires `keys_path`, `output_dir` and `hash_function`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
+Requires `keys_path`, `output_dir` and `hash_function`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. It also accepts `use_fixed_seed1_contraction=True` (default `False`). The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
+
+For a difficult set of nonzero 32-bit solver keys, preview a CUDA first-winner search.
+
+```bash
+ph create keys/input.keys out --algorithm Chm02 --hash-function MultiplyShiftRX \
+  --maximum-concurrency 1 --use-fixed-seed1-contraction --emit-c-argv
+```
+
+The translation includes `--UseFixedSeed1Contraction` and selects device 0. This search requires classic `Chm02 MultiplyShiftRX And` with odd seeds. Omit bipartite and FastRange layouts, graph ranking and tuning. To limit the search use `--max-solve-attempts` (1 through 4,294,967,294) or `--max-solve-time-in-seconds`. The native solver checks key values after loading and any downsizing.
 
 ### `BulkCreateRequest` {#sec-python-bulk-create-request}
 
@@ -12364,6 +12444,7 @@ Two crates in the repository's `rust/` workspace expose the online runtime to Ru
 |---|---|
 | Build from `&[u32]` or `&[u64]` | [`Context::new`](#sec-rust-context), [`Context::builder`](#sec-rust-context), [`TableBuilder::compile`](#sec-rust-compile) |
 | Look up keys known to be members | [`Table32::index`](#sec-rust-index), [`Table64::index64`](#sec-rust-index), [`index_many`](#sec-rust-index) |
+| Prefetch Bank 2 for a batch of known members | [`Table32::index_many_streaming`](#sec-rust-streaming) |
 | Look up arbitrary keys | [`Table::lookup_one`](#sec-rust-lookup), [`Table::lookup_exact`](#sec-rust-lookup) |
 | Inspect the compiled code | [`Table::backend`](#sec-rust-introspection), [`Table::vector_width`](#sec-rust-introspection) |
 | Fix solver seeds, measure table bytes, hash 128-bit keys | [`perfecthash-sys`](#sec-rust-sys) |
@@ -12453,7 +12534,7 @@ An SDK built with the original C++ thread pool can abort the process when thread
 | `u32` keys | Yes | Yes |
 | `u64` keys | Only if a [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"} of at most 32 bits separates the whole set | Any distinct values, hashed at full width |
 | Maximum keys | `1 << 30` | `u32::MAX` |
-| Index size | `4 * P` bytes through 32,768 keys, then `8 * P`, where `P` is the key count rounded up to a power of two (minimum 8) | About 2.68 [bits per key]{.ph-term-tip data-ph-tip="bpk"} for large sets |
+| Default index size | `4 * P` bytes through 32,768 keys, then `8 * P`, where `P` is the key count rounded up to a power of two (minimum 8) | About 2.68 [bits per key]{.ph-term-tip data-ph-tip="bpk"} for large sets |
 | `HashFunction` | Selects the lookup hash | Recorded, but the solver uses its own bucket hash |
 | Solver workers | Always 1 | Configurable with the bundled build |
 | Unchecked nonmember | May return a value of `len` or more | Returns some slot in `0..len` |
@@ -12461,7 +12542,7 @@ An SDK built with the original C++ thread pool can abort the process when thread
 
 : `TableMode` comparison. `len` is the number of build keys. {#tbl-rust-modes}
 
-Start with `Chm01` for `u32` sets that fit in cache. Choose `CompactPilot` for large sets, or for `u64` values such as random hashes that need more than 32 separating bits. [Key Widths and Injective Downsizing](https://perfecthash.trent.me/key-widths.html) explains which 64-bit sets can be projected. The safe crate uses power-of-two CHM banks. Reach FastRange sizing through `perfecthash-sys`.
+Start with `Chm01` for `u32` sets that fit in cache. Choose `CompactPilot` for large sets, or for `u64` values such as random hashes that need more than 32 separating bits. [Key Widths and Injective Downsizing](https://perfecthash.trent.me/key-widths.html) explains which 64-bit sets can be projected. CHM banks default to powers of two. Use [`TableBuilder::fast_range_ratios`](#sec-rust-create-flags) to size them separately.
 
 The `Chm01` limit of one solver applies to construction. Parallel CHM workers can race on the winning graph and shared context state, so the crate fixes the count at one. Queries on the finished table have no such limit.
 
@@ -12491,7 +12572,7 @@ impl Context {
 
 `Context::new` compares the native library's hash ABI with version 3 and opens a factory. A mismatch returns `Error::IncompatibleAbi(found)` before any factory is opened. This check matters mostly for external SDKs.
 
-`Context::builder` starts a table with these defaults: `TableMode::Chm01`, `HashFunction::MultiplyShiftRX`, `Backend::RawDog`, `VectorWidth::X16`, no compile flags, `max_concurrency(0)` and `max_solve_attempts(4096)`. The builder holds `&mut Context`, so one context cannot run two builds at once. After `compile` returns, reuse the context for the next table.
+`Context::builder` starts a table with these defaults: `TableMode::Chm01`, `HashFunction::MultiplyShiftRX`, `Backend::RawDog`, `VectorWidth::X16`, no creation or compile flags, `max_concurrency(0)` and `max_solve_attempts(4096)`. The builder holds `&mut Context`, so one context cannot run two builds at once. After `compile` returns, reuse the context for the next table.
 
 ### Ownership and threads {#sec-rust-threads}
 
@@ -12513,6 +12594,8 @@ The native library frees its shared components when the first factory it opened 
 | `TableBuilder::hash_function` | `HashFunction` | `MultiplyShiftRX` | Selects the CHM hash. `CompactPilot` ignores it for hashing. |
 | `TableBuilder::backend` | `Backend` | `RawDog` | Selects the code generator. |
 | `TableBuilder::vector_width` | `VectorWidth` | `X16` | Requests the number of keys per batch step. |
+| `TableBuilder::create_flags` | [`CreateFlags`](#sec-rust-create-flags) | empty | Replaces the creation flags for this build. |
+| `TableBuilder::fast_range_ratios` | Two `f64` values | `0.0, 0.0` | Sizes the first and second CHM banks in elements per key. |
 | `TableBuilder::compile_flags` | `CompileFlags` | empty | Replaces the whole flag set. A second call discards the first. |
 | `TableBuilder::max_concurrency` | `u32` | `0` | Caps `CompactPilot` construction workers. `0` selects the native default. |
 | `TableBuilder::max_solve_attempts` | `u32` | `4096` | Caps `Chm01` graph attempts. Must be positive. `CompactPilot` ignores it. |
@@ -12579,6 +12662,26 @@ The width counts logical keys, or [lanes]{.ph-term-tip data-ph-tip="simd-lanes"}
 
 Leave the builder at its `X16` default for batch work. `Auto` disables SIMD batches for `Chm01`. Any batch length is valid: a partial final step needs no padding.
 
+### `CreateFlags` and FastRange banks {#sec-rust-create-flags}
+
+`CreateFlags::default()` leaves the native allocation and hash choices in effect.
+Combine flags with `|`. Each pair of opposite flags is mutually exclusive.
+`TableBuilder::compile` returns `Error::HResult(0x80070057u32 as i32)` for
+conflicting flags or a flag that the solver cannot use.
+
+| Flag | Solver | Effect |
+|---|---|---|
+| `CreateFlags::PILOT_AES` | CompactPilot | Use two AES rounds for the CPU mapping. This can change slots. Choose `Backend::Auto` to allow portable lookup on CPUs without AES instructions. |
+| `CreateFlags::CACHE_SKEW`, `CreateFlags::DISABLE_CACHE_SKEW` | Chm01 | Use FastRange and force [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} on or off. |
+| `CreateFlags::LARGE_PAGES`, `CreateFlags::DISABLE_LARGE_PAGES` | Both | Request large pages even for small lookup buffers, or request ordinary pages. The OS decides which pages back the buffer. |
+
+: Creation flags for the safe crate. {#tbl-rust-create-flags}
+
+`fast_range_ratios(bank1, bank2)` takes positive ratios for `Chm01`. A zero
+asks the solver to derive that bank from the other. Two zeros restore default
+sizing. Custom ratios enable skew unless you disable it. Each new builder
+starts with the defaults, even when it reuses the same context.
+
 ### `CompileFlags` {#sec-rust-flags}
 
 `CompileFlags::default()` is empty. Combine constants with the `|` operator:
@@ -12604,12 +12707,13 @@ Use D32 when the index and verification entries are much larger than the last-le
 | `Table32::index` | One `u32` | Arbitrary value | None |
 | `Table64::index64` | One `u64` | Arbitrary value | `Result` |
 | `Table32::index_many`, `Table64::index_many` | Slice | Arbitrary value in each output | `Result` |
+| `Table32::index_many_streaming` | Slice of `u32` members | Arbitrary value in each output | `Result` |
 | `Table::lookup_one` | One key | `None` | `Result` |
 | `Table::lookup_exact` | Slice | `MISS` in the matching output | `Result` |
 
 : Query methods. A hit from exact lookup returns the same slot as indexing. {#tbl-rust-query}
 
-Batch methods write one `u32` to `out` for each key. The slices must have equal lengths, or the call returns `Error::LengthMismatch` and leaves `out` unchanged. Two empty slices succeed. Read `out` only after `Ok`.
+Batch methods write one `u32` to `out` for each key. The slices must have equal lengths, or the call returns `Error::LengthMismatch` and leaves `out` unchanged. Two empty slices succeed on a supported layout. Read `out` only after `Ok`.
 
 ### Unchecked index {#sec-rust-index}
 
@@ -12625,6 +12729,38 @@ impl Table64 {
 ```
 
 An [unchecked index]{.ph-term-tip data-ph-tip="unchecked-index"} is correct only for a key from the build set. For any other key it can return a member's slot, and with `Chm01` a value past the end of your payload array. `Table32::index` has no error channel and returns `MISS` if the native call fails. Prefer `index_many` for more than a few keys. One native call covers the whole slice, so prefetch can look past each vector boundary.
+
+### Stream 32-bit members {#sec-rust-streaming}
+
+`Table32::index_many_streaming(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error>`
+calls [`PhOnlineJitIndex32BatchStreaming`](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-lookup-streaming).
+Stream64 prefetches only Bank 2 with a lead of 64 keys. Shorter calls use direct
+loads. The call leaves `index_many` unchanged.
+
+Use it for known members of a FastRange `Chm01` table with unequal banks.
+Other layouts, including banks that round to equal sizes, return
+`Error::HResult(0xe0040230u32 as i32)` even for an empty batch.
+
+```rust
+use perfecthash::{Context, CreateFlags, Error};
+
+fn main() -> Result<(), Error> {
+    let keys: Vec<u32> = (1..=257).collect();
+    let table = Context::new()?.builder()
+        .fast_range_ratios(0.5, 2.5)
+        .create_flags(CreateFlags::DISABLE_CACHE_SKEW | CreateFlags::LARGE_PAGES)
+        .compile(&keys)?;
+    let mut streamed = vec![0; keys.len()];
+    let mut checked = vec![0; keys.len()];
+    table.index_many_streaming(&keys, &mut streamed)?;
+    table.lookup_exact(&keys, &mut checked)?;
+    assert_eq!(streamed, checked);
+    assert_eq!(table.lookup_one(0)?, None);
+    Ok(())
+}
+```
+
+See `rust/perfecthash/tests/tables.rs` for comparisons at the 64-key boundary.
 
 ### Exact membership {#sec-rust-lookup}
 
@@ -12829,10 +12965,10 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 
 | Group | Functions |
 |---|---|
-| Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
+| Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | Create and release | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitReleaseTable` |
 | Compile | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
-| Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch` |
+| Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming` |
 | Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
 | 128-bit projection | `PhDownsizeKeys128`, `PhOnlineJitGetDownsizePlan128`, `PhFoldKey128` |
 | Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity` |
@@ -12841,7 +12977,15 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 
 : Functions exported by `perfecthash-sys`. {#tbl-rust-sys-functions}
 
-`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize` and `PhOnlineJitGetTableRecommendedCpuAffinity` are present when the selected SDK header declares them. The bundled build always includes them.
+`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro.
+
+The bundled build includes all the entries here. With an external SDK the header
+controls which optional functions are available. These include
+`PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`,
+`PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineJitSetFastRangeOptions`
+and `PhOnlineJitIndex32BatchStreaming`. The link probe checks each enabled
+function. Older headers can also omit AES, skew and page flags. The safe
+crate exposes the corresponding methods and constants only when supported.
 
 | Group | Types and constants |
 |---|---|
@@ -12851,6 +12995,7 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 | 128-bit keys | `PH_KEY128`, `PH_DOWNSIZE_PLAN128` |
 | Enumerations (as `u32`) | `PH_ONLINE_JIT_HASH_FUNCTION` with `PhOnlineJitHash*`, `PH_ONLINE_JIT_BACKEND` with `PhOnlineJitBackend*`, `PH_ONLINE_JIT_MAX_ISA` with `PhOnlineJitMaxIsa*` |
 | Create flags | `PH_ONLINE_JIT_CREATE_FLAG_*`: `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FASTRANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` |
+| Optional CPU creation flags | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` |
 | Compile flags | `PH_ONLINE_JIT_COMPILE_FLAG_*`: `STRICT_VECTOR_WIDTH`, `PREFETCH_BATCH`, `DEEP_PREFETCH_BATCH` |
 | CUDA export flags | `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*`, `PH_ONLINE_JIT_CUDA_PTX_FLAG_*`, `PH_ONLINE_JIT_CUDA_DOWNSIZE_*` |
 | Limits and versions | `PH_ONLINE_JIT_HASH_ABI_VERSION` (3), `PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS` (4096), `PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS` (128), `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (100), `PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER` |
@@ -12858,7 +13003,7 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 
 : Types and constants exported by `perfecthash-sys`. Structs also have `PPH_*` pointer aliases where the C header defines them. {#tbl-rust-sys-types}
 
-The bindings omit some of the C header: best-graph and FastRange bank options, large-page and cache-skew flags, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitGetScalarIndex32Function`, and tables created from device keys. The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` needs an external SDK built with CUDA.
+The bindings omit best-graph options, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitGetScalarIndex32Function` and tables created from device keys. The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` needs an external SDK built with CUDA.
 
 ### Rules the safe crate normally enforces {#sec-rust-sys-rules}
 

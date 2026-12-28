@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-0a9f0353a28668a0a82a2e1d47d70666.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-c1f77990b06ff063b5510574d19803f1.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-3979778c1ec3d2aa26bc2664a930aa13.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-89cbfea8b66c569b30a59b70e9e2cd94.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -611,7 +611,7 @@ Table&nbsp;1: Four tracks in the <code>perfecthash</code> Python package. Full s
 <span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    fast_range<span class="op">=</span><span class="va">True</span>,                  <span class="co"># smooth ~2.10N bipartite sizing (zero-key safe)</span></span>
 <span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    prefetch<span class="op">=</span><span class="va">False</span>,                   <span class="co"># set True for large DRAM-bound batch streams</span></span>
 <span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    vector_width<span class="op">=</span><span class="dv">16</span>,</span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    key_size_bytes<span class="op">=</span><span class="dv">4</span>,                 <span class="co"># 4 (uint32) or 8 (uint64)</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    key_size_bytes<span class="op">=</span><span class="dv">4</span>,                 <span class="co"># 4 or 8 for buffers, also 16 for Python integers</span></span>
 <span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> table:</span>
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    single_slot <span class="op">=</span> table.index(<span class="dv">35</span>)</span>
 <span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    all_slots <span class="op">=</span> table.index_many(<span class="bu">memoryview</span>(keys))</span>
@@ -656,11 +656,16 @@ Table&nbsp;2: Comparing <code>chm01</code> and <code>pilot_mphf</code> in <code>
 <td style="text-align: left;">Full 64-bit entropy supported</td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;">128-bit integers (<code>key_size_bytes=16</code>)</td>
+<td style="text-align: left;">Projects to 32 bits</td>
+<td style="text-align: left;">Projects to 64 bits or hashes both words with AES</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;">Slot ordering</td>
 <td style="text-align: left;">Preserves sorted key rank (<code>preserve_order=True</code> optional)</td>
 <td style="text-align: left;">Dense <code>[0, key_count)</code> permutation</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">Best fit</td>
 <td style="text-align: left;">Lowest scalar point-lookup latency on small or medium sets</td>
 <td style="text-align: left;">Large tables (<span class="math inline">\(\ge 250\text{K}\)</span> keys) and arbitrary 64-bit hashes</td>
@@ -684,7 +689,8 @@ Table&nbsp;2: Comparing <code>chm01</code> and <code>pilot_mphf</code> in <code>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> table:</span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    out <span class="op">=</span> np.empty(<span class="bu">len</span>(keys64), dtype<span class="op">=</span>np.uint32)</span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    table.index_many(keys64, out<span class="op">=</span>out)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>pilot_aes=True</code> raises <code>ValueError</code> unless <code>algorithm="pilot_mphf"</code>, changes the <code>[0, key_count)</code> slot permutation relative to the default <code>SplitMix64</code> mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback. Python <code>build_table</code> accepts 4-byte (<code>uint32</code>) and 8-byte (<code>uint64</code>) keys; use the <a href="./online-jit.html#sec-online-pilot-aes">C or C++17 online API</a> for direct 16-byte <code>PH_KEY128</code> tables.</p>
+<p><code>pilot_aes=True</code> raises <code>ValueError</code> unless <code>algorithm="pilot_mphf"</code>, changes the <code>[0, key_count)</code> slot permutation relative to the default <code>SplitMix64</code> mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback.</p>
+<p>For UUIDs, pass the integer values to <code>build_table</code> with <code>key_size_bytes=16</code>. With CompactPilot you can also try <code>pilot_try_low64=True</code> or <code>pilot_try_fold=True</code> in place of AES. The native table retains both words even with <code>exact=False</code>. See the <a href="./api/python.html#sec-python-wide">128-bit lookup example</a> for a miss that shares a projected value with a member.</p>
 </section>
 <section id="sec-python-guide-metadata" class="level3">
 <h3 class="anchored" data-anchor-id="sec-python-guide-metadata">Table metadata properties</h3>

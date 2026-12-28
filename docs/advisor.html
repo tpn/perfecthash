@@ -43,8 +43,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2f1ea0176734e88bd4dcfe3a2680ec5e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-b99a104720543a4e25b4a389a3832e18.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-54bed280d5a141313ddcfe2d40395f70.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-9ae97d148c06ecf26733e5f737f9d6a0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -354,9 +354,9 @@ ul.task-list li input[type="checkbox"] {
 
 
 <div class="ph-landing">
-<p>CHM recommendations keep the vertex count fixed for the entire search. The <strong>Native C CLI</strong> tab uses <code>--MaxSolveAttempts=4096</code> for first-winner searches or <code>--MaxAttempts=4096</code> to bound ranked searches even when the score stops improving. The <strong>Python CLI</strong> command <code>ph create</code> uses the <a href="./reference.html#fixed-sizing-and-solve-limits">layout default</a>, which can reach 4,294,967,295 attempts on classic graphs. Use the native command for an explicit limit or ranked search.</p>
-<p>Use a fresh directory for each full-source run. Check <code>TableCreateResult</code> for <code>S_OK</code> before using the output. The code fragments omit error handling. Check API return values before using a table or compiling it.</p>
-<p>Walk through the 9 multiple-choice questions below—starting with an upfront <strong>Workload Fit &amp; Mutability Check</strong> that flags when another SOTA data structure beats PerfectHash—or pick one of the <strong>12 Workload Presets</strong> to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust <strong>Distinct Keys</strong> to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.</p>
+<p>Choose a workload preset or answer the nine questions. The first question checks whether the keys change too often for a static table. Adjust Distinct Keys to see how the memory estimate changes across power-of-two boundaries.</p>
+<p>The offline CLI examples keep the CHM vertex count fixed. For a first-winner search they use <code>--MaxSolveAttempts=4096</code> or <code>--max-solve-attempts 4096</code>. The online Python CLI uses the native CHM default of 4,096 attempts. Ranked searches use <code>--MaxAttempts=4096</code> or <code>--max-attempts 4096</code> so they stop even if the score never improves. See <a href="./reference.html#fixed-sizing-and-solve-limits">fixed sizing and solve limits</a>.</p>
+<p>Use a fresh directory for each full-source run. Check <code>TableCreateResult</code> for <code>S_OK</code> before using the output. Check API return values before using a table or compiling it.</p>
 <div data-ph-advisor=""></div>
 <div class="ph-advisor-fallback">
   <p><strong>JavaScript is disabled or unavailable.</strong> Run the exact same decision engine from the terminal with <code>ph advise</code> (see <a href="agent-guide.html">Agent &amp; JSON Automation</a>) or consult the static decision summary below:</p>
@@ -373,7 +373,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td>Static 32-bit IDs / keywords (≤16K keys, non-zero)</td>
 <td>Offline <code>Chm01</code> + <code>MultiplyShiftRX</code> + <code>And</code></td>
-<td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly</code></td>
+<td><code>PerfectHashCreate "$PWD/keys.keys" "$PWD/out" Chm01 MultiplyShiftRX And 0 --IndexOnly --MaxSolveAttempts=4096</code></td>
 </tr>
 <tr class="even">
 <td>32-bit keys including <code>0</code> or &gt;16K keys to avoid power-of-two rounding</td>
@@ -387,8 +387,8 @@ ul.task-list li input[type="checkbox"] {
 </tr>
 <tr class="even">
 <td>128-bit keys (UUIDs, IPv6, asset GUIDs)</td>
-<td>Injective 128→32/64 downsizing + exact 128-bit check</td>
-<td><code>PhDownsizeKeys128</code> + <code>OrderedKeys128[Slot] == Key</code></td>
+<td>Online CPU CompactPilot with an exact check of both words</td>
+<td><code>build_table(keys, algorithm="pilot_mphf", key_size_bytes=16)</code> + <code>table.lookup_exact_many(probes)</code></td>
 </tr>
 <tr class="odd">
 <td>Byte strings or BPE tokenizer prefixes</td>
@@ -406,14 +406,13 @@ ul.task-list li input[type="checkbox"] {
 </div>
 <section id="reading-the-advisor-outputs" class="level3">
 <h3 class="anchored" data-anchor-id="reading-the-advisor-outputs">Reading the advisor outputs</h3>
-<ul>
-<li><strong>6-Stage Execution Pipeline</strong>: Highlights the active choice across <em>Key Projection</em>, <em>Solver Engine</em>, <em>Table Layout</em>, <em>Hash / Mixer</em>, <em>Lookup Tier</em>, and <em>Membership Check</em>. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.</li>
-<li><strong>Choose the array to measure.</strong> For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in <code>_Unity.c</code> and <code>_TableData.c</code>. Both <code>ph create</code> and <code>PerfectHashCreate</code> write these files. The estimate excludes Python list storage and the separate C++ header-only table.</li>
-<li><strong>Compare generated C arrays</strong> by changing the key count from 65,536 to 65,537. At the default sizing, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.</li>
-<li><strong>Probe a persistent uint64 dictionary</strong> with the C++ or Python example after exporting <code>index.ph</code> with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is <code>UINT32_MAX</code>.</li>
-<li><strong>Share a recommendation</strong> by copying the page URL. Each valid selection updates the query parameters and the JSON in <code>#ph-advisor-output</code> and <code>window.PerfectHashAdvisor.getState()</code>. Use <code>ph advise --format json</code> for the same result in a terminal. See <a href="./agent-guide.html">Agent &amp; JSON Automation</a>.</li>
-<li><strong>CHM table sizes.</strong> FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, <code>ph advise</code> reports an input error and the browser sets the recommendation JSON to <code>null</code>.</li>
-</ul>
+<p>The notes describe options you can measure separately. For <a href="./api/python.html#sec-python-wide">128-bit CompactPilot</a>, choose one of AES, low-word projection or folding. For large CPU tables, the <a href="./api/python.html#sec-python-cpu-affinity">X3D affinity query</a> takes bytes. <a href="./api/python.html#sec-python-stream64">Stream64</a> requires unequal FastRange banks. On CUDA, <a href="./api/python.html#sec-python-create-request">fixed-Seed1 contraction</a> needs its own classic first-winner build.</p>
+<p>The pipeline shows the projection, solver, layout, hash, lookup tier and membership check. Select another node to see how it changes the recommendation.</p>
+<p>For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in <code>_Unity.c</code> and <code>_TableData.c</code>. Both <code>ph create</code> and <code>PerfectHashCreate</code> write these files. The estimate excludes Python list storage and the separate C++ header-only table.</p>
+<p>Compare generated C arrays by changing the key count from 65,536 to 65,537. At the default sizing, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.</p>
+<p>Probe a persistent <code>uint64</code> dictionary with the C++ or Python example after exporting <code>index.ph</code> with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is <code>UINT32_MAX</code>.</p>
+<p>Share a recommendation by copying the page URL. Each valid selection updates the query parameters and the JSON in <code>#ph-advisor-output</code> and <code>window.PerfectHashAdvisor.getState()</code>. Use <code>ph advise --format json</code> for the same result in a terminal. See <a href="./agent-guide.html">Agent &amp; JSON Automation</a>.</p>
+<p>FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, <code>ph advise</code> reports an input error and the browser sets the recommendation JSON to <code>null</code>.</p>
 </section>
 </div>
 
