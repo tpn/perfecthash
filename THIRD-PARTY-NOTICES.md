@@ -23,8 +23,11 @@ scripts and tests, as well as the following files.
   and `useRunningCommand.js`
 - The UI tests `ui/tests/advisor.spec.js` and `ui/tests/runner.spec.js`
 - Under `docs/guide/`, the files `_quarto.yml`, `assets/ph-advisor.css`,
-  `assets/ph-advisor.js`, `assets/favicon.svg`, `assets/site-analytics.js`, `perfecthash.scss`,
-  `theme-dark.scss` and `theme-light.scss`
+  `assets/ph-advisor.js`, `assets/ph-blog.css`, `assets/ph-lightbox.js`,
+  `assets/favicon.svg`, `assets/site-analytics.js`, `perfecthash.scss`,
+  `syntax/c.xml`, `syntax/code-dark.theme`, `syntax/code-light.theme`,
+  `syntax/masm.xml`, `syntax/objdump.xml`, `theme-dark.scss` and
+  `theme-light.scss`
 - `include/PerfectHash/PerfectHashCudaDeviceView.cuh` and
   `include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh`
 - `src/PerfectHash/Chm01FileWorkCSourceUnityFile.c`

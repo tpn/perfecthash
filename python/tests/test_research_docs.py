@@ -267,3 +267,40 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     assert (restored_site / "pdf-viewer" / "web" / "viewer.html").read_bytes() == (
         viewer_bytes
     )
+
+
+def test_blog_syntax_tabsets_lightbox_and_permalinks() -> None:
+    guide_dir = REPO_ROOT / "docs" / "guide"
+    quarto_yml = (guide_dir / "_quarto.yml").read_text(encoding="utf-8")
+    for required in (
+        "syntax/c.xml",
+        "syntax/masm.xml",
+        "syntax/objdump.xml",
+        "syntax/code-dark.theme",
+        "syntax/code-light.theme",
+        "assets/ph-lightbox.js",
+    ):
+        assert required in quarto_yml
+        assert (guide_dir / required).is_file()
+
+    post_path = guide_dir / "blog" / "the-632kb-csv-x-macro" / "index.qmd"
+    post_text = post_path.read_text(encoding="utf-8")
+    assert "::: {.panel-tabset .ph-code-tabset}" in post_text
+    assert "```masm" in post_text
+    assert "```objdump" in post_text
+    assert 'data-ph-lightbox="true"' in post_text
+    assert "github.com/tpn/perfecthash/blob/main/" not in post_text
+    assert (
+        "github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/"
+        in post_text
+    )
+    for external_repo in (
+        "github.com/wine-mirror/wine/blob/4b6832c74120862389b8a273a68a00efd1fbc288/",
+        "github.com/wireshark/wireshark/blob/f1c4ff80b4b514322584c91d8d388b743a7049de/",
+        "github.com/openjdk/jdk/blob/499c9fb68f0cf65294f448857d28622c5d8a9557/",
+        "github.com/v8/v8/blob/ad1a65ec399380e298e2f84ae6b04e574762cff8/",
+        "github.com/capstone-engine/capstone/blob/cf1f176d7f873e4aff7652afdeea7293c0740ca3/",
+        "github.com/gcc-mirror/gcc/blob/b7da91af0cdfb529d09ebd8213d7a64e15aa2a36/",
+        "github.com/postgres/postgres/blob/3ad2af9495aa1e3ef924a23e0b5cd947e884d85c/",
+    ):
+        assert external_repo in post_text
