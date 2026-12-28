@@ -25,6 +25,9 @@ extern "C" {
 typedef struct _RAWDOG_TEST_KERNEL_INFO {
     const void *Index32Function;
     const void *Index32BatchFunction;
+    const void *Index32x4Function;
+    const void *Index32x8Function;
+    const void *Index32x16Function;
     const void *Index32x4PtrFunction;
     const void *Index32x8PtrFunction;
     const void *Index32x16PtrFunction;
@@ -65,6 +68,7 @@ TestHybridCacheAffinity(
 #ifdef __cplusplus
 }
 
+#if !defined(RAWDOG_SKIP_INLINE_CPU_TESTS)
 #include <gtest/gtest.h>
 
 TEST(RawDogCpuFeaturesTest, SymmetricZenSlices)
@@ -86,4 +90,5 @@ TEST(RawDogCpuFeaturesTest, HybridEfficiencyAndProcessorGroups)
 {
     EXPECT_EQ(0, TestHybridCacheAffinity());
 }
+#endif
 #endif

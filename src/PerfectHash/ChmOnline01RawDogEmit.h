@@ -84,6 +84,18 @@ __attribute__((visibility("hidden")))
 #endif
 _Must_inspect_result_
 HRESULT
+RawDogFinalizeExecutableBytes(
+    _In_reads_bytes_(Length) const BYTE *Bytes,
+    _In_ SIZE_T Length,
+    _In_ BOOLEAN ReportErrors,
+    _Out_ PBYTE *CodeOut
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+_Must_inspect_result_
+HRESULT
 RawDogBuildEmitSpecFromTable(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ ULONGLONG AssignedBase,

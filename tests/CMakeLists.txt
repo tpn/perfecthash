@@ -522,6 +522,27 @@ target_include_directories(perfecthash_downsize64_test PRIVATE "${PERFECTHASH_SR
 add_test(NAME perfecthash_unit_tests.Downsize64BitPermParity COMMAND perfecthash_downsize64_test)
 set_tests_properties(perfecthash_unit_tests.Downsize64BitPermParity PROPERTIES LABELS fast)
 
+if(PERFECTHASH_HAS_RAWDOG_JIT)
+    add_executable(perfecthash_rawdog_va_ring_test
+        RawDogVaRingTest.cpp
+        RawDogCpuFeaturesTest.c
+    )
+    target_link_libraries(perfecthash_rawdog_va_ring_test PRIVATE
+        PerfectHashOnlineCoreStatic GTest::gtest_main)
+    target_compile_features(perfecthash_rawdog_va_ring_test PRIVATE cxx_std_17)
+    perfecthash_apply_common_definitions(perfecthash_rawdog_va_ring_test)
+    target_compile_definitions(perfecthash_rawdog_va_ring_test PRIVATE
+        PH_HAS_RAWDOG_JIT)
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS)
+        target_compile_definitions(perfecthash_rawdog_va_ring_test PRIVATE
+            PH_HAS_RAWDOG_JIT_BLOBS)
+    endif()
+    add_test(NAME perfecthash_unit_tests.RawDogVaRing
+        COMMAND perfecthash_rawdog_va_ring_test)
+    set_tests_properties(perfecthash_unit_tests.RawDogVaRing PROPERTIES
+        LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+endif()
+
 if(PERFECTHASH_HAS_RAWDOG_JIT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
    CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
     add_executable(perfecthash_pilot_protection_test PilotJitProtectionTest.cpp)
@@ -548,7 +569,7 @@ if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JI
     perfecthash_apply_common_settings(perfecthash_pilot_neon_check)
     target_compile_definitions(perfecthash_pilot_neon_check PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
     target_include_directories(perfecthash_pilot_neon_check PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
-    foreach(client perfecthash_unit_tests perfecthash_arm64_online_core_tests perfecthash_pilot_protection_test)
+    foreach(client perfecthash_unit_tests perfecthash_arm64_online_core_tests perfecthash_pilot_protection_test perfecthash_rawdog_va_ring_test)
         if(TARGET ${client})
             target_link_libraries(${client} PRIVATE perfecthash_pilot_neon_check)
         endif()
