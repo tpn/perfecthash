@@ -785,6 +785,9 @@ def test_portable_chm_uses_uncompiled_lookup(domain: str) -> None:
     assert "PhOnlineJitHashXorShiftMultiplyRX" in rec.snippets.c_cpp
     assert "PhOnlineJitCompileTable" not in rec.snippets.c_cpp
     assert any(note.code == "portable-no-jit" for note in rec.notes)
+    if domain == "u128-wide":
+        assert "build_jit_table(keys, compile_jit=False" in rec.snippets.python_api
+        assert 'hash_function="XorShiftMultiplyRX"' in rec.snippets.python_api
 
 
 def test_cache_locality_objectives_select_valid_predicates() -> None:
@@ -833,6 +836,9 @@ def test_wide_cpu_pilot_options(platform: str, membership: str) -> None:
     py = rec.snippets.python_api
     assert "PhOnlineJitCreateTable128Ex" in c and "key_size_bytes=16" in py
     assert ("PILOT_AES" in c) == ("pilot_aes=True" in py) == (platform != "portable")
+    assert ("compile_jit=False" in py) == (platform == "portable")
+    assert ("compact_pilot=True" in py) == (platform == "portable")
+    assert any("16 bytes per key" in line for line in rec.rationale)
     assert (
         ("PILOT_TRY_LOW64" in c)
         == ("pilot_try_low64=True" in py)

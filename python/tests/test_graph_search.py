@@ -221,6 +221,14 @@ def test_fixed_seed1_contraction() -> None:
     _cli("create", "--algorithm Chm02 --use-fixed-seed1-contraction", valid=False)
 
 
+def test_contraction_attempt_limit() -> None:
+    flags = "--algorithm Chm02 --hash-function MultiplyShiftRX --max-solve-attempts"
+    _cli("create", f"{flags} 4294967295")
+    flags = f"--use-fixed-seed1-contraction {flags}"
+    assert "--MaxSolveAttempts=4294967294" in _cli("create", f"{flags} 4294967294")
+    _cli("create", f"{flags} 4294967295", valid=False)
+
+
 @pytest.mark.parametrize(
     "conflict",
     [

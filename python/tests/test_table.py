@@ -4,6 +4,7 @@ import ctypes
 import os
 from array import array
 from pathlib import Path
+from typing import Literal
 from unittest.mock import Mock
 
 import pytest
@@ -519,6 +520,23 @@ def test_index_batch_streaming(monkeypatch: pytest.MonkeyPatch) -> None:
             pytest.raises(NotImplementedError, match="asymmetric"),
         ):
             unsupported.index_batch_streaming([])
+
+
+@pytest.mark.parametrize("width", [4, 8, 16])
+def test_sorted_legacy_constructor(
+    monkeypatch: pytest.MonkeyPatch, width: Literal[4, 8, 16]
+) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    name = f"PhOnlineJitCreateTable{width * 8}Ex"
+    monkeypatch.setattr(library, name, None)
+    keys = [i << (8 * width - 32) for i in range(1, 65)]
+    with build_table(keys, keys_are_sorted=True, key_size_bytes=width) as table:
+        assert table.index_many(keys) == list(range(len(keys)))
+    with pytest.raises(ValueError, match="ascending"):
+        build_table(reversed(keys), keys_are_sorted=True, key_size_bytes=width)
+    with pytest.raises(NotImplementedError, match=name):
+        build_table(keys, key_size_bytes=width, large_pages=False)
 
 
 def test_wide_optional_symbols(monkeypatch: pytest.MonkeyPatch) -> None:

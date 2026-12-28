@@ -375,10 +375,13 @@ class _CreateOptions(BaseModel):
             self.use_bipartite_graph or self.use_fast_range or custom
         ) and self.graph_impl in (1, 2):
             raise ValueError("bipartite and FastRange layouts require --graph-impl 3")
-        if (
-            isinstance(self, CreateRequest)
-            and self.use_fixed_seed1_contraction
-            and (
+        if isinstance(self, CreateRequest) and self.use_fixed_seed1_contraction:
+            if self.max_solve_attempts == _UINT32_MAX:
+                raise ValueError(
+                    "--use-fixed-seed1-contraction treats 4294967295 as unlimited. "
+                    "Use --max-solve-attempts with a smaller limit."
+                )
+            if (
                 self.algorithm != "Chm02"
                 or self.hash_function != GoodHashFunction.MultiplyShiftRX
                 or self.use_bipartite_graph
@@ -388,13 +391,12 @@ class _CreateOptions(BaseModel):
                 or self.find_best_graph
                 or self.fixed_attempts
                 or self.max_attempts
-            )
-        ):
-            raise ValueError(
-                "--use-fixed-seed1-contraction requires classic Chm02 "
-                "MultiplyShiftRX And with odd seeds and first-winner mode. "
-                "Use --max-solve-attempts to limit the search."
-            )
+            ):
+                raise ValueError(
+                    "--use-fixed-seed1-contraction requires classic Chm02 "
+                    "MultiplyShiftRX And with odd seeds and first-winner mode. "
+                    "Use --max-solve-attempts to limit the search."
+                )
         if self.use_cache_skew and not (self.use_fast_range or custom):
             raise ValueError("--use-cache-skew requires FastRange")
         size = self.table_elements

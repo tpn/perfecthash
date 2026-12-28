@@ -589,8 +589,13 @@
         lookupTail;
     }
 
-    const pyAlgoExpr = compact_pilot ? '"pilot_mphf"' : '"chm01"';
-    const pyKwargs = [`algorithm=${pyAlgoExpr}`];
+    const portableWide = nativeWide && platform === "portable";
+    const pyModule = portableWide ? "perfecthash.online" : "perfecthash";
+    const pyBuilder = portableWide ? "build_jit_table" : "build_table";
+    const pyKwargs = portableWide
+      ? ["compile_jit=False"]
+      : [compact_pilot ? 'algorithm="pilot_mphf"' : 'algorithm="chm01"'];
+    if (portableWide && compact_pilot) pyKwargs.push("compact_pilot=True");
     if (!compact_pilot) {
       pyKwargs.push(`hash_function="${hash_function}"`);
       if (fast_range) pyKwargs.push("fast_range=True");
@@ -602,7 +607,7 @@
         pyKwargs.push(platform === "portable" ? "pilot_try_low64=True" : "pilot_aes=True");
       }
     } else if (is64) pyKwargs.push("key_size_bytes=8");
-    if (probe_pattern === "vector-batch" || key_count >= 250000) pyKwargs.push("prefetch=True");
+    if (!portableWide && (probe_pattern === "vector-batch" || key_count >= 250000)) pyKwargs.push("prefetch=True");
     let query;
     if (checked && nativeWide) {
       query = "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss";
@@ -616,8 +621,8 @@
       query = "    slots = table.index_many(keys)";
     }
     let pythonApi =
-      `from perfecthash import build_table\n\n` +
-      `with build_table(keys, ${pyKwargs.join(", ")}) as table:\n` +
+      `from ${pyModule} import ${pyBuilder}\n\n` +
+      `with ${pyBuilder}(keys, ${pyKwargs.join(", ")}) as table:\n` +
       query;
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       pythonApi =
@@ -1212,6 +1217,9 @@
     }
 
     const nativeWide = key_domain === "u128-wide" && lifecycle === "online-jit" && !isCuda;
+    if (nativeWide) {
+      rationale.push("The native table keeps 16 bytes per key even for unchecked lookups.");
+    }
     if (!isCuda && lifecycle !== "hardware-rtl") {
       if (key_domain === "u128-wide" && compactPilot) {
         notes.push({
@@ -1801,7 +1809,18 @@
     function renderPipelineSvg(rec) {
       const svg = q("svg.ph-advisor-svg");
       svg.replaceChildren();
-      const stages = catalog.pipeline_stages;
+      const nativeWide = rec.answers.key_domain === "u128-wide" &&
+        rec.answers.lifecycle === "online-jit" && !rec.use_cuda;
+      const stages = nativeWide ? catalog.pipeline_stages.map((stage) => ({
+        ...stage,
+        nodes: stage.nodes.map((node) => {
+          if (node.id === "downsize-128" && rec.compact_pilot && rec.answers.platform !== "portable") {
+            return { ...node, label: "128-bit AES", tag: "Hash both words" };
+          }
+          if (node.id === "unchecked-index") return { ...node, tag: "16 B/key retained" };
+          return node;
+        }),
+      })) : catalog.pipeline_stages;
       const colWidth = 148;
       const colGap = 18;
       const padX = 14;

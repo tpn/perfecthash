@@ -19,9 +19,10 @@ Choose a workload preset or answer the nine questions. The first question
 checks whether the keys change too often for a static table. Adjust Distinct
 Keys to see how the memory estimate changes across power-of-two boundaries.
 
-The native and Python CLI examples keep the CHM vertex count fixed. For a
-first-winner search they use `--MaxSolveAttempts=4096` or
-`--max-solve-attempts 4096`. Ranked searches use `--MaxAttempts=4096` or
+The offline CLI examples keep the CHM vertex count fixed. For a first-winner
+search they use `--MaxSolveAttempts=4096` or `--max-solve-attempts 4096`.
+The online Python CLI uses the native CHM default of 4,096 attempts.
+Ranked searches use `--MaxAttempts=4096` or
 `--max-attempts 4096` so they stop even if the score never improves.
 See [fixed sizing and solve limits](reference.qmd#fixed-sizing-and-solve-limits).
 
@@ -45,7 +46,7 @@ table or compiling it.
       <tr>
         <td>Static 32-bit IDs / keywords (&le;16K keys, non-zero)</td>
         <td>Offline <code>Chm01</code> + <code>MultiplyShiftRX</code> + <code>And</code></td>
-        <td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly</code></td>
+        <td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly --MaxSolveAttempts=4096</code></td>
       </tr>
       <tr>
         <td>32-bit keys including <code>0</code> or &gt;16K keys to avoid power-of-two rounding</td>

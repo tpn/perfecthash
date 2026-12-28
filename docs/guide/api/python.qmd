@@ -795,7 +795,7 @@ ph create keys/input.keys out --algorithm Chm02 --hash-function MultiplyShiftRX 
   --maximum-concurrency 1 --use-fixed-seed1-contraction --emit-c-argv
 ```
 
-The translation includes `--UseFixedSeed1Contraction` and selects device 0. This search requires classic `Chm02 MultiplyShiftRX And` with odd seeds. Omit bipartite and FastRange layouts, graph ranking and tuning. To limit the search use `--max-solve-attempts` or `--max-solve-time-in-seconds`. The native solver checks key values after loading and any downsizing.
+The translation includes `--UseFixedSeed1Contraction` and selects device 0. This search requires classic `Chm02 MultiplyShiftRX And` with odd seeds. Omit bipartite and FastRange layouts, graph ranking and tuning. To limit the search use `--max-solve-attempts` (1 through 4,294,967,294) or `--max-solve-time-in-seconds`. The native solver checks key values after loading and any downsizing.
 
 ### `BulkCreateRequest` {#sec-python-bulk-create-request}
 

@@ -8,8 +8,9 @@ import weakref
 from array import array
 from collections.abc import Buffer, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
-from typing import Literal, overload
+from typing import Literal, cast, overload
 
 from perfecthash.discovery import installed_library_dirs, source_checkout_root
 from perfecthash.hash_functions import GoodHashFunction
@@ -1074,7 +1075,16 @@ def build_jit_table(
             result = getattr(library, name)(
                 *args, ctypes.c_uint32(create_flags), ctypes.byref(table)
             )
-        elif create_flags == PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS:
+        elif create_flags in (
+            PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
+            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+        ):
+            # Legacy constructors sort unconditionally. Only narrow buffers
+            # lack an integer snapshot.
+            if keys_are_sorted:
+                values = keys_snapshot or cast(Iterable[int], c_keys)
+                if any(a >= b for a, b in pairwise(values)):
+                    raise ValueError("keys_are_sorted requires strictly ascending keys")
             result = _call_optional(library, name, *args, ctypes.byref(table))
         else:
             raise NotImplementedError(

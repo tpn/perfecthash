@@ -1056,6 +1056,10 @@ def advise_configuration(
     native_wide = (
         key_domain == "u128-wide" and lifecycle == "online-jit" and not is_cuda
     )
+    if native_wide:
+        rationale.append(
+            "The native table keeps 16 bytes per key even for unchecked lookups."
+        )
     if not is_cuda and lifecycle != "hardware-rtl":
         if key_domain == "u128-wide" and compact_pilot:
             notes.append(
@@ -1762,8 +1766,15 @@ def _build_snippets(
             f"{compile_call}{lookup_tail}"
         )
 
-    py_algo_expr = '"pilot_mphf"' if compact_pilot else '"chm01"'
-    py_kwargs = [f"algorithm={py_algo_expr}"]
+    portable_wide = native_wide and platform == "portable"
+    if portable_wide:
+        py_module, py_builder = "perfecthash.online", "build_jit_table"
+        py_kwargs = ["compile_jit=False"]
+        if compact_pilot:
+            py_kwargs.append("compact_pilot=True")
+    else:
+        py_module, py_builder = "perfecthash", "build_table"
+        py_kwargs = ['algorithm="pilot_mphf"' if compact_pilot else 'algorithm="chm01"']
     if not compact_pilot:
         py_kwargs.append(f'hash_function="{hash_function}"')
         if fast_range:
@@ -1778,7 +1789,7 @@ def _build_snippets(
             )
     elif is_64:
         py_kwargs.append("key_size_bytes=8")
-    if probe_pattern == "vector-batch" or key_count >= 250_000:
+    if not portable_wide and (probe_pattern == "vector-batch" or key_count >= 250_000):
         py_kwargs.append("prefetch=True")
     if checked and native_wide:
         query = "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss"
@@ -1792,8 +1803,8 @@ def _build_snippets(
         py_kwargs.append("exact=False")
         query = "    slots = table.index_many(keys)"
     python_api = (
-        "from perfecthash import build_table\n\n"
-        f"with build_table(keys, {', '.join(py_kwargs)}) as table:\n"
+        f"from {py_module} import {py_builder}\n\n"
+        f"with {py_builder}(keys, {', '.join(py_kwargs)}) as table:\n"
         f"{query}"
     )
     if algorithm in {"PhString", "PhPrefix"}:
