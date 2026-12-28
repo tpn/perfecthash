@@ -33,7 +33,7 @@ Every preset in the [Interactive Configuration Advisor](advisor.qmd) maps to a r
 
 ## AI tokenizers and LLM inference kernels {#sec-playbook-llm}
 
-[LLM Tokenizers & Inference](examples-ai-llm.qmd) pairs CPU vocabulary scanning with GPU block-table lookups. In `examples/llm-tokenizer-perfecthash`, static vocabularies of 100K-200K byte pieces (`cl100k_base`, `o200k_base`) call `PhPrefixLongest` ([Strings & Prefixes](strings-and-prefixes.qmd)) with root bloom filtering to test candidate prefix lengths without pointer-chasing trie traversal, matching `tiktoken` token-for-token. In `examples/llm-inference-kernels`, active 64-bit prefix-cache hashes, speculative-decoding draft trees, and adapter IDs ($4\text{K}\text{--}128\text{K}$ entries) stage inside a CUDA thread block's dynamic shared memory at ~2.68 bits/key via `staging::table` or `staging::pilots` in `PerfectHashCudaDeviceView.cuh`.
+[LLM Tokenizers & Inference](examples-ai-llm.qmd) pairs CPU vocabulary scanning with GPU block-table lookups. In `examples/llm-tokenizer-perfecthash`, static vocabularies of 100K-200K byte pieces (`cl100k_base`, `o200k_base`) call `PhPrefixLongest` ([Strings & Prefixes](strings-and-prefixes.qmd)) with root bloom filtering to test candidate prefix lengths without pointer-chasing trie traversal, matching `tiktoken` token-for-token. In `examples/llm-inference-kernels`, active 64-bit prefix-cache hashes, speculative-decoding draft trees, or embedding dictionaries ($4\text{K}\text{--}128\text{K}$ entries) stage inside a CUDA thread block's dynamic shared memory at ~2.68 bits/key via `staging::table` or `staging::pilots` in `PerfectHashCudaDeviceView.cuh`.
 
 ## Networking (IPv6 / XDP) and HFT / SystemVerilog RTL
 

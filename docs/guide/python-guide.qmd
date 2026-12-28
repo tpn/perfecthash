@@ -155,10 +155,12 @@ uv run --python 3.14t python -X gil=0 -m perfecthash bolt fdata perf.data \
 
 ## Native binary and library discovery order {#sec-python-guide-discovery}
 
-When resolving `PerfectHashOnlineCore`, `PerfectHashTelemetry`, or `PerfectHashCreate`, `perfecthash.discovery` searches five locations in deterministic installation-first order:
+When resolving `PerfectHashOnlineCore`, `PerfectHashCreate`, or `PerfectHashBulkCreate`, `perfecthash.discovery` searches five locations in deterministic installation-first order:
 
-1. Explicit environment overrides (`PERFECTHASH_LIBRARY_PATH`, `PERFECTHASH_CREATE_BINARY`, `PERFECTHASH_BULK_CREATE_BINARY`).
+1. Explicit environment overrides (`PERFECTHASH_LIBRARY_PATH`, `PERFECTHASH_LIB_PATH`, `PERFECTHASH_CREATE_BINARY`, `PERFECTHASH_BULK_CREATE_BINARY`).
 2. Wheel-bundled native directories under `perfecthash/_native/`.
-3. Explicit prefix override `PERFECTHASH_PREFIX` (and `PERFECTHASH_INSTALL_PREFIX`).
+3. Explicit prefix overrides `PERFECTHASH_PREFIX` and `PERFECTHASH_INSTALL_PREFIX`.
 4. Active Python or Conda environment prefixes (`sys.prefix`, `CONDA_PREFIX`).
-5. Local source-checkout CMake build trees (`build*/lib`, `build*/bin`, `install/`).
+5. Local source-checkout CMake build directories (`build/`, `install/`).
+
+`perfecthash._telemetry` (`find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_library_dirs()` / `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.

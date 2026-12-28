@@ -25,7 +25,7 @@ Like [`PhDict.h`](c-dict-and-string.qmd#sec-phdict-status), `PhTelemetry.h` stat
 | `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, or `perf_event_open` failed (`errno` preserved on Linux perf startup). | `OSError` |
 | `PH_TELEMETRY_BUILD_FAILED` | `-5` | `CompactPilot` solve or ordinal verification failed. | `RuntimeError` |
 | `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | Linux perf routine called on a non-Linux OS, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
-| `PH_TELEMETRY_OVERFLOW` | `-7` | Counter saturated at `UINT32_MAX` during the retired epoch, string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
+| `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
 | `PH_TELEMETRY_NO_EPOCH` | `-8` | Requested zero-based epoch index has not retired yet. | `None` from `poll_epoch()`, or `IndexError` |
 | `PH_TELEMETRY_INVALID_ORDINAL` | `UINT32_MAX` | Sentinel returned when an address does not match an indexed function. | `INVALID_ORDINAL` (`0xFFFFFFFF`) |
 
@@ -463,7 +463,7 @@ PhTelemetrySessionRotateEpoch(
     );
 ```
 
-Drains every registered producer ring up to its published `Head`, computes the 72-byte `PH_SCOPE_EPOCH_META` metrics and 60-epoch EMA deltas in `double` precision, stores sparse `{Ordinal, Count}` history, and advances to the next zeroed count buffer when the epoch was non-empty. If any ordinal counter reached `UINT32_MAX`, the epoch still retires with the clamped `UINT32_MAX` count, clears the saturation flag, and returns `PH_TELEMETRY_OVERFLOW` once. Always rotate before polling or writing a `.phscope` file.
+Drains every registered producer ring up to its published `Head`, computes the 72-byte `PH_SCOPE_EPOCH_META` metrics and 60-epoch EMA deltas in `double` precision, stores sparse `{Ordinal, Count}` history, and advances to the next zeroed count buffer when the epoch was non-empty. If any ordinal counter exceeded `UINT32_MAX` during the epoch, the epoch still retires with that counter clamped to `UINT32_MAX`, clears the saturation flag, and returns `PH_TELEMETRY_OVERFLOW` once. Always rotate before polling or writing a `.phscope` file.
 
 #### `PhTelemetrySessionPollEpoch` {#sec-telemetry-session-poll}
 
@@ -705,7 +705,7 @@ PhTelemetryStopLinuxPerfCapture(
     );
 ```
 
-- `PhTelemetryStartLinuxPerfCapture` opens user-space `PERF_COUNT_HW_CPU_CYCLES` rings (`exclude_kernel = 1`, `exclude_hv = 1`), negotiating `PERF_SAMPLE_BRANCH_ANY_CALL`, `PERF_SAMPLE_BRANCH_ANY`, and IP-only sampling in order. `Pid == 0` samples the calling thread; `Inherit` (`0` or `1`) allocates one `64`-page ring per online CPU so inherited child tasks can be `mmap`-polled. `*Flags` receives `PH_SCOPE_FLAG_LBR_SAMPLED` or `PH_SCOPE_FLAG_PMU_IP_SAMPLED` (also ORed into `Session`).
+- `PhTelemetryStartLinuxPerfCapture` opens user-space `PERF_COUNT_HW_CPU_CYCLES` rings (`exclude_kernel = 1`, `exclude_hv = 1`), negotiating `PERF_SAMPLE_BRANCH_ANY_CALL`, `PERF_SAMPLE_BRANCH_ANY`, and IP-only sampling in order. `Pid == 0` samples the calling thread; `Inherit == 1` allocates one `64`-page ring per online CPU so inherited child tasks can be `mmap`-polled, whereas `Inherit == 0` opens a single ring for the target thread (`Inherit > 1` returns `PH_TELEMETRY_INVALID_ARGUMENT`). `*Flags` receives `PH_SCOPE_FLAG_LBR_SAMPLED` or `PH_SCOPE_FLAG_PMU_IP_SAMPLED` (also ORed into `Session`).
 - `PhTelemetryPollLinuxPerfCapture` drains available ring samples, resolves targets against `Session`'s index (exact entry match first, then `PhTelemetryResolveContainingFunction64`), pushes canonical entry VAs into `Session`, and writes resolved hit count to `*Events` (unresolved PCs and lost kernel records are not counted in `*Events`). Serialize `Poll` and `Stop` calls on one `Capture`, and call `PhTelemetryStopLinuxPerfCapture` before closing `Session`.
 
 ### Parallel `PERFILE2` `perf.data` ingestion {#sec-telemetry-perf-ingest}
@@ -846,7 +846,7 @@ PhIcallPgoFoldCount(
 `libPerfectHashIcallPgo.so` coalesces Clang `-fprofile-generate` indirect-call value updates (`__llvm_profile_instrument_target` and `__llvm_profile_instrument_target_value`) inside thread-local hash stripes and flushes one weighted update per distinct `(Data, ValueIndex, TargetValue)` triple on thread exit:
 
 - **Dynamic compiler-rt**: `LD_PRELOAD=/path/to/libPerfectHashIcallPgo.so` interposes `__llvm_profile_instrument_target` directly via `RTLD_NEXT`.
-- **Static compiler-rt (default Clang Linux link)**: Clang links `libclang_rt.profile` privately into the executable with hidden symbol visibility, so `LD_PRELOAD` alone cannot interpose it. Compile the installed `IcallPgoAdapter.c` (`find_icall_pgo_adapter_path()`, installed in both `bin/` and `include/PerfectHash/`) into the final link with `-Wl,--wrap=__llvm_profile_instrument_target -lPerfectHashIcallPgo` (printed automatically by `ph bolt icall-ldflags`). Do not mix dynamic interposition and `--wrap` writers on the same thread.
+- **Static compiler-rt (default Clang Linux link)**: Clang links `libclang_rt.profile` privately into the executable with hidden symbol visibility, so `LD_PRELOAD` alone cannot interpose it. Compile the installed `IcallPgoAdapter.c` (`find_icall_pgo_adapter_path()`, installed in both `bin/` and `include/PerfectHash/`) into the final link alongside `-Wl,--wrap=__llvm_profile_instrument_target` and `libPerfectHashIcallPgo.so` (either via `-lPerfectHashIcallPgo` or by expanding `ph bolt icall-ldflags`, which prints the resolved `IcallPgoAdapter.c` path, `-Wl,--wrap=__llvm_profile_instrument_target`, the resolved `libPerfectHashIcallPgo.so` path, and `-Xlinker -rpath -Xlinker <dir>`). Do not mix dynamic interposition and `--wrap` writers on the same thread.
 - Join worker threads before process exit. If your application triggers manual profile dumps (`__llvm_profile_write_file`) before threads exit, call `PhIcallPgoFlush()` on each participating thread first. `PhIcallPgoFoldCount()` returns the cumulative number of folded `(site, target)` updates flushed to `compiler-rt` across the process.
 
 ## Concurrency and multi-producer stress guarantees {#sec-telemetry-concurrency}

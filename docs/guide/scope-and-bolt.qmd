@@ -320,11 +320,11 @@ ph scope diff before.phscope after.phscope --format json -o layout-delta.json
 
 | Subcommand | Key options | Purpose |
 |:---|:---|:---|
-| `ph scope run [--mode auto\|lbr\|hook\|pmu] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...` | `--tui`, `--web`, `--both`, `--ui`, `--host`, `--port`, `--open-browser`, `--workers`, `--require-nogil` | Arm sampling before `exec` (or preload `libPerfectHashHookShim.so` in `hook` mode), stream ordered epochs, and checkpoint to `--save`. |
-| `ph scope attach --pid PID [--mode auto\|lbr\|pmu] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]` | Same display and worker flags as `run` (`hook` mode is `run`-only) | Sample an existing process until target exit, `Ctrl-C`, TUI `q`, or `--duration-s`, leaving the target process running. |
+| `ph scope run [--mode {auto,lbr,hook,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...` | `--tui`, `--web`, `--both`, `--ui`, `--host`, `--port`, `--open-browser`, `--workers`, `--require-nogil` | Arm sampling before `exec` (or preload `libPerfectHashHookShim.so` in `hook` mode), stream ordered epochs, and checkpoint to `--save`. |
+| `ph scope attach --pid PID [--mode {auto,lbr,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]` | Same display and worker flags as `run` (`hook` mode is `run`-only) | Sample an existing process until target exit, `Ctrl-C`, TUI `q`, or `--duration-s`, leaving the target process running. |
 | `ph scope view PATH [UI] [--headless-check]` | Defaults to `--web` on `127.0.0.1:8765` | Memory-map a `.phscope` v1 file for interactive browser/TUI scrubbing, spike inspection, and per-image order/`.fdata` downloads. |
-| `ph scope diff BEFORE AFTER [UI] [--format markdown\|json] [-o PATH] [--headless-check]` | Defaults to `--ui none` (prints report; add `--web`, `--tui`, or `--both` for visual replay) | Align functions across two traces by `(module, symbol)` identity, print duration/page/scatter deltas, and optionally open split comparison. |
-| `ph scope summary PATH [--format markdown\|json] [--top 20]` | `--top >= 1` | Emit phase durations, lowest adjacent-cosine transitions, and highest positive `Count - PriorEma` hitch spikes across all epochs. |
+| `ph scope diff BEFORE AFTER [UI] [--format {markdown,json}] [-o PATH] [--headless-check]` | Defaults to `--ui none` (prints report; add `--web`, `--tui`, or `--both` for visual replay) | Align functions across two traces by `(module, symbol)` identity, print duration/page/scatter deltas, and optionally open split comparison. |
+| `ph scope summary PATH [--format {markdown,json}] [--top 20]` | `--top >= 1` | Emit phase durations, lowest adjacent-cosine transitions, and highest positive `Count - PriorEma` hitch spikes across all epochs. |
 
 : `ph scope` CLI subcommands and options. {#tbl-scope-cli}
 
@@ -395,7 +395,7 @@ clang++ -O2 -ffunction-sections -fuse-ld=lld \
 # Relink Windows PE64 with MSVC (/Gy function-level linking + /ORDER:@file)
 ph bolt order win-before.phscope --binary app.exe -o symbols.txt \
   --strategy temporal-phase --format msvc
-# cl /O2 /Gy /c app.cpp && link /OPT:REF /OPT:ICF:3 /ORDER:@symbols.txt app.obj /OUT:app.ordered.exe
+# cl /O2 /Gy /c app.cpp && link /OPT:REF /OPT:ICF=3 /ORDER:@symbols.txt app.obj /OUT:app.ordered.exe
 
 # Verify paired ABBA wall speedup + user iTLB/L1i counters (or compare two .phscope files)
 ph bolt verify ./interpreter ./interpreter.ordered --run "{binary} --bench" --rounds 3
@@ -405,11 +405,12 @@ ph bolt verify before.phscope after.phscope
 ### `icall-ldflags` & `icall-run`
 
 ```bash
-# 1. Link a Clang -fprofile-generate binary with the static compiler-rt wrap adapter
-#    so indirect-call targets fold per thread instead of contending on linked value lists
+# 1. Compile C++ translation units with -std=c++17 -c, then link with the
+#    static compiler-rt wrap adapter (IcallPgoAdapter.c is compiled as C at link)
+clang++ -O2 -std=c++17 -pthread -fprofile-generate \
+  -mllvm -vp-counters-per-site=80 -c query.cpp -o query.o
 ICALL_FLAGS="$(ph bolt icall-ldflags)"
-eval "clang++ -O2 -std=c++17 -pthread -fprofile-generate \
-  -mllvm -vp-counters-per-site=80 query.cpp -o query.pgo.gen $ICALL_FLAGS"
+eval "clang++ -O2 -pthread -fprofile-generate query.o -o query.pgo.gen $ICALL_FLAGS"
 
 # 2. Execute training under ph bolt icall-run and inspect folded call totals on stderr
 LLVM_VP_MAX_NUM_VALS_PER_SITE=80 \
@@ -426,8 +427,8 @@ clang++ -O2 -std=c++17 -pthread -fprofile-use=query.profdata \
 | Subcommand | Inputs & flags | What it produces and requires |
 |:---|:---|:---|
 | `ph bolt fdata [INPUT] --binary ELF -o OUT [--perf-data PATH] [--workers 1..64] [--require-nogil]` | Uncompressed `PERFILE2` `perf.data` or `.phscope` + matching unstripped ELF | Deterministic LLVM BOLT `.fdata` text profile. LBR inputs emit observed in-image branch edges; `.phscope` and IP-only `perf.data` emit `no_lbr` entry weights (`1 sym 0 count`). |
-| `ph bolt order SOURCE --binary BIN -o OUT [--format lld\|msvc\|gold] [--strategy temporal-phase\|frequency] [--strip-leading-underscore]` | `.phscope` or `perf.data`; ELF binary or PE64 binary (PE64 requires `.phscope` with recorded symbols) | Linker ordering list. `gold` prefixes `.text.`. `--strip-leading-underscore` is opt-in for `--format msvc` x86 C decoration only; x64 PE preserves exact names (`C`, `_C`, `?Decorated@@...`). |
-| `ph bolt optimize BINARY -o OUT [--perf-data PATH \| --scope PATH \| --run ARGS] [--verify] [--rounds N] [--llvm-bolt BIN] [--perf-bin BIN] [--no-pmu]` | Unstripped ELF linked with `--emit-relocs`; LLVM BOLT 19+ | Converts profile (or records `cycles:u -j any,u` when given `--run` alone), runs `llvm-bolt` (`-reorder-functions=cdsort`, plus `-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions` on LBR profiles), stages atomically beside `OUT`, and prints JSON. |
+| `ph bolt order SOURCE --binary BIN -o OUT [--format {lld,msvc,gold}] [--strategy {temporal-phase,frequency}] [--strip-leading-underscore] [--workers 1..64] [--require-nogil]` | `.phscope` or `perf.data`; ELF binary or PE64 binary (PE64 requires `.phscope` with recorded symbols) | Linker ordering list. `gold` prefixes `.text.`. `--strip-leading-underscore` is opt-in for `--format msvc` x86 C decoration only; x64 PE preserves exact names (`C`, `_C`, `?Decorated@@...`). |
+| `ph bolt optimize BINARY -o OUT [--perf-data PATH] [--scope PATH] [--run ARGS] [--verify] [--rounds N] [--llvm-bolt BIN] [--perf-bin BIN] [--no-pmu] [--workers 1..64] [--require-nogil]` | Unstripped ELF linked with `--emit-relocs`; LLVM BOLT 19+. Pass one of `--perf-data`, `--scope`, or `--run` (or combine `--perf-data` / `--scope` with `--run` when `--verify` is set). | Converts profile (or records `cycles:u -j any,u` when given `--run` alone), runs `llvm-bolt` (`-reorder-functions=cdsort`, plus `-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions` on LBR profiles), stages atomically beside `OUT`, and prints JSON. |
 | `ph bolt verify BEFORE AFTER [--run ARGS] [--rounds 1] [--perf-bin BIN] [--no-pmu]` | Two executables or two `.phscope` v1 files | Executables: runs `rounds` paired `A/B/B/A` trials and prints JSON median paired speedup plus `duration_time`, `iTLB-load-misses:u`, and `L1-icache-load-misses:u` deltas. Traces: prints mean and p95 `ActivePages4K` and `ScatterRatio` deltas. |
 | `ph bolt icall-ldflags [--library PATH] [--adapter PATH]` | Linux Clang `-fprofile-generate` build | Shell-quoted link inputs: `<path>/IcallPgoAdapter.c -Wl,--wrap=__llvm_profile_instrument_target <path>/libPerfectHashIcallPgo.so -Xlinker -rpath -Xlinker <dir>`. |
 | `ph bolt icall-run [--library PATH] [--env KEY=VAL] -- PROGRAM [ARGS...]` | Linux instrumented executable | Preloads `libPerfectHashIcallPgo.so`, defaults `LLVM_PROFILE_FILE` to `default_%m.profraw` unless set, runs the target, and summarizes updated `.profraw` sites, site-targets, and indirect-call totals via `llvm-profdata`. |
@@ -457,27 +458,27 @@ Workload: generated C++17 bytecode interpreter with `8,192` independently compil
 
 | Converter | Workers | Median wall (`s`) | Min-max (`s`) | Median peak RSS (`KiB`) | Speedup vs. `perf2bolt` |
 |:---|---:|---:|---:|---:|---:|
-| LLVM 19.1.7 `perf2bolt` | default | 3.549 | 3.539-3.576 | 557,398 | 1.00x |
-| `ph` `3.14t` (`fdata`, 1T) | 1 | 0.847 | 0.841-0.859 | 276,018 | 4.19x |
-| `ph` `3.14t` (`fdata`, 2T) | 2 | 0.665 | 0.652-0.669 | 286,466 | 5.34x |
-| `ph` `3.14t` (`fdata`, 4T) | 4 | 0.566 | 0.554-0.572 | 274,346 | 6.27x |
-| `ph` `3.14t` (`fdata`, 8T) | 8 | 0.515 | 0.514-0.517 | 282,170 | 6.89x |
-| `ph` `3.14t` (`fdata`, 16T) | 16 | 0.498 | 0.479-0.508 | 272,182 | 7.12x |
-| `ph` `3.15t` (`fdata`, 16T) | 16 | 0.496 | 0.494-0.499 | 274,054 | 7.16x |
+| LLVM 19.1.7 `perf2bolt` | default | 3.5494 | 3.5394-3.5759 | 557,398 | 1.00x |
+| `ph` `3.14t` (`fdata`, 1T) | 1 | 0.8472 | 0.8414-0.8588 | 276,018 | 4.19x |
+| `ph` `3.14t` (`fdata`, 2T) | 2 | 0.6650 | 0.6521-0.6694 | 286,466 | 5.34x |
+| `ph` `3.14t` (`fdata`, 4T) | 4 | 0.5658 | 0.5542-0.5717 | 274,346 | 6.27x |
+| `ph` `3.14t` (`fdata`, 8T) | 8 | 0.5154 | 0.5138-0.5173 | 282,170 | 6.89x |
+| `ph` `3.14t` (`fdata`, 16T) | 16 | 0.4984 | 0.4793-0.5076 | 272,182 | 7.12x |
+| `ph` `3.15t` (`fdata`, 16T) | 16 | 0.4957 | 0.4940-0.4993 | 274,054 | 7.16x |
 
 : `perf.data` to `.fdata` conversion throughput and peak resident memory (`ru_maxrss`). Scaling from 1 to 16 free-threaded `3.14t` workers reaches `1.70x` end-to-end (`7.12x-7.16x` faster and `2.05x` lower peak RSS than `perf2bolt`), with identical output SHA-256 across all worker counts. {#tbl-bench-fdata-speed}
 
 | Rewritten binary source (`llvm-bolt 19.1.7`) | ABBA rounds | Before (`s`) | After (`s`) | Paired speedup | `L1-icache-load-misses` delta |
 |:---|---:|---:|---:|---:|---:|
-| Baseline A/A noise control | 3 | 0.713 | 0.726 | 1.002x | +3.08% |
-| `ph bolt fdata` (long LBR + `-infer-fall-throughs`) | 3 | 0.752 | 0.554 | 1.379x | -96.09% |
-| Upstream `perf2bolt` (long LBR) | 3 | 0.744 | 0.552 | 1.369x | -96.95% |
-| `ph bolt fdata` (short LBR + `-infer-fall-throughs`) | 3 | 0.752 | 0.565 | 1.360x | -97.21% |
-| Upstream `perf2bolt` (short LBR) | 3 | 0.718 | 0.527 | 1.369x | -93.21% |
-| `ph bolt fdata` (PMU IP-only `no_lbr`, `cdsort` only) | 3 | 0.666 | 0.564 | 1.181x | -89.98% |
-| `ph bolt optimize --run` (automatic capture + rewrite) | 2 | 0.664 | 0.502 | 1.323x | -82.35% |
+| Baseline A/A noise control | 3 | 0.7128 | 0.7264 | 1.002x | +3.08% |
+| `ph bolt fdata` (long LBR + `-infer-fall-throughs`) | 3 | 0.7520 | 0.5539 | 1.379x | -96.09% |
+| Upstream `perf2bolt` (long LBR) | 3 | 0.7435 | 0.5516 | 1.369x | -96.95% |
+| `ph bolt fdata` (short LBR + `-infer-fall-throughs`) | 3 | 0.7524 | 0.5645 | 1.360x | -97.21% |
+| Upstream `perf2bolt` (short LBR) | 3 | 0.7181 | 0.5269 | 1.369x | -93.21% |
+| `ph bolt fdata` (PMU IP-only `no_lbr`, `cdsort` only) | 3 | 0.6663 | 0.5640 | 1.181x | -89.98% |
+| `ph bolt optimize --run` (automatic capture + rewrite) | 2 | 0.6641 | 0.5016 | 1.323x | -82.35% |
 
-: Paired `A/B/B/A` execution timings of the `llvm-bolt`-rewritten binaries (`-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions`). {#tbl-bench-fdata-exec}
+: Paired `A/B/B/A` execution timings of the `llvm-bolt`-rewritten binaries (`-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions`). `Before` and `After` report separate arm medians across trials, whereas `Paired speedup` is the median of the per-pair `A / B` ratios within each `A/B/B/A` round. {#tbl-bench-fdata-exec}
 
 ::: {.callout-note}
 ## Why `ph bolt fdata` is 7.1x faster and why `-infer-fall-throughs` is required
@@ -489,25 +490,30 @@ Workload: generated C++17 bytecode interpreter with `8,192` independently compil
 
 Workload: relinking unchanged object files of phase-dispatched C++17 integer bytecode evaluators at `8,192` handlers (`32` phases × `256` commands), `16,384` handlers (`32` phases × `512` commands, Windows sensitivity run), and `65,536` handlers (`512` phases × `128` longer commands spanning over `2 MiB` of code). Median wall times cover all six permutations of `(unordered, frequency, temporal-phase)` pinned to one core.
 
-| Platform & handler count | Linker layout | Median (`s`) | `iTLB-load-misses` | `L1-icache-load-misses` | Mean `ActivePages4K` | Mean `ScatterRatio` | Aligned `2 MiB` regions |
+| Handlers (`ld.lld`) | Linker layout | Median (`s`) | `iTLB-load-misses` | `L1-icache-load-misses` | Mean `ActivePages4K` | Mean `ScatterRatio` | Aligned `2 MiB` regions |
 |:---|:---|---:|---:|---:|---:|---:|---:|
-| Linux (`ld.lld`, `8,192`) | `unordered` | 1.340 | 2,858 | 35,705,649 | 96.69 | 30.74x | 1.00 |
-| `8,192` ELF relink | `frequency` | 0.958 | 1,884 | 2,339,647 | 91.62 | 28.48x | 1.00 |
-| `8,192` ELF phase-packed | `temporal-phase` | 0.879 | 369 | 23,906 | 4.42 | 1.31x | 1.00 |
-| Linux (`ld.lld`, `65,536`) | `unordered` | 3.124 | 29,167,769 | 94,819,202 | 171.77 | 22.26x | 7.00 |
-| `65,536` ELF relink | `frequency` | 2.703 | 556,839 | 30,876,118 | 173.02 | 21.76x | 7.00 |
-| `65,536` ELF phase-packed | `temporal-phase` | 2.474 | 4,258 | 16,305,317 | 9.15 | 1.14x | 1.02 |
-| Windows 11 (`MSVC /ORDER`, `8,192`) | `unordered` | 0.856 | PMU in @tbl-bench-win-pmu | PMU in @tbl-bench-win-pmu | 67.78 | 20.85x | 1.00 |
-| `8,192` PE64 relink | `frequency` | 0.907 | PMU table below | PMU table below | 102.99 | 31.82x | 1.00 |
-| `8,192` PE64 phase-packed | `temporal-phase` | 0.825 | PMU addendum | PMU addendum | 4.98 | 1.46x | 1.00 |
-| Windows 11 (`MSVC /ORDER`, `16,384`) | `unordered` | 0.963 | Core i9 table | Core i9 table | 71.57 | 11.10x | 1.00 |
-| `16,384` PE64 relink | `frequency` | 1.122 | Core i9 counts | Core i9 counts | 204.98 | 32.09x | 1.00 |
-| `16,384` PE64 phase-packed | `temporal-phase` | 0.873 | Core i9 addendum | Core i9 addendum | 8.96 | 1.32x | 1.00 |
-| Windows 11 (`MSVC /ORDER`, `65,536`) | `unordered` | 2.155 | WPR P-core run | WPR P-core run | 16.12 | 1.47x | 4.85 |
-| `65,536` PE64 relink | `frequency` | 2.340 | WPR P-core pass | WPR P-core pass | 178.23 | 16.55x | 8.00 |
-| `65,536` PE64 phase-packed | `temporal-phase` | 2.171 | WPR P-core delta | WPR P-core delta | 11.56 | 1.06x | 1.02 |
+| `8,192` (`32 x 256`) | `unordered` | 1.3401 | 2,858 | 35,705,649 | 96.69 | 30.74x | 1.00 |
+| `8,192` (`32 x 256`) | `frequency` | 0.9584 | 1,884 | 2,339,647 | 91.62 | 28.48x | 1.00 |
+| `8,192` (`32 x 256`) | `temporal-phase` | 0.8788 | 369 | 23,906 | 4.42 | 1.31x | 1.00 |
+| `65,536` (`512 x 128`) | `unordered` | 3.1243 | 29,167,769 | 94,819,202 | 171.77 | 22.26x | 7.00 |
+| `65,536` (`512 x 128`) | `frequency` | 2.7026 | 556,839 | 30,876,118 | 173.02 | 21.76x | 7.00 |
+| `65,536` (`512 x 128`) | `temporal-phase` | 2.4739 | 4,258 | 16,305,317 | 9.15 | 1.14x | 1.02 |
 
-: Temporal-phase vs. frequency and unordered relinking on Linux (`AMD Ryzen Threadripper PRO 7975WX`, Clang 18 + `ld.lld` 19.1.7) and Windows 11 x64 (`MSVC 19.52 /Gy` + `link 14.52 /ORDER`). {#tbl-bench-order-relink}
+: Linux x86-64 relink benchmarks (`AMD Ryzen Threadripper PRO 7975WX`, Clang 18 `-O2 -ffunction-sections` + `ld.lld 19.1.7 --symbol-ordering-file`, user-mode `perf stat` counters). {#tbl-bench-order-relink}
+
+| Handlers (`MSVC /ORDER`) | Linker layout | Median (`s`) | Non-empty `10 ms` epochs | Mean `ActivePages4K` | Mean `ScatterRatio` | Aligned `2 MiB` regions |
+|:---|:---|---:|---:|---:|---:|---:|
+| `8,192` (`32 x 256`) | `unordered` | 0.8562 | 210 | 67.78 | 20.85x | 1.00 |
+| `8,192` (`32 x 256`) | `frequency` | 0.9069 | 228 | 102.99 | 31.82x | 1.00 |
+| `8,192` (`32 x 256`) | `temporal-phase` | 0.8252 | 206 | 4.98 | 1.46x | 1.00 |
+| `16,384` (`32 x 512`) | `unordered` | 0.9631 | 242 | 71.57 | 11.10x | 1.00 |
+| `16,384` (`32 x 512`) | `frequency` | 1.1220 | 276 | 204.98 | 32.09x | 1.00 |
+| `16,384` (`32 x 512`) | `temporal-phase` | 0.8733 | 217 | 8.96 | 1.32x | 1.00 |
+| `65,536` (`512 x 128`) | `unordered` | 2.1554 | 1,235 | 16.12 | 1.47x | 4.85 |
+| `65,536` (`512 x 128`) | `frequency` | 2.3396 | 1,328 | 178.23 | 16.55x | 8.00 |
+| `65,536` (`512 x 128`) | `temporal-phase` | 2.1706 | 1,211 | 11.56 | 1.06x | 1.02 |
+
+: Windows 11 x64 relink wall times and `.phscope` virtual-page scatter (`MSVC 19.52 /Gy` + `link 14.52 /ORDER`). Hardware instruction-fetch PMU counters for these identical PE64 binaries appear in @tbl-bench-win-pmu. {#tbl-bench-order-win}
 
 To inspect hardware instruction-fetch counters on Windows 11 x64, the identical SHA-verified MSVC executables above were profiled on an `Intel Core i9-14900K` performance core using strict Windows Performance Recorder (`WPR` / [xperf]{.ph-term-tip data-ph-tip="xperf"}) context-switch PMU collection across 54 scored launches:
 
@@ -525,7 +531,7 @@ To inspect hardware instruction-fetch counters on Windows 11 x64, the identical 
 
 : Windows 11 x64 hardware PMU counters on `Intel Core i9-14900K` (P-core affinity, strict `WPR`/`xperf` thread switch-in/switch-out deltas). {#tbl-bench-win-pmu}
 
-Key observations and caveats from @tbl-bench-order-relink and @tbl-bench-win-pmu:
+Key observations and caveats from @tbl-bench-order-relink, @tbl-bench-order-win, and @tbl-bench-win-pmu:
 
 - On Linux `65,536`, `temporal-phase` shrinks mean active `4 KiB` pages per `10 ms` epoch from `171.77` (`22.26x` scatter) to `9.15` (`1.14x` scatter), cutting user-mode `iTLB-load-misses` from `29.17M` to `4,258` (`1.26x` faster than `unordered` and `1.09x` faster than `frequency`).
 - On Windows x64, flat `frequency` sorting actively *hurts* performance across all three sizes because interleaving equal-frequency handlers from different banks destroys object-declaration locality (`ScatterRatio` jumps from `1.47x` to `16.55x` on `65,536`, multiplying STLB hits by `34x`). `temporal-phase` beats `frequency` on every PMU counter at every size and cuts `L2` code reads by `92.0%` (`9.03M` to `726K`, `1.10x` wall speedup over `unordered` and `1.28x` over `frequency`) on `16,384`, whereas on the `65,536` Windows case `unordered` already starts at `1.47x` scatter so `unordered` and `temporal-phase` wall times tie within `A/A` run spread.
@@ -535,16 +541,16 @@ Key observations and caveats from @tbl-bench-order-relink and @tbl-bench-win-pmu
 
 Workload: C++17 query batch interpreter compiled with Clang 18 (`-O2 -std=c++17 -pthread -fprofile-generate -mllvm -vp-counters-per-site=80`, `LLVM_VP_MAX_NUM_VALS_PER_SITE=80`) on `AMD Ryzen Threadripper PRO 7975WX (Linux x86-64)`. Each worker thread runs a distinct schema loop visiting 64 virtual targets (`62` cold targets first, followed by two hot payload operators receiving `1,861` and `125` calls per `2,048`-op block; `16,777,216` virtual calls per thread, `536,870,912` calls at 32 threads).
 
-| `-fprofile-update` mode | Threads | Stock `compiler-rt` (`ms`) | `ph bolt icall-run` CLI (`ms`) | Direct linked shim (`ms`) | CLI speedup | Direct speedup | Post-PGO `-fprofile-use` promotions |
+| Counter update setting | Threads | Stock `compiler-rt` (`ms`) | `ph bolt icall-run` CLI (`ms`) | Direct linked shim (`ms`) | CLI speedup | Direct speedup | Post-PGO `-fprofile-use` promotions |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| `default` | 1 | 1,091.6 | 604.4 | 196.1 | 1.81x | 5.57x | 2 / 2 (byte-identical ELF) |
-| `default` | 8 | 1,168.0 | 594.3 | 205.5 | 1.97x | 5.68x | 16 / 16 (byte-identical ELF) |
-| `default` | 16 | 1,201.8 | 619.6 | 207.2 | 1.94x | 5.80x | 32 / 32 (byte-identical ELF) |
-| `default` | 32 | 1,273.7 | 657.6 | 250.3 | 1.94x | 5.09x | 64 / 64 (byte-identical ELF) |
-| `atomic` | 1 | 1,090.0 | 577.6 | 189.3 | 1.89x | 5.76x | 2 / 2 (byte-identical ELF) |
-| `atomic` | 8 | 1,268.4 | 834.4 | 437.2 | 1.52x | 2.90x | 16 / 16 (byte-identical ELF) |
-| `atomic` | 16 | 1,905.6 | 851.5 | 460.2 | 2.24x | 4.14x | 32 / 32 (byte-identical ELF) |
-| `atomic` | 32 | 2,305.4 | 863.1 | 477.4 | 2.67x | 4.83x | 64 / 64 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 1 | 1,091.6 | 604.4 | 196.1 | 1.81x | 5.57x | 2 / 2 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 8 | 1,168.0 | 594.3 | 205.5 | 1.97x | 5.68x | 16 / 16 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 16 | 1,201.8 | 619.6 | 207.2 | 1.94x | 5.80x | 32 / 32 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 32 | 1,273.7 | 657.6 | 250.3 | 1.94x | 5.09x | 64 / 64 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 1 | 1,090.0 | 577.6 | 189.3 | 1.89x | 5.76x | 2 / 2 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 8 | 1,268.4 | 834.4 | 437.2 | 1.52x | 2.90x | 16 / 16 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 16 | 1,905.6 | 851.5 | 460.2 | 2.24x | 4.14x | 32 / 32 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 32 | 2,305.4 | 863.1 | 477.4 | 2.67x | 4.83x | 64 / 64 (byte-identical ELF) |
 
 : Indirect-call value-profile training wall times (medians of six `ABC/CBA/...` permutations) and downstream `-fprofile-use -Rpass=pgo-icall-prom` parity. On a `4x` longer `32,768`-block default-mode batch (`2.15B` calls across 32 threads), `ph bolt icall-run` finishes in `1,415.7 ms` vs. `9,906.1 ms` stock (`7.00x` faster). {#tbl-bench-icall}
 
