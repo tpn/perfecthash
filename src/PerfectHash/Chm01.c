@@ -102,7 +102,7 @@ Return Value:
     BOOLEAN FileWorkStarted = FALSE;
     ULONGLONG SolveDeadline = 0;
     ULONG ReferenceCount;
-    BYTE NumberOfEvents;
+    ULONG NumberOfEvents;
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
     ULONG WaitResult;
@@ -199,6 +199,17 @@ Return Value:
         if (NumberOfGraphs == 0) {
             return E_INVALIDARG;
         }
+    }
+
+    //
+    // The prepare and save events are last in the context.  A solve with
+    // no file work can skip them in both reset loops.  Set the count here
+    // as early failures can reach cleanup before the first reset.
+    //
+
+    NumberOfEvents = GetNumberOfContextEvents(Context);
+    if (NoFileIo(Table)) {
+        NumberOfEvents -= TOTAL_NUMBER_OF_FILE_EVENTS;
     }
 
     //
@@ -419,8 +430,6 @@ Return Value:
     }
 
     Event = (PHANDLE)&Context->FirstEvent;
-
-    NumberOfEvents = GetNumberOfContextEvents(Context);
 
     for (Index = 0; Index < NumberOfEvents; Index++, Event++) {
 
@@ -1291,11 +1300,10 @@ ReleaseGraphs:
     }
 
     //
-    // Explicitly reset all events before returning.
+    // Reset the same set of events on success and failure.
     //
 
     Event = (PHANDLE)&Context->FirstEvent;
-    NumberOfEvents = GetNumberOfContextEvents(Context);
 
     for (Index = 0; Index < NumberOfEvents; Index++, Event++) {
 
