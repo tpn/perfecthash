@@ -1169,6 +1169,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                         ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_msbuild.py
                         $<TARGET_FILE:PerfectHash${mode}Exe> ${TEST_KEYS_FILE} ${name}
                 )
+                set_tests_properties(perfecthash.cli.msbuild.${name}
+                    PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
             endforeach()
         endif()
 

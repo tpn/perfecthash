@@ -9,6 +9,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+if not shutil.which("msbuild.exe"):
+    print("MSBuild is not on PATH")
+    sys.exit(77)
+
 exe, fixture, mode = sys.argv[1:]
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
