@@ -654,7 +654,7 @@ FreeRawDogCode(
     )
 {
     if (ARGUMENT_PRESENT(CodePointer) && *CodePointer) {
-        VirtualFree(*CodePointer, 0, MEM_RELEASE);
+        RawDogFreeExecutableBytes(*CodePointer);
         *CodePointer = NULL;
     }
 }

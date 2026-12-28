@@ -293,6 +293,37 @@ RawDogReprobeExecHintOnMismatch(
 }
 #endif
 
+//
+// The VA hint and the protection and release calls cover the entire
+// mapping. Only the entry and the emitted length escape to callers.
+//
+
+static
+SIZE_T
+RawDogMappingSize(
+    _In_ SIZE_T Length,
+    _In_ SIZE_T RuntimePageSize
+    )
+{
+    SIZE_T Prefix = RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+
+    if (Length > SIZE_MAX - Prefix - (RuntimePageSize - 1u)) {
+        return 0;
+    }
+    return ALIGN_UP(Prefix + Length, RuntimePageSize);
+}
+
+_Use_decl_annotations_
+VOID
+RawDogFreeExecutableBytes(
+    PBYTE Entry
+    )
+{
+    PBYTE Base = Entry - RAWDOG_CODE_PREFIX_SIZE(RawDogQueryRuntimePageSize());
+
+    VirtualFree(Base, 0, MEM_RELEASE);
+}
+
 _Use_decl_annotations_
 HRESULT
 RawDogFinalizeExecutableBytes(
@@ -306,6 +337,7 @@ RawDogFinalizeExecutableBytes(
     SIZE_T AllocSize;
     PVOID HintAddress = NULL;
     PBYTE Code;
+    PBYTE Entry;
     DWORD OldProtect = 0;
     BOOL Success;
 #if !defined(PH_WINDOWS)
@@ -325,10 +357,10 @@ RawDogFinalizeExecutableBytes(
     }
 
     RuntimePageSize = RawDogQueryRuntimePageSize();
-    if (Length > SIZE_MAX - (RuntimePageSize - 1u)) {
+    AllocSize = RawDogMappingSize(Length, RuntimePageSize);
+    if (!AllocSize) {
         return E_OUTOFMEMORY;
     }
-    AllocSize = ALIGN_UP(Length, RuntimePageSize);
 
 #if !defined(PH_WINDOWS)
     HintAddress = RawDogAcquireExecHint(RuntimePageSize,
@@ -363,7 +395,8 @@ RawDogFinalizeExecutableBytes(
         return E_OUTOFMEMORY;
     }
 
-    memcpy(Code, Bytes, Length);
+    Entry = Code + RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+    memcpy(Entry, Bytes, Length);
 
     Success = VirtualProtect(Code,
                              AllocSize,
@@ -381,7 +414,7 @@ RawDogFinalizeExecutableBytes(
     }
 
 #ifdef PH_WINDOWS
-    if (!FlushInstructionCache(GetCurrentProcess(), Code, Length)) {
+    if (!FlushInstructionCache(GetCurrentProcess(), Entry, Length)) {
         DWORD Error = GetLastError();
 
         if (ReportErrors) {
@@ -392,10 +425,10 @@ RawDogFinalizeExecutableBytes(
         return PH_E_SYSTEM_CALL_FAILED;
     }
 #elif defined(__GNUC__) || defined(__clang__)
-    __builtin___clear_cache((char *)Code, (char *)Code + Length);
+    __builtin___clear_cache((char *)Entry, (char *)Entry + Length);
 #endif
 
-    *CodeOut = Code;
+    *CodeOut = Entry;
     return S_OK;
 }
 
@@ -579,6 +612,7 @@ RawDogFinalizePilotCode(
     }
 #else
     PBYTE Code;
+    PBYTE Entry;
     PVOID HintAddress;
     SIZE_T Size;
     SIZE_T RuntimePageSize;
@@ -597,11 +631,11 @@ RawDogFinalizePilotCode(
     }
 
     RuntimePageSize = RawDogQueryRuntimePageSize();
-    if (Size > SIZE_MAX - (RuntimePageSize - 1u)) {
+    AllocSize = RawDogMappingSize(Size, RuntimePageSize);
+    if (!AllocSize) {
         errno = ENOMEM;
         return E_OUTOFMEMORY;
     }
-    AllocSize = ALIGN_UP(Size, RuntimePageSize);
     HintAddress = RawDogAcquireExecHint(RuntimePageSize,
                                         AllocSize,
                                         &ObservedState);
@@ -638,7 +672,8 @@ RawDogFinalizePilotCode(
                                     ObservedState,
                                     Code);
 
-    memcpy(Code, Buffer->Data, Size);
+    Entry = Code + RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize);
+    memcpy(Entry, Buffer->Data, Size);
     if (mprotect(Code, AllocSize, PROT_READ | PROT_EXEC) != 0) {
         Error = errno;
 
@@ -647,9 +682,9 @@ RawDogFinalizePilotCode(
         return PH_E_SYSTEM_CALL_FAILED;
     }
 #if defined(__GNUC__) || defined(__clang__)
-    __builtin___clear_cache((char *)Code, (char *)Code + Size);
+    __builtin___clear_cache((char *)Entry, (char *)Entry + Size);
 #endif
-    Out->Address = Code;
+    Out->Address = Entry;
 #endif
     Out->Size = Buffer->Length;
     Out->HasPrefetch = HasPrefetch;
@@ -714,7 +749,7 @@ RawDogFreePilotCode(
 #if defined(PH_WINDOWS)
     UNREFERENCED_PARAMETER(Size);
     if (Code != NULL) {
-        VirtualFree(Code, 0, MEM_RELEASE);
+        RawDogFreeExecutableBytes(Code);
     }
 #else
     SIZE_T RuntimePageSize;
@@ -725,10 +760,11 @@ RawDogFreePilotCode(
     }
 
     RuntimePageSize = RawDogQueryRuntimePageSize();
-    FreeSize = (Size <= SIZE_MAX - (RuntimePageSize - 1u))
-        ? ALIGN_UP(Size, RuntimePageSize)
-        : Size;
-    munmap(Code, FreeSize);
+    FreeSize = RawDogMappingSize(Size, RuntimePageSize);
+    if (FreeSize) {
+        munmap((PBYTE)Code - RAWDOG_CODE_PREFIX_SIZE(RuntimePageSize),
+               FreeSize);
+    }
 #endif
 }
 
@@ -2883,7 +2919,7 @@ X64FinalizeWinExecutableCode(
 
     RuntimeFn = (PRUNTIME_FUNCTION)UnwindEntry;
     if (RuntimeFn->EndAddress != 0u) {
-        VirtualFree(Code, 0, MEM_RELEASE);
+        RawDogFreeExecutableBytes(Code);
         return PH_E_INVARIANT_CHECK_FAILED;
     }
     RuntimeFn->BeginAddress = 0u;
@@ -2893,7 +2929,7 @@ X64FinalizeWinExecutableCode(
         RuntimeFn->BeginAddress = 0u;
         RuntimeFn->EndAddress = 0u;
         RuntimeFn->UnwindData = 0u;
-        VirtualFree(Code, 0, MEM_RELEASE);
+        RawDogFreeExecutableBytes(Code);
         return PH_E_SYSTEM_CALL_FAILED;
     }
 

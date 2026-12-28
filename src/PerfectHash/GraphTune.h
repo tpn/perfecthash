@@ -711,11 +711,13 @@ GraphTuneFinalists(
     Result = S_OK;
 
 Cleanup:
+#ifdef PH_HAS_RAWDOG_JIT
     for (Index = 0; Index < Count; Index++) {
         if (Code[Index]) {
-            VirtualFree(Code[Index], 0, MEM_RELEASE);
+            RawDogFreeExecutableBytes(Code[Index]);
         }
     }
+#endif
     if (Probes) {
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Probes));
     }
