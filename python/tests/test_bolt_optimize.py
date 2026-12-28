@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import json
+import platform
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +17,7 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from perfecthash.bolt import optimize, verify
+from perfecthash.bolt import optimize, profiles, verify
 from perfecthash.bolt.elf_symbols import read_symbols
 from perfecthash.ui.phscope_io import (
     FunctionRecord,
@@ -84,8 +86,9 @@ def test_capture_and_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         if cmd[0] == "optimizer":
             assert cmd[1] == str(binary)
             assert Path(cmd[2].removeprefix("-data=")).read_bytes() == b"profile"
-            assert cmd[3:6] == [
+            assert cmd[3:7] == [
                 "-reorder-functions=cdsort",
+                "-infer-fall-throughs",
                 "-reorder-blocks=ext-tsp",
                 "-split-functions",
             ]
@@ -201,9 +204,17 @@ def test_verify_scatter(tmp_path: Path) -> None:
     report = json.loads(result.stdout)
     assert report["mean_active_pages_4k"]["after"] == 1
     assert report["mean_scatter_ratio"]["delta_percent"] < 0
+    before = a.rename(tmp_path / "before")
+    after = b.rename(tmp_path / "after")
+    result = runner.invoke(app, ["verify", str(before), str(after)])
+    assert result.exit_code == 0 and json.loads(result.stdout) == report
+    after.write_bytes(b"other")
+    assert runner.invoke(app, ["verify", str(before), str(after)]).exit_code == 2
 
 
-def test_real_rewrite_and_execution(tmp_path: Path) -> None:
+def test_real_rewrite_and_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tool = shutil.which("llvm-bolt") or shutil.which("llvm-bolt-19")
     if not tool:
         pytest.skip("llvm-bolt is not installed")
@@ -264,6 +275,79 @@ main(
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["records"] == 1
     assert output.read_bytes() != binary.read_bytes()
+    if native:
+        subprocess.run([output], check=True)
+
+    if not native or platform.machine() == "x86_64":
+        _check_taken_branches(tmp_path, monkeypatch, compiler, tool, native)
+
+
+def _check_taken_branches(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    compiler: list[str],
+    tool: str,
+    native: bool,
+) -> None:
+    """A never-taken guard must not push the entire hot body into cold text."""
+    binary, output, trace = root / "guard", root / "rewrite", root / "events"
+    subprocess.run(
+        [*compiler, "-Wl,--emit-relocs", "-x", "assembler", "-", "-o", binary],
+        input=b""".text
+.globl main
+.type main,@function
+main:
+    xor %edi, %edi
+    call Step
+    ret
+.size main, .-main
+.globl Step
+.type Step,@function
+Step:
+    test %edi, %edi
+    js Failure
+    mov %edi, %eax
+    .rept 16
+    add %edi, %eax
+    .endr
+    ret
+.size Step, .-Step
+.globl Failure
+.type Failure,@function
+Failure:
+    ud2
+.size Failure, .-Failure
+.section .note.GNU-stack,"",@progbits
+""",
+        check=True,
+    )
+    symbols = read_symbols(binary)
+    index = {s.name: i for i, s in enumerate(symbols)}
+    main, step = index["main"], index["Step"]
+    # Only the call and return were taken. The guard's fall-through
+    # count must be inferred by the optimizer, without requiring a PMU.
+    edge = struct.Struct("@IIIIQQ")
+    edges = edge.pack(main, 2, step, 0, 100, 0)
+    edges += edge.pack(step, symbols[step].size - 1, main, 7, 100, 0)
+    trace.write_bytes(b"PERFILE2")
+    monkeypatch.setattr(
+        profiles, "_perf", lambda *args: profiles.Profile(symbols, (), edges)
+    )
+    result = runner.invoke(
+        app,
+        [
+            "optimize",
+            str(binary),
+            "-o",
+            str(output),
+            "--perf-data",
+            str(trace),
+            "--llvm-bolt",
+            tool,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert next(s.size for s in read_symbols(output) if s.name == "Step") >= 32
     if native:
         subprocess.run([output], check=True)
 

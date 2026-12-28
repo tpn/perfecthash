@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 import typer
 
@@ -40,7 +40,10 @@ def fdata(
     """Convert uncompressed perf.data or .phscope to BOLT text for an ELF.
 
     Use the recorded executable at its original path for perf.data.
+    LBR profiles contain taken branches within the image. Pass
+    -infer-fall-throughs to llvm-bolt before block reordering or splitting.
     Scope and IP-only captures provide function weights at offset zero.
+    Use those profiles for function ordering only.
     """
     with command_errors():
         if require_nogil:
@@ -58,9 +61,9 @@ def order(
     source: Path,
     binary: Binary,
     output: Output,
-    format: Annotated[Literal["lld", "msvc", "gold"], typer.Option()] = "lld",
+    format: Annotated[str, typer.Option(help="lld, msvc, or gold")] = "lld",
     strategy: Annotated[
-        Literal["temporal-phase", "frequency"], typer.Option()
+        str, typer.Option(help="temporal-phase or frequency")
     ] = "temporal-phase",
     strip_leading_underscore: Annotated[
         bool,
@@ -83,7 +86,7 @@ def order(
             require_free_threading("Temporal ordering")
         check_output(output, source, binary)
         threads = default_worker_threads(workers)
-        profile = load_profile(source, binary, threads)
+        profile = load_profile(source, binary, threads, mode=strategy)
         lines = order_symbols(
             profile,
             strategy,

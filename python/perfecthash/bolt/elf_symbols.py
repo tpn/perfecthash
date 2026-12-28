@@ -8,7 +8,8 @@ import mmap
 import struct
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 _SECTION = struct.Struct("<IIQQQQIIQQ")
@@ -21,7 +22,10 @@ class Symbol:
     va: int
     size: int
     bolt_name: str
-    aliases: tuple[str, ...] = ()
+    aliases: tuple[tuple[str, str], ...] = ()
+
+    def spellings(self) -> tuple[tuple[str, str], ...]:
+        return ((self.name, self.bolt_name), *self.aliases)
 
 
 def read_symbols(binary: Path) -> tuple[Symbol, ...]:
@@ -65,22 +69,23 @@ def _functions(image: mmap.mmap) -> tuple[Symbol, ...]:
     other_locals: dict[str, list[int]] = defaultdict(list)
     for at in range(pos, pos + size, _SYMBOL.size):
         index, info, _, section, va, size = _SYMBOL.unpack_from(image, at)
-        if not index or not va or info & 15 == 4:  # STT_FILE
+        if not index or info & 15 == 4:  # STT_FILE
             continue
         flags = sections[section][2] if 0 < section < count else 0
         if not (flags & 2 or section == 0xFFF1):  # SHF_ALLOC or SHN_ABS
             continue
         function = info & 15 in (2, 10) and flags & 4
         local = info >> 4 == 0
-        if not function and not local:
+        if not function and (not local or not va):
             continue
         stop = image.find(b"\0", start + index, end)
         if stop < 0:
             raise ValueError("invalid ELF symbol name")
-        name = image[start + index : stop].decode()
+        raw = image[start + index : stop]
         if not function:
-            other_locals[name].append(va)
+            other_locals[raw.decode(errors="surrogateescape")].append(va)
             continue
+        name = raw.decode()
         if not name or "\n" in name or "\r" in name:
             raise ValueError("invalid ELF function name")
         section_end = sections[section][3] + sections[section][5]
@@ -94,27 +99,47 @@ def _functions(image: mmap.mmap) -> tuple[Symbol, ...]:
         addresses.sort()
     entries.sort(key=lambda entry: entry[0])
     serial: Counter[str] = Counter()
-    functions: dict[int, Symbol] = {}
-    for i, (va, name, size, local, end) in enumerate(entries):
-        unique = "PG" + name if name.startswith(".L") else name
-        if local:
-            serial[unique] += 1
-            prior = bisect_left(other_locals.get(name, []), va)
-            unique = f"{unique}/{serial[unique] + prior}"
-        if not size:
-            if i + 1 < len(entries):
-                end = min(end, entries[i + 1][0])
-            size = max(1, end - va)
-        previous = functions.get(va)
-        if previous is None:
-            functions[va] = Symbol(name, va, size, unique)
-        else:
-            # ICF and weak aliases can expose several spellings of one VA.
-            functions[va] = replace(
-                previous,
-                size=max(size, previous.size),
-                aliases=(*previous.aliases, name, unique),
-            )
+    functions = []
+    position = 0
+    for va, group in groupby(entries, key=lambda entry: entry[0]):
+        names = []
+        extent = 0
+        end = entries[position][4]
+        for _, name, size, local, _ in group:
+            position += 1
+            unique = "PG" + name if name.startswith(".L") else name
+            if local:
+                serial[unique] += 1
+                prior = bisect_left(other_locals.get(name, []), va)
+                unique = f"{unique}/{serial[unique] + prior}"
+            names.append((name, unique))
+            extent = max(extent, size)
+        # An unsized alias must not expand a known function into padding.
+        if not extent:
+            if position < len(entries):
+                end = min(end, entries[position][0])
+            extent = max(1, end - va)
+        primary, unique = names[0]
+        functions.append(Symbol(primary, va, extent, unique, tuple(names[1:])))
     if not functions:
         raise ValueError("no ELF function symbols found, use an unstripped binary")
-    return tuple(functions.values())
+    return tuple(functions)
+
+
+def executable_pages(binary: Path) -> set[int]:
+    """Possible link-time mapping starts of executable ELF64 PT_LOADs."""
+    with binary.open("rb") as stream:
+        header = stream.read(64)
+        offset = struct.unpack_from("<Q", header, 32)[0]
+        stride, count = struct.unpack_from("<HH", header, 54)
+        if not count:
+            return set()
+        if stride != 56 or offset + stride * count > binary.stat().st_size:
+            raise ValueError("invalid ELF program headers")
+        stream.seek(offset)
+        pages = set()
+        for _ in range(count):
+            kind, flags, _, va = struct.unpack_from("<IIQQ", stream.read(stride))
+            if kind == 1 and flags & 1:
+                pages.add(va & ~4095)
+        return pages

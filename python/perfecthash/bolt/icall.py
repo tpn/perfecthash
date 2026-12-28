@@ -121,10 +121,16 @@ def icall_run(
         shim = _library(library)
         child["LD_PRELOAD"] = f"{shim} {child.get('LD_PRELOAD', '')}".rstrip()
         pattern = child.setdefault("LLVM_PROFILE_FILE", "default_%m.profraw")
-        before = _profiles(pattern)
+        try:
+            before = _profiles(pattern)
+        except OSError as exc:
+            typer.echo(f"Profile statistics unavailable: {exc}", err=True)
+            before = None
         code = subprocess.run(command, env=child).returncode
     if code:
         raise typer.Exit(code if code > 0 else 128 - code)
+    if before is None:
+        return
     try:
         changed = _profiles(pattern).items() - before.items()
         if not changed:

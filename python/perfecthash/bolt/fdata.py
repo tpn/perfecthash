@@ -62,7 +62,7 @@ def format_profile(profile: Profile, workers: int) -> tuple[int, list[bytes]]:
 def convert(source: Path, binary: Path, output: Path, workers: int) -> int:
     """Write a deterministic .fdata file and return the number of records."""
     check_output(output, source, binary)
-    profile = load_profile(source, binary, workers, temporal=False)
+    profile = load_profile(source, binary, workers, mode="fdata")
     records, chunks = format_profile(profile, workers)
     with output.open("wb") as stream:
         stream.writelines(chunks)

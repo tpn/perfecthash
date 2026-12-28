@@ -15,6 +15,7 @@ from perfecthash import _telemetry
 from perfecthash._freethreading import is_gil_enabled
 from perfecthash.bolt.elf_symbols import Symbol, read_symbols
 from perfecthash.bolt.fdata import convert, format_profile
+from perfecthash.bolt.order import order_symbols
 from perfecthash.bolt.profiles import Profile, load_profile
 from perfecthash.cli import app
 from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord, ScopeArtifact
@@ -181,6 +182,7 @@ def test_perf_mmap(tmp_path: Path, base: int, lbr: bool) -> None:
     attr = struct.pack("<II16xQ40xQ16x", 0, 80, (2048 if lbr else 1) | 4, 17)
     trace.write_bytes(header + attr + data)
     assert load_profile(trace, binary, 2).epochs == ({2: 1}, {2: 1})
+    assert load_profile(trace, binary, 2, mode="frequency").epochs == ({2: 2},)
     for workers in (1, 4):
         assert convert(trace, binary, output, workers) == 1
         assert output.read_bytes() == (
@@ -226,6 +228,9 @@ def test_recorded_elf_alias(tmp_path: Path) -> None:
     scope.write(trace)
     assert convert(trace, binary, output, 1) == 1
     assert output.read_bytes() == b"no_lbr\n1 local/2 0 13\n"
+    profile = load_profile(trace, binary, 2)
+    assert order_symbols(profile, "frequency", "lld", 2) == ["main"]
+    assert order_symbols(profile, "temporal-phase", "gold", 2) == [".text.main"]
 
 
 def test_local_object_consumes_bolt_number(tmp_path: Path) -> None:
@@ -236,3 +241,61 @@ def test_local_object_consumes_bolt_number(tmp_path: Path) -> None:
     struct.pack_into("<IBBHQQ", data, 512 + 3 * 24, 1, 1, 0, 1, 96, 8)
     binary.write_bytes(data)
     assert [s.bolt_name for s in read_symbols(binary)] == ["local/2", "local/3"]
+
+
+@pytest.mark.parametrize("size_first", [True, False])
+def test_unknown_size_alias_does_not_extend_range(
+    tmp_path: Path, size_first: bool
+) -> None:
+    binary = tmp_path / "demo"
+    _elf(binary, 0)
+    data = bytearray(binary.read_bytes())
+    for i, size in enumerate((9, 0) if size_first else (0, 9), 1):
+        struct.pack_into("<QQ", data, 512 + i * 24 + 8, 128, size)
+    binary.write_bytes(data)
+    assert [s.size for s in read_symbols(binary)] == [9, 32]
+
+
+def test_mapping_start_is_not_image_bias(tmp_path: Path) -> None:
+    binary, trace, output = (tmp_path / n for n in ("demo", "capture", "out"))
+    _elf(binary, 0)
+    data = bytearray(binary.read_bytes())
+    struct.pack_into("<Q", data, 64 + 16, 0x1000)
+    struct.pack_into("<QQ", data, 64 + 32, 0x2000, 0x2000)
+    struct.pack_into("<QQQ", data, 320 + 16, 0x1000, 128, 0x2000)
+    for i, va in enumerate((0x1100, 0x2100, 0x2200), 1):
+        struct.pack_into("<Q", data, 512 + i * 24 + 8, va)
+    binary.write_bytes(data)
+    # The recorded mapping starts one page above the PIE load bias.
+    scope = ScopeArtifact(
+        [ModuleRecord(0x70001000, 0x2000, "demo")],
+        [FunctionRecord(0x70002100, 32, 0, "local")],
+        flags=2,
+    )
+    scope.append_epoch([3])
+    scope.write(trace)
+    assert convert(trace, binary, output, 1) == 1
+    assert output.read_bytes() == b"no_lbr\n1 local/2 0 3\n"
+    scope.flags = 0
+    scope.write(trace)
+    with pytest.raises(ValueError, match="load bias"):
+        convert(trace, binary, output, 1)
+
+
+def test_module_paths_and_zero_va(tmp_path: Path) -> None:
+    binary, trace, output = (tmp_path / n for n in ("demo", "capture", "out"))
+    _elf(binary, 0)
+    data = bytearray(binary.read_bytes())
+    struct.pack_into("<Q", data, 320 + 16, 0)
+    struct.pack_into("<Q", data, 320 + 32, 256)
+    struct.pack_into("<Q", data, 512 + 3 * 24 + 8, 0)
+    binary.write_bytes(data)
+    assert read_symbols(binary)[0].va == 0
+    scope = ScopeArtifact(
+        [ModuleRecord(0, 1024, "/other/demo"), ModuleRecord(0, 1024, str(binary))],
+        [FunctionRecord(0, 32, 0, "main"), FunctionRecord(0, 32, 1, "main")],
+    )
+    scope.append_epoch([5, 8])
+    scope.write(trace)
+    assert convert(trace, binary, output, 1) == 1
+    assert output.read_bytes() == b"no_lbr\n1 main 0 8\n"

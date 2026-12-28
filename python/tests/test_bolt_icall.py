@@ -171,3 +171,15 @@ def test_clang_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert run.exit_code == 0 and "indirect-calls=80000" in run.output
     assert profile.is_file() and not Path("inherited.profraw").exists()
+
+
+def test_stats_discovery_is_optional() -> None:
+    with (
+        patch.object(icall, "_library", return_value=Path("shim.so")),
+        patch.object(icall, "_profiles", side_effect=PermissionError("scan")),
+        patch.object(subprocess, "run") as run,
+    ):
+        run.return_value.returncode = 0
+        result = runner.invoke(app, ["icall-run", "--", "program"])
+    assert result.exit_code == 0 and "statistics unavailable" in result.output
+    run.assert_called_once()

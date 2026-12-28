@@ -26,7 +26,11 @@ Run = Annotated[
     str | None,
     typer.Option(
         "--run",
-        help="POSIX-quoted arguments, or a command using {binary}. No shell.",
+        help=(
+            "POSIX-quoted arguments or a command using {binary}. No shell. "
+            "A leading binary name or path is optional. Use '{binary} name' "
+            "to pass the binary name as an argument."
+        ),
     ),
 ]
 Rounds = Annotated[int, typer.Option("--rounds", min=1, help="A/B/B/A repetitions.")]
@@ -189,7 +193,11 @@ def verify(
 ) -> None:
     """Compare two executables (paired median speedup), or two .phscope traces."""
     with command_errors():
-        if before.suffix == ".phscope" or after.suffix == ".phscope":
+        with before.open("rb") as first, after.open("rb") as second:
+            traces = (first.read(8) == b"PHSCOPE1", second.read(8) == b"PHSCOPE1")
+        if any(traces) and not all(traces):
+            raise ValueError("Cannot compare a trace with an executable")
+        if all(traces):
             if run is not None or perf_bin or rounds != 1 or no_pmu:
                 raise ValueError("Execution options require executable inputs")
             summary = _scatter(before, after)

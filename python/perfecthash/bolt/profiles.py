@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -15,9 +15,10 @@ from perfecthash._freethreading import ParallelChunkExecutor
 from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord, ScopeArtifact
 
 from .elf_symbols import Symbol as Symbol
-from .elf_symbols import read_symbols
+from .elf_symbols import executable_pages, read_symbols
 
 _PERIOD = 10_000_000
+_EXACT_HOOK = 1 << 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +28,7 @@ class Profile:
     edges: bytes
 
 
-def _perf(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
+def _perf(source: Path, binary: Path, workers: int, mode: str) -> Profile:
     symbols = read_symbols(binary)
     epochs: list[Mapping[int, int]] = []
     # No epoch materialization on the branch-only fdata path. The native
@@ -37,13 +38,13 @@ def _perf(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
             (s.va for s in symbols), byte_sizes=(s.size for s in symbols)
         ) as index,
         native.TelemetrySession(
-            index, epoch_period_ns=_PERIOD if temporal else 0
+            index, epoch_period_ns=_PERIOD if mode == "temporal-phase" else 0
         ) as session,
     ):
         edges = native.ingest_perf_data(
             session, source, module_path=binary.resolve(), workers=workers
         )
-        if temporal or not edges:
+        if mode != "fdata" or not edges:
             epoch = session.poll_epoch()
             if epoch is None:
                 # Untimed profiles and period=0 require explicit retirement.
@@ -70,11 +71,18 @@ def _pe64(binary: Path) -> bool:
 
 
 def _module(scope: ScopeArtifact, binary: Path, pe: bool) -> int:
-    candidates = []
-    for i, module in enumerate(scope.modules):
-        name = module.name.replace("\\", "/").rsplit("/", 1)[-1]
-        if name == binary.name or (pe and name.casefold() == binary.name.casefold()):
-            candidates.append(i)
+    def key(name: str) -> str:
+        name = name.replace("\\", "/")
+        return name.casefold() if pe else name
+
+    paths = {key(str(binary.absolute())), key(str(binary.resolve()))}
+    basenames = {path.rsplit("/", 1)[-1] for path in paths}
+    names = [key(module.name) for module in scope.modules]
+    candidates = [i for i, name in enumerate(names) if name in paths]
+    if not candidates:
+        candidates = [
+            i for i, name in enumerate(names) if name.rsplit("/", 1)[-1] in basenames
+        ]
     if not candidates and len(scope.modules) == 1 and not scope.modules[0].name:
         return 0
     if len(candidates) != 1:
@@ -83,21 +91,24 @@ def _module(scope: ScopeArtifact, binary: Path, pe: bool) -> int:
 
 
 def _elf_translation(
+    binary: Path,
     module: ModuleRecord,
     functions: tuple[FunctionRecord, ...],
     symbols: tuple[Symbol, ...],
+    exact_hook: bool,
 ) -> dict[int, int]:
     """Establish one load bias for the module, including duplicate local names."""
     address = {s.va: i for i, s in enumerate(symbols)}
     names: dict[str, int] = {}
     for i, symbol in enumerate(symbols):
-        for name in (symbol.name, symbol.bolt_name, *symbol.aliases):
-            if names.setdefault(name, i) != i:
-                names[name] = -1
+        for pair in symbol.spellings():
+            for name in pair:
+                if names.setdefault(name, i) != i:
+                    names[name] = -1
 
-    # Unique names anchor relocated subsets. In their absence, BaseVa may
-    # be the loader base OR the first indexed function (native captures).
-    # Only infer the latter from a complete matching address sequence.
+    # Unique names anchor relocated subsets. Otherwise BaseVa may be
+    # the loader base, a mapped executable segment (HookShim), or the
+    # first indexed function (native). Reject ambiguous translations.
     biases = {
         f.entry_va - symbols[i].va
         for f in functions
@@ -108,11 +119,25 @@ def _elf_translation(
         biases.add(0)
         if module.base_va < first:
             biases.add(module.base_va)
-        elif module.base_va == first and len(functions) == len(symbols):
+        if module.base_va and module.base_va % 4096 == 0:
+            mapped = {module.base_va - va for va in executable_pages(binary)}
+            if exact_hook and mapped:
+                # HookShim records /proc/self/maps, even when subtracting
+                # BaseVa alone would match a different same-named local.
+                biases = mapped
+            else:
+                biases.update(mapped)
+        if module.base_va == first and len(functions) == len(symbols):
             biases.add(first - symbols[0].va)
-        biases = {
-            b for b in biases if all(f.entry_va - b in address for f in functions)
-        }
+
+        def matches(fn: FunctionRecord, bias: int) -> bool:
+            ordinal = address.get(fn.entry_va - bias)
+            return ordinal is not None and (
+                not fn.symbol
+                or any(fn.symbol in pair for pair in symbols[ordinal].spellings())
+            )
+
+        biases = {b for b in biases if all(matches(f, b) for f in functions)}
     if len(biases) != 1:
         raise ValueError("cannot determine a consistent ELF load bias for capture")
     bias = biases.pop()
@@ -122,18 +147,14 @@ def _elf_translation(
         if ordinal is None:
             continue
         symbol = symbols[ordinal]
-        if not fn.symbol or fn.symbol in (
-            symbol.name,
-            symbol.bolt_name,
-            *symbol.aliases,
-        ):
+        if not fn.symbol or any(fn.symbol in pair for pair in symbol.spellings()):
             translation[row] = ordinal
     return translation
 
 
-def _scope(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
+def _scope(source: Path, binary: Path, workers: int, mode: str) -> Profile:
     pe = _pe64(binary)
-    if pe and not temporal:
+    if pe and mode == "fdata":
         raise ValueError("BOLT fdata requires an ELF binary")
     with ScopeArtifact.open(source) as scope:
         module = _module(scope, binary, pe)
@@ -149,7 +170,21 @@ def _scope(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
             translation = {start + i: i for i, s in enumerate(symbols) if s.name}
         else:
             symbols = read_symbols(binary)
-            translation = _elf_translation(record, functions, symbols)
+            translation = _elf_translation(
+                binary, record, functions, symbols, bool(scope.flags & _EXACT_HOOK)
+            )
+            if mode != "fdata":
+                # A folded function can be ordered by its recorded alias
+                # even if the canonical BOLT profile uses a different name.
+                selected = list(symbols)
+                for row, ordinal in translation.items():
+                    name = scope.functions[row].symbol
+                    symbol = symbols[ordinal]
+                    for raw, unique in symbol.aliases:
+                        if name in (raw, unique):
+                            selected[ordinal] = replace(symbol, name=raw)
+                            break
+                symbols = tuple(selected)
 
         def translate(epoch: int) -> Mapping[int, int]:
             row: Counter[int] = Counter()
@@ -164,16 +199,18 @@ def _scope(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
 
 
 def load_profile(
-    source: Path, binary: Path, workers: int, *, temporal: bool = True
+    source: Path, binary: Path, workers: int, *, mode: str = "temporal-phase"
 ) -> Profile:
     if not 1 <= workers <= 64:
         raise ValueError("expected 1 to 64 workers")
+    if mode not in ("fdata", "frequency", "temporal-phase"):
+        raise ValueError(f"unknown profile mode: {mode}")
     with source.open("rb") as stream:
         magic = stream.read(8)
     if magic == b"PERFILE2":
-        profile = _perf(source, binary, workers, temporal)
+        profile = _perf(source, binary, workers, mode)
     elif magic == b"PHSCOPE1":
-        profile = _scope(source, binary, workers, temporal)
+        profile = _scope(source, binary, workers, mode)
     else:
         raise ValueError("expected uncompressed perf.data or PHSCOPE1 input")
     if not profile.edges and not any(profile.epochs):

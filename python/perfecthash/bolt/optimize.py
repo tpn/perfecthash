@@ -37,7 +37,9 @@ def optimize(
 ) -> None:
     """Rewrite an ELF from perf.data or .phscope, or capture LBR with --run.
 
-    With an existing profile, --run supplies arguments for --verify only.
+    Use an unstripped binary linked with --emit-relocs and LLVM BOLT 19
+    or compatible. With an existing profile, --run supplies arguments
+    for --verify only.
     """
     with command_errors(), tempfile.TemporaryDirectory() as directory:
         if require_nogil:
@@ -79,7 +81,11 @@ def optimize(
             weights_only = stream.readline() == b"no_lbr\n"
         layout = ["-reorder-functions=cdsort"]
         if not weights_only:
-            layout.extend(["-reorder-blocks=ext-tsp", "-split-functions"])
+            # LBR records taken branches. Have LLVM infer unrecorded
+            # fall-through counts from the CFG before splitting hot code.
+            layout.extend(
+                ["-infer-fall-throughs", "-reorder-blocks=ext-tsp", "-split-functions"]
+            )
         # Stage beside the destination so $ORIGIN dependencies still resolve.
         with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as handle:
             staged = Path(handle.name)
