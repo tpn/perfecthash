@@ -4016,8 +4016,13 @@ X64EmitPilotBuckets(
 //
 // The legacy emitter accepts a direct ISA cap. Check OS support even
 // when the caller did not use RawDogPilotIsa's XCR0-gated selection.
+// Query CPUID directly on POSIX so static consumers on Intel macOS
+// need no compiler runtime CPU model symbol.
 //
 
+#if !defined(PH_WINDOWS)
+__attribute__((target("xsave")))
+#endif
 static
 PERFECT_HASH_JIT_MAX_ISA_ID
 X64PilotAesIsa(
@@ -4030,9 +4035,21 @@ X64PilotAesIsa(
     const BOOL Avx512 =
         IsProcessorFeaturePresent(PF_AVX512F_INSTRUCTIONS_AVAILABLE);
 #else
-    const int Avx = __builtin_cpu_supports("avx");
-    const int Avx2 = __builtin_cpu_supports("avx2");
-    const int Avx512 = __builtin_cpu_supports("avx512f");
+    unsigned Eax, Ebx, Ecx, Edx;
+    ULONGLONG Xcr0;
+    BOOLEAN Avx;
+    BOOLEAN Avx2;
+    BOOLEAN Avx512;
+
+    if (!__get_cpuid(1, &Eax, &Ebx, &Ecx, &Edx) ||
+        !(Ecx & bit_OSXSAVE) || !(Ecx & bit_AVX)) {
+        return PerfectHashJitMaxIsaAuto;
+    }
+    Xcr0 = _xgetbv(0);
+    Avx = (Xcr0 & 0x6) == 0x6;
+    Avx2 = __get_cpuid_count(7, 0, &Eax, &Ebx, &Ecx, &Edx) &&
+           (Ebx & bit_AVX2);
+    Avx512 = Avx2 && (Xcr0 & 0xE6) == 0xE6 && (Ebx & bit_AVX512F);
 #endif
 
     if (!Avx || Isa < PerfectHashJitMaxIsaAvx ||
