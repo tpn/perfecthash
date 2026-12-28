@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from threading import Event, Timer
 from types import SimpleNamespace
@@ -47,6 +48,39 @@ def test_studio_cli(monkeypatch: pytest.MonkeyPatch, args: list[str]) -> None:
 def test_attach_needs_target(args: list[str]) -> None:
     result = runner.invoke(app, ["scope", "attach", *args])
     assert result.exit_code == 2 and "--pid" in result.output
+
+
+@pytest.mark.parametrize(
+    "args", [["--save", "test.phscope"], ["--mode", "pss"], ["--duration-s", "1"]]
+)
+def test_picker_rejects_fixed_capture_options(
+    args: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "serve", Mock())
+    result = runner.invoke(app, ["scope", "attach", "--web", *args])
+    assert result.exit_code == 2 and "--pid" in result.output
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux shim")
+def test_shim_rejects_unsupported_options() -> None:
+    for opts in (
+        capture.Options("hook", symbol_filter="main"),
+        capture.Options("hook", counter_mode="striped"),
+        capture.Options("hook", granularity="entry_exit"),
+    ):
+        with pytest.raises(ValueError):
+            capture.capture(opts, Display(), command=["app"])
+
+
+@pytest.mark.parametrize("backend", ["pss", "perf"])
+def test_studio_sampling_uses_all_symbols(
+    backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Mock()
+    controller = LiveScopeTargetController()
+    monkeypatch.setattr(controller, "_start", start)
+    controller.start_capture(CaptureConfigRequest(42, backend), Mock())
+    assert start.call_args.args[1].max_functions is None
 
 
 @pytest.mark.parametrize("command", ["run", "attach"])
@@ -216,9 +250,12 @@ def test_live_hook_controller(
     target = Mock()
     target.alive.side_effect = lambda: not exited.is_set()
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
+    process = replace(process, is_attachable=False)
+    row = controller.list_processes()[0]
+    assert row.attachable and not row.hook_eligible
     hook = Mock()
     hook.poll.return_value = native.WinHookStatus(
-        0, 0, 2, 1, 0, (0, 1, 0, 0, 0, 0, 0, 0), 1, 12, 3, 50, 0, 1, 1, 0, 0, (12, 0)
+        0, 0, 2, 1, 0, (0, 1, 0, 0, 0, 0, 0, 0), 1, 12, 3, 50, 0, 1, 1, 1, 7, (12, 0)
     )
     hook.read_durations.return_value = {0: native.FunctionDurationStat(4, 60, 20)}
     start = Mock(return_value=hook)
@@ -234,8 +271,27 @@ def test_live_hook_controller(
             prefix + "/pdb",
             {"module_path": path.upper(), "pdb_path": "manual.pdb", "force": True},
         )
-        row = _api(server, prefix + "/modules")["modules"][0]
-        assert row["resolved_pdb_path"] == "manual.pdb" and row["codeview_age"] == 4
+        with monkeypatch.context() as scoped:
+            scoped.setattr(
+                native,
+                "resolve_module_symbols_win",
+                Mock(
+                    return_value=native.ModuleSymbolResolution(
+                        native.PDB_STATUS_MISMATCH, "", ()
+                    )
+                ),
+            )
+            _api(
+                server,
+                prefix + "/pdb",
+                {"module_path": path, "pdb_path": "bad.pdb"},
+                expected=400,
+            )
+        summary = _api(server, prefix + "/modules")["modules"][0]
+        assert (
+            summary["resolved_pdb_path"] == "manual.pdb"
+            and summary["codeview_age"] == 4
+        )
         assert controller.list_modules(pid + 1)[0].pdb_status == "missing"
         request = {
             "pid": pid,
@@ -248,6 +304,7 @@ def test_live_hook_controller(
             "too_small": 1
         }
         assert status["ring_drops"] == 3 and status["last_drain_ns"] == 50
+        assert status["registration_drops"] == 7 and status["saturated_counts"] >= 1
         assert tuple(start.call_args.args[1]) == (
             (images[0].start + 0x1030, 16, 0),
             (images[0].start + 0x10F0, 3, 1),
@@ -280,19 +337,94 @@ def test_live_hook_controller(
             expected=400,
         )
         assert server.artifact is replay and controller.top_durations(1) == [stat]
+        poll = hook.poll.return_value
+        hook.poll.return_value = replace(poll, hooked_functions=0)
+        failed = _api(server, "capture/start", request, expected=409)
+        assert "too_small" in failed["error"] and server.artifact is replay
+        hook.poll.return_value = poll
+        hook.stop.reset_mock()
         _api(server, "capture/start", request)
         exited.set()
         deadline = time.monotonic() + 5
         while controller.capture_status().active and time.monotonic() < deadline:
             time.sleep(0.01)
         assert controller.capture_status().message == "Target exited"
-        assert hook.stop.call_count == 2
+        assert controller.capture_status().incomplete_tail
+        assert hook.stop.call_count == 1
+        assert controller.list_modules(pid)[0].pdb_status == "missing"
         exited.clear()
+        controller.associate_pdb(pid, path, "manual.pdb", force=True)
         controller.start_capture(
             CaptureConfigRequest(pid, symbol_filter="Render", max_functions=1), server
         )
         assert len(server.artifact.functions) == 1
-    assert not controller.capture_status().active and hook.stop.call_count == 3
+    assert not controller.capture_status().active and hook.stop.call_count == 2
+
+
+def test_launch_delayed_module_and_detach_retry(
+    images: tuple[symbols.Mapping, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        studio, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    other = replace(images[1], path=tmp_path / "other.dll")
+    snapshots = iter([images[:1], (*images[:1], other), images, images])
+    monkeypatch.setattr(symbols, "snapshot", lambda pid: next(snapshots))
+    monkeypatch.setattr(
+        native,
+        "resolve_module_symbols_win",
+        Mock(
+            return_value=native.ModuleSymbolResolution(
+                native.PDB_STATUS_MATCHED, "private.pdb", ()
+            )
+        ),
+    )
+    monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(Mock()))
+    hook = Mock()
+    hook.poll.return_value = native.WinHookStatus(
+        0, 0, 2, 1, 0, (0, 1, 0, 0, 0, 0, 0, 0), 1, 5, 0, 10, 0, 1, 1, 0, 0, (5, 0)
+    )
+    hook.stop.side_effect = [OSError("retry"), None]
+    monkeypatch.setattr(native, "start_win_live_hook_capture", Mock(return_value=hook))
+    path = tmp_path / "saved.phscope"
+    opts = capture.Options(
+        "hook",
+        modules=("*.dll",),
+        pdb=("plugin.dll=private.pdb",),
+        duration_s=0.05,
+        save=path,
+    )
+    child = Mock()
+    child.poll.return_value = None
+    assert studio.run_hook(os.getpid() + 1, opts, Display(), child) == 0
+    assert hook.stop.call_count == 2
+    with ScopeArtifact.open(path) as trace:
+        assert trace.modules[0].name == "plugin.dll"
+        assert len(trace) == hook.poll.call_count and len(trace) >= 2
+
+
+def test_detached_launch_keeps_deadline(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        studio, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    monkeypatch.setattr(native, "resolve_module_symbols_win", Mock(side_effect=OSError))
+    monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(Mock()))
+    controller = LiveScopeTargetController(fixed_target=True)
+    stopped = replace(controller.capture_status(), message="Detached")
+    monkeypatch.setattr(controller, "_start", Mock(return_value=stopped))
+    monkeypatch.setattr(
+        studio, "LiveScopeTargetController", Mock(return_value=controller)
+    )
+    child = Mock()
+    child.poll.return_value = None
+    child.wait.side_effect = subprocess.TimeoutExpired("app", 10)
+    opts = capture.Options("hook", duration_s=10)
+    assert studio.run_hook(os.getpid() + 1, opts, Display("web", port=0), child) == 0
+    assert 0 < child.wait.call_args.args[0] <= 10
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux perf")

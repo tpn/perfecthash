@@ -22,6 +22,7 @@ class ProcessSummary:
     session_id: int = 0
     is_self: bool = False
     attachable: bool = True
+    hook_eligible: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,9 @@ class LiveCaptureStatus:
     ring_drops: int = 0
     last_drain_ns: int = 0
     message: str = ""
+    registration_drops: int = 0
+    saturated_counts: int = 0
+    incomplete_tail: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -50,6 +50,15 @@ _SKIPS = (
 )
 
 
+def _can_sample(pid: int) -> bool:
+    # A snapshot requires fewer process rights than installing hooks.
+    try:
+        with windows.open_process(pid) as process:
+            return process.alive()
+    except (OSError, ValueError):
+        return False
+
+
 def _linux_processes() -> list[ProcessSummary]:
     processes = []
     for directory in Path("/proc").iterdir():
@@ -117,6 +126,7 @@ class LiveScopeTargetController:
     def capabilities(self) -> dict[str, object]:
         return {
             "platform": sys.platform,
+            "fixed_target": self._fixed,
             "backends": list(_BACKENDS.get(sys.platform, ())),
             "counter_modes": list(_COUNTERS) if sys.platform == "win32" else [],
             "granularities": list(_LEVELS) if sys.platform == "win32" else [],
@@ -134,7 +144,11 @@ class LiveScopeTargetController:
                     p.parent_pid,
                     p.session_id,
                     p.pid == os.getpid(),
-                    p.is_attachable and p.pid != os.getpid(),
+                    p.pid != os.getpid()
+                    and (
+                        p.is_attachable or (p.target_arch == 1 and _can_sample(p.pid))
+                    ),
+                    p.is_attachable,
                 )
                 for p in native.enum_processes()
             ]
@@ -169,6 +183,8 @@ class LiveScopeTargetController:
         )
         if not summary:
             raise ValueError("cannot inspect the selected module")
+        if summary[0].pdb_status not in ("matched", "forced"):
+            raise ValueError(f"PDB {summary[0].pdb_status} for {module_path}")
         with self._state:
             self._pdbs[pid, path] = (pdb_path, force)
         return replace(summary[0], module_index=images.index(selected[0]))
@@ -216,7 +232,9 @@ class LiveScopeTargetController:
             granularity=request.granularity,
             period_ns=request.epoch_ms * 1_000_000,
             symbol_filter=request.symbol_filter,
-            max_functions=request.max_functions,
+            max_functions=(
+                request.max_functions if request.capture_backend == "hook" else None
+            ),
         )
         return self._start(request.pid, options, server)
 
@@ -265,6 +283,7 @@ class LiveScopeTargetController:
         with self._state:
             previous = self._status, self._trace, self._durations
         message = ""
+        exited = False
         try:
             # Enumerating every process can outlast a short-lived child.
             if sys.platform == "win32":
@@ -313,7 +332,8 @@ class LiveScopeTargetController:
                         Display(workers=self.workers),
                         studio=studio,
                     )
-            message = "Detached" if self._stop.is_set() else "Target exited"
+            exited = not self._stop.is_set()
+            message = "Target exited" if exited else "Detached"
         except Exception as exc:
             self.error = exc
             message = str(exc)
@@ -322,8 +342,12 @@ class LiveScopeTargetController:
                 try:
                     self._detach()
                 except OSError as exc:
-                    self.error = exc
+                    # Keep acquisition errors independent of a retryable stop.
                     message = f"Detach failed, retry stop: {exc}"
+                if exited:
+                    for key in tuple(self._pdbs):
+                        if key[0] == pid:
+                            del self._pdbs[key]
                 if not ready.done() and self._hook is None:
                     self._status, self._trace, self._durations = previous
                 else:
@@ -331,6 +355,7 @@ class LiveScopeTargetController:
                         self._status,
                         active=self._hook is not None,
                         supports_live_toggle=False,
+                        incomplete_tail=exited and options.mode == "hook",
                         message=message,
                     )
             if not ready.done():
@@ -368,6 +393,11 @@ class LiveScopeTargetController:
                 # A suspended producer can temporarily prevent bank retirement.
                 poll = hook.poll()
             now = time.perf_counter_ns()
+            skipped = {
+                k: n for k, n in zip(_SKIPS, poll.skipped_counts, strict=True) if n
+            }
+            if not poll.hooked_functions:
+                raise RuntimeError(f"no hooks installed: {skipped}")
             counts = Counter({i: n for i, n in enumerate(poll.counts) if n})
             phase = phases.observe(counts)
             if server and not ready.done():
@@ -390,13 +420,12 @@ class LiveScopeTargetController:
                     hooked_functions=poll.hooked_functions,
                     hotpatched_functions=poll.hotpatched_functions,
                     skipped_functions=poll.candidate_functions - poll.hooked_functions,
-                    skipped_reasons={
-                        k: n
-                        for k, n in zip(_SKIPS, poll.skipped_counts, strict=True)
-                        if n
-                    },
+                    skipped_reasons=skipped,
                     total_events=poll.total_events,
                     ring_drops=poll.ring_drops,
+                    registration_drops=poll.registration_drops,
+                    saturated_counts=self._status.saturated_counts
+                    + poll.saturated_functions,
                     last_drain_ns=poll.last_drain_duration_ns,
                 )
             if not ready.done():
@@ -483,8 +512,14 @@ def run_hook(
             try:
                 mappings = symbols.snapshot(pid)
                 if mappings:
+                    if child is not None and options.modules:
+                        # Startup DLLs may arrive after the main executable.
+                        selected = symbols.select(mappings, options.modules)
+                        if options.pdb:
+                            # A glob may already match a different DLL.
+                            symbols.pdb_overrides(selected, options.pdb)
                     break
-            except OSError:
+            except (OSError, ValueError):
                 if child is None or time.monotonic() >= deadline:
                     raise
             if not target.alive() or time.monotonic() >= deadline:
@@ -505,10 +540,8 @@ def run_hook(
                 file=sys.stderr,
                 flush=True,
             )
-            if not status.hooked_functions:
-                raise RuntimeError(f"no hooks installed: {status.skipped_reasons}")
             deadline = time.monotonic() + (options.duration_s or float("inf"))
-            while controller.capture_status().active:
+            while controller.capture_status().supports_live_toggle:
                 if time.monotonic() >= deadline or views.done() or controller.error:
                     break
                 checkpoints.update()
@@ -522,9 +555,16 @@ def run_hook(
         checkpoints.update(final=True)
         print(
             f"{len(trace)} epochs · {status.total_events:,} entries · "
-            f"{status.ring_drops:,} ring drops",
+            f"{status.ring_drops:,} ring drops · "
+            f"{status.registration_drops:,} registration drops · "
+            f"{status.saturated_counts:,} saturated counts",
             file=sys.stderr,
         )
+        if status.incomplete_tail:
+            print(
+                "Target exited. Entries after the last poll may be missing.",
+                file=sys.stderr,
+            )
         if interrupted:
             return 130
         if child is not None:
@@ -534,5 +574,9 @@ def run_hook(
                 views.server and time.monotonic() < deadline and not views.done()
             ):
                 # The browser's Detach button only releases instrumentation.
-                return child.wait()
+                remaining = max(0.0, deadline - time.monotonic())
+                try:
+                    return child.wait(remaining if options.duration_s else None)
+                except subprocess.TimeoutExpired:
+                    return 0
         return 0

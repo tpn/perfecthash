@@ -545,7 +545,13 @@ const badges = {matched: "Matched PDB", missing: "Missing PDB", mismatch: "Misma
 let target, searchTimer, processQuery = 0, busy = false;
 
 function updateSetup() {
+  const hooks = $('#backend option[value="hook"]');
+  if (hooks) {
+    hooks.disabled = target?.hook_eligible === false;
+    if (hooks.disabled && hooks.selected) $("#backend").value = "pss";
+  }
   const hook = $("#backend").value === "hook";
+  $("#max-functions").disabled = !hook;
   $("#counter-mode").disabled = $("#granularity").disabled = !hook;
   $("#capture-start").disabled = busy || sessionId == null || capture.active || !$("#backend").value ||
     !target || !$("#modules .include:checked") || !!$("#modules .associate:disabled");
@@ -601,7 +607,7 @@ function placeholder(table, message) {
 }
 
 async function selectProcess(process, button) {
-  const selected = target = {pid: process.pid};
+  const selected = target = process;
   notice("");
   for (const b of $("#processes").querySelectorAll("button")) b.setAttribute("aria-pressed", b === button);
   set($("#selected-process"), `${process.name} · PID ${process.pid}`);
@@ -674,8 +680,12 @@ function renderStatus(status) {
     set($("#event-rate"), "Events/s: " + compact.format(events));
     rateSample = status.active ? {time: now, total: status.total_events} : null;
   }
-  set($("#ring-drops"), "Drops: " + status.ring_drops);
-  $("#ring-drops").toggleAttribute("data-loss", status.ring_drops > 0);
+  const losses = ["Drops: " + status.ring_drops];
+  if (status.registration_drops) losses.push("Registration drops: " + status.registration_drops);
+  if (status.saturated_counts) losses.push("Saturated counts: " + status.saturated_counts);
+  if (status.incomplete_tail) losses.push("Last interval incomplete");
+  set($("#ring-drops"), losses.join(" · "));
+  $("#ring-drops").toggleAttribute("data-loss", status.ring_drops > 0 || losses.length > 1);
   set($("#drain-time"), "Drain: " + (status.last_drain_ns / 1000).toFixed(1) + " µs");
   for (const button of document.querySelectorAll("#live-controls .buttons button")) {
     const counter = button.dataset.counterMode;
@@ -748,7 +758,7 @@ function setupController(meta) {
     button.onclick = () => command("config", counter ? {counter_mode: value} : {granularity: value});
   }
   if (capabilities.counter_modes?.includes("ring_simd")) $("#counter-mode").value = "ring_simd";
-  $("#target-btn").hidden = false;
+  $("#target-btn").hidden = !!capabilities.fixed_target;
   $("#target-btn").onclick = () => {
     $("#capture-form").before($("#notice"));
     dialog.showModal();
@@ -776,13 +786,14 @@ function setupController(meta) {
       granularity: backend === "hook" ? $("#granularity").value || undefined : undefined,
       module_paths: Array.from(selected, box => box.value),
       symbol_filter: $("#symbol-filter").value,
-      max_functions: $("#max-functions").valueAsNumber, epoch_ms: $("#epoch-ms").valueAsNumber,
+      max_functions: backend === "hook" ? $("#max-functions").valueAsNumber : undefined,
+      epoch_ms: $("#epoch-ms").valueAsNumber,
     });
   };
   $("#detach").onclick = () => command("stop");
   $("#show-durations").onclick = () => renderInspector(true);
   $("#show-spikes").onclick = () => renderInspector(false);
-  if (!capture.active && !meta.total_epochs) $("#target-btn").click();
+  if (!capabilities.fixed_target && !capture.active && !meta.total_epochs) $("#target-btn").click();
   pollStatus();
 }
 

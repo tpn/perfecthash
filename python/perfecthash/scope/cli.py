@@ -190,12 +190,15 @@ def run(
     exits with a positive status, run returns that status. Ctrl-C returns 130.
 
     Windows x64 hook mode attaches at startup, after the loader publishes
-    the main executable. Early calls can be missed. Keep selected modules
-    loaded until detach. Use --symbol-filter for a substring or glob.
+    the main executable. Early calls can be missed. Use --module to select
+    startup DLLs (up to two seconds). A PDB only labels a selected image.
+    Keep selected modules loaded until detach. Use --symbol-filter for
+    a substring or glob.
 
     For Linux hook mode, launch a -finstrument-functions executable directly,
     without wrappers or child processes. Join all threads and exit normally
-    before any deadline to publish one exact epoch.
+    before any deadline to publish one exact epoch. This shim does not
+    support filters or Windows live counter and granularity controls.
     """
     with _errors():
         display = _display(
@@ -246,9 +249,9 @@ def attach(
 ) -> None:
     """Sample one process until exit, Ctrl-C, q or the time limit.
 
-    Omit --pid with --web for the interactive picker. Windows x64 hooks
-    default to the main executable. Keep selected modules loaded until
-    detach. Use --symbol-filter for a substring or glob.
+    Omit --pid with --web to choose capture settings in the picker.
+    Windows x64 hooks default to the main executable. Keep selected
+    modules loaded until detach. Use --symbol-filter for a substring or glob.
 
     Linux requires perf access and libatomic.so.1. The function table
     describes images loaded at attach time.
@@ -259,11 +262,6 @@ def attach(
         display = _display(
             ui, tui, web, both, host, port, open_browser, workers, require_nogil
         )
-        if pid is None:
-            if display.ui != UI.web:
-                raise typer.BadParameter("--pid is required unless using --web")
-            serve(display)
-            return
         options = Options(
             mode,
             epoch_ms * 1_000_000,
@@ -278,6 +276,13 @@ def attach(
             counter_mode=counter_mode,
             granularity=granularity,
         )
+        if pid is None:
+            if display.ui != UI.web:
+                raise typer.BadParameter("--pid is required unless using --web")
+            if options != Options():
+                raise typer.BadParameter("capture options require --pid")
+            serve(display)
+            return
         code = capture(options, display, pid=pid)
     _status(code)
 

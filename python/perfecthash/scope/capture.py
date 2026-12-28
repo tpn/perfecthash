@@ -585,6 +585,10 @@ def capture(
         raise ValueError("--force-pdb requires --pdb")
     if sys.platform != "win32" and (options.pdb or options.mode == "pss"):
         raise ValueError("PDBs and PSS sampling require Windows")
+    if (sys.platform != "win32" or options.mode != "hook") and (
+        options.counter_mode != "ring_simd" or options.granularity != "entry"
+    ):
+        raise ValueError("--counter-mode and --granularity require Windows hooks")
     if options.mode == "hook":
         if sys.platform == "win32":
             from .studio import run_hook
@@ -599,6 +603,8 @@ def capture(
                 )
         if not command:
             raise ValueError("hook mode requires launching an instrumented command")
+        if options.modules or options.symbol_filter or options.max_functions:
+            raise ValueError("the Linux hook shim does not support function filters")
         return _hook(command, options, display)
     if sys.platform != "linux" and (
         sys.platform != "win32" or options.mode not in ("auto", "pss")
