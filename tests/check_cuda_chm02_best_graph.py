@@ -105,6 +105,7 @@ def run(exe, root, device, library_dir):
                 f"--CuDevices={device}",
                 "--NoFileIo",
                 "--UseFastRange",
+                "--DisableCacheSkew",
                 "--DoNotTryUseHash16Impl",
                 "--FindBestGraph",
                 "--Rng=Philox43210",
@@ -132,6 +133,50 @@ def run(exe, root, device, library_dir):
                 f"solve {row['SolveMicroseconds']} us, process {elapsed:.3f} s",
                 flush=True,
             )
+
+    # Default --UseFastRange above 32 KiB automatically skews Bank 2 (+33 lines):
+    # 31,016 keys -> 33,296 + 33,296 = 66,592 vertices (4,162 cache lines).
+    skew_out = root / "DefaultAutoSkew"
+    skew_out.mkdir()
+    subprocess.run(
+        [
+            str(exe),
+            str(keys),
+            str(skew_out),
+            "Chm02",
+            "MultiplyShiftR",
+            "And",
+            "1",
+            "--CuConcurrency=1",
+            f"--CuDevices={device}",
+            "--NoFileIo",
+            "--UseFastRange",
+            "--DoNotTryUseHash16Impl",
+            "--FindBestGraph",
+            "--Rng=Philox43210",
+            "--RngSeed=11",
+            "--CuRngSeed=11",
+            "--BestCoverageType=HighestScore",
+            "--FixedAttempts=16",
+        ],
+        check=True,
+        env=env,
+        timeout=120,
+    )
+    (skew_report,) = skew_out.glob("PerfectHash*.csv")
+    with skew_report.open(
+        encoding="utf-8", errors="surrogateescape", newline=""
+    ) as stream:
+        (skew_row,) = csv.DictReader(stream)
+    if int(skew_row["NumberOfVertices"], 0) != 66592:
+        got = skew_row["NumberOfVertices"]
+        raise ValueError(f"Expected auto-skewed NumberOfVertices=66592, got {got}")
+    skew_bins = [
+        int(skew_row[f"BestGraph1_CountOfCacheLinesWithNumberOfAssigned_{k}"])
+        for k in range(17)
+    ]
+    if sum(skew_bins) != 4162:
+        raise ValueError(f"Expected 4162 skewed cache lines, got {sum(skew_bins)}")
 
 
 def main():

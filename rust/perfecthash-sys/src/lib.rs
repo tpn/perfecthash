@@ -217,6 +217,31 @@ pub struct PH_ONLINE_JIT_TABLE_METRICS {
     pub NumberOfSolutionsFound: u64,
 }
 
+pub const PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION: u32 = 1 << 0;
+pub const PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3: u32 = 1 << 1;
+pub const PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3: u32 = 1 << 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PH_ONLINE_JIT_CPU_AFFINITY_INFO {
+    pub SizeOfStruct: u32,
+    pub Flags: u32,
+    pub WorkingSetSizeInBytes: u64,
+    pub RecommendedGroupMask: u64,
+    pub RecommendedCpuId: u32,
+    pub RecommendedProcessorGroup: u16,
+    pub RecommendedGroupProcessorIndex: u8,
+    pub Reserved: u8,
+    pub PermittedCpuCount: u32,
+    pub RecommendedMatchingCpuCount: u32,
+    pub L1DataCacheSizeInBytes: u32,
+    pub L2MaxCoreSizeInBytes: u32,
+    pub L3MinSliceSizeInBytes: u32,
+    pub L3MaxSliceSizeInBytes: u32,
+    pub RecommendedL3SizeInBytes: u32,
+    pub Reserved2: u32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PH_ONLINE_JIT_ENTRY32 {
@@ -440,6 +465,16 @@ unsafe extern "C" {
     pub fn PhOnlineGetRawTableMetrics(
         RawPerfectHashTable: *mut c_void,
         Metrics: *mut PH_ONLINE_JIT_TABLE_METRICS,
+    ) -> i32;
+    #[cfg(perfecthash_cpu_affinity)]
+    pub fn PhOnlineJitQueryRecommendedCpuAffinityForSize(
+        WorkingSetSizeInBytes: u64,
+        AffinityInfo: *mut PH_ONLINE_JIT_CPU_AFFINITY_INFO,
+    ) -> i32;
+    #[cfg(perfecthash_cpu_affinity)]
+    pub fn PhOnlineJitGetTableRecommendedCpuAffinity(
+        Table: *const PH_ONLINE_JIT_TABLE,
+        AffinityInfo: *mut PH_ONLINE_JIT_CPU_AFFINITY_INFO,
     ) -> i32;
     pub fn PhOnlineCreateRawTableWithConcurrency(
         RawPerfectHashOnline: *mut c_void,

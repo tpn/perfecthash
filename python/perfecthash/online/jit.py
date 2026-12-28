@@ -36,6 +36,10 @@ PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
 PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW = 1 << 10
 PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW = 1 << 11
 
+PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION = 1 << 0
+PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3 = 1 << 1
+PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3 = 1 << 2
+
 _FAST_RANGE_PRESETS = {"auto": 1, "l1": 2, "l2": 3, "l3": 4}
 
 PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH = 1 << 0
@@ -108,6 +112,105 @@ class _PhOnlineJitTableMetrics(ctypes.Structure):
         ("NumberOfFailedAttempts", ctypes.c_uint64),
         ("NumberOfSolutionsFound", ctypes.c_uint64),
     ]
+
+
+class _PhOnlineJitCpuAffinityInfo(ctypes.Structure):
+    _fields_ = [
+        ("SizeOfStruct", ctypes.c_uint32),
+        ("Flags", ctypes.c_uint32),
+        ("WorkingSetSizeInBytes", ctypes.c_uint64),
+        ("RecommendedGroupMask", ctypes.c_uint64),
+        ("RecommendedCpuId", ctypes.c_uint32),
+        ("RecommendedProcessorGroup", ctypes.c_uint16),
+        ("RecommendedGroupProcessorIndex", ctypes.c_uint8),
+        ("Reserved", ctypes.c_uint8),
+        ("PermittedCpuCount", ctypes.c_uint32),
+        ("RecommendedMatchingCpuCount", ctypes.c_uint32),
+        ("L1DataCacheSizeInBytes", ctypes.c_uint32),
+        ("L2MaxCoreSizeInBytes", ctypes.c_uint32),
+        ("L3MinSliceSizeInBytes", ctypes.c_uint32),
+        ("L3MaxSliceSizeInBytes", ctypes.c_uint32),
+        ("RecommendedL3SizeInBytes", ctypes.c_uint32),
+        ("Reserved2", ctypes.c_uint32),
+    ]
+
+
+class CpuAffinityRecommendation:
+    """Read-only cache topology and recommended lookup worker CPU placement.
+
+    Attributes:
+        has_recommendation: Whether a permitted logical CPU was identified.
+        asymmetric_l3: Whether host CPU groups have unequal L3 slice sizes.
+        prefer_large_l3: Whether the working set exceeds per-core L2 on an
+            asymmetric-L3 host and therefore prefers the larger 3D V-Cache CCD.
+        working_set_bytes: Working set size evaluated in bytes.
+        recommended_cpu_id: Flat logical CPU ID, or ``None`` when unavailable.
+        recommended_processor_group: Processor group index (0 on single-group
+            Windows and Linux <= 64 CPUs).
+        recommended_group_processor_index: Bit index (0..63) within the group.
+        recommended_group_mask: Bitmask within ``recommended_processor_group``
+            of all permitted CPUs sharing the recommended core class and L3
+            slice capacity.
+        permitted_cpu_count: Number of caller-permitted logical CPUs inspected.
+        recommended_matching_cpu_count: Total permitted CPUs matching the
+            recommended core class and L3 slice capacity.
+        l1_data_cache_bytes: Maximum L1 data cache size per core in bytes.
+        l2_max_core_bytes: Maximum L2 cache size per core in bytes.
+        l3_min_slice_bytes: Minimum shared L3 slice size in bytes.
+        l3_max_slice_bytes: Maximum shared L3 slice size in bytes.
+        recommended_l3_bytes: Shared L3 slice size of the recommended CPU.
+    """
+
+    __slots__ = (
+        "asymmetric_l3",
+        "has_recommendation",
+        "l1_data_cache_bytes",
+        "l2_max_core_bytes",
+        "l3_max_slice_bytes",
+        "l3_min_slice_bytes",
+        "permitted_cpu_count",
+        "prefer_large_l3",
+        "recommended_cpu_id",
+        "recommended_group_mask",
+        "recommended_group_processor_index",
+        "recommended_l3_bytes",
+        "recommended_matching_cpu_count",
+        "recommended_processor_group",
+        "working_set_bytes",
+    )
+
+    def __init__(self, raw: _PhOnlineJitCpuAffinityInfo) -> None:
+        flags = int(raw.Flags)
+        has_rec = bool(flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION)
+        self.has_recommendation = has_rec
+        self.asymmetric_l3 = bool(flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3)
+        self.prefer_large_l3 = bool(
+            flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3
+        )
+        self.working_set_bytes = int(raw.WorkingSetSizeInBytes)
+        self.recommended_cpu_id: int | None = (
+            int(raw.RecommendedCpuId) if has_rec else None
+        )
+        self.recommended_processor_group = int(raw.RecommendedProcessorGroup)
+        self.recommended_group_processor_index = int(raw.RecommendedGroupProcessorIndex)
+        self.recommended_group_mask = int(raw.RecommendedGroupMask)
+        self.permitted_cpu_count = int(raw.PermittedCpuCount)
+        self.recommended_matching_cpu_count = int(raw.RecommendedMatchingCpuCount)
+        self.l1_data_cache_bytes = int(raw.L1DataCacheSizeInBytes)
+        self.l2_max_core_bytes = int(raw.L2MaxCoreSizeInBytes)
+        self.l3_min_slice_bytes = int(raw.L3MinSliceSizeInBytes)
+        self.l3_max_slice_bytes = int(raw.L3MaxSliceSizeInBytes)
+        self.recommended_l3_bytes = int(raw.RecommendedL3SizeInBytes)
+
+    def __repr__(self) -> str:
+        return (
+            "CpuAffinityRecommendation("
+            f"has_recommendation={self.has_recommendation}, "
+            f"asymmetric_l3={self.asymmetric_l3}, "
+            f"prefer_large_l3={self.prefer_large_l3}, "
+            f"recommended_cpu_id={self.recommended_cpu_id}, "
+            f"recommended_l3_bytes={self.recommended_l3_bytes})"
+        )
 
 
 class _PhOnlineJitVerify(ctypes.Structure):
@@ -325,6 +428,20 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         ]
         library.PhOnlineJitGetTableMetrics.restype = ctypes.c_int32
 
+    if hasattr(library, "PhOnlineJitQueryRecommendedCpuAffinityForSize"):
+        library.PhOnlineJitQueryRecommendedCpuAffinityForSize.argtypes = [
+            ctypes.c_uint64,
+            ctypes.POINTER(_PhOnlineJitCpuAffinityInfo),
+        ]
+        library.PhOnlineJitQueryRecommendedCpuAffinityForSize.restype = ctypes.c_int32
+
+    if hasattr(library, "PhOnlineJitGetTableRecommendedCpuAffinity"):
+        library.PhOnlineJitGetTableRecommendedCpuAffinity.argtypes = [
+            _TablePointer,
+            ctypes.POINTER(_PhOnlineJitCpuAffinityInfo),
+        ]
+        library.PhOnlineJitGetTableRecommendedCpuAffinity.restype = ctypes.c_int32
+
     library.PhOnlineJitIndex32.argtypes = [
         _TablePointer,
         ctypes.c_uint32,
@@ -528,6 +645,21 @@ class OnlineJitTable(IndexBatch):
     @property
     def bits_per_key(self) -> float:
         return (self.table_size_bytes * 8.0) / float(self._key_count)
+
+    def recommended_cpu_affinity(self) -> CpuAffinityRecommendation:
+        self._ensure_open()
+        if not hasattr(self._library, "PhOnlineJitGetTableRecommendedCpuAffinity"):
+            raise NotImplementedError(
+                "Loaded PerfectHash library does not support CPU affinity queries"
+            )
+        raw = _PhOnlineJitCpuAffinityInfo()
+        raw.SizeOfStruct = ctypes.sizeof(_PhOnlineJitCpuAffinityInfo)
+        result = self._library.PhOnlineJitGetTableRecommendedCpuAffinity(
+            self._table,
+            ctypes.byref(raw),
+        )
+        _check_hresult("PhOnlineJitGetTableRecommendedCpuAffinity", result)
+        return CpuAffinityRecommendation(raw)
 
     def _ensure_open(self) -> None:
         if self._closed or not self._table:
@@ -923,3 +1055,34 @@ def build_jit_table(
     except BaseException:
         _cleanup_jit_handles(library, context, table)
         raise
+
+
+def query_recommended_cpu_affinity(
+    working_set_bytes: int,
+    *,
+    library_path: Path | str | None = None,
+) -> CpuAffinityRecommendation:
+    """Query read-only cache topology and recommended lookup worker CPU affinity.
+
+    Never modifies process or thread affinity. On dual-CCD AMD 3D V-Cache
+    hosts, working sets up to ``l2_max_core_bytes`` recommend the higher-clocked
+    Frequency CCD and larger working sets recommend the larger 3D V-Cache CCD.
+    """
+    if working_set_bytes < 0 or working_set_bytes > 0xFFFFFFFFFFFFFFFF:
+        raise ValueError("working_set_bytes must fit in uint64")
+    explicit_path = (
+        Path(library_path).expanduser() if library_path is not None else None
+    )
+    library, _ = _load_jit_library(explicit_path)
+    if not hasattr(library, "PhOnlineJitQueryRecommendedCpuAffinityForSize"):
+        raise NotImplementedError(
+            "Loaded PerfectHash library does not support CPU affinity queries"
+        )
+    raw = _PhOnlineJitCpuAffinityInfo()
+    raw.SizeOfStruct = ctypes.sizeof(_PhOnlineJitCpuAffinityInfo)
+    result = library.PhOnlineJitQueryRecommendedCpuAffinityForSize(
+        ctypes.c_uint64(working_set_bytes),
+        ctypes.byref(raw),
+    )
+    _check_hresult("PhOnlineJitQueryRecommendedCpuAffinityForSize", result)
+    return CpuAffinityRecommendation(raw)

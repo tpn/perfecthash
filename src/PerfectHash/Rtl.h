@@ -65,6 +65,23 @@ typedef struct _RTL_AFFINITY_CANDIDATE {
     BOOL Permitted;
 } RTL_AFFINITY_CANDIDATE, *PRTL_AFFINITY_CANDIDATE;
 
+typedef struct _RTL_RECOMMENDED_CPU_AFFINITY {
+    RTL_CACHE_TOPOLOGY Topology;
+    ULONGLONG WorkingSetSizeInBytes;
+    ULONGLONG RecommendedGroupMask;
+    ULONG RecommendedCpuId;
+    ULONG PermittedCpuCount;
+    ULONG RecommendedMatchingCpuCount;
+    ULONG RecommendedL3SizeInBytes;
+    USHORT RecommendedProcessorGroup;
+    BYTE RecommendedGroupProcessorIndex;
+    BOOLEAN HasRecommendation;
+    BOOLEAN AsymmetricL3;
+    BOOLEAN PermittedAsymmetricL3;
+    BOOLEAN PreferLargeL3;
+    BYTE Padding;
+} RTL_RECOMMENDED_CPU_AFFINITY, *PRTL_RECOMMENDED_CPU_AFFINITY;
+
 static inline
 VOID
 RtlRecordCache(
@@ -165,6 +182,17 @@ PhRtlQueryCacheTopology(
     _In_ SIZE_T Count
     );
 #else
+
+VOID
+PhRtlQueryRecommendedCpuAffinity(
+    _In_ ULONGLONG WorkingSetSizeInBytes,
+    _Out_ PRTL_RECOMMENDED_CPU_AFFINITY Affinity
+    );
+
+BOOLEAN
+PhRtlPinCurrentThreadToRecommendedCpu(
+    _In_ const RTL_RECOMMENDED_CPU_AFFINITY *Affinity
+    );
 
 #if PH_WINDOWS
 #include <minwindef.h>

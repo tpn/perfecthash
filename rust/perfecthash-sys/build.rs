@@ -275,7 +275,13 @@ struct Libraries {
 }
 
 impl Libraries {
-    fn check(&self, out: &Path, deps: Option<&Path>, pilot_import: bool) -> Result<(), String> {
+    fn check(
+        &self,
+        out: &Path,
+        deps: Option<&Path>,
+        pilot_import: bool,
+        cpu_affinity: bool,
+    ) -> Result<(), String> {
         let mut rustc = std::process::Command::new(env::var_os("RUSTC").unwrap());
         rustc
             .arg("tests/link.rs")
@@ -298,9 +304,12 @@ impl Libraries {
         // A direct rustc invocation does not get Cargo's test and
         // build-script cfg declarations, even with --check-cfg in RUSTFLAGS.
         rustc.arg("--check-cfg=cfg(test,perfecthash_bundled,perfecthash_pilot_import)");
-        rustc.arg("--check-cfg=cfg(perfecthash_pilot_projection)");
+        rustc.arg("--check-cfg=cfg(perfecthash_pilot_projection,perfecthash_cpu_affinity)");
         if pilot_import {
             rustc.arg("--cfg=perfecthash_pilot_import");
+        }
+        if cpu_affinity {
+            rustc.arg("--cfg=perfecthash_cpu_affinity");
         }
         // Additional --emit values in RUSTFLAGS are cumulative.
         rustc.arg("--emit=link");
@@ -332,7 +341,7 @@ impl Libraries {
         // Only retry if the driver or linker rejected the extra flag.
         // An ordinary unresolved symbol must not trigger a second probe.
         if deps.is_some() && linker::unsupported_dependency_flag(&error) {
-            self.check(out, None, pilot_import)
+            self.check(out, None, pilot_import, cpu_affinity)
         } else {
             Err(error.into_owned())
         }
@@ -628,7 +637,14 @@ fn static_libs(os: &str) -> Vec<String> {
     libs
 }
 
-fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, pilot_import: bool) {
+fn link(
+    os: &str,
+    arch: &str,
+    dirs: &[PathBuf],
+    external: bool,
+    pilot_import: bool,
+    cpu_affinity: bool,
+) {
     let windows = os == "windows";
     // Only external Unix archives may use the upstream C++ pool.
     let runtime = if external && !windows {
@@ -791,7 +807,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, pilot_import: bo
                 if !import {
                     probe.libs.extend_from_slice(&system);
                 }
-                let result = probe.check(&out, dependencies.as_deref(), pilot_import);
+                let result = probe.check(&out, dependencies.as_deref(), pilot_import, cpu_affinity);
                 if let Some(path) = &dependencies {
                     track_probe(&out, (&core, &companion), &runtime, path, result.is_ok());
                     if let Runtime::Local(file) = &runtime {
@@ -880,6 +896,11 @@ fn main() {
     if pilot_import {
         println!("cargo:rustc-cfg=perfecthash_pilot_import");
     }
+    let cpu_affinity = declarations.contains("PhOnlineJitGetTableRecommendedCpuAffinity(");
+    println!("cargo:rustc-check-cfg=cfg(perfecthash_cpu_affinity)");
+    if cpu_affinity {
+        println!("cargo:rustc-cfg=perfecthash_cpu_affinity");
+    }
     // These flags add no symbols. Older ABI 3 SDKs can still link.
     println!("cargo:rustc-check-cfg=cfg(perfecthash_pilot_projection)");
     if !external
@@ -894,5 +915,5 @@ fn main() {
         include.display()
     );
     println!("cargo:rustc-env=PERFECTHASH_TARGET={target}");
-    link(&os, &arch, &dirs, external, pilot_import);
+    link(&os, &arch, &dirs, external, pilot_import, cpu_affinity);
 }

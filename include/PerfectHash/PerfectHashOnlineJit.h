@@ -1058,6 +1058,67 @@ PhOnlineGetRawTableMetrics(
     PH_ONLINE_JIT_TABLE_METRICS *Metrics
     );
 
+//
+// Read-only CPU cache topology and recommended lookup worker placement.
+// Never modifies process or thread affinity. Zero-initialize AffinityInfo
+// and set SizeOfStruct to sizeof(*AffinityInfo) (or leave it zero).
+//
+// On Windows and Linux, PermittedCpuCount counts logical processors allowed
+// by the caller's current thread/process affinity or CPU Sets. When at least
+// one permitted processor is found, PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION
+// is set, RecommendedCpuId identifies the single highest-ranked permitted
+// logical processor (flat index on Linux, Group * 64 + Index on Windows),
+// and RecommendedGroupMask holds the bitmask within RecommendedProcessorGroup
+// of all permitted processors sharing the recommended core class and L3 slice
+// capacity (useful when binding a multi-thread lookup worker pool to one CCD).
+//
+// On hosts with unequal shared L3 cache slices (such as dual-CCD AMD 3D
+// V-Cache processors), PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3 is set:
+// working sets less than or equal to L2MaxCoreSizeInBytes prefer the smaller
+// higher-clocked Frequency L3 slice, whereas larger working sets set
+// PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3 and prefer the larger 3D
+// V-Cache L3 slice. On platforms without per-CPU affinity discovery (such as
+// macOS), the call still succeeds with Flags == 0 and RecommendedCpuId set
+// to UINT32_MAX.
+//
+
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION (1u << 0)
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3      (1u << 1)
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3    (1u << 2)
+
+typedef struct PH_ONLINE_JIT_CPU_AFFINITY_INFO {
+    uint32_t SizeOfStruct;
+    uint32_t Flags;
+    uint64_t WorkingSetSizeInBytes;
+    uint64_t RecommendedGroupMask;
+    uint32_t RecommendedCpuId;
+    uint16_t RecommendedProcessorGroup;
+    uint8_t RecommendedGroupProcessorIndex;
+    uint8_t Reserved;
+    uint32_t PermittedCpuCount;
+    uint32_t RecommendedMatchingCpuCount;
+    uint32_t L1DataCacheSizeInBytes;
+    uint32_t L2MaxCoreSizeInBytes;
+    uint32_t L3MinSliceSizeInBytes;
+    uint32_t L3MaxSliceSizeInBytes;
+    uint32_t RecommendedL3SizeInBytes;
+    uint32_t Reserved2;
+} PH_ONLINE_JIT_CPU_AFFINITY_INFO;
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitQueryRecommendedCpuAffinityForSize(
+    uint64_t WorkingSetSizeInBytes,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetTableRecommendedCpuAffinity(
+    const PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo
+    );
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineCreateRawTableWithConcurrency(

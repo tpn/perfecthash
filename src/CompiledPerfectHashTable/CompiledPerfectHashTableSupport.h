@@ -13,6 +13,22 @@ CphQueryPerformanceCounter(
 //
 
 typedef ULONG (CPHCALLTYPE *CPH_CYCLE_BENCHMARK_ROUTINE)(ULONG Seconds);
+
+static inline
+uintptr_t
+CphTableWorkingSetBytes(
+    VOID
+    )
+{
+#ifdef TABLE_DATA_SIZE_IN_BYTES
+    return (uintptr_t)TABLE_DATA_SIZE_IN_BYTES;
+#elif defined(PH_UNITY)
+    return (uintptr_t)sizeof(TABLE_DATA);
+#else
+    return 0;
+#endif
+}
+
 #if defined(_WIN32) && (defined(_M_ARM64) || defined(_M_X64))
 typedef uintptr_t SIZE_T;
 
@@ -917,28 +933,13 @@ CphConfigureWorkerQosAndPinBestCoreForBytes(
 }
 
 static inline
-SIZE_T
-CphTableWorkingSetBytes(
-    VOID
-    )
-{
-#ifdef TABLE_DATA_SIZE_IN_BYTES
-    return TABLE_DATA_SIZE_IN_BYTES;
-#elif defined(PH_UNITY)
-    return sizeof(TABLE_DATA);
-#else
-    return 0;
-#endif
-}
-
-static inline
 BOOL
 CphConfigureWorkerQosAndPinBestCore(
     VOID
     )
 {
     return CphConfigureWorkerQosAndPinBestCoreForBytes(
-        CphTableWorkingSetBytes()
+        (SIZE_T)CphTableWorkingSetBytes()
     );
 }
 
@@ -1050,6 +1051,514 @@ Unavailable:
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
+#elif defined(__linux__)
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#endif
+
+static inline
+BOOL
+CphReadLinuxText(
+    _In_ const char *Path,
+    _Out_writes_(Capacity) char *Buffer,
+    _In_ uintptr_t Capacity
+    )
+{
+    int File;
+    ssize_t Length;
+
+    File = open(Path, O_RDONLY | O_CLOEXEC);
+    if (File < 0) {
+        return FALSE;
+    }
+    Length = read(File, Buffer, Capacity - 1u);
+    close(File);
+    if (Length <= 0) {
+        return FALSE;
+    }
+    Buffer[Length] = '\0';
+    return TRUE;
+}
+
+static inline
+BOOL
+CphReadLinuxULongLong(
+    _In_ const char *Path,
+    _Out_ ULONGLONG *Value
+    )
+{
+    char Buffer[64];
+    char *End = 0;
+    ULONGLONG Parsed;
+
+    if (!CphReadLinuxText(Path, Buffer, sizeof(Buffer))) {
+        return FALSE;
+    }
+    errno = 0;
+    Parsed = strtoull(Buffer, &End, 10);
+    if (errno != 0 || End == Buffer) {
+        return FALSE;
+    }
+    *Value = Parsed;
+    return TRUE;
+}
+
+static inline
+BOOL
+CphLinuxCpuListHas(
+    _In_ const char *ListText,
+    _In_ ULONG CpuNumber
+    )
+{
+    const char *Cursor = ListText;
+    char *End;
+    ULONG First;
+    ULONG Last;
+
+    while (*Cursor != '\0' && *Cursor != '\n') {
+        while (*Cursor == ' ' || *Cursor == '\t' || *Cursor == ',') {
+            Cursor++;
+        }
+        if (*Cursor < '0' || *Cursor > '9') {
+            break;
+        }
+        First = (ULONG)strtoul(Cursor, &End, 10);
+        if (End == Cursor) {
+            break;
+        }
+        Last = First;
+        Cursor = End;
+        if (*Cursor == '-') {
+            Cursor++;
+            Last = (ULONG)strtoul(Cursor, &End, 10);
+            if (End == Cursor) {
+                break;
+            }
+            Cursor = End;
+        }
+        if (CpuNumber >= First && CpuNumber <= Last) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static inline
+VOID
+CphQueryLinuxCpuCaches(
+    _In_ ULONG CpuNumber,
+    _Out_ ULONG *OutMaxL2,
+    _Out_ ULONG *OutL3
+    )
+{
+    ULONG Index;
+    ULONG MaxL2 = 0;
+    ULONG L3 = 0;
+
+    for (Index = 0; Index < 8u; Index++) {
+        char Path[96];
+        char Buffer[32];
+        char *Unit = 0;
+        ULONG Level;
+        ULONGLONG Size;
+
+        snprintf(Path,
+                 sizeof(Path),
+                 "/sys/devices/system/cpu/cpu%u/cache/index%u/level",
+                 (unsigned)CpuNumber,
+                 (unsigned)Index);
+        if (!CphReadLinuxText(Path, Buffer, sizeof(Buffer))) {
+            break;
+        }
+        Level = (ULONG)strtoul(Buffer, 0, 10);
+        if (Level != 2u && Level != 3u) {
+            continue;
+        }
+        snprintf(Path,
+                 sizeof(Path),
+                 "/sys/devices/system/cpu/cpu%u/cache/index%u/type",
+                 (unsigned)CpuNumber,
+                 (unsigned)Index);
+        if (!CphReadLinuxText(Path, Buffer, sizeof(Buffer)) ||
+            (strncmp(Buffer, "Data", 4) != 0 &&
+             strncmp(Buffer, "Unified", 7) != 0)) {
+            continue;
+        }
+        snprintf(Path,
+                 sizeof(Path),
+                 "/sys/devices/system/cpu/cpu%u/cache/index%u/size",
+                 (unsigned)CpuNumber,
+                 (unsigned)Index);
+        if (!CphReadLinuxText(Path, Buffer, sizeof(Buffer))) {
+            continue;
+        }
+        Size = strtoull(Buffer, &Unit, 10);
+        if (*Unit == 'K' || *Unit == 'k') {
+            Size *= 1024ULL;
+        } else if (*Unit == 'M' || *Unit == 'm') {
+            Size *= 1024ULL * 1024ULL;
+        } else if (*Unit != '\n' && *Unit != '\0') {
+            continue;
+        }
+        if (!Size || Size > 0xffffffffULL) {
+            continue;
+        }
+        if (Level == 2u && (ULONG)Size > MaxL2) {
+            MaxL2 = (ULONG)Size;
+        } else if (Level == 3u) {
+            L3 = (ULONG)Size;
+        }
+    }
+    *OutMaxL2 = MaxL2;
+    *OutL3 = L3;
+}
+
+static inline
+BOOL
+CphSelectLinuxAsymmetricL3Cpu(
+    _In_ const unsigned long *Mask,
+    _In_ uintptr_t MaskBytes,
+    _In_ uintptr_t WorkingSetBytes,
+    _Out_ ULONG *SelectedCpu
+    )
+{
+    uintptr_t WordCount = MaskBytes / sizeof(unsigned long);
+    uintptr_t WordBits = sizeof(unsigned long) * 8u;
+    uintptr_t WordIndex;
+    ULONG BitIndex;
+    ULONG PermittedCount = 0;
+    ULONG GlobalMaxL2 = 0;
+    ULONG MinL3 = 0;
+    ULONG MaxL3 = 0;
+    char CoreList[1024];
+    char AtomList[1024];
+    char LowPowerList[1024];
+    BOOL HaveCore;
+    BOOL HaveAtom;
+    BOOL HaveLowPower;
+    BOOL HavePmu;
+    BOOL AllCap = TRUE;
+    BOOL AllFreq = TRUE;
+    BOOL AllCppc = TRUE;
+    ULONGLONG MinCap = ~0ULL;
+    ULONGLONG MaxCap = 0;
+    ULONGLONG MinFreq = ~0ULL;
+    ULONGLONG MaxFreq = 0;
+    ULONGLONG MinCppc = ~0ULL;
+    ULONGLONG MaxCppc = 0;
+    BOOL IsAmd = FALSE;
+    BOOL KnownHybrid = FALSE;
+    BOOL UseOsTiers;
+    BOOL PreferLargeL3;
+    BOOL HasBest = FALSE;
+    ULONGLONG BestEfficiency = 0;
+    ULONGLONG BestScheduling = 0;
+    ULONG BestL3 = 0;
+    ULONG BestCpu = 0;
+
+    for (WordIndex = 0; WordIndex < WordCount; WordIndex++) {
+        unsigned long Word = Mask[WordIndex];
+
+        for (BitIndex = 0; Word != 0UL && BitIndex < (ULONG)WordBits;
+             BitIndex++) {
+            ULONG Cpu;
+            ULONG CpuL2 = 0;
+            ULONG CpuL3 = 0;
+            ULONGLONG Value = 0;
+            char Path[96];
+
+            if ((Word & (1UL << BitIndex)) == 0UL) {
+                continue;
+            }
+            Word &= ~(1UL << BitIndex);
+            Cpu = (ULONG)(WordIndex * WordBits + BitIndex);
+            PermittedCount++;
+
+            CphQueryLinuxCpuCaches(Cpu, &CpuL2, &CpuL3);
+            if (CpuL2 > GlobalMaxL2) {
+                GlobalMaxL2 = CpuL2;
+            }
+            if (CpuL3) {
+                if (!MinL3 || CpuL3 < MinL3) {
+                    MinL3 = CpuL3;
+                }
+                if (CpuL3 > MaxL3) {
+                    MaxL3 = CpuL3;
+                }
+            }
+
+            snprintf(Path,
+                     sizeof(Path),
+                     "/sys/devices/system/cpu/cpu%u/cpu_capacity",
+                     (unsigned)Cpu);
+            if (CphReadLinuxULongLong(Path, &Value)) {
+                if (Value < MinCap) {
+                    MinCap = Value;
+                }
+                if (Value > MaxCap) {
+                    MaxCap = Value;
+                }
+            } else {
+                AllCap = FALSE;
+            }
+
+            snprintf(Path,
+                     sizeof(Path),
+                     "/sys/devices/system/cpu/cpu%u/cpufreq/cpuinfo_max_freq",
+                     (unsigned)Cpu);
+            if (CphReadLinuxULongLong(Path, &Value)) {
+                if (Value < MinFreq) {
+                    MinFreq = Value;
+                }
+                if (Value > MaxFreq) {
+                    MaxFreq = Value;
+                }
+            } else {
+                AllFreq = FALSE;
+            }
+
+            snprintf(Path,
+                     sizeof(Path),
+                     "/sys/devices/system/cpu/cpu%u/acpi_cppc/highest_perf",
+                     (unsigned)Cpu);
+            if (CphReadLinuxULongLong(Path, &Value)) {
+                if (Value < MinCppc) {
+                    MinCppc = Value;
+                }
+                if (Value > MaxCppc) {
+                    MaxCppc = Value;
+                }
+            } else {
+                AllCppc = FALSE;
+            }
+        }
+    }
+
+    if (PermittedCount <= 1u || !MinL3 || MaxL3 <= MinL3) {
+        return FALSE;
+    }
+
+    HaveCore = CphReadLinuxText("/sys/devices/cpu_core/cpus",
+                                CoreList,
+                                sizeof(CoreList));
+    HaveAtom = CphReadLinuxText("/sys/devices/cpu_atom/cpus",
+                                AtomList,
+                                sizeof(AtomList));
+    HaveLowPower = CphReadLinuxText("/sys/devices/cpu_lowpower/cpus",
+                                    LowPowerList,
+                                    sizeof(LowPowerList));
+    HavePmu = HaveCore || HaveAtom || HaveLowPower;
+
+#if defined(__x86_64__) || defined(__i386__)
+    {
+        unsigned int Eax = 0;
+        unsigned int Ebx = 0;
+        unsigned int Ecx = 0;
+        unsigned int Edx = 0;
+        unsigned int Level;
+
+        if (__get_cpuid(0, &Eax, &Ebx, &Ecx, &Edx)) {
+            if (Ebx == signature_AMD_ebx &&
+                Ecx == signature_AMD_ecx &&
+                Edx == signature_AMD_edx) {
+                IsAmd = TRUE;
+            } else if (Eax >= 7u &&
+                       __get_cpuid_count(7, 0, &Eax, &Ebx, &Ecx, &Edx) &&
+                       (Edx & (1u << 15)) != 0u) {
+                KnownHybrid = TRUE;
+            }
+        }
+        if (IsAmd && __get_cpuid_max(0x80000000u, 0) >= 0x80000026u) {
+            for (Level = 0; Level < 4u; Level++) {
+                __cpuid_count(0x80000026u, Level, Eax, Ebx, Ecx, Edx);
+                if ((Ebx & 0xffffu) == 0u) {
+                    break;
+                }
+                if ((Eax & (1u << 30)) != 0u) {
+                    KnownHybrid = TRUE;
+                    break;
+                }
+            }
+        }
+    }
+#endif
+
+    UseOsTiers = !HavePmu && (!IsAmd || KnownHybrid);
+    PreferLargeL3 = WorkingSetBytes > (uintptr_t)GlobalMaxL2;
+
+    for (WordIndex = 0; WordIndex < WordCount; WordIndex++) {
+        unsigned long Word = Mask[WordIndex];
+
+        for (BitIndex = 0; Word != 0UL && BitIndex < (ULONG)WordBits;
+             BitIndex++) {
+            ULONG Cpu;
+            ULONG CpuL2 = 0;
+            ULONG CpuL3 = 0;
+            ULONGLONG Cap = 0;
+            ULONGLONG Freq = 0;
+            ULONGLONG Cppc = 0;
+            ULONGLONG Efficiency = 0;
+            ULONGLONG Scheduling = 0;
+            BOOL Prefer;
+            char Path[96];
+
+            if ((Word & (1UL << BitIndex)) == 0UL) {
+                continue;
+            }
+            Word &= ~(1UL << BitIndex);
+            Cpu = (ULONG)(WordIndex * WordBits + BitIndex);
+
+            CphQueryLinuxCpuCaches(Cpu, &CpuL2, &CpuL3);
+            if (HavePmu) {
+                if (HaveCore && CphLinuxCpuListHas(CoreList, Cpu)) {
+                    Efficiency = 3ULL;
+                } else if (HaveAtom && CphLinuxCpuListHas(AtomList, Cpu)) {
+                    Efficiency = 1ULL;
+                } else if (HaveLowPower &&
+                           CphLinuxCpuListHas(LowPowerList, Cpu)) {
+                    Efficiency = 0ULL;
+                } else {
+                    Efficiency = 2ULL;
+                }
+            }
+
+            snprintf(Path,
+                     sizeof(Path),
+                     "/sys/devices/system/cpu/cpu%u/cpu_capacity",
+                     (unsigned)Cpu);
+            (void)CphReadLinuxULongLong(Path, &Cap);
+            snprintf(Path,
+                     sizeof(Path),
+                     "/sys/devices/system/cpu/cpu%u/cpufreq/cpuinfo_max_freq",
+                     (unsigned)Cpu);
+            (void)CphReadLinuxULongLong(Path, &Freq);
+            snprintf(Path,
+                     sizeof(Path),
+                     "/sys/devices/system/cpu/cpu%u/acpi_cppc/highest_perf",
+                     (unsigned)Cpu);
+            (void)CphReadLinuxULongLong(Path, &Cppc);
+
+            if (UseOsTiers) {
+                Efficiency = (AllCap && MinCap != MaxCap)   ? Cap :
+                             (AllFreq && MinFreq != MaxFreq) ? Freq :
+                             (AllCppc && MinCppc != MaxCppc) ? Cppc : 0ULL;
+            }
+            Scheduling = AllCppc ? Cppc : (AllFreq ? Freq : 0ULL);
+
+            if (!HasBest || Efficiency != BestEfficiency) {
+                Prefer = !HasBest || Efficiency > BestEfficiency;
+            } else if (CpuL3 != BestL3) {
+                if (!CpuL3 || !BestL3) {
+                    Prefer = CpuL3 != 0u;
+                } else {
+                    Prefer = PreferLargeL3 ? (CpuL3 > BestL3) :
+                                             (CpuL3 < BestL3);
+                }
+            } else if (Scheduling != BestScheduling) {
+                Prefer = Scheduling > BestScheduling;
+            } else {
+                Prefer = Cpu < BestCpu;
+            }
+
+            if (Prefer) {
+                HasBest = TRUE;
+                BestEfficiency = Efficiency;
+                BestScheduling = Scheduling;
+                BestL3 = CpuL3;
+                BestCpu = Cpu;
+            }
+        }
+    }
+
+    if (!HasBest) {
+        return FALSE;
+    }
+    *SelectedCpu = BestCpu;
+    return TRUE;
+}
+
+static inline
+ULONG
+CphRunCycleBenchmark(
+    _In_ CPH_CYCLE_BENCHMARK_ROUTINE Routine,
+    _In_ ULONG Seconds
+    )
+{
+    unsigned long StackSaved[16];
+    unsigned long StackTarget[16];
+    unsigned long *SavedMask = StackSaved;
+    unsigned long *TargetMask = StackTarget;
+    uintptr_t MaskWords = sizeof(StackSaved) / sizeof(StackSaved[0]);
+    uintptr_t MaskBytes = sizeof(StackSaved);
+    long ReturnedBytes = -1;
+    ULONG TargetCpu = 0;
+    BOOL Pinned = FALSE;
+    ULONG Cycles;
+
+    for (;;) {
+        memset(SavedMask, 0, MaskBytes);
+        ReturnedBytes = syscall(SYS_sched_getaffinity, 0, MaskBytes, SavedMask);
+        if (ReturnedBytes > 0) {
+            break;
+        }
+        if (errno != EINVAL || MaskWords >= 16384u) {
+            if (SavedMask != StackSaved) {
+                free(SavedMask);
+            }
+            return Routine(Seconds);
+        }
+        if (SavedMask != StackSaved) {
+            free(SavedMask);
+        }
+        MaskWords *= 2u;
+        MaskBytes = MaskWords * sizeof(unsigned long);
+        SavedMask = (unsigned long *)malloc(MaskBytes);
+        if (!SavedMask) {
+            return Routine(Seconds);
+        }
+    }
+
+    if (CphSelectLinuxAsymmetricL3Cpu(SavedMask,
+                                      (uintptr_t)ReturnedBytes,
+                                      CphTableWorkingSetBytes(),
+                                      &TargetCpu)) {
+        uintptr_t WordBits = sizeof(unsigned long) * 8u;
+
+        if (MaskWords > sizeof(StackTarget) / sizeof(StackTarget[0])) {
+            TargetMask = (unsigned long *)calloc(MaskWords,
+                                                 sizeof(unsigned long));
+        } else {
+            memset(StackTarget, 0, sizeof(StackTarget));
+        }
+        if (TargetMask) {
+            TargetMask[TargetCpu / WordBits] = 1UL << (TargetCpu % WordBits);
+            if (syscall(SYS_sched_setaffinity, 0, MaskBytes, TargetMask) == 0) {
+                Pinned = TRUE;
+            }
+        }
+    }
+
+    Cycles = Routine(Seconds);
+
+    if (Pinned) {
+        (void)syscall(SYS_sched_setaffinity, 0, MaskBytes, SavedMask);
+    }
+    if (TargetMask && TargetMask != StackTarget) {
+        free(TargetMask);
+    }
+    if (SavedMask != StackSaved) {
+        free(SavedMask);
+    }
+    return Cycles;
+}
 #else
 static inline
 ULONG

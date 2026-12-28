@@ -65,3 +65,5 @@ EXPORTS
     PhOnlineJitGetCudaPtxSupportedFlags
     PhOnlineJitGetCudaPtxEx
     PhOnlineJitFreeCudaPtx
+    PhOnlineJitQueryRecommendedCpuAffinityForSize
+    PhOnlineJitGetTableRecommendedCpuAffinity

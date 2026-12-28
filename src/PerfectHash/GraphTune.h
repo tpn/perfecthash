@@ -376,6 +376,141 @@ GraphTuneProbe(
     return S_OK;
 }
 
+typedef struct _GRAPH_TUNE_TIMING_CONTEXT {
+    PGRAPH Primary;
+    PPERFECT_HASH_TABLE Lookup;
+    PTABLE_INFO_ON_DISK Info;
+    PGRAPH_TUNE_FINALIST Finalists;
+    PBYTE *Code;
+    PULONG Probes;
+    LONGLONG (*Ticks)[4];
+    SIZE_T Bytes;
+    ULONG Count;
+    ULONG ProbeCount;
+    HRESULT Result;
+    BOOLEAN UseRawDog;
+    BOOLEAN Pinned;
+    BYTE Padding[2];
+    RTL_RECOMMENDED_CPU_AFFINITY Affinity;
+} GRAPH_TUNE_TIMING_CONTEXT, *PGRAPH_TUNE_TIMING_CONTEXT;
+
+static
+HRESULT
+GraphTuneRunTimingRounds(
+    _Inout_ PGRAPH_TUNE_TIMING_CONTEXT Timing
+    )
+{
+    ULONG Round;
+    ULONG Slot;
+    ULONG Index;
+    ULONG Element;
+    HRESULT Result;
+    LARGE_INTEGER Start;
+    LARGE_INTEGER End;
+    ULONGLONG Checksum;
+    ULONGLONG Previous[MAX_BEST_GRAPH_SHORTLIST + 1];
+    PPERFECT_HASH_TABLE Lookup = Timing->Lookup;
+    PRTL Rtl = Lookup->Rtl;
+    PTABLE_INFO_ON_DISK Info = Timing->Info;
+
+    for (Round = 0; Round < 4; Round++) {
+        for (Slot = 0; Slot < Timing->Count; Slot++) {
+            PBYTE Kernel;
+            PULONG Assigned;
+
+            Index = (Round & 1) ? Timing->Count - 1 - Slot : Slot;
+            Kernel = NULL;
+#ifdef PH_HAS_RAWDOG_JIT
+            if (Timing->UseRawDog) {
+                Kernel = Timing->Code[Index];
+            }
+#endif
+            CopyMemory(&Info->FirstSeed,
+                       Timing->Finalists[Index].Seeds,
+                       Info->NumberOfSeeds * sizeof(ULONG));
+            Assigned = (PULONG)Timing->Finalists[Index].Assigned;
+            if (Lookup->State.UsingAssigned16 &&
+                !IsUsingAssigned16(Timing->Primary)) {
+                for (Element = 0; Element < Info->NumberOfTableElements.LowPart;
+                     Element++) {
+                    Lookup->Assigned16[Element] = (USHORT)Assigned[Element];
+                }
+            } else {
+                CopyMemory(Lookup->TableDataBaseAddress,
+                           Assigned,
+                           Timing->Bytes);
+            }
+
+            Result = GraphTuneProbe(Lookup,
+                                    Kernel,
+                                    16384,
+                                    Timing->Probes,
+                                    &Checksum);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            QueryPerformanceCounter(&Start);
+            Result = GraphTuneProbe(Lookup,
+                                    Kernel,
+                                    Timing->ProbeCount,
+                                    Timing->Probes,
+                                    &Checksum);
+            QueryPerformanceCounter(&End);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            Timing->Ticks[Index][Round] = End.QuadPart - Start.QuadPart;
+
+            //
+            // Nonmember indices in subset traces can differ by finalist.
+            // Member-only streams must also match the primary checksum.
+            //
+
+            if ((Round && Previous[Index] != Checksum) ||
+                (Index && !Timing->Primary->Context->KeysSubset &&
+                 Previous[0] != Checksum)) {
+                return PH_E_INVARIANT_CHECK_FAILED;
+            }
+            Previous[Index] = Checksum;
+        }
+    }
+
+    return S_OK;
+}
+
+#if defined(PH_WINDOWS)
+static
+DWORD
+WINAPI
+GraphTuneTimingWorker(
+    _In_ PVOID Parameter
+    )
+{
+    PGRAPH_TUNE_TIMING_CONTEXT Timing = (PGRAPH_TUNE_TIMING_CONTEXT)Parameter;
+
+    Timing->Pinned = PhRtlPinCurrentThreadToRecommendedCpu(&Timing->Affinity);
+    if (Timing->Pinned) {
+        Timing->Result = GraphTuneRunTimingRounds(Timing);
+    }
+    return 0;
+}
+#elif defined(PH_LINUX)
+static
+PVOID
+GraphTuneTimingWorker(
+    _In_ PVOID Parameter
+    )
+{
+    PGRAPH_TUNE_TIMING_CONTEXT Timing = (PGRAPH_TUNE_TIMING_CONTEXT)Parameter;
+
+    Timing->Pinned = PhRtlPinCurrentThreadToRecommendedCpu(&Timing->Affinity);
+    if (Timing->Pinned) {
+        Timing->Result = GraphTuneRunTimingRounds(Timing);
+    }
+    return NULL;
+}
+#endif
+
 static
 HRESULT
 GraphTuneFinalists(
@@ -386,31 +521,26 @@ GraphTuneFinalists(
     _Out_ DOUBLE *Speedup
     )
 {
-    ULONG Round;
-    ULONG Slot;
     ULONG Index;
     PGRAPH_TUNE_SELECT_WINNER SelectWinner;
     ULONG ProbeCount;
-    ULONG Element;
     SIZE_T Bytes;
     HRESULT Result;
     BOOLEAN LargePages;
+    BOOLEAN UseRawDog = FALSE;
+    BOOLEAN TimedOnWorker = FALSE;
     PVOID Allocation = NULL;
     PALLOCATOR Allocator;
     PRTL Rtl;
     PULONG Probes;
-    LARGE_INTEGER Start;
-    LARGE_INTEGER End;
-    ULONGLONG Checksum;
-    ULONGLONG Previous[MAX_BEST_GRAPH_SHORTLIST + 1];
     LONGLONG Ticks[MAX_BEST_GRAPH_SHORTLIST + 1][4];
     PBYTE Code[MAX_BEST_GRAPH_SHORTLIST + 1] = { 0 };
     PPERFECT_HASH_TABLE Table;
     TABLE_INFO_ON_DISK Info;
     PERFECT_HASH_TABLE Lookup = { 0 };
+    GRAPH_TUNE_TIMING_CONTEXT Timing = { 0 };
 #ifdef PH_HAS_RAWDOG_JIT
     RAWDOG_EMIT_SPEC Spec;
-    BOOLEAN UseRawDog;
 #endif
 
     if (Count < 2 || Count > ARRAYSIZE(Ticks)) {
@@ -428,6 +558,7 @@ GraphTuneFinalists(
     Allocator = Table->Allocator;
     Info = *Table->TableInfoOnDisk;
     Lookup.Vtbl = Table->Vtbl;
+    Lookup.Rtl = Rtl;
     Lookup.Context = Primary->Context;
     Lookup.State = Table->State;
     Lookup.HashFunctionId = Table->HashFunctionId;
@@ -503,57 +634,68 @@ GraphTuneFinalists(
     }
 #endif
 
-    for (Round = 0; Round < 4; Round++) {
-        for (Slot = 0; Slot < Count; Slot++) {
-            PBYTE Kernel;
-            PULONG Assigned;
+    Timing.Primary = Primary;
+    Timing.Lookup = &Lookup;
+    Timing.Info = &Info;
+    Timing.Finalists = Finalists;
+    Timing.Code = Code;
+    Timing.Probes = Probes;
+    Timing.Ticks = Ticks;
+    Timing.Bytes = Bytes;
+    Timing.Count = Count;
+    Timing.ProbeCount = ProbeCount;
+    Timing.UseRawDog = UseRawDog;
+    Timing.Result = E_UNEXPECTED;
 
-            Index = (Round & 1) ? Count - 1 - Slot : Slot;
-            Kernel = NULL;
-#ifdef PH_HAS_RAWDOG_JIT
-            if (UseRawDog) {
-                Kernel = Code[Index];
+    //
+    // On hosts with unequal L3 cache slices across permitted cores (e.g.
+    // dual-CCD 3D V-Cache), run the timing rounds on a short-lived worker
+    // pinned to the table's target CCD so finalist selection cannot migrate
+    // across chiplets or alter the caller thread's affinity.
+    //
+
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+    if (Rtl->CpuFeatures.Flags.HasAsymmetricL3Cache) {
+        PhRtlQueryRecommendedCpuAffinity((ULONGLONG)Bytes, &Timing.Affinity);
+        if (Timing.Affinity.HasRecommendation &&
+            Timing.Affinity.PermittedAsymmetricL3 &&
+            Timing.Affinity.PermittedCpuCount > 1u) {
+#if defined(PH_WINDOWS)
+            HANDLE Worker = CreateThread(NULL,
+                                         0,
+                                         GraphTuneTimingWorker,
+                                         &Timing,
+                                         0,
+                                         NULL);
+            if (Worker) {
+                if (WaitForSingleObject(Worker, INFINITE) == WAIT_OBJECT_0 &&
+                    Timing.Pinned) {
+                    TimedOnWorker = TRUE;
+                }
+                CloseHandle(Worker);
+            }
+#elif defined(PH_LINUX)
+            pthread_t Worker;
+            if (pthread_create(&Worker,
+                               NULL,
+                               GraphTuneTimingWorker,
+                               &Timing) == 0) {
+                if (pthread_join(Worker, NULL) == 0 && Timing.Pinned) {
+                    TimedOnWorker = TRUE;
+                }
             }
 #endif
-            CopyMemory(&Info.FirstSeed,
-                       Finalists[Index].Seeds,
-                       Info.NumberOfSeeds * sizeof(ULONG));
-            Assigned = (PULONG)Finalists[Index].Assigned;
-            if (Lookup.State.UsingAssigned16 && !IsUsingAssigned16(Primary)) {
-                for (Element = 0; Element < Info.NumberOfTableElements.LowPart;
-                     Element++) {
-                    Lookup.Assigned16[Element] = (USHORT)Assigned[Element];
-                }
-            } else {
-                CopyMemory(Lookup.TableDataBaseAddress, Assigned, Bytes);
-            }
-
-            Result = GraphTuneProbe(&Lookup, Kernel, 16384, Probes, &Checksum);
-            if (FAILED(Result)) {
-                goto Cleanup;
-            }
-            QueryPerformanceCounter(&Start);
-            Result = GraphTuneProbe(&Lookup, Kernel, ProbeCount, Probes,
-                                    &Checksum);
-            QueryPerformanceCounter(&End);
-            if (FAILED(Result)) {
-                goto Cleanup;
-            }
-            Ticks[Index][Round] = End.QuadPart - Start.QuadPart;
-
-            //
-            // Nonmember indices in subset traces can differ by finalist.
-            // Member-only streams must also match the primary checksum.
-            //
-
-            if ((Round && Previous[Index] != Checksum) ||
-                (Index && !Primary->Context->KeysSubset &&
-                 Previous[0] != Checksum)) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                goto Cleanup;
-            }
-            Previous[Index] = Checksum;
         }
+    }
+#endif
+
+    if (TimedOnWorker) {
+        Result = Timing.Result;
+    } else {
+        Result = GraphTuneRunTimingRounds(&Timing);
+    }
+    if (FAILED(Result)) {
+        goto Cleanup;
     }
 
     //

@@ -479,19 +479,19 @@ Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C O
 | Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch` |
 | Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
 | 128-bit projection | `PhDownsizeKeys128`, `PhOnlineJitGetDownsizePlan128`, `PhFoldKey128` |
-| Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics` |
+| Metadata | `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity` |
 | CUDA source, PTX and data export | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor` |
 | Raw core table | `PhOnlineCreateRawTableWithConcurrency` |
 
 : Functions exported by `perfecthash-sys`. {#tbl-rust-sys-functions}
 
-`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot` is present when the selected SDK header declares it. The bundled build always includes it.
+`PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro. `PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize` and `PhOnlineJitGetTableRecommendedCpuAffinity` are present when the selected SDK header declares them. The bundled build always includes them.
 
 | Group | Types and constants |
 |---|---|
 | Opaque handles | `PH_ONLINE_JIT_CONTEXT`, `PH_ONLINE_JIT_TABLE` |
 | Verification | `PH_ONLINE_JIT_VERIFY`, `PH_ONLINE_JIT_ENTRY32` (8 bytes), `PH_ONLINE_JIT_ENTRY64` (16 bytes) |
-| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS` |
+| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CPU_AFFINITY_INFO`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS` |
 | 128-bit keys | `PH_KEY128`, `PH_DOWNSIZE_PLAN128` |
 | Enumerations (as `u32`) | `PH_ONLINE_JIT_HASH_FUNCTION` with `PhOnlineJitHash*`, `PH_ONLINE_JIT_BACKEND` with `PhOnlineJitBackend*`, `PH_ONLINE_JIT_MAX_ISA` with `PhOnlineJitMaxIsa*` |
 | Create flags | `PH_ONLINE_JIT_CREATE_FLAG_*`: `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FASTRANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` |

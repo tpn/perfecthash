@@ -276,8 +276,8 @@ AMD's L1d [way predictor]{.ph-term-tip data-ph-tip="utag-way-predictor"} makes t
 
 The skew costs no instructions. The Bank 2 base address is a constant either way. It applies when Bank 1 exceeds 32 KiB:
 
-- on by default for asymmetric presets and custom bank sizes;
-- off for plain `--UseFastRange`, unless you add `--UseCacheSkew`;
+- on by default for `--UseFastRange`, asymmetric presets, and custom bank sizes (unless `--TableElements` fixes an exact symmetric count);
+- zero-overhead (no extra elements) when Bank 1 is at or below 32 KiB;
 - removable with `--DisableCacheSkew` for a control run.
 
 See [Asymmetric FastRange](algorithms.qmd#sec-asymmetric-fastrange).

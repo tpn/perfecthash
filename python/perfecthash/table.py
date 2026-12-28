@@ -15,6 +15,7 @@ from .online.jit import (
     PH_ONLINE_JIT_BACKEND_AUTO,
     PH_ONLINE_JIT_BACKEND_LLVM_JIT,
     PH_ONLINE_JIT_BACKEND_RAWDOG_JIT,
+    CpuAffinityRecommendation,
     OnlineJitTable,
     build_jit_table,
 )
@@ -173,6 +174,16 @@ class Table:
     def bits_per_key(self) -> float:
         """Index size in bits divided by :attr:`key_count`."""
         return self._impl.bits_per_key
+
+    def recommended_cpu_affinity(self) -> CpuAffinityRecommendation:
+        """Return read-only cache topology and recommended worker CPU placement.
+
+        Never alters process or thread affinity. On dual-CCD AMD 3D V-Cache
+        systems, tables whose index fits in per-core L2 recommend the
+        higher-clocked Frequency CCD while larger tables recommend the larger
+        3D V-Cache CCD.
+        """
+        return self._impl.recommended_cpu_affinity()
 
     def close(self) -> None:
         """Release the native table and context. Repeated calls have no effect."""

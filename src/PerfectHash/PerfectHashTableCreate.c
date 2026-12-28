@@ -1447,6 +1447,7 @@ Return Value:
     Context->MaxNumberOfEqualBestGraphs = 0;
     Context->MinNumberOfKeysForFindBestGraph = 0;
     Context->KeysSubset = NULL;
+    Context->UserSeeds = NULL;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
@@ -2145,6 +2146,7 @@ Error:
     Context->MaxNumberOfEqualBestGraphs = 0;
     Context->MinNumberOfKeysForFindBestGraph = 0;
     Context->KeysSubset = NULL;
+    Context->UserSeeds = NULL;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;

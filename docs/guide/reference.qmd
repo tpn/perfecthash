@@ -69,7 +69,7 @@ Use `--MaxSolveAttempts` for first-winner searches only. The default is 4,294,96
 
 Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts` and `--FixedAttempts`. For a ranked Chm01 search, replace the first-winner limit with `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`. To limit improvements as well as attempts, replace `--FixedAttempts=128` with `--BestCoverageAttempts=8 --MaxAttempts=4096`. Ranked searches reject `--MinAttempts`. The full rules are in [solver combinations](api/cli-flags.qmd#sec-flags-solver-combinations) and [search combinations](api/cli-flags.qmd#sec-flags-search-combinations).
 
-Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure the split with `PhOnlineJitSetFastRangeOptions`.
+`--UseFastRange`, explicit bank sizes, and active presets enable skew by default unless `--TableElements` or `--DisableCacheSkew` is passed. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure an explicit split with `PhOnlineJitSetFastRangeOptions`.
 
 The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in `LUTRAM_MAX_ELEMENTS` (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.
 

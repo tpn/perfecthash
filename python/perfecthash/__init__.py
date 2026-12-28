@@ -12,6 +12,10 @@ from .advisor import (
     load_advisor_catalog,
 )
 from .hash_functions import GOOD_HASH_FUNCTIONS, GoodHashFunction
+from .online.jit import (
+    CpuAffinityRecommendation,
+    query_recommended_cpu_affinity,
+)
 from .table import (
     BuildTableOptions,
     Table,
@@ -34,6 +38,7 @@ __all__ = [
     "AdvisorRecommendation",
     "AlternativeApproach",
     "BuildTableOptions",
+    "CpuAffinityRecommendation",
     "ExitRampRule",
     "GoodHashFunction",
     "Table",
@@ -47,4 +52,5 @@ __all__ = [
     "load_advisor_catalog",
     "pack_wasm_bundle",
     "pack_wasm_bundle_from_cpp_header",
+    "query_recommended_cpu_affinity",
 ]

@@ -89,9 +89,16 @@
   }
 
   function fastrangeVertices(keyCount) {
-    // PhChm01ComputeInitialFastRangeVertices aligns each bank separately.
-    const half = keyCount + Math.ceil(keyCount / 20) + 8;
-    return 2 * 16 * Math.ceil(half / 16);
+    // Match PhChm01InitializeFastRangeBanks across 16- and 32-bit banks.
+    const assigned16 = keyCount <= 65536;
+    const rawHalf = keyCount + Math.ceil(keyCount / 20) + 8;
+    let half = Math.max(16, 16 * Math.ceil(rawHalf / 16));
+    const page = assigned16 ? 2048 : 1024;
+    const target = assigned16 ? 1056 : 528;
+    if (half > 8 * page) {
+      half += (((target - half) % page) + page) % page;
+    }
+    return 2 * half;
   }
 
   function classifyCacheTier(totalBytes, isCuda) {

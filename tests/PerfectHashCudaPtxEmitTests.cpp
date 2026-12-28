@@ -764,9 +764,14 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
             REQUIRE(uint64_t(D.SecondOffset) + D.Info.HashMask ==
                     D.Info.NumberOfTableElements);
             REQUIRE((D.SecondOffset != D.Info.HashMask) == Asymmetric);
+            auto Bytes = uint64_t(D.SecondOffset) *
+                         D.Info.AssignedElementSizeInBytes;
+            if (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW) {
+                REQUIRE(Bytes % 4096 != 33 * 64);
+            } else if (Bytes > 32768) {
+                REQUIRE(Bytes % 4096 == 33 * 64);
+            }
             if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW) {
-                auto Bytes = uint64_t(D.SecondOffset) *
-                             D.Info.AssignedElementSizeInBytes;
                 REQUIRE(Bytes > 32768 && Bytes % 4096 == 33 * 64);
                 REQUIRE(D.Info.NumberOfTableElements > 65536);
             }
@@ -897,6 +902,14 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
     Keys.clear();
     for (uint32_t Index = 1; Index <= 25001; ++Index) {
         Keys.push_back(Index * 2654435761u);
+    }
+    for (auto Width : {0u, Wide}) {
+        TestTable(Context, PhOnlineJitHashMulshrolate4RX,
+                  Fast | Width,
+                  Keys, 0, Gpu, Cache, false);
+        TestTable(Context, PhOnlineJitHashMulshrolate4RX,
+                  Fast | Width | PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW,
+                  Keys, 0, Gpu, Cache, false);
     }
     REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0.75, 2.0, 0) == 0);
     for (auto Width : {0u, Wide}) {

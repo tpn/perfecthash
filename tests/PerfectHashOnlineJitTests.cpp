@@ -3355,8 +3355,128 @@ TEST(PerfectHashOnlineJitTests, AsymmetricFastRangeOptions) {
             S_OK);
   check(0, true, true);
   ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, 0, 0), S_OK);
-  check(fast, false, false);
+  check(fast, false, true);
+  check(fast | disable, false, false);
   check(skew, false, true);
+
+  // Below the 32 KiB Bank-1 threshold, automatic FastRange leaves Bank 1
+  // uninflated (UsingCacheSkew == false), while explicit CACHE_SKEW still
+  // rounds Bank 1 up to a 64-byte cache line.
+  std::vector<uint32_t> tiny(1000);
+  for (uint32_t i = 0; i < tiny.size(); ++i) {
+    tiny[i] = i * 2654435761u;
+  }
+  ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, tiny.data(), tiny.size(),
+                                       fast, &table), S_OK);
+  {
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        owner(table, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR d{};
+    d.SizeOfStruct = sizeof(d);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(table, &d), S_OK);
+    EXPECT_EQ(d.SecondOffset, 1072u);
+    EXPECT_EQ(d.SecondOffset, d.Info.HashMask);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(table, &metrics), S_OK);
+    EXPECT_EQ(metrics.Flags & (1u << 4), 0u);
+  }
+  ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, tiny.data(), tiny.size(),
+                                       fast | skew, &table), S_OK);
+  {
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        owner(table, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR d{};
+    d.SizeOfStruct = sizeof(d);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(table, &d), S_OK);
+    EXPECT_EQ(d.SecondOffset, 1088u);
+    EXPECT_EQ(d.SecondOffset, d.Info.HashMask);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(table, &metrics), S_OK);
+    EXPECT_NE(metrics.Flags & (1u << 4), 0u);
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, QueryRecommendedCpuAffinityReadOnly) {
+  EXPECT_EQ(PhOnlineJitQueryRecommendedCpuAffinityForSize(1024u, nullptr),
+            E_INVALIDARG);
+  PH_ONLINE_JIT_CPU_AFFINITY_INFO bad{};
+  bad.SizeOfStruct = 4u;
+  EXPECT_EQ(PhOnlineJitQueryRecommendedCpuAffinityForSize(1024u, &bad),
+            E_INVALIDARG);
+  EXPECT_EQ(PhOnlineJitGetTableRecommendedCpuAffinity(nullptr, &bad),
+            E_INVALIDARG);
+
+#if defined(__linux__)
+  cpu_set_t before{};
+  ASSERT_EQ(sched_getaffinity(0, sizeof(before), &before), 0);
+#endif
+
+  PH_ONLINE_JIT_CPU_AFFINITY_INFO small_info{};
+  ASSERT_EQ(PhOnlineJitQueryRecommendedCpuAffinityForSize(64u * 1024u,
+                                                          &small_info),
+            S_OK);
+  EXPECT_EQ(small_info.SizeOfStruct, sizeof(small_info));
+  EXPECT_EQ(small_info.WorkingSetSizeInBytes, 64u * 1024u);
+
+  PH_ONLINE_JIT_CPU_AFFINITY_INFO large_info{};
+  large_info.SizeOfStruct = sizeof(large_info);
+  ASSERT_EQ(PhOnlineJitQueryRecommendedCpuAffinityForSize(64u * 1024u * 1024u,
+                                                          &large_info),
+            S_OK);
+  EXPECT_EQ(large_info.WorkingSetSizeInBytes, 64u * 1024u * 1024u);
+
+#if defined(PH_WINDOWS) || defined(__linux__)
+  EXPECT_NE(small_info.Flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION,
+            0u);
+  EXPECT_GE(small_info.PermittedCpuCount, 1u);
+  EXPECT_GE(small_info.RecommendedMatchingCpuCount, 1u);
+  EXPECT_LE(small_info.RecommendedMatchingCpuCount, small_info.PermittedCpuCount);
+  EXPECT_NE(small_info.RecommendedGroupMask, 0ULL);
+  EXPECT_NE(small_info.RecommendedCpuId, 0xffffffffu);
+  if ((small_info.Flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3) != 0u &&
+      small_info.L2MaxCoreSizeInBytes >= 64u * 1024u &&
+      large_info.L2MaxCoreSizeInBytes < 64u * 1024u * 1024u) {
+    EXPECT_EQ(small_info.Flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3,
+              0u);
+    EXPECT_NE(large_info.Flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3,
+              0u);
+  }
+#endif
+
+#if defined(__linux__)
+  cpu_set_t after{};
+  ASSERT_EQ(sched_getaffinity(0, sizeof(after), &after), 0);
+  EXPECT_TRUE(CPU_EQUAL(&before, &after));
+#endif
+
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  std::vector<uint32_t> keys(512);
+  for (uint32_t i = 0; i < keys.size(); ++i) {
+    keys[i] = (i + 1u) * 2654435761u;
+  }
+  for (uint32_t flags : {static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+                         static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT)}) {
+    PH_ONLINE_JIT_TABLE *tbl = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw,
+                                         PhOnlineJitHashMulshrolate2RX,
+                                         keys.data(),
+                                         keys.size(),
+                                         flags,
+                                         &tbl),
+              S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        owner(tbl, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    metrics.SizeOfStruct = sizeof(metrics);
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(tbl, &metrics), S_OK);
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO tbl_aff{};
+    tbl_aff.SizeOfStruct = sizeof(tbl_aff);
+    ASSERT_EQ(PhOnlineJitGetTableRecommendedCpuAffinity(tbl, &tbl_aff), S_OK);
+    EXPECT_EQ(tbl_aff.WorkingSetSizeInBytes, metrics.TableDataSizeInBytes);
+  }
 }
 
 TEST(PerfectHashOnlineJitTests, AsymmetricProjectedFixedBanks) {
@@ -5002,7 +5122,7 @@ TEST(PerfectHashOnlineJitTests,
     PH_ONLINE_JIT_TABLE_METRICS metrics = {};
     metrics.SizeOfStruct = sizeof(metrics);
     ASSERT_GE(PhOnlineJitGetTableMetrics(holo_tbl.get(), &metrics), 0);
-    EXPECT_EQ(metrics.NumberOfTableElements, 65152u);
+    EXPECT_EQ(metrics.NumberOfTableElements, 67648u);
     EXPECT_EQ(metrics.AssignedElementSizeInBytes, 2u);
 
     std::vector<uint32_t> idx(holo_keys.size(), 0xFFFFFFFFu);
@@ -5064,7 +5184,7 @@ TEST(PerfectHashOnlineJitTests,
         ASSERT_EQ(PhOnlineJitGetTableMetrics(tbl.get(), &metrics), S_OK);
         EXPECT_EQ(metrics.NumberOfTableElements,
                   mode_flag == PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE ?
-                  2100032u : 2097152u);
+                  2100256u : 2097152u);
 
         std::vector<uint32_t> idx(keys1m.size(), 0xFFFFFFFFu);
         ASSERT_GE(PhOnlineJitIndex32Batch(

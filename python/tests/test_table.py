@@ -201,6 +201,15 @@ def test_build_table_fast_range_options(tmp_path: Path) -> None:
         assert table.table_size_bytes == 4 * (40_464 + 176_000)
         assert table.index_many(keys) == list(range(len(keys)))
 
+    # Plain fast_range=True also skews both banks automatically above 32 KiB
+    # (placing Bank 2 at byte offset 2,112 mod 4,096) unless cache_skew=False opts out.
+    with build_table(keys, fast_range=True) as skewed_fr:
+        assert skewed_fr.table_size_bytes == 4 * (84_496 + 84_496)
+        aff = skewed_fr.recommended_cpu_affinity()
+        assert aff.working_set_bytes == skewed_fr.table_size_bytes
+    with build_table(keys, fast_range=True, cache_skew=False) as unskewed_fr:
+        assert unskewed_fr.table_size_bytes == 4 * (84_016 + 84_016)
+
     with build_table(keys, asymmetry_preset="l3", cache_skew=False) as table:
         assert table.table_size_bytes == 4 * (35_200 + 200_000)
     with pytest.raises(ValueError, match="mutually exclusive"):
