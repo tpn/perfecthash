@@ -1,0 +1,103 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    WinHookAgent.h
+
+Abstract:
+
+    Private interfaces between the patcher, collector and reducer.
+
+--*/
+
+#pragma once
+
+#include "WinHookShared.h"
+#include <intrin.h>
+
+#define PH_STRIPES 64
+#define PH_RING_SIZE 16384
+#define PH_SHADOW_SIZE 256
+#define PH_HISTOGRAM_BANKS 4
+
+typedef struct _PH_SHADOW_FRAME {
+    PULONG64 ReturnSlotPtr;
+    ULONG64 OrigReturnAddr;
+    ULONG64 EntryTsc;
+    ULONG Ordinal;
+} PH_SHADOW_FRAME, *PPH_SHADOW_FRAME;
+
+typedef struct _PH_WIN_THREAD {
+    SLIST_ENTRY Link;
+    HANDLE Handle;
+    ULONG Stripe;
+    BOOL Exclusive;
+    volatile LONG Writing;
+    volatile ULONG Depth;
+    volatile ULONG InHook;
+    volatile ULONG HasRing;
+    ULONG64 Drops;
+    PNT_TIB Tib;
+    PH_SHADOW_FRAME Frames[PH_SHADOW_SIZE];
+    DECLSPEC_ALIGN(64) volatile ULONG Head;
+    DECLSPEC_ALIGN(64) volatile ULONG Tail;
+    DECLSPEC_ALIGN(64) ULONG Ring[PH_RING_SIZE];
+} PH_WIN_THREAD, *PPH_WIN_THREAD;
+
+typedef struct _PH_WIN_BANK {
+    PULONG Counts;
+    PULONG Stripes;
+    PULONG Histogram;
+    PULONG Reduced;
+    ULONG Pending;
+    PPH_WIN_FUNCTION_DURATION Ticks;
+} PH_WIN_BANK, *PPH_WIN_BANK;
+
+extern HMODULE PhAgentModule;
+extern volatile LONG PhHooksEnabled;
+
+VOID
+PhWinHookEntryThunk(
+    VOID
+    );
+
+VOID
+PhWinHookExitThunk(
+    VOID
+    );
+
+BOOL
+PhRestoreThreads(
+    VOID
+    );
+
+int32_t
+PhInstallPatches(
+    _Inout_ PPH_WIN_CONTROL Control
+    );
+
+BOOL
+PhRemovePatches(
+    VOID
+    );
+
+VOID
+PhFreePatches(
+    VOID
+    );
+
+VOID
+PhMergeBatch(
+    _Inout_ PPH_WIN_BANK Bank,
+    _In_ ULONG Stride
+    );
+
+VOID
+PhFoldCounters(
+    _Inout_ PPH_WIN_BANK Bank,
+    _In_ ULONG Count,
+    _In_ ULONG Stride
+    );

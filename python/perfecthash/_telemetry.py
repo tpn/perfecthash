@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from functools import cache
+from itertools import chain
 from pathlib import Path
 from struct import Struct
 from threading import Lock
@@ -32,6 +33,29 @@ EXACT_HOOK = 2
 PMU_IP_SAMPLED = 4
 MULTI_MODULE_64 = 8
 SYNTHETIC = 16
+PSS_SAMPLED = 32
+DURATION_RDTSC = 64
+
+WIN_COUNTER_INTERLOCKED = 0
+WIN_COUNTER_TEB_STRIPED = 1
+WIN_COUNTER_RING_SIMD = 2
+WIN_GRANULARITY_ENTRY_ONLY = 0
+WIN_GRANULARITY_ENTRY_EXIT = 1
+
+PDB_STATUS_NONE = 0
+PDB_STATUS_MATCHED = 1
+PDB_STATUS_MISSING = 2
+PDB_STATUS_MISMATCH = 3
+PDB_STATUS_FORCED = 4
+
+HOOK_SKIP_NONE = 0
+HOOK_SKIP_TOO_SMALL = 1
+HOOK_SKIP_EARLY_RET_OR_TRAP = 2
+HOOK_SKIP_INTERIOR_BRANCH = 3
+HOOK_SKIP_RIP_OUT_OF_RANGE = 4
+HOOK_SKIP_UNSUPPORTED_INSN = 5
+HOOK_SKIP_ACTIVE_THREAD_RIP = 6
+HOOK_SKIP_NO_SLAB = 7
 
 
 def _library_variants(directory: Path) -> Iterator[Path]:
@@ -57,7 +81,10 @@ def _library_dirs() -> Iterator[Path]:
 
 
 def _find(name: str) -> Path | None:
-    for directory in _library_dirs():
+    directories = _library_dirs()
+    if sys.platform == "win32":
+        directories = chain(installed_binary_dirs(), directories)
+    for directory in directories:
         path = directory / name
         if path.is_file():
             return path.resolve()
@@ -70,6 +97,10 @@ def find_telemetry_library_path() -> Path | None:
     if sys.platform == "darwin":
         return _find("libPerfectHashTelemetry.dylib")
     return _find("libPerfectHashTelemetry.so")
+
+
+def find_win_hook_agent_path() -> Path | None:
+    return _find("PerfectHashHookAgent.dll") if sys.platform == "win32" else None
 
 
 def find_hook_shim_path() -> Path | None:
@@ -170,6 +201,92 @@ class _Spike(ct.Structure):
     _fields_ = [("ordinal", ct.c_uint32), ("delta", ct.c_float)]
 
 
+class _ProloguePlan(ct.Structure):
+    _fields_ = [
+        ("stolen_bytes", ct.c_uint32),
+        ("relocated_bytes", ct.c_uint32),
+        ("uses_hotpatch_pre_pad", ct.c_uint32),
+        ("skip_reason", ct.c_uint32),
+        ("relocated_code", ct.c_uint8 * 96),
+    ]
+
+
+class _ProcessInfo(ct.Structure):
+    _fields_ = [
+        ("pid", ct.c_uint32),
+        ("parent_pid", ct.c_uint32),
+        ("session_id", ct.c_uint32),
+        ("target_arch", ct.c_uint32),
+        ("is_attachable", ct.c_uint32),
+        ("image_name", ct.c_char_p),
+        ("executable_path", ct.c_char_p),
+    ]
+
+
+class _PeDebugInfo(ct.Structure):
+    _fields_ = [
+        ("target_arch", ct.c_uint32),
+        ("size_of_image", ct.c_uint32),
+        ("pdata_count", ct.c_uint32),
+        ("export_count", ct.c_uint32),
+        ("codeview_age", ct.c_uint32),
+        ("codeview_guid", ct.c_char * 33),
+        ("build_id", ct.c_char * 43),
+        ("embedded_pdb_path", ct.c_char * 32768),
+    ]
+
+
+class _ResolvedSymbol(ct.Structure):
+    _fields_ = [
+        ("rva", ct.c_uint32),
+        ("byte_size", ct.c_uint32),
+        ("symbol_name", ct.c_char_p),
+    ]
+
+
+class _ModuleSymbolResolution(ct.Structure):
+    _fields_ = [
+        ("pdb_status", ct.c_uint32),
+        ("number_of_symbols", ct.c_uint32),
+        ("resolved_pdb_path", ct.c_char_p),
+        ("symbols", ct.POINTER(_ResolvedSymbol)),
+    ]
+
+
+class _HookFunction(ct.Structure):
+    _fields_ = [
+        ("entry_va", ct.c_uint64),
+        ("byte_size", ct.c_uint32),
+        ("ordinal", ct.c_uint32),
+    ]
+
+
+class _WinHookStatus(ct.Structure):
+    _fields_ = [
+        ("counter_mode", ct.c_uint32),
+        ("granularity", ct.c_uint32),
+        ("candidate_functions", ct.c_uint32),
+        ("hooked_functions", ct.c_uint32),
+        ("hotpatched_functions", ct.c_uint32),
+        ("skipped_counts", ct.c_uint32 * 8),
+        ("active_threads_rings", ct.c_uint32),
+        ("total_events", ct.c_uint64),
+        ("ring_drops", ct.c_uint64),
+        ("last_drain_duration_ns", ct.c_uint64),
+        ("events_drained", ct.c_uint64),
+        ("qpc_frequency", ct.c_uint64),
+        ("tsc_frequency", ct.c_uint64),
+    ]
+
+
+class _FunctionDurationStat(ct.Structure):
+    _fields_ = [
+        ("call_count", ct.c_uint64),
+        ("total_ns", ct.c_uint64),
+        ("max_ns", ct.c_uint64),
+    ]
+
+
 @cache
 def _load_library() -> ct.CDLL:
     path = find_telemetry_library_path()
@@ -216,6 +333,48 @@ def _load_library() -> ct.CDLL:
     bind("StopLinuxPerfCapture", ptr, result=None)
     bind("IngestPerfDataFile", ptr, string, string, u32, out, addresses)
     bind("FreeEdges", ptr, result=None)
+
+    # Legacy installations can still use indexing, sessions and perf.
+    if not hasattr(library, "PhTelemetryPlanX64PrologueHook"):
+        return library
+    bind(
+        "PlanX64PrologueHook",
+        string,
+        size,
+        size,
+        string,
+        u64,
+        u64,
+        ct.POINTER(_ProloguePlan),
+    )
+    processes = ct.POINTER(_ProcessInfo)
+    bind("EnumProcesses", ct.POINTER(processes), words)
+    bind("FreeProcesses", processes, u32, result=None)
+    bind("InspectPeDebugInfo", string, ct.POINTER(_PeDebugInfo))
+    resolution = ct.POINTER(_ModuleSymbolResolution)
+    bind("ResolveModuleSymbolsWin", string, u64, string, u32, resolution)
+    bind("FreeModuleSymbolsWin", resolution, result=None)
+    bind(
+        "StartWinLiveHookCapture",
+        u32,
+        string,
+        ct.POINTER(_HookFunction),
+        u32,
+        u32,
+        u32,
+        out,
+    )
+    bind("SetWinLiveHookConfig", ptr, u32, u32)
+    bind("PollWinLiveHookCapture", ptr, ct.POINTER(_WinHookStatus), words, u32)
+    bind("ReadWinLiveHookDurations", ptr, ct.POINTER(_FunctionDurationStat), u32)
+    bind("StopWinLiveHookCapture", ptr)
+    return library
+
+
+def _hook_library() -> ct.CDLL:
+    library = _load_library()
+    if not hasattr(library, "PhTelemetryPlanX64PrologueHook"):
+        raise NotImplementedError("rebuild PerfectHashTelemetry with hook support")
     return library
 
 
@@ -595,3 +754,364 @@ def start_linux_perf_capture(
 ) -> LinuxPerfCapture:
     """Sample a thread ID (0 for self) and optionally its future descendants."""
     return LinuxPerfCapture(session, pid, sample_period=sample_period, inherit=inherit)
+
+
+@dataclass(frozen=True, slots=True)
+class ProloguePlan:
+    """A nonzero skip_reason means the entry must remain unmodified."""
+
+    stolen_bytes: int
+    uses_hotpatch_pre_pad: bool
+    skip_reason: int
+    relocated_code: bytes
+
+    @property
+    def relocated_bytes(self) -> int:
+        return len(self.relocated_code)
+
+
+def plan_x64_prologue_hook(
+    code: bytes,
+    target_va: int,
+    trampoline_body_va: int,
+    *,
+    pre_pad: bytes = b"",
+) -> ProloguePlan:
+    """Plan without executing code. Supply only bytes belonging to this function.
+
+    The optional pre_pad ends immediately before target_va. The relocated
+    instructions, including the jump back, start at trampoline_body_va.
+    """
+    code, pre_pad = bytes(code), bytes(pre_pad)
+    plan = _ProloguePlan()
+    _check(
+        _hook_library().PhTelemetryPlanX64PrologueHook(
+            code,
+            len(code),
+            len(pre_pad),
+            pre_pad or None,
+            _uint(target_va, 64),
+            _uint(trampoline_body_va, 64),
+            ct.byref(plan),
+        ),
+        "plan x64 hook",
+    )
+    return ProloguePlan(
+        plan.stolen_bytes,
+        bool(plan.uses_hotpatch_pre_pad),
+        plan.skip_reason,
+        bytes(plan.relocated_code[: plan.relocated_bytes]),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessInfo:
+    pid: int
+    parent_pid: int
+    session_id: int
+    target_arch: int
+    is_attachable: bool
+    image_name: str
+    executable_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class PeDebugInfo:
+    target_arch: int
+    size_of_image: int
+    pdata_count: int
+    export_count: int
+    codeview_age: int
+    codeview_guid: str
+    build_id: str
+    embedded_pdb_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedSymbol:
+    rva: int
+    byte_size: int
+    symbol_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleSymbolResolution:
+    pdb_status: int
+    resolved_pdb_path: str
+    symbols: tuple[ResolvedSymbol, ...]
+
+
+def _text(value: bytes | None) -> str:
+    return value.decode("utf-8", errors="replace") if value else ""
+
+
+def enum_processes() -> tuple[ProcessInfo, ...]:
+    """Snapshot Windows processes. Paths may be empty for inaccessible images."""
+    library = _hook_library()
+    processes = ct.POINTER(_ProcessInfo)()
+    count = ct.c_uint32()
+    _check(
+        library.PhTelemetryEnumProcesses(ct.byref(processes), ct.byref(count)),
+        "enumerate processes",
+    )
+    try:
+        return tuple(
+            ProcessInfo(
+                process.pid,
+                process.parent_pid,
+                process.session_id,
+                process.target_arch,
+                bool(process.is_attachable),
+                _text(process.image_name),
+                _text(process.executable_path),
+            )
+            for process in processes[: count.value]
+        )
+    finally:
+        library.PhTelemetryFreeProcesses(processes, count)
+
+
+def inspect_pe_debug_info(path: str | Path) -> PeDebugInfo:
+    """Read CodeView metadata and PE directory counts without loading the image."""
+    info = _PeDebugInfo()
+    _check(
+        _hook_library().PhTelemetryInspectPeDebugInfo(
+            _string(os.fspath(path)), ct.byref(info)
+        ),
+        "inspect PE debug information",
+    )
+    return PeDebugInfo(
+        info.target_arch,
+        info.size_of_image,
+        info.pdata_count,
+        info.export_count,
+        info.codeview_age,
+        _text(info.codeview_guid),
+        _text(info.build_id),
+        _text(info.embedded_pdb_path),
+    )
+
+
+def resolve_module_symbols_win(
+    module_path: str | Path,
+    base_va: int,
+    *,
+    pdb_path: str | Path | None = None,
+    force_load: bool = False,
+) -> ModuleSymbolResolution:
+    """Return raw linker names and PE ranges in RVA order.
+
+    Omit pdb_path to search for a matching PDB. Only an explicit PDB may
+    override an identity mismatch. A missing name or unknown size is
+    represented by an empty string or zero respectively.
+    """
+    library = _hook_library()
+    result = _ModuleSymbolResolution()
+    _check(
+        library.PhTelemetryResolveModuleSymbolsWin(
+            _string(os.fspath(module_path)),
+            _uint(base_va, 64),
+            None if pdb_path is None else _string(os.fspath(pdb_path)),
+            int(force_load),
+            ct.byref(result),
+        ),
+        "resolve Windows module symbols",
+    )
+    try:
+        return ModuleSymbolResolution(
+            result.pdb_status,
+            _text(result.resolved_pdb_path),
+            tuple(
+                ResolvedSymbol(symbol.rva, symbol.byte_size, _text(symbol.symbol_name))
+                for symbol in result.symbols[: result.number_of_symbols]
+            ),
+        )
+    finally:
+        library.PhTelemetryFreeModuleSymbolsWin(ct.byref(result))
+
+
+@dataclass(frozen=True, slots=True)
+class WinHookStatus:
+    """Counts cover one poll window. Event and drop totals are cumulative."""
+
+    counter_mode: int
+    granularity: int
+    candidate_functions: int
+    hooked_functions: int
+    hotpatched_functions: int
+    skipped_counts: tuple[int, ...]
+    active_threads_rings: int
+    total_events: int
+    ring_drops: int
+    last_drain_duration_ns: int
+    events_drained: int
+    qpc_frequency: int
+    tsc_frequency: int
+    counts: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FunctionDurationStat:
+    call_count: int
+    total_ns: int
+    max_ns: int
+
+    @property
+    def mean_ns(self) -> float:
+        return self.total_ns / self.call_count if self.call_count else 0.0
+
+
+class WinLiveHookCapture:
+    """Serialize changes and snapshots across threads. Use with a context manager.
+
+    Each candidate is (live entry VA, byte size, canonical ordinal). Assign each
+    ordinal from zero through len(functions) - 1 exactly once. Keep the target
+    modules loaded through stop().
+    """
+
+    def __init__(
+        self,
+        pid: int,
+        functions: Iterable[tuple[int, int, int]],
+        *,
+        agent_path: str | Path | None = None,
+        counter_mode: int = WIN_COUNTER_INTERLOCKED,
+        granularity: int = WIN_GRANULARITY_ENTRY_ONLY,
+    ) -> None:
+        if agent_path is None:
+            agent_path = find_win_hook_agent_path()
+            if agent_path is None:
+                if sysconfig.get_platform() != "win-amd64":
+                    raise NotImplementedError("live hooks require Windows x64")
+                raise FileNotFoundError("PerfectHashHookAgent.dll not found")
+        entries = [
+            _HookFunction(_uint(va, 64), _uint(size), _uint(ordinal))
+            for va, size, ordinal in functions
+        ]
+        self._count = _uint(len(entries))
+        self._lock = Lock()
+        self._lib = _hook_library()
+        self._counter_mode = _uint(counter_mode)
+        self._granularity = _uint(granularity)
+        handle = ct.c_void_p()
+        _check(
+            self._lib.PhTelemetryStartWinLiveHookCapture(
+                _uint(pid),
+                _string(str(Path(agent_path).resolve())),
+                (_HookFunction * self._count)(*entries),
+                self._count,
+                self._counter_mode,
+                self._granularity,
+                ct.byref(handle),
+            ),
+            "start Windows hook capture",
+        )
+        self._handle: ct.c_void_p | None = handle
+
+    def _borrow(self) -> ct.c_void_p:
+        if self._handle is None:
+            raise RuntimeError("WinLiveHookCapture is closed")
+        return self._handle
+
+    def __enter__(self) -> Self:
+        with self._lock:
+            self._borrow()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.stop()
+
+    def __del__(self) -> None:
+        # A failed constructor has no published handle.
+        if (handle := getattr(self, "_handle", None)) is not None:
+            self._lib.PhTelemetryStopWinLiveHookCapture(handle)
+
+    def stop(self) -> None:
+        """Synchronously detach. A failed stop retains the handle for retry."""
+        with self._lock:
+            if self._handle is not None:
+                _check(
+                    self._lib.PhTelemetryStopWinLiveHookCapture(self._handle),
+                    "stop Windows hook capture",
+                )
+                self._handle = None
+
+    def set_config(
+        self, *, counter_mode: int | None = None, granularity: int | None = None
+    ) -> None:
+        """Change either or both modes without reinstalling the hooks."""
+        with self._lock:
+            mode = self._counter_mode if counter_mode is None else _uint(counter_mode)
+            level = self._granularity if granularity is None else _uint(granularity)
+            _check(
+                self._lib.PhTelemetrySetWinLiveHookConfig(self._borrow(), mode, level),
+                "configure Windows hooks",
+            )
+            self._counter_mode, self._granularity = mode, level
+
+    def poll(self) -> WinHookStatus:
+        """Rotate the epoch and snapshot its per-ordinal counts."""
+        status = _WinHookStatus()
+        counts = (ct.c_uint32 * self._count)()
+        with self._lock:
+            _check(
+                self._lib.PhTelemetryPollWinLiveHookCapture(
+                    self._borrow(), ct.byref(status), counts, self._count
+                ),
+                "poll Windows hooks",
+            )
+        return WinHookStatus(
+            status.counter_mode,
+            status.granularity,
+            status.candidate_functions,
+            status.hooked_functions,
+            status.hotpatched_functions,
+            tuple(status.skipped_counts),
+            status.active_threads_rings,
+            status.total_events,
+            status.ring_drops,
+            status.last_drain_duration_ns,
+            status.events_drained,
+            status.qpc_frequency,
+            status.tsc_frequency,
+            tuple(counts),
+        )
+
+    def read_durations(self) -> dict[int, FunctionDurationStat]:
+        """Return cumulative timings by ordinal through the last completed poll."""
+        durations = (_FunctionDurationStat * self._count)()
+        with self._lock:
+            _check(
+                self._lib.PhTelemetryReadWinLiveHookDurations(
+                    self._borrow(), durations, self._count
+                ),
+                "read Windows hook durations",
+            )
+        return {
+            ordinal: FunctionDurationStat(item.call_count, item.total_ns, item.max_ns)
+            for ordinal, item in enumerate(durations)
+            if item.call_count
+        }
+
+
+def start_win_live_hook_capture(
+    pid: int,
+    functions: Iterable[tuple[int, int, int]],
+    *,
+    agent_path: str | Path | None = None,
+    counter_mode: int = WIN_COUNTER_INTERLOCKED,
+    granularity: int = WIN_GRANULARITY_ENTRY_ONLY,
+) -> WinLiveHookCapture:
+    """Attach to another same-user x64 process by PID and live function table."""
+    return WinLiveHookCapture(
+        pid,
+        functions,
+        agent_path=agent_path,
+        counter_mode=counter_mode,
+        granularity=granularity,
+    )

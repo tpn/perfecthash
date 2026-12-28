@@ -5,6 +5,19 @@ if(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Werror=declaration-after-statement)
 endif()
 
+add_executable(PhTelemetryWinDisasmTests WinDisasmTests.c)
+target_link_libraries(PhTelemetryWinDisasmTests PRIVATE PerfectHash::PhTelemetry)
+add_test(NAME PhTelemetryWinDisasmTests COMMAND PhTelemetryWinDisasmTests)
+set_tests_properties(PhTelemetryWinDisasmTests PROPERTIES LABELS fast)
+
+add_executable(PhTelemetryWinAgentPlanTests WinDisasmTests.c
+    ../../src/PhTelemetry/WinDisasm64.c)
+target_compile_definitions(PhTelemetryWinAgentPlanTests PRIVATE PH_WIN_HOOK_AGENT)
+target_include_directories(PhTelemetryWinAgentPlanTests PRIVATE
+    "${PERFECTHASH_ROOT_DIR}/include")
+add_test(NAME PhTelemetryWinAgentPlanTests COMMAND PhTelemetryWinAgentPlanTests)
+set_tests_properties(PhTelemetryWinAgentPlanTests PROPERTIES LABELS fast)
+
 add_executable(PhTelemetryTests Test.c)
 target_link_libraries(PhTelemetryTests PRIVATE PerfectHash::PhTelemetry Threads::Threads)
 add_test(NAME PhTelemetryTests COMMAND PhTelemetryTests)
@@ -54,9 +67,21 @@ endif()
 # Let the C++ driver find the shared core's runtime for Conda linkers
 # and supply the vptr runtime for UBSan builds.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_C_FLAGS MATCHES "fsanitize=[^ ]*undefined")
-    foreach(client IN ITEMS PhTelemetryTests PhTelemetryPerfTests PhTelemetryHookCheck)
+    foreach(client IN ITEMS PhTelemetryTests PhTelemetryWinDisasmTests
+                            PhTelemetryPerfTests PhTelemetryHookCheck)
         if(TARGET ${client})
             set_property(TARGET ${client} PROPERTY LINKER_LANGUAGE CXX)
         endif()
     endforeach()
+endif()
+
+if(WIN32 AND PERFECTHASH_ARCH_X86_64)
+    enable_language(ASM_MASM)
+    add_library(PhTelemetryWinFixtureAsm OBJECT WinHookTarget_x64.asm)
+    set_source_files_properties(WinHookTarget_x64.asm PROPERTIES LANGUAGE ASM_MASM)
+    add_executable(PhTelemetryWinHookTarget WinHookTarget.cpp
+        $<TARGET_OBJECTS:PhTelemetryWinFixtureAsm>)
+    target_compile_options(PhTelemetryWinHookTarget PRIVATE /EHsc- /Zi)
+    target_link_options(PhTelemetryWinHookTarget PRIVATE
+        /DEBUG:FULL /INCREMENTAL:NO /OPT:NOICF)
 endif()

@@ -1,0 +1,611 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    WinHookPatch.c
+
+Abstract:
+
+    Prepare executable slabs before suspending the target. Installation
+    and rollback use aligned compare exchanges on the original image.
+
+--*/
+
+#include "WinHookAgent.h"
+
+#define PH_SLOTS 256
+#define PH_MAX_THREADS 16384
+
+typedef struct _PH_SLOT {
+    BYTE Call[6];
+    BYTE Skip[2];
+    ULONG64 Thunk;
+    ULONG Ordinal;
+    BYTE Code[96];
+    BYTE Unwind[132];
+} PH_SLOT, *PPH_SLOT;
+
+typedef struct _PH_SLAB {
+    struct _PH_SLAB *Next;
+    ULONG Count;
+    BOOL Registered;
+    RUNTIME_FUNCTION Functions[PH_SLOTS];
+    PH_SLOT Slots[PH_SLOTS];
+} PH_SLAB, *PPH_SLAB;
+
+typedef struct _PH_PATCH {
+    PBYTE Address;
+    BYTE Original[8];
+    BYTE Detour[8];
+    ULONG Length;
+    ULONG Stolen;
+    BOOL Installed;
+} PH_PATCH, *PPH_PATCH;
+
+typedef struct _PH_SUSPENDED {
+    HANDLE Handle;
+    DWORD Id;
+    ULONG64 Rip;
+} PH_SUSPENDED, *PPH_SUSPENDED;
+
+typedef
+LONG
+(NTAPI *PPH_GET_NEXT_THREAD)(
+    _In_ HANDLE Process,
+    _In_opt_ HANDLE Previous,
+    _In_ ACCESS_MASK Access,
+    _In_ ULONG Attributes,
+    _In_ ULONG Flags,
+    _Out_ PHANDLE Thread
+    );
+
+static PPH_GET_NEXT_THREAD PhNextThread;
+static PPH_SLAB PhSlabs;
+static PPH_PATCH PhPatches;
+static ULONG PhPatchCount;
+static PPH_SUSPENDED PhSuspended;
+static ULONG PhSuspendedCount;
+static ULONG PhAgentSize;
+
+static
+BOOL
+PhReachable(
+    _In_ ULONG_PTR Address,
+    _In_ ULONG_PTR Slot
+    )
+{
+    return Slot >= Address ? Slot - Address <= INT32_MAX :
+                             Address - Slot <= (1ull << 31);
+}
+
+static
+PPH_SLAB
+PhNearSlab(
+    _In_ ULONG_PTR Entry
+    )
+{
+    PPH_SLAB Slab;
+    MEMORY_BASIC_INFORMATION Region;
+    ULONG_PTR Cursor;
+    ULONG_PTR Start;
+    ULONG_PTR End;
+    BOOL Lower;
+
+    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+        if (Slab->Count < PH_SLOTS &&
+            PhReachable(Entry, (ULONG_PTR)Slab) &&
+            PhReachable(Entry + 5, (ULONG_PTR)Slab) &&
+            PhReachable(Entry, (ULONG_PTR)(Slab + 1))) {
+            return Slab;
+        }
+    }
+    //
+    // Search from the image outwards. Choosing the far edge of the allowed
+    // interval first would strand otherwise reachable RIP-relative data.
+    //
+
+    Lower = FALSE;
+    Cursor = Entry;
+    for (;;) {
+        if (!PhReachable(Entry, Cursor) ||
+            !VirtualQuery((PVOID)Cursor, &Region, sizeof(Region))) {
+            if (Lower) {
+                break;
+            }
+            Lower = TRUE;
+            Cursor = Entry;
+            continue;
+        }
+        End = (ULONG_PTR)Region.BaseAddress + Region.RegionSize;
+        Start = (ULONG_PTR)Region.BaseAddress;
+        if (Lower && Region.RegionSize >= sizeof(*Slab)) {
+            Start = (End - sizeof(*Slab)) & ~(ULONG_PTR)65535;
+        } else {
+            Start = (Start + 65535) & ~(ULONG_PTR)65535;
+        }
+        if (Region.State == MEM_FREE && Start >= (ULONG_PTR)Region.BaseAddress &&
+            End >= Start + sizeof(*Slab) && PhReachable(Entry + 5, Start) &&
+            PhReachable(Entry, Start + sizeof(*Slab))) {
+            Slab = VirtualAlloc((PVOID)Start, sizeof(*Slab),
+                                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            if (Slab) {
+                Slab->Next = PhSlabs;
+                PhSlabs = Slab;
+                return Slab;
+            }
+        }
+        if (End <= Cursor) {
+            break;
+        }
+        Cursor = Lower ? (ULONG_PTR)Region.BaseAddress - 1 : End;
+    }
+    return NULL;
+}
+
+//
+// The call stub is a leaf with no frame of its own. During the relocated
+// prefix, describe completed prologue operations using the source unwind
+// offsets. Do not copy language handlers or chained image-relative RVAs.
+//
+
+static
+BOOL
+PhUnwindPrefix(
+    _In_ ULONG64 Entry,
+    _In_ PPH_SLOT Slot,
+    _In_ ULONG Stolen
+    )
+{
+    ULONG64 Base;
+    PRUNTIME_FUNCTION Function;
+    PBYTE Data;
+    ULONG Index;
+    ULONG First;
+    ULONG Count;
+
+    Slot->Unwind[0] = 1;
+    Function = RtlLookupFunctionEntry(Entry, &Base, NULL);
+    if (!Function) {
+        return TRUE;
+    }
+    if (Base + Function->BeginAddress != Entry) {
+        return FALSE;
+    }
+    Data = (PBYTE)(Base + Function->UnwindData);
+    if ((Data[0] & 7) != 1 || (Data[0] & 0x20)) {
+        return FALSE;
+    }
+    First = 0;
+    Count = Data[2];
+    while (First < Count && Data[4 + First * 2] > Stolen) {
+        ULONG Op;
+        ULONG Info;
+
+        Op = Data[5 + First * 2] & 15;
+        Info = Data[5 + First * 2] >> 4;
+        First++;
+        if (Op == 1) {
+            First += Info ? 2 : 1;
+        } else if (Op == 4 || Op == 8) {
+            First++;
+        } else if (Op == 5 || Op == 9) {
+            First += 2;
+        }
+    }
+    if (First > Count || Count - First > 64) {
+        return FALSE;
+    }
+    Slot->Unwind[1] = (BYTE)min(Stolen, Data[1]);
+    Slot->Unwind[2] = (BYTE)(Count - First);
+    for (Index = First; Index < Count; Index++) {
+        if ((Data[5 + Index * 2] & 15) == 3) {
+            Slot->Unwind[3] = Data[3];
+        }
+    }
+    memcpy(Slot->Unwind + 4, Data + 4 + First * 2, 2 * (Count - First));
+    return TRUE;
+}
+
+static
+ULONG
+PhPreparePatch(
+    _In_ PPH_WIN_HOOK_FUNCTION Function,
+    _Out_ PPH_PATCH Patch
+    )
+{
+    MEMORY_BASIC_INFORMATION Region;
+    PH_X64_PROLOGUE_PLAN Plan;
+    PPH_SLAB Slab;
+    PPH_SLOT Slot;
+    PBYTE Entry;
+    PBYTE Image;
+    PRUNTIME_FUNCTION Runtime;
+    ULONG Available;
+    ULONG Pad;
+    LONG Distance;
+
+    Entry = (PBYTE)Function->EntryVa;
+    if (!VirtualQuery(Entry, &Region, sizeof(Region)) ||
+        Region.State != MEM_COMMIT || Region.Type != MEM_IMAGE ||
+        !(Region.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY |
+                            PAGE_EXECUTE_READWRITE)) ||
+        (Region.Protect & PAGE_GUARD)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+    Image = Region.AllocationBase;
+    if (Image == (PBYTE)PhAgentModule ||
+        Image == (PBYTE)GetModuleHandleW(L"ntdll.dll") ||
+        Image == (PBYTE)GetModuleHandleW(L"kernelbase.dll") ||
+        Image == (PBYTE)GetModuleHandleW(L"kernel32.dll")) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+    Available = (ULONG)min(Function->ByteSize,
+                           (PBYTE)Region.BaseAddress + Region.RegionSize - Entry);
+    Pad = Entry >= (PBYTE)Region.BaseAddress + 5 ? 5 : 0;
+    Slab = PhNearSlab((ULONG_PTR)Entry);
+    if (!Slab) {
+        return PH_HOOK_SKIP_NO_SLAB;
+    }
+    Slot = &Slab->Slots[Slab->Count];
+    if (PhTelemetryPlanX64PrologueHook(Entry, Available, Pad, Entry - Pad,
+                                       (ULONG64)Entry, (ULONG64)Slot->Code,
+                                       &Plan)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+    if (Plan.SkipReason) {
+        return Plan.SkipReason;
+    }
+    if (!PhUnwindPrefix((ULONG64)Entry, Slot, Plan.StolenBytes)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+
+    //
+    // call [rip+2], jmp short body, dq entry thunk, dd ordinal, body.
+    // The thunk locates the ordinal relative to the call continuation.
+    //
+
+    Slot->Call[0] = 0xff;
+    Slot->Call[1] = 0x15;
+    Slot->Call[2] = 2;
+    Slot->Skip[0] = 0xeb;
+    Slot->Skip[1] = 12;
+    Slot->Thunk = (ULONG64)PhWinHookEntryThunk;
+    Slot->Ordinal = Function->Ordinal;
+    memcpy(Slot->Code, Plan.RelocatedCode, Plan.RelocatedBytes);
+    Runtime = &Slab->Functions[Slab->Count++];
+    Runtime->BeginAddress = (DWORD)(Slot->Code - (PBYTE)Slab);
+    Runtime->EndAddress = Runtime->BeginAddress + Plan.RelocatedBytes;
+    Runtime->UnwindData = (DWORD)(Slot->Unwind - (PBYTE)Slab);
+
+    Patch->Address = Entry - (Plan.UsesHotpatchPrePad ? 5 : 0);
+    Patch->Length = Plan.UsesHotpatchPrePad ? 7 : 5;
+    Patch->Stolen = Plan.StolenBytes + (Plan.UsesHotpatchPrePad ? 5 : 0);
+    memcpy(Patch->Original, Patch->Address, Patch->Length);
+    Distance = (LONG)((PBYTE)Slot - (Patch->Address + 5));
+    Patch->Detour[0] = 0xe9;
+    memcpy(Patch->Detour + 1, &Distance, sizeof(Distance));
+    Patch->Detour[5] = 0xeb;
+    Patch->Detour[6] = 0xf9;
+    return PH_HOOK_SKIP_NONE;
+}
+
+static
+VOID
+PhResume(
+    VOID
+    )
+{
+    HANDLE Thread;
+
+    while (PhSuspendedCount) {
+        Thread = PhSuspended[--PhSuspendedCount].Handle;
+        ResumeThread(Thread);
+        CloseHandle(Thread);
+    }
+}
+
+//
+// Use the kernel thread iterator to avoid taking a heap or loader lock
+// while another thread is suspended. Repeat to catch threads created
+// during the first pass. All error paths resume every acquired thread.
+//
+
+static
+BOOL
+PhSuspend(
+    VOID
+    )
+{
+    ULONG Before;
+    ULONG Index;
+    DWORD Self;
+    DWORD Id;
+    HANDLE Previous;
+    HANDLE Thread;
+    BOOL Owned;
+    LONG Status;
+    CONTEXT Context;
+    PPH_SUSPENDED State;
+
+    Self = GetCurrentThreadId();
+    do {
+        Before = PhSuspendedCount;
+        Previous = NULL;
+        Owned = FALSE;
+        for (;;) {
+            Status = PhNextThread(GetCurrentProcess(), Previous,
+                                  THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT |
+                                  THREAD_QUERY_LIMITED_INFORMATION,
+                                  0, 0, &Thread);
+            if (Previous && !Owned) {
+                CloseHandle(Previous);
+            }
+            if (Status == (LONG)0x8000001a) {
+                break;
+            }
+            if (Status < 0) {
+                PhResume();
+                return FALSE;
+            }
+            Previous = Thread;
+            Owned = FALSE;
+            Id = GetThreadId(Thread);
+            if (Id == Self) {
+                continue;
+            }
+            for (Index = 0; Index < Before; Index++) {
+                if (PhSuspended[Index].Id == Id) {
+                    break;
+                }
+            }
+            if (Index < Before) {
+                continue;
+            }
+            if (!Id || PhSuspendedCount == PH_MAX_THREADS ||
+                SuspendThread(Thread) == (DWORD)-1) {
+                CloseHandle(Thread);
+                PhResume();
+                return FALSE;
+            }
+            Owned = TRUE;
+            State = &PhSuspended[PhSuspendedCount++];
+            State->Handle = Thread;
+            State->Id = Id;
+            Context.ContextFlags = CONTEXT_CONTROL;
+            if (!GetThreadContext(Thread, &Context)) {
+                PhResume();
+                return FALSE;
+            }
+            State->Rip = Context.Rip;
+        }
+    } while (Before != PhSuspendedCount);
+    return TRUE;
+}
+
+static
+BOOL
+PhHasRip(
+    _In_ PVOID Start,
+    _In_ SIZE_T Length
+    )
+{
+    ULONG Index;
+
+    for (Index = 0; Index < PhSuspendedCount; Index++) {
+        if (PhSuspended[Index].Rip - (ULONG64)Start < Length) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// An entry can straddle an eight-byte boundary. Preserve every adjacent
+// byte and compare the complete old patch before modifying either word.
+// All target threads remain suspended across both exchanges.
+//
+
+static
+BOOL
+PhExchangePatch(
+    _Inout_ PPH_PATCH Patch,
+    _In_ BOOL Install
+    )
+{
+    PBYTE Address;
+    PBYTE Expected;
+    PBYTE Source;
+    PLONG64 Words;
+    LONG64 Before[2];
+    LONG64 After[2];
+    ULONG Offset;
+    ULONG Size;
+    DWORD Old;
+    DWORD Ignored;
+    BOOL Success;
+
+    Address = Patch->Address;
+    Expected = Install ? Patch->Original : Patch->Detour;
+    Source = Install ? Patch->Detour : Patch->Original;
+    Offset = (ULONG)((ULONG_PTR)Address & 7);
+    Words = (PLONG64)(Address - Offset);
+    Size = Offset + Patch->Length <= 8 ? 8 : 16;
+    if (!VirtualProtect(Words, Size, PAGE_EXECUTE_READWRITE, &Old)) {
+        return FALSE;
+    }
+    memcpy(Before, Words, Size);
+    Success = !memcmp((PBYTE)Before + Offset, Expected, Patch->Length);
+    if (Success) {
+        memcpy(After, Before, Size);
+        memcpy((PBYTE)After + Offset, Source, Patch->Length);
+        Success = InterlockedCompareExchange64(Words, After[0], Before[0]) ==
+                  Before[0];
+        if (Success && Size == 16 &&
+            InterlockedCompareExchange64(Words + 1, After[1], Before[1]) !=
+            Before[1]) {
+            InterlockedCompareExchange64(Words, Before[0], After[0]);
+            Success = FALSE;
+        }
+    }
+    VirtualProtect(Words, Size, Old, &Ignored);
+    if (Success) {
+        Patch->Installed = Install;
+        FlushInstructionCache(GetCurrentProcess(), Address, Patch->Length);
+    }
+    return Success;
+}
+
+int32_t
+PhInstallPatches(
+    _Inout_ PPH_WIN_CONTROL Control
+    )
+{
+    ULONG Index;
+    ULONG Reason;
+    ULONG Attempt;
+    DWORD Old;
+    PPH_WIN_HOOK_STATUS Status;
+    PPH_WIN_HOOK_FUNCTION Functions;
+    PPH_PATCH Patch;
+    PPH_SLAB Slab;
+    PIMAGE_DOS_HEADER Dos;
+    PIMAGE_NT_HEADERS Nt;
+
+    PhNextThread = (PPH_GET_NEXT_THREAD)GetProcAddress(
+        GetModuleHandleW(L"ntdll.dll"), "NtGetNextThread"
+    );
+    if (!PhNextThread) {
+        return PH_TELEMETRY_NOT_IMPLEMENTED;
+    }
+    Dos = (PIMAGE_DOS_HEADER)PhAgentModule;
+    Nt = (PIMAGE_NT_HEADERS)((PBYTE)Dos + Dos->e_lfanew);
+    PhAgentSize = Nt->OptionalHeader.SizeOfImage;
+    Status = &Control->Status;
+    Status->CandidateFunctions = Control->Count;
+    Functions = (PPH_WIN_HOOK_FUNCTION)(Control + 1);
+    PhPatches = calloc(Control->Count, sizeof(*PhPatches));
+    PhSuspended = calloc(PH_MAX_THREADS, sizeof(*PhSuspended));
+    if (!PhPatches || !PhSuspended) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+    for (Index = 0; Index < Control->Count; Index++) {
+        Reason = PhPreparePatch(&Functions[Index], &PhPatches[PhPatchCount]);
+        if (Reason) {
+            Status->SkippedCounts[Reason]++;
+        } else {
+            PhPatchCount++;
+        }
+    }
+    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+        if (Slab->Count) {
+            if (!RtlAddFunctionTable(Slab->Functions, Slab->Count,
+                                     (ULONG64)Slab)) {
+                return PH_TELEMETRY_IO_ERROR;
+            }
+            Slab->Registered = TRUE;
+        }
+        if (!VirtualProtect(Slab, sizeof(*Slab), PAGE_EXECUTE_READ, &Old) ||
+            !FlushInstructionCache(GetCurrentProcess(), Slab, sizeof(*Slab))) {
+            return PH_TELEMETRY_IO_ERROR;
+        }
+    }
+    for (Attempt = 0; Attempt < 16; Attempt++) {
+        if (PhSuspend()) {
+            break;
+        }
+        Sleep(1);
+    }
+    if (Attempt == 16) {
+        return PH_TELEMETRY_IO_ERROR;
+    }
+    for (Index = 0; Index < PhPatchCount; Index++) {
+        Patch = &PhPatches[Index];
+        if (PhHasRip(Patch->Address, Patch->Stolen)) {
+            Status->SkippedCounts[PH_HOOK_SKIP_ACTIVE_THREAD_RIP]++;
+        } else if (PhExchangePatch(Patch, TRUE)) {
+            Status->HookedFunctions++;
+            Status->HotpatchedFunctions += Patch->Length == 7;
+        } else {
+            Status->SkippedCounts[PH_HOOK_SKIP_UNSUPPORTED_INSN]++;
+        }
+    }
+    InterlockedExchange(&PhHooksEnabled, TRUE);
+    PhResume();
+    return PH_TELEMETRY_SUCCESS;
+}
+
+BOOL
+PhRemovePatches(
+    VOID
+    )
+{
+    ULONG Attempt;
+    ULONG Index;
+    PPH_SLAB Slab;
+    PPH_PATCH Patch;
+    BOOL Safe;
+
+    //
+    // First close all entry points. Resuming briefly lets threads leave
+    // the thunks and relocated prefixes without admitting new entrants.
+    //
+
+    for (Attempt = 0; Attempt < 64; Attempt++) {
+        if (PhSuspend()) {
+            Safe = TRUE;
+            for (Index = 0; Index < PhPatchCount; Index++) {
+                Patch = &PhPatches[Index];
+                if (!Patch->Installed) {
+                    continue;
+                }
+                //
+                // A thread between EB F9 and the pre-pad E9 would otherwise
+                // resume on a restored INT3. Let it finish this hop first.
+                //
+                if ((Patch->Length == 7 && PhHasRip(Patch->Address, 5)) ||
+                    !PhExchangePatch(Patch, FALSE)) {
+                    Safe = FALSE;
+                }
+            }
+            if (PhHasRip(PhAgentModule, PhAgentSize)) {
+                Safe = FALSE;
+            }
+            for (Slab = PhSlabs; Safe && Slab; Slab = Slab->Next) {
+                if (PhHasRip(Slab, sizeof(*Slab))) {
+                    Safe = FALSE;
+                }
+            }
+            if (Safe) {
+                Safe = PhRestoreThreads();
+            }
+            PhResume();
+            if (Safe) {
+                return TRUE;
+            }
+        }
+        Sleep(1);
+    }
+    return FALSE;
+}
+
+VOID
+PhFreePatches(
+    VOID
+    )
+{
+    PPH_SLAB Slab;
+
+    while (PhSlabs) {
+        Slab = PhSlabs;
+        PhSlabs = Slab->Next;
+        if (Slab->Registered) {
+            RtlDeleteFunctionTable(Slab->Functions);
+        }
+        VirtualFree(Slab, 0, MEM_RELEASE);
+    }
+    free(PhPatches);
+    free(PhSuspended);
+}
