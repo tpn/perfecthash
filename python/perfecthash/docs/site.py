@@ -51,8 +51,8 @@ def sync_advisor_assets() -> Path:
     target = assets_dir / "advisor-data.js"
     payload = json.dumps(raw, indent=2, sort_keys=False)
     content = (
-        "// Auto-generated from advisor_data.json by scripts/build_docs.py.\n"
-        "// Run `python3 scripts/build_docs.py --sync-only` after updates.\n"
+        "// Auto-generated from advisor_data.json by perfecthash.docs.site.\n"
+        "// Run `ph docs sync` after updates.\n"
         f"globalThis.PERFECTHASH_ADVISOR_CATALOG = {payload};\n"
     )
     target.write_text(content, encoding="utf-8")

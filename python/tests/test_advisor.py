@@ -940,8 +940,8 @@ def test_committed_advisor_js_catalog_is_in_sync() -> None:
         )
     )
     expected = (
-        "// Auto-generated from advisor_data.json by scripts/build_docs.py.\n"
-        "// Run `python3 scripts/build_docs.py --sync-only` after updates.\n"
+        "// Auto-generated from advisor_data.json by perfecthash.docs.site.\n"
+        "// Run `ph docs sync` after updates.\n"
         f"globalThis.PERFECTHASH_ADVISOR_CATALOG = {json.dumps(raw, indent=2)};\n"
     )
     actual = (REPO_ROOT / "docs" / "guide" / "assets" / "advisor-data.js").read_text(
