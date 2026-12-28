@@ -305,6 +305,43 @@ HRESULT
     );
 typedef PH_CU_RANK_SUBSET *PPH_CU_RANK_SUBSET;
 
+typedef struct _PH_CU_FIXED_SEED1_SEARCH {
+    ULONG SizeOfStruct;
+    ULONG NumberOfKeys;
+    ULONG NumberOfVertices;
+    ULONG HashShift;
+    ULONG NumberOfDevices;
+    ULONG Reserved;
+    ULONGLONG BaseSeed;
+    ULONGLONG MaxAttempts;
+    ULONGLONG TimeoutMilliseconds;
+    const ULONG *HostKeys;
+    const LONG *DeviceOrdinals;
+    volatile ULONG *StopFlag;
+} PH_CU_FIXED_SEED1_SEARCH, *PPH_CU_FIXED_SEED1_SEARCH;
+
+typedef struct _PH_CU_FIXED_SEED1_RESULT {
+    ULONG SizeOfStruct;
+    ULONG Found;
+    ULONG Seed1;
+    ULONG Seed2;
+    ULONG Seed3;
+    ULONG WinningDeviceOrdinal;
+    ULONGLONG TotalAttempts;
+    ULONGLONG Seed1CandidatesScored;
+    ULONGLONG ContractedPairs;
+} PH_CU_FIXED_SEED1_RESULT, *PPH_CU_FIXED_SEED1_RESULT;
+
+typedef
+_Success_(return >= 0)
+HRESULT
+(STDAPICALLTYPE PH_CU_SEARCH_FIXED_SEED1_CONTRACTION)(
+    _In_ PPH_CU_FIXED_SEED1_SEARCH Search,
+    _Out_ PPH_CU_FIXED_SEED1_RESULT OutResult
+    );
+typedef PH_CU_SEARCH_FIXED_SEED1_CONTRACTION
+      *PPH_CU_SEARCH_FIXED_SEED1_CONTRACTION;
+
 //
 // cuEventRecord takes its stream handle by value. The legacy driver
 // slot in Cu.h adds an extra indirection. Use the same native signature
@@ -730,6 +767,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     BOOLEAN ValidateBatch;
     PPH_CU_LAUNCH_BATCH LaunchShardBatch;
     PPH_CU_RANK_SUBSET RankSubset;
+    PPH_CU_SEARCH_FIXED_SEED1_CONTRACTION SearchFixedSeed1Contraction;
     BOOLEAN RankedSubset;
     BYTE Padding[7];
 

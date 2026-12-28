@@ -42,8 +42,8 @@ if(WIN32)
 endif()
 
 # The graph kernels need relocatable device code for dynamic parallelism.
-# Keep the self-contained pilot kernels in their own device image so a
-# pilot-only build does not initialize the graph device runtime.
+# Keep the self-contained pilot and contraction kernels in their own device
+# images so standalone builds do not initialize the graph device runtime.
 add_library(PerfectHashCudaPilot OBJECT PilotMphfCuda.cu)
 perfecthash_apply_cuda_settings(PerfectHashCudaPilot)
 set_target_properties(PerfectHashCudaPilot PROPERTIES
@@ -59,7 +59,30 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
     )
 endif()
 
-add_library(${target} SHARED ${ALL_FILES} $<TARGET_OBJECTS:PerfectHashCudaPilot>)
+add_library(PerfectHashCudaContraction OBJECT FixedSeed1Contraction.cu)
+perfecthash_apply_cuda_settings(PerfectHashCudaContraction)
+target_compile_definitions(
+    PerfectHashCudaContraction
+    PRIVATE
+    "_PERFECT_HASH_CUDA_INTERNAL_BUILD"
+    "_PERFECT_HASH_INTERNAL_BUILD"
+)
+set_target_properties(PerfectHashCudaContraction PROPERTIES
+    CUDA_SEPARABLE_COMPILATION OFF
+    CUDA_STANDARD 17
+    CUDA_STANDARD_REQUIRED YES
+    POSITION_INDEPENDENT_CODE ON
+)
+if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+    target_compile_options(PerfectHashCudaContraction PRIVATE
+        $<$<CONFIG:Debug>:-G>
+        $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+    )
+endif()
+
+add_library(${target} SHARED ${ALL_FILES}
+    $<TARGET_OBJECTS:PerfectHashCudaPilot>
+    $<TARGET_OBJECTS:PerfectHashCudaContraction>)
 
 option(PERFECTHASH_USE_NVCOMP "Enable optional nvCOMP 5.3 SM decompression" OFF)
 if(PERFECTHASH_USE_NVCOMP)

@@ -649,6 +649,7 @@ CanRankChm02Subset(
 
     return (Graph->Attempt == 1 && Runtime->RankSubset &&
             Runtime->Ordered && !Runtime->ValidateBatch &&
+            !Context->Table->MaxSolveTimeInSeconds &&
             Runtime->DeviceCount == 1 &&
             GraphCuHasFixedSubsetObjective(Context) &&
             GraphCuSupportsGeneralSubset(Context->Cu));
@@ -2016,6 +2017,8 @@ PrepareChm02Candidates(
     Runtime->Available = 0;
     Runtime->Cursor = 0;
 
+    MAYBE_STOP_GRAPH_SOLVING(Graph);
+
     //
     // V1 and V2 advance logical attempts by one. Fall back to ordered
     // scalar draws before allocating any scratch in an older library.
@@ -2040,6 +2043,7 @@ PrepareChm02Candidates(
     //
 
     if (First > PH_CU_WIDEN_AFTER_ATTEMPTS && Runtime->LaunchWideBatch &&
+        !Table->MaxSolveTimeInSeconds &&
         (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
          FindBestMemoryCoverage(Context)) &&
         IsGraphFastRange(Graph) &&

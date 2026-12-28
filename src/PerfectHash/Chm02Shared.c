@@ -2091,8 +2091,9 @@ ResetChm02Batch(
     //
     // Ordered attempts have one owner even with CuConcurrency > 1.
     // The other devices can screen candidates, but cannot race the
-    // owner on a scalar fallback. A deadline applies to acceptance of
-    // the promoted solution, so avoid waiting for later candidates.
+    // owner on a scalar fallback. When a solve deadline is active,
+    // PrepareChm02Candidates keeps waves capped at PH_CU_MAX_CANDIDATES
+    // and checks the deadline before every wave and candidate.
     //
 
     Runtime->UseBatch = FALSE;
@@ -2106,8 +2107,7 @@ ResetChm02Batch(
         Runtime->Ordered = TRUE;
         return;
     }
-    if (!Runtime->Ordered || Table->MaxSolveTimeInSeconds ||
-        !Runtime->LaunchBatch || !Runtime->MemoryInfo) {
+    if (!Runtime->Ordered || !Runtime->LaunchBatch || !Runtime->MemoryInfo) {
         return;
     }
 
@@ -2143,6 +2143,180 @@ ResetChm02Batch(
 
     Runtime->ValidateBatch = IsChm02BatchVerificationEnabled();
     Runtime->UseBatch = (Runtime->DeviceCount != 0);
+}
+
+_Use_decl_annotations_
+HRESULT
+TryChm02FixedSeed1Contraction(
+    PPERFECT_HASH_CONTEXT Context,
+    PGRAPH_INFO Info,
+    ULONGLONG SolveDeadlineMilliseconds,
+    PVALUE_ARRAY OutSeedsArray,
+    PULONG OutSeedValues,
+    PULONGLONG OutContractionAttempts
+    )
+/*++
+
+Routine Description:
+
+    Runs the multi-GPU Fixed-Seed1 collision contraction search for classic
+    power-of-two MultiplyShiftRX tables and populates a 3-seed VALUE_ARRAY
+    on success so standard Chm02 can perform full Assign + Verify + Save.
+
+Arguments:
+
+    Context - Supplies the active PerfectHash context.
+
+    Info - Supplies the prepared Chm02 graph info.
+
+    SolveDeadlineMilliseconds - Supplies the GetTickCount64() deadline, or 0.
+
+    OutSeedsArray - Receives the populated 3-element seed VALUE_ARRAY.
+
+    OutSeedValues - Receives the winning (Seed1, Seed2, Seed3) triple.
+
+    OutContractionAttempts - Receives the number of screened Seed2 attempts.
+
+Return Value:
+
+    S_OK - Winning seed triple found and written to OutSeedsArray.
+
+    PH_I_SOLVE_TIMEOUT_EXPIRED - Solve deadline expired.
+
+    PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED - MaxSolveAttempts budget exhausted.
+
+    PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION - Exhausted search.
+
+    PH_E_CTRL_C_PRESSED - Interrupted by Ctrl-C.
+
+    PH_E_NOT_IMPLEMENTED - PerfectHashCuda lacks contraction export.
+
+--*/
+{
+    HRESULT Result;
+    ULONG Index;
+    ULONG Other;
+    ULONG DeviceCount = 0;
+    ULONG Limit;
+    LONG DeviceOrdinals[PH_CU_MAX_CANDIDATES];
+    ULONGLONG NowMilliseconds;
+    ULONGLONG BaseSeed;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PPH_CU_DEVICE_CONTEXTS DeviceContexts;
+    PH_CU_FIXED_SEED1_SEARCH Search;
+    PH_CU_FIXED_SEED1_RESULT SearchResult;
+
+    ZeroStructInline(Search);
+    ZeroStructInline(SearchResult);
+    ZeroMemory(OutSeedsArray, sizeof(*OutSeedsArray));
+    OutSeedValues[0] = 0;
+    OutSeedValues[1] = 0;
+    OutSeedValues[2] = 0;
+    *OutContractionAttempts = 0;
+
+    if (!Runtime || !Runtime->SearchFixedSeed1Contraction ||
+        !Runtime->CuDeviceContexts) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (CtrlCPressed) {
+        return PH_E_CTRL_C_PRESSED;
+    }
+
+    DeviceContexts = Runtime->CuDeviceContexts;
+    for (Index = 0;
+         Index < (ULONG)DeviceContexts->NumberOfDeviceContexts;
+         Index++) {
+        LONG Ordinal = DeviceContexts->DeviceContexts[Index].Ordinal;
+
+        for (Other = 0; Other < DeviceCount; Other++) {
+            if (DeviceOrdinals[Other] == Ordinal) {
+                break;
+            }
+        }
+        if (Other == DeviceCount) {
+            DeviceOrdinals[DeviceCount++] = Ordinal;
+            if (DeviceCount == ARRAYSIZE(DeviceOrdinals)) {
+                break;
+            }
+        }
+    }
+    if (DeviceCount == 0) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (SolveDeadlineMilliseconds != 0) {
+        NowMilliseconds = GetTickCount64();
+        if (NowMilliseconds >= SolveDeadlineMilliseconds) {
+            return PH_I_SOLVE_TIMEOUT_EXPIRED;
+        }
+        Search.TimeoutMilliseconds =
+            SolveDeadlineMilliseconds - NowMilliseconds;
+    }
+
+    if (Context->RngFlags.UseRandomStartSeed) {
+        BaseSeed = GetTickCount64() ^
+                   ((ULONGLONG)(ULONG_PTR)Context << 17);
+    } else if (Context->RngFlags.UseDefaultStartSeed) {
+        BaseSeed = RNG_DEFAULT_SEED;
+    } else {
+        BaseSeed = Context->RngSeed;
+    }
+    if (Context->RngSubsequence != 0) {
+        BaseSeed ^= (Context->RngSubsequence * 0x9e3779b97f4a7c15ULL);
+    }
+
+    Limit = PhGraphAttemptLimit(Context);
+
+    Search.SizeOfStruct = sizeof(Search);
+    Search.NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
+    Search.NumberOfVertices = Info->Dimensions.NumberOfVertices;
+    Search.HashShift = Table->HashShift;
+    Search.NumberOfDevices = DeviceCount;
+    Search.BaseSeed = BaseSeed;
+    Search.MaxAttempts = Limit;
+    Search.HostKeys = (const ULONG *)Table->Keys->KeyArrayBaseAddress;
+    Search.DeviceOrdinals = DeviceOrdinals;
+    Search.StopFlag = &CtrlCPressed;
+
+    SearchResult.SizeOfStruct = sizeof(SearchResult);
+
+    Result = Runtime->SearchFixedSeed1Contraction(&Search, &SearchResult);
+    *OutContractionAttempts = SearchResult.TotalAttempts;
+
+    if (Result == S_OK && SearchResult.Found != 0) {
+        OutSeedValues[0] = SearchResult.Seed1;
+        OutSeedValues[1] = SearchResult.Seed2;
+        OutSeedValues[2] = SearchResult.Seed3;
+        OutSeedsArray->Values = OutSeedValues;
+        OutSeedsArray->NumberOfValues = 3;
+        OutSeedsArray->ValueSizeInBytes = sizeof(ULONG);
+        return S_OK;
+    }
+
+    if (SearchResult.TotalAttempts > 0) {
+        Context->Attempts = (LONGLONG)SearchResult.TotalAttempts;
+        Context->FailedAttempts = (LONGLONG)SearchResult.TotalAttempts;
+    }
+
+    if (CtrlCPressed || Result == PH_E_CTRL_C_PRESSED) {
+        return PH_E_CTRL_C_PRESSED;
+    }
+    if (Result == PH_I_SOLVE_TIMEOUT_EXPIRED) {
+        return PH_I_SOLVE_TIMEOUT_EXPIRED;
+    }
+    if (Result == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
+        return PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED;
+    }
+    if (Result == PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
+        Result == PH_S_GRAPH_SOLVING_STOPPED) {
+        return PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
+    }
+    if (SUCCEEDED(Result)) {
+        return PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
+    }
+    return Result;
 }
 
 _Use_decl_annotations_

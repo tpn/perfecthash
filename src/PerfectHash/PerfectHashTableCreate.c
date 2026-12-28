@@ -1074,6 +1074,19 @@ Return Value:
         }
     }
 
+    if (TableCreateFlags.UseFixedSeed1Contraction != FALSE) {
+        if (AlgorithmId != PerfectHashChm02AlgorithmId ||
+            HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId ||
+            MaskFunctionId != PerfectHashAndMaskFunctionId ||
+            TableCreateFlags.UseBipartiteGraph != FALSE ||
+            TableCreateFlags.UseFastRange != FALSE ||
+            TableCreateFlags.UseOriginalSeededHashRoutines != FALSE ||
+            Keys->KeySizeInBytes != sizeof(ULONG)) {
+            Result = PH_E_NOT_IMPLEMENTED;
+            goto Error;
+        }
+    }
+
     Table->TableCreateFlags.AsULongLong = TableCreateFlags.AsULongLong;
     Table->State.UsingFastRange = (TableCreateFlags.UseFastRange != FALSE);
     Table->State.UsingBipartite = (TableCreateFlags.UseBipartiteGraph != FALSE);
@@ -2051,6 +2064,18 @@ Return Value:
             !SawMaxSolveAttempts || !Context->MaxSolveAttempts ||
             Context->RngSubsequence >
                 ~0ULL - GetSeedAttempt(Table, Context->MaxSolveAttempts)) {
+            Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+            goto Error;
+        }
+    }
+
+    if (Table->TableCreateFlags.UseFixedSeed1Contraction != FALSE) {
+        if (!FirstSolvedGraphWins(Context) ||
+            Context->UserSeeds ||
+            (Table->TableCreateParameters &&
+             Table->TableCreateParameters->Flags.HasSeedMaskCounts) ||
+            Table->CuAttemptStride ||
+            Table->TableCreateFlags.DisableOddSeeds) {
             Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
             goto Error;
         }

@@ -141,6 +141,9 @@
     <CudaCompile Include="PilotMphfCuda.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
       <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
     </CudaCompile>
+    <CudaCompile Include="FixedSeed1Contraction.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+    </CudaCompile>
     <ResourceCompile Include="PerfectHashCuda.rc" Condition="'$(PerfectHashCudaDll)'=='true'" />
     <CudaCompile Include="GraphImpl.cu" Condition="'$(PerfectHashCudaDll)'!='true'">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>

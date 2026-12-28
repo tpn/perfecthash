@@ -158,6 +158,11 @@ Return Value:
     PLARGE_INTEGER EndOfFile;
     ULONG NumberOfFileWorkThreads;
     PTHREADPOOL FileWorkThreadpool = NULL;
+    VALUE_ARRAY ContractionSeedsArray;
+    ULONG ContractionSeedValues[3] = { 0 };
+    ULONGLONG ContractionAttempts = 0;
+    PVALUE_ARRAY SavedUserSeeds = NULL;
+    BOOLEAN UsedContractionSeeds = FALSE;
     PTHREADPOOL GraphThreadpool = NULL;
 
     HANDLE SaveEvents[NUMBER_OF_SAVE_FILE_EVENTS];
@@ -370,13 +375,52 @@ Return Value:
         goto Error;
     }
 
+    //
+    // Capture initial cycles as reported by __rdtsc() and the performance
+    // counter.  The former is used to report a raw cycle count, the latter
+    // is used to convert to microseconds reliably (i.e. unaffected by turbo
+    // boosting).
+    //
+
+    QueryPerformanceFrequency(&Context->Frequency);
+
+    CONTEXT_START_TIMERS(Solve);
+
+    //
+    // Capture the number of milliseconds since boot; this is used to derive
+    // elapsed millisecond representations of when best graphs were found when
+    // in FindBestGraph mode.
+    //
+
+    Context->StartMilliseconds = GetTickCount64();
+
+    if (IsUsingFixedSeed1Contraction(Table)) {
+        Result = TryChm02FixedSeed1Contraction(
+            Context,
+            &Info,
+            Context->SolveDeadlineMilliseconds,
+            &ContractionSeedsArray,
+            ContractionSeedValues,
+            &ContractionAttempts
+        );
+        if (Result != S_OK) {
+            CONTEXT_END_TIMERS(Solve);
+            goto Error;
+        }
+        SavedUserSeeds = Context->UserSeeds;
+        Context->UserSeeds = &ContractionSeedsArray;
+        UsedContractionSeeds = TRUE;
+    }
+
     ResetChm02GraphRolesAndSolveState(Context);
 
     //
     // One coordinator consumes ordered attempts across all CUDA devices.
+    // A contraction winner also needs only a single worker to assign and
+    // verify the pinned seed triple.
     //
 
-    Concurrency = (Context->CuRuntimeContext->Ordered ?
+    Concurrency = ((UsedContractionSeeds || Context->CuRuntimeContext->Ordered) ?
                    1 : Context->MaximumConcurrency);
     if (!GraphThreadpool) {
         GraphThreadpool = ThreadpoolInit(Concurrency);
@@ -416,25 +460,6 @@ Return Value:
     SAVE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
 
     ASSERT(Context->FileWorkList->Vtbl->IsEmpty(Context->FileWorkList));
-
-    //
-    // Capture initial cycles as reported by __rdtsc() and the performance
-    // counter.  The former is used to report a raw cycle count, the latter
-    // is used to convert to microseconds reliably (i.e. unaffected by turbo
-    // boosting).
-    //
-
-    QueryPerformanceFrequency(&Context->Frequency);
-
-    CONTEXT_START_TIMERS(Solve);
-
-    //
-    // Capture the number of milliseconds since boot; this is used to derive
-    // elapsed millisecond representations of when best graphs were found when
-    // in FindBestGraph mode.
-    //
-
-    Context->StartMilliseconds = GetTickCount64();
 
     //
     // The ordered worker can try every configured graph before the
@@ -633,6 +658,15 @@ Return Value:
     }
 
     ASSERT(Context->FinishedCount > 0);
+
+    if (UsedContractionSeeds) {
+        Context->UserSeeds = SavedUserSeeds;
+        UsedContractionSeeds = FALSE;
+        if (ContractionAttempts > 1) {
+            Context->Attempts += (LONGLONG)(ContractionAttempts - 1);
+            Context->FailedAttempts += (LONGLONG)(ContractionAttempts - 1);
+        }
+    }
 
 #if 0
     if (!TableCreateFlags.Quiet) {
@@ -1092,6 +1126,11 @@ NormalizeResult:
     }
 
 Cleanup:
+
+    if (UsedContractionSeeds) {
+        Context->UserSeeds = SavedUserSeeds;
+        UsedContractionSeeds = FALSE;
+    }
 
     //
     // Early exits also borrow the on-disk metadata.  Preserve any

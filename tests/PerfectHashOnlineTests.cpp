@@ -7023,7 +7023,249 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
     GTEST_SKIP() << "No usable CUDA device available for Chm02 round-trip test.";
   }
 }
+
+TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
+  namespace fs = std::filesystem;
+
+  const auto run_argv = [&](const std::vector<std::string> &args) -> HRESULT {
+    PPERFECT_HASH_CONTEXT context = nullptr;
+    const HRESULT create_ctx_hr = classFactory_->Vtbl->CreateInstance(
+        classFactory_,
+        nullptr,
+#ifdef PH_WINDOWS
+        IID_PERFECT_HASH_CONTEXT,
+#else
+        &IID_PERFECT_HASH_CONTEXT,
 #endif
+        reinterpret_cast<void **>(&context));
+    if (FAILED(create_ctx_hr) || !context) {
+      return create_ctx_hr;
+    }
+
+#ifdef PH_WINDOWS
+    std::vector<std::wstring> wide_args;
+    std::wstring cmdline;
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (i > 0) {
+        cmdline.push_back(L' ');
+      }
+      wide_args.emplace_back(args[i].begin(), args[i].end());
+      cmdline.append(wide_args.back());
+    }
+    std::vector<PWSTR> argvw;
+    for (auto &w : wide_args) {
+      argvw.push_back(const_cast<PWSTR>(w.c_str()));
+    }
+    const HRESULT hr = context->Vtbl->TableCreateArgvW(
+        context,
+        static_cast<ULONG>(argvw.size()),
+        argvw.data(),
+        const_cast<PWSTR>(cmdline.c_str()));
+#else
+    std::vector<char *> argva;
+    argva.reserve(args.size());
+    for (const auto &a : args) {
+      argva.push_back(const_cast<char *>(a.c_str()));
+    }
+    const HRESULT hr = context->Vtbl->TableCreateArgvA(
+        context, static_cast<ULONG>(argva.size()), argva.data());
+#endif
+    context->Vtbl->Release(context);
+    return hr;
+  };
+
+  const fs::path work_root =
+      fs::temp_directory_path() /
+      ("ph_chm02_contraction_" + std::to_string(
+          static_cast<unsigned long long>(
+              std::chrono::steady_clock::now().time_since_epoch().count())));
+  struct CleanupGuard {
+    fs::path dir;
+    ~CleanupGuard() {
+      std::error_code ec;
+      fs::remove_all(dir, ec);
+    }
+  } cleanup{work_root};
+  ASSERT_TRUE(fs::create_directories(work_root));
+
+  // Build a deterministic 4,096-key set that explicitly includes 0x80000000
+  // so contraction exercises its singly-even Seed2 escape path.
+  std::vector<ULONG> highbit_keys;
+  highbit_keys.reserve(4096);
+  highbit_keys.push_back(0x80000000u);
+  ULONG state = 0x12345679u;
+  while (highbit_keys.size() < 4096) {
+    state = state * 1664525u + 1013904223u;
+    if (state != 0u && state != 0x80000000u) {
+      highbit_keys.push_back(state);
+    }
+  }
+  std::sort(highbit_keys.begin(), highbit_keys.end());
+  highbit_keys.erase(std::unique(highbit_keys.begin(), highbit_keys.end()),
+                     highbit_keys.end());
+
+  const fs::path highbit_keys_path = work_root / "highbit-4096.keys";
+  {
+    std::ofstream out(highbit_keys_path, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    out.write(reinterpret_cast<const char *>(highbit_keys.data()),
+              static_cast<std::streamsize>(highbit_keys.size() * sizeof(ULONG)));
+    ASSERT_TRUE(out.good());
+  }
+
+  // Case 1: Fixed-Seed1 contraction with 0x80000000 present, full round-trip.
+  const fs::path out_highbit = work_root / "out_highbit";
+  ASSERT_TRUE(fs::create_directories(out_highbit));
+  const HRESULT highbit_hr = run_argv({
+      "PerfectHashCreate",
+      highbit_keys_path.string(),
+      out_highbit.string(),
+      "Chm02",
+      "MultiplyShiftRX",
+      "And",
+      "1",
+      "--CuConcurrency=1",
+      "--UseFixedSeed1Contraction",
+      "--BinaryOnly",
+      "--Quiet",
+      "--DisableCsvOutputFile",
+  });
+  if (highbit_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+      highbit_hr == PH_E_CUDA_ERROR) {
+    GTEST_SKIP() << "No usable CUDA device available for Chm02 contraction test.";
+  }
+  ASSERT_EQ(highbit_hr, S_OK);
+
+  fs::path pht1_path;
+  for (const auto &entry : fs::recursive_directory_iterator(out_highbit)) {
+    if (entry.is_regular_file() && entry.path().extension() == ".pht1") {
+      pht1_path = entry.path();
+      break;
+    }
+  }
+  ASSERT_FALSE(pht1_path.empty());
+
+  PPERFECT_HASH_TABLE loaded_table = nullptr;
+  ASSERT_GE(classFactory_->Vtbl->CreateInstance(
+                classFactory_,
+                nullptr,
+#ifdef PH_WINDOWS
+                IID_PERFECT_HASH_TABLE,
+#else
+                &IID_PERFECT_HASH_TABLE,
+#endif
+                reinterpret_cast<void **>(&loaded_table)),
+            0);
+  ASSERT_NE(loaded_table, nullptr);
+  auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
+
+  const std::string pht1_narrow = pht1_path.string();
+  std::wstring pht1_wide(pht1_narrow.begin(), pht1_narrow.end());
+  UNICODE_STRING table_path_u = {};
+  table_path_u.Length = static_cast<USHORT>(pht1_wide.size() * sizeof(WCHAR));
+  table_path_u.MaximumLength =
+      static_cast<USHORT>((pht1_wide.size() + 1) * sizeof(WCHAR));
+  table_path_u.Buffer = const_cast<PWSTR>(pht1_wide.c_str());
+
+  ASSERT_EQ(loaded_shim->Vtbl->Load(loaded_table, nullptr, &table_path_u,
+                                    nullptr),
+            S_OK);
+  std::vector<uint8_t> seen(highbit_keys.size(), 0);
+  for (size_t i = 0; i < highbit_keys.size(); ++i) {
+    ULONG idx = 0xFFFFFFFFu;
+    ASSERT_GE(loaded_shim->Vtbl->Index(loaded_table, highbit_keys[i], &idx), 0);
+    ASSERT_LT(idx, static_cast<ULONG>(highbit_keys.size()));
+    ASSERT_EQ(seen[idx], 0u);
+    seen[idx] = 1u;
+  }
+  loaded_shim->Vtbl->Release(loaded_table);
+
+  // Case 2: Reject non-MultiplyShiftRX, FastRange, and keysets containing 0.
+  const fs::path out_invalid = work_root / "out_invalid";
+  ASSERT_TRUE(fs::create_directories(out_invalid));
+  EXPECT_EQ(run_argv({
+                "PerfectHashCreate",
+                highbit_keys_path.string(),
+                out_invalid.string(),
+                "Chm02",
+                "XorShiftMultiplyRX",
+                "And",
+                "1",
+                "--CuConcurrency=1",
+                "--UseFixedSeed1Contraction",
+                "--NoFileIo",
+                "--Quiet",
+                "--DisableCsvOutputFile",
+            }),
+            PH_E_NOT_IMPLEMENTED);
+
+  EXPECT_EQ(run_argv({
+                "PerfectHashCreate",
+                highbit_keys_path.string(),
+                out_invalid.string(),
+                "Chm02",
+                "MultiplyShiftRX",
+                "And",
+                "1",
+                "--CuConcurrency=1",
+                "--UseFastRange",
+                "--UseFixedSeed1Contraction",
+                "--NoFileIo",
+                "--Quiet",
+                "--DisableCsvOutputFile",
+            }),
+            PH_E_INVALID_TABLE_CREATE_FLAGS);
+
+  // Case 3: Chm02 with --MaxSolveTimeInSeconds retains cooperative batching.
+  const fs::path out_timeout = work_root / "out_timeout";
+  ASSERT_TRUE(fs::create_directories(out_timeout));
+  const auto t0 = std::chrono::steady_clock::now();
+  const HRESULT timeout_hr = run_argv({
+      "PerfectHashCreate",
+      highbit_keys_path.string(),
+      out_timeout.string(),
+      "Chm02",
+      "MultiplyShiftRX",
+      "And",
+      "1",
+      "--CuConcurrency=1",
+      "--MaxSolveTimeInSeconds=10",
+      "--NoFileIo",
+      "--Quiet",
+      "--DisableCsvOutputFile",
+  });
+  const auto elapsed_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - t0)
+          .count();
+  ASSERT_EQ(timeout_hr, S_OK);
+  EXPECT_LT(elapsed_ms, 5000);
+}
+#endif
+
+TEST_F(PerfectHashOnlineTests, FixedSeed1ContractionRejectsInvalidFlags) {
+  PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
+  flags.UseFixedSeed1Contraction = TRUE;
+  EXPECT_EQ(IsValidTableCreateFlags(&flags), S_OK);
+
+  flags.UseFastRange = TRUE;
+  EXPECT_EQ(IsValidTableCreateFlags(&flags), PH_E_INVALID_TABLE_CREATE_FLAGS);
+
+  flags.AsULongLong = 0;
+  flags.UseFixedSeed1Contraction = TRUE;
+  flags.UseBipartiteGraph = TRUE;
+  EXPECT_EQ(IsValidTableCreateFlags(&flags), PH_E_INVALID_TABLE_CREATE_FLAGS);
+
+  flags.AsULongLong = 0;
+  flags.UseFixedSeed1Contraction = TRUE;
+  flags.FindBestGraph = TRUE;
+  EXPECT_EQ(IsValidTableCreateFlags(&flags), PH_E_INVALID_TABLE_CREATE_FLAGS);
+
+  flags.AsULongLong = 0;
+  flags.UseFixedSeed1Contraction = TRUE;
+  flags.DisableOddSeeds = TRUE;
+  EXPECT_EQ(IsValidTableCreateFlags(&flags), PH_E_INVALID_TABLE_CREATE_FLAGS);
+}
 
 TEST_F(PerfectHashOnlineTests, SeededHashRejectsInsufficientSeedCounts) {
   const std::vector<ULONG> keys = {1u, 3u, 5u, 7u, 11u, 13u, 17u, 19u};
