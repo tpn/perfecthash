@@ -785,6 +785,9 @@ def test_portable_chm_uses_uncompiled_lookup(domain: str) -> None:
     assert "PhOnlineJitHashXorShiftMultiplyRX" in rec.snippets.c_cpp
     assert "PhOnlineJitCompileTable" not in rec.snippets.c_cpp
     assert any(note.code == "portable-no-jit" for note in rec.notes)
+    assert "build_jit_table(keys, compile_jit=False" in rec.snippets.python_api
+    assert 'hash_function="XorShiftMultiplyRX"' in rec.snippets.python_api
+    assert "requests JIT compilation" in rec.snippets.python_cli
 
 
 def test_cache_locality_objectives_select_valid_predicates() -> None:
@@ -808,6 +811,104 @@ def test_cache_locality_objectives_select_valid_predicates() -> None:
     )
     assert rec_tiny.find_best_graph is False
     assert any(n.code == "findbest-min-keys" for n in rec_tiny.notes)
+
+
+@pytest.mark.parametrize("platform", ["x86_64", "arm64", "portable"])
+@pytest.mark.parametrize("membership", ["guaranteed-member", "checked-exact"])
+def test_wide_cpu_pilot_options(platform: str, membership: str) -> None:
+    answers = {
+        "key_domain": "u128-wide",
+        "priority": "memory-footprint",
+        "host_language": "python",
+        "platform": platform,
+        "membership": membership,
+    }
+    rec = advise_configuration(answers=answers, key_count=262_144)
+    notes = {n.code: n.message for n in rec.notes}
+    assert "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES" in notes["pilot-aes"]
+    assert (
+        "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64" in notes["pilot-first-projection"]
+    )
+    assert "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD" in notes["pilot-first-projection"]
+    assert "chm-stream64" not in notes
+    assert rec.selected_footprint.verify_bytes == 16 * rec.key_count
+    c = rec.snippets.c_cpp
+    py = rec.snippets.python_api
+    assert "PhOnlineJitCreateTable128Ex" in c and "key_size_bytes=16" in py
+    assert ("PILOT_AES" in c) == ("pilot_aes=True" in py) == (platform != "portable")
+    assert ("compile_jit=False" in py) == (platform == "portable")
+    assert ("compact_pilot=True" in py) == (platform == "portable")
+    assert any("16 bytes per key" in line for line in rec.rationale)
+    assert (
+        ("PILOT_TRY_LOW64" in c)
+        == ("pilot_try_low64=True" in py)
+        == (platform == "portable")
+    )
+    if rec.checked_membership:
+        assert rec.active_pipeline["verification"] == "checked-keys"
+        assert "PhOnlineJitFind128Batch" in c and "table.lookup_exact_many" in py
+    else:
+        assert "PhOnlineJitIndex128Batch" in c and "table.index_many" in py
+    compile(py, "<wide pilot>", "exec")
+
+
+@pytest.mark.parametrize("domain", ["byte-strings", "string-prefixes"])
+def test_string_aes_advice(domain: str) -> None:
+    rec = advise_configuration(answers={"key_domain": domain})
+    note = next(n.message for n in rec.notes if n.code == "string-aes")
+    assert "PH_STRING_CREATE_FLAG_AES" in note and "16 bytes" in note
+
+
+def test_contraction_is_a_separate_first_winner_option() -> None:
+    answers = {
+        "key_domain": "u32-clustered",
+        "platform": "cuda",
+        "priority": "cache-locality",
+        "lifecycle": "offline-codegen",
+    }
+    rec = advise_configuration(answers=answers, key_count=283_263)
+    note = next(n.message for n in rec.notes if n.code == "fixed-seed1-contraction")
+    assert "nonzero" in note and "first-winner Chm02 MultiplyShiftRX And" in note
+    assert (
+        "--UseFixedSeed1Contraction" in note and "--use-fixed-seed1-contraction" in note
+    )
+    assert rec.fast_range and rec.find_best_graph
+    assert "--UseFixedSeed1Contraction" not in rec.snippets.c_cli
+    assert "--use-fixed-seed1-contraction" not in rec.snippets.python_cli
+    for patch, count in (
+        ({"platform": "arm64"}, 283_263),
+        ({"lifecycle": "online-jit"}, 283_263),
+        ({"key_domain": "u32-with-zero"}, 283_263),
+        ({}, (1 << 30) + 1),
+    ):
+        other = advise_configuration(answers={**answers, **patch}, key_count=count)
+        assert all(n.code != "fixed-seed1-contraction" for n in other.notes)
+
+
+@pytest.mark.parametrize("count", [262_143, 262_144])
+def test_large_cpu_table_notes(count: int) -> None:
+    rec = advise_configuration(key_count=count)
+    notes = {n.code: n.message for n in rec.notes}
+    if count < 262_144:
+        assert "x3d-affinity" not in notes and "chm-stream64" not in notes
+    else:
+        assert "query_recommended_cpu_affinity" in notes["x3d-affinity"]
+        assert "PhOnlineJitQueryRecommendedCpuAffinityForSize" in notes["x3d-affinity"]
+        assert "PhOnlineJitIndex32BatchStreaming" in notes["chm-stream64"]
+        assert "unequal banks" in notes["chm-stream64"]
+    for domain in ("u32-nonzero", "u128-wide", "byte-strings", "string-prefixes"):
+        gpu = advise_configuration(
+            answers={"host_language": "cuda-cpp", "key_domain": domain},
+            key_count=count,
+        )
+        cpu_only = {
+            "x3d-affinity",
+            "chm-stream64",
+            "pilot-aes",
+            "pilot-first-projection",
+            "string-aes",
+        }
+        assert cpu_only.isdisjoint(n.code for n in gpu.notes)
 
 
 @pytest.mark.parametrize("domain", ["byte-strings", "string-prefixes"])
@@ -1276,6 +1377,25 @@ def test_javascript_engine_matches_python_engine() -> None:
     def add_cases(*counts: int, **answers: str) -> None:
         cases.extend({"answers": answers, "key_count": n} for n in counts)
 
+    for platform in choices["platform"]:
+        for membership in choices["membership"]:
+            add_cases(
+                262_143,
+                262_144,
+                key_domain="u128-wide",
+                priority="memory-footprint",
+                host_language="python",
+                platform=platform,
+                membership=membership,
+            )
+    add_cases(
+        283_263,
+        (1 << 30) + 1,
+        key_domain="u32-clustered",
+        lifecycle="offline-codegen",
+        platform="cuda",
+        priority="scalar-latency",
+    )
     cases.append({"answers": {"key_domain": "u32-clustered"}})
     add_cases(
         (1 << 30) + 1,

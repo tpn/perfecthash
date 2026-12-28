@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from .hash_functions import GOOD_HASH_FUNCTIONS, GoodHashFunction
     from .online.jit import (
         CpuAffinityRecommendation,
+        DownsizePlan128,
         query_recommended_cpu_affinity,
     )
     from .table import (
@@ -44,6 +45,7 @@ __all__ = [
     "AlternativeApproach",
     "BuildTableOptions",
     "CpuAffinityRecommendation",
+    "DownsizePlan128",
     "ExitRampRule",
     "GoodHashFunction",
     "Table",
@@ -72,6 +74,7 @@ _EXPORT_MODULES: dict[str, str] = {
     "GOOD_HASH_FUNCTIONS": ".hash_functions",
     "GoodHashFunction": ".hash_functions",
     "CpuAffinityRecommendation": ".online.jit",
+    "DownsizePlan128": ".online.jit",
     "query_recommended_cpu_affinity": ".online.jit",
     "BuildTableOptions": ".table",
     "Table": ".table",

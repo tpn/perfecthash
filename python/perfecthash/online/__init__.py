@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .jit import (
     CpuAffinityRecommendation,
+    DownsizePlan128,
     OnlineJitTable,
     OnlineLibraryNotFoundError,
     build_jit_table,
@@ -21,6 +22,7 @@ from .rawdog_jit import (
 
 __all__ = [
     "CpuAffinityRecommendation",
+    "DownsizePlan128",
     "OnlineJitTable",
     "OnlineLibraryNotFoundError",
     "RawdogJitTable",

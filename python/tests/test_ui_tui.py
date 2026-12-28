@@ -4,6 +4,7 @@
 import io
 import os
 import re
+import select
 import sys
 import threading
 from queue import SimpleQueue
@@ -150,4 +151,8 @@ def test_posix_tui_keyboard(monkeypatch: pytest.MonkeyPatch) -> None:
             assert not runner.is_alive()
         finally:
             runner.stop()
+        if sys.platform == "darwin":
+            # Darwin sets PENDIN when restoring canonical mode. A readiness
+            # check lets the kernel reprocess input without consuming it.
+            select.select([slave], [], [], 0)
         assert termios.tcgetattr(slave) == attrs

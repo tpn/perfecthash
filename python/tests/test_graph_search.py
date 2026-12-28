@@ -184,6 +184,81 @@ def test_preset(preset: str) -> None:
     assert f"--FastRangeAsymmetryPreset={preset}" in args
 
 
+def test_fixed_seed1_contraction() -> None:
+    command = [
+        "create",
+        "keys",
+        "out",
+        "--algorithm",
+        "Chm02",
+        "--hash-function",
+        "MultiplyShiftRX",
+        "--maximum-concurrency",
+        "1",
+        "--max-solve-attempts",
+        "1024",
+        "--emit-c-argv",
+    ]
+    plain = RUNNER.invoke(app, command)
+    assert plain.exit_code == 0
+    assert "--UseFixedSeed1Contraction" not in plain.stdout
+
+    result = RUNNER.invoke(app, [*command, "--use-fixed-seed1-contraction"])
+    assert result.exit_code == 0, result.output
+    assert shlex.split(result.stdout) == [
+        "PerfectHashCreate",
+        "keys",
+        "out",
+        "Chm02",
+        "MultiplyShiftRX",
+        "And",
+        "1",
+        "--CuConcurrency=1",
+        "--CuDevices=0",
+        "--UseFixedSeed1Contraction",
+        "--MaxSolveAttempts=1024",
+    ]
+    _cli("create", "--algorithm Chm02 --use-fixed-seed1-contraction", valid=False)
+
+
+def test_contraction_attempt_limit() -> None:
+    flags = "--algorithm Chm02 --hash-function MultiplyShiftRX --max-solve-attempts"
+    _cli("create", f"{flags} 4294967295")
+    flags = f"--use-fixed-seed1-contraction {flags}"
+    assert "--MaxSolveAttempts=4294967294" in _cli("create", f"{flags} 4294967294")
+    _cli("create", f"{flags} 4294967295", valid=False)
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"algorithm": "Chm01"},
+        {"use_bipartite_graph": True},
+        {"use_fast_range": True},
+        {"fast_range_bank1_ratio": 0.5},
+        {"fast_range_asymmetry_preset": "Auto"},
+        {"disable_odd_seeds": True},
+        {"fixed_attempts": 5},
+        {"max_attempts": 10},
+        {
+            "find_best_graph": True,
+            "best_coverage_type": "HighestScore",
+            "best_coverage_attempts": 1,
+            "max_solve_time_in_seconds": 10,
+        },
+    ],
+)
+def test_contraction_requires_classic_first_winner(conflict: dict[str, object]) -> None:
+    options = {
+        "algorithm": "Chm02",
+        "hash_function": "MultiplyShiftRX",
+        "use_fixed_seed1_contraction": True,
+        **conflict,
+    }
+    with pytest.raises(ValidationError, match="--use-fixed-seed1-contraction"):
+        _create(**options)
+
+
 def test_hot_gpu_probes() -> None:
     args = _cli(
         "create",

@@ -147,6 +147,37 @@ pub enum VectorWidth {
     X16 = 16,
 }
 
+/// Optional table creation flags. Combine compatible flags with `|`.
+/// Each constant requires support in the selected SDK header.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CreateFlags(u32);
+
+impl CreateFlags {
+    /// Use the CPU AES mapping for CompactPilot. Choose [`Backend::Auto`]
+    /// to allow portable lookup on a CPU without hardware AES.
+    #[cfg(perfecthash_pilot_aes)]
+    pub const PILOT_AES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES);
+    /// Request skew between Chm01 banks. Implies FastRange.
+    #[cfg(perfecthash_cache_skew)]
+    pub const CACHE_SKEW: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW);
+    /// Disable Chm01 bank skew. Implies FastRange.
+    #[cfg(perfecthash_cache_skew)]
+    pub const DISABLE_CACHE_SKEW: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW);
+    /// Request large pages even for small tables. Allocation is best effort.
+    #[cfg(perfecthash_large_pages)]
+    pub const LARGE_PAGES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES);
+    /// Request ordinary pages for the lookup buffer.
+    #[cfg(perfecthash_large_pages)]
+    pub const DISABLE_LARGE_PAGES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES);
+}
+
+impl std::ops::BitOr for CreateFlags {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
 /// Combine flags with `|`. The default is empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CompileFlags(u32);
@@ -240,6 +271,9 @@ impl Context {
             hash: HashFunction::MultiplyShiftRX,
             backend: Backend::RawDog,
             width: VectorWidth::X16,
+            create_flags: CreateFlags::default(),
+            #[cfg(perfecthash_fast_range_options)]
+            bank_ratios: (0.0, 0.0),
             flags: CompileFlags::default(),
             max_concurrency: 0,
             max_solve_attempts: sys::PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS,
@@ -255,6 +289,9 @@ pub struct TableBuilder<'a> {
     hash: HashFunction,
     backend: Backend,
     width: VectorWidth,
+    create_flags: CreateFlags,
+    #[cfg(perfecthash_fast_range_options)]
+    bank_ratios: (f64, f64),
     flags: CompileFlags,
     max_concurrency: u32,
     max_solve_attempts: u32,
@@ -282,6 +319,21 @@ impl TableBuilder<'_> {
     /// Set the requested logical batch width.
     pub fn vector_width(mut self, width: VectorWidth) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Replace the creation flags. Incompatible combinations fail in `compile`
+    /// with the native invalid argument HRESULT.
+    pub fn create_flags(mut self, flags: CreateFlags) -> Self {
+        self.create_flags = flags;
+        self
+    }
+
+    /// Size the two FastRange Chm01 banks in elements per key. Zero derives
+    /// that bank's size from the other. Two zeros restore default sizing.
+    #[cfg(perfecthash_fast_range_options)]
+    pub fn fast_range_ratios(mut self, bank1: f64, bank2: f64) -> Self {
+        self.bank_ratios = (bank1, bank2);
         self
     }
 
@@ -354,10 +406,11 @@ impl TableBuilder<'_> {
     }
 
     fn create<K: PerfectHashKey>(&self, keys: &[K]) -> Result<Table<K>, Error> {
-        let flags = match self.mode {
-            TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-            TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-        };
+        let flags = self.create_flags.0
+            | match self.mode {
+                TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+            };
         let concurrency = self.mode.solver_concurrency(self.max_concurrency);
         let lock = lifecycle();
         let context = self.context.0.as_ptr();
@@ -372,6 +425,15 @@ impl TableBuilder<'_> {
                     self.max_solve_attempts,
                 ))?;
             }
+            // Ratios persist on the native context. Set them on every build,
+            // including the all-zero reset before a default or pilot build.
+            #[cfg(perfecthash_fast_range_options)]
+            check(sys::PhOnlineJitSetFastRangeOptions(
+                context,
+                self.bank_ratios.0,
+                self.bank_ratios.1,
+                0,
+            ))?;
             check(K::CREATE(
                 context,
                 self.hash as u32,
@@ -540,6 +602,26 @@ impl Table32 {
     /// single call so that prefetch can look ahead across vector boundaries.
     pub fn index_many(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error> {
         self.batch(keys, out)
+    }
+
+    /// Index known members on an asymmetric FastRange Chm01 table.
+    /// Prefetch bank 2 with a 64-key lead for this call only. Unsupported
+    /// layouts, including banks that round to equal sizes, return an error.
+    #[cfg(perfecthash_streaming)]
+    pub fn index_many_streaming(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error> {
+        if keys.len() != out.len() {
+            return Err(Error::LengthMismatch);
+        }
+        // SAFETY: stable 32-bit table, equal lengths, disjoint slices.
+        // Even for empty slices the native call checks the layout.
+        check(unsafe {
+            sys::PhOnlineJitIndex32BatchStreaming(
+                self.raw.as_ptr(),
+                keys.as_ptr(),
+                keys.len(),
+                out.as_mut_ptr(),
+            )
+        })
     }
 }
 

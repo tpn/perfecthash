@@ -185,6 +185,18 @@ fn header_matches_bindings() {
         PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE,
     );
 
+    #[cfg(perfecthash_cache_skew)]
+    constants!(
+        PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW,
+        PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW,
+    );
+    #[cfg(perfecthash_large_pages)]
+    constants!(
+        PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES,
+        PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES,
+    );
+    #[cfg(perfecthash_pilot_aes)]
+    constants!(PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES);
     #[cfg(perfecthash_pilot_projection)]
     {
         constants!(

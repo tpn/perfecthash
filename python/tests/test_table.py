@@ -4,11 +4,20 @@ import ctypes
 import os
 from array import array
 from pathlib import Path
+from typing import Literal
+from unittest.mock import Mock
 
 import pytest
 
-from perfecthash import BuildTableOptions, TableAlgorithm, TableBackend, build_table
+from perfecthash import (
+    BuildTableOptions,
+    DownsizePlan128,
+    TableAlgorithm,
+    TableBackend,
+    build_table,
+)
 from perfecthash.hash_functions import GOOD_HASH_FUNCTIONS, GoodHashFunction
+from perfecthash.online import jit
 from perfecthash.online.rawdog_jit import find_default_rawdog_jit_library_path
 
 pytestmark = pytest.mark.skipif(
@@ -350,6 +359,214 @@ def test_pilot_aes_exact_and_portable() -> None:
         assert slots == portable.index_many(keys)
         assert slots != stock.index_many(keys)
         assert native.lookup_exact_many([*keys, keys[0] + 1]) == [*slots, 0xFFFFFFFF]
+
+
+@pytest.mark.parametrize("mapping", ["default", "low64", "fold", "aes"])
+def test_wide_pilot_mapping(mapping: str) -> None:
+    keys = [(1 << 128) - 1, *range(1024, -1, -1)]
+    options = BuildTableOptions(
+        algorithm=TableAlgorithm.PilotMphf,
+        key_size_bytes=16,
+        pilot_try_low64=mapping == "low64",
+        pilot_try_fold=mapping == "fold",
+        pilot_aes=mapping == "aes",
+    )
+    with build_table(iter(keys), **options.model_dump()) as table:
+        plan = table.get_downsize_plan128()
+        if mapping == "aes":
+            assert plan is None
+        else:
+            assert plan and plan.output_bits == 64
+        # For both speculative mappings, this nonmember projects to zero.
+        seed = 0x9E3779B97F4A7C15 if mapping == "fold" else 0
+        if mapping in ("low64", "fold"):
+            assert plan == DownsizePlan128((1 << 64) - 1, seed, 64, 64)
+        miss = (1 << 64) | seed
+        slots = table.index_many(keys)
+        assert sorted(slots) == list(range(len(keys)))
+        assert table.index(keys[0]) == table.find128(keys[0]) == slots[0]
+        assert table.find128(miss) == 0xFFFFFFFF
+        with pytest.raises(ValueError, match="uint128"):
+            table.find128(1 << 128)
+        out = array("I", [99]) * (len(keys) + 2)
+        assert table.lookup_exact_many([*keys, miss], out=out) is out
+        assert out.tolist() == [*slots, 0xFFFFFFFF, 99]
+        out = array("I", [99]) * len(keys)
+        assert table.index_into(iter(keys), out) == len(keys)
+        assert out.tolist() == slots
+        assert table.index_many([]) == table.lookup_exact_many([]) == []
+    with pytest.raises(RuntimeError, match="closed"):
+        table.find128(0)
+    with pytest.raises(RuntimeError, match="closed"):
+        table.get_downsize_plan128()
+
+
+@pytest.mark.parametrize("fold", [False, True])
+def test_wide_pilot_collision_fallback(fold: bool) -> None:
+    seed = 0x9E3779B97F4A7C15 if fold else 0
+    keys = [(1 << 64) | seed, *range(42)]
+    options = BuildTableOptions(
+        algorithm=TableAlgorithm.PilotMphf,
+        key_size_bytes=16,
+        pilot_try_low64=not fold,
+        pilot_try_fold=fold,
+    )
+    with build_table(keys, **options.model_dump()) as table:
+        plan = table.get_downsize_plan128()
+        assert plan and plan != DownsizePlan128((1 << 64) - 1, seed, 64, 64)
+        assert sorted(table.lookup_exact_many(keys)) == list(range(len(keys)))
+    with pytest.raises(RuntimeError, match="0xE0040211"):
+        build_table([*keys, 0], **options.model_dump())
+
+
+@pytest.mark.parametrize("preserve", [False, True])
+def test_wide_chm(preserve: bool) -> None:
+    keys = [i << 64 for i in range(128, -1, -1)]
+    with build_table(
+        keys, key_size_bytes=16, preserve_order=preserve, large_pages=False
+    ) as table:
+        assert table.bipartite
+        plan = table.get_downsize_plan128()
+        assert plan and plan.mask >> 64 and plan.output_bits == 32
+        ordered = keys if preserve else sorted(keys)
+        assert table.index_many(ordered) == list(range(len(keys)))
+        assert table.find128(ordered[0]) == 0
+        assert table.lookup_exact_many([ordered[-1], 1]) == [len(keys) - 1, 0xFFFFFFFF]
+
+
+def test_wide_validation() -> None:
+    keys = [1, 2, 3, 4]
+    with pytest.raises(ValueError, match="128-bit CompactPilot"):
+        build_table(keys, algorithm="pilot", key_size_bytes=8, pilot_try_fold=True)
+    with pytest.raises(ValueError, match="128-bit CompactPilot"):
+        build_table(keys, key_size_bytes=16, pilot_try_low64=True)
+    for aes in (False, True):
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            build_table(
+                keys,
+                algorithm="pilot",
+                key_size_bytes=16,
+                pilot_try_low64=True,
+                pilot_try_fold=not aes,
+                pilot_aes=aes,
+            )
+    for pages in (True, False):
+        with pytest.raises(ValueError, match="large_pages"):
+            build_table(keys, algorithm="pilot", key_size_bytes=16, large_pages=pages)
+    with pytest.raises(ValueError, match="LLVM"):
+        build_table(keys, key_size_bytes=16, backend="llvm_jit")
+    with pytest.raises(ValueError, match="empty"):
+        build_table([], key_size_bytes=16)
+    with pytest.raises(ValueError, match="uint128"):
+        build_table(array("Q", keys), key_size_bytes=16)
+    with pytest.raises(TypeError, match="int"):
+        build_table([True], key_size_bytes=16)
+    with build_table(keys, key_size_bytes=16, exact=False) as table:
+        assert table.index_many(keys) == list(range(len(keys)))
+        with pytest.raises(NotImplementedError, match="exact=True"):
+            table.lookup_exact_many(keys)
+        with pytest.raises(NotImplementedError, match="exact=True"):
+            table.find128(1)
+        with pytest.raises(ValueError, match="32-bit"):
+            table.index_batch_streaming(keys)
+        with pytest.raises(ValueError, match="uint128"):
+            table.index_many([-1])
+        with pytest.raises(ValueError, match="uint128"):
+            table.index(1 << 128)
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected"), [(None, 0), (True, 1 << 12), (False, 1 << 13)]
+)
+@pytest.mark.parametrize("algorithm", ["chm01", "pilot_mphf"])
+def test_large_page_flags(
+    policy: bool | None, expected: int, algorithm: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    create = Mock(wraps=library.PhOnlineJitCreateTable32Ex)
+    monkeypatch.setattr(library, "PhOnlineJitCreateTable32Ex", create)
+    with build_table(range(1, 65), algorithm=algorithm, large_pages=policy) as table:
+        assert create.call_args.args[4].value & (3 << 12) == expected
+        assert table.lookup_exact_many([1, 65]) == [table.index(1), 0xFFFFFFFF]
+
+
+def test_index_batch_streaming(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = array("I", (i * 2654435761 & 0xFFFFFFFF for i in range(4096)))
+    with build_table(keys, bank1_ratio=0.5, preserve_order=True) as table:
+        library = table._impl._library
+        stream = Mock(wraps=library.PhOnlineJitIndex32BatchStreaming)
+        monkeypatch.setattr(library, "PhOnlineJitIndex32BatchStreaming", stream)
+        for count in (0, 1, 63, 64, 65, 257, len(keys)):
+            probes = keys[:count]
+            out = array("I", [99]) * (count + 1)
+            assert table.index_batch_streaming(probes, out=out) is out
+            stream.assert_called_once()
+            assert out.tolist() == [*table.index_many(probes), 99]
+            stream.reset_mock()
+        assert table.index_batch_streaming(iter(keys)) == list(range(len(keys)))
+        with pytest.raises(ValueError, match="overlap"):
+            table.index_batch_streaming(keys, out=keys)
+        monkeypatch.setattr(library, "PhOnlineJitIndex32BatchStreaming", None)
+        with pytest.raises(
+            NotImplementedError, match="PhOnlineJitIndex32BatchStreaming"
+        ):
+            table.index_batch_streaming(keys)
+    with pytest.raises(RuntimeError, match="closed"):
+        table.index_batch_streaming([])
+    for algorithm in ("chm01", "pilot_mphf"):
+        with (
+            build_table(range(1, 65), algorithm=algorithm) as unsupported,
+            pytest.raises(NotImplementedError, match="asymmetric"),
+        ):
+            unsupported.index_batch_streaming([])
+
+
+@pytest.mark.parametrize("width", [4, 8, 16])
+def test_sorted_legacy_constructor(
+    monkeypatch: pytest.MonkeyPatch, width: Literal[4, 8, 16]
+) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    name = f"PhOnlineJitCreateTable{width * 8}Ex"
+    monkeypatch.setattr(library, name, None)
+    keys = [i << (8 * width - 32) for i in range(1, 65)]
+    with build_table(keys, keys_are_sorted=True, key_size_bytes=width) as table:
+        assert table.index_many(keys) == list(range(len(keys)))
+    with pytest.raises(ValueError, match="ascending"):
+        build_table(reversed(keys), keys_are_sorted=True, key_size_bytes=width)
+    with pytest.raises(NotImplementedError, match=name):
+        build_table(keys, key_size_bytes=width, large_pages=False)
+    if width != 16:
+        buf = array("I" if width == 4 else "Q", keys)
+        with build_table(buf, keys_are_sorted=True, key_size_bytes=width) as table:
+            assert table.index_many(buf) == list(range(len(keys)))
+        buf[1] = buf[0]
+        with pytest.raises(ValueError, match="ascending"):
+            build_table(buf, keys_are_sorted=True, key_size_bytes=width)
+
+
+def test_wide_optional_symbols(monkeypatch: pytest.MonkeyPatch) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    monkeypatch.setattr(library, "PhOnlineJitCreateTable128Ex", None)
+    keys = [i << 64 for i in range(64)]
+    with build_table(keys, key_size_bytes=16) as table:
+        assert table.find128(keys[-1]) == len(keys) - 1
+        monkeypatch.setattr(library, "PhOnlineJitIndex128Batch", None)
+        with pytest.raises(NotImplementedError, match="PhOnlineJitIndex128Batch"):
+            table.index_many(keys)
+    with pytest.raises(NotImplementedError, match="PhOnlineJitCreateTable128Ex"):
+        build_table(keys, algorithm="pilot", key_size_bytes=16)
+    monkeypatch.setattr(library, "PhOnlineJitCreateTable128", None)
+    with pytest.raises(NotImplementedError, match="PhOnlineJitCreateTable128"):
+        build_table(keys, key_size_bytes=16)
+    with build_table(range(1, 65)) as narrow:
+        assert narrow.index(1) == 0
+        with pytest.raises(ValueError, match="128-bit"):
+            narrow.find128(1)
+        with pytest.raises(ValueError, match="128-bit"):
+            narrow.get_downsize_plan128()
 
 
 def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:

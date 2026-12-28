@@ -9,6 +9,7 @@ from typing import Literal
 from perfecthash.discovery import source_checkout_root
 from perfecthash.hash_functions import GoodHashFunction
 from perfecthash.online._batch import (
+    BatchMode,
     IndexBatch,
     KeyArray,
     _coerce_key_array,
@@ -221,7 +222,7 @@ class RawdogJitTable(IndexBatch):
         keys: KeyArray,
         count: int,
         out: ctypes.Array[ctypes.c_uint32],
-        exact: bool,
+        mode: BatchMode,
     ) -> None:
         if hasattr(self._library, "PhOnlineRawdogIndex32Batch"):
             result = self._library.PhOnlineRawdogIndex32Batch(

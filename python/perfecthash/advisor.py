@@ -1032,6 +1032,106 @@ def advise_configuration(
                 )
             )
 
+    if (
+        lifecycle == "offline-codegen"
+        and algorithm == "Chm02"
+        and key_domain == "u32-clustered"
+        and not and_overflow
+    ):
+        notes.append(
+            AdvisorNote(
+                severity="info",
+                code="fixed-seed1-contraction",
+                message=(
+                    "For fewer lookup instructions on nonzero keys, try a "
+                    "separate first-winner Chm02 MultiplyShiftRX And build "
+                    "with --UseFixedSeed1Contraction (--use-fixed-seed1-contraction "
+                    "in ph create). Omit FastRange, bipartite and best-graph "
+                    "options. Four Blackwell GPUs tested about 25M graphs/s "
+                    "on a clustered address set."
+                ),
+            )
+        )
+
+    native_wide = (
+        key_domain == "u128-wide" and lifecycle == "online-jit" and not is_cuda
+    )
+    if native_wide:
+        rationale.append(
+            "The native table keeps 16 bytes per key even for unchecked lookups."
+        )
+    if not is_cuda and lifecycle != "hardware-rtl":
+        if key_domain == "u128-wide" and compact_pilot:
+            notes.append(
+                AdvisorNote(
+                    severity="info",
+                    code="pilot-aes",
+                    message=(
+                        "For CPU-only online tables, benchmark "
+                        "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES (pilot_aes=True). "
+                        "128-bit D32 lookups ran about 1.2x to 2.8x faster on "
+                        "x86 AES-NI/VAES and Arm64 FEAT_AES. Keep the default "
+                        "mapping for export."
+                    ),
+                )
+            )
+            notes.append(
+                AdvisorNote(
+                    severity="info",
+                    code="pilot-first-projection",
+                    message=(
+                        "Without AES, try PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 "
+                        "(pilot_try_low64=True) or "
+                        "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD "
+                        "(pilot_try_fold=True), never both. "
+                        "A collision triggers the normal projection planner. "
+                        "Trying the low word first built one million unsorted "
+                        "UUIDv4 keys 1.8x faster."
+                    ),
+                )
+            )
+        if is_string:
+            notes.append(
+                AdvisorNote(
+                    severity="info",
+                    code="string-aes",
+                    message=(
+                        "For symbols, URLs or paths longer than 16 bytes, try "
+                        "PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES). "
+                        "Hardware AES projects 16-byte slices. Miss-heavy symbol "
+                        "batches ran about 2.0x to 2.9x faster. Benchmark prefix "
+                        "scans separately."
+                    ),
+                )
+            )
+        if effective_count >= 262_144:
+            notes.append(
+                AdvisorNote(
+                    severity="info",
+                    code="x3d-affinity",
+                    message=(
+                        "On AMD X3D chips with asymmetric 3D V-Cache, pass the "
+                        "working set in bytes to query_recommended_cpu_affinity or "
+                        "PhOnlineJitQueryRecommendedCpuAffinityForSize for a "
+                        "CCD recommendation. The query never pins workers."
+                    ),
+                )
+            )
+            if algorithm == "Chm01" and key_domain.startswith("u32-"):
+                notes.append(
+                    AdvisorNote(
+                        severity="info",
+                        code="chm-stream64",
+                        message=(
+                            "For known members on Xeon or Cortex-X925, benchmark "
+                            "PhOnlineJitIndex32BatchStreaming "
+                            "(table.index_batch_streaming in Python). Stream64 "
+                            "prefetches Bank 2 at a 64-key lead and requires "
+                            "asymmetric FastRange with unequal banks."
+                        ),
+                    )
+                )
+
     if host_language == "python":
         docs.append("python-guide.html")
     if checked and "checked-lookups.html" not in docs:
@@ -1106,13 +1206,14 @@ def advise_configuration(
         )
         and _key_verify_width(key_domain) in (4, 8)
     )
-    if python_table and checked:
+    if (python_table or native_wide) and checked:
         verification_id = "checked-keys"
 
     footprints = _compute_footprints(
         key_count=effective_count,
         key_domain=key_domain,
-        checked=requested_check,
+        # CreateTable128Ex retains both limbs even for unchecked probes.
+        checked=requested_check or native_wide,
         dictionary_export=dictionary_export,
         and_overflow=and_overflow,
         selected_id=layout_id,
@@ -1126,7 +1227,7 @@ def advise_configuration(
 
     snippets = _build_snippets(
         algorithm=algorithm,
-        layout_id=layout_id,
+        native_wide=native_wide,
         hash_function=hash_function,
         mask_function=mask_function,
         bipartite=bipartite,
@@ -1255,7 +1356,7 @@ def _format_bytes(num_bytes: int) -> str:
 def _build_snippets(
     *,
     algorithm: str,
-    layout_id: str,
+    native_wide: bool,
     hash_function: str,
     mask_function: str,
     bipartite: bool,
@@ -1275,7 +1376,6 @@ def _build_snippets(
     use_cuda: bool,
     selected_fp: FootprintVariant,
 ) -> AdvisorSnippets:
-    del layout_id
     c_algo = "Chm02" if algorithm == "Chm02" else "Chm01"
     is_64 = key_domain in {"u64-sparse", "u64-dense"}
     wide_pilot = key_domain == "u128-wide" and compact_pilot
@@ -1431,6 +1531,11 @@ def _build_snippets(
             py_flags.append("--prefetch")
         online_keys = "keys/projected64.keys" if wide_pilot else keys_file
         online_cli = f"ph build-online {online_keys} {' '.join(py_flags)}"
+        if platform == "portable":
+            online_cli = (
+                "# This command requests JIT compilation. For portable lookup, "
+                "use the Python API with compile_jit=False.\n" + online_cli
+            )
         if best_coverage_type:
             python_cli = f"{online_cli}\n# Ranked offline alternative\n# {python_cli}"
         else:
@@ -1531,6 +1636,12 @@ def _build_snippets(
     create_flags: list[str] = []
     if compact_pilot:
         create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT")
+        if native_wide:
+            create_flags.append(
+                "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64"
+                if platform == "portable"
+                else "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES"
+            )
     elif fast_range:
         create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE")
     elif bipartite:
@@ -1554,6 +1665,34 @@ def _build_snippets(
             f"uint32_t Id = {query_fn}(Table, (PH_STRING_VIEW){query_arg});\n"
             "// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\n"
             "PhStringDestroy(Table);"
+        )
+    elif native_wide:
+        lookup = "PhOnlineJitFind128Batch" if checked else "PhOnlineJitIndex128Batch"
+        compile_call = (
+            ""
+            if platform == "portable"
+            else "if (Status == 0) {\n"
+            "    Status = PhOnlineJitCompileTable(\n"
+            "        Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+            "}\n"
+        )
+        c_cpp = (
+            "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
+            "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
+            "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
+            "int32_t Status = PhOnlineJitOpen(&Ctx);\n"
+            "if (Status == 0) {\n"
+            "    Status = PhOnlineJitCreateTable128Ex(\n"
+            f"        Ctx, PhOnlineJitHash{hash_function}, Keys128, Count,\n"
+            f"        {flag_expr}, &Table);\n"
+            "}\n"
+            f"{compile_call}"
+            "if (Status == 0) {\n"
+            f"    Status = {lookup}(Table, ProbeKeys128, ProbeCount, OutSlots);\n"
+            "}\n"
+            "PhOnlineJitReleaseTable(Table);\n"
+            "PhOnlineJitClose(Ctx);\n"
+            "return Status;"
         )
     elif key_domain == "u128-wide":
         proj_bits = "64" if compact_pilot else "32"
@@ -1632,19 +1771,35 @@ def _build_snippets(
             f"{compile_call}{lookup_tail}"
         )
 
-    py_algo_expr = '"pilot_mphf"' if compact_pilot else '"chm01"'
-    py_kwargs = [f"algorithm={py_algo_expr}"]
+    if platform == "portable":
+        py_module, py_builder = "perfecthash.online", "build_jit_table"
+        py_kwargs = ["compile_jit=False"]
+        if compact_pilot:
+            py_kwargs.append("compact_pilot=True")
+    else:
+        py_module, py_builder = "perfecthash", "build_table"
+        py_kwargs = ['algorithm="pilot_mphf"' if compact_pilot else 'algorithm="chm01"']
     if not compact_pilot:
         py_kwargs.append(f'hash_function="{hash_function}"')
         if fast_range:
             py_kwargs.append("fast_range=True")
         elif bipartite:
             py_kwargs.append("bipartite=True")
-    if is_64:
+    if native_wide:
+        py_kwargs.append("key_size_bytes=16")
+        if compact_pilot:
+            py_kwargs.append(
+                "pilot_try_low64=True" if platform == "portable" else "pilot_aes=True"
+            )
+    elif is_64:
         py_kwargs.append("key_size_bytes=8")
-    if probe_pattern == "vector-batch" or key_count >= 250_000:
+    if platform != "portable" and (
+        probe_pattern == "vector-batch" or key_count >= 250_000
+    ):
         py_kwargs.append("prefetch=True")
-    if checked and key_domain != "u128-wide":
+    if checked and native_wide:
+        query = "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss"
+    elif checked:
         entry_bytes = 16 if is_64 else 8
         query = (
             f"    # Packed verification uses {entry_bytes} bytes per key.\n"
@@ -1654,21 +1809,19 @@ def _build_snippets(
         py_kwargs.append("exact=False")
         query = "    slots = table.index_many(keys)"
     python_api = (
-        "from perfecthash import build_table\n\n"
-        f"with build_table(keys, {', '.join(py_kwargs)}) as table:\n"
+        f"from {py_module} import {py_builder}\n\n"
+        f"with {py_builder}(keys, {', '.join(py_kwargs)}) as table:\n"
         f"{query}"
     )
     if algorithm in {"PhString", "PhPrefix"}:
         python_api = (
             f"# Note: {algorithm} byte-span/prefix dictionaries use PhString.h "
             "(C/C++17).\n"
-            "# Python build_table() currently targets 32-bit and 64-bit "
-            "integer sequences."
+            "# Python build_table() accepts integer keys."
         )
-    elif key_domain == "u128-wide":
+    elif key_domain == "u128-wide" and not native_wide:
         python_api = (
-            "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n"
-            "# For projected inputs use PhDownsizeKeys128 (C/C++17).\n"
+            "# For this target, project with PhDownsizeKeys128 (C/C++17).\n"
             "# Exact membership requires checking the original 128-bit keys."
         )
     elif algorithm == "Chm02":

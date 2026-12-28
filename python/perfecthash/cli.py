@@ -364,6 +364,16 @@ def create(
             help="Emit the C CLI --UseFastRange flag.",
         ),
     ] = False,
+    use_fixed_seed1_contraction: Annotated[
+        bool,
+        typer.Option(
+            "--use-fixed-seed1-contraction",
+            help=(
+                "Emit --UseFixedSeed1Contraction for classic Chm02 MultiplyShiftRX "
+                "with nonzero 32-bit solver keys and first-winner search."
+            ),
+        ),
+    ] = False,
     disable_odd_seeds: Annotated[
         bool,
         typer.Option(
@@ -457,6 +467,7 @@ def create(
             do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
             use_bipartite_graph=bipartite,
             use_fast_range=fast_range,
+            use_fixed_seed1_contraction=use_fixed_seed1_contraction,
             disable_odd_seeds=disable_odd_seeds,
             graph_impl=graph_impl,
             max_solve_time_in_seconds=max_solve_time_in_seconds,

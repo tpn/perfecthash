@@ -28,7 +28,7 @@ with build_table(
     fast_range=True,                  # smooth ~2.10N bipartite sizing (zero-key safe)
     prefetch=False,                   # set True for large DRAM-bound batch streams
     vector_width=16,
-    key_size_bytes=4,                 # 4 (uint32) or 8 (uint64)
+    key_size_bytes=4,                 # 4 or 8 for buffers, also 16 for Python integers
 ) as table:
     single_slot = table.index(35)
     all_slots = table.index_many(memoryview(keys))
@@ -50,6 +50,7 @@ Use `index_many` when every probe belongs to the build set. When probes can miss
 |:---|:---|:---|
 | Typical index memory | ~33-68 bits/key (`fast_range=True`) | ~2.65-2.68 bits/key |
 | 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | Full 64-bit entropy supported |
+| 128-bit integers (`key_size_bytes=16`) | Projects to 32 bits | Projects to 64 bits or hashes both words with AES |
 | Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
 | Best fit | Lowest scalar point-lookup latency on small or medium sets | Large tables ($\ge 250\text{K}$ keys) and arbitrary 64-bit hashes |
 
@@ -74,7 +75,9 @@ with build_table(
     table.index_many(keys64, out=out)
 ```
 
-`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback. Python `build_table` accepts 4-byte (`uint32`) and 8-byte (`uint64`) keys; use the [C or C++17 online API](online-jit.qmd#sec-online-pilot-aes) for direct 16-byte `PH_KEY128` tables.
+`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback.
+
+For UUIDs, pass the integer values to `build_table` with `key_size_bytes=16`. With CompactPilot you can also try `pilot_try_low64=True` or `pilot_try_fold=True` in place of AES. The native table retains both words even with `exact=False`. See the [128-bit lookup example](api/python.qmd#sec-python-wide) for a miss that shares a projected value with a member.
 
 ### Table metadata properties {#sec-python-guide-metadata}
 
