@@ -51,8 +51,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
 endif()
 
-# The instrumented C++ core needs the UBSan vptr runtime at final link.
-if(CMAKE_C_FLAGS MATCHES "fsanitize=[^ ]*undefined")
+# Let the C++ driver find the shared core's runtime for Conda linkers
+# and supply the vptr runtime for UBSan builds.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_C_FLAGS MATCHES "fsanitize=[^ ]*undefined")
     foreach(client IN ITEMS PhTelemetryTests PhTelemetryPerfTests PhTelemetryHookCheck)
         if(TARGET ${client})
             set_property(TARGET ${client} PROPERTY LINKER_LANGUAGE CXX)
