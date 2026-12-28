@@ -19,6 +19,13 @@ Abstract:
 #include <PerfectHash/PerfectHash.h>
 #include <memory>
 
+extern "C" __attribute__((visibility("default"))) HRESULT
+PhValidateOnlineJitCreate(PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_HASH_FUNCTION,
+                          uint32_t, PPERFECT_HASH_HASH_FUNCTION_ID)
+{
+    return E_INVALIDARG;
+}
+
 extern "C" int32_t
 PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_TABLE *,
                           PH_ONLINE_JIT_BACKEND, uint32_t, PH_ONLINE_JIT_MAX_ISA,
@@ -71,4 +78,10 @@ TEST(PilotJitBinding, UsesLocalMapping)
               PH_E_NOT_IMPLEMENTED);
     EXPECT_EQ(PhOnlineJitGetCudaPtxEx(Table, nullptr, &Text, nullptr),
               PH_E_NOT_IMPLEMENTED);
+
+    constexpr PH_KEY128 Pairs[] = {{42, 1}, {42, 2}, {43, 1}};
+    PH_ONLINE_JIT_TABLE *Wide = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable128Ex(Context, PhOnlineJitHashMultiplyShiftRX,
+                                         Pairs, 3, Flags, &Wide), S_OK);
+    PhOnlineJitReleaseTable(Wide);
 }

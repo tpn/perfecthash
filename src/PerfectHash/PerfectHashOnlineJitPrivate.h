@@ -160,6 +160,13 @@ PhOnlineJitCheckProjectedSize(
     _In_ uint32_t Flags
     );
 
+//
+// Keep the original ELF symbol, but validate new create flags locally.
+//
+
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 HRESULT
 PhValidateOnlineJitCreate(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
