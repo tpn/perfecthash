@@ -46,6 +46,18 @@ typedef struct _PH_TEST_MMAP {
     uint64_t Id;
 } PH_TEST_MMAP, *PPH_TEST_MMAP;
 
+typedef struct _PH_TEST_FORK {
+    struct perf_event_header Header;
+    uint32_t Pid;
+    uint32_t Parent;
+    uint32_t Tid;
+    uint32_t ParentTid;
+    uint64_t Time;
+    uint64_t TidPair;
+    uint64_t Timestamp;
+    uint64_t Id;
+} PH_TEST_FORK, *PPH_TEST_FORK;
+
 typedef struct _PH_TEST_SAMPLE {
     struct perf_event_header Header;
     uint64_t Id;
@@ -79,6 +91,7 @@ WriteCapture(
     uint64_t Ids[2] = { 0 };
     uint64_t Header[13] = { 0 };
     PH_TEST_MMAP Map = { 0 };
+    PH_TEST_FORK Fork = { 0 };
     PH_TEST_SAMPLE Sample = { 0 };
     uint32_t Index;
 
@@ -88,7 +101,12 @@ WriteCapture(
                        PERF_SAMPLE_TID | PERF_SAMPLE_TIME;
     Sample.Header.type = PERF_RECORD_SAMPLE;
     Sample.Header.size = offsetof(PH_TEST_SAMPLE, ChainLength);
-    Sample.Pid = 42;
+    Fork.Header.type = PERF_RECORD_FORK;
+    Fork.Header.size = sizeof(Fork);
+    Fork.Pid = Fork.Tid = 44;
+    Fork.Parent = Fork.ParentTid = 42;
+    Fork.Time = Fork.Timestamp = 3;
+    Sample.Pid = Fork.Pid;
     Sample.Ip = 0x70000001;
     if (Branches) {
         Attr.sample_type |= PERF_SAMPLE_BRANCH_STACK | PERF_SAMPLE_CALLCHAIN |
@@ -120,7 +138,7 @@ WriteCapture(
     Header[3] = sizeof(Header);
     Header[4] = Header[2];
     Header[5] = Header[3] + Header[4];
-    Header[6] = 2 * sizeof(Map) + 400 * Sample.Header.size;
+    Header[6] = 3 * sizeof(Map) + sizeof(Fork) + 400 * Sample.Header.size;
     File = fopen(PH_TEST_FILE, "wb");
     CHECK(File);
     CHECK(fwrite(Header, sizeof(Header), 1, File) == 1);
@@ -136,8 +154,12 @@ WriteCapture(
     }
     // Earlier mapping events arrived via another CPU buffer.
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
-    Map.Pid = 43;
+    CHECK(fwrite(&Fork, sizeof(Fork), 1, File) == 1);
+    // Parent remaps after fork must not apply to the child's samples.
+    Map.Time = 5;
     Map.FileOffset = 0x2000;
+    CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
+    Map.Pid = 43;
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
     CHECK(fclose(File) == 0);
     return 0;

@@ -375,10 +375,8 @@ PhBuildIndex(
         goto End;
     }
     if (Path) {
-        Status = PhSaveTable(Path, &Header, Index->Table);
-        if (Status) {
-            goto End;
-        }
+        // Cache publication is optional once the in-memory table is valid.
+        (void)PhSaveTable(Path, &Header, Index->Table);
     }
 Compile:
     //

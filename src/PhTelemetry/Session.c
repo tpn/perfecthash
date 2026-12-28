@@ -62,6 +62,7 @@ struct _PH_TELEMETRY_SESSION {
     PH_SCOPE_HEADER Header;
     uint32_t Buffers;
     uint32_t Current;
+    int Saturated;
     uint32_t *Counts[8];
     uint32_t *Previous;
     double *Ema;
@@ -260,19 +261,20 @@ PhProducer(
 }
 
 static inline
-int
+void
 PhIncrement(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
     _Inout_ uint32_t *Counts,
     _In_ uint32_t Ordinal
     )
 {
     if (Ordinal != PH_TELEMETRY_INVALID_ORDINAL) {
         if (Counts[Ordinal] == UINT32_MAX) {
-            return 0;
+            Session->Saturated = 1;
+        } else {
+            Counts[Ordinal]++;
         }
-        Counts[Ordinal]++;
     }
-    return 1;
 }
 
 static
@@ -306,28 +308,19 @@ PhDrain(
         //
         // Increment each lane separately. Consecutive lanes can alias.
         //
-        Lane = 0;
-        while (Lane + 4 <= Count) {
-            if (!PhIncrement(Counts, Ordinals[Lane++]) ||
-                !PhIncrement(Counts, Ordinals[Lane++]) ||
-                !PhIncrement(Counts, Ordinals[Lane++]) ||
-                !PhIncrement(Counts, Ordinals[Lane++])) {
-                goto Overflow;
-            }
+        for (Lane = 0; Lane + 4 <= Count; Lane += 4) {
+            PhIncrement(Session, Counts, Ordinals[Lane]);
+            PhIncrement(Session, Counts, Ordinals[Lane + 1]);
+            PhIncrement(Session, Counts, Ordinals[Lane + 2]);
+            PhIncrement(Session, Counts, Ordinals[Lane + 3]);
         }
-        while (Lane < Count) {
-            if (!PhIncrement(Counts, Ordinals[Lane++])) {
-                goto Overflow;
-            }
+        for (; Lane < Count; Lane++) {
+            PhIncrement(Session, Counts, Ordinals[Lane]);
         }
         Tail += Count;
         PH_PUBLISH(Ring->Tail, Tail);
     }
     return PH_TELEMETRY_SUCCESS;
-
-Overflow:
-    PH_PUBLISH(Ring->Tail, Tail + Lane - 1);
-    return PH_TELEMETRY_OVERFLOW;
 }
 
 int32_t
@@ -468,6 +461,10 @@ PhRetire(
     }
     Session->History[Number] = Epoch;
     Session->Header.NumberOfEpochs++;
+    if (Session->Saturated) {
+        Session->Saturated = 0;
+        return PH_TELEMETRY_OVERFLOW;
+    }
     return PH_TELEMETRY_SUCCESS;
 
 Error:

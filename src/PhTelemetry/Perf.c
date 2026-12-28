@@ -62,6 +62,7 @@ typedef struct _PH_PERF_MAP {
     uint64_t Size;
     uint64_t Offset;
     uint32_t Pid;
+    uint32_t Parent;
     int Match;
 } PH_PERF_MAP, *PPH_PERF_MAP;
 
@@ -374,10 +375,22 @@ PhMapAddress(
     }
     for (Index = Input->MapCount; Index; Index--) {
         Map = &Input->Maps[Index - 1];
+        if ((Pid && Map->Pid != Pid) || Map->Time > Sample->Time ||
+            (!Input->SampleIdAll && Map->Record >= Sample->Record)) {
+            continue;
+        }
+        //
+        // Walking backward past a fork switches to the parent's mappings
+        // as of that instant. Later remaps in the parent are already past.
+        //
+        if (Map->Parent) {
+            if (Pid) {
+                Pid = Map->Parent;
+            }
+            continue;
+        }
         Relative = *Pc - Map->Start;
-        if (Relative < Map->Size && (!Pid || Map->Pid == Pid) &&
-            Map->Time <= Sample->Time &&
-            (Input->SampleIdAll || Map->Record < Sample->Record)) {
+        if (Relative < Map->Size) {
             if (!Map->Match || Relative > UINT64_MAX - Map->Offset) {
                 return 0;
             }
@@ -694,6 +707,7 @@ PhCollectRecords(
     size_t Trailer = 0;
     size_t TrailerTime = (Type & PERF_SAMPLE_TID) ? 8 : 0;
     int Sorted = 1;
+    int Fork;
 
     TimeOffset = 8 + 8 * __builtin_popcountll(Type &
         (PERF_SAMPLE_IDENTIFIER | PERF_SAMPLE_IP | PERF_SAMPLE_TID));
@@ -744,13 +758,21 @@ PhCollectRecords(
             }
             (*Count)++;
         } else if (Header.type == PERF_RECORD_MMAP ||
-                   Header.type == PERF_RECORD_MMAP2) {
+                   Header.type == PERF_RECORD_MMAP2 ||
+                   Header.type == PERF_RECORD_FORK) {
+            Fork = Header.type == PERF_RECORD_FORK;
             Field = Header.type == PERF_RECORD_MMAP ? 40 : 72;
-            if (Header.size <= Field + Trailer ||
-                !memchr(Data + Field, 0, Header.size - Field - Trailer)) {
+            if (Fork) {
+                if (Header.size < 32 + Trailer) {
+                    return PH_TELEMETRY_INVALID_IMAGE;
+                }
+            } else if (Header.size <= Field + Trailer ||
+                       !memchr(Data + Field, 0, Header.size - Field - Trailer)) {
                 return PH_TELEMETRY_INVALID_IMAGE;
             }
-            if (Input->Module) {
+            if (Input->Module &&
+                (!Fork || (PhPerfDword(Data + 12) &&
+                           PhPerfDword(Data + 8) != PhPerfDword(Data + 12)))) {
                 if (Input->MapCount == MapSlots) {
                     if (MapSlots > SIZE_MAX / sizeof(*Map) / 2) {
                         return PH_TELEMETRY_OVERFLOW;
@@ -763,12 +785,6 @@ PhCollectRecords(
                     Input->Maps = Map;
                 }
                 Map = Input->Maps + Input->MapCount++;
-                Name = (const char *)(Data + Field);
-                Slash = strrchr(Name, '/');
-                if (Slash && !strchr(Input->Module, '/')) {
-                    Name = Slash + 1;
-                }
-                Map->Match = !strcmp(Input->Module, Name);
                 Map->Record = Data;
                 Map->Time = 0;
                 if (Trailer) {
@@ -776,12 +792,21 @@ PhCollectRecords(
                                            TrailerTime);
                 }
                 Map->Pid = PhPerfDword(Data + 8);
-                Map->Start = PhPerfWord(Data + 16);
-                Map->Size = PhPerfWord(Data + 24);
-                Map->Offset = PhPerfWord(Data + 32);
-                if (Map->Match) {
-                    Map->Offset = PhLinkAddress(Image, ImageSize, Map->Offset,
-                                                Map->Size);
+                Map->Parent = Fork ? PhPerfDword(Data + 12) : 0;
+                if (!Fork) {
+                    Name = (const char *)(Data + Field);
+                    Slash = strrchr(Name, '/');
+                    if (Slash && !strchr(Input->Module, '/')) {
+                        Name = Slash + 1;
+                    }
+                    Map->Match = !strcmp(Input->Module, Name);
+                    Map->Start = PhPerfWord(Data + 16);
+                    Map->Size = PhPerfWord(Data + 24);
+                    Map->Offset = PhPerfWord(Data + 32);
+                    if (Map->Match) {
+                        Map->Offset = PhLinkAddress(Image, ImageSize, Map->Offset,
+                                                    Map->Size);
+                    }
                 }
             }
         }

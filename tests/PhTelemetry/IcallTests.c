@@ -67,6 +67,21 @@ IcallWorker(
     return (void *)(uintptr_t)(Value != 4000);
 }
 
+//
+// Exercise the path before compiler-rt's default-priority constructor.
+// The last batch in main depends on the resulting atexit order.
+//
+
+__attribute__((constructor(200)))
+static
+void
+IcallStartup(
+    void
+    )
+{
+    (void)IcallWorker(NULL);
+}
+
 int
 main(
     void
@@ -86,7 +101,7 @@ main(
             return 1;
         }
     }
-    if (PhIcallPgoFoldCount() != 16 || IcallWorker(NULL)) {
+    if (PhIcallPgoFoldCount() != 16) {
         return 1;
     }
     PhIcallPgoFlush();

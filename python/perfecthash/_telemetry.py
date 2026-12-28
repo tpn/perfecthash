@@ -9,7 +9,7 @@ import os
 import sys
 from array import array
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -297,7 +297,9 @@ class TelemetryIndex(_Resource):
         else:
             if not build_id:
                 raise ValueError("cache_dir requires build_id")
-            Path(cache_dir).mkdir(parents=True, exist_ok=True)
+            # An unavailable cache still permits an in-memory index.
+            with suppress(OSError):
+                Path(cache_dir).mkdir(parents=True, exist_ok=True)
             status = library.PhTelemetryOpenOrCreateCachedIndex64(
                 addresses,
                 ct.byref(metadata),

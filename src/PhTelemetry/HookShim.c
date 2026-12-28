@@ -21,6 +21,7 @@ Abstract:
 #include <inttypes.h>
 #include <link.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <time.h>
@@ -49,6 +50,7 @@ typedef struct _PH_HOOK_IMAGE {
 } PH_HOOK_IMAGE, *PPH_HOOK_IMAGE;
 
 static __thread PH_HOOK_RING Ring;
+static __thread volatile sig_atomic_t Busy;
 static pthread_key_t ThreadKey;
 static pthread_mutex_t Lock = PTHREAD_MUTEX_INITIALIZER;
 static PPH_HOOK_RING Rings;
@@ -102,6 +104,7 @@ PhThreadExit(
     PPH_HOOK_RING Current;
     PPH_HOOK_RING *Link;
 
+    Busy = 1;
     Current = Value;
     pthread_mutex_lock(&Lock);
     if (atomic_load(&Enabled)) {
@@ -115,6 +118,7 @@ PhThreadExit(
     }
     Current->Registered = 0;
     pthread_mutex_unlock(&Lock);
+    Busy = 0;
 }
 
 static
@@ -150,15 +154,18 @@ PhHookRecordEntry(
 {
     uint32_t Head;
 
-    if (!atomic_load_explicit(&Enabled, memory_order_relaxed)) {
+    if (!atomic_load_explicit(&Enabled, memory_order_relaxed) || Busy) {
         return;
     }
+    // Nested instrumentation must never reuse a partially written slot.
+    Busy = 1;
     Head = atomic_load_explicit(&Ring.Head, memory_order_relaxed);
     if (!Ring.Registered || !(Head % PH_RING_SIZE)) {
         PhPrepareRing();
     }
     Ring.Events[Head % PH_RING_SIZE] = Va;
     atomic_store_explicit(&Ring.Head, Head + 1, memory_order_release);
+    Busy = 0;
 }
 
 PH_HOOK_EXPORT
@@ -385,6 +392,7 @@ PhWriteTrace(
 {
     PH_HOOK_IMAGE Image = {0};
     PH_SCOPE_EPOCH_META Meta = {0};
+    int Saturated = 0;
     uint32_t *Counts;
     const uint32_t *Data;
     uint32_t Count;
@@ -414,11 +422,16 @@ PhWriteTrace(
     qsort(Image.Functions, Count, sizeof(*Image.Functions), PhCompareFunctions);
     for (Index = 0; Index < Count; Index++) {
         Slot = PhFindSlot(&Totals, Image.Functions[Index].EntryVa, NULL, 0);
-        if (Slot->Count > UINT32_MAX) {
-            goto Cleanup;
-        }
         Slot->Ordinal = (uint32_t)Index;
-        Counts[Index] = (uint32_t)Slot->Count;
+        if (Slot->Count > UINT32_MAX) {
+            Saturated = 1;
+            Counts[Index] = UINT32_MAX;
+        } else {
+            Counts[Index] = (uint32_t)Slot->Count;
+        }
+    }
+    if (Saturated) {
+        fputs("Function counts saturated at UINT32_MAX.\n", stderr);
     }
     PhBuildModules(&Image);
     Image.Header.Flags = PH_SCOPE_FLAG_EXACT_HOOK;
@@ -457,6 +470,7 @@ PhHookExit(
     uint64_t DurationNs;
     int Publish;
 
+    Busy = 1;
     DurationNs = PhNow() - StartNs;
     pthread_mutex_lock(&Lock);
     for (Current = Rings; Current; Current = Current->Next) {

@@ -43,12 +43,19 @@ __llvm_profile_instrument_target_value(
     );
 
 extern
+int
+__llvm_profile_register_write_file_atexit(
+    void
+    );
+
+extern
 void
 PhIcallPgoRecord(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
-    _In_ PH_ICALL_WRITER Writer
+    _In_ PH_ICALL_WRITER Writer,
+    _In_ int (*Register)(void)
     );
 
 __attribute__((no_profile_instrument_function))
@@ -62,7 +69,8 @@ __wrap___llvm_profile_instrument_target(
     PhIcallPgoRecord(TargetValue,
                      Data,
                      ValueIndex,
-                     __llvm_profile_instrument_target_value);
+                     __llvm_profile_instrument_target_value,
+                     __llvm_profile_register_write_file_atexit);
 }
 
 #ifdef __cplusplus

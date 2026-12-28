@@ -87,6 +87,18 @@ TestIndex(
     ));
     CHECK(!Hit);
     PhTelemetryCloseIndex(Index);
+    // A regular file in place of a directory prevents cache publication.
+    {
+        FILE *File = fopen(PH_TEST_PATH, "wb");
+
+        CHECK(File && !fclose(File));
+        CHECK(!PhTelemetryOpenOrCreateCachedIndex64(
+            Keys, &Symbols, "sample", PH_TEST_PATH, &Hit, &Index
+        ));
+        CHECK(!Hit && Index);
+        PhTelemetryCloseIndex(Index);
+        CHECK(!remove(PH_TEST_PATH));
+    }
     Keys[0] = Keys[1];
     CHECK(PhTelemetryCreateIndex64(Keys, &Symbols, &Index) ==
           PH_TELEMETRY_INVALID_ARGUMENT);

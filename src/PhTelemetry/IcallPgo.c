@@ -19,6 +19,7 @@ Abstract:
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <string.h>
 
@@ -33,6 +34,8 @@ typedef void (*PH_ICALL_WRITER)(
     _In_ uint64_t CountValue
     );
 
+typedef int (*PH_ICALL_REGISTER)(void);
+
 static pthread_once_t Once = PTHREAD_ONCE_INIT;
 static pthread_key_t ThreadKey;
 static pthread_mutex_t FlushLock = PTHREAD_MUTEX_INITIALIZER;
@@ -41,7 +44,9 @@ static int Ready;
 static _Atomic uint64_t FoldCount;
 static __thread PH_HOOK_STRIPE Stripe;
 static __thread PH_ICALL_WRITER LocalWriter;
-static __thread int Flushing;
+static __thread int Exiting;
+static __thread PH_ICALL_REGISTER RegisterWriter;
+static __thread volatile sig_atomic_t Busy;
 
 PH_EXPORT
 uint64_t
@@ -52,19 +57,18 @@ PhIcallPgoFoldCount(
     return atomic_load_explicit(&FoldCount, memory_order_relaxed);
 }
 
-PH_EXPORT
+static
 void
-PhIcallPgoFlush(
+PhIcallFold(
     void
     )
 {
     size_t Index;
     PPH_HOOK_SLOT Slot;
 
-    if (Flushing || !Stripe.Used) {
+    if (!Stripe.Used) {
         return;
     }
-    Flushing = 1;
     pthread_mutex_lock(&FlushLock);
     for (Index = 0; Index < Stripe.Capacity; Index++) {
         Slot = &Stripe.Slots[Index];
@@ -76,7 +80,19 @@ PhIcallPgoFlush(
     pthread_mutex_unlock(&FlushLock);
     atomic_fetch_add_explicit(&FoldCount, Stripe.Used, memory_order_relaxed);
     Stripe.Used = 0;
-    Flushing = 0;
+}
+
+PH_EXPORT
+void
+PhIcallPgoFlush(
+    void
+    )
+{
+    if (!Busy) {
+        Busy = 1;
+        PhIcallFold();
+        Busy = 0;
+    }
 }
 
 static
@@ -85,10 +101,13 @@ PhIcallExit(
     void
     )
 {
-    PhIcallPgoFlush();
+    Busy = 1;
+    Exiting = 1;
+    PhIcallFold();
     free(Stripe.Slots);
     memset(&Stripe, 0, sizeof(Stripe));
     LocalWriter = NULL;
+    Busy = 0;
 }
 
 static
@@ -108,7 +127,8 @@ PhIcallInitialize(
     )
 {
     //
-    // Register lazily, after compiler-rt registers its profile writer.
+    // An instrumented constructor may run before compiler-rt startup.
+    // Register its idempotent writer before registering our flush.
     // Atexit runs callbacks in reverse registration order.
     //
 
@@ -116,6 +136,15 @@ PhIcallInitialize(
         RTLD_NEXT,
         "__llvm_profile_instrument_target_value"
     );
+    if (!RegisterWriter) {
+        RegisterWriter = (PH_ICALL_REGISTER)dlsym(
+            RTLD_NEXT,
+            "__llvm_profile_register_write_file_atexit"
+        );
+    }
+    if (RegisterWriter && RegisterWriter()) {
+        return;
+    }
     if (pthread_key_create(&ThreadKey, PhIcallThreadExit) == 0 &&
         atexit(PhIcallExit) == 0) {
         Ready = 1;
@@ -129,30 +158,41 @@ PhIcallCount(
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
     _In_ uint64_t CountValue,
-    _In_opt_ PH_ICALL_WRITER Writer
+    _In_opt_ PH_ICALL_WRITER Writer,
+    _In_opt_ PH_ICALL_REGISTER Register
     )
 {
-    if (!CountValue || Flushing) {
+    //
+    // Instrumented allocators can call back while a stripe is growing.
+    // Suppress recursive instrumentation on this thread only.
+    //
+    if (!CountValue || Busy) {
         return;
     }
+    Busy = 1;
     if (!LocalWriter) {
+        RegisterWriter = Register;
         pthread_once(&Once, PhIcallInitialize);
         Writer = Writer ? Writer : RuntimeWriter;
         if (!Writer) {
+            Busy = 0;
             return;
         }
-        if (!Ready || pthread_setspecific(ThreadKey, &Stripe) != 0) {
+        // Later destructors can still make indirect calls after our flush.
+        if (Exiting || !Ready || pthread_setspecific(ThreadKey, &Stripe)) {
             Writer(TargetValue, Data, ValueIndex, CountValue);
+            Busy = 0;
             return;
         }
         LocalWriter = Writer;
     } else if (Writer && Writer != LocalWriter) {
-        PhIcallPgoFlush();
+        PhIcallFold();
         LocalWriter = Writer;
     }
     if (!PhCountSlot(&Stripe, TargetValue, Data, ValueIndex, CountValue)) {
         LocalWriter(TargetValue, Data, ValueIndex, CountValue);
     }
+    Busy = 0;
 }
 
 PH_EXPORT
@@ -161,10 +201,11 @@ PhIcallPgoRecord(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
-    _In_ PH_ICALL_WRITER Writer
+    _In_ PH_ICALL_WRITER Writer,
+    _In_ PH_ICALL_REGISTER Register
     )
 {
-    PhIcallCount(TargetValue, Data, ValueIndex, 1, Writer);
+    PhIcallCount(TargetValue, Data, ValueIndex, 1, Writer, Register);
 }
 
 PH_EXPORT
@@ -175,7 +216,7 @@ __llvm_profile_instrument_target(
     _In_ uint32_t ValueIndex
     )
 {
-    PhIcallCount(TargetValue, Data, ValueIndex, 1, NULL);
+    PhIcallCount(TargetValue, Data, ValueIndex, 1, NULL, NULL);
 }
 
 PH_EXPORT
@@ -187,5 +228,5 @@ __llvm_profile_instrument_target_value(
     _In_ uint64_t CountValue
     )
 {
-    PhIcallCount(TargetValue, Data, ValueIndex, CountValue, NULL);
+    PhIcallCount(TargetValue, Data, ValueIndex, CountValue, NULL, NULL);
 }

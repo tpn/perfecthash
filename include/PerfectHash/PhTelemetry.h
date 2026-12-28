@@ -12,6 +12,7 @@ Abstract:
     Function address indexing, epoch counters and branch telemetry.
     All routines returning status use zero for success. Paths are UTF-8.
     Finish concurrent calls before releasing a handle or its owner.
+    On POSIX, new and replaced cache and trace files are owner-only.
 
 --*/
 
@@ -165,7 +166,9 @@ PhTelemetryCloseScopeFile(
 //
 // Index creation copies the inputs. EntryVas must be strictly increasing.
 // Module indices are nondecreasing, defaulting to module zero. Missing
-// sizes default to 16 bytes. The cache directory must already exist.
+// sizes default to 16 bytes. Cache publication is best effort. A missing
+// or unwritable directory leaves the in-memory index usable with CacheHit
+// set to zero.
 //
 
 typedef struct _PH_TELEMETRY_SYMBOLS {
@@ -241,7 +244,9 @@ PhTelemetryResolveContainingFunction64(
 // rotation. A rotation drains each producer to its published cursor.
 // Unknown addresses are ignored. Rotate before polling or saving. Poll
 // copies a retired epoch by zero-based position, returning NO_EPOCH when
-// unavailable. Keep all captures stopped before closing the session.
+// unavailable. If a counter saturates, rotation publishes the epoch with
+// that count clamped to UINT32_MAX, reports PH_TELEMETRY_OVERFLOW once,
+// and advances to a fresh buffer. Stop captures before closing a session.
 //
 
 typedef struct _PH_TELEMETRY_SPIKE {
@@ -388,7 +393,9 @@ PhTelemetryFreeEdges(
 // For static compiler-rt, link IcallPgoAdapter.c into the executable with
 // -Wl,--wrap=__llvm_profile_instrument_target -lPerfectHashIcallPgo.
 // Join profiled threads before exit. For manual profile writes, first
-// flush each participating thread.
+// flush each participating thread. Recursive entries into the shims are
+// ignored. Exclude signal handlers from instrumentation. Exact hook
+// counts exceeding UINT32_MAX are clamped with a diagnostic on stderr.
 //
 
 void

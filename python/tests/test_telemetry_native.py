@@ -85,6 +85,9 @@ def test_index_cache_and_ranges(tmp_path: Path) -> None:
             assert index.resolve_containing_function(_ENTRY[0] + 64) == INVALID_ORDINAL
             assert index.resolve_containing_function(_ENTRY[3]) == 3
     (cached,) = tmp_path.glob("*.phtbl")
+    with TelemetryIndex(_ENTRY, cache_dir=cached, build_id="123abc") as index:
+        assert not index.cache_hit
+        assert index.lookup(_ENTRY[0]) == 0
     cached.write_bytes(b"truncated")
     with TelemetryIndex(_ENTRY, cache_dir=tmp_path, build_id="123abc") as index:
         assert not index.cache_hit
