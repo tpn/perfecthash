@@ -44,8 +44,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-e8914374a045586d57b795cd4e59569d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-93febd8f8ae4c12cc9e5e7e08b601470.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -115,7 +115,7 @@ window.Quarto = {
 <link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
 </head>
 
-<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+<body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
     const toggleBodyColorMode = (bsSheetEl) => {
       const mode = bsSheetEl.getAttribute("data-mode");
       const bodyEl = window.document.querySelector("body");
@@ -368,7 +368,7 @@ window.Quarto = {
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
-  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
         <li class="sidebar-item sidebar-item-section">
@@ -566,10 +566,10 @@ window.Quarto = {
 <td>Writers pay construction once; readers <code>mmap</code> and query immediately with <strong><span class="math inline">\(T_{\text{build, reader}} = 0\)</span></strong></td>
 </tr>
 <tr class="odd">
-<td><strong>Static byte-string &amp; BPE tokenizer prefix dictionaries</strong></td>
-<td><code>PhString</code> / <code>PhPrefix</code> (16 KiB 2-byte root/length bitmap + SIMD extract)</td>
-<td><strong>2.79× faster</strong> than Rust <code>ZeroTrie</code> on 95%-miss 250K-prefix scans (<code>38.2</code> vs.&nbsp;<code>106.1 ns/query</code>, hit <span class="math inline">\(K^* = 13\)</span>); paired with native C++ Unicode piece splitter reaches <strong><code>196.4 MB/s</code></strong> on <code>o200k_base</code> (ahead of 8T <code>tiktoken</code> at <code>140.3 MB/s</code>)</td>
-<td>L1-resident root/length bitmask rejects non-matching prefixes before length-bucketed MPHF probes, avoiding pointer-chasing tries</td>
+<td><strong>Static byte-string &amp; flat prefix dictionaries</strong></td>
+<td><code>PhString</code> / <code>PhPrefix</code> (16 KiB <code>PrefixRoots</code> length bitmap + shared <code>Chm01</code>)</td>
+<td><strong>2.78×–3.20× faster</strong> than Rust <code>ZeroTrie</code> on 95%-miss 250K-prefix scans (<code>38.2</code> vs.&nbsp;<code>106.1 ns/query</code> on Zen 4, <code>31.7</code> vs.&nbsp;<code>101.4 ns</code> on Arm GB10, hit <span class="math inline">\(K^* = 13\)</span>); <strong>3.0×–3.4× faster</strong> shuffled table lookup than C++ <code>libphonenumber</code> <code>std::map</code></td>
+<td>16 KiB length/byte-pair bitmask skips the shared <code>Chm01</code> graph on <code>&gt;50%</code> of misses before probing surviving lengths (for end-to-end BPE tokenization, regex pre-splitting + pair merges dominate, so multi-threaded Rust <code>tiktoken</code> remains faster overall)</td>
 </tr>
 <tr class="even">
 <td><strong>128-bit cooked GUIDs/PSOs, <code>/128</code> host tables, L3-tight HFT &amp; FPGA RTL</strong></td>

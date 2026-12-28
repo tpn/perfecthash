@@ -43,8 +43,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-0772000689ad03ac39b7f39f09d86159.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-88e6a7c7783e5e86c0fff2f41f7bbee6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-537b93b66fbc06b2ef6880ca51687405.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-316a3b2fc61b0d77413a9154677d5e8e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -76,9 +76,7 @@ ul.task-list li input[type="checkbox"] {
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
-<link rel="stylesheet" href="../assets/ph-tooltips.css">
 <link rel="stylesheet" href="../assets/ph-research.css">
-<script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/research-data.js" defer=""></script>
 <script src="../assets/ph-research.js" defer=""></script>
 
@@ -343,14 +341,19 @@ ul.task-list li input[type="checkbox"] {
 
 
 <div class="ph-research-page-wrap column-screen">
-  <div data-ph-research=""></div>
+  <div data-ph-research="">
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a token-efficient plain-text or structured version of all four Research sections, read <a href="../llms-full.txt"><code>llms-full.txt</code></a>, <a href="../llms.txt"><code>llms.txt</code></a>, or <a href="catalog.json"><code>catalog.json</code></a>.
+</div>
+</div>
   <noscript>
     <div class="ph-research-noscript" style="max-width:68rem;margin:1.5rem auto;padding:1.25rem;border:1px solid rgba(128,128,128,0.3);border-radius:12px;">
-      <p><strong>PerfectHash Research, Lineage &amp; Novel Contributions (1960 to 2026)</strong></p>
-      <p>Enable JavaScript to switch between the chronological timeline, the prior-art foundations view, and the first-party novel contributions view. With JavaScript active, you can filter milestones by lookup contract, open plain-English hover definitions, and inspect any of the 80 primary PDFs or six forensic code exhibits in the right-hand inline split-screen reader.</p>
+      <p><strong>PerfectHash Research, Lineage, Novel Contributions &amp; Engineering Boundaries (1960 to 2026)</strong></p>
+      <p>Enable JavaScript to switch between the chronological timeline and interactive OpenAlex citation/influence graph, the prior-art foundations &amp; cross-hardware SOTA table, the 15 first-party novel contributions, and the candid SOTA engineering boundaries view. With JavaScript active, you can sort and heat-map benchmark columns, open plain-English hover definitions, and inspect any of the 80 primary PDFs or six forensic code exhibits in the right-hand inline split-screen reader.</p>
       <p>Plain-text and standalone HTML equivalents remain directly readable without JavaScript.</p>
       <ul>
-        <li><a href="../llms-full.txt"><code>llms-full.txt</code></a> provides the full plain-text documentation corpus across all three views.</li>
+        <li><a href="../llms-full.txt"><code>llms-full.txt</code></a> provides the full plain-text documentation corpus across all four research sections.</li>
+        <li><a href="catalog.json"><code>catalog.json</code></a> provides the complete structured JSON research dataset.</li>
         <li><a href="exhibits/cmph-modulus-autopsy.html">CMPH 2.0 Wrapping Subtraction and Dead Modulus Autopsy</a></li>
         <li><a href="exhibits/nbperf-xor-and-int32-autopsy.html">NetBSD nbperf XOR Trick, Sux4J Lazy Gaussian Elimination, and int32_t Sign Bug</a></li>
         <li><a href="exhibits/hash-primitives-evolution.html">Hash Primitives from Dietzfelbinger Multiply-Shift through SplitMix64 and GxHash</a></li>

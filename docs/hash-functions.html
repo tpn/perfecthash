@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-e8914374a045586d57b795cd4e59569d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-93febd8f8ae4c12cc9e5e7e08b601470.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-4d15197c783c03fe7d2acc8362540c74.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-5cd1710deff7997922c8709e478fe173.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -151,7 +151,7 @@ window.Quarto = {
 <link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
 </head>
 
-<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+<body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
     const toggleBodyColorMode = (bsSheetEl) => {
       const mode = bsSheetEl.getAttribute("data-mode");
       const bodyEl = window.document.querySelector("body");
@@ -404,7 +404,7 @@ window.Quarto = {
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
-  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
         <li class="sidebar-item sidebar-item-section">
@@ -603,13 +603,108 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <i class="callout-icon"></i>
 </div>
 <div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>ALU cycles and fixed-size solve probability
+<span class="screen-reader-only">Tip</span>The Formula 1 tradeoff: ALU cycles vs.&nbsp;geometric solve probability
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>For <span class="math inline">\(N\)</span> keys, symmetric FastRange targets <span class="math inline">\(V = 2.10N\)</span> vertices before alignment. At that fixed size, the useful comparison is the cost of another 1–2 ALU cycles per lookup against the chance that one seed draw produces an acyclic graph, <span class="math inline">\(P(\text{acyclic})\)</span>. Both depend on the keys and hash function. Measure lookup latency on your target processor.</p>
+<p>For <span class="math inline">\(N\)</span> keys, symmetric FastRange targets <span class="math inline">\(V = 2.10N\)</span> vertices before alignment, while classic power-of-two <code>And</code> masking uses <span class="math inline">\(V = 2 \cdot 2^{\lceil \log_2 N \rceil}\)</span>. If each independent seed draw produces an acyclic 2-graph with probability <span class="math inline">\(p\)</span>, the first solution arrives after a geometric number of draws with mean <span class="math inline">\(E[N] = 1/p\)</span> and 99.9% certainty budget <span class="math inline">\(N_{99.9\%} = \lceil \ln(0.001) / \ln(1 - p) \rceil \approx 6.91 / p\)</span>.</p>
+<p><code>MultiplyShiftRX</code> is the speed-of-light lookup kernel (<code>1 mul + 1 shift</code> per leg, <code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>, <code>0.363-0.417 ns/key</code> AOT lookup). Just like shaving the last tenth of a second off a Formula 1 lap, dropping the last <code>~0.05-0.10 ns/key</code> on clustered virtual-address corpora costs orders of magnitude more offline search:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 14%">
+<col style="width: 14%">
+<col style="width: 19%">
+<col style="width: 19%">
+<col style="width: 19%">
+<col style="width: 14%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Dataset &amp; Layout</th>
+<th>Hash &amp; Search Mode</th>
+<th style="text-align: right;">Solve Ratio <span class="math inline">\(p\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(E[N]\)</span></th>
+<th style="text-align: right;"><span class="math inline">\(N_{99.9\%}\)</span></th>
+<th>Measured GPU Solve</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>MultiplyShiftR</code> (raw seeds)</td>
+<td style="text-align: right;"><code>0.00044%</code></td>
+<td style="text-align: right;"><code>224,774</code></td>
+<td style="text-align: right;"><code>1,552,679</code></td>
+<td><code>5.31 s</code> / 20M (4x B300)</td>
+</tr>
+<tr class="even">
+<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>MultiplyShiftR</code> (odd seeds)</td>
+<td style="text-align: right;"><code>0.00169%</code></td>
+<td style="text-align: right;"><code>59,011</code></td>
+<td style="text-align: right;"><code>407,633</code></td>
+<td><code>3.81x</code> higher <span class="math inline">\(p\)</span></td>
+</tr>
+<tr class="odd">
+<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>MultiplyShiftRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>0.00299%</code></td>
+<td style="text-align: right;"><code>33,453</code></td>
+<td style="text-align: right;"><code>231,082</code></td>
+<td><code>43 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="even">
+<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>MultiplyShiftRX</code> (<span class="math inline">\(c_2\)</span> sieve)</td>
+<td style="text-align: right;"><code>0.0601%</code></td>
+<td style="text-align: right;"><code>1,663</code></td>
+<td style="text-align: right;"><code>11,483</code></td>
+<td><code>1.28 s</code> for 315 winners (4x B300)</td>
+</tr>
+<tr class="odd">
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(B=32{,}576\)</span>)</td>
+<td><code>Mulshrolate4RX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>0.00053%</code></td>
+<td style="text-align: right;"><code>188,725</code></td>
+<td style="text-align: right;"><code>1,303,664</code></td>
+<td><code>0.43 s</code> (1x RTX 5080)</td>
+</tr>
+<tr class="even">
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(B=32{,}576\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>26.85%</code></td>
+<td style="text-align: right;"><code>3.7</code></td>
+<td style="text-align: right;"><code>23</code></td>
+<td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>msedge-283263</code> (<code>And</code>, <span class="math inline">\(V=1{,}048{,}576\)</span>)</td>
+<td><code>MultiplyShiftRX</code> (<span class="math inline">\(S_1\)</span> contracted)</td>
+<td style="text-align: right;"><code>3.62e-10</code></td>
+<td style="text-align: right;"><code>2.76B</code></td>
+<td style="text-align: right;"><code>19.1B</code></td>
+<td><strong>24.5-25.0 s</strong> (4x B200/B300, 7 winners)</td>
+</tr>
+<tr class="even">
+<td><code>msedge-283263</code> (<code>And</code>, <span class="math inline">\(V=1{,}048{,}576\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>58.10%</code></td>
+<td style="text-align: right;"><code>1.7</code></td>
+<td style="text-align: right;"><code>8</code></td>
+<td><code>22 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(B=297{,}440\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>25.25%</code></td>
+<td style="text-align: right;"><code>4.0</code></td>
+<td style="text-align: right;"><code>24</code></td>
+<td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>For offline generation with multi-GPU Blackwell compute (or patience) where every tenth of a nanosecond matters, <code>MultiplyShiftRX</code> remains viable even on 283K-key clustered virtual-address corpora; adding <code>Chm02</code> GPU workers scales candidates per second without changing the underlying per-draw probability. Paying one extra right-xorshift (<code>XorShiftMultiplyRX</code>, <code>+2</code> native SIMD ops / <code>1-2</code> cycles per leg, <code>0.053</code> vs.&nbsp;<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>) lifts solve probability by 4 to 9 orders of magnitude on these two corpora and unlocks tight <code>2.10N</code> and asymmetric FastRange banks (<code>p = 25.3%-31.7%</code>, <span class="math inline">\(N_{99.9\%} = 19\text{–}24\)</span>) without resizing, with <code>MultiplyXorShiftMultiplyRX</code> available when residual patterns persist. Both solve probabilities and lookup latency depend on the key set and target processor, so measure lookup speed on your deployment CPU.</p>
 <p>PerfectHash chooses the dimensions once and never grows the table during a solve. Extra vertices would occupy space for the life of the table. Even with two-byte <code>Assigned16</code> entries, a larger array can push more lookups past L1, L2 or L3 and touch more pages than the data TLB covers.</p>
-<p>If <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code> exhausts the budget on structured 32-bit keys, try <code>XorShiftMultiplyRX</code> or <code>MultiplyXorShiftMultiplyRX</code> at the same geometry. A different mix can change the per-attempt probability. More <code>Chm02</code> GPU workers can test more candidates per second at that geometry without changing the probability for a given seed distribution.</p>
 </div>
 </div>
 </section>
