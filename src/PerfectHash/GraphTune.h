@@ -521,7 +521,6 @@ GraphTuneFinalists(
     _Out_ DOUBLE *Speedup
     )
 {
-    ULONG Index;
     PGRAPH_TUNE_SELECT_WINNER SelectWinner;
     ULONG ProbeCount;
     SIZE_T Bytes;
@@ -540,6 +539,7 @@ GraphTuneFinalists(
     PERFECT_HASH_TABLE Lookup = { 0 };
     GRAPH_TUNE_TIMING_CONTEXT Timing = { 0 };
 #ifdef PH_HAS_RAWDOG_JIT
+    ULONG Index;
     RAWDOG_EMIT_SPEC Spec;
 #endif
 
@@ -711,11 +711,13 @@ GraphTuneFinalists(
     Result = S_OK;
 
 Cleanup:
+#ifdef PH_HAS_RAWDOG_JIT
     for (Index = 0; Index < Count; Index++) {
         if (Code[Index]) {
-            VirtualFree(Code[Index], 0, MEM_RELEASE);
+            RawDogFreeExecutableBytes(Code[Index]);
         }
     }
+#endif
     if (Probes) {
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Probes));
     }

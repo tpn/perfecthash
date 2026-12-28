@@ -18,6 +18,47 @@ Abstract:
 
 #include "stdafx.h"
 
+//
+// Clang's indirect-call check reads a signature eight bytes before the
+// target. A zero-filled prefix marks generated code as uninstrumented.
+// Use a full page to preserve entry alignment and code-page rotation.
+// Keep published code lengths and all offsets relative to the entry.
+//
+
+#if defined(__clang__)
+#if __has_feature(undefined_behavior_sanitizer)
+#define RAWDOG_CODE_PREFIX_SIZE(PageSize) (PageSize)
+#endif
+#endif
+//
+// Keep legacy allocation and release symbols local to a sanitized ELF
+// image. A second library in the same process may use no prefix.
+//
+
+#if defined(RAWDOG_CODE_PREFIX_SIZE) && defined(__ELF__)
+#define RAWDOG_MAPPING_API __attribute__((visibility("hidden")))
+#else
+#define RAWDOG_MAPPING_API
+#endif
+
+#ifndef RAWDOG_CODE_PREFIX_SIZE
+#if defined(__ELF__)
+//
+// A C++ caller can have Clang's function check even when the C compiler
+// does not. A weak reference detects a linked UBSan runtime without
+// adding a runtime dependency to ordinary builds.
+//
+
+extern VOID RawDogUbsanOnReport(VOID)
+    __asm__("__ubsan_on_report") __attribute__((weak));
+
+#define RAWDOG_CODE_PREFIX_SIZE(PageSize)          \
+    (RawDogUbsanOnReport ? (PageSize) : (SIZE_T)0)
+#else
+#define RAWDOG_CODE_PREFIX_SIZE(PageSize) ((SIZE_T)0)
+#endif
+#endif
+
 #if defined(PH_HAS_RAWDOG_JIT)
 
 typedef
@@ -94,6 +135,14 @@ RawDogFinalizeExecutableBytes(
 #if defined(__ELF__)
 __attribute__((visibility("hidden")))
 #endif
+VOID
+RawDogFreeExecutableBytes(
+    _In_ PBYTE Entry
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 _Must_inspect_result_
 HRESULT
 RawDogBuildEmitSpecFromTable(
@@ -112,6 +161,7 @@ RawDogEmitScalarIndex32(
     _Out_ PBYTE *CodeOut
     );
 
+RAWDOG_MAPPING_API
 _Must_inspect_result_
 HRESULT
 RawDogEmitVectorFixedPtr(
@@ -134,6 +184,7 @@ RawDogEmitVectorFixedPtrEx(
     _Out_ PBYTE *CodeOut
     );
 
+RAWDOG_MAPPING_API
 _Must_inspect_result_
 HRESULT
 RawDogEmitIndex32Batch(
@@ -171,6 +222,7 @@ RawDogPilotIsa(
     _In_ PERFECT_HASH_JIT_MAX_ISA_ID MaxIsa
     );
 
+RAWDOG_MAPPING_API
 _Must_inspect_result_
 HRESULT
 RawDogEmitPilotBatch(
@@ -195,6 +247,7 @@ RawDogEmitPilotBatchEx(
     _Out_ PRAWDOG_PILOT_CODE Code
     );
 
+RAWDOG_MAPPING_API
 VOID
 RawDogFreePilotCode(
     _In_ PVOID Code,

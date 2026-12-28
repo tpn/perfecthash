@@ -115,3 +115,20 @@ TestLowMemoryEvent(
     return Context->LowMemoryEvent;
 }
 #endif
+
+#if defined(PH_HAS_RAWDOG_JIT)
+#include "ChmOnline01RawDogEmit.h"
+
+//
+// The emitter is compiled as C. C++ callers can have different sanitizer
+// flags, so determine whether the prefix is present in a C translation unit.
+//
+
+BOOLEAN
+TestRawDogHasCodePrefix(
+    VOID
+    )
+{
+    return RAWDOG_CODE_PREFIX_SIZE(1u) != 0;
+}
+#endif

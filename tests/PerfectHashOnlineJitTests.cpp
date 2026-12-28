@@ -189,6 +189,50 @@ RawDogEmitIndex32Batch(const _RAWDOG_EMIT_SPEC *, ULONG,
 }
 #endif
 
+extern "C" BOOLEAN TestRawDogHasCodePrefix();
+
+// The Clang function check probes the preceding eight bytes even when
+// the generated entry has no signature. Check before the first call.
+static void CheckRawDogEntry(const void *entry) {
+  ASSERT_NE(entry, nullptr);
+  if (TestRawDogHasCodePrefix()) {
+    uint64_t prefix;
+    std::memcpy(&prefix, static_cast<const BYTE *>(entry) - sizeof(prefix),
+                sizeof(prefix));
+    EXPECT_EQ(prefix, 0u);
+  }
+}
+
+#if defined(__linux__)
+TEST(PerfectHashOnlineJitTests, ReleaseLegacyPilotPreservesPreviousPage) {
+  PH_ONLINE_JIT_CONTEXT *context = nullptr;
+  PH_ONLINE_JIT_TABLE *table = nullptr;
+  const uint32_t keys[] = {1, 3, 7};
+  ASSERT_EQ(PhOnlineJitOpen(&context), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      client(context, PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitCreateTable32Ex(
+                context, PhOnlineJitHashMultiplyShiftRX, keys, 3,
+                PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &table), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      owner(table, PhOnlineJitReleaseTable);
+
+  // Model a legacy, unprefixed entry next to a live, unrelated page.
+  const size_t page = getpagesize();
+  auto *base = static_cast<BYTE *>(mmap(nullptr, 2 * page,
+      PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0));
+  ASSERT_NE(base, MAP_FAILED);
+  base[0] = 42;
+  table->PilotBatch = reinterpret_cast<PH_PILOT_BATCH_FUNCTION>(base + page);
+  table->PilotCodeSize = page;
+  owner.reset();
+  unsigned char state;
+  ASSERT_EQ(mincore(base, page, &state), 0);
+  EXPECT_EQ(base[0], 42);
+  EXPECT_EQ(munmap(base, page), 0);
+}
+#endif
+
 // Check the cap and the host independently of the last installed probe.
 static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
 #if defined(_M_X64) || defined(__x86_64__)
@@ -566,6 +610,7 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
                   PhOnlineJitMaxIsaAuto,
                   PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, nullptr, nullptr),
               0);
+    CheckRawDogEntry(reinterpret_cast<const void *>(raw->PilotBatch));
     check_layouts();
 
     // Automatic width must honor D32 for every layout.
@@ -607,7 +652,8 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
               S_OK);
     RAWDOG_TEST_KERNEL_INFO kernels{};
     ASSERT_NE(InspectRawDogCompiledKernels(raw, width, &kernels), 0);
-    ASSERT_NE(kernels.Index32BatchFunction, nullptr);
+    CheckRawDogEntry(kernels.Index32Function);
+    CheckRawDogEntry(kernels.Index32BatchFunction);
     check_layouts();
 
 #if defined(__aarch64__) && defined(__linux__)

@@ -298,6 +298,7 @@ endif()
 if((WIN32 OR PERFECTHASH_IS_LINUX) AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JIT AND TARGET PerfectHashLLVM)
     # Exercise the slim API through the shared library used by installed Core clients.
     add_executable(perfecthash_arm64_online_core_tests
+        ContextTest.c
         PerfectHashOnlineJitTests.cpp
         RawDogCpuFeaturesTest.c
     )
