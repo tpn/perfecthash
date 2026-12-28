@@ -73,4 +73,15 @@ Waiting:
 PhHold ENDP
 PhHoldEnd:
 
+EXTERN PhContinue:PROC
+PUBLIC PhHandled
+ALIGN 16
+        db      16 dup (0)
+PhHandled PROC FRAME:PhContinue
+        .endprolog
+        mov     eax, dword ptr [rcx]
+        add     eax, 1
+        ret
+PhHandled ENDP
+
 END

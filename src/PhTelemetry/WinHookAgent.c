@@ -20,6 +20,8 @@ HMODULE PhAgentModule;
 volatile LONG PhHooksEnabled;
 static volatile LONG PhInitializing;
 static volatile LONG PhEpoch;
+static LONG PhRetiring;
+static ULONG64 PhReapAt;
 static PPH_WIN_CONTROL PhControl;
 static PH_WIN_HOOK_STATUS PhStatus;
 static PH_WIN_BANK PhBanks[2];
@@ -33,6 +35,25 @@ static __declspec(thread) PPH_WIN_THREAD PhCurrent;
 static __declspec(thread) BOOL PhBusy;
 static volatile LONG PhAttached;
 static ULONG64 PhRetiredDrops;
+
+//
+// A bare RDTSC can execute ahead of the instrumented instructions. Order
+// both sides of each read, including the reads used for QPC calibration.
+//
+
+static
+ULONG64
+PhReadTsc(
+    VOID
+    )
+{
+    ULONG64 Ticks;
+
+    _mm_lfence();
+    Ticks = __rdtsc();
+    _mm_lfence();
+    return Ticks;
+}
 
 static
 PPH_WIN_THREAD
@@ -61,6 +82,7 @@ PhRegisterThread(
             Thread = NULL;
         } else {
             Thread->Tib = (PNT_TIB)NtCurrentTeb();
+            Thread->StackBase = Thread->Tib->StackBase;
             Stripe = (ULONG)(((ULONG_PTR)Thread->Tib >> 12) & 63);
             Thread->Stripe = Stripe;
             Thread->Exclusive = !InterlockedCompareExchangePointer(
@@ -106,6 +128,7 @@ PhWinHookEnter(
     PPH_WIN_BANK Bank;
     ULONG Head;
     ULONG Epoch;
+    ULONG Value;
     LONG Config;
 
     if (!PhHooksEnabled || PhBusy) {
@@ -139,7 +162,10 @@ PhWinHookEnter(
 
         case PH_WIN_COUNTER_TEB_STRIPED:
             if (Thread->Exclusive) {
-                Bank->Stripes[Thread->Stripe * PhStride + Ordinal]++;
+                Value = ++Bank->Stripes[Thread->Stripe * PhStride + Ordinal];
+                if (!Value) {
+                    InterlockedIncrement((PLONG)&Bank->Wraps[Ordinal]);
+                }
                 break;
             }
             //
@@ -148,16 +174,19 @@ PhWinHookEnter(
             //
             // Fall through.
         default:
-            InterlockedIncrement((volatile LONG *)&Bank->Counts[Ordinal]);
+            if (!InterlockedIncrement((PLONG)&Bank->Counts[Ordinal])) {
+                InterlockedIncrement((PLONG)&Bank->Wraps[Ordinal]);
+            }
             break;
     }
     Thread->Writing = 0;
-    if ((Config & PH_WIN_EXIT_BIT) && Thread->Depth < PH_SHADOW_SIZE) {
+    if ((Config & PH_WIN_EXIT_BIT) && Thread->Depth < PH_SHADOW_SIZE &&
+        !IsThreadAFiber() && Thread->StackBase == Thread->Tib->StackBase) {
         Frame = &Thread->Frames[Thread->Depth];
         Frame->ReturnSlotPtr = Slot;
         Frame->OrigReturnAddr = *Slot;
         Frame->Ordinal = Ordinal;
-        Frame->EntryTsc = __rdtsc();
+        Frame->EntryTsc = PhReadTsc();
         Thread->Depth++;
         *Slot = (ULONG64)PhWinHookExitThunk;
     }
@@ -172,36 +201,47 @@ PhWinHookLeave(
 {
     PPH_WIN_THREAD Thread;
     PPH_SHADOW_FRAME Frame;
-    PPH_WIN_FUNCTION_DURATION Ticks;
+    PPH_WIN_TICKS Ticks;
     ULONG64 Delta;
     ULONG64 Original;
     LONG64 Previous;
+    ULONG Depth;
 
     PhBusy = TRUE;
     Thread = PhCurrent;
     Thread->InHook = TRUE;
-    Frame = &Thread->Frames[Thread->Depth - 1];
-    Original = Frame->OrigReturnAddr;
-    Delta = __rdtsc() - Frame->EntryTsc;
-    if (Frame->ReturnSlotPtr == Slot) {
-        Ticks = &PhBanks[PhBeginWrite(Thread)].Ticks[Frame->Ordinal];
-        InterlockedIncrement64((volatile LONG64 *)&Ticks->CallCount);
-        InterlockedAdd64((volatile LONG64 *)&Ticks->TotalNs, Delta);
-        Previous = (LONG64)Ticks->MaxNs;
-        while (Delta > (ULONG64)Previous) {
-            LONG64 Observed;
+    //
+    // Do not redirect a mismatched return to another frame's caller.
+    // Only this stack is timed. Discard stale entries bypassed by a
+    // nonlocal return when the matching frame is below them.
+    //
 
-            Observed = InterlockedCompareExchange64(
-                (volatile LONG64 *)&Ticks->MaxNs, (LONG64)Delta, Previous
-            );
-            if (Observed == Previous) {
-                break;
-            }
-            Previous = Observed;
+    Depth = Thread->Depth;
+    do {
+        if (!Depth) {
+            __fastfail(FAST_FAIL_INCORRECT_STACK);
         }
-        Thread->Writing = 0;
+        Frame = &Thread->Frames[--Depth];
+    } while (Frame->ReturnSlotPtr != Slot);
+    Original = Frame->OrigReturnAddr;
+    Delta = PhReadTsc() - Frame->EntryTsc;
+    Ticks = &PhBanks[PhBeginWrite(Thread)].Ticks[Frame->Ordinal];
+    InterlockedIncrement64((volatile LONG64 *)&Ticks->CallCount);
+    InterlockedAdd64((volatile LONG64 *)&Ticks->TotalTsc, Delta);
+    Previous = (LONG64)Ticks->MaxTsc;
+    while (Delta > (ULONG64)Previous) {
+        LONG64 Observed;
+
+        Observed = InterlockedCompareExchange64(
+            (volatile LONG64 *)&Ticks->MaxTsc, (LONG64)Delta, Previous
+        );
+        if (Observed == Previous) {
+            break;
+        }
+        Previous = Observed;
     }
-    Thread->Depth--;
+    Thread->Writing = 0;
+    Thread->Depth = Depth;
     Thread->InHook = FALSE;
     PhBusy = FALSE;
     return Original;
@@ -218,6 +258,9 @@ PhRestoreFrames(
     PNT_TIB Tib;
 
     Tib = Thread->Tib;
+    if (Tib->StackBase != Thread->StackBase) {
+        return;
+    }
     while (Thread->Depth) {
         Frame = &Thread->Frames[Thread->Depth - 1];
         Slot = Frame->ReturnSlotPtr;
@@ -284,6 +327,9 @@ PhRestoreThreads(
                 return FALSE;
             }
             PhRestoreFrames(Thread);
+            if (Thread->Depth) {
+                return FALSE;
+            }
         }
     }
     return TRUE;
@@ -353,12 +399,15 @@ PhAccumulate(
             Batch = 1;
         }
         Bank->Pending += Batch;
+        if (Bank->Pending >= max(4096, PhStride * 4)) {
+            PhMergeBatch(Bank, PhStride);
+        }
         Tail += Batch;
     }
 }
 
 static
-BOOL
+LONG
 PhDrain(
     _In_ LONG Retiring
     )
@@ -368,8 +417,9 @@ PhDrain(
     PPH_WIN_HOOK_STATUS Status;
     ULONG Tail;
     ULONG Head;
-    ULONG Index;
-    ULONG Drained;
+    ULONG64 Now;
+    BOOL Reap;
+    ULONG64 Drained;
     ULONG Rings;
     ULONG64 Drops;
     BOOL Dead;
@@ -379,6 +429,11 @@ PhDrain(
     Status = &PhStatus;
     QueryPerformanceCounter(&Start);
     PhCollectRegistrations();
+    Now = GetTickCount64();
+    Reap = Retiring || Now >= PhReapAt;
+    if (Reap) {
+        PhReapAt = Now + 100;
+    }
     Drops = PhRetiredDrops;
     Rings = 0;
     Drained = 0;
@@ -386,9 +441,13 @@ PhDrain(
     while (*Link) {
         Thread = CONTAINING_RECORD(*Link, PH_WIN_THREAD, Link);
         Dead = FALSE;
-        if (Retiring) {
+        if (Reap) {
             Dead = WaitForSingleObject(Thread->Handle, 0) == WAIT_OBJECT_0;
-            while (!Dead && Thread->Writing == Retiring) {
+            while (Retiring && !Dead && Thread->Writing == Retiring) {
+                if (GetTickCount64() - Now >= 250) {
+                    Status->EventsDrained += Drained;
+                    return -1;
+                }
                 YieldProcessor();
                 Dead = WaitForSingleObject(Thread->Handle, 0) == WAIT_OBJECT_0;
             }
@@ -417,11 +476,6 @@ PhDrain(
     Status->RingDrops = Drops;
     Status->ActiveThreadsRings = Rings;
     if (Drained) {
-        for (Index = 0; Index < 2; Index++) {
-            if (PhBanks[Index].Pending >= max(4096, PhStride * 4)) {
-                PhMergeBatch(&PhBanks[Index], PhStride);
-            }
-        }
         Status->EventsDrained += Drained;
         QueryPerformanceCounter(&End);
         Status->LastDrainDurationNs = PhNanoseconds(
@@ -432,7 +486,7 @@ PhDrain(
 }
 
 static
-VOID
+LONG
 PhRotate(
     VOID
     )
@@ -440,28 +494,39 @@ PhRotate(
     ULONG Retired;
     ULONG Index;
     PPH_WIN_BANK Bank;
-    PPH_WIN_FUNCTION_DURATION Ticks;
+    PPH_WIN_TICKS Ticks;
     PPH_WIN_FUNCTION_DURATION Duration;
     PPH_WIN_HOOK_STATUS Status;
     ULONG64 Max;
     LONG Config;
 
     Status = &PhStatus;
-    Retired = PhEpoch & 1;
-    ZeroMemory(PhBanks[Retired ^ 1].Counts, PhCount * sizeof(ULONG));
-    InterlockedIncrement(&PhEpoch);
-    PhDrain(Retired + 1);
+    //
+    // A debugger can suspend a producer in the middle of a write. Keep
+    // the retired bank reserved across retries until that writer leaves.
+    //
+
+    if (!PhRetiring) {
+        Retired = PhEpoch & 1;
+        ZeroMemory(PhBanks[Retired ^ 1].Counts, PhCount * sizeof(ULONG));
+        PhRetiring = Retired + 1;
+        InterlockedIncrement(&PhEpoch);
+    }
+    Retired = PhRetiring - 1;
+    if (PhDrain(PhRetiring) < 0) {
+        return PH_TELEMETRY_IO_ERROR;
+    }
+    PhRetiring = 0;
     Bank = &PhBanks[Retired];
-    PhFoldCounters(Bank, PhCount, PhStride);
+    PhFoldCounters(Bank, PhCount, PhStride, Status);
     for (Index = 0; Index < PhCount; Index++) {
-        Status->TotalEvents += Bank->Counts[Index];
         Ticks = &Bank->Ticks[Index];
         if (Ticks->CallCount) {
             Duration = &PhDurations[Index];
             Duration->CallCount += Ticks->CallCount;
-            Duration->TotalNs += PhNanoseconds(Ticks->TotalNs,
+            Duration->TotalNs += PhNanoseconds(Ticks->TotalTsc,
                                                Status->TscFrequency);
-            Max = PhNanoseconds(Ticks->MaxNs, Status->TscFrequency);
+            Max = PhNanoseconds(Ticks->MaxTsc, Status->TscFrequency);
             if (Max > Duration->MaxNs) {
                 Duration->MaxNs = Max;
             }
@@ -473,6 +538,7 @@ PhRotate(
     Status->Granularity = !!(Config & PH_WIN_EXIT_BIT);
     PhControl->RetiredBank = Retired;
     PhControl->Status = *Status;
+    return PH_TELEMETRY_SUCCESS;
 }
 
 static
@@ -496,16 +562,16 @@ PhInitialize(
     GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy,
                                &Policy, sizeof(Policy));
     PhControl->ShadowStackEnabled = Policy.EnableUserShadowStack;
-    if (PhControl->ShadowStackEnabled) {
+    if (PhControl->ShadowStackEnabled && (PhControl->Config & PH_WIN_EXIT_BIT)) {
         return PH_TELEMETRY_NOT_IMPLEMENTED;
     }
     Status = &PhControl->Status;
     QueryPerformanceFrequency(&Frequency);
     Status->QpcFrequency = Frequency.QuadPart;
     QueryPerformanceCounter(&Start);
-    Tsc = __rdtsc();
+    Tsc = PhReadTsc();
     Sleep(25);
-    Tsc = __rdtsc() - Tsc;
+    Tsc = PhReadTsc() - Tsc;
     QueryPerformanceCounter(&End);
     Status->TscFrequency = (ULONG64)((double)Tsc * Frequency.QuadPart /
                                     (End.QuadPart - Start.QuadPart));
@@ -517,7 +583,7 @@ PhInitialize(
         Bank = &PhBanks[Index];
         Bank->Counts = (PULONG)(PhDurations + PhCount) + PhCount * Index;
         Bank->Stripes = VirtualAlloc(NULL, PhStride * sizeof(ULONG) *
-                                    (PH_STRIPES + PH_HISTOGRAM_BANKS + 1),
+                                    (PH_STRIPES + PH_HISTOGRAM_BANKS + 2),
                                     MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         Bank->Ticks = VirtualAlloc(NULL, PhCount * sizeof(*Bank->Ticks),
                                    MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -526,6 +592,7 @@ PhInitialize(
         }
         Bank->Histogram = Bank->Stripes + PhStride * PH_STRIPES;
         Bank->Reduced = Bank->Histogram + PhStride * PH_HISTOGRAM_BANKS;
+        Bank->Wraps = Bank->Reduced + PhStride;
     }
     return PhInstallPatches(PhControl);
 }
@@ -641,7 +708,7 @@ PhWinHookAgentAttach(
         }
         Stop = Wait != WAIT_OBJECT_0 || Control->Command == PhWinStop;
         if (!Stop) {
-            PhRotate();
+            Result = PhRotate();
             if (PhStatus.CounterMode == PH_WIN_COUNTER_RING_SIMD) {
                 Active = 256;
             }

@@ -41,19 +41,27 @@ typedef struct _PH_WIN_THREAD {
     volatile ULONG HasRing;
     ULONG64 Drops;
     PNT_TIB Tib;
+    PVOID StackBase;
     PH_SHADOW_FRAME Frames[PH_SHADOW_SIZE];
     DECLSPEC_ALIGN(64) volatile ULONG Head;
     DECLSPEC_ALIGN(64) volatile ULONG Tail;
     DECLSPEC_ALIGN(64) ULONG Ring[PH_RING_SIZE];
 } PH_WIN_THREAD, *PPH_WIN_THREAD;
 
+typedef struct _PH_WIN_TICKS {
+    ULONG64 CallCount;
+    ULONG64 TotalTsc;
+    ULONG64 MaxTsc;
+} PH_WIN_TICKS, *PPH_WIN_TICKS;
+
 typedef struct _PH_WIN_BANK {
     PULONG Counts;
     PULONG Stripes;
     PULONG Histogram;
     PULONG Reduced;
+    PULONG Wraps;
     ULONG Pending;
-    PPH_WIN_FUNCTION_DURATION Ticks;
+    PPH_WIN_TICKS Ticks;
 } PH_WIN_BANK, *PPH_WIN_BANK;
 
 extern HMODULE PhAgentModule;
@@ -99,5 +107,6 @@ VOID
 PhFoldCounters(
     _Inout_ PPH_WIN_BANK Bank,
     _In_ ULONG Count,
-    _In_ ULONG Stride
+    _In_ ULONG Stride,
+    _Inout_ PPH_WIN_HOOK_STATUS Status
     );

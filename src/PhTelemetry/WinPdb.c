@@ -18,6 +18,9 @@ Abstract:
 #include <windows.h>
 #include <tlhelp32.h>
 #include <dbghelp.h>
+#if defined(_M_X64) || defined(__x86_64__)
+#include "WinHookShared.h"
+#endif
 #endif
 #include <stdlib.h>
 #include <string.h>
@@ -95,6 +98,32 @@ PhTargetArch(
     }
 }
 
+static
+ULONG
+PhProcessArch(
+    _In_ HANDLE Process,
+    _In_ BOOL RequireNative
+    )
+{
+    typedef BOOL (WINAPI *PQUERY_MACHINE)(HANDLE, USHORT *, USHORT *);
+
+    FARPROC Address;
+    PQUERY_MACHINE QueryMachine;
+    USHORT Guest;
+    USHORT Native;
+
+    Address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                             "IsWow64Process2");
+    memcpy(&QueryMachine, &Address, sizeof(QueryMachine));
+    if (!QueryMachine || !QueryMachine(Process, &Guest, &Native) ||
+        (RequireNative && Guest != IMAGE_FILE_MACHINE_UNKNOWN)) {
+        return 0;
+    }
+    return PhTargetArch(Guest ? Guest : Native);
+}
+
+#if defined(_M_X64) || defined(__x86_64__)
+
 typedef struct _PH_TOKEN_USER {
     TOKEN_USER User;
     BYTE Space[SECURITY_MAX_SID_SIZE];
@@ -120,18 +149,44 @@ PhQueryUser(
     return Success;
 }
 
+//
+// Both enumeration and capture check the actual process handle. The
+// controller also needs access to the target's Local namespace.
+//
+
 BOOL
-PhWinIsSameUser(
+PhWinCanAttach(
     _In_ HANDLE Process
     )
 {
+    typedef BOOL (WINAPI *PQUERY_CRITICAL)(HANDLE, PBOOL);
+
     PH_TOKEN_USER Current;
     PH_TOKEN_USER Target;
+    DWORD Pid;
+    DWORD Session;
+    DWORD TargetSession;
+    FARPROC Address;
+    PQUERY_CRITICAL QueryCritical;
+    BOOL Critical;
 
-    return PhQueryUser(GetCurrentProcess(), &Current) &&
+    Pid = GetProcessId(Process);
+    Address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                             "IsProcessCritical");
+    memcpy(&QueryCritical, &Address, sizeof(QueryCritical));
+    return Pid && Pid != GetCurrentProcessId() &&
+           IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) &&
+           PhProcessArch(Process, TRUE) == 1 &&
+           ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
+           ProcessIdToSessionId(Pid, &TargetSession) &&
+           Session == TargetSession &&
+           QueryCritical && QueryCritical(Process, &Critical) && !Critical &&
+           PhQueryUser(GetCurrentProcess(), &Current) &&
            PhQueryUser(Process, &Target) &&
            EqualSid(Current.User.User.Sid, Target.User.User.Sid);
 }
+
+#endif
 
 static
 int32_t
@@ -140,13 +195,7 @@ PhReadProcess(
     _Out_ PPH_WIN_PROCESS_INFO Info
     )
 {
-    typedef BOOL (WINAPI *PQUERY_MACHINE)(HANDLE, USHORT *, USHORT *);
-
-    FARPROC Address;
-    PQUERY_MACHINE QueryMachine;
     HANDLE Process;
-    USHORT Guest;
-    USHORT Native;
     DWORD Session;
     DWORD Length = PH_PATH_CHARS;
     WCHAR Path[PH_PATH_CHARS];
@@ -165,21 +214,12 @@ PhReadProcess(
     if (!Process) {
         return 0;
     }
-    Address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
-                             "IsWow64Process2");
-    memcpy(&QueryMachine, &Address, sizeof(QueryMachine));
-    if (QueryMachine && QueryMachine(Process, &Guest, &Native)) {
-        Info->TargetArch = PhTargetArch(Guest ? Guest : Native);
-    }
+    Info->TargetArch = PhProcessArch(Process, FALSE);
 #if defined(_M_X64) || defined(__x86_64__)
-    if (Info->TargetArch == 1 && Info->Pid != GetCurrentProcessId() &&
-        ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
-        Info->SessionId == Session && PhWinIsSameUser(Process)) {
+    if (PhWinCanAttach(Process)) {
         HANDLE Probe;
 
-        Probe = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION |
-                            PROCESS_VM_WRITE | PROCESS_VM_READ |
-                            PROCESS_QUERY_INFORMATION, FALSE, Info->Pid);
+        Probe = OpenProcess(PH_WIN_PROCESS_ACCESS, FALSE, Info->Pid);
         if (Probe) {
             Info->IsAttachable = 1;
             CloseHandle(Probe);
@@ -329,6 +369,7 @@ PhReadCodeView(
     PPH_PE_DEBUG_INFO Info = Pe->Info;
     const BYTE *Record;
     const BYTE *End;
+    const BYTE *Path;
     GUID *Guid = &Pe->Guid;
     SIZE_T Length;
 
@@ -359,11 +400,29 @@ PhReadCodeView(
         if (!End) {
             return PH_TELEMETRY_INVALID_IMAGE;
         }
-        Length = (SIZE_T)(End - (Record + 24)) + 1;
+        //
+        // Some linkers use a local code page for the build directory.
+        // Keep a usable UTF-8 basename for adjacent and configured searches.
+        // An undecodable basename still permits PE-only and manual lookup.
+        //
+
+        Path = Record + 24;
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                 (PCSTR)Path, -1, NULL, 0)) {
+            Path = End;
+            while (Path > Record + 24 && Path[-1] != '\\' && Path[-1] != '/') {
+                Path--;
+            }
+            if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                     (PCSTR)Path, -1, NULL, 0)) {
+                Path = End;
+            }
+        }
+        Length = (SIZE_T)(End - Path) + 1;
         if (Length > sizeof(Info->EmbeddedPdbPath)) {
             return PH_TELEMETRY_OVERFLOW;
         }
-        memcpy(Info->EmbeddedPdbPath, Record + 24, Length);
+        memcpy(Info->EmbeddedPdbPath, Path, Length);
         memcpy(Guid, Record + 4, sizeof(*Guid));
         memcpy(&Info->CodeViewAge, Record + 20, 4);
         snprintf(Info->CodeViewGuid, sizeof(Info->CodeViewGuid),

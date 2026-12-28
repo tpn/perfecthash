@@ -76,6 +76,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_C_FLAGS MATCHES "fsanitize=[^ ]*u
 endif()
 
 if(WIN32 AND PERFECTHASH_ARCH_X86_64)
+    add_executable(PhTelemetryWinReduceTests WinHookReduceTests.c
+        ../../src/PhTelemetry/WinHookReduce.c)
+    target_include_directories(PhTelemetryWinReduceTests PRIVATE
+        "${PERFECTHASH_ROOT_DIR}/include" "${PERFECTHASH_ROOT_DIR}/src/PhTelemetry")
+    set_source_files_properties(../../src/PhTelemetry/WinHookReduce.c
+        PROPERTIES COMPILE_OPTIONS /arch:AVX2)
+    add_test(NAME PhTelemetryWinReduceTests COMMAND PhTelemetryWinReduceTests)
+    set_tests_properties(PhTelemetryWinReduceTests PROPERTIES SKIP_RETURN_CODE 77)
+
     enable_language(ASM_MASM)
     add_library(PhTelemetryWinFixtureAsm OBJECT WinHookTarget_x64.asm)
     set_source_files_properties(WinHookTarget_x64.asm PROPERTIES LANGUAGE ASM_MASM)
@@ -84,4 +93,16 @@ if(WIN32 AND PERFECTHASH_ARCH_X86_64)
     target_compile_options(PhTelemetryWinHookTarget PRIVATE /EHsc- /Zi)
     target_link_options(PhTelemetryWinHookTarget PRIVATE
         /DEBUG:FULL /INCREMENTAL:NO /OPT:NOICF)
+
+    find_package(Python3 3.12 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+        add_test(NAME PhTelemetryWinHookSmoke
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/WinHookSmoke.py"
+                "$<TARGET_FILE:PhTelemetryWinHookTarget>"
+                "$<TARGET_FILE:PerfectHashTelemetry>"
+                "$<TARGET_FILE:PerfectHashHookAgent>")
+        set_tests_properties(PhTelemetryWinHookSmoke PROPERTIES
+            ENVIRONMENT "PYTHONPATH=${PERFECTHASH_ROOT_DIR}/python"
+            SKIP_RETURN_CODE 77 TIMEOUT 60)
+    endif()
 endif()

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import ctypes as ct
+import gc
 import os
 import shutil
 import subprocess
@@ -11,6 +13,7 @@ import sys
 import sysconfig
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from statistics import median
 from struct import pack
@@ -283,6 +286,60 @@ def test_capture_config_and_retry(monkeypatch: pytest.MonkeyPatch) -> None:
         capture.read_durations()
 
 
+@pytest.mark.parametrize("permanent", [False, True])
+def test_capture_finalizer_retry(
+    monkeypatch: pytest.MonkeyPatch, permanent: bool
+) -> None:
+    library = Mock()
+    monkeypatch.setattr(native, "_hook_library", lambda: library)
+    library.PhTelemetryStartWinLiveHookCapture.return_value = 0
+    stop = library.PhTelemetryStopWinLiveHookCapture
+    stop.side_effect = [-4, -4, -4] if permanent else [-4, 0]
+    capture = native.start_win_live_hook_capture(
+        1, [(_ENTRY, 8, 0)], agent_path="agent.dll"
+    )
+    with (
+        pytest.warns(ResourceWarning, match="detach failed")
+        if permanent
+        else nullcontext()
+    ):
+        del capture
+        gc.collect()
+    assert stop.call_count == (3 if permanent else 2)
+    assert all(call.args[0] is stop.call_args.args[0] for call in stop.call_args_list)
+
+
+def test_capture_count_saturation(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Independently encode TotalEvents at byte 56 and SaturatedFunctions
+    # immediately following TscFrequency at the end of the C status record.
+    image = bytes(56) + pack("@Q32xQI", 1 << 32, 3_000_000_000, 1)
+    assert len(image) <= ct.sizeof(native._WinHookStatus)
+
+    def poll(
+        handle: ct.c_void_p,
+        status: ct.c_void_p,
+        counts: ct.Array[ct.c_uint32],
+        count: int,
+    ) -> int:
+        assert count == 1
+        ct.memmove(status, image, len(image))
+        counts[0] = (1 << 32) - 1
+        return 0
+
+    library = Mock()
+    monkeypatch.setattr(native, "_hook_library", lambda: library)
+    library.PhTelemetryStartWinLiveHookCapture.return_value = 0
+    library.PhTelemetryPollWinLiveHookCapture.side_effect = poll
+    library.PhTelemetryStopWinLiveHookCapture.return_value = 0
+    with native.start_win_live_hook_capture(
+        1, [(_ENTRY, 8, 0)], agent_path="agent.dll"
+    ) as capture:
+        result = capture.poll()
+    assert result.counts == (0xFFFFFFFF,)
+    assert result.total_events == 1 << 32 and result.saturated_functions == 1
+    assert result.tsc_frequency == 3_000_000_000
+
+
 def _check_symbols(
     image: Path, base: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -338,14 +395,28 @@ def _check_symbols(
     leaf = pdb.name.encode()
     start = rsds + 24
     assert original[start : start + len(embedded)] == embedded
-    copy.write_bytes(
-        original[:start]
-        + leaf.ljust(len(embedded), b"\0")
-        + original[start + len(embedded) :]
-    )
+
+    def redirect(path: bytes) -> None:
+        assert len(path) <= len(embedded)
+        copy.write_bytes(
+            original[:start]
+            + path.ljust(len(embedded), b"\0")
+            + original[start + len(embedded) :]
+        )
+
     monkeypatch.chdir(tmp_path.parent)
-    beside = tmp_path / pdb.name
-    renamed.rename(beside)
+    redirect(b"\xff.pdb")
+    assert not native.inspect_pe_debug_info(copy).embedded_pdb_path
+    assert resolve(copy, base) == missing
+
+    # A malformed directory still allows a valid basename beside the PE.
+    redirect(b"\xff\\local.pdb")
+    beside = renamed.rename(tmp_path / "local.pdb")
+    assert native.inspect_pe_debug_info(copy).embedded_pdb_path == beside.name
+    assert beside.samefile(resolve(copy, base).resolved_pdb_path)
+
+    redirect(leaf)
+    beside = beside.rename(tmp_path / pdb.name)
     assert beside.samefile(resolve(copy, base).resolved_pdb_path)
     symbols = tmp_path / "symbols"
     symbols.mkdir()
@@ -392,6 +463,7 @@ def _exercise_live_modes(
             status = capture.poll()
             assert rate > 0 and status.counter_mode == mode
             assert min(status.counts[:3]) > 0 and not any(status.counts[3:])
+            assert not status.saturated_functions
             assert status.total_events - before.total_events == sum(status.counts)
             drained = status.events_drained - before.events_drained
             if mode == native.WIN_COUNTER_RING_SIMD:

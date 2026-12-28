@@ -19,6 +19,7 @@ from struct import Struct
 from threading import Lock
 from types import TracebackType
 from typing import Self
+from warnings import warn
 
 from .discovery import (
     install_prefixes,
@@ -276,6 +277,7 @@ class _WinHookStatus(ct.Structure):
         ("events_drained", ct.c_uint64),
         ("qpc_frequency", ct.c_uint64),
         ("tsc_frequency", ct.c_uint64),
+        ("saturated_functions", ct.c_uint32),
     ]
 
 
@@ -932,7 +934,12 @@ def resolve_module_symbols_win(
 
 @dataclass(frozen=True, slots=True)
 class WinHookStatus:
-    """Counts cover one poll window. Event and drop totals are cumulative."""
+    """One poll window of counts, plus cumulative event and drop totals.
+
+    Each per-ordinal count saturates at 2**32 - 1. saturated_functions
+    reports how many counts overflowed this window. The 64-bit total_events
+    retains the full count, excluding events reported separately in ring_drops.
+    """
 
     counter_mode: int
     granularity: int
@@ -947,6 +954,7 @@ class WinHookStatus:
     events_drained: int
     qpc_frequency: int
     tsc_frequency: int
+    saturated_functions: int
     counts: tuple[int, ...]
 
 
@@ -965,8 +973,12 @@ class WinLiveHookCapture:
     """Serialize changes and snapshots across threads. Use with a context manager.
 
     Each candidate is (live entry VA, byte size, canonical ordinal). Assign each
-    ordinal from zero through len(functions) - 1 exactly once. Keep the target
-    modules loaded through stop().
+    ordinal from zero through len(functions) - 1 exactly once. Supply verified
+    function extents in user modules and keep those modules loaded until
+    stop() succeeds. The agent requires AVX2. Fibers and processes using
+    hardware-enforced shadow stacks (CET) support entry counts only. With
+    CET, the agent skips prefixes that require a synthetic return. First-chance
+    exceptions cancel outstanding duration samples on the throwing thread.
     """
 
     def __init__(
@@ -1029,10 +1041,24 @@ class WinLiveHookCapture:
     def __del__(self) -> None:
         # A failed constructor has no published handle.
         if (handle := getattr(self, "_handle", None)) is not None:
-            self._lib.PhTelemetryStopWinLiveHookCapture(handle)
+            for _ in range(3):
+                if self._lib.PhTelemetryStopWinLiveHookCapture(handle) == 0:
+                    self._handle = None
+                    return
+            warn(
+                "Live hook detach failed after three attempts. Resources may "
+                "remain allocated until the controller exits.",
+                ResourceWarning,
+                stacklevel=2,
+            )
 
     def stop(self) -> None:
-        """Synchronously detach. A failed stop retains the handle for retry."""
+        """Synchronously detach. Repeated calls after success are harmless.
+
+        If stop() or context manager exit raises OSError, retain this object
+        exclusively for another stop() attempt. Keep target modules loaded.
+        The finalizer makes at most three attempts if the handle is abandoned.
+        """
         with self._lock:
             if self._handle is not None:
                 _check(
@@ -1055,7 +1081,11 @@ class WinLiveHookCapture:
             self._counter_mode, self._granularity = mode, level
 
     def poll(self) -> WinHookStatus:
-        """Rotate the epoch and snapshot its per-ordinal counts."""
+        """Rotate the epoch and snapshot its per-ordinal counts.
+
+        A suspended producer can delay retirement and cause OSError. Resume
+        the producer and retry poll() to collect the pending epoch.
+        """
         status = _WinHookStatus()
         counts = (ct.c_uint32 * self._count)()
         with self._lock:
@@ -1079,6 +1109,7 @@ class WinLiveHookCapture:
             status.events_drained,
             status.qpc_frequency,
             status.tsc_frequency,
+            status.saturated_functions,
             tuple(counts),
         )
 

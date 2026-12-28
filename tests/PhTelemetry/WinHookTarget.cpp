@@ -25,8 +25,34 @@ extern "C" {
     ULONG PhBranch(ULONG Value);
     ULONG PhHot(ULONG Value);
     ULONG PhTiny(VOID);
+    ULONG PhHandled(const ULONG *Address);
     ULONG PhHold(volatile LONG *Gate);
     extern BYTE PhRipEnd, PhBranchEnd, PhHotEnd, PhTinyEnd, PhHoldEnd;
+}
+
+//
+// Resume immediately after the two-byte faulting load in PhHandled.
+// The handler applies to the very first instruction in the function.
+//
+
+extern "C"
+EXCEPTION_DISPOSITION
+PhContinue(
+    _In_ PEXCEPTION_RECORD Record,
+    _In_ PVOID Frame,
+    _Inout_ PCONTEXT Context,
+    _In_ PVOID Dispatcher
+    )
+{
+    (void)Frame;
+    (void)Dispatcher;
+    if (Record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
+        Context->Rip != (ULONG64)PhHandled) {
+        return ExceptionContinueSearch;
+    }
+    Context->Rip += 2;
+    Context->Rax = 41;
+    return ExceptionContinueExecution;
 }
 
 //
@@ -235,6 +261,12 @@ main(
         } else if (!strcmp(Command, "total") && !Running) {
             printf("%llu\n", Iterations());
             Reply = nullptr;
+        } else if (!strcmp(Command, "handler")) {
+            ReportFunction((ULONG_PTR)PhHandled, 0);
+            putchar('\n');
+            Reply = nullptr;
+        } else if (!strcmp(Command, "fault")) {
+            Reply = PhHandled(nullptr) == 42 ? "handled" : "failed";
         } else if (!strcmp(Command, "throw")) {
             Reply = CheckUnwind() ? "caught" : "failed";
         } else if (!strcmp(Command, "hold") && !Held.joinable()) {

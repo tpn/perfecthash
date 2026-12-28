@@ -22,7 +22,7 @@ Abstract:
 #include <stdio.h>
 
 BOOL
-PhWinIsSameUser(
+PhWinCanAttach(
     _In_ HANDLE Process
     );
 
@@ -34,6 +34,7 @@ typedef struct _PH_WIN_HOOK_CAPTURE {
     HANDLE Worker;
     PPH_WIN_CONTROL Control;
     ULONG Count;
+    BOOL Stopping;
 } PH_WIN_HOOK_CAPTURE;
 
 static
@@ -262,13 +263,10 @@ PhTelemetryStartWinLiveHookCapture(
     PH_WIN_HANDSHAKE Names;
     PPH_WIN_HOOK_CAPTURE Instance;
     PPH_WIN_CONTROL Control;
-    USHORT Machine;
-    USHORT Native;
     ULONGLONG Nonce;
     ULONG Index;
     PBYTE Seen;
     int32_t Result;
-    BOOL Critical;
 
     if (!Capture || !AgentPath || !*AgentPath || !Functions ||
         !Count || Count > PH_WIN_MAX_FUNCTIONS || CounterMode > 2 ||
@@ -295,20 +293,14 @@ PhTelemetryStartWinLiveHookCapture(
         return PH_TELEMETRY_NO_MEMORY;
     }
     Instance->Count = Count;
-    Instance->Process = OpenProcess(PROCESS_QUERY_INFORMATION |
-                                    PROCESS_CREATE_THREAD | PROCESS_VM_READ |
-                                    PROCESS_VM_WRITE | PROCESS_VM_OPERATION |
-                                    SYNCHRONIZE, FALSE, Pid);
+    Instance->Process = OpenProcess(PH_WIN_PROCESS_ACCESS, FALSE, Pid);
     Result = PH_TELEMETRY_IO_ERROR;
-    if (!Instance->Process || !PhWinIsSameUser(Instance->Process) ||
-        !IsProcessCritical(Instance->Process, &Critical) || Critical ||
-        !IsWow64Process2(Instance->Process, &Machine, &Native) ||
-        Machine != IMAGE_FILE_MACHINE_UNKNOWN ||
-        Native != IMAGE_FILE_MACHINE_AMD64 ||
+    if (!Instance->Process || !PhWinCanAttach(Instance->Process) ||
         BCryptGenRandom(NULL, (PBYTE)&Nonce, sizeof(Nonce),
                         BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) {
         goto Error;
     }
+    ZeroMemory(&Names, sizeof(Names));
     swprintf(Names.Mapping, 128, L"Local\\PerfectHashWinHook_%lu_%lu_%llx",
              GetCurrentProcessId(), (DWORD)Pid, Nonce);
     swprintf(Names.Request, 136, L"%ls_req", Names.Mapping);
@@ -358,7 +350,8 @@ PhTelemetrySetWinLiveHookConfig(
     if (Granularity && Capture->Control->ShadowStackEnabled) {
         return PH_TELEMETRY_NOT_IMPLEMENTED;
     }
-    if (WaitForSingleObject(Capture->Worker, 0) != WAIT_TIMEOUT) {
+    if (Capture->Stopping ||
+        WaitForSingleObject(Capture->Worker, 0) != WAIT_TIMEOUT) {
         return PH_TELEMETRY_IO_ERROR;
     }
     InterlockedExchange(&Capture->Control->Config,
@@ -410,6 +403,9 @@ PhTelemetryPollWinLiveHookCapture(
     if (!Capture || !Status || !Counts || Count != Capture->Count) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
+    if (Capture->Stopping) {
+        return PH_TELEMETRY_IO_ERROR;
+    }
     Result = PhSendCommand(Capture, PhWinPoll);
     if (Result != PH_TELEMETRY_SUCCESS) {
         return Result;
@@ -445,6 +441,7 @@ PhTelemetryStopWinLiveHookCapture(
     if (!Capture) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
+    Capture->Stopping = TRUE;
     Result = PhSendCommand(Capture, PhWinStop);
     if (Result != PH_TELEMETRY_SUCCESS &&
         WaitForSingleObject(Capture->Worker, 0) != WAIT_OBJECT_0) {

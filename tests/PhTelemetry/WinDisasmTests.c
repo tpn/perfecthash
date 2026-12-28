@@ -15,6 +15,9 @@ Abstract:
 --*/
 
 #include <PerfectHash/PhTelemetry.h>
+#if defined(PH_WIN_HOOK_AGENT)
+#include "../../src/PhTelemetry/WinHookPlan.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -197,6 +200,14 @@ TestRange(
     return 0;
 }
 
+#if defined(PH_WIN_HOOK_AGENT)
+#define BRANCH_PLAN(Code, Size, Body, Result)                    \
+    PhWinPlanX64PrologueHook((Code), (Size), 0, NULL, TARGET_VA, \
+                             (Body), (Result), &Info)
+#else
+#define BRANCH_PLAN PLAN
+#endif
+
 static
 int
 TestBranches(
@@ -210,6 +221,9 @@ TestBranches(
     uint8_t Expanded[] = { 0x74, 0x10, 0x75, 0x20, 0xe8, 0x40, 0, 0, 0 };
     uint8_t Mixed[] = { 0x74, 0x20, 0x48, 0x8b, 0x05, 0x40, 0, 0, 0 };
     PH_X64_PROLOGUE_PLAN Plan;
+#if defined(PH_WIN_HOOK_AGENT)
+    PH_WIN_RELOCATION Info = {0};
+#endif
     const uint8_t *Out = Plan.RelocatedCode;
     uint32_t Far;
     uint64_t Body;
@@ -224,16 +238,16 @@ TestBranches(
         Size = Far ? 14 : 5;
         Short[0] = 0xeb;
         Long[0] = 0xe9;
-        CHECK(!PLAN(Short, sizeof(Short), Body, &Plan));
+        CHECK(!BRANCH_PLAN(Short, sizeof(Short), Body, &Plan));
         CHECK(!Plan.SkipReason && Plan.RelocatedBytes == 2 * Size + 3);
         CHECK(!CheckJump(Out, Size, Body, TARGET_VA + 2 - 32));
         CHECK(!memcmp(Out + Size, Short + 2, 3));
         CHECK(!CheckJump(Out + Size + 3, Size, Body + Size + 3, TARGET_VA + 5));
-        CHECK(!PLAN(Long, sizeof(Long), Body, &Plan));
+        CHECK(!BRANCH_PLAN(Long, sizeof(Long), Body, &Plan));
         CHECK(!Plan.SkipReason && Plan.RelocatedBytes == 2 * Size);
         CHECK(!CheckJump(Out, Size, Body, TARGET_VA + 5 + 64));
         Long[0] = 0xe8;
-        CHECK(!PLAN(Long, sizeof(Long), Body, &Plan));
+        CHECK(!BRANCH_PLAN(Long, sizeof(Long), Body, &Plan));
 #if defined(PH_WIN_HOOK_AGENT)
         CHECK(!Plan.SkipReason && Plan.RelocatedBytes == 28 + Size);
         CHECK(!memcmp(Out, "\xff\x35\6\0\0\0\xff\x25\x08\0\0\0", 12));
@@ -255,11 +269,11 @@ TestBranches(
             Near[1] = (uint8_t)(0x80 | Condition);
             for (Width = 1; Width <= 4; Width += 3) {
                 if (Width == 1) {
-                    CHECK(!PLAN(Short, sizeof(Short), Body, &Plan));
+                    CHECK(!BRANCH_PLAN(Short, sizeof(Short), Body, &Plan));
                     Target = TARGET_VA + 2 - 32;
                     Suffix = 3;
                 } else {
-                    CHECK(!PLAN(Near, sizeof(Near), Body, &Plan));
+                    CHECK(!BRANCH_PLAN(Near, sizeof(Near), Body, &Plan));
                     Target = TARGET_VA + 6 - 16;
                     Suffix = 0;
                 }
@@ -278,14 +292,14 @@ TestBranches(
             }
         }
     }
-    CHECK(!PLAN(Indirect, sizeof(Indirect), NEAR_VA, &Plan));
+    CHECK(!BRANCH_PLAN(Indirect, sizeof(Indirect), NEAR_VA, &Plan));
 #if defined(PH_WIN_HOOK_AGENT)
     CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
 #else
     CHECK(!Plan.SkipReason && Plan.StolenBytes == sizeof(Indirect));
     CHECK(ResolveRelative(Out + 2, NEAR_VA + 6) == TARGET_VA + 6 + 64);
 #endif
-    CHECK(!PLAN(Expanded, sizeof(Expanded), FAR_VA, &Plan));
+    CHECK(!BRANCH_PLAN(Expanded, sizeof(Expanded), FAR_VA, &Plan));
     CHECK(!Plan.SkipReason && Plan.StolenBytes == sizeof(Expanded));
 #if defined(PH_WIN_HOOK_AGENT)
     CHECK(Plan.RelocatedBytes == 74);
@@ -297,7 +311,7 @@ TestBranches(
 #endif
     Size = Plan.RelocatedBytes - 14;
     CHECK(!CheckJump(Out + Size, 14, FAR_VA + Size, TARGET_VA + 9));
-    CHECK(!PLAN(Mixed, sizeof(Mixed), NEAR_VA, &Plan));
+    CHECK(!BRANCH_PLAN(Mixed, sizeof(Mixed), NEAR_VA, &Plan));
     CHECK(!Plan.SkipReason && Plan.StolenBytes == 9);
     CHECK(ResolveRelative(Out + 9, NEAR_VA + 13) == TARGET_VA + 9 + 64);
     return 0;
@@ -410,6 +424,111 @@ TestRejects(
     return 0;
 }
 
+#if defined(PH_WIN_HOOK_AGENT)
+static
+int
+TestLivePlan(
+    void
+    )
+{
+    uint8_t Scan[70];
+    uint8_t Pad[] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc };
+    uint8_t Block[] = { 0x75, 4, 0x90, 0x90, 0x90, 0xc3, 0xeb, 0xf9 };
+    uint8_t ToPad[] = { 0x66, 0x90, 0x75, 0xf8, 0xc3 };
+    uint8_t Load[] = { 0x8b, 5, 0xfc, 0xff, 0xff, 0xff };
+    uint8_t Back[] = { 0x48, 0x8b, 5, 0xf7, 0xff, 0xff, 0xff };
+    uint8_t Vector[] = { 0xc5, 0xfc, 0x10, 5, 0xe8, 0xff, 0xff, 0xff };
+    uint8_t Push[] = { 0x75, 3, 0x53, 0x41, 0x57, 0xc3 };
+    uint8_t Call[] = { 0xe8, 0x40, 0, 0, 0 };
+    uint8_t Max[19];
+    PH_X64_PROLOGUE_PLAN Plan;
+    PH_WIN_RELOCATION Info = {0};
+
+    //
+    // Offset 64 and the block reached past a return are outside the
+    // portable scan. The installer must detect both back edges.
+    //
+    memset(Scan, 0x90, sizeof(Scan));
+    Scan[64] = 0xeb;
+    Scan[65] = 0xbf;
+    CHECK(!PLAN(Scan, sizeof(Scan), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason);
+    CHECK(!BRANCH_PLAN(Scan, sizeof(Scan), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_INTERIOR_BRANCH);
+    CHECK(!PLAN(Block, sizeof(Block), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason);
+    CHECK(!BRANCH_PLAN(Block, sizeof(Block), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_INTERIOR_BRANCH);
+    Block[7] = 0xf8;
+    CHECK(!BRANCH_PLAN(Block, sizeof(Block), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason);
+    CHECK(!PhWinPlanX64PrologueHook(
+        ToPad, sizeof(ToPad), 5, Pad, TARGET_VA, NEAR_VA, &Plan, &Info
+    ));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_INTERIOR_BRANCH);
+
+    //
+    // The relocated load still addresses +2. A live five-byte patch would
+    // change its value. A two-byte patch ends exactly before the load.
+    //
+    CHECK(!PLAN(Load, sizeof(Load), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason);
+    CHECK(ResolveRelative(Plan.RelocatedCode + 2, NEAR_VA + 6) ==
+          TARGET_VA + 2);
+    CHECK(!BRANCH_PLAN(Load, sizeof(Load), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
+    CHECK(!PhWinPlanX64PrologueHook(
+        Load, sizeof(Load), 5, Pad, TARGET_VA, NEAR_VA, &Plan, &Info
+    ));
+    CHECK(!Plan.SkipReason && Plan.UsesHotpatchPrePad);
+    Load[2] = 0xf5;
+    CHECK(!PhWinPlanX64PrologueHook(
+        Load, sizeof(Load), 5, Pad, TARGET_VA, NEAR_VA, &Plan, &Info
+    ));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
+    CHECK(!BRANCH_PLAN(Back, sizeof(Back), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
+    CHECK(!BRANCH_PLAN(Vector, sizeof(Vector), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
+    Back[1] = 0x8d;
+    CHECK(!BRANCH_PLAN(Back, sizeof(Back), FAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Info.EndOffset[7] == 10);
+    memset(Scan, 0x90, sizeof(Scan));
+    memcpy(Scan + 64, Load, sizeof(Load));
+    Scan[66] = 0xbc;
+    CHECK(!BRANCH_PLAN(Scan, sizeof(Scan), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
+
+    //
+    // Remap unwind operations at instruction ends. Widening a short Jcc
+    // before PUSH moves the first stack change from offset 3 to 7 or 17.
+    //
+    CHECK(!BRANCH_PLAN(Push, sizeof(Push), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Info.EndOffset[2] == 6);
+    CHECK(Info.EndOffset[3] == 7 && Info.EndOffset[5] == 9);
+    CHECK(!Info.EndOffset[4] && !Info.EndOffset[7]);
+    CHECK(!BRANCH_PLAN(Push, sizeof(Push), FAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Info.EndOffset[2] == 16);
+    CHECK(Info.EndOffset[3] == 17 && Info.EndOffset[5] == 19);
+    memset(Max, 0x66, sizeof(Max));
+    memset(Max, 0x90, 4);
+    Max[18] = 0x90;
+    CHECK(!BRANCH_PLAN(Max, sizeof(Max), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Info.EndOffset[19] == 19);
+    CHECK(!BRANCH_PLAN(Call, sizeof(Call), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Info.EndOffset[5] == 28);
+    Info.ShadowStackEnabled = 1;
+    CHECK(!BRANCH_PLAN(Call, sizeof(Call), NEAR_VA, &Plan));
+    CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
+    CHECK(!Info.EndOffset[5] && Info.ShadowStackEnabled);
+    CHECK(!BRANCH_PLAN(Push, sizeof(Push), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Info.EndOffset[3] == 7);
+    CHECK(!PLAN(Call, sizeof(Call), NEAR_VA, &Plan));
+    CHECK(!Plan.SkipReason && Plan.RelocatedCode[0] == 0xe8);
+    return 0;
+}
+#endif
+
 //
 // Exercise bounded reads under sanitizers, including inputs with no slack
 // after a truncated prefix or displacement. No machine code is executed.
@@ -424,6 +543,9 @@ TestBounds(
     uint8_t Pad[5] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc };
     uint8_t *Code;
     PH_X64_PROLOGUE_PLAN Plan;
+#if defined(PH_WIN_HOOK_AGENT)
+    PH_WIN_RELOCATION Info = {0};
+#endif
     uint32_t Seed = 0x2048;
     uint32_t Size;
     uint32_t Index;
@@ -437,10 +559,18 @@ TestBounds(
                 Seed = Seed * 1664525u + 1013904223u;
                 Code[Index] = (uint8_t)(Seed >> 24);
             }
+#if defined(PH_WIN_HOOK_AGENT)
+            Info.ShadowStackEnabled = Iteration & 4;
+            CHECK(!PhWinPlanX64PrologueHook(
+                Code, Size, Iteration & 1 ? 5 : 0, Pad, TARGET_VA,
+                Iteration & 2 ? NEAR_VA : FAR_VA, &Plan, &Info
+            ));
+#else
             CHECK(!PhTelemetryPlanX64PrologueHook(
                 Code, Size, Iteration & 1 ? 5 : 0, Pad, TARGET_VA,
                 Iteration & 2 ? NEAR_VA : FAR_VA, &Plan
             ));
+#endif
             if (Plan.SkipReason) {
                 CHECK(!Plan.RelocatedBytes);
             } else {
@@ -464,6 +594,9 @@ main(
     CHECK(!TestBranches());
     CHECK(!TestPrePad());
     CHECK(!TestRejects());
+#if defined(PH_WIN_HOOK_AGENT)
+    CHECK(!TestLivePlan());
+#endif
     CHECK(!TestBounds());
     return 0;
 }

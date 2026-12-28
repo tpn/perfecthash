@@ -15,7 +15,7 @@ Abstract:
 
 --*/
 
-#include <PerfectHash/PhTelemetry.h>
+#include "WinHookPlan.h"
 #include <string.h>
 
 typedef enum _PH_X64_KIND {
@@ -34,6 +34,8 @@ typedef struct _PH_X64_INSTRUCTION {
     uint32_t DisplacementOffset;
     uint64_t Target;
     uint8_t Address32;
+    uint8_t AccessSize;
+    uint8_t UnknownAccess;
     uint8_t IndirectCall;
     uint8_t Register;
     uint8_t Condition;
@@ -196,8 +198,9 @@ PhDecodeX64(
             Instruction->Address32 = 1;
         } else if (Op == 0xf0 || Op == 0xf2 || Op == 0xf3) {
             Group1 = Op;
-        } else if (Op != 0x2e && Op != 0x36 && Op != 0x3e && Op != 0x26 &&
-                   Op != 0x64 && Op != 0x65) {
+        } else if (Op == 0x64 || Op == 0x65) {
+            Instruction->UnknownAccess = 1;
+        } else if (Op != 0x2e && Op != 0x36 && Op != 0x3e && Op != 0x26) {
             break;
         }
         Rex = 0;
@@ -342,15 +345,30 @@ PhDecodeX64(
             if ((Code[Offset++] & 7) == 5 && !Mod) {
                 Offset += 4;
             }
-        } else if (!Mod && Rm == 5 && Instruction->Kind != PhStop) {
-            Instruction->DisplacementOffset = Offset;
-            Instruction->Kind = PhRipMemory;
-            if (!Map && Op == 0x8d && (Rex & 8)) {
-                Instruction->Kind = PhRipLea64;
-                Instruction->Register = Group | ((Rex & 4) << 1);
-            }
-            Offset += 4;
         } else if (!Mod && Rm == 5) {
+            Instruction->DisplacementOffset = Offset;
+            if (Instruction->Kind != PhStop) {
+                Instruction->Kind = PhRipMemory;
+            }
+
+            //
+            // Conservative access bounds for live patch overlap checks.
+            // LEA and multi-byte NOP do not dereference the address.
+            // State saves and register-indexed bit strings have no fixed
+            // bound here. Treat them like an unknown segment base.
+            //
+            if (!Map && Op == 0x8d) {
+                if (Rex & 8) {
+                    Instruction->Kind = PhRipLea64;
+                    Instruction->Register = Group | ((Rex & 4) << 1);
+                }
+            } else if (Map != 1 || Op != 0x1f) {
+                Instruction->AccessSize = Vex ? 32 : (Map ? 16 : 8);
+                if (Map == 1 && (Op == 0xae || Op == 0xa3 || Op == 0xab ||
+                                 Op == 0xb3 || Op == 0xbb || Op == 0xc7)) {
+                    Instruction->UnknownAccess = 1;
+                }
+            }
             Offset += 4;
         }
         Offset += Mod == 1 ? 1 : (Mod == 2 ? 4 : 0);
@@ -456,15 +474,17 @@ PhRelocateX64(
     return 0;
 }
 
+static
 int32_t
-PhTelemetryPlanX64PrologueHook(
+PhPlanX64(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
     _In_ size_t AvailableBytes,
     _In_ size_t PrePadBytes,
     _In_reads_bytes_opt_(PrePadBytes) const uint8_t *PrePad,
     _In_ uint64_t TargetVa,
     _In_ uint64_t TrampolineBodyVa,
-    _Out_ PPH_X64_PROLOGUE_PLAN Plan
+    _Out_ PPH_X64_PROLOGUE_PLAN Plan,
+    _Inout_opt_ PPH_WIN_RELOCATION Info
     )
 {
     PH_X64_INSTRUCTION Prefix[5];
@@ -473,17 +493,24 @@ PhTelemetryPlanX64PrologueHook(
     uint32_t Minimum = 5;
     uint32_t Count = 0;
     uint32_t Stolen = 0;
-    uint32_t Offset = 0;
+    size_t Offset = 0;
+    size_t NextOffset = 0;
     uint32_t Written = 0;
     uint32_t Index;
     uint32_t Size;
     uint32_t Reason;
     uint64_t Destination;
+    uint64_t Patch;
+    uint32_t Pad;
+    int Tail = 0;
 
     if (!Plan || (!Code && AvailableBytes) || (!PrePad && PrePadBytes)) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     memset(Plan, 0, sizeof(*Plan));
+    if (Info) {
+        memset(Info->EndOffset, 0, sizeof(Info->EndOffset));
+    }
     if (PrePadBytes >= 5 && TargetVa >= 5) {
         for (Index = 1; Index <= 5; Index++) {
             if (PrePad[PrePadBytes - Index] != 0xcc &&
@@ -512,43 +539,73 @@ PhTelemetryPlanX64PrologueHook(
             Plan->SkipReason = Reason ? Reason : PH_HOOK_SKIP_EARLY_RET_OR_TRAP;
             return PH_TELEMETRY_SUCCESS;
         }
-#if defined(PH_WIN_HOOK_AGENT)
-        if (Instruction->IndirectCall) {
+        if (Info &&
+            (Instruction->IndirectCall ||
+             (Info->ShadowStackEnabled && Instruction->Kind == PhCall))) {
             Plan->SkipReason = PH_HOOK_SKIP_UNSUPPORTED_INSN;
             return PH_TELEMETRY_SUCCESS;
         }
-#endif
         Stolen += Instruction->Length;
     }
 
     //
-    // Check the entire stolen span, including the tail of the last instruction.
-    // Scan complete instructions, never branch-like bytes inside operands.
+    // The public planner checks decoded instructions through the first
+    // return, unconditional jump or 64-byte boundary. For a live patch,
+    // continue through all supplied blocks. After that boundary also try
+    // intervening byte offsets, since the next reachable block may start
+    // inside padding. A false positive only skips this candidate.
     //
-    for (Index = 0; Offset < AvailableBytes && Offset < 64; Index++) {
-        if (Index < Count) {
+    Pad = Minimum == 2 ? 5 : 0;
+    Patch = TargetVa - Pad;
+    for (Index = 0; Offset < AvailableBytes; Index++) {
+        if (Index < Count && !Tail) {
             Instruction = &Prefix[Index];
         } else {
             Instruction = &Next;
             Reason = PhDecodeX64(Code + Offset, AvailableBytes - Offset,
                                  TargetVa + Offset, Instruction);
             if (Reason) {
+                if (Offset < NextOffset) {
+                    Offset++;
+                    continue;
+                }
                 Plan->SkipReason = Reason;
                 return PH_TELEMETRY_SUCCESS;
             }
         }
         if (Instruction->Kind == PhJump || Instruction->Kind == PhCall ||
             Instruction->Kind == PhJumpConditional) {
-            Destination = Instruction->Target - TargetVa;
-            if (Destination && Destination < Stolen) {
+            Destination = Instruction->Target;
+            if (Destination != TargetVa &&
+                (Destination - TargetVa < Stolen ||
+                 (Info && Destination - Patch < Pad))) {
                 Plan->SkipReason = PH_HOOK_SKIP_INTERIOR_BRANCH;
                 return PH_TELEMETRY_SUCCESS;
             }
         }
-        if (Instruction->Kind == PhStop || Instruction->Kind == PhJump) {
-            break;
+        if (Info && Instruction->AccessSize) {
+            Destination = Instruction->Target;
+            if (Instruction->Address32) {
+                Destination = (uint32_t)Destination;
+            }
+            if (Instruction->UnknownAccess ||
+                Destination - Patch < Pad + Minimum ||
+                Patch - Destination < Instruction->AccessSize) {
+                Plan->SkipReason = PH_HOOK_SKIP_UNSUPPORTED_INSN;
+                return PH_TELEMETRY_SUCCESS;
+            }
         }
-        Offset += Instruction->Length;
+        if (Offset == NextOffset) {
+            NextOffset += Instruction->Length;
+        }
+        Offset = Tail ? Offset + 1 : NextOffset;
+        if (Offset >= 64 || Instruction->Kind == PhStop ||
+            Instruction->Kind == PhJump) {
+            if (!Info) {
+                break;
+            }
+            Tail = 1;
+        }
     }
 
     //
@@ -558,14 +615,13 @@ PhTelemetryPlanX64PrologueHook(
     //
     Offset = 0;
     for (Index = 0; Index < Count; Index++) {
-#if defined(PH_WIN_HOOK_AGENT)
         //
         // The agent may detach while a callee is blocked. Never leave a
         // return address pointing into the slab. E8 always finishes the
         // stolen prefix, so push its original continuation and jump. This
-        // live path requires the agent to exclude hardware shadow stacks.
+        // path was excluded above for hardware shadow stacks.
         //
-        if (Prefix[Index].Kind == PhCall) {
+        if (Info && Prefix[Index].Kind == PhCall) {
             uint8_t *Out = Plan->RelocatedCode + Written;
 
             Out[0] = 0xff;
@@ -576,19 +632,21 @@ PhTelemetryPlanX64PrologueHook(
             PhWriteLittleEndian(Out + 8, 4, 8);
             PhWriteLittleEndian(Out + 12, 8, TargetVa + Stolen);
             PhWriteLittleEndian(Out + 20, 8, Prefix[Index].Target);
-            Written += 28;
-            break;
-        }
-#endif
-        Size = PhRelocateX64(&Prefix[Index], Code + Offset,
-                             TrampolineBodyVa + Written,
-                             Plan->RelocatedCode + Written);
-        if (!Size) {
-            Plan->SkipReason = PH_HOOK_SKIP_RIP_OUT_OF_RANGE;
-            return PH_TELEMETRY_SUCCESS;
+            Size = 28;
+        } else {
+            Size = PhRelocateX64(&Prefix[Index], Code + Offset,
+                                 TrampolineBodyVa + Written,
+                                 Plan->RelocatedCode + Written);
+            if (!Size) {
+                Plan->SkipReason = PH_HOOK_SKIP_RIP_OUT_OF_RANGE;
+                return PH_TELEMETRY_SUCCESS;
+            }
         }
         Offset += Prefix[Index].Length;
         Written += Size;
+        if (Info) {
+            Info->EndOffset[Offset] = (uint8_t)Written;
+        }
     }
     Written += PhEmitBranch(Plan->RelocatedCode + Written,
                             TrampolineBodyVa + Written,
@@ -598,3 +656,39 @@ PhTelemetryPlanX64PrologueHook(
     Plan->RelocatedBytes = Written;
     return PH_TELEMETRY_SUCCESS;
 }
+
+int32_t
+PhTelemetryPlanX64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ size_t PrePadBytes,
+    _In_reads_bytes_opt_(PrePadBytes) const uint8_t *PrePad,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_X64_PROLOGUE_PLAN Plan
+    )
+{
+    return PhPlanX64(Code, AvailableBytes, PrePadBytes, PrePad,
+                     TargetVa, TrampolineBodyVa, Plan, NULL);
+}
+
+#if defined(PH_WIN_HOOK_AGENT)
+int32_t
+PhWinPlanX64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ size_t PrePadBytes,
+    _In_reads_bytes_opt_(PrePadBytes) const uint8_t *PrePad,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_X64_PROLOGUE_PLAN Plan,
+    _Inout_ PPH_WIN_RELOCATION Info
+    )
+{
+    if (!Info) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    return PhPlanX64(Code, AvailableBytes, PrePadBytes, PrePad,
+                     TargetVa, TrampolineBodyVa, Plan, Info);
+}
+#endif

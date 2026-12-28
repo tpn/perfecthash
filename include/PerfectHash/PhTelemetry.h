@@ -534,12 +534,19 @@ PhTelemetryFreeModuleSymbolsWin(
 // Live capture requires another same-user Windows x64 process. Pass a full
 // path to the matching agent DLL and live addresses in loaded PE images.
 // Assign each ordinal in [0, Count) exactly once. Keep target modules loaded
-// until stop. Serialize calls on a capture. A failed stop is retryable and
-// retains the handle. A successful stop releases it.
+// until stop. Use trusted executable function extents. System routines
+// needed by the agent are unsuitable targets. Serialize calls on a capture.
+// A failed stop retains the handle exclusively for another stop attempt.
+// A successful stop releases it. A poll interrupted by a suspended writer
+// returns IO_ERROR. Retry after resuming the writer to collect that epoch.
 //
 // Poll rotates the counter bank and returns one dense window by ordinal.
 // TotalEvents, RingDrops, EventsDrained and durations are cumulative through
-// the last poll. The duration clock is calibrated against QPC at attach.
+// the last poll. Dense counts clamp at UINT32_MAX. SaturatedFunctions
+// counts such overflows while TotalEvents retains the full 64-bit sum.
+// The agent requires AVX2. With hardware shadow stacks only entry counts
+// are available, and prefixes requiring a synthetic return are skipped.
+// Fibers receive counts only. The duration clock is calibrated against QPC.
 // First-chance exceptions cancel outstanding timing samples on that thread.
 //
 
@@ -563,6 +570,7 @@ typedef struct _PH_WIN_HOOK_STATUS {
     uint64_t EventsDrained;
     uint64_t QpcFrequency;
     uint64_t TscFrequency;
+    uint32_t SaturatedFunctions;
 } PH_WIN_HOOK_STATUS, *PPH_WIN_HOOK_STATUS;
 
 typedef struct _PH_WIN_FUNCTION_DURATION {

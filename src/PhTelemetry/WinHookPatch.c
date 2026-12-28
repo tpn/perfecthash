@@ -15,6 +15,7 @@ Abstract:
 --*/
 
 #include "WinHookAgent.h"
+#include "WinHookPlan.h"
 
 #define PH_SLOTS 256
 #define PH_MAX_THREADS 16384
@@ -148,7 +149,9 @@ PhNearSlab(
 //
 // The call stub is a leaf with no frame of its own. During the relocated
 // prefix, describe completed prologue operations using the source unwind
-// offsets. Do not copy language handlers or chained image-relative RVAs.
+// instruction boundaries. A prologue is outside the language handler's
+// scope. Never move body instructions covered by such a handler into a
+// slab without its handler and image-relative data.
 //
 
 static
@@ -156,16 +159,20 @@ BOOL
 PhUnwindPrefix(
     _In_ ULONG64 Entry,
     _In_ PPH_SLOT Slot,
-    _In_ ULONG Stolen
+    _In_ ULONG Stolen,
+    _In_ PPH_WIN_RELOCATION Info
     )
 {
     ULONG64 Base;
     PRUNTIME_FUNCTION Function;
     PBYTE Data;
     ULONG Index;
-    ULONG First;
+    ULONG Words;
+    ULONG Offset;
+    ULONG Used;
     ULONG Count;
 
+    ZeroMemory(Slot->Unwind, sizeof(Slot->Unwind));
     Slot->Unwind[0] = 1;
     Function = RtlLookupFunctionEntry(Entry, &Base, NULL);
     if (!Function) {
@@ -175,37 +182,45 @@ PhUnwindPrefix(
         return FALSE;
     }
     Data = (PBYTE)(Base + Function->UnwindData);
-    if ((Data[0] & 7) != 1 || (Data[0] & 0x20)) {
+    if ((Data[0] & 7) != 1 || (Data[0] & 0x20) ||
+        ((Data[0] & 0x18) && Stolen > Data[1])) {
         return FALSE;
     }
-    First = 0;
+    Used = 0;
     Count = Data[2];
-    while (First < Count && Data[4 + First * 2] > Stolen) {
+    for (Index = 0; Index < Count; Index += Words) {
         ULONG Op;
-        ULONG Info;
+        ULONG Detail;
 
-        Op = Data[5 + First * 2] & 15;
-        Info = Data[5 + First * 2] >> 4;
-        First++;
+        Offset = Data[4 + Index * 2];
+        Op = Data[5 + Index * 2] & 15;
+        Detail = Data[5 + Index * 2] >> 4;
+        Words = 1;
         if (Op == 1) {
-            First += Info ? 2 : 1;
+            Words += Detail ? 2 : 1;
         } else if (Op == 4 || Op == 8) {
-            First++;
+            Words++;
         } else if (Op == 5 || Op == 9) {
-            First += 2;
+            Words += 2;
         }
-    }
-    if (First > Count || Count - First > 64) {
-        return FALSE;
-    }
-    Slot->Unwind[1] = (BYTE)min(Stolen, Data[1]);
-    Slot->Unwind[2] = (BYTE)(Count - First);
-    for (Index = First; Index < Count; Index++) {
-        if ((Data[5 + Index * 2] & 15) == 3) {
+        if (Index + Words > Count) {
+            return FALSE;
+        }
+        if (Offset > Stolen) {
+            continue;
+        }
+        if (!Info->EndOffset[Offset] || Used + Words > 64) {
+            return FALSE;
+        }
+        if (Op == 3) {
             Slot->Unwind[3] = Data[3];
         }
+        memcpy(Slot->Unwind + 4 + Used * 2, Data + 4 + Index * 2, Words * 2);
+        Slot->Unwind[4 + Used * 2] = Info->EndOffset[Offset];
+        Used += Words;
     }
-    memcpy(Slot->Unwind + 4, Data + 4 + First * 2, 2 * (Count - First));
+    Slot->Unwind[1] = Info->EndOffset[min(Stolen, Data[1])];
+    Slot->Unwind[2] = (BYTE)Used;
     return TRUE;
 }
 
@@ -213,17 +228,18 @@ static
 ULONG
 PhPreparePatch(
     _In_ PPH_WIN_HOOK_FUNCTION Function,
+    _In_ ULONG ShadowStackEnabled,
     _Out_ PPH_PATCH Patch
     )
 {
     MEMORY_BASIC_INFORMATION Region;
     PH_X64_PROLOGUE_PLAN Plan;
+    PH_WIN_RELOCATION Info;
     PPH_SLAB Slab;
     PPH_SLOT Slot;
     PBYTE Entry;
     PBYTE Image;
     PRUNTIME_FUNCTION Runtime;
-    ULONG Available;
     ULONG Pad;
     LONG Distance;
 
@@ -242,23 +258,26 @@ PhPreparePatch(
         Image == (PBYTE)GetModuleHandleW(L"kernel32.dll")) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
-    Available = (ULONG)min(Function->ByteSize,
-                           (PBYTE)Region.BaseAddress + Region.RegionSize - Entry);
+    if (Function->ByteSize >
+        (ULONG_PTR)Region.BaseAddress + Region.RegionSize - (ULONG_PTR)Entry) {
+        return PH_HOOK_SKIP_TOO_SMALL;
+    }
     Pad = Entry >= (PBYTE)Region.BaseAddress + 5 ? 5 : 0;
     Slab = PhNearSlab((ULONG_PTR)Entry);
     if (!Slab) {
         return PH_HOOK_SKIP_NO_SLAB;
     }
     Slot = &Slab->Slots[Slab->Count];
-    if (PhTelemetryPlanX64PrologueHook(Entry, Available, Pad, Entry - Pad,
-                                       (ULONG64)Entry, (ULONG64)Slot->Code,
-                                       &Plan)) {
+    Info.ShadowStackEnabled = ShadowStackEnabled;
+    if (PhWinPlanX64PrologueHook(Entry, Function->ByteSize, Pad, Entry - Pad,
+                                (ULONG64)Entry, (ULONG64)Slot->Code,
+                                &Plan, &Info)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
     if (Plan.SkipReason) {
         return Plan.SkipReason;
     }
-    if (!PhUnwindPrefix((ULONG64)Entry, Slot, Plan.StolenBytes)) {
+    if (!PhUnwindPrefix((ULONG64)Entry, Slot, Plan.StolenBytes, &Info)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
 
@@ -492,7 +511,8 @@ PhInstallPatches(
         return PH_TELEMETRY_NO_MEMORY;
     }
     for (Index = 0; Index < Control->Count; Index++) {
-        Reason = PhPreparePatch(&Functions[Index], &PhPatches[PhPatchCount]);
+        Reason = PhPreparePatch(&Functions[Index], Control->ShadowStackEnabled,
+                                &PhPatches[PhPatchCount]);
         if (Reason) {
             Status->SkippedCounts[Reason]++;
         } else {
