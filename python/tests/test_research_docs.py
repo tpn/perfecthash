@@ -1,32 +1,40 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
 import hashlib
 import html
 import json
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
+from perfecthash.docs.build_research_catalog import (
+    FORBIDDEN_PUBLIC_TERMS,
+    build_catalog,
+    build_research_search_entries,
+    render_research_markdown_for_llms,
+)
+from perfecthash.docs.stage_research_assets import (
+    EXHIBITS_MANIFEST_PATH,
+    SHA256_RE,
+    _highlight_code_html,
+    _transform_pdfjs_viewer_html,
+    load_papers_manifest,
+    restore_gh_pages_archive,
+    split_gh_pages_archive,
+    stage_code_exhibits,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 RESEARCH_DIR = GUIDE_DIR / "research"
-SCRIPTS_DIR = REPO_ROOT / "scripts"
-HAS_REPO_TREE = RESEARCH_DIR.is_dir() and SCRIPTS_DIR.is_dir()
-
-if HAS_REPO_TREE and str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+HAS_REPO_TREE = RESEARCH_DIR.is_dir()
 
 
 @pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
 def test_research_catalog_parity_and_lineage_integrity() -> None:
-    from build_research_catalog import (  # type: ignore[import-not-found]
-        FORBIDDEN_PUBLIC_TERMS,
-        build_catalog,
-        render_research_markdown_for_llms,
-    )
-
     catalog = build_catalog()
     disk_catalog = json.loads(
         (RESEARCH_DIR / "catalog.json").read_text(encoding="utf-8")
@@ -42,10 +50,40 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     papers = catalog["papers"]
     assert len(papers) >= 75
     assert len(catalog["chronology"]) >= 45
-    assert len(catalog["foundations"]) == 7
-    assert len(catalog["novel"]) == 8
-    assert len(catalog["tooltips"]) >= 80
-    assert len(catalog["sota_matrix"]) >= 15
+    assert len(catalog["foundations"]) == 6
+    assert len(catalog["novel_categories"]) == 2
+    assert len(catalog["novel"]) == 15
+    assert len(catalog["boundaries"]) == 7
+    assert len(catalog["tooltips"]) >= 88
+    assert len(catalog["sota_matrix"]) >= 40
+    assert len(catalog["sota_explorer"]["categories"]) == 6
+    assert "kpis" not in catalog
+    assert set(catalog["section_headers"]) == {
+        "chronology",
+        "foundations",
+        "novel",
+        "boundaries",
+    }
+
+    # Verify OpenAlex citation metadata and single-cell SOTA benchmark structure
+    for item in catalog["chronology"]:
+        cinfo = item["citation_info"]
+        assert cinfo["kind"] in {"openalex", "codebase"}
+        if cinfo["kind"] == "openalex":
+            assert isinstance(cinfo["cited_by_count"], int)
+            assert cinfo["cited_by_count"] >= 0
+            assert cinfo["openalex_id"].startswith("W")
+
+    for cat in catalog["sota_explorer"]["categories"]:
+        assert cat["systems"]
+        for sys_entry in cat["systems"]:
+            assert isinstance(sys_entry["bpk"], (int, float))
+            assert sys_entry["runs"]
+            for run in sys_entry["runs"]:
+                assert (
+                    "/" not in run["machine_label"]
+                    or "B300 / GB300" in run["machine_label"]
+                )
 
     # Verify symmetric backward/forward lineage links across View 1
     by_id = {item["id"]: item for item in catalog["chronology"]}
@@ -57,22 +95,31 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
             assert child_id in by_id
             assert item["id"] in by_id[child_id]["builds_upon"]
 
-    # Verify LLM plain-text markdown rendering and confidentiality firewall
+    # Verify LLM plain-text markdown rendering across all 4 sections and SOTA rows
     llm_md = render_research_markdown_for_llms("https://perfecthash.trent.me")
-    assert "## View 1: Chronological Progression" in llm_md
-    assert "## View 2: Foundations PerfectHash Builds Upon" in llm_md
-    assert "## View 3: Novel Contributions in PerfectHash" in llm_md
+    assert "## Section 1: Chronological Progression" in llm_md
+    assert "OpenAlex citations" in llm_md
+    assert "## Section 2: Foundations PerfectHash Builds Upon" in llm_md
+    assert "### Four Distinct Lookup Tasks Primer" in llm_md
+    assert "### Cross-Hardware Apples-to-Apples SOTA Benchmark Explorer" in llm_md
+    assert "## Section 3: Novel Contributions in PerfectHash" in llm_md
+    assert "0.043 ns/key SIMD Hash Co-Design" in llm_md
+    assert "## Section 4: Engineering Boundaries & Where Current SOTA Wins" in llm_md
     assert FORBIDDEN_PUBLIC_TERMS.search(llm_md) is None
     assert "\u2014" not in llm_md
+
+    # Verify Quarto search.json section entries for /research/
+    search_entries = build_research_search_entries()
+    assert len(search_entries) == 5
+    assert search_entries[0]["href"] == "research/index.html"
+    for entry in search_entries:
+        assert entry["href"].split("#", 1)[0] == "research/index.html"
+        assert entry["title"] and entry["section"] and entry["text"]
+        assert FORBIDDEN_PUBLIC_TERMS.search(entry["text"]) is None
 
 
 @pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
 def test_papers_manifest_digests_and_page_bounds() -> None:
-    from stage_research_assets import (  # type: ignore[import-not-found]
-        SHA256_RE,
-        load_papers_manifest,
-    )
-
     manifest = load_papers_manifest()
     assert manifest["pdfs_repository"] == "tpn/pdfs"
     assert re.fullmatch(r"[0-9a-f]{40}", manifest["pdfs_commit"])
@@ -91,18 +138,6 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from build_research_catalog import (
-        FORBIDDEN_PUBLIC_TERMS,
-    )
-    from stage_research_assets import (
-        EXHIBITS_MANIFEST_PATH,
-        _highlight_code_html,
-        _transform_pdfjs_viewer_html,
-        restore_gh_pages_archive,
-        split_gh_pages_archive,
-        stage_code_exhibits,
-    )
-
     sample_upstream = (
         "<!DOCTYPE html>\n<html>\n  <head>\n"
         '    <meta http-equiv="Content-Security-Policy" '

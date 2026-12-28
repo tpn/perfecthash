@@ -25,6 +25,7 @@ from .._repo import resolve_repo_root
 from ..dev.wasm_build import build_wasm_assets
 from .build_research_catalog import (
     FORBIDDEN_PUBLIC_TERMS,
+    build_research_search_entries,
     render_research_markdown_for_llms,
     sync_research_catalog_files,
 )
@@ -254,8 +255,9 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         ),
         (
             "- 1960-2026 perfect hashing & fast hash function literature, "
-            "80 primary PDFs, CMPH/nbperf code autopsies, SOTA benchmarks, "
-            "and 8 novel PerfectHash contributions: "
+            "80 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code "
+            "autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash "
+            "contributions, and candid SOTA engineering boundaries: "
             f"[Research, Lineage & Novel Contributions]({base}/research/)"
         ),
         "",
@@ -288,13 +290,16 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
 
 
 _RAW_GUIDE = "https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/"
-_APP_PAGES = {"advisor.html", "benchmark/index.html", "research/index.html"}
 _REDIRECT_RE = re.compile(r"""<meta\b[^>]*\bhttp-equiv\s*=\s*["']refresh["']""", re.I)
 _ASSET_RE = re.compile(r"""(<[a-z][^<>]*?\s(?:src|href)\s*=\s*["'])assets/""", re.I)
 _TITLE_RE = re.compile(
     r"""<header\b[^>]*\bid=["']title-block-header["'][^>]*>.*?</header>""",
     re.DOTALL,
 )
+_LANDING_OPEN_RE = re.compile(
+    r"""<div\b[^>]*\bclass=["'][^"']*\bph-landing\b[^"']*["'][^>]*>"""
+)
+_RESEARCH_MOUNT_RE = re.compile(r"""<div\b[^>]*\bdata-ph-research\b[^>]*>""")
 _CALLOUT = '<div class="ph-agent-source-callout"'
 
 
@@ -307,6 +312,46 @@ def _is_guide_page(text: str, rel_html: Path) -> bool:
 
 def _raw_source_url(rel_html: Path) -> str:
     return _RAW_GUIDE + quote(rel_html.with_suffix(".qmd").as_posix())
+
+
+def _agent_callout_html(rel_posix: str, prefix: str, raw: str) -> str:
+    if rel_posix == "research/index.html":
+        body = (
+            "  <strong>Agents:</strong> For a token-efficient plain-text or "
+            "structured version of all four Research sections, read "
+            f'<a href="{prefix}llms-full.txt"><code>llms-full.txt</code></a>, '
+            f'<a href="{prefix}llms.txt"><code>llms.txt</code></a>, or '
+            '<a href="catalog.json"><code>catalog.json</code></a>.\n'
+        )
+    elif rel_posix == "advisor.html":
+        body = (
+            "  <strong>Agents:</strong> For a token-efficient structured version "
+            "of this configuration advisor, fetch "
+            f'<a href="{prefix}advisor-presets.json">'
+            "<code>advisor-presets.json</code></a>, "
+            f'<a href="{prefix}advisor-schema.json">'
+            "<code>advisor-schema.json</code></a>, "
+            f'or <a href="{prefix}llms.txt"><code>llms.txt</code></a> '
+            "(or run <code>ph advise --format json</code>).\n"
+        )
+    elif rel_posix == "benchmark/index.html":
+        body = (
+            "  <strong>Agents:</strong> For a more token-efficient plain-text "
+            f'version of this benchmark guide, fetch the <a href="{raw}">raw '
+            f'Quarto source</a> or read <a href="{prefix}llms.txt">'
+            f'<code>llms.txt</code></a> and <a href="{prefix}llms-full.txt">'
+            "<code>llms-full.txt</code></a>.\n"
+        )
+    else:
+        body = (
+            "  <strong>Agents:</strong> For a more token-efficient plain-text "
+            f'version of this page, fetch the <a href="{raw}">raw Quarto source</a> '
+            f'or read <a href="{prefix}llms.txt"><code>llms.txt</code></a>.\n'
+        )
+    return (
+        f'\n{_CALLOUT} role="note" aria-label="Agent plain-text source">\n'
+        f"{body}</div>\n"
+    )
 
 
 def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
@@ -334,20 +379,27 @@ def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
         head + "".join(link + "\n" for link in links if link not in head) + end + rest
     )
 
-    if rel_html.as_posix() in _APP_PAGES or _CALLOUT in text:
+    if _CALLOUT in text:
         return text
     main = re.search(r"<main\b[^>]*>", text)
     if not main:
         raise RuntimeError(f"{rel_html} has no main content element.")
+
+    rel_posix = rel_html.as_posix()
+    note = _agent_callout_html(rel_posix, prefix, raw)
+
+    if rel_posix == "research/index.html":
+        research_mount = _RESEARCH_MOUNT_RE.search(text, main.end())
+        if research_mount:
+            offset = research_mount.end()
+            return text[:offset] + note + text[offset:]
+
     title = _TITLE_RE.search(text, main.end())
-    offset = (title or main).end()
-    note = (
-        f'\n{_CALLOUT} role="note" aria-label="Agent plain-text source">\n'
-        "  <strong>Agents:</strong> For a more token-efficient plain-text version "
-        f'of this page, fetch the <a href="{raw}">raw Quarto source</a> or read '
-        f'<a href="{prefix}llms.txt"><code>llms.txt</code></a>.\n'
-        "</div>\n"
-    )
+    if title:
+        offset = title.end()
+    else:
+        landing = _LANDING_OPEN_RE.search(text, main.end())
+        offset = (landing or main).end()
     return text[:offset] + note + text[offset:]
 
 
@@ -367,7 +419,7 @@ def _check_guide_html(text: str, rel_html: Path) -> None:
     for rel in ("llms-txt", "llms-full-txt"):
         if head[1].count(f'<link rel="{rel}"') != 1:
             raise RuntimeError(f"{rel_html} needs exactly one {rel} link.")
-    if rel_html.as_posix() not in _APP_PAGES and text.count(_CALLOUT) != 1:
+    if text.count(_CALLOUT) != 1:
         raise RuntimeError(f"{rel_html} needs exactly one ph-agent-source-callout.")
 
 
@@ -490,6 +542,26 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     llms_txt, llms_full_txt = _build_llms_txt(site_url)
     (output_abs / "llms.txt").write_text(llms_txt, encoding="utf-8")
     (output_abs / "llms-full.txt").write_text(llms_full_txt, encoding="utf-8")
+
+    # Enrich Quarto search.json so all 4 /research/ sections are searchable
+    search_json_path = output_abs / "search.json"
+    if search_json_path.is_file():
+        raw_entries = json.loads(search_json_path.read_text(encoding="utf-8"))
+        if isinstance(raw_entries, list):
+            filtered_entries = [
+                entry
+                for entry in raw_entries
+                if not (
+                    isinstance(entry, dict)
+                    and str(entry.get("href", "")).split("#", 1)[0]
+                    == "research/index.html"
+                )
+            ]
+            filtered_entries.extend(build_research_search_entries())
+            search_json_path.write_text(
+                json.dumps(filtered_entries, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
 
     # GitHub Pages markers & legacy route redirects
     (output_abs / ".nojekyll").write_text("", encoding="utf-8")

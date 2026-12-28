@@ -28,6 +28,14 @@
     "crossover-k": { title: "Build and lookup crossover", html: "<p>Compare <code>build time + K &times; time per pass</code> for two tables. If one costs 6 ms more to build and saves 2 ms per pass, the costs tie at K = 3.</p>" },
     "reciprocal-throughput": { title: "Time per independent query", html: "<p>Divide elapsed batch time by the query count. Several lookups can overlap, so this average can be much shorter than the time to finish a single lookup.</p>" },
     "dependent-chain": { title: "Dependent lookup chain", html: "<p>Each result selects the next query key. Measuring time per step includes the wait for the current answer before the next lookup can start.</p>" },
+    "col-system": { title: "System or data structure implementation", html: "<p>Identifies the evaluated library, algorithm variant and verification mode within a matched lookup task category.</p>" },
+    "col-space-bpk": { title: "Memory footprint in bits per key", html: "<p>Total steady-state index bits divided by distinct build keys. Lower values keep larger tables inside L1, L2 or L3 cache.</p>" },
+    "col-hardware": { title: "Measured processor or GPU architecture", html: "<p>Each benchmark subrow isolates measurements taken on a single CPU or GPU model under identical key sets and probe loops.</p>" },
+    "col-batch-ns": { title: "Pipelined batch lookup time (ns/key)", html: "<p>Elapsed batch query time divided by query count when independent lookups overlap across out-of-order execution and cache misses.</p>" },
+    "col-chain-ns": { title: "Serial pointer-chase latency (ns/step)", html: "<p>Time per lookup when each output feeds the next input key, exposing full load-to-use latency without out-of-order overlap.</p>" },
+    "col-cycles": { title: "CPU cycles per batch lookup", html: "<p>Hardware core cycles consumed per pipelined batch lookup on the measured processor.</p>" },
+    "col-build-rate": { title: "Table construction throughput (Mkeys/s)", html: "<p>Millions of distinct keys solved and finalized per second during static index construction.</p>" },
+    "openalex-citations": { title: "OpenAlex academic citation count", html: "<p>Citation total recorded in the OpenAlex scholarly graph for the milestone's canonical published paper. Pure software repositories without a paper are labeled Codebase.</p>" },
 
     // CHM construction and table layouts
     "chm01": { title: "Chm01 CPU solver", html: "<p>Hashes each key to two graph vertices and searches for an acyclic graph. It assigns values to the vertices so each pair adds up to the desired key index after reduction.</p>" },
@@ -73,6 +81,7 @@
     "equal-sum-collision": { title: "Equal-sum collision", html: "<p>Two different pairs of keys have the same sum at the word width, as in <code>3 + 10 = 5 + 8</code>. Multiplying all four by one seed preserves that equality.</p>" },
     "equal-sum-4cycle": { title: "Equal-sum four-cycle", html: "<p>Equal differences between key pairs can cause repeated endpoint collisions. If four edges connect all four combinations of two vertices in each bank, CHM must reject the cycle.</p>" },
     "additive-energy": { title: "Additive energy", html: "<p>Counts ordered quadruples of keys satisfying <code>a + b = c + d</code>. A high count indicates many repeated differences, as in a sequence of regularly spaced addresses.</p>" },
+    "geometric-solve-bound": { title: "Geometric solve distribution and 99.9% budget", html: "<p>When independent seed draws succeed with probability p, expected draws equal <code>1/p</code> and <code>ceil(ln(0.001) / ln(1 &minus; p))</code> bounds the draws needed for 99.9% solve certainty.</p>" },
     "c2-sieve": { title: "Pair-collision sieve", html: "<p>Score a seed for one endpoint by counting pairs of keys that land in each bucket. A bucket of size n contributes <code>n(n &minus; 1)/2</code>. Try low-scoring seeds together first.</p>" },
     "universal-hashing": { title: "Universal hashing", html: "<p>Choose a hash function at random from a family. For any fixed pair of distinct keys, a universal family with M outputs bounds the probability of a collision by <code>1/M</code>.</p>" },
     "gf2-linear": { title: "Linearity over GF(2)", html: "<p>In the two-element field, addition is XOR. A linear map obeys <code>L(a ^ b) = L(a) ^ L(b)</code>, so XOR relations between inputs survive the mapping.</p>" },
@@ -91,6 +100,7 @@
     "pext-bext": { title: "PEXT and BEXT", html: "<p>These x86 and Arm instructions pack selected bits into the low end of a word. For example, selecting bits 2 and 7 moves them to positions 0 and 1.</p>" },
     "crit-bit": { title: "Critical bits", html: "<p>The most significant differing bit of each pair of sorted neighbors distinguishes them. Keeping those positions across the set can produce a shorter key while preserving sorted order.</p>" },
     "fold128": { title: "Seeded 128-bit key fold", html: "<p>When bit extraction needs too many positions, the planner can mix both halves of a wide key with a seed. It accepts a fold only after checking that every build key projects to a distinct value.</p>" },
+    "injective-projection": { title: "Injective key projection", html: "<p>Maps distinct wide keys to distinct narrower words on the build set so no two build keys collide before graph or pilot solving starts.</p>" },
 
     // Bucket placement, compressed indexes and retrieval
     "compact-pilot": { title: "CompactPilot", html: "<p>This minimal perfect hash stores one pilot byte per bucket. A remap array redirects overflow slots to unused positions below N. Slot order depends on bucket placement.</p>" },
@@ -98,6 +108,7 @@
     "pilot-byte": { title: "Pilot byte", html: "<p>CompactPilot stores a number from 0 to 255 in <code>Pilots[b]</code>. A lookup reads this byte and combines it with the key hash to select a candidate slot.</p>" },
     "skew-bucketing": { title: "Skewed bucketing", html: "<p>Give some buckets more keys than others. Placing the larger buckets first leaves the smaller ones to fill gaps when few slots remain free.</p>" },
     "cuckoo-eviction": { title: "Cuckoo eviction", html: "<p>When a placement needs an occupied slot, move the existing occupant to another valid location. Moving one bucket can start a chain of further moves.</p>" },
+    "no-cuckoo-eviction": { title: "Greedy placement without eviction", html: "<p>Assigns each bucket to free slots on the first pass without displacing previously placed buckets, trading higher spare-slot overhead for simpler construction.</p>" },
     "irregular-cuckoo": { title: "Irregular cuckoo hashing", html: "<p>Different keys get different numbers of candidate slots. More choices help fill a crowded table, while fewer choices need fewer bits to record the winning slot.</p>" },
     "elias-fano": { title: "Elias-Fano coding", html: "<p>Compresses a sorted integer sequence by storing the low bits directly and representing the nondecreasing high parts in a bit vector. This supports access to individual values.</p>" },
     "golomb-rice": { title: "Golomb-Rice coding", html: "<p>Divide a nonnegative integer by a power of two. Encode the quotient as a run of bits and a terminator, then append the fixed-width remainder. Small integers use short codes.</p>" },
@@ -141,6 +152,7 @@
     "rawdog": { title: "RawDog", html: "<p>PerfectHash's direct code generator specializes lookups for one solved table. It can encode constants such as multipliers and shift counts directly in the instructions.</p>" },
     "rawdog-jit": { title: "RawDog JIT", html: "<p>The native RawDog backend emits machine instructions into memory for a particular table and CPU. It can compile scalar and batch lookups without invoking an external compiler.</p>" },
     "llvm-jit": { title: "LLVM JIT", html: "<p>This backend describes a table's lookup operations in LLVM intermediate representation. LLVM optimizes the operations and emits executable code for the host processor.</p>" },
+    "sroa-mem2reg": { title: "Scalar replacement of aggregates (SROA and mem2reg)", html: "<p>Compiler passes break small descriptor structs into scalar fields and promote them from stack memory into hardware registers across inlined lookup loops.</p>" },
     "pht1": { title: "Binary CHM table (.pht1)", html: "<p>The file contains the solved array of vertex values. Keep the accompanying <code>:Info</code> metadata with it so a loader can reconstruct the lookup.</p>" },
     "ads-info": { title: "The :Info metadata stream", html: "<p>Stores table dimensions, hash settings and seeds alongside the table data. NTFS can attach it as an alternate data stream. Other file systems can store it as a separate file.</p>" },
     "phwasm1": { title: "WebAssembly table bundle (.phwasm1)", html: "<p>A little-endian header describes the solved table that follows it. A bundle can also include the original keys, so the WebAssembly runtime can reload the table without solving it again.</p>" },

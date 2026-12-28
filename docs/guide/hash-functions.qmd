@@ -45,23 +45,49 @@ result (`((Key * S) >> R) & Mask`). `Mulshrolate2RX` rotates each
 product and then shifts both words right by the count in byte 1.
 
 ::: {.callout-tip}
-## ALU cycles and fixed-size solve probability
+## The Formula 1 tradeoff: ALU cycles vs. geometric solve probability
 For $N$ keys, symmetric FastRange targets $V = 2.10N$ vertices before
-alignment. At that fixed size, the useful comparison is the cost of
-another 1–2 ALU cycles per lookup against the chance that one seed draw
-produces an acyclic graph, $P(\text{acyclic})$. Both depend on the keys
-and hash function. Measure lookup latency on your target processor.
+alignment, while classic power-of-two `And` masking uses $V = 2 \cdot 2^{\lceil \log_2 N \rceil}$.
+If each independent seed draw produces an acyclic 2-graph with probability $p$,
+the first solution arrives after a geometric number of draws with mean
+$E[N] = 1/p$ and 99.9% certainty budget
+$N_{99.9\%} = \lceil \ln(0.001) / \ln(1 - p) \rceil \approx 6.91 / p$.
+
+`MultiplyShiftRX` is the speed-of-light lookup kernel (`1 mul + 1 shift` per
+leg, `0.043 ns/key` AVX-512 `HashKeys`, `0.363-0.417 ns/key` AOT lookup). Just
+like shaving the last tenth of a second off a Formula 1 lap, dropping the last
+`~0.05-0.10 ns/key` on clustered virtual-address corpora costs orders of
+magnitude more offline search:
+
+| Dataset & Layout | Hash & Search Mode | Solve Ratio $p$ | $E[N]$ | $N_{99.9\%}$ | Measured GPU Solve |
+|---|---|---:|---:|---:|---|
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftR` (raw seeds) | `0.00044%` | `224,774` | `1,552,679` | `5.31 s` / 20M (4x B300) |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftR` (odd seeds) | `0.00169%` | `59,011` | `407,633` | `3.81x` higher $p$ |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftRX` (odd seeds) | `0.00299%` | `33,453` | `231,082` | `43 ms` (1x RTX 5080 `Chm02`) |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftRX` ($c_2$ sieve) | `0.0601%` | `1,663` | `11,483` | `1.28 s` for 315 winners (4x B300) |
+| `HologramWorld-31016` (`FastRange`, $B=32{,}576$) | `Mulshrolate4RX` (odd seeds) | `0.00053%` | `188,725` | `1,303,664` | `0.43 s` (1x RTX 5080) |
+| `HologramWorld-31016` (`FastRange`, $B=32{,}576$) | `XorShiftMultiplyRX` (odd seeds) | `26.85%` | `3.7` | `23` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `msedge-283263` (`And`, $V=1{,}048{,}576$) | `MultiplyShiftRX` ($S_1$ contracted) | `3.62e-10` | `2.76B` | `19.1B` | **24.5-25.0 s** (4x B200/B300, 7 winners) |
+| `msedge-283263` (`And`, $V=1{,}048{,}576$) | `XorShiftMultiplyRX` (odd seeds) | `58.10%` | `1.7` | `8` | `22 ms` (1x RTX 5080 `Chm02`) |
+| `msedge-283263` (`FastRange`, $B=297{,}440$) | `XorShiftMultiplyRX` (odd seeds) | `25.25%` | `4.0` | `24` | `20 ms` (1x RTX 5080 `Chm02`) |
+
+For offline generation with multi-GPU Blackwell compute (or patience) where
+every tenth of a nanosecond matters, `MultiplyShiftRX` remains viable even on
+283K-key clustered virtual-address corpora; adding `Chm02` GPU workers scales
+candidates per second without changing the underlying per-draw probability.
+Paying one extra right-xorshift (`XorShiftMultiplyRX`, `+2` native SIMD ops /
+`1-2` cycles per leg, `0.053` vs. `0.043 ns/key` AVX-512 `HashKeys`) lifts
+solve probability by 4 to 9 orders of magnitude on these two corpora and
+unlocks tight `2.10N` and asymmetric FastRange banks (`p = 25.3%-31.7%`,
+$N_{99.9\%} = 19\text{–}24$) without resizing, with
+`MultiplyXorShiftMultiplyRX` available when residual patterns persist. Both
+solve probabilities and lookup latency depend on the key set and target
+processor, so measure lookup speed on your deployment CPU.
 
 PerfectHash chooses the dimensions once and never grows the table during
 a solve. Extra vertices would occupy space for the life of the table.
 Even with two-byte `Assigned16` entries, a larger array can push more
 lookups past L1, L2 or L3 and touch more pages than the data TLB covers.
-
-If `MultiplyShiftR` or `MultiplyShiftRX` exhausts the budget on structured
-32-bit keys, try `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX` at the
-same geometry. A different mix can change the per-attempt probability.
-More `Chm02` GPU workers can test more candidates per second at that
-geometry without changing the probability for a given seed distribution.
 :::
 
 ## Why clustered keys can form 4-cycles
