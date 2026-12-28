@@ -197,6 +197,17 @@ ResetChm02GraphRolesAndSolveState(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
+_Must_inspect_result_
+HRESULT
+TryChm02FixedSeed1Contraction(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PGRAPH_INFO Info,
+    _In_ ULONGLONG SolveDeadlineMilliseconds,
+    _Out_ PVALUE_ARRAY OutSeedsArray,
+    _Out_writes_(3) PULONG OutSeedValues,
+    _Out_ PULONGLONG OutContractionAttempts
+    );
+
 VOID
 ReleaseChm02GraphDeviceArrays(
     _Inout_ PGRAPH Graph

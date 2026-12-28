@@ -3237,7 +3237,14 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         //
 
         ULONGLONG TuneBestGraphWithScore:1;
-        ULONGLONG Unused:12;
+
+        //
+        // Use multi-GPU Fixed-Seed1 collision contraction for classic
+        // power-of-two MultiplyShiftRX solving under Chm02.
+        //
+
+        ULONGLONG UseFixedSeed1Contraction:1;
+        ULONGLONG Unused:11;
     };
 
     LONGLONG AsLongLong;
@@ -3286,6 +3293,17 @@ IsValidTableCreateFlags(
     }
 
     if (TableCreateFlags->UseCacheSkew && TableCreateFlags->DisableCacheSkew) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
+
+    if (TableCreateFlags->UseFixedSeed1Contraction &&
+        (TableCreateFlags->UseFastRange ||
+         TableCreateFlags->UseBipartiteGraph ||
+         TableCreateFlags->UseOriginalSeededHashRoutines ||
+         TableCreateFlags->DisableOddSeeds ||
+         TableCreateFlags->FindBestGraph ||
+         TableCreateFlags->TuneBestGraph ||
+         TableCreateFlags->TuneBestGraphWithScore)) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 

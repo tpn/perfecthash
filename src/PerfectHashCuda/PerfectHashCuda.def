@@ -5,4 +5,5 @@ EXPORTS
     GraphCuAssignV3
     GraphCuVerifyV3
     GraphCuAssignedCoverageV3
+    GraphCuSearchFixedSeed1Contraction
     PhCudaBuildPilotMphf

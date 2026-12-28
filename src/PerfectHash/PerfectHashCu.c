@@ -555,6 +555,11 @@ CreateCuRuntimeContext(
     CuRuntimeContext->RankSubset = (PPH_CU_RANK_SUBSET)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuRankSubsetV1")
     );
+    CuRuntimeContext->SearchFixedSeed1Contraction =
+        (PPH_CU_SEARCH_FIXED_SEED1_CONTRACTION)(
+            GetProcAddress(Cu->PerfectHashCudaModule,
+                           "GraphCuSearchFixedSeed1Contraction")
+        );
 #else
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
@@ -565,8 +570,15 @@ CreateCuRuntimeContext(
     CuRuntimeContext->RankSubset = (PPH_CU_RANK_SUBSET)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuRankSubsetV1")
     );
+    CuRuntimeContext->SearchFixedSeed1Contraction =
+        (PPH_CU_SEARCH_FIXED_SEED1_CONTRACTION)(
+            dlsym(Cu->PerfectHashCudaModule,
+                  "GraphCuSearchFixedSeed1Contraction")
+        );
     if (!CuRuntimeContext->LaunchWideBatch ||
-        !CuRuntimeContext->LaunchShardBatch || !CuRuntimeContext->RankSubset) {
+        !CuRuntimeContext->LaunchShardBatch ||
+        !CuRuntimeContext->RankSubset ||
+        !CuRuntimeContext->SearchFixedSeed1Contraction) {
         (VOID)dlerror();
     }
 #endif

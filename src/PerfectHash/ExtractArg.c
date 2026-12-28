@@ -301,6 +301,7 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(UseCacheSkew);
     DECL_ARG(DisableCacheSkew);
     DECL_ARG(UseKeyDeltaPreFilter);
+    DECL_ARG(UseFixedSeed1Contraction);
     DECL_ARG(FastRange);
     DECL_ARG(DisableOddSeeds);
     DECL_ARG(UseRawSeeds);
@@ -332,6 +333,7 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(UseCacheSkew);
     SET_FLAG_AND_RETURN_IF_EQUAL(DisableCacheSkew);
     SET_FLAG_AND_RETURN_IF_EQUAL(UseKeyDeltaPreFilter);
+    SET_FLAG_AND_RETURN_IF_EQUAL(UseFixedSeed1Contraction);
     SET_FLAG_AND_RETURN_IF_EQUAL(Silent);
     SET_FLAG_AND_RETURN_IF_EQUAL(Paranoid);
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipMemoryCoverageInFirstGraphWinsMode);

@@ -371,7 +371,8 @@ if(PERFECTHASH_HAS_CUDA)
         ${ph_cuda_solve_test}
         PerfectHashArgvTests.RejectedCudaOrdinalsCanBeCorrectedOnSameContext
         PerfectHashOnlineTests.CudaChm02ParallelPeelingAndAssignBijection
-        PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32)
+        PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32
+        PerfectHashOnlineTests.Chm02FixedSeed1ContractionAndTimeoutBatch)
         set(test_name "perfecthash_unit_tests.${name}")
         set(label "")
         if(name STREQUAL ph_cuda_solve_test)

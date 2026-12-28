@@ -32,6 +32,9 @@
     <CudaCompile Include="PilotMphfCuda.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
+    <CudaCompile Include="FixedSeed1Contraction.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
     <CudaCompile Include="GraphImpl.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
