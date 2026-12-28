@@ -149,10 +149,26 @@ CreateGlobalComponent(
     Params.Id = Id;
     Params.OuterUnknown = OuterUnknown;
 
+#ifdef PH_COMPAT
+    //
+    // The compatibility once wrapper uses process-wide callback arguments
+    // and discards failures. The cache lock already serializes this slot.
+    // Publish only a successful creation so that failures can be retried.
+    //
+
+    Component = (PCOMPONENT)InitOnce->Context;
+    Success = (Component != NULL);
+    if (!Success) {
+        Success = CreateGlobalComponentCallback(InitOnce,
+                                                &Params,
+                                                PPV(&Component));
+    }
+#else
     Success = InitOnceExecuteOnce(InitOnce,
                                   CreateGlobalComponentCallback,
                                   &Params,
                                   PPV(&Component));
+#endif
 
     //
     // Take the caller's reference before teardown can drop the cache's.
@@ -167,8 +183,10 @@ CreateGlobalComponent(
     TlsContext->Flags.GlobalComponentLockAcquired = FALSE;
 
     if (!Success) {
+#ifndef PH_COMPAT
         SYS_ERROR(InitOnceExecuteOnce);
         TlsContext->LastError = GetLastError();
+#endif
         if (TlsContext->LastResult == S_OK) {
             TlsContext->LastResult = PH_E_SYSTEM_CALL_FAILED;
         }

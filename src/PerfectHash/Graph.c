@@ -547,17 +547,12 @@ Return Value:
     HashFunctionId = Table->HashFunctionId;
 
     //
-    // Create Rtl and Allocator components.
+    // The graph must share its table's runtime even after the original
+    // factory has released the global cache. Its allocator is private.
     //
 
-    Result = Graph->Vtbl->CreateInstance(Graph,
-                                         NULL,
-                                         &IID_PERFECT_HASH_RTL,
-                                         PPV(&Graph->Rtl));
-
-    if (FAILED(Result)) {
-        goto Error;
-    }
+    Graph->Rtl = Table->Rtl;
+    Graph->Rtl->Vtbl->AddRef(Graph->Rtl);
 
     Result = Graph->Vtbl->CreateInstance(Graph,
                                          NULL,

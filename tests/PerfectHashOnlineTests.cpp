@@ -515,6 +515,11 @@ TEST_F(PerfectHashOnlineTests, SolveTimeoutDoesNotReturnAHandle) {
 }
 
 TEST_F(PerfectHashOnlineTests, CreateTableFromKeysReturnsUniqueIndexes) {
+  // A complete solve must still share one runtime across the table and its
+  // graphs when the factory no longer owns the global cache.
+  classFactory_->Vtbl->Release(classFactory_);
+  classFactory_ = nullptr;
+
   const std::vector<ULONG> keys = {
       1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
   };

@@ -382,7 +382,13 @@ Return Value:
 
 #ifdef PH_WINDOWS
         ASSERT(Graph->Allocator != Table->Allocator);
-        ASSERT(Graph->Allocator->HeapHandle != Table->Allocator->HeapHandle);
+        //
+        // A caller-provided allocator exposes only the public vtable.
+        //
+
+        if (Table->Allocator != TlsContext->Allocator) {
+            ASSERT(Graph->Allocator->HeapHandle != Table->Allocator->HeapHandle);
+        }
 #endif
 
         //
