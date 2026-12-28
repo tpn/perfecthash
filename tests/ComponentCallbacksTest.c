@@ -95,6 +95,14 @@ main(
                                      PPV(&Online)) == S_OK);
     CHECK(Same->Vtbl->Release(Same) == 1);
     CHECK(View->Vtbl->Release(View) == 0);
+    CHECK(Factory->Vtbl->Release(Factory) == 0);
+
+#ifdef PH_USE_CUDA
+    Output = Online;
+    CHECK(Online->Vtbl->QueryInterface(Online, &IID_PERFECT_HASH_GRAPH_CU,
+                                       &Output) == E_UNEXPECTED);
+    CHECK(Output == NULL);
+#endif
 
     //
     // Request a different concrete interface outside the factory call.
@@ -119,7 +127,6 @@ main(
 
     CHECK(Vtbl->LockServer(RoundTrip, TRUE) == S_OK);
     CHECK(Vtbl->Release(RoundTrip) == 0);
-    CHECK(Factory->Vtbl->Release(Factory) == 0);
     CHECK(PerfectHashDllCanUnloadNow() == S_FALSE);
     CHECK(PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
                                        &IID_PERFECT_HASH_ICLASSFACTORY,

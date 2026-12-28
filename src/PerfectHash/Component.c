@@ -431,6 +431,17 @@ ComponentQueryInterface(
         //
 
         TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
+        if (TlsContext == &LocalTlsContext) {
+
+            //
+            // The original factory may already have released its global
+            // references. Let this standalone query own its dependencies.
+            //
+
+            TlsContext->Flags.DisableGlobalRtlComponent = TRUE;
+            TlsContext->Flags.DisableGlobalAllocatorComponent = TRUE;
+        }
+
         *Interface = CreateComponent(Id, NULL);
         Result = *Interface ? S_OK : TlsContext->LastResult;
         PerfectHashTlsClearContextIfActive(&LocalTlsContext);
