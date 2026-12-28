@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from itertools import chain
 from pathlib import Path
+from secrets import token_hex
 from types import TracebackType
 from typing import Self
 from urllib.parse import parse_qsl, urlsplit
@@ -172,7 +173,8 @@ class ScopeLiveServer(ThreadingHTTPServer):
         self._control = threading.RLock()
         self._owns_capture = False
         self._closing = False
-        self._session_id = 0
+        # A tab may outlive a server and reconnect to the same port.
+        self._session_id = token_hex(16)
         self._clients: set[_Subscriber] = set()
         self._registry = threading.RLock()
         self._publish = threading.RLock()
@@ -249,7 +251,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
         # Pin the session check and artifact selection together. A paused
         # viewer may have missed a reset, even when epoch indices overlap.
         with self._registry:
-            if session is not None and session != str(self._session_id):
+            if session is not None and session != self._session_id:
                 raise _SessionChanged("capture session changed")
             return self.artifact, self.after
 
@@ -296,7 +298,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
             self.artifact = artifact
             self.after = None
             self.mode = mode
-            self._session_id += 1
+            self._session_id = token_hex(16)
             self._ring.clear()
             for client in self._clients:
                 hot = client.anchor is not None

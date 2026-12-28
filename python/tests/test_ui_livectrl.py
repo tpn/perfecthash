@@ -219,7 +219,7 @@ def _api(
     *,
     expected: int = 200,
     origin: str | None = None,
-    session: int | None = None,
+    session: str | None = None,
 ) -> dict[str, Any]:
     data = None
     if body is not None:
@@ -230,7 +230,7 @@ def _api(
         headers={"Content-Type": "application/json", "Origin": origin or server.url},
     )
     if session is not None:
-        request.add_header("X-Scope-Session", str(session))
+        request.add_header("X-Scope-Session", session)
     if expected == 200:
         with urlopen(request, timeout=10) as response:
             assert response.status == expected
@@ -317,6 +317,22 @@ def test_controller_routes_and_validation() -> None:
             server, "capture/config", {"granularity": "entry"}, expected=409
         )
         assert conflict["error"] == "Capture inactive"
+
+
+def test_stale_tab_cannot_control_restarted_server() -> None:
+    with ScopeLiveServer(ScopeArtifact([], []), controller=_Controller()) as first:
+        port = first.server_port
+        _api(first, "capture/start", {"pid": 101})
+        session = _api(first, "meta")["session_id"]
+
+    controller = _Controller()
+    with ScopeLiveServer(
+        ScopeArtifact([], []), port=port, controller=controller
+    ) as second:
+        _api(second, "capture/start", {"pid": 202})
+        _api(second, "export", {"format": "msvc"}, session=session, expected=409)
+        _api(second, "capture/stop", {}, session=session, expected=409)
+        assert controller.capture_status().active
 
 
 def test_target_discovery_and_symbols() -> None:
@@ -588,6 +604,7 @@ def test_live_controls_in_chromium(browser: Any, tmp_path: Path) -> None:
             page.click("#capture-start")
         page.locator("#target-status", has_text="render.exe").wait_for()
         assert "too_small: 1" in page.get_attribute("#hook-status", "title")
+        session = _api(server, "meta")["session_id"]
         for i in range(64):
             controller.publish(server, i)
         page.get_by_text("64 epochs", exact=True).wait_for()
@@ -603,7 +620,7 @@ def test_live_controls_in_chromium(browser: Any, tmp_path: Path) -> None:
             button = f'[data-{field.replace("_", "-")}="{value}"]'
             with page.expect_response("**/api/capture/config") as response:
                 page.click(button)
-            assert response.value.request.headers["x-scope-session"] == "1"
+            assert response.value.request.headers["x-scope-session"] == session
             page.locator(button + '[aria-pressed="true"]:enabled').wait_for()
             assert getattr(controller.capture_status(), field) == value
             controller.publish(server, 64)
@@ -621,7 +638,7 @@ def test_live_controls_in_chromium(browser: Any, tmp_path: Path) -> None:
             page.expect_request("**/api/export") as export,
         ):
             page.click('[data-format="msvc"]')
-        assert export.value.headers["x-scope-session"] == "1"
+        assert export.value.headers["x-scope-session"] == session
         assert "RenderFrame" in Path(download.value.path()).read_text()
         page.click("#theme")
         page.screenshot(path=tmp_path / "replay.png")
