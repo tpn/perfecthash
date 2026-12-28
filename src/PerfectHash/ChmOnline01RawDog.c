@@ -2724,6 +2724,7 @@ CompileChm01IndexVectorJitRawDog(
 #endif // PH_HAS_RAWDOG_JIT_BLOBS
 
 static
+PH_COMPONENT_SHARED_METHOD
 HRESULT
 RawDogTableQueryInterfaceJit(
     _In_ PPERFECT_HASH_TABLE Table,

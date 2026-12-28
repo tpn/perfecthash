@@ -161,61 +161,6 @@ CreateGlobalComponent(
 }
 
 //
-// QueryInterface can expose the same object as IUnknown or IClassFactory.
-// Each needs its own typed vtable. Keep two stable views and their shared
-// owner in the allocation after the concrete object. This leaves all
-// component sizes, field offsets and primary vtables unchanged.
-//
-
-typedef struct _COMPONENT_VIEWS {
-    PIUNKNOWN_VTBL Unknown;
-    PICLASSFACTORY_VTBL ClassFactory;
-    PCOMPONENT Owner;
-} COMPONENT_VIEWS, *PCOMPONENT_VIEWS;
-
-static
-HRESULT
-QueryComponentView(
-    _In_ PCOMPONENT Component,
-    _In_ REFIID InterfaceId,
-    _COM_Outptr_ PVOID *Interface
-    )
-{
-    //
-    // Compiled tables override QueryInterface to expose JIT interfaces.
-    //
-
-    if (Component->Id == PerfectHashTableInterfaceId) {
-        PPERFECT_HASH_TABLE Table = (PPERFECT_HASH_TABLE)Component;
-
-        return Table->Vtbl->QueryInterface(Table, InterfaceId, Interface);
-    }
-
-    return ComponentQueryInterface(Component, InterfaceId, Interface);
-}
-
-#define VIEW_OWNER(Address, Field) \
-    CONTAINING_RECORD(Address, COMPONENT_VIEWS, Field)->Owner
-
-DEFINE_COMPONENT_METHODS(UnknownView,
-                         PIUNKNOWN,
-                         VIEW_OWNER(Self, Unknown),
-                         QueryComponentView)
-
-DEFINE_COMPONENT_METHODS(FactoryView,
-                         PICLASSFACTORY,
-                         VIEW_OWNER(Self, ClassFactory),
-                         QueryComponentView)
-
-static IUNKNOWN_VTBL UnknownViewVtbl = {
-    COMPONENT_METHODS(UnknownView),
-};
-
-static ICLASSFACTORY_VTBL FactoryViewVtbl = {
-    COMPONENT_METHODS(FactoryView),
-};
-
-//
 // Component functions.
 //
 
@@ -228,7 +173,6 @@ CreateComponent(
 {
     PVOID Interface;
     SIZE_T AllocSize;
-    PCOMPONENT_VIEWS Views;
     HRESULT Result;
     HANDLE HeapHandle;
     USHORT InterfaceOffset;
@@ -258,20 +202,13 @@ CreateComponent(
 
     AllocSize = ComponentSizes[Id];
 
-    Component = (PCOMPONENT)HeapAlloc(HeapHandle,
-                                      HEAP_ZERO_MEMORY,
-                                      AllocSize + sizeof(*Views));
+    Component = (PCOMPONENT)HeapAlloc(HeapHandle, HEAP_ZERO_MEMORY, AllocSize);
     if (!Component) {
         SYS_ERROR(HeapAlloc);
         TlsContext->LastError = GetLastError();
         TlsContext->LastResult = E_OUTOFMEMORY;
         return NULL;
     }
-
-    Views = (PCOMPONENT_VIEWS)RtlOffsetToPointer(Component, AllocSize);
-    Views->Unknown = &UnknownViewVtbl;
-    Views->ClassFactory = &FactoryViewVtbl;
-    Views->Owner = Component;
 
     Component->Id = Id;
     Component->SizeOfStruct = (ULONG)AllocSize;
@@ -367,6 +304,7 @@ CreateComponent(
     return Component;
 }
 
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 ComponentQueryInterface(
@@ -375,7 +313,6 @@ ComponentQueryInterface(
     PVOID *Interface
     )
 {
-    PCOMPONENT_VIEWS Views;
     PERFECT_HASH_INTERFACE_ID Id;
 
     //
@@ -403,23 +340,13 @@ ComponentQueryInterface(
     }
 
     //
-    // Preserve the original address for the primary interface and one
-    // canonical address per base interface for the object's lifetime.
+    // The primary interface, IUnknown and IClassFactory share one address.
     //
 
-    if (Id == Component->Id) {
+    if (Id == Component->Id ||
+        Id == PerfectHashIUnknownInterfaceId ||
+        Id == PerfectHashIClassFactoryInterfaceId) {
         *Interface = Component;
-    } else if (Id == PerfectHashIUnknownInterfaceId ||
-               Id == PerfectHashIClassFactoryInterfaceId) {
-        Views = (PCOMPONENT_VIEWS)RtlOffsetToPointer(
-            Component,
-            ComponentSizes[Component->Id]
-        );
-        if (Id == PerfectHashIUnknownInterfaceId) {
-            *Interface = &Views->Unknown;
-        } else {
-            *Interface = &Views->ClassFactory;
-        }
     } else {
         HRESULT Result;
         PPERFECT_HASH_TLS_CONTEXT TlsContext;
@@ -452,6 +379,7 @@ ComponentQueryInterface(
     return S_OK;
 }
 
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 ULONG
 ComponentAddRef(
@@ -467,6 +395,7 @@ ComponentAddRef(
     return (ULONG)Count;
 }
 
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 ULONG
 ComponentRelease(
@@ -563,6 +492,7 @@ ComponentRelease(
     return (ULONG)RefCount;
 }
 
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 ComponentCreateInstance(
@@ -698,6 +628,7 @@ End:
     return Result;
 }
 
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 ComponentLockServer(

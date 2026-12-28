@@ -198,75 +198,18 @@ extern COMPONENT_CREATE_INSTANCE ComponentCreateInstance;
 extern COMPONENT_LOCK_SERVER ComponentLockServer;
 
 //
-// Each interface declares the five shared methods with its own receiver
-// type. Convert the object pointer inside the method so the function type
-// always matches the slot, including the calling convention.
+// A component exposes IUnknown and IClassFactory at its primary address.
+// These interfaces give the same five methods different receiver types.
+// Clang records a single type at each indirect call target. Omit that
+// check only for these shared methods and the two JIT QueryInterface
+// overrides. Keep the lifecycle and interface-specific methods checked.
 //
 
-#define DEFINE_COMPONENT_METHODS(Name, Type, Owner, Query)              \
-static                                                                  \
-HRESULT                                                                 \
-STDAPICALLTYPE                                                          \
-Name##QueryInterface(                                                   \
-    _In_ Type Self,                                                     \
-    _In_ REFIID InterfaceId,                                            \
-    _COM_Outptr_ PVOID *Interface                                       \
-    )                                                                   \
-{                                                                       \
-    return Query(Owner, InterfaceId, Interface);                        \
-}                                                                       \
-                                                                        \
-static                                                                  \
-ULONG                                                                   \
-STDAPICALLTYPE                                                          \
-Name##AddRef(                                                           \
-    _In_ Type Self                                                      \
-    )                                                                   \
-{                                                                       \
-    return ComponentAddRef(Owner);                                      \
-}                                                                       \
-                                                                        \
-static                                                                  \
-ULONG                                                                   \
-STDAPICALLTYPE                                                          \
-Name##Release(                                                          \
-    _In_ Type Self                                                      \
-    )                                                                   \
-{                                                                       \
-    return ComponentRelease(Owner);                                     \
-}                                                                       \
-                                                                        \
-static                                                                  \
-HRESULT                                                                 \
-STDAPICALLTYPE                                                          \
-Name##CreateInstance(                                                   \
-    _In_ Type Self,                                                     \
-    _In_opt_ PIUNKNOWN OuterUnknown,                                    \
-    _In_ REFIID InterfaceId,                                            \
-    _COM_Outptr_ PVOID *Interface                                       \
-    )                                                                   \
-{                                                                       \
-    return ComponentCreateInstance(Owner, OuterUnknown,                 \
-                                   InterfaceId, Interface);             \
-}                                                                       \
-                                                                        \
-static                                                                  \
-HRESULT                                                                 \
-STDAPICALLTYPE                                                          \
-Name##LockServer(                                                       \
-    _In_ Type Self,                                                     \
-    _In_ BOOL Lock                                                      \
-    )                                                                   \
-{                                                                       \
-    return ComponentLockServer(Owner, Lock);                            \
-}
-
-#define COMPONENT_METHODS(Name)                                         \
-    Name##QueryInterface,                                               \
-    Name##AddRef,                                                       \
-    Name##Release,                                                      \
-    Name##CreateInstance,                                               \
-    Name##LockServer
+#ifdef __clang__
+#define PH_COMPONENT_SHARED_METHOD __attribute__((no_sanitize("function")))
+#else
+#define PH_COMPONENT_SHARED_METHOD
+#endif
 
 typedef union _COMPONENT_VTBL {
     IUNKNOWN_VTBL UnknownVtbl;

@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Exercise typed component callbacks through the public C interfaces.
-    Keep calls indirect so function-type sanitizers check the vtable slots.
+    Exercise shared component callbacks through the public C interfaces.
+    Verify pointer identity, reference counts and lifecycle dispatch.
 
 --*/
 
@@ -66,8 +66,8 @@ main(
     CHECK(Same->Vtbl->Release(Same) == 1);
 
     //
-    // All views of one component share a reference count and return the
-    // same IUnknown. A factory view alone keeps the keys object alive.
+    // Both base interfaces retain the original address. The factory
+    // reference alone keeps the keys object alive.
     //
 
     CHECK(Keys->Vtbl->QueryInterface(Keys, &IID_PERFECT_HASH_IUNKNOWN,
@@ -78,6 +78,8 @@ main(
     CHECK(View->Vtbl->QueryInterface(View, &IID_PERFECT_HASH_IUNKNOWN,
                                      PPV(&Identity)) == S_OK);
     CHECK(Identity == Unknown);
+    CHECK((PVOID)Keys == (PVOID)Unknown);
+    CHECK((PVOID)Keys == (PVOID)View);
     CHECK(Keys->Vtbl->Release(Keys) == 3);
     CHECK(Identity->Vtbl->Release(Identity) == 2);
     CHECK(Unknown->Vtbl->Release(Unknown) == 1);
