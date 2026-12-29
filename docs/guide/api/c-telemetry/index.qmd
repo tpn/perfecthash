@@ -26,11 +26,11 @@ Like [`PhDict.h`](../c-dict-and-string/index.qmd#sec-phdict-status), `PhTelemetr
 | `PH_TELEMETRY_SUCCESS` | `0` | Operation succeeded. | Normal return |
 | `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), `Workers > 64`, or insufficient output capacity. | `ValueError` |
 | `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, ELF64, or PE32+ image, or missing `PhWinHookAgentAttach` export. | `ValueError` |
-| `PH_TELEMETRY_NO_MEMORY` | `-3` | Heap, `VirtualAlloc`, or thread-local storage allocation failed. | `MemoryError` |
+| `PH_TELEMETRY_NO_MEMORY` | `-3` | Allocation failed or the index string table would exceed `UINT32_MAX` bytes. | `MemoryError` |
 | `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing AVX2 on x64 or insufficient access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
 | `PH_TELEMETRY_BUILD_FAILED` | `-5` | `CompactPilot` solve or ordinal verification failed. | `RuntimeError` |
 | `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | OS- or architecture-specific routine called on an unsupported build, `ENTRY_EXIT` timing requested at attach or via `PhTelemetrySetWinLiveHookConfig` when user-mode hardware-enforced shadow stacks are enabled, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
-| `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
+| `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), the page count exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
 | `PH_TELEMETRY_NO_EPOCH` | `-8` | Requested zero-based epoch index has not retired yet. | `None` from `poll_epoch()`, or `IndexError` |
 | `PH_TELEMETRY_INVALID_ORDINAL` | `UINT32_MAX` | Sentinel returned when an address does not match an indexed function. | `INVALID_ORDINAL` (`0xFFFFFFFF`) |
 
@@ -244,7 +244,7 @@ PhTelemetryCloseScopeFile(
 | `Path` | In | NUL-terminated | No | Destination or source UTF-8 file path. `PhTelemetryWriteScopeFile` stages a sibling temporary file and renames atomically. |
 | `Header` | In | 1 | No | Supplies `Flags`, `EpochPeriodNs`, `NumberOfFunctions`, `NumberOfModules`, `NumberOfEpochs`, `EpochEncoding`, `StringsSize`, and `TargetArch`. The writer computes `Magic`, `Version`, section offsets, `EpochsDataSize`, and zeros `Reserved`. |
 | `Modules` | In | `Header->NumberOfModules` | No | Module descriptors validated against `NumberOfFunctions` and `StringsSize`. |
-| `Functions` | In | `Header->NumberOfFunctions` | No | Function descriptors in canonical ordinal order. Make each module’s `FirstFuncOrdinal` and `FunctionCount` agree with the ordinals assigned by `ModuleIndex`. The C routines check bounds. The Python reader also rejects mismatched ranges. |
+| `Functions` | In | `Header->NumberOfFunctions` | No | Function descriptors in canonical ordinal order. Make each module's `FirstFuncOrdinal` and `FunctionCount` agree with the ordinals assigned by `ModuleIndex`. The C routines check bounds. The Python reader also rejects mismatched ranges. |
 | `Epochs` | In | `Header->NumberOfEpochs` | Only when `NumberOfEpochs == 0` | Per-epoch timing and metric records. The writer recomputes `ActiveFunctions`, `TotalEvents`, `DataRelOffset`, and `RecordCount` from `Counts`. |
 | `Counts` | In | `Header->NumberOfEpochs` pointers, each of `NumberOfFunctions` `uint32_t` words | Only when `NumberOfEpochs == 0` | Dense per-epoch count arrays; converted on the fly when `EpochEncoding == PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32`. |
 | `Strings` | In | `Header->StringsSize` bytes | No | NUL-terminated UTF-8 string arena (`Strings[0] == '\0'` and `Strings[StringsSize - 1] == '\0'`). |
@@ -851,7 +851,7 @@ PhTelemetryFreeEdges(
 
 | Parameter | Dir | Null | Effect |
 |:---|:---|:---|:---|
-| `Session` | Inout | No | Reserve the session exclusively during ingestion. A valid file with no samples leaves the session’s sampling flags unchanged. When `PERF_SAMPLE_TIME` is present and `Session`'s `EpochPeriodNs > 0`, non-empty windows retire automatically in timestamp order; otherwise call `PhTelemetrySessionRotateEpoch` afterward. |
+| `Session` | Inout | No | Reserve the session exclusively during ingestion. A valid file with no samples leaves the session's sampling flags unchanged. When `PERF_SAMPLE_TIME` is present and `Session`'s `EpochPeriodNs > 0`, non-empty windows retire automatically in timestamp order; otherwise call `PhTelemetrySessionRotateEpoch` afterward. |
 | `Path` | In | No | Seekable, uncompressed `PERFILE2` `perf.data` recording with a uniform `perf_event_attr` sample layout and no `PERF_SAMPLE_READ` (compressed `PERF_RECORD_COMPRESSED` records return `PH_TELEMETRY_NOT_IMPLEMENTED`). |
 | `ModulePath` | In | Yes | `NULL` matches raw process VAs. A valid local little-endian ELF64 path translates matching executable `PERF_RECORD_MMAP`/`MMAP2` segments to link-time VAs (following `PERF_RECORD_FORK` parent mappings; multi-process recordings require `PERF_SAMPLE_TID`). A bare module name with no local file translates to file offsets. |
 | `Workers` | In | n/a | `1 .. 64` parallel parser threads (`0` selects `1`). Worker-local edge hash tables merge and sort deterministically so `*Edges` order and totals never depend on thread scheduling. |
@@ -1102,6 +1102,8 @@ PhTelemetryPlanArm64PrologueHook(
 : `PhTelemetryPlanArm64PrologueHook` parameters. {#tbl-telemetry-arm64-planner-params}
 
 All three addresses must be four-byte aligned. Check for `PH_TELEMETRY_SUCCESS` and then `PH_HOOK_SKIP_NONE` before using the first `RelocatedBytes` bytes of `RelocatedCode`. Long jumps and some expanded literal loads use X16 as scratch. The live agent checks the entire function before patching it.
+
+Only the portable preview can select a 16-byte entry patch. The live ARM64 agent needs a single four-byte branch to a slot within A64 branch range (about ±128 MiB). If the slot is out of range, the agent reports `PH_HOOK_SKIP_NO_SLAB`.
 
 For example, with a leading BTI and an in-range slot, the planner sets `PatchOffset` to 4 and displaces one four-byte instruction. See `tests/PhTelemetry/WinDisasmArm64Tests.c` for the branch range and short-buffer cases.
 

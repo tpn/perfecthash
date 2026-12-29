@@ -194,7 +194,9 @@ PhWinHookEnter(
             }
             //
             // Two TEBs can hash to the same stripe. Only its owner writes
-            // there. Fall through to the shared bank for collisions.
+            // there. Colliders increment the shared bank independently.
+            //
+            // Fall through.
             //
         default:
             if (!InterlockedIncrement((PLONG)&Bank->Counts[Ordinal])) {

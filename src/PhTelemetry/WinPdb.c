@@ -1256,7 +1256,7 @@ BOOL
     _In_ DWORD Two,
     _In_ DWORD Three,
     _In_ DWORD Flags,
-    _Out_ PWSTR FoundFile,
+    _Out_writes_(MAX_PATH + 1) PWSTR FoundFile,
     _In_opt_ PFINDFILEINPATHCALLBACKW Callback,
     _In_opt_ PVOID Context
     );
