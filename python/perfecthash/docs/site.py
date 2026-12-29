@@ -23,6 +23,11 @@ from perfecthash.advisor import (
 
 from .._repo import resolve_repo_root
 from ..dev.wasm_build import build_wasm_assets
+from .build_benchmarks_data import (
+    build_benchmarks_search_entries,
+    render_benchmarks_markdown_for_llms,
+    sync_benchmarks_assets,
+)
 from .build_research_catalog import (
     FORBIDDEN_PUBLIC_TERMS,
     build_research_search_entries,
@@ -98,6 +103,7 @@ _CURATED_TITLES = {
     "install.qmd": "Install and Build Profiles",
     "quickstart.qmd": "Five-Minute Quickstart",
     "advisor.qmd": "Interactive Configuration Advisor",
+    "benchmarks/index.qmd": "Benchmarks & SOTA Performance Explorer",
     "demo/index.qmd": (
         "Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)"
     ),
@@ -266,6 +272,13 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             f"[Research, Lineage & Novel Contributions]({base}/research/)"
         ),
         (
+            "- Cross-architecture CPU leaderboards (20 platforms), SIMD/HashKeys "
+            "scaling, multi-core & multi-GPU solving, 8-GPU CUDA CompactPilot vs. "
+            "cuco::static_map crossovers, head-to-head SOTA matrices, candid "
+            "engineering boundaries, and 14 real-world examples/ competitor "
+            f"matchups: [Benchmarks & SOTA Performance Explorer]({base}/benchmarks/)"
+        ),
+        (
             "- Engineering dispatches, deep-dive autopsies, and multi-agent "
             "retrospectives: "
             f"[PerfectHash Engineering Blog]({base}/blog/)"
@@ -289,6 +302,8 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
     for href, title, qmd_path in chapters:
         if href == "research/":
             body = render_research_markdown_for_llms(base)
+        elif href == "benchmarks/":
+            body = render_benchmarks_markdown_for_llms()
         else:
             chapter_base = (base + "/" + href).rsplit("/", 1)[0]
             body = _clean_qmd_for_llm(
@@ -310,6 +325,7 @@ _LANDING_OPEN_RE = re.compile(
     r"""<div\b[^>]*\bclass=["'][^"']*\bph-landing\b[^"']*["'][^>]*>"""
 )
 _RESEARCH_MOUNT_RE = re.compile(r"""<div\b[^>]*\bdata-ph-research\b[^>]*>""")
+_BENCHMARKS_MOUNT_RE = re.compile(r"""<div\b[^>]*\bdata-ph-benchmarks-hub\b[^>]*>""")
 _SEARCH_OPTIONS_RE = re.compile(
     r"""<script\b[^>]*\bid=["']quarto-search-options["'][^>]*>(.*?)</script>""",
     re.DOTALL,
@@ -362,6 +378,15 @@ def _agent_callout_html(rel_posix: str, prefix: str, raw: str) -> str:
             "<code>advisor-schema.json</code></a>, "
             f'or <a href="{prefix}llms.txt"><code>llms.txt</code></a> '
             "(or run <code>ph advise --format json</code>).\n"
+        )
+    elif rel_posix == "benchmarks/index.html":
+        body = (
+            "  <strong>Agents:</strong> For a token-efficient plain-text or "
+            "structured version of all benchmark tables, CPU/GPU fleets, SOTA "
+            "comparisons, and use-case matchups, fetch "
+            '<a href="data.json"><code>data.json</code></a>, '
+            f'<a href="{prefix}llms-full.txt"><code>llms-full.txt</code></a>, '
+            f'or <a href="{prefix}llms.txt"><code>llms.txt</code></a>.\n'
         )
     elif rel_posix == "demo/index.html":
         body = (
@@ -429,6 +454,12 @@ def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
         research_mount = _RESEARCH_MOUNT_RE.search(text, main.end())
         if research_mount:
             offset = research_mount.end()
+            return text[:offset] + note + text[offset:]
+
+    if rel_posix == "benchmarks/index.html":
+        bench_mount = _BENCHMARKS_MOUNT_RE.search(text, main.end())
+        if bench_mount:
+            offset = bench_mount.end()
             return text[:offset] + note + text[offset:]
 
     title = _TITLE_RE.search(text, main.end())
@@ -605,6 +636,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     _validate_safe_output_dir(output_abs)
     sync_advisor_assets()
     sync_research_catalog_files()
+    sync_benchmarks_assets()
     sync_diagram_assets(GUIDE_DIR)
     stage_blog_media(GUIDE_DIR)
     wasm_dir = GUIDE_DIR / "assets" / "wasm"
@@ -652,7 +684,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     (output_abs / "llms.txt").write_text(llms_txt, encoding="utf-8")
     (output_abs / "llms-full.txt").write_text(llms_full_txt, encoding="utf-8")
 
-    # Enrich Quarto search.json so all 4 /research/ sections are searchable
+    # Enrich Quarto search.json for /research/ and /benchmarks/ sections
     search_json_path = output_abs / "search.json"
     if search_json_path.is_file():
         raw_entries = json.loads(search_json_path.read_text(encoding="utf-8"))
@@ -663,10 +695,11 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
                 if not (
                     isinstance(entry, dict)
                     and str(entry.get("href", "")).split("#", 1)[0]
-                    == "research/index.html"
+                    in {"research/index.html", "benchmarks/index.html"}
                 )
             ]
             filtered_entries.extend(build_research_search_entries())
+            filtered_entries.extend(build_benchmarks_search_entries())
             search_json_path.write_text(
                 json.dumps(filtered_entries, indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
@@ -706,6 +739,11 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         output_abs / "benchmark" / "index.html",
         "../demo/",
         "Live Demo",
+    )
+    _write_redirect_stub(
+        output_abs / "benchmarks.html",
+        "benchmarks/",
+        "Benchmarks & SOTA Performance Explorer",
     )
     _write_redirect_stub(
         output_abs / "research.html",
@@ -752,6 +790,10 @@ def check_site(output_dir: Path) -> None:
         "assets/ph-advisor.css",
         "assets/ph-benchmark.js",
         "assets/ph-benchmark.css",
+        "assets/ph-benchmarks.js",
+        "assets/ph-benchmarks.css",
+        "assets/benchmarks-data.js",
+        "benchmarks/data.json",
         "assets/ph-image-lightbox.js",
         "assets/ph-tooltips.css",
         "assets/ph-tooltips.js",
@@ -798,6 +840,13 @@ def check_site(output_dir: Path) -> None:
     if "data-ph-benchmark" not in demo_page_html:
         raise RuntimeError(
             "demo/index.html is missing data-ph-benchmark mount container."
+        )
+    bench_hub_html = (output_abs / "benchmarks" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    if "data-ph-benchmarks-hub" not in bench_hub_html:
+        raise RuntimeError(
+            "benchmarks/index.html is missing data-ph-benchmarks-hub mount container."
         )
     research_page_html = (output_abs / "research" / "index.html").read_text(
         encoding="utf-8"
@@ -856,6 +905,7 @@ def check_site(output_dir: Path) -> None:
         (output_abs / "demo.html").resolve(),
         (output_abs / "benchmark.html").resolve(),
         (output_abs / "benchmark" / "index.html").resolve(),
+        (output_abs / "benchmarks.html").resolve(),
         (output_abs / "research.html").resolve(),
         (output_abs / "blog.html").resolve(),
         (output_abs / "documentation" / "index.html").resolve(),
@@ -967,6 +1017,8 @@ def check_site(output_dir: Path) -> None:
     public_scan_targets = [
         *all_html_files,
         output_abs / "assets" / "research-data.js",
+        output_abs / "assets" / "benchmarks-data.js",
+        output_abs / "benchmarks" / "data.json",
         output_abs / "search.json",
         output_abs / "llms.txt",
         output_abs / "llms-full.txt",
@@ -993,12 +1045,15 @@ def check_site(output_dir: Path) -> None:
 def sync_assets() -> None:
     target = sync_advisor_assets()
     cat_path, js_path = sync_research_catalog_files()
+    b_json, b_js = sync_benchmarks_assets()
     diagrams = sync_diagram_assets(GUIDE_DIR)
     staged_blog = stage_blog_media(GUIDE_DIR)
     print(
         f"Synced {target.relative_to(REPO_ROOT)}, "
         f"{cat_path.relative_to(REPO_ROOT)}, "
         f"{js_path.relative_to(REPO_ROOT)}, "
+        f"{b_json.relative_to(REPO_ROOT)}, "
+        f"{b_js.relative_to(REPO_ROOT)}, "
         f"{len(diagrams)} diagram partials, and "
         f"{len(staged_blog)} blog media files"
     )

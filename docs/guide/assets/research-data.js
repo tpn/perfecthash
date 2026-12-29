@@ -14,7 +14,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "foundations": {
       "eyebrow": "Prior-Art Foundations & Cross-Hardware Empirical Synthesis",
       "title": "What PerfectHash Builds Upon",
-      "subtitle_html": "How PerfectHash adapts six proven results from algorithms and systems research while stripping away integer divisions, byte-at-a-time loops, and multi-millisecond JIT passes. Start with the plain-English lookup task primer below, explore the heat-mapped cross-hardware SOTA benchmark table, and inspect the six core pillars underneath the engine."
+      "subtitle_html": "How PerfectHash adapts six proven results from algorithms and systems research while stripping away integer divisions, byte-at-a-time loops, and multi-millisecond JIT passes. Start with the plain-English lookup task primer below, explore the heat-mapped cross-hardware SOTA benchmark table (also charted interactively alongside CPU/GPU fleets and <code>examples/</code> matchups in the <a href=\"../benchmarks/\">Benchmarks Hub</a>), and inspect the six core pillars underneath the engine."
     },
     "novel": {
       "eyebrow": "First-Party Research & Microarchitectural Engineering (No Known Prior Art)",

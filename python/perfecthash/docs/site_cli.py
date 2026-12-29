@@ -59,11 +59,42 @@ def register_site_commands(app: typer.Typer) -> None:
 
     @app.command("sync")
     def sync() -> None:
-        """Regenerate the advisor, research and diagram assets without rendering."""
+        """Regenerate advisor, research, benchmarks and diagram assets."""
         from . import site
 
         with _report_errors():
             site.sync_assets()
+
+    @app.command("sync-benchmarks")
+    def sync_benchmarks(
+        benchmarks_repo: Annotated[
+            Path | None,
+            typer.Option(
+                help="Path to local perfecthash-benchmarks repository checkout."
+            ),
+        ] = None,
+        git_ref: Annotated[
+            str,
+            typer.Option(
+                help=(
+                    "Git ref inside perfecthash-benchmarks "
+                    "(empty string reads working tree)."
+                )
+            ),
+        ] = "origin/main",
+    ) -> None:
+        """Ingest datasets from perfecthash-benchmarks into benchmarks/data.json."""
+        from .build_benchmarks_data import (
+            DEFAULT_BENCHMARKS_REPO,
+            sync_benchmarks_from_repo,
+        )
+
+        with _report_errors():
+            repo = benchmarks_repo or DEFAULT_BENCHMARKS_REPO
+            json_path, js_path = sync_benchmarks_from_repo(
+                repo, git_ref=git_ref or None
+            )
+            typer.echo(f"Synced benchmarks data to {json_path} and {js_path}")
 
     @app.command("stage-assets")
     def stage_assets(
