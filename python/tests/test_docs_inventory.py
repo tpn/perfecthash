@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 import perfecthash
-from perfecthash.cli import app
 from perfecthash.docs import inventory, site
 from perfecthash.docs.research_tooltips import RESEARCH_TOOLTIPS
 
@@ -46,7 +46,9 @@ def _assert_no_checkout_paths(node: Any, root: Path) -> None:
 
 
 @pytest.fixture(scope="module")
-def catalog() -> dict[str, Any]:
+def catalog(
+    app: typer.Typer,
+) -> dict[str, Any]:
     result = runner.invoke(app, ["docs", "inventory"])
     assert result.exit_code == 0, result.output
     data: dict[str, Any] = json.loads(result.stdout)
@@ -66,7 +68,7 @@ def catalog() -> dict[str, Any]:
 
 @pytest.mark.parametrize("surface", ["all", *inventory.SURFACES])
 def test_inventory_files_match_stdout(
-    catalog: dict[str, Any], surface: str, tmp_path: Path
+    app: typer.Typer, catalog: dict[str, Any], surface: str, tmp_path: Path
 ) -> None:
     out = tmp_path / "inventories" / f"{surface}.json"
     result = runner.invoke(
@@ -232,7 +234,9 @@ def test_binding_contracts(catalog: dict[str, Any]) -> None:
     assert "PH_ONLINE_JIT_CONTEXT" in rust["PhOnlineJitOpen"]["signature"]
 
 
-def test_check_api_enforces_complete_identifiers(tmp_path: Path) -> None:
+def test_check_api_enforces_complete_identifiers(
+    app: typer.Typer, tmp_path: Path
+) -> None:
     args = ["docs", "check-api", "--guide-dir", str(tmp_path)]
     result = runner.invoke(app, args)
     assert result.exit_code == 0 and "Warning" in result.stderr

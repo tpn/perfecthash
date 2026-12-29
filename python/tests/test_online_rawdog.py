@@ -10,6 +10,7 @@ from perfecthash.online import (
     OnlineLibraryNotFoundError,
     build_rawdog_jit_table,
     find_default_rawdog_jit_library_path,
+    rawdog_jit,
 )
 from perfecthash.online.jit import _candidate_roots
 
@@ -28,6 +29,34 @@ def test_candidate_roots_include_repo_root(monkeypatch: pytest.MonkeyPatch) -> N
     assert roots[0] == expected_root
     assert (roots[0] / "pyproject.toml").is_file()
     assert (roots[0] / "python" / "perfecthash").is_dir()
+
+
+@requires_native_library
+def test_rawdog_layout_defaults() -> None:
+    keys = list(range(33))
+    with build_rawdog_jit_table(keys) as table:
+        assert table.hash_function == GoodHashFunction.XorShiftMultiplyRX
+        assert table.index_many(keys) == keys
+    with build_rawdog_jit_table(keys, bipartite=True) as table:
+        assert table.index_many(keys) == keys
+    with build_rawdog_jit_table(keys[1:], fast_range=False) as table:
+        assert table.index_many(keys[1:]) == keys[:-1]
+    with pytest.raises(RuntimeError, match="0xE004038F"):
+        build_rawdog_jit_table(keys, fast_range=False)
+
+
+@requires_native_library
+def test_rawdog_legacy_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    library = rawdog_jit._load_library()
+    monkeypatch.setattr(rawdog_jit, "_load_library", lambda _: library)
+    monkeypatch.setattr(library, "PhOnlineRawdogCreateTable32Ex", None)
+    keys = list(range(1, 33))
+    with build_rawdog_jit_table(keys, keys_are_sorted=True) as table:
+        assert table.index_many(keys) == list(range(len(keys)))
+    with pytest.raises(ValueError, match="ascending"):
+        build_rawdog_jit_table(reversed(keys), keys_are_sorted=True)
+    with pytest.raises(NotImplementedError, match="extended create flags"):
+        build_rawdog_jit_table(keys, fast_range=True)
 
 
 @requires_native_library

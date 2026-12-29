@@ -705,6 +705,8 @@ def _find_core_wasm_and_node() -> tuple[Path, str] | None:
     if env_wasm and Path(env_wasm).is_file():
         core_wasm = Path(env_wasm)
     else:
+        core_wasm = Path(__file__).resolve().parent / "_wasm" / "perfecthash-core.wasm"
+    if not core_wasm.is_file():
         repo_root = Path(__file__).resolve().parents[2]
         core_wasm = (
             repo_root / "docs" / "guide" / "assets" / "wasm" / "perfecthash-core.wasm"
@@ -1140,7 +1142,7 @@ def pack_wasm_bundle(
 
     keys, width = load_keys_file(input_path, key_size_bytes=key_size_bytes)
     hash_id = _HASH_TO_ID[hash_function]
-    flags = _LAYOUT_FLAGS[layout]
+    flags = _LAYOUT_FLAGS[layout] if algorithm == "chm01" else 0
 
     runtime = _find_core_wasm_and_node()
     if runtime is not None:

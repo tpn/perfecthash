@@ -8,7 +8,9 @@ The page has three parts.
 2. Eight subsystem sections each explain what a group of flags controls, how to choose among them and what to avoid, then tabulate the combinations the validator accepts or rejects.
 3. The [flag finder](#sec-flags-finder) lists every flag in one filterable table. The filter state lives in the URL, so a filtered view can be bookmarked or shared.
 
-Most tables need no flags at all. `PerfectHashCreate <keys> <out> Chm01 MultiplyShiftRX And 0` picks the dimensions, solves in parallel on every logical processor, verifies the result, writes the generated sources and tests them. Start there and add a flag only when a section below gives you a reason.
+Start with `ph create <keys> <out>` to generate a table with the Python defaults. The equivalent native command is `PerfectHashCreate <keys> <out> Chm01 XorShiftMultiplyRX And 0 --UseFastRange`. It picks the dimensions, solves in parallel on every logical processor, verifies the result, writes the generated sources and tests them.
+
+The native tools still select the classic power-of-two layout when you omit layout flags. The online C API does the same for a zero CHM flag mask. Use `--no-fast-range` or `--disable-fast-range` with `ph` to make that choice explicit.
 
 Each rejected combination names the `HRESULT` the tool prints. Every code links to its row in the [status and error code catalog](errors.qmd).
 
@@ -22,17 +24,17 @@ The four forms below build a FastRange table over one set of 32-bit keys with a 
 
 ```bash
 PerfectHashCreate ./keys/Ids.keys ./out \
-    Chm01 MultiplyShiftRX And 0 \
+    Chm01 XorShiftMultiplyRX And 0 \
     --UseFastRange --MaxSolveAttempts=4096
 ```
 
-One keys file in, one table out. The output lands in `./out/Ids_Chm01_MultiplyShiftRX_And/`.
+One keys file in, one table out. The output lands in `./out/Ids_Chm01_XorShiftMultiplyRX_And/`.
 
 ## PerfectHashBulkCreate
 
 ```bash
 PerfectHashBulkCreate ./keys ./out \
-    Chm01 MultiplyShiftRX And 0 \
+    Chm01 XorShiftMultiplyRX And 0 \
     --UseFastRange --MaxSolveAttempts=4096 \
     --SkipTestAfterCreate --Quiet
 ```
@@ -42,17 +44,15 @@ The first argument is a directory. The tool creates one table for each `.keys` f
 ## Python (`ph`)
 
 ```bash
-ph create ./keys/Ids.keys ./out \
-    --hash-function MultiplyShiftRX \
-    --fast-range --max-solve-attempts 4096
+ph create "$PWD/keys/Ids.keys" "$PWD/out" --max-solve-attempts 4096
 
-# Print the native command line without running it.
-ph create ./keys/Ids.keys ./out \
-    --hash-function MultiplyShiftRX \
-    --fast-range --max-solve-attempts 4096 --emit-c-argv
+# Print the native command without running it.
+ph create "$PWD/keys/Ids.keys" "$PWD/out" --max-solve-attempts 4096 --emit-c-argv
 ```
 
-`ph create` and `ph bulk-create` validate the request, then run the native binary. `--algorithm` defaults to `Chm01`, `--maximum-concurrency` defaults to `0` and the mask is always `And`. `--emit-c-argv` prints the native argument vector, quoted for a shell, and exits. `--dry-run` prints the command the wrapper would run. The wrapper exposes the common flags in lowercase with hyphens. Flags it does not expose are available only through the native tools. See the [`ph` reference](python.qmd#sec-python-cli).
+`ph create` and `ph bulk-create` validate the request, then run the native binary. Both default to `--algorithm Chm01`, `--hash-function XorShiftMultiplyRX`, `--fast-range` and `--maximum-concurrency 0`. The mask is always `And`.
+
+Use `--emit-c-argv` to print the translated arguments or `--dry-run` to include the resolved executable path. Run the native tools directly for flags outside the [Python CLI](python.qmd#sec-python-cli).
 
 ## C (online API)
 
@@ -83,10 +83,10 @@ BuildFastRangeTable(
         Result = PhOnlineJitSetMaxSolveAttempts(Context, 4096);
     }
 
-    /* Chm01 MultiplyShiftRX And --UseFastRange */
+    /* Chm01 XorShiftMultiplyRX And --UseFastRange */
     if (Result == 0) {
         Result = PhOnlineJitCreateTable32Ex(Context,
-                                            PhOnlineJitHashMultiplyShiftRX,
+                                            PhOnlineJitHashXorShiftMultiplyRX,
                                             Keys,
                                             NumberOfKeys,
                                             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
@@ -117,6 +117,27 @@ BuildFastRangeTable(
 The online API has no command line. Each flag family maps to a `PhOnlineJitSet*` call on the context or to a bit in the `Flags` argument of `PhOnlineJitCreateTable32Ex`. Nothing is written to disk. Failures are normalized to failure `HRESULT` values, as described in [how the online API normalizes results](errors.qmd#sec-errors-online-normalization).
 
 :::
+
+### Choosing defaults with `ph` {#sec-flags-python-defaults}
+
+The Python CLI adjusts the default hash and layout to fit the selected solver. It rejects incompatible explicit options. For example, fixed-seed contraction selects classic sizing and rejects `--fast-range`.
+
+| Options for `ph create` or `ph bulk-create` | Hash when omitted | Layout when omitted |
+|---|---|---|
+| Binary input with no options or text with `--key-size-bytes 4` | `XorShiftMultiplyRX` | FastRange |
+| `--key-size-bytes 8` or text of unknown width | `MultiplyShiftRX` | FastRange |
+| `--no-fast-range` or `--disable-fast-range` | `XorShiftMultiplyRX` | Classic power of two |
+| `--bipartite` alone | `XorShiftMultiplyRX` | Bipartite power of two |
+| `--graph-impl 1` or `--graph-impl 2` | `XorShiftMultiplyRX` | Classic power of two |
+| 8-byte or auto-width text input with `--disable-implicit-key-downsizing` | `MultiplyShiftRX` | Classic power of two |
+| `--use-key-delta-pre-filter` with [windowed ranking](#sec-flags-search-when) | `MultiplyShiftRX` | Classic power of two |
+| `--algorithm Chm02 --use-fixed-seed1-contraction` (`create` only) | `MultiplyShiftRX` | Classic power of two |
+
+: Python offline defaults. {#tbl-flags-python-defaults}
+
+`ph build-online` verifies an in-memory table. With no algorithm or CHM options it chooses CompactPilot (`--algorithm pilot_mphf`). Either FastRange opt-out leaves CompactPilot unchanged. Use `--algorithm chm01` to get `XorShiftMultiplyRX` and FastRange, or `--algorithm chm01 --no-fast-range` for classic sizing.
+
+For raw keys, `ph wasm pack` uses the same CHM defaults. Select `--layout classic`, `--no-fast-range` or `--disable-fast-range` for classic sizing. See [WebAssembly bundles](python.qmd#sec-python-wasm) for the other layouts and input formats.
 
 ### Positional arguments {#sec-flags-positional}
 
@@ -190,7 +211,8 @@ Several spellings are aliases, and several flags turn on others.
 |---|---|---|
 | `MaximumConcurrency` | `--maximum-concurrency` | `PhOnlineJitSetMaxConcurrency` |
 | `--UseBipartiteGraph` | `--bipartite` | `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` |
-| `--UseFastRange` | `--fast-range` | `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` |
+| `--UseFastRange` | `--fast-range` (CHM default) | `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` |
+| Omit both layout flags | `--no-fast-range` or `--disable-fast-range` alone | Clear both CHM layout bits |
 | `--FastRangeBank1Ratio`, `--FastRangeBank2Ratio`, `--FastRangeAsymmetryPreset` | `--fast-range-bank1-ratio`, `--fast-range-bank2-ratio`, `--fast-range-asymmetry-preset` | `PhOnlineJitSetFastRangeOptions(Context, Bank1Ratio, Bank2Ratio, Preset)` |
 | `--UseCacheSkew`, `--DisableCacheSkew` | `--use-cache-skew`, `--disable-cache-skew` | `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW` |
 | `--MaxSolveAttempts` | `--max-solve-attempts` | `PhOnlineJitSetMaxSolveAttempts` (default 4,096) |
@@ -219,11 +241,11 @@ A CHM table stores one small integer per graph vertex. A lookup hashes the key t
 | Asymmetric FastRange | `--FastRangeAsymmetryPreset`, `--FastRangeBank1Ratio`, `--FastRangeBank2Ratio`, `--FastRangeBank1Elements`, `--FastRangeBank2Elements` | Two unequal banks | Multiply-high |
 | Fixed | `--TableElements=V` | Exactly V | Follows the layout |
 
-: Layouts and the flags that select them. {#tbl-flags-layouts}
+: Layouts and the native flags that select them. {#tbl-flags-layouts}
 
 ### Choosing a layout {#sec-flags-layout-when}
 
-Small static tables need no layout flag. Up to about 16,384 nonzero keys the whole classic table sits in the first cache levels, and a power-of-two mask gives the lowest scalar latency.
+For a small static table, try the classic layout by omitting native layout flags or passing `--no-fast-range` to `ph create`. Up to about 16,384 nonzero keys the whole classic table sits in the first cache levels, and a power-of-two mask gives the lowest scalar latency.
 
 Above about 16,384 keys, and whenever the key count sits just above a power of two, [`--UseFastRange`]{.ph-term-tip data-ph-tip="fastrange"} is the general choice. A classic table for 65,537 keys needs 262,144 vertices of 4 bytes each, which is 1,024 KiB. One key fewer needs 256 KiB. FastRange grows smoothly at about 2.10 vertices per key, keeps 16-bit entries up to 65,536 keys, and holds 65,537 keys in about 538 KiB.
 
@@ -256,6 +278,8 @@ A downstream consumer that needs an exact element count, such as a hardware ROM 
 #### A fixed vertex count
 
 `--TableElements=V` matches the vertex count of a prior table, for example to compare two hash functions at identical dimensions. It can also enlarge a table for a clustered key set that solves slowly. When a search fails on such a key set, the tool suggests this itself: a larger power of two for the classic layout, a larger `--TableElements` for symmetric FastRange, or larger banks for an explicit split.
+
+To fix the size of a classic table with `ph create`, pass a power of two such as `--table-elements 65536 --no-fast-range`. For a count of 16, or 32 with 16-bit entries enabled, the Python CLI automatically selects classic sizing. With FastRange, the [bank alignment rules](#sec-flags-layout-combinations) apply even when the supplied count is a power of two.
 
 Two flags help when you sweep sizes. `--ClampNumberOfEdges` keeps the edge count at the next power of two that covers the keys while the vertex count grows. `--IncludeNumberOfTableElementsInOutputPath` keeps outputs for different sizes in separate directories.
 

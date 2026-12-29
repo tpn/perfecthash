@@ -1401,6 +1401,8 @@ def _build_snippets(
     elif bipartite or (compact_pilot and key_domain != "u32-nonzero"):
         c_flags.append("--UseBipartiteGraph")
         ph_flags.append("--bipartite")
+    else:
+        ph_flags.append("--no-fast-range")
     if is_64:
         c_flags.append("--KeySizeInBytes=8")
         ph_flags.append("--key-size-bytes 8")
@@ -1525,6 +1527,8 @@ def _build_snippets(
                 py_flags.append("--fast-range")
             elif bipartite:
                 py_flags.append("--bipartite")
+            else:
+                py_flags.append("--no-fast-range")
         if is_64 or wide_pilot:
             py_flags.append("--key-size-bytes 8")
         if probe_pattern == "vector-batch" or key_count >= 250_000:
@@ -1785,6 +1789,8 @@ def _build_snippets(
             py_kwargs.append("fast_range=True")
         elif bipartite:
             py_kwargs.append("bipartite=True")
+        else:
+            py_kwargs.append("fast_range=False")
     if native_wide:
         py_kwargs.append("key_size_bytes=16")
         if compact_pilot:

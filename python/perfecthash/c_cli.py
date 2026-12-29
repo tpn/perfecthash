@@ -117,8 +117,13 @@ def render_create_command(
             "Set PERFECTHASH_CREATE_BINARY or pass --create-binary."
         )
 
+    # The native path parser needs a directory separator, even for "out".
     argv = render_create_c_argv(request)
-    argv[0] = str(resolved_binary)
+    argv[:3] = [
+        str(resolved_binary),
+        str(request.keys_path.absolute()),
+        str(request.output_dir.absolute()),
+    ]
     return argv
 
 
@@ -177,8 +182,13 @@ def render_bulk_create_command(
             "Set PERFECTHASH_BULK_CREATE_BINARY or pass --bulk-create-binary."
         )
 
+    # The native path parser needs a directory separator, even for "out".
     argv = render_bulk_create_c_argv(request)
-    argv[0] = str(resolved_binary)
+    argv[:3] = [
+        str(resolved_binary),
+        str(request.keys_dir.absolute()),
+        str(request.output_dir.absolute()),
+    ]
     return argv
 
 

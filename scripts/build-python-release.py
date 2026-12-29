@@ -6,6 +6,7 @@ import csv
 import os
 import platform
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -14,6 +15,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 PACKAGE_DISTRIBUTION_NAME = "tpn-perfecthash"
+_VERSION_PATTERN = re.compile(
+    r"^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$"
+)
 
 
 def run(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
@@ -118,6 +122,8 @@ def smoke_test_wheel(
         ph_exe = venv_dir / ("Scripts/ph.exe" if sys.platform == "win32" else "bin/ph")
 
         excluded = {
+            "PH_WASM_CORE_PATH",
+            "PH_WASM_NODE",
             "PYTHONHOME",
             "PYTHONOPTIMIZE",
             "PYTHONPATH",
@@ -147,8 +153,20 @@ def smoke_test_wheel(
             "-c",
             f"import perfecthash; assert perfecthash.__version__ == {version!r}",
         )
-        smoke(ph_exe, "--version")
+        for name in ("ph", PACKAGE_DISTRIBUTION_NAME, "perfecthash"):
+            executable = ph_exe.with_name(name + ph_exe.suffix)
+            output = subprocess.check_output(
+                [executable, "--version"], env=smoke_env, text=True
+            )
+            if output.strip() != f"ph {version}":
+                raise RuntimeError(f"Unexpected {name} --version: {output!r}")
         smoke(ph_exe, "--help")
+        for command in ("dev", "docs"):
+            result = subprocess.run(
+                [ph_exe, command, "--help"], env=smoke_env, capture_output=True
+            )
+            if result.returncode != 2:
+                raise RuntimeError(f"Expected an unknown command for ph {command}")
         smoke(
             ph_exe,
             "create",
@@ -158,6 +176,9 @@ def smoke_test_wheel(
             "MultiplyShiftR",
             "--dry-run",
         )
+        expected_core = root_dir / "docs/guide/assets/wasm/perfecthash-core.wasm"
+        if not expected_core.is_file():
+            expected_core = root_dir / "python/perfecthash/_wasm/perfecthash-core.wasm"
         smoke(
             python_exe,
             "-c",
@@ -165,9 +186,13 @@ def smoke_test_wheel(
 import subprocess
 import sys
 from array import array
+from pathlib import Path
 from perfecthash import build_table
 from perfecthash.c_cli import find_default_create_binary_path, _augment_subprocess_env
 from perfecthash.discovery import package_native_root
+core = package_native_root().with_name("_wasm") / "perfecthash-core.wasm"
+assert core.read_bytes().startswith(b"\\x00asm"), core
+assert core.read_bytes() == Path(sys.argv[2]).read_bytes(), core
 binary = find_default_create_binary_path()
 assert binary and binary.is_relative_to(package_native_root())
 # With no arguments the native CLI prints usage and returns an error code.
@@ -191,11 +216,25 @@ if sys.argv[1] == "1":
         assert table.index_many([1]) == [table.index(1)]
 """,
             "1" if expect_llvm else "0",
+            expected_core,
         )
         if sys.platform == "linux":
             # Exercise the CLI's guard-paged CSV buffers in the wheel.
             keys = Path(temporary) / "First.keys"
             keys.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
+            if shutil.which("node", path=smoke_env.get("PATH")):
+                # CompactPilot requires the packaged core, so the Python
+                # fallback cannot mask an incompatible WebAssembly module.
+                smoke(
+                    ph_exe,
+                    "wasm",
+                    "pack",
+                    keys,
+                    "--algorithm",
+                    "compact_pilot",
+                    "-o",
+                    Path(temporary) / "First.phwasm",
+                )
             output = Path(temporary) / "out"
             subprocess.run(
                 [
@@ -220,6 +259,19 @@ if sys.argv[1] == "1":
             if results != ["S_OK"]:
                 raise RuntimeError(f"Unexpected CLI results: {results}")
 
+            # The 33 adjacent pairs require 33 separating bits. Implicit
+            # downsizing cannot make this a 32-bit solver input.
+            wide = Path(temporary) / "Powers.txt"
+            wide.write_text("".join(f"{1 << i}\n" for i in range(34)), encoding="ascii")
+            smoke(
+                ph_exe,
+                "create",
+                wide,
+                Path(temporary) / "wide",
+                "--maximum-concurrency",
+                "1",
+            )
+
         if pytest:
             smoke(python_exe, "-m", "pip", "install", "pytest", "numpy")
             smoke(
@@ -233,9 +285,18 @@ if sys.argv[1] == "1":
             )
 
 
+def release_version(value: str) -> str:
+    version = re.sub(r"-rc\.?([0-9]+)$", r"rc\1", value.removeprefix("v"))
+    if not _VERSION_PATTERN.fullmatch(version):
+        raise argparse.ArgumentTypeError(
+            "expected a numeric --version such as v1.0.0 or v1.0.0rc0"
+        )
+    return version
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", required=True, type=release_version)
     parser.add_argument("--dist-dir", required=True, type=Path)
     parser.add_argument("--native-root", type=Path)
     parser.add_argument(
@@ -264,9 +325,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     root_dir = Path(__file__).resolve().parents[1]
-    version = args.version.removeprefix("v")
-    if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}", version):
-        raise SystemExit("error: expected a numeric --version such as v1.2.3")
+    version = args.version
     dist_dir = args.dist_dir.resolve()
     dist_dir.mkdir(parents=True, exist_ok=True)
 

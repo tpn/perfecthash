@@ -13,9 +13,9 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
-from perfecthash.cli import app
 from perfecthash.dev import (
     cfg_rvas,
     lint,
@@ -32,7 +32,7 @@ requires_repo = pytest.mark.skipif(
 runner = CliRunner()
 
 
-def test_tsa_blocks_check_and_round_trip(tmp_path: Path) -> None:
+def test_tsa_blocks_check_and_round_trip(app: typer.Typer, tmp_path: Path) -> None:
     path = tmp_path / "src" / "example.CUH"
     path.parent.mkdir()
     original = (
@@ -126,7 +126,9 @@ def _pe(*, plus: bool, extra: int, instrumented: bool = True) -> bytearray:
 
 
 @pytest.mark.parametrize(("plus", "extra"), [(False, 0), (True, 1), (False, 15)])
-def test_cfg_dump_formats(tmp_path: Path, plus: bool, extra: int) -> None:
+def test_cfg_dump_formats(
+    app: typer.Typer, tmp_path: Path, plus: bool, extra: int
+) -> None:
     path = tmp_path / "example.dll"
     path.write_bytes(_pe(plus=plus, extra=extra))
     args = ["dev", "cfg-rvas", "dump", str(path), "--format"]
@@ -157,7 +159,9 @@ def test_cfg_reject_invalid_pe_offsets_and_sizes(offset: int) -> None:
         cfg_rvas.parse_guard_table(bytes(image))
 
 
-def test_cfg_scan_skips_non_images_and_keeps_colliding_names(tmp_path: Path) -> None:
+def test_cfg_scan_skips_non_images_and_keeps_colliding_names(
+    app: typer.Typer, tmp_path: Path
+) -> None:
     nested = tmp_path / "nested"
     nested.mkdir()
     output = tmp_path / "keys"
@@ -239,7 +243,9 @@ def test_standalone_dev_modules_without_third_party_deps() -> None:
 
 
 @requires_repo
-def test_codegen_standalone_matches_cli_without_site_packages(tmp_path: Path) -> None:
+def test_codegen_standalone_matches_cli_without_site_packages(
+    app: typer.Typer, tmp_path: Path
+) -> None:
     blob = tmp_path / "blob.bin"
     blob.write_bytes(bytes(range(16)))
     source = tmp_path / "messages.c"
@@ -304,7 +310,7 @@ def test_codegen_standalone_matches_cli_without_site_packages(tmp_path: Path) ->
 
 @requires_repo
 def test_notice_and_wasm_standalone_entrypoints(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    app: typer.Typer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     wheel = tmp_path / "sample.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
@@ -352,7 +358,9 @@ def test_tsa_prunes_build_worktrees_and_vendored_sqlite(tmp_path: Path) -> None:
     assert changed == [good]
 
 
-def test_raw_cstrings_round_trip_and_orphan_detection(tmp_path: Path) -> None:
+def test_raw_cstrings_round_trip_and_orphan_detection(
+    app: typer.Typer, tmp_path: Path
+) -> None:
     comp = tmp_path / "src" / "CompiledPerfectHashTable"
     raw_dir = tmp_path / "src" / "PerfectHash"
     inc = tmp_path / "include" / "PerfectHash"

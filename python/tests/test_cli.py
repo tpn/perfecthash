@@ -72,7 +72,7 @@ def test_create_emit_c_argv_preserves_hash_function_name() -> None:
     assert result.exit_code == 0
     assert result.stdout.strip() == (
         "PerfectHashCreate keys/example.keys out Chm01 MultiplyShiftR "
-        "And 0 --DoNotTryUseHash16Impl --GraphImpl=3 "
+        "And 0 --DoNotTryUseHash16Impl --UseFastRange --GraphImpl=3 "
         "--MaxSolveTimeInSeconds=20"
     )
 
@@ -265,7 +265,7 @@ def test_bulk_create_emit_c_argv_preserves_hash_function_name() -> None:
     assert result.exit_code == 0
     assert result.stdout.strip() == (
         "PerfectHashBulkCreate keys out Chm01 MultiplyShiftR And 0 "
-        "--SkipTestAfterCreate --Quiet"
+        "--SkipTestAfterCreate --Quiet --UseFastRange"
     )
 
 
@@ -527,7 +527,8 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
     assert captured_kwargs["prefetch"] is False
     assert captured_kwargs["deep_prefetch_batch"] is False
     assert (
-        captured_kwargs["hash_function"] == perfecthash.GoodHashFunction.Mulshrolate2RX
+        captured_kwargs["hash_function"]
+        == perfecthash.GoodHashFunction.XorShiftMultiplyRX
     )
 
     captured_kwargs.clear()
@@ -542,5 +543,152 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
     )
     assert captured_kwargs["algorithm"] == TableAlgorithm.Chm01
     assert (
-        captured_kwargs["hash_function"] == perfecthash.GoodHashFunction.Mulshrolate2RX
+        captured_kwargs["hash_function"]
+        == perfecthash.GoodHashFunction.XorShiftMultiplyRX
     )
+
+    for opt_out in ("--no-fast-range", "--disable-fast-range"):
+        for flags, expected in (
+            ([], TableAlgorithm.PilotMphf),
+            (["--algorithm", "pilot_mphf"], TableAlgorithm.PilotMphf),
+            (["--algorithm", "PilotMphf"], TableAlgorithm.PilotMphf),
+            (["--algorithm", "CompactPilot"], TableAlgorithm.PilotMphf),
+            (["--algorithm", "Chm01"], TableAlgorithm.Chm01),
+            (["--hash-function", "MultiplyShiftR"], TableAlgorithm.Chm01),
+        ):
+            captured_kwargs.clear()
+            runner.invoke(app, ["build-online", str(oor_keys), *flags, opt_out])
+            assert captured_kwargs["algorithm"] == expected
+            assert captured_kwargs["fast_range"] is False
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize(
+    "options,expected_hash,fast_range",
+    [
+        ("", "XorShiftMultiplyRX", True),
+        ("--fast-range", "XorShiftMultiplyRX", True),
+        ("--no-fast-range", "XorShiftMultiplyRX", False),
+        ("--disable-fast-range --table-elements 128", "XorShiftMultiplyRX", False),
+        ("--table-elements 32", "XorShiftMultiplyRX", False),
+        ("--table-elements 192", "XorShiftMultiplyRX", True),
+        ("--bipartite", "XorShiftMultiplyRX", False),
+        ("--graph-impl 2", "XorShiftMultiplyRX", False),
+        ("--key-size-bytes 8", "MultiplyShiftRX", True),
+        (
+            "--key-size-bytes 8 --hash-function XorShiftMultiplyRX",
+            "XorShiftMultiplyRX",
+            True,
+        ),
+        (
+            "--key-size-bytes 8 --disable-implicit-key-downsizing",
+            "MultiplyShiftRX",
+            False,
+        ),
+        ("--tune-best-graph --use-key-delta-pre-filter", "MultiplyShiftRX", False),
+        (
+            "--tune-best-graph --use-key-delta-pre-filter --fast-range",
+            "MultiplyShiftRX",
+            True,
+        ),
+        ("--use-cache-skew", "XorShiftMultiplyRX", True),
+    ],
+)
+def test_offline_defaults(
+    command: str, options: str, expected_hash: str, fast_range: bool
+) -> None:
+    result = runner.invoke(
+        app, [command, "keys", "out", *options.split(), "--emit-c-argv"]
+    )
+    assert result.exit_code == 0, result.output
+    args = result.stdout.split()
+    assert args[3:6] == ["Chm01", expected_hash, "And"]
+    assert ("--UseFastRange" in args) == fast_range
+    assert ("--UseBipartiteGraph" in args) == ("--bipartite" in options)
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+def test_offline_autodetect_text_width(command: str) -> None:
+    source = ["Powers.txt"] if command == "create" else ["keys", "--text-keys"]
+    args = [command, *source, "out", "--emit-c-argv"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "Chm01 MultiplyShiftRX And" in result.stdout
+    assert "--UseFastRange" in result.stdout
+    result = runner.invoke(app, [*args, "--key-size-bytes", "4"])
+    assert "Chm01 XorShiftMultiplyRX And" in result.stdout
+    assert "--UseFastRange" in result.stdout
+    result = runner.invoke(app, [*args, "--disable-implicit-key-downsizing"])
+    assert "Chm01 MultiplyShiftRX And" in result.stdout
+    assert "--UseFastRange" not in result.stdout
+
+
+def test_contraction_defaults_and_conflicts() -> None:
+    args = [
+        "create",
+        "keys",
+        "out",
+        "--algorithm",
+        "Chm02",
+        "--use-fixed-seed1-contraction",
+        "--emit-c-argv",
+    ]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "Chm02 MultiplyShiftRX And" in result.stdout
+    assert "--UseFastRange" not in result.stdout
+    for conflict in (["--fast-range"], ["--hash-function", "XorShiftMultiplyRX"]):
+        assert runner.invoke(app, [*args, *conflict]).exit_code == 2
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize(
+    "options",
+    [
+        "--fast-range --disable-fast-range",
+        "--fast-range --graph-impl 1",
+        "--no-fast-range --fast-range-bank1-ratio 1.5",
+        "--no-fast-range --fast-range-asymmetry-preset Auto",
+        "--no-fast-range --table-elements 192",
+        "--key-size-bytes 8 --disable-implicit-key-downsizing "
+        "--hash-function XorShiftMultiplyRX",
+        "--tune-best-graph --use-key-delta-pre-filter "
+        "--hash-function XorShiftMultiplyRX",
+    ],
+)
+def test_explicit_offline_conflicts(command: str, options: str) -> None:
+    result = runner.invoke(
+        app, [command, "keys", "out", *options.split(), "--emit-c-argv"]
+    )
+    assert result.exit_code == 2, result.output
+    assert not result.stdout
+
+
+def test_wheel_maintainer_commands(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import importlib
+
+    from perfecthash import cli, discovery
+
+    # An installed wheel may live in a virtual environment inside a checkout.
+    (tmp_path / "pyproject.toml").touch()
+    package = tmp_path / "python" / "perfecthash"
+    package.mkdir(parents=True)
+    assert discovery.source_checkout_root(package / "cli.py") == tmp_path
+    wheel = tmp_path / ".venv" / "site-packages" / "perfecthash" / "cli.py"
+    assert discovery.source_checkout_root(wheel) is None
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(discovery, "source_checkout_root", lambda _: None)
+            for mode in ("0", "1"):
+                patch.setenv("PERFECTHASH_DEV_CLI", mode)
+                importlib.reload(cli)
+                names = {group.name for group in cli.app.registered_groups}
+                assert {"wasm", "bolt", "scope"} <= names
+                assert (names & {"dev", "docs"}) == (
+                    {"dev", "docs"} if mode == "1" else set()
+                )
+    finally:
+        importlib.reload(cli)

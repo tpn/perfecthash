@@ -611,6 +611,8 @@ class OnlineJitTable(IndexBatch):
         effective_backend_id: int,
         effective_vector_width: int,
         library_path: Path,
+        bipartite: bool = False,
+        fast_range: bool = False,
     ) -> None:
         self._library = library
         self._context = context
@@ -623,6 +625,8 @@ class OnlineJitTable(IndexBatch):
         self.key_size_bytes: Literal[4, 8, 16] = key_size_bytes
         self.hash_function = hash_function
         self.preserve_order = preserve_order
+        self.bipartite = bipartite or fast_range
+        self.fast_range = fast_range
         self.effective_backend_id = effective_backend_id
         self.effective_vector_width = effective_vector_width
         self.library_path = library_path
@@ -898,16 +902,40 @@ class OnlineJitTable(IndexBatch):
         self.close()
 
 
+def _resolve_fast_range(
+    fast_range: bool | None,
+    *,
+    compact_pilot: bool,
+    llvm_jit: bool,
+    bipartite: bool,
+    custom_sizing: bool,
+) -> bool:
+    """Apply CHM defaults without overriding an explicit layout choice."""
+    if custom_sizing:
+        if fast_range is False:
+            raise ValueError(
+                "Bank ratios, asymmetry_preset and cache_skew require fast_range=True"
+            )
+        fast_range = True
+    if compact_pilot and (bipartite or fast_range):
+        raise ValueError("bipartite and fast_range only apply to the chm01 algorithm")
+    if llvm_jit and (compact_pilot or bipartite or fast_range):
+        raise ValueError("llvm_jit supports only Classic Pow2 chm01 tables")
+    if fast_range is None:
+        return not (compact_pilot or llvm_jit or bipartite)
+    return fast_range
+
+
 def build_jit_table(
     keys: Sequence[int] | Iterable[int] | Buffer,
-    hash_function: GoodHashFunction = GoodHashFunction.MultiplyShiftR,
+    hash_function: GoodHashFunction = GoodHashFunction.XorShiftMultiplyRX,
     *,
     backend_id: int = PH_ONLINE_JIT_BACKEND_AUTO,
     vector_width: int = 16,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
     bipartite: bool = False,
-    fast_range: bool = False,
+    fast_range: bool | None = None,
     bank1_ratio: float | None = None,
     bank2_ratio: float | None = None,
     asymmetry_preset: str | None = None,
@@ -928,6 +956,11 @@ def build_jit_table(
 ) -> OnlineJitTable:
     """Build a CHM or compact pilot table.
 
+    CHM defaults to XorShiftMultiplyRX and FastRange. Use fast_range=False
+    for Classic Pow2 or bipartite=True for Bipartite Pow2. CompactPilot
+    and the LLVM JIT automatically omit FastRange. Legacy constructors
+    without extended flags also omit FastRange unless explicitly requested,
+    in which case construction raises NotImplementedError.
     Either bank ratio (elements per key) or a preset selects FastRange.
     The solver derives a missing ratio. Set cache_skew to override automatic
     skew for custom sizing or a first FastRange bank larger than 32 KiB.
@@ -971,7 +1004,14 @@ def build_jit_table(
         if ratio is not None and not 0 < ratio <= 0xFFFFFFFF:
             raise ValueError("bank ratios must be positive and at most 4294967295")
     custom_banks = preset != 0 or bank1_ratio is not None or bank2_ratio is not None
-    fast_range = fast_range or custom_banks or cache_skew is not None
+    custom_sizing = custom_banks or cache_skew is not None
+    use_fast_range = _resolve_fast_range(
+        fast_range,
+        compact_pilot=compact_pilot,
+        llvm_jit=backend_id == PH_ONLINE_JIT_BACKEND_LLVM_JIT,
+        bipartite=bipartite,
+        custom_sizing=custom_sizing,
+    )
     if preserve_order and keys_are_sorted:
         raise ValueError("preserve_order and keys_are_sorted are mutually exclusive")
     if compact_pilot and preserve_order:
@@ -979,11 +1019,8 @@ def build_jit_table(
             "Compact PilotMphf algorithm is non-order-preserving; "
             "set preserve_order=False"
         )
-    if compact_pilot and (bipartite or fast_range or disable_odd_seeds):
-        raise ValueError(
-            "bipartite, fast_range, and disable_odd_seeds flags only apply "
-            "to the chm01 algorithm"
-        )
+    if compact_pilot and disable_odd_seeds:
+        raise ValueError("disable_odd_seeds only applies to the chm01 algorithm")
     if key_size_bytes not in (4, 8, 16):
         raise ValueError(f"key_size_bytes must be 4, 8 or 16, got {key_size_bytes}")
     if vector_width not in (0, 1, 2, 4, 8, 16):
@@ -1006,9 +1043,12 @@ def build_jit_table(
         prefer_full=prefer_full,
     )
 
-    if (custom_banks or cache_skew is not None) and not hasattr(
-        library, "PhOnlineJitSetFastRangeOptions"
-    ):
+    name = f"PhOnlineJitCreateTable{8 * key_size_bytes}"
+    create_ex = getattr(library, name + "Ex", None)
+    if create_ex is None and fast_range is None and not custom_sizing:
+        use_fast_range = False
+
+    if custom_sizing and not hasattr(library, "PhOnlineJitSetFastRangeOptions"):
         raise NotImplementedError(
             "Loaded PerfectHash library does not support FastRange sizing options"
         )
@@ -1029,7 +1069,7 @@ def build_jit_table(
             create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64
         elif pilot_try_fold:
             create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD
-    elif fast_range:
+    elif use_fast_range:
         create_flags |= (
             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
         )
@@ -1077,16 +1117,15 @@ def build_jit_table(
             )
             _check_hresult("PhOnlineJitSetFastRangeOptions", result)
 
-        name = f"PhOnlineJitCreateTable{8 * key_size_bytes}"
         args = (
             context,
             _JIT_HASH_FUNCTIONS[hash_function],
             c_keys,
             ctypes.c_uint64(count),
         )
-        if getattr(library, name + "Ex", None) is not None:
+        if create_ex is not None:
             name += "Ex"
-            result = getattr(library, name)(
+            result = create_ex(
                 *args, ctypes.c_uint32(create_flags), ctypes.byref(table)
             )
         elif create_flags in (
@@ -1151,6 +1190,9 @@ def build_jit_table(
             keys_snapshot=keys_snapshot,
             key_size_bytes=key_size_bytes,
             preserve_order=preserve_order,
+            # The native 128-bit CHM projection always uses separate banks.
+            bipartite=bipartite or (key_size_bytes == 16 and not compact_pilot),
+            fast_range=use_fast_range,
             effective_backend_id=int(effective_backend.value),
             effective_vector_width=int(effective_vector_width.value),
             library_path=resolved_library_path,

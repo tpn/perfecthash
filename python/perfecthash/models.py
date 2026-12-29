@@ -104,7 +104,7 @@ class _CreateOptions(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     output_dir: Path
-    hash_function: GoodHashFunction
+    hash_function: GoodHashFunction = GoodHashFunction.XorShiftMultiplyRX
     algorithm: OfflineAlgorithm = "Chm01"
     mask_function: Literal["And"] = "And"
     maximum_concurrency: NonNegativeInt = 0
@@ -117,7 +117,7 @@ class _CreateOptions(BaseModel):
     disable_csv_output_file: bool = False
     do_not_try_use_hash16_impl: bool = False
     use_bipartite_graph: bool = False
-    use_fast_range: bool = False
+    use_fast_range: bool = True
     disable_odd_seeds: bool = False
     graph_impl: Annotated[int, Field(ge=1, le=3)] | None = None
     max_solve_time_in_seconds: _Count | None = None
@@ -216,8 +216,35 @@ class _CreateOptions(BaseModel):
             or primary == "LowestGpuSectorsThenCacheLines"
         )
 
+    @property
+    def _may_stay_wide(self) -> bool:
+        # Hash selection precedes loading. A 64-bit set may need more than
+        # 32 separating bits, even with implicit downsizing enabled.
+        return self.key_size_bytes == 8 or (
+            self.key_size_bytes is None and self._text_keys
+        )
+
+    @property
+    def _prefer_classic(self) -> bool:
+        return (
+            (self.disable_implicit_key_downsizing and self._may_stay_wide)
+            or self.use_key_delta_pre_filter
+            or (isinstance(self, CreateRequest) and self.use_fixed_seed1_contraction)
+        )
+
+    @property
+    def _text_keys(self) -> bool:
+        return (
+            isinstance(self, CreateRequest)
+            and self.keys_path.name.lower().endswith(".txt")
+        ) or (isinstance(self, BulkCreateRequest) and self.text_keys)
+
     @model_validator(mode="after")
     def validate_search(self) -> Self:
+        if "hash_function" not in self.model_fields_set and (
+            self._may_stay_wide or self._prefer_classic
+        ):
+            object.__setattr__(self, "hash_function", GoodHashFunction.MultiplyShiftRX)
         if self.binary_only and self.compile:
             raise ValueError("--binary-only cannot be combined with --compile")
         tuning = self.tune_best_graph or self.tune_best_graph_with_score
@@ -253,15 +280,11 @@ class _CreateOptions(BaseModel):
             raise ValueError("--tune-best-graph requires Chm01")
         # GraphInitializeKeyDeltas uses the original input width, even when
         # the solver can downsize keys. Text input may infer it at load time.
-        text_keys = (
-            isinstance(self, CreateRequest)
-            and self.keys_path.name.lower().endswith(".txt")
-        ) or (isinstance(self, BulkCreateRequest) and self.text_keys)
         if self.use_key_delta_pre_filter and (
             not ranking
             or self.algorithm != "Chm01"
             or self.key_size_bytes not in (None, 4)
-            or (text_keys and self.key_size_bytes is None)
+            or (self._text_keys and self.key_size_bytes is None)
             or self.hash_function
             not in (GoodHashFunction.MultiplyShiftR, GoodHashFunction.MultiplyShiftRX)
             or (self.best_coverage_type or "LowestWindowedEndpointCacheLines")
@@ -371,9 +394,24 @@ class _CreateOptions(BaseModel):
                     raise ValueError(
                         "an active preset conflicts with explicit bank sizes"
                     )
-        if (
-            self.use_bipartite_graph or self.use_fast_range or custom
-        ) and self.graph_impl in (1, 2):
+        if "use_fast_range" not in self.model_fields_set:
+            # Small, fixed power-of-two tables can be below the alignment
+            # required for two FastRange banks. Explicit bank sizes and
+            # active presets select FastRange in the native parser.
+            prefer_pow2 = (
+                self._prefer_classic
+                or self.use_bipartite_graph
+                or self.graph_impl in (1, 2)
+                or self.table_elements == 16
+                or (self.table_elements == 32 and not self.do_not_try_use_hash16_impl)
+            )
+            object.__setattr__(self, "use_fast_range", custom or not prefer_pow2)
+        if custom and not self.use_fast_range:
+            raise ValueError("--no-fast-range conflicts with bank sizes and presets")
+        if (self.use_bipartite_graph or self.use_fast_range) and self.graph_impl in (
+            1,
+            2,
+        ):
             raise ValueError("bipartite and FastRange layouts require --graph-impl 3")
         if isinstance(self, CreateRequest) and self.use_fixed_seed1_contraction:
             if self.max_solve_attempts == _UINT32_MAX:
@@ -386,7 +424,6 @@ class _CreateOptions(BaseModel):
                 or self.hash_function != GoodHashFunction.MultiplyShiftRX
                 or self.use_bipartite_graph
                 or self.use_fast_range
-                or custom
                 or self.disable_odd_seeds
                 or self.find_best_graph
                 or self.fixed_attempts
@@ -397,7 +434,7 @@ class _CreateOptions(BaseModel):
                     "MultiplyShiftRX And with odd seeds and first-winner mode. "
                     "Use --max-solve-attempts to limit the search."
                 )
-        if self.use_cache_skew and not (self.use_fast_range or custom):
+        if self.use_cache_skew and not self.use_fast_range:
             raise ValueError("--use-cache-skew requires FastRange")
         size = self.table_elements
         if size is not None:

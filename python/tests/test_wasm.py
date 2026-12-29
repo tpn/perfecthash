@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from perfecthash import wasm
 from perfecthash.cli import main as cli_main
 from perfecthash.hash_functions import GoodHashFunction
 from perfecthash.wasm import (
@@ -25,7 +26,21 @@ from perfecthash.wasm import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOLOGRAM_KEYS = REPO_ROOT / "keys" / "HologramWorld-31016.keys"
-CORE_WASM = REPO_ROOT / "docs" / "guide" / "assets" / "wasm" / "perfecthash-core.wasm"
+CORE_WASM = Path(wasm.__file__).resolve().parent / "_wasm" / "perfecthash-core.wasm"
+
+GUIDE_CORE = REPO_ROOT / "docs/guide/assets/wasm/perfecthash-core.wasm"
+
+
+@pytest.fixture(params=["package", "guide"] if GUIDE_CORE.is_file() else ["package"])
+def solver_core(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # After a guide build, exercise the module Hatch selects for the wheel
+    # as well as the one that a clean checkout ships.
+    if request.param == "guide":
+        monkeypatch.setenv("PH_WASM_CORE_PATH", str(GUIDE_CORE))
+    else:
+        monkeypatch.delenv("PH_WASM_CORE_PATH", raising=False)
 
 
 def _find_node() -> str | None:
@@ -202,7 +217,10 @@ def test_cli_wasm_pack_and_inspect(
     assert inspected["using_fast_range"] is True
 
 
-def test_pack_hologram_compact_pilot_if_wasm_built(tmp_path: Path) -> None:
+@pytest.mark.usefixtures("solver_core")
+def test_pack_hologram_compact_pilot_if_wasm_built() -> None:
+    if not HOLOGRAM_KEYS.is_file():
+        pytest.skip("HologramWorld fixture requires the repository")
     if not CORE_WASM.is_file() or _find_node() is None:
         pytest.skip("WASM core or Node not present")
     bundle = pack_wasm_bundle(
@@ -344,3 +362,32 @@ def test_default_wasm_max_solve_attempts_by_hash() -> None:
         GoodHashFunction.MultiplyXorShiftMultiplyRX,
     ):
         assert default_wasm_max_solve_attempts(hf) == 512
+
+
+@pytest.mark.parametrize("flag", ["--no-fast-range", "--disable-fast-range"])
+@pytest.mark.usefixtures("solver_core")
+def test_wasm_cli_layout_defaults_and_opt_out(tmp_path: Path, flag: str) -> None:
+    keys = tmp_path / "sample.keys"
+    keys.write_bytes(struct.pack("<64I", *range(1, 65)))
+    out = tmp_path / "sample.phwasm"
+    args = ["wasm", "pack", str(keys), "-o", str(out)]
+    assert cli_main(args) == 0
+    meta = inspect_wasm_bundle(out.read_bytes())
+    assert meta.hash_function_name == "XorShiftMultiplyRX"
+    assert meta.using_fast_range
+    assert cli_main([*args, flag]) == 0
+    classic = inspect_wasm_bundle(out.read_bytes())
+    assert not classic.using_fast_range and not classic.using_bipartite
+    assert cli_main([*args, flag, "--layout", "fastrange"]) == 2
+    assert cli_main([*args, "--algorithm", "compact_pilot", "--fast-range"]) == 2
+
+
+def test_wasm_core_discovery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(wasm, "_find_node_binary", lambda: "node")
+    monkeypatch.delenv("PH_WASM_CORE_PATH", raising=False)
+    assert CORE_WASM.read_bytes().startswith(b"\x00asm")
+    assert wasm._find_core_wasm_and_node() == (CORE_WASM, "node")
+    override = tmp_path / "custom.wasm"
+    override.touch()
+    monkeypatch.setenv("PH_WASM_CORE_PATH", str(override))
+    assert wasm._find_core_wasm_and_node() == (override, "node")

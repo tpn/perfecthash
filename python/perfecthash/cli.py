@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import importlib
+import os
 import shlex
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, TypedDict, cast
 
 import typer
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from .c_cli import (
     run_bulk_create_command,
     run_create_command,
 )
+from .discovery import source_checkout_root
 from .hash_functions import GOOD_HASH_FUNCTION_NAMES, GoodHashFunction
 from .models import (
     BulkCreateRequest,
@@ -32,7 +34,7 @@ from .models import (
     OfflineAlgorithm,
     TuneOrder,
 )
-from .table import TableAlgorithm, build_table
+from .table import TableAlgorithm, build_table, normalize_table_algorithm
 from .wasm import (
     WasmAlgorithmMode,
     WasmLayoutMode,
@@ -53,12 +55,18 @@ wasm_app = typer.Typer(
 )
 app.add_typer(wasm_app, name="wasm")
 
+_dev_cli = (
+    source_checkout_root(__file__) is not None
+    or os.environ.get("PERFECTHASH_DEV_CLI") == "1"
+)
 for _name, _module in (
     ("dev", "perfecthash.dev.cli"),
     ("docs", "perfecthash.docs.cli"),
     ("scope", "perfecthash.scope.cli"),
     ("bolt", "perfecthash.bolt.cli"),
 ):
+    if _name in {"dev", "docs"} and not _dev_cli:
+        continue
     try:
         _commands = importlib.import_module(_module)
     except ModuleNotFoundError as _error:
@@ -89,6 +97,53 @@ def callback(
     ] = None,
 ) -> None:
     del version
+
+
+OfflineHash = Annotated[
+    GoodHashFunction | None,
+    typer.Option(
+        "--hash-function",
+        metavar="NAME",
+        help="Defaults to XorShiftMultiplyRX, or MultiplyShiftRX for 64-bit "
+        "inputs, auto-width text, key deltas and contraction. "
+        f"Supported values: {', '.join(GOOD_HASH_FUNCTION_NAMES)}.",
+    ),
+]
+FastRange = Annotated[
+    bool,
+    typer.Option("--fast-range", help="Force FastRange sizing (default for CHM)."),
+]
+NoFastRange = Annotated[
+    bool,
+    typer.Option(
+        "--no-fast-range",
+        "--disable-fast-range",
+        help="Use power-of-two sizing for CHM.",
+    ),
+]
+
+
+def _fast_range_override(enabled: bool, disabled: bool) -> bool | None:
+    if enabled and disabled:
+        raise typer.BadParameter("--fast-range conflicts with --no-fast-range")
+    return enabled if enabled or disabled else None
+
+
+class _OfflineOverrides(TypedDict, total=False):
+    hash_function: GoodHashFunction
+    use_fast_range: bool
+
+
+def _offline_overrides(
+    hash_function: GoodHashFunction | None, fast_range: bool, no_fast_range: bool
+) -> _OfflineOverrides:
+    overrides: _OfflineOverrides = {}
+    if hash_function is not None:
+        overrides["hash_function"] = hash_function
+    layout = _fast_range_override(fast_range, no_fast_range)
+    if layout is not None:
+        overrides["use_fast_range"] = layout
+    return overrides
 
 
 OfflineKeySize = Annotated[
@@ -294,17 +349,7 @@ def create(
         Path,
         typer.Argument(help="Directory for generated outputs."),
     ],
-    hash_function: Annotated[
-        GoodHashFunction,
-        typer.Option(
-            "--hash-function",
-            case_sensitive=True,
-            help=(
-                "Curated supported hash function name. "
-                f"Supported values: {', '.join(GOOD_HASH_FUNCTION_NAMES)}."
-            ),
-        ),
-    ],
+    hash_function: OfflineHash = None,
     maximum_concurrency: Annotated[
         int,
         typer.Option(
@@ -357,13 +402,8 @@ def create(
             help="Emit the C CLI --UseBipartiteGraph flag.",
         ),
     ] = False,
-    fast_range: Annotated[
-        bool,
-        typer.Option(
-            "--fast-range",
-            help="Emit the C CLI --UseFastRange flag.",
-        ),
-    ] = False,
+    fast_range: FastRange = False,
+    no_fast_range: NoFastRange = False,
     use_fixed_seed1_contraction: Annotated[
         bool,
         typer.Option(
@@ -456,7 +496,6 @@ def create(
         request = CreateRequest(
             keys_path=keys_path,
             output_dir=output_dir,
-            hash_function=hash_function,
             maximum_concurrency=maximum_concurrency,
             key_size_bytes=_offline_key_size(key_size_bytes),
             disable_implicit_key_downsizing=disable_implicit_key_downsizing,
@@ -466,7 +505,7 @@ def create(
             disable_csv_output_file=disable_csv_output_file,
             do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
             use_bipartite_graph=bipartite,
-            use_fast_range=fast_range,
+            **_offline_overrides(hash_function, fast_range, no_fast_range),
             use_fixed_seed1_contraction=use_fixed_seed1_contraction,
             disable_odd_seeds=disable_odd_seeds,
             graph_impl=graph_impl,
@@ -533,17 +572,7 @@ def bulk_create(
         Path,
         typer.Argument(help="Directory for generated outputs."),
     ],
-    hash_function: Annotated[
-        GoodHashFunction,
-        typer.Option(
-            "--hash-function",
-            case_sensitive=True,
-            help=(
-                "Curated supported hash function name. "
-                f"Supported values: {', '.join(GOOD_HASH_FUNCTION_NAMES)}."
-            ),
-        ),
-    ],
+    hash_function: OfflineHash = None,
     maximum_concurrency: Annotated[
         int,
         typer.Option(
@@ -621,13 +650,8 @@ def bulk_create(
             help="Emit the C CLI --UseBipartiteGraph flag.",
         ),
     ] = False,
-    fast_range: Annotated[
-        bool,
-        typer.Option(
-            "--fast-range",
-            help="Emit the C CLI --UseFastRange flag.",
-        ),
-    ] = False,
+    fast_range: FastRange = False,
+    no_fast_range: NoFastRange = False,
     disable_odd_seeds: Annotated[
         bool,
         typer.Option(
@@ -704,7 +728,6 @@ def bulk_create(
             keys_dir=keys_dir,
             text_keys=text_keys,
             output_dir=output_dir,
-            hash_function=hash_function,
             maximum_concurrency=maximum_concurrency,
             key_size_bytes=_offline_key_size(key_size_bytes),
             disable_implicit_key_downsizing=disable_implicit_key_downsizing,
@@ -717,7 +740,7 @@ def bulk_create(
             omit_csv_row_if_table_create_succeeded=omit_csv_row_if_table_create_succeeded,
             do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
             use_bipartite_graph=bipartite,
-            use_fast_range=fast_range,
+            **_offline_overrides(hash_function, fast_range, no_fast_range),
             disable_odd_seeds=disable_odd_seeds,
             graph_impl=graph_impl,
             max_solve_time_in_seconds=max_solve_time_in_seconds,
@@ -782,8 +805,9 @@ def build_online(
         TableAlgorithm | None,
         typer.Option(
             "--algorithm",
-            case_sensitive=False,
-            help="chm01 or pilot_mphf (~2.65-2.68 bits/key when sharded).",
+            parser=normalize_table_algorithm,
+            metavar="chm01|pilot_mphf",
+            help="chm01 or pilot_mphf (CompactPilot, the default without CHM options).",
         ),
     ] = None,
     hash_function: Annotated[
@@ -792,8 +816,8 @@ def build_online(
             "--hash-function",
             case_sensitive=True,
             help=(
-                "Curated hash function (for chm01; selects chm01 when "
-                "--algorithm is omitted)."
+                "CHM hash function (default XorShiftMultiplyRX). "
+                "Selects chm01 when --algorithm is omitted."
             ),
         ),
     ] = None,
@@ -808,10 +832,8 @@ def build_online(
         bool,
         typer.Option("--bipartite", help="Enable bipartite 2-graph CHM."),
     ] = False,
-    fast_range: Annotated[
-        bool,
-        typer.Option("--fast-range", help="Enable Lemire FastRange sizing."),
-    ] = False,
+    fast_range: FastRange = False,
+    no_fast_range: NoFastRange = False,
     bank1_ratio: Annotated[
         float | None,
         typer.Option("--bank1-ratio", help="FastRange bank 1 elements per key."),
@@ -882,17 +904,15 @@ def build_online(
             else TableAlgorithm.PilotMphf
         )
     )
-    effective_hash = (
-        hash_function if hash_function is not None else GoodHashFunction.Mulshrolate2RX
-    )
+    layout = _fast_range_override(fast_range, no_fast_range)
 
     try:
         with build_table(
             memoryview(key_buf),
             algorithm=effective_algorithm,
-            hash_function=effective_hash,
+            hash_function=hash_function or GoodHashFunction.XorShiftMultiplyRX,
             bipartite=bipartite,
-            fast_range=fast_range,
+            fast_range=layout,
             bank1_ratio=bank1_ratio,
             bank2_ratio=bank2_ratio,
             asymmetry_preset=asymmetry_preset,
@@ -1134,12 +1154,14 @@ def wasm_pack(
         ),
     ] = GoodHashFunction.XorShiftMultiplyRX,
     layout: Annotated[
-        WasmLayoutMode,
+        WasmLayoutMode | None,
         typer.Option(
             "--layout",
-            help="Chm01 layout (fastrange, fastrange_skew, classic, bipartite).",
+            help="Chm01 layout (default fastrange).",
         ),
-    ] = "fastrange",
+    ] = None,
+    fast_range: FastRange = False,
+    no_fast_range: NoFastRange = False,
     key_size_bytes: Annotated[
         int | None,
         typer.Option(
@@ -1192,6 +1214,14 @@ def wasm_pack(
     if key_size_bytes not in (None, 4, 8):
         raise typer.BadParameter("--key-size-bytes must be 4 or 8")
     width = cast(Literal[4, 8] | None, key_size_bytes)
+
+    override = _fast_range_override(fast_range, no_fast_range)
+    if algorithm == "compact_pilot" and (override or layout is not None):
+        raise typer.BadParameter("--layout and --fast-range require chm01")
+    if layout is None:
+        layout = "classic" if override is False else "fastrange"
+    elif override is not None and override != layout.startswith("fastrange"):
+        raise typer.BadParameter("--layout conflicts with FastRange selection")
 
     try:
         bundle = pack_wasm_bundle(

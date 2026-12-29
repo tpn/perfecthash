@@ -48,12 +48,97 @@ def expected_backend() -> TableBackend:
     return TableBackend.RawdogJit
 
 
+@pytest.mark.parametrize("width", [4, 8, 16])
+def test_build_table_layout_defaults(width: Literal[4, 8, 16]) -> None:
+    defaults = BuildTableOptions(key_size_bytes=width)
+    assert defaults.hash_function == GoodHashFunction.XorShiftMultiplyRX
+    assert defaults.fast_range
+    keys = [i << (8 * width - 32) for i in range(33)]
+    with build_table(keys, key_size_bytes=width) as table:
+        assert table.hash_function == defaults.hash_function
+        assert table.fast_range and table.bipartite
+        probes = [0, keys[-1], keys[-1] + 1]
+        assert table.lookup_exact_many(probes) == [0, 32, 0xFFFFFFFF]
+
+
+def test_build_table_layout_overrides() -> None:
+    keys = range(33)
+    banks = BuildTableOptions(bipartite=True)
+    assert not banks.fast_range
+    with build_table(keys, **banks.model_dump()) as table:
+        assert table.bipartite and not table.fast_range
+        assert table.index(0) == 0
+
+    with build_table(keys[1:], fast_range=False) as table:
+        assert not table.fast_range and not table.bipartite
+        assert table.hash_function == GoodHashFunction.XorShiftMultiplyRX
+        assert table.index_many(keys[1:]) == list(range(32))
+
+    assert not BuildTableOptions(backend=TableBackend.LlvmJit).fast_range
+    assert not BuildTableOptions(algorithm=TableAlgorithm.PilotMphf).fast_range
+    with build_table(keys, algorithm="CompactPilot") as table:
+        assert not table.fast_range and not table.bipartite
+        assert sorted(table.index_many(keys)) == list(keys)
+
+
+def test_jit_layout_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    create = Mock(wraps=library.PhOnlineJitCreateTable32Ex)
+    monkeypatch.setattr(library, "PhOnlineJitCreateTable32Ex", create)
+    keys = range(1, 34)
+    sort = jit.PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS
+    banks = jit.PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+    with jit.build_jit_table(keys, compile_jit=False) as table:
+        assert table.fast_range and table.bipartite
+        assert table.hash_function == GoodHashFunction.XorShiftMultiplyRX
+        assert create.call_args.args[1] == jit._JIT_HASH_FUNCTIONS[table.hash_function]
+        expected = sort | banks | jit.PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
+        assert create.call_args.args[4].value == expected
+    with jit.build_jit_table(keys, fast_range=False, compile_jit=False):
+        assert create.call_args.args[4].value == sort
+    with jit.build_jit_table(keys, bipartite=True, compile_jit=False):
+        assert create.call_args.args[4].value == sort | banks
+    with jit.build_jit_table(keys, compact_pilot=True, compile_jit=False):
+        expected = sort | jit.PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
+        assert create.call_args.args[4].value == expected
+    with jit.build_jit_table(
+        keys, backend_id=jit.PH_ONLINE_JIT_BACKEND_LLVM_JIT, compile_jit=False
+    ):
+        assert create.call_args.args[4].value == sort
+
+
+def test_incompatible_layouts() -> None:
+    keys = range(1, 34)
+    with pytest.raises(ValueError, match=r"llvm_jit.*Classic Pow2"):
+        build_table(keys, backend="llvm_jit", fast_range=True)
+    with pytest.raises(ValueError, match=r"llvm_jit.*Classic Pow2"):
+        build_table(keys, backend="llvm_jit", bipartite=True)
+    with pytest.raises(ValueError, match=r"llvm_jit.*Classic Pow2"):
+        build_table(keys, backend="llvm_jit", algorithm="pilot")
+    with pytest.raises(ValueError, match=r"llvm_jit.*Classic Pow2"):
+        jit.build_jit_table(
+            keys, backend_id=jit.PH_ONLINE_JIT_BACKEND_LLVM_JIT, fast_range=True
+        )
+    with pytest.raises(ValueError, match="chm01"):
+        build_table(keys, algorithm="pilot", bipartite=True)
+    with pytest.raises(ValueError, match="chm01"):
+        jit.build_jit_table(keys, compact_pilot=True, fast_range=True)
+    with pytest.raises(ValueError, match="require fast_range"):
+        BuildTableOptions(fast_range=False, bank1_ratio=0.5)
+    with pytest.raises(ValueError, match="require fast_range"):
+        build_table(keys, fast_range=False, asymmetry_preset="L1")
+    with pytest.raises(ValueError, match="require fast_range"):
+        jit.build_jit_table(keys, fast_range=False, cache_skew=False)
+
+
 def test_build_table_auto_selects_backend(expected_backend: TableBackend) -> None:
     keys = [1, 3, 5, 7, 11, 13, 17, 19]
 
     with build_table(
         keys,
         hash_function="MultiplyShiftR",
+        fast_range=False,  # Classic Pow2 is available on both JIT backends.
     ) as table:
         indexes = table.index_many(keys)
 
@@ -151,9 +236,9 @@ def test_build_table_64bit_downsized_preserve_order() -> None:
             assert table.index(key) == idx
 
 
-def test_build_table_rejects_zero_key_and_bool_and_closed_use() -> None:
-    with pytest.raises(RuntimeError):
-        build_table([0, 1, 2, 3, 4, 5, 6, 7])
+def test_classic_rejects_zero_key_and_bool_and_closed_use() -> None:
+    with pytest.raises(RuntimeError, match="0xE004038F"):
+        build_table([0, 1, 2, 3, 4, 5, 6, 7], fast_range=False)
 
     with pytest.raises(TypeError, match="int"):
         build_table([True, 2, 3])
@@ -566,12 +651,24 @@ def test_sorted_legacy_constructor(
     name = f"PhOnlineJitCreateTable{width * 8}Ex"
     monkeypatch.setattr(library, name, None)
     keys = [i << (8 * width - 32) for i in range(1, 65)]
+    with jit.build_jit_table(keys, key_size_bytes=width) as online:
+        assert not online.fast_range
+        assert online.bipartite == (width == 16)
+        assert online.index_many(keys) == list(range(len(keys)))
     with build_table(keys, keys_are_sorted=True, key_size_bytes=width) as table:
+        assert not table.fast_range
+        assert table.bipartite == (width == 16)
         assert table.index_many(keys) == list(range(len(keys)))
     with pytest.raises(ValueError, match="ascending"):
         build_table(reversed(keys), keys_are_sorted=True, key_size_bytes=width)
     with pytest.raises(NotImplementedError, match=name):
         build_table(keys, key_size_bytes=width, large_pages=False)
+    with pytest.raises(NotImplementedError, match=name):
+        build_table(keys, key_size_bytes=width, fast_range=True)
+    with pytest.raises(NotImplementedError, match=name):
+        jit.build_jit_table(keys, key_size_bytes=width, bank1_ratio=0.5)
+    with pytest.raises(NotImplementedError, match=name):
+        build_table(keys, key_size_bytes=width, bipartite=True)
     if width != 16:
         buf = array("I" if width == 4 else "Q", keys)
         with build_table(buf, keys_are_sorted=True, key_size_bytes=width) as table:

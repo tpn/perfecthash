@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import weakref
 from collections.abc import Buffer, Iterable, Sequence
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
@@ -29,6 +30,8 @@ PH_ONLINE_RAWDOG_HASH_ABI_VERSION = 2
 PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS = 1 << 0
 PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
 PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
+PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE = 1 << 4
+PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE = 1 << 5
 PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 6
 
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
@@ -229,14 +232,17 @@ class RawdogJitTable(IndexBatch):
 
 def build_rawdog_jit_table(
     keys: Sequence[int] | Iterable[int] | Buffer,
-    hash_function: GoodHashFunction,
+    hash_function: GoodHashFunction = GoodHashFunction.XorShiftMultiplyRX,
     *,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
+    bipartite: bool = False,
+    fast_range: bool | None = None,
     disable_odd_seeds: bool = False,
     vector_width: int = 16,
     library_path: str | Path | None = None,
 ) -> RawdogJitTable:
+    """Build a 32-bit CHM table via the RawDog API with automatic FastRange."""
     if preserve_order and keys_are_sorted:
         raise ValueError("preserve_order and keys_are_sorted are mutually exclusive")
 
@@ -270,6 +276,13 @@ def build_rawdog_jit_table(
     else:
         create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS
 
+    create_ex = getattr(library, "PhOnlineRawdogCreateTable32Ex", None)
+    if fast_range is None:
+        fast_range = create_ex is not None and not bipartite
+    if fast_range:
+        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE
+    elif bipartite:
+        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE
     if disable_odd_seeds:
         create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS
 
@@ -279,8 +292,8 @@ def build_rawdog_jit_table(
         result = library.PhOnlineRawdogOpen(ctypes.byref(context))
         _check_hresult("PhOnlineRawdogOpen", result)
 
-        if hasattr(library, "PhOnlineRawdogCreateTable32Ex"):
-            result = library.PhOnlineRawdogCreateTable32Ex(
+        if create_ex is not None:
+            result = create_ex(
                 context,
                 _RAWDOG_JIT_HASH_FUNCTIONS[hash_function],
                 c_keys,
@@ -290,10 +303,12 @@ def build_rawdog_jit_table(
             )
             _check_hresult("PhOnlineRawdogCreateTable32Ex", result)
         else:
-            if preserve_order or disable_odd_seeds:
+            if preserve_order or disable_odd_seeds or fast_range or bipartite:
                 raise NotImplementedError(
                     "Loaded PerfectHash library does not support extended create flags"
                 )
+            if keys_are_sorted and any(a >= b for a, b in pairwise(key_tuple)):
+                raise ValueError("keys_are_sorted requires strictly ascending keys")
             result = library.PhOnlineRawdogCreateTable32(
                 context,
                 _RAWDOG_JIT_HASH_FUNCTIONS[hash_function],

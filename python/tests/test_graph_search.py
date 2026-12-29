@@ -127,12 +127,14 @@ def _cli(
         (
             "--find-best-graph --best-coverage-type LowestSimulatedDtlbMisses "
             "--best-coverage-dtlb-entries 16 --fixed-attempts 7",
+            "--UseFastRange "
             "--FindBestGraph --BestCoverageType=LowestSimulatedDtlbMisses "
             "--BestCoverageDtlbEntries=16 --FixedAttempts=7",
         ),
         (
             "--find-best-graph --best-coverage-type HighestEndpointReadConcentration "
             "--best-coverage-target-value 9007199254740993 --max-attempts 4096",
+            "--UseFastRange "
             "--FindBestGraph --BestCoverageType=HighestEndpointReadConcentration "
             "--BestCoverageTargetValue=9007199254740993 --MaxAttempts=4096",
         ),
@@ -140,6 +142,7 @@ def _cli(
             "--tune-best-graph --tune-best-graph-order Random "
             "--best-graph-shortlist-count 5 --best-coverage-dtlb-entries 256 "
             "--key-size-bytes 8 --max-attempts 4096",
+            "--UseFastRange "
             "--TuneBestGraph --TuneBestGraphOrder=Random "
             "--BestGraphShortlistCount=5 --BestCoverageDtlbEntries=256 "
             "--KeySizeInBytes=8 --MaxAttempts=4096",
@@ -147,12 +150,14 @@ def _cli(
         (
             "--tune-best-graph-with-score --tune-best-graph-order Auto "
             "--best-graph-shortlist-count 3",
+            "--UseFastRange "
             "--TuneBestGraphWithScore --TuneBestGraphOrder=Auto "
             "--BestGraphShortlistCount=3",
         ),
         (
             "--tune-best-graph-with-score --tune-best-graph-order Sorted "
             "--best-coverage-type LowestWindowedEndpointCacheLines",
+            "--UseFastRange "
             "--TuneBestGraphWithScore --TuneBestGraphOrder=Sorted "
             "--BestCoverageType=LowestWindowedEndpointCacheLines",
         ),
@@ -163,12 +168,14 @@ def _cli(
         (
             "--fast-range-bank1-ratio 0.44 --fast-range-bank2-elements 4096 "
             "--disable-cache-skew",
+            "--UseFastRange "
             "--FastRangeBank1Ratio=0.44 --FastRangeBank2Elements=4096 "
             "--DisableCacheSkew",
         ),
         (
             "--fast-range-bank2-ratio 2.5 --fast-range-bank1-elements 512 "
             "--use-cache-skew",
+            "--UseFastRange "
             "--FastRangeBank2Ratio=2.5 --FastRangeBank1Elements=512 --UseCacheSkew",
         ),
     ],
@@ -542,7 +549,7 @@ def test_subset_layout_and_target_normalization() -> None:
         "--table-elements 96",
         "--fast-range --table-elements 96",
         "--fast-range-asymmetry-preset Auto --graph-impl 2",
-        "--use-cache-skew",
+        "--no-fast-range --use-cache-skew",
         "--best-coverage-type HighestScore",
         "--best-coverage-attempts 8",
         "--fast-range-asymmetry-preset L4",
