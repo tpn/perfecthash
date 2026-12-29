@@ -39,12 +39,12 @@ ul.task-list li input[type="checkbox"] {
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-0870255e2dee330c33726d3114067690.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-4d15af2660ac55a7c94883596998a143.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-2bab4766ba888b119be4d04f65b363b9.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-8e3334599ba243563ebd7457937662ac.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -72,6 +72,11 @@ ul.task-list li input[type="checkbox"] {
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
@@ -83,10 +88,14 @@ ul.task-list li input[type="checkbox"] {
 
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="Configuration Advisor — PerfectHash">
+<meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
 <meta name="twitter:title" content="Configuration Advisor — PerfectHash">
+<meta name="twitter:description" content="">
 <meta name="twitter:card" content="summary">
 <link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/advisor.qmd" />
 <link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
@@ -260,6 +269,10 @@ ul.task-list li input[type="checkbox"] {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -353,10 +366,9 @@ ul.task-list li input[type="checkbox"] {
 
 
 
-<div class="ph-landing">
+<section id="configuration-advisor" class="level1 unlisted ph-landing ph-config">
+<h1 class="unlisted">Configuration Advisor</h1>
 <p>Choose a workload preset or answer the nine questions. The first question checks whether the keys change too often for a static table. Adjust Distinct Keys to see how the memory estimate changes across power-of-two boundaries.</p>
-<p>The offline CLI examples keep the CHM vertex count fixed. For a first-winner search they use <code>--MaxSolveAttempts=4096</code> or <code>--max-solve-attempts 4096</code>. The online Python CLI uses the native CHM default of 4,096 attempts. Ranked searches use <code>--MaxAttempts=4096</code> or <code>--max-attempts 4096</code> so they stop even if the score never improves. See <a href="./reference.html#fixed-sizing-and-solve-limits">fixed sizing and solve limits</a>.</p>
-<p>Use a fresh directory for each full-source run. Check <code>TableCreateResult</code> for <code>S_OK</code> before using the output. Check API return values before using a table or compiling it.</p>
 <div data-ph-advisor=""></div>
 <div class="ph-advisor-fallback">
   <p><strong>JavaScript is disabled or unavailable.</strong> Run the exact same decision engine from the terminal with <code>ph advise</code> (see <a href="agent-guide.html">Agent &amp; JSON Automation</a>) or consult the static decision summary below:</p>
@@ -404,8 +416,10 @@ ul.task-list li input[type="checkbox"] {
 </table>
 
 </div>
-<section id="reading-the-advisor-outputs" class="level3">
-<h3 class="anchored" data-anchor-id="reading-the-advisor-outputs">Reading the advisor outputs</h3>
+<section id="reading-the-advisor-outputs" class="level2">
+<h2 class="anchored" data-anchor-id="reading-the-advisor-outputs">Reading the advisor outputs</h2>
+<p>The offline CLI examples keep the CHM vertex count fixed. For a first-winner search they use <code>--MaxSolveAttempts=4096</code> or <code>--max-solve-attempts 4096</code>. The online Python CLI uses the native CHM default of 4,096 attempts. Ranked searches use <code>--MaxAttempts=4096</code> or <code>--max-attempts 4096</code> so they stop even if the score never improves. See <a href="./reference.html#fixed-sizing-and-solve-limits">fixed sizing and solve limits</a>.</p>
+<p>Use a fresh directory for each full-source run. Check <code>TableCreateResult</code> for <code>S_OK</code> before using the output. Check API return values before using a table or compiling it.</p>
 <p>The notes describe options you can measure separately. For <a href="./api/python.html#sec-python-wide">128-bit CompactPilot</a>, choose one of AES, low-word projection or folding. For large CPU tables, the <a href="./api/python.html#sec-python-cpu-affinity">X3D affinity query</a> takes bytes. <a href="./api/python.html#sec-python-stream64">Stream64</a> requires unequal FastRange banks. On CUDA, <a href="./api/python.html#sec-python-create-request">fixed-Seed1 contraction</a> needs its own classic first-winner build.</p>
 <p>The pipeline shows the projection, solver, layout, hash, lookup tier and membership check. Select another node to see how it changes the recommendation.</p>
 <p>For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in <code>_Unity.c</code> and <code>_TableData.c</code>. Both <code>ph create</code> and <code>PerfectHashCreate</code> write these files. The estimate excludes Python list storage and the separate C++ header-only table.</p>
@@ -414,7 +428,7 @@ ul.task-list li input[type="checkbox"] {
 <p>Share a recommendation by copying the page URL. Each valid selection updates the query parameters and the JSON in <code>#ph-advisor-output</code> and <code>window.PerfectHashAdvisor.getState()</code>. Use <code>ph advise --format json</code> for the same result in a terminal. See <a href="./agent-guide.html">Agent &amp; JSON Automation</a>.</p>
 <p>FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, <code>ph advise</code> reports an input error and the browser sets the recommendation JSON to <code>null</code>.</p>
 </section>
-</div>
+</section>
 
 
 

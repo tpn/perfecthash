@@ -40,12 +40,12 @@ ul.task-list li input[type="checkbox"] {
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -73,44 +73,22 @@ ul.task-list li input[type="checkbox"] {
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -289,6 +267,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -595,7 +577,7 @@ Table&nbsp;1: Runnable <code>examples/</code> directories mapped to guide chapte
 </section>
 <section id="sec-playbook-llm" class="level2">
 <h2 class="anchored" data-anchor-id="sec-playbook-llm">AI tokenizers and LLM inference kernels</h2>
-<p><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a> pairs CPU vocabulary scanning with GPU block-table lookups. In <code>examples/llm-tokenizer-perfecthash</code>, static vocabularies of 100K-200K byte pieces (<code>cl100k_base</code>, <code>o200k_base</code>) call <code>PhPrefixLongest</code> (<a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a>) with root bloom filtering to test candidate prefix lengths without pointer-chasing trie traversal, matching <code>tiktoken</code> token-for-token. In <code>examples/llm-inference-kernels</code>, active 64-bit prefix-cache hashes, speculative-decoding draft trees, or embedding dictionaries (<span class="math inline">\(4\text{K}\text{--}128\text{K}\)</span> entries) stage inside a CUDA thread block’s dynamic shared memory at ~2.68 bits/key via <code>staging::table</code> or <code>staging::pilots</code> in <code>PerfectHashCudaDeviceView.cuh</code>.</p>
+<p><a href="./examples-ai-llm.html">LLM Tokenizers &amp; Inference</a> pairs CPU vocabulary scanning with GPU block-table lookups. In <code>examples/llm-tokenizer-perfecthash</code>, static vocabularies of 100K-200K byte pieces (<code>cl100k_base</code>, <code>o200k_base</code>) call <code>PhPrefixLongest</code> (<a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a>) with root bloom filtering to test candidate prefix lengths without pointer-chasing trie traversal, matching <code>tiktoken</code> token-for-token. In <code>examples/llm-inference-kernels</code>, active 64-bit prefix-cache hashes, speculative-decoding draft trees, or embedding dictionaries (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mtext mathvariant="normal">K</mtext><mtext mathvariant="normal">–</mtext><mn>128</mn><mtext mathvariant="normal">K</mtext></mrow><annotation encoding="application/x-tex">4\text{K}\text{--}128\text{K}</annotation></semantics></math> entries) stage inside a CUDA thread block’s dynamic shared memory at ~2.68 bits/key via <code>staging::table</code> or <code>staging::pilots</code> in <code>PerfectHashCudaDeviceView.cuh</code>.</p>
 </section>
 <section id="networking-ipv6-xdp-and-hft-systemverilog-rtl" class="level2">
 <h2 class="anchored" data-anchor-id="networking-ipv6-xdp-and-hft-systemverilog-rtl">Networking (IPv6 / XDP) and HFT / SystemVerilog RTL</h2>
@@ -618,7 +600,7 @@ Table&nbsp;1: Runnable <code>examples/</code> directories mapped to guide chapte
 </section>
 <section id="sec-playbook-game-engine" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-game-engine">Game Engine Cook-Time Asset Maps (<code>examples/game-engine-lookups</code>)</h3>
-<p>Cooks 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding run <span class="math inline">\(O(1)\)</span> exact lookups without load-time table construction or rehashing stalls.</p>
+<p>Cooks 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding run <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math> exact lookups without load-time table construction or rehashing stalls.</p>
 </section>
 <section id="sec-playbook-persistent" class="level3">
 <h3 class="anchored" data-anchor-id="sec-playbook-persistent">Persistent Columnar &amp; ELF Symbol Indexes (<code>examples/persistent-columnar-and-elf</code>)</h3>
@@ -627,7 +609,7 @@ Table&nbsp;1: Runnable <code>examples/</code> directories mapped to guide chapte
 </section>
 <section id="sec-playbook-scope-bolt" class="level2">
 <h2 class="anchored" data-anchor-id="sec-playbook-scope-bolt">Execution waterfalls and temporal code layout (<code>ph scope</code> &amp; <code>ph bolt</code>)</h2>
-<p><a href="./scope-and-bolt.html#sec-scope-and-bolt">Live Execution Waterfalls &amp; Temporal Code Layout</a> and <a href="./api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code></a> apply Build-ID-cached <code>CompactPilot</code> function-address tables and <span class="math inline">\(N\)</span>-buffered <code>10 ms</code> rings to binary observability and layout optimization on free-threaded Python <code>3.14t</code> and <code>3.15t</code>:</p>
+<p><a href="./scope-and-bolt.html#sec-scope-and-bolt">Live Execution Waterfalls &amp; Temporal Code Layout</a> and <a href="./api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code></a> apply Build-ID-cached <code>CompactPilot</code> function-address tables and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>-buffered <code>10 ms</code> rings to binary observability and layout optimization on free-threaded Python <code>3.14t</code> and <code>3.15t</code>:</p>
 <div id="tbl-playbook-scope-bolt" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-playbook-scope-bolt-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">

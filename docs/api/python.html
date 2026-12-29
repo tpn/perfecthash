@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../assets/icon-512.png">
+<script src="../assets/bitplane.js"></script>
+<script src="../assets/aurora.js" defer=""></script>
 <script src="../assets/site-analytics.js" defer=""></script>
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/bitplane-fonts.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="../index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -2435,7 +2417,7 @@ Table&nbsp;21: <code>perfecthash.ui</code> classes and functions.
 </section>
 <section id="sec-python-telemetry" class="level3">
 <h3 class="anchored" data-anchor-id="sec-python-telemetry"><code>perfecthash._telemetry</code></h3>
-<p>GIL-releasing <code>ctypes</code> wrapper around <code>PerfectHashTelemetry</code> (<code>libPerfectHashTelemetry.so</code>, <code>.dylib</code>, or <code>.dll</code>) and Windows x64 <code>PerfectHashHookAgent.dll</code>. Close dependent session handles in <code>LinuxPerfCapture</code> <span class="math inline">\(\to\)</span> <code>TelemetrySession</code> <span class="math inline">\(\to\)</span> <code>TelemetryIndex</code> order; <code>WinLiveHookCapture</code> is standalone and detaches synchronously on context-manager exit or <code>.stop()</code>.</p>
+<p>GIL-releasing <code>ctypes</code> wrapper around <code>PerfectHashTelemetry</code> (<code>libPerfectHashTelemetry.so</code>, <code>.dylib</code>, or <code>.dll</code>) and Windows x64 <code>PerfectHashHookAgent.dll</code>. Close dependent session handles in <code>LinuxPerfCapture</code> <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>→</mo><annotation encoding="application/x-tex">\to</annotation></semantics></math> <code>TelemetrySession</code> <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>→</mo><annotation encoding="application/x-tex">\to</annotation></semantics></math> <code>TelemetryIndex</code> order; <code>WinLiveHookCapture</code> is standalone and detaches synchronously on context-manager exit or <code>.stop()</code>.</p>
 <div id="tbl-python-telemetry" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-telemetry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">

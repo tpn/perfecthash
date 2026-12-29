@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -613,7 +595,7 @@ window.Quarto = {
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>perfecthash<span class="op">::</span>cuda<span class="op">::</span>static_mphf_ref<span class="op">&lt;</span><span class="dt">uint64_t</span><span class="op">&gt;::</span>make<span class="op">(</span>View<span class="op">,</span> Snap<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Pass <code>View</code> <strong>by value</strong> into your CUDA kernel alongside <code>Snap.OrderedKeys</code> and <code>Snap.SlotToRowId</code>. Inside a kernel, choose among three shared-memory staging modes via <code>perfecthash::cuda::staging</code>:</p>
 <ul>
-<li><strong><code>staging::table</code></strong>: Stages both <code>Remap[]</code> and <code>Pilots[]</code> into dynamic shared memory (<code>View.shared_bytes&lt;staging::table&gt;()</code>). Best when total index bytes fit in per-block SMEM (<span class="math inline">\(\lesssim 96\text{--}160\text{ KiB}\)</span>, covering up to ~300K–450K keys at 2.68 bits/key!).</li>
+<li><strong><code>staging::table</code></strong>: Stages both <code>Remap[]</code> and <code>Pilots[]</code> into dynamic shared memory (<code>View.shared_bytes&lt;staging::table&gt;()</code>). Best when total index bytes fit in per-block SMEM (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≲</mo><mn>96</mn><mtext mathvariant="normal">–</mtext><mn>160</mn><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> KiB</mtext></mrow></mrow><annotation encoding="application/x-tex">\lesssim 96\text{--}160\text{ KiB}</annotation></semantics></math>, covering up to ~300K–450K keys at 2.68 bits/key!).</li>
 <li><strong><code>staging::pilots</code></strong>: Stages the hot <code>uint8_t Pilots[]</code> array in shared memory while keeping <code>Remap[]</code> in global/L2 (<code>make_smem_view</code>). Doubles the key count that fits in SMEM.</li>
 <li><strong><code>staging::none</code></strong>: Reads directly from read-only global memory / L2 cache with zero shared-memory reservation. If <code>Snap.Descriptor.NumParts == 1</code>, pass <code>SinglePart = true</code> (<code>static_mphf_ref&lt;uint64_t, staging::none, true&gt;</code>) to elide the partition division.</li>
 </ul>
@@ -647,15 +629,15 @@ window.Quarto = {
 <p>To accelerate CHM graph construction on GPU:</p>
 <ul>
 <li><strong>In-process Online API</strong>: Set <code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code> on <code>PhOnlineJitCreateTable*Ex</code>. Before creation, call <code>PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)</code> to select the device, worker count and positive maximum solve-attempt budget. Defaults are device 0, one GPU worker and 128 attempts. The vertex count stays fixed.</li>
-<li><strong>Offline CLI (<code>Chm02</code>)</strong>: Pass <code>Chm02</code> as the algorithm and specify <code>--CuConcurrency=&lt;N&gt;</code> (must be <span class="math inline">\(\ge 1\)</span> and <span class="math inline">\(\le \text{MaximumConcurrency}\)</span>; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).</li>
-<li><strong>Multi-process GPU fleet sharding</strong>: Split a large deterministic search across <span class="math inline">\(W\)</span> independent processes or nodes with <code>--CuAttemptShard=R,W</code> (<span class="math inline">\(0 \le R &lt; W\)</span>) using identical <code>--Rng=Philox43210 --RngSeed=&lt;S&gt;</code>:</li>
+<li><strong>Offline CLI (<code>Chm02</code>)</strong>: Pass <code>Chm02</code> as the algorithm and specify <code>--CuConcurrency=&lt;N&gt;</code> (must be <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\ge 1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mtext mathvariant="normal">MaximumConcurrency</mtext></mrow><annotation encoding="application/x-tex">\le \text{MaximumConcurrency}</annotation></semantics></math>; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).</li>
+<li><strong>Multi-process GPU fleet sharding</strong>: Split a large deterministic search across <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>W</mi><annotation encoding="application/x-tex">W</annotation></semantics></math> independent processes or nodes with <code>--CuAttemptShard=R,W</code> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>R</mi><mo>&lt;</mo><mi>W</mi></mrow><annotation encoding="application/x-tex">0 \le R &lt; W</annotation></semantics></math>) using identical <code>--Rng=Philox43210 --RngSeed=&lt;S&gt;</code>:</li>
 </ul>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">CUDA_VISIBLE_DEVICES</span><span class="op">=</span>0 <span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out0"</span> <span class="dt">\</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  Chm02 Mulshrolate2RX And 1 <span class="dt">\</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>12345 <span class="at">--CuAttemptShard</span><span class="op">=</span>0,4 <span class="dt">\</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--SkipMemoryCoverageInFirstGraphWinsMode</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>125000</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Rank <span class="math inline">\(R\)</span> deterministically evaluates global attempts <span class="math inline">\(1 + R + (L - 1)W\)</span>, preserving exact single-process seed reproducibility across distributed GPU fleets.</p>
+<p>Rank <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math> deterministically evaluates global attempts <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mi>R</mi><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mi>L</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>W</mi></mrow><annotation encoding="application/x-tex">1 + R + (L - 1)W</annotation></semantics></math>, preserving exact single-process seed reproducibility across distributed GPU fleets.</p>
 <ul>
 <li><strong>Device-native <code>--FindBestGraph</code> locality search</strong>: <code>Chm02</code> evaluates both 32-byte GPU sector objectives (<code>HighestGpuSectorScore</code>, <code>LowestGpuSectorsThenCacheLines</code>) and all 16 endpoint-true cache/page/DTLB/concentration predicates (<code>IDs 63..78</code>, including <code>--KeysSubset</code>) directly on GPU vertex pairs before <code>Assign()</code>, and supports wide-batch 128-candidate/GPU screening on FastRange graphs up to 32,768 vertices (see <a href="./cache-locality.html">Cache-Locality Search</a> and <a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>).</li>
 </ul>

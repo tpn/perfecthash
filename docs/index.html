@@ -74,12 +74,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-0870255e2dee330c33726d3114067690.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-4d15af2660ac55a7c94883596998a143.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-2bab4766ba888b119be4d04f65b363b9.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-8e3334599ba243563ebd7457937662ac.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -107,6 +107,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
@@ -115,7 +120,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash — Static, Online-JIT, and GPU Perfect Hashing">
 <meta property="og:site_name" content="PerfectHash">
 <meta name="twitter:title" content="PerfectHash — Static, Online-JIT, and GPU Perfect Hashing">
@@ -292,6 +299,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -385,31 +396,60 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 
-<div class="ph-landing">
+<div class="ph-landing ph-home">
 <section class="ph-hero">
-  <div>
-    <span class="ph-hero-eyebrow">C · C++17 · Python · Rust · CUDA · SystemVerilog</span>
-    <h1>Sub-nanosecond perfect hashing from L1 cache to GPU HBM.</h1>
-    <p class="ph-hero-lead">
-      Build static order-preserving or ~2.68&nbsp;bits/key minimal perfect hash tables over 32-bit, 64-bit, and 128-bit keys or byte strings—emitted ahead of time, JIT-compiled in memory via RawDog SIMD with zero compiler dependencies, memory-mapped instantly from disk, or constructed directly on NVIDIA GPUs.
-    </p>
-    <div class="ph-hero-metrics">
-      <span class="ph-metric-pill">~6 cycles / 8 uops scalar CHM</span>
-      <span class="ph-metric-pill">~2.68 bits/key CompactPilot MPHF</span>
-      <span class="ph-metric-pill">Zero-LLVM x64 &amp; ARM64 RawDog JIT</span>
-      <span class="ph-metric-pill">Zero-copy CUDA DeviceView</span>
-    </div>
+  <div class="ph-pitch">
+    <div class="ph-eyebrow"><i aria-hidden="true"></i>C · C++17 · Python · Rust · CUDA · SystemVerilog</div>
+    <h1>Sub-nanosecond <span>perfect hashing</span> <small>from L1 cache to GPU HBM.</small></h1>
+    <p class="ph-hero-lead">Build static order-preserving or ~2.68 bits/key minimal perfect hash tables over 32-bit, 64-bit, and 128-bit keys or byte strings—emitted ahead of time, JIT-compiled in memory via RawDog SIMD with zero compiler dependencies, memory-mapped instantly from disk, or constructed directly on NVIDIA GPUs.</p>
     <div class="ph-hero-actions">
-      <a class="ph-btn ph-btn-primary" href="install.html">Get Started →</a>
-      <a class="ph-btn" href="advisor.html">Interactive Configuration Advisor</a>
-      <a class="ph-btn" href="demo/">Live Demo</a>
-      <a class="ph-btn" href="algorithms.html">Read the Guide</a>
+      <a class="ph-btn ph-btn-primary" href="install.html">Get started <svg viewbox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"></path></svg></a>
+      <a class="ph-btn" href="algorithms.html"><svg viewbox="0 0 24 24" aria-hidden="true"><path d="M12 6q-4-3-10-1.5v14q5-1.5 10 1.5 5-3 10-1.5v-14Q16 3 12 6v14"></path></svg>Read the guide</a>
     </div>
   </div>
+  <div class="ph-optics" aria-hidden="true">
+    <div class="ph-traces"></div>
+    <div class="ph-base"></div>
+    <div class="ph-bus"></div>
+    <div class="ph-die"></div>
+    <svg class="ph-ray" viewbox="0 0 840 640">
+      <path d="M6 222l147 73 29 -14 87 43"></path>
+      <path d="M651 395l127 63 18-9 56 28"></path>
+      <path d="M600 444l103 51.5 32-16 99 49.5"></path>
+      <path d="M98 534l85-42.5 27 13.5 119-59.5"></path>
+    </svg>
+  </div>
+</section>
+<div class="ph-stats">
+  <a href="when-to-use.html" title="View CHM lookup results and conditions">
+    <svg viewbox="0 0 32 32" aria-hidden="true"><path d="M4 25a14 14 0 1 1 24 0M16 6V3m-7 6L7 7m-2 9H2m25 0h3M16 18l8-10"></path><circle cx="16" cy="18" r="2.3"></circle></svg>
+    <span><strong>0.42–0.67 <small>ns/key</small></strong>CHM lookup</span>
+  </a>
+  <a href="algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
+    <svg viewbox="0 0 32 32" aria-hidden="true"><path d="M2 10l14-7 14 7-14 7zM2 16l14 7 14-7M2 22l14 7 14-7"></path></svg>
+    <span><strong>~2.68 <small>bits/key</small></strong>CompactPilot index</span>
+  </a>
+  <a href="when-to-use.html" title="View RawDog JIT results and conditions">
+    <svg viewbox="0 0 32 32" aria-hidden="true"><path d="M19.5 2 5 18h10l-2 12 14-17H17z"></path></svg>
+    <span><strong>18–58 <small>µs</small></strong>Warm RawDog JIT compile</span>
+  </a>
+  <a href="when-to-use.html" title="View GPU construction results and conditions">
+    <svg viewbox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"></rect><path d="M11 11h10v10H11zM10 2v4m6-4v4m6-4v4M10 26v4m6-4v4m6-4v4M2 10h4m-4 6h4m-4 6h4M26 10h4m-4 6h4m-4 6h4"></path></svg>
+    <span><strong>430–948 <small>Mkeys/s</small></strong>CUDA build · 50M keys</span>
+  </a>
+</div>
+<section class="ph-demo">
+<div>
+  <div class="ph-eyebrow"><i aria-hidden="true"></i>Quickstart</div>
+  <h2 class="anchored">Build your first table</h2>
+  <p>The Python example maps a million distinct 64-bit keys to a million unique slots. The CompactPilot index takes about 327 KiB.</p>
+  <p>Call <code>index</code> for one key or <code>index_many</code> for a batch. If a key might be missing, use a <a href="checked-lookups.html">checked lookup</a> to verify membership.</p>
+  <div class="ph-links"><a href="quickstart.html">Five-minute quickstart →</a><a href="advisor.html">Configuration Advisor →</a><a href="demo/">Live Demo →</a></div>
+</div>
 <div class="ph-hero-code">
-<div class="tabset-margin-container"></div><div class="panel-tabset">
+<div class="tabset-margin-container"></div><div class="panel-tabset ph-code-tabset">
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">C / C++17 JIT</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">CUDA GPU</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href="">CLI</a></li></ul>
-<div class="tab-content">
+<div class="tab-content ph-code-tabset">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>

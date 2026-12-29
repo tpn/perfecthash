@@ -79,8 +79,8 @@
   --phb-text: #1b2430;
   --phb-muted: #52606d;
   --phb-border: #d0d7de;
-  --phb-code-bg: #0f172a;
-  --phb-code-fg: #e2e8f0;
+  --phb-code-bg: #ffffff;
+  --phb-code-fg: #1e2736;
 
   color: var(--phb-text);
   background: var(--phb-bg);
@@ -115,8 +115,8 @@ html[data-bs-theme="dark"] .ph-bench-host {
   --phb-text: #e6edf3;
   --phb-muted: #9ca8b7;
   --phb-border: #364152;
-  --phb-code-bg: #0d1117;
-  --phb-code-fg: #e6edf3;
+  --phb-code-bg: #000000;
+  --phb-code-fg: #e4ecf7;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
 }
 
@@ -538,26 +538,12 @@ html[data-bs-theme="dark"] .ph-bench-run-btn {
   white-space: pre;
 }
 
-.ph-bench-pipeline-box .ph-p-kw {
-  color: #ff79c6;
-  font-weight: 700;
-}
-
-.ph-bench-pipeline-box .ph-p-fn {
-  color: #7dd3fc;
-}
-
-.ph-bench-pipeline-box .ph-p-var {
-  color: #a5f3fc;
-}
-
-.ph-bench-pipeline-box .ph-p-num {
-  color: #bd93f9;
-}
-
-.ph-bench-pipeline-box .ph-p-cmt {
-  color: #7ec699;
-}
+.ph-bench-pipeline-box .ph-p-kw { color: var(--quarto-hl-kw-color); font-weight: 700; }
+.ph-bench-pipeline-box .ph-p-fn { color: var(--quarto-hl-fu-color); }
+.ph-bench-pipeline-box .ph-p-var { color: var(--quarto-hl-va-color); }
+.ph-bench-pipeline-box .ph-p-num { color: var(--quarto-hl-dv-color); }
+.ph-bench-pipeline-box .ph-p-cn { color: var(--quarto-hl-cn-color); }
+.ph-bench-pipeline-box .ph-p-cmt { color: var(--quarto-hl-co-color); font-style: italic; }
 
 .ph-bench-spec-matrix-wrap {
   overflow-x: auto;
@@ -1332,22 +1318,9 @@ html[data-bs-theme="dark"] .ph-bench-code-jump {
 
 /* Interactive Syntax-Highlighted Variant Code Explorer */
 .ph-bench-code-box {
-  --phc-bg: #f8fafc;
+  --phc-bg: #ffffff;
   --phc-header-bg: #f1f5f9;
-  --phc-fg: #1e293b;
-  --phc-ln: #94a3b8;
-  --phc-cmt: #52637a;
-  --phc-kw: #9d174d;
-  --phc-ty: #0b7285;
-  --phc-fn: #1d4ed8;
-  --phc-simd: #6d28d9;
-  --phc-num: #b45309;
-  --phc-cn: #7c2d12;
-  --phc-var: #0f766e;
-  --phc-attr: #0369a1;
-  --phc-pp: #be123c;
-  --phc-str: #15803d;
-  --phc-op: #475569;
+  --phc-fg: #1e2736;
 
   margin-top: 1.25rem;
   scroll-margin-top: 72px;
@@ -1361,22 +1334,9 @@ html[data-bs-theme="dark"] .ph-bench-code-jump {
 
 body.quarto-dark .ph-bench-code-box,
 html[data-bs-theme="dark"] .ph-bench-code-box {
-  --phc-bg: #0d1117;
+  --phc-bg: #000000;
   --phc-header-bg: #161d27;
-  --phc-fg: #e6edf3;
-  --phc-ln: #59677a;
-  --phc-cmt: #7ec699;
-  --phc-kw: #ff79c6;
-  --phc-ty: #8be9fd;
-  --phc-fn: #7dd3fc;
-  --phc-simd: #c4b5fd;
-  --phc-num: #bd93f9;
-  --phc-cn: #ffb86c;
-  --phc-var: #a5f3fc;
-  --phc-attr: #67e8f9;
-  --phc-pp: #ffe4b5;
-  --phc-str: #f1fa8c;
-  --phc-op: #cbd5e1;
+  --phc-fg: #e4ecf7;
 }
 
 .ph-bench-code-top {
@@ -1606,61 +1566,61 @@ html[data-bs-theme="dark"] .ph-bench-code-subpill[aria-pressed="true"] {
   width: 2.2rem;
   margin-right: 0.95rem;
   text-align: right;
-  color: var(--phc-ln);
+  color: var(--quarto-hl-op-color);
   user-select: none;
   -webkit-user-select: none;
 }
 
 .ph-bench-code-pre code span.ph-tok-cmt {
-  color: var(--phc-cmt);
+  color: var(--quarto-hl-co-color);
   font-style: italic;
 }
 
 .ph-bench-code-pre code span.ph-tok-kw {
-  color: var(--phc-kw);
+  color: var(--quarto-hl-kw-color);
   font-weight: 700;
 }
 
 .ph-bench-code-pre code span.ph-tok-ty {
-  color: var(--phc-ty);
+  color: var(--quarto-hl-dt-color);
   font-weight: 700;
 }
 
 .ph-bench-code-pre code span.ph-tok-fn {
-  color: var(--phc-fn);
+  color: var(--quarto-hl-fu-color);
 }
 
 .ph-bench-code-pre code span.ph-tok-simd {
-  color: var(--phc-simd);
+  color: var(--quarto-hl-bu-color);
   font-weight: 700;
 }
 
 .ph-bench-code-pre code span.ph-tok-num {
-  color: var(--phc-num);
+  color: var(--quarto-hl-dv-color);
 }
 
 .ph-bench-code-pre code span.ph-tok-cn {
-  color: var(--phc-cn);
+  color: var(--quarto-hl-cn-color);
   font-weight: 700;
 }
 
 .ph-bench-code-pre code span.ph-tok-var {
-  color: var(--phc-var);
+  color: var(--quarto-hl-va-color);
 }
 
 .ph-bench-code-pre code span.ph-tok-attr {
-  color: var(--phc-attr);
+  color: var(--quarto-hl-at-color);
 }
 
 .ph-bench-code-pre code span.ph-tok-pp {
-  color: var(--phc-pp);
+  color: var(--quarto-hl-pp-color);
   font-weight: 700;
 }
 
 .ph-bench-code-pre code span.ph-tok-str {
-  color: var(--phc-str);
+  color: var(--quarto-hl-st-color);
 }
 
 .ph-bench-code-pre code span.ph-tok-op {
-  color: var(--phc-op);
+  color: var(--quarto-hl-op-color);
 }

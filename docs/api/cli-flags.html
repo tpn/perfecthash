@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../assets/icon-512.png">
+<script src="../assets/bitplane.js"></script>
+<script src="../assets/aurora.js" defer=""></script>
 <script src="../assets/site-analytics.js" defer=""></script>
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/bitplane-fonts.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="../index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -2598,7 +2580,7 @@ Table&nbsp;24: Per-device launch geometry.
 </section>
 <section id="fixed-seed1-collision-contraction" class="level4">
 <h4 class="anchored" data-anchor-id="fixed-seed1-collision-contraction">Fixed-<code>Seed1</code> collision contraction</h4>
-<p><code>--UseFixedSeed1Contraction</code> enables a two-stage multi-GPU search in <code>Chm02</code> for hard classic power-of-two <code>MultiplyShiftRX</code> tables with <code>And</code> masking. Stage 1 scores odd <code>Seed1</code> candidates across all configured GPUs by pair-collision count <span class="math inline">\(c_2\)</span> and ranks finalists by exact equal-sum 4-cycle energy <span class="math inline">\(Q_2(\text{Seed1})\)</span>. Stage 2 contracts each colliding <code>Seed1</code> bucket into spanning-star pairs sorted by descending delta multiplicity, screens Weyl-strided <code>Seed2</code> multipliers with early-exit GPU Union-Find (automatically escaping to singly-even <code>Seed2</code> values when key <code>0x80000000</code> is present), verifies survivors against the full key set on GPU, and hands the winning seed triple to standard <code>Chm02</code> assignment, verification, and file generation.</p>
+<p><code>--UseFixedSeed1Contraction</code> enables a two-stage multi-GPU search in <code>Chm02</code> for hard classic power-of-two <code>MultiplyShiftRX</code> tables with <code>And</code> masking. Stage 1 scores odd <code>Seed1</code> candidates across all configured GPUs by pair-collision count <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>c</mi><mn>2</mn></msub><annotation encoding="application/x-tex">c_2</annotation></semantics></math> and ranks finalists by exact equal-sum 4-cycle energy <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Q</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">Seed1</mtext><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">Q_2(\text{Seed1})</annotation></semantics></math>. Stage 2 contracts each colliding <code>Seed1</code> bucket into spanning-star pairs sorted by descending delta multiplicity, screens Weyl-strided <code>Seed2</code> multipliers with early-exit GPU Union-Find (automatically escaping to singly-even <code>Seed2</code> values when key <code>0x80000000</code> is present), verifies survivors against the full key set on GPU, and hands the winning seed triple to standard <code>Chm02</code> assignment, verification, and file generation.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> ./keys/msedge-283263.keys ./out Chm02 MultiplyShiftRX And 4 <span class="dt">\</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuConcurrency</span><span class="op">=</span>4 <span class="at">--CuDevices</span><span class="op">=</span>0,1,2,3 <span class="dt">\</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--UseFixedSeed1Contraction</span> <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--BinaryOnly</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>

@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -548,11 +530,11 @@ window.Quarto = {
 
 <section id="sec-checked-lookups" class="level1">
 <h1>Pure Perfect Hash vs.&nbsp;Exact Membership</h1>
-<p>A <strong>perfect hash function</strong> <span class="math inline">\(f : S \to [0, M)\)</span> guarantees no collisions among members of the build set <span class="math inline">\(S\)</span>. However, <span class="math inline">\(f\)</span> is still a total arithmetic function over all <span class="math inline">\(2^{32}\)</span> or <span class="math inline">\(2^{64}\)</span> integers: <strong>given a non-member <span class="math inline">\(q \notin S\)</span>, an unchecked <code>Index(q)</code> returns whichever slot <span class="math inline">\(f(q)\)</span> computes</strong>, aliasing a member slot or an unassigned slot.</p>
+<p>A <strong>perfect hash function</strong> <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo>:</mo><mi>S</mi><mo>→</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>M</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">f : S \to [0, M)</annotation></semantics></math> guarantees no collisions among members of the build set <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math>. However, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>f</mi><annotation encoding="application/x-tex">f</annotation></semantics></math> is still a total arithmetic function over all <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>32</mn></msup><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math> or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>64</mn></msup><annotation encoding="application/x-tex">2^{64}</annotation></semantics></math> integers: <strong>given a non-member <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>∉</mo><mi>S</mi></mrow><annotation encoding="application/x-tex">q \notin S</annotation></semantics></math>, an unchecked <code>Index(q)</code> returns whichever slot <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">f(q)</annotation></semantics></math> computes</strong>, aliasing a member slot or an unassigned slot.</p>
 <p>Deciding between <strong>unchecked pure lookup</strong> and <strong>checked exact membership</strong> is the second step in the <a href="./advisor.html">Configuration Advisor</a> because it determines whether you store a verification key array alongside the index.</p>
 <section id="when-unchecked-indexkey-is-safe" class="level2">
 <h2 class="anchored" data-anchor-id="when-unchecked-indexkey-is-safe">When unchecked <code>Index(Key)</code> is safe</h2>
-<p>Use unchecked <code>Index()</code> (<code>--IndexOnly</code>, <code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex32Batch</code>, <code>table.index()</code>, or <code>static_mphf_ref::index()</code>) <strong>only</strong> when upstream logic guarantees every queried key belongs to <span class="math inline">\(S\)</span>:</p>
+<p>Use unchecked <code>Index()</code> (<code>--IndexOnly</code>, <code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex32Batch</code>, <code>table.index()</code>, or <code>static_mphf_ref::index()</code>) <strong>only</strong> when upstream logic guarantees every queried key belongs to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math>:</p>
 <ul>
 <li>Pre-validated enum, opcode, or AST node dispatch tables.</li>
 <li>Foreign-key joins where referential integrity guarantees every fact-table key exists in the dimension table.</li>
@@ -562,10 +544,10 @@ window.Quarto = {
 </section>
 <section id="how-exact-membership-works-uint32_max-on-miss" class="level2">
 <h2 class="anchored" data-anchor-id="how-exact-membership-works-uint32_max-on-miss">How exact membership works (<code>UINT32_MAX</code> on miss)</h2>
-<p>To reject arbitrary non-member queries (and any downsize-projection aliases from <a href="./key-widths.html">Key Widths &amp; Downsizing</a>), store the original full-width build keys in <strong>slot order</strong> (<code>OrderedKeys</code>), so that for every member <span class="math inline">\(k \in S\)</span>:</p>
-<p><span class="math display">\[
+<p>To reject arbitrary non-member queries (and any downsize-projection aliases from <a href="./key-widths.html">Key Widths &amp; Downsizing</a>), store the original full-width build keys in <strong>slot order</strong> (<code>OrderedKeys</code>), so that for every member <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>∈</mo><mi>S</mi></mrow><annotation encoding="application/x-tex">k \in S</annotation></semantics></math>:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">OrderedKeys</mtext><mo stretchy="false" form="prefix">[</mo><mtext mathvariant="normal">Index</mtext><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mi>k</mi></mrow><annotation encoding="application/x-tex">
 \text{OrderedKeys}[\text{Index}(k)] = k
-\]</span></p>
+</annotation></semantics></math></p>
 <p>At query time, compute <code>Slot = Index(Query)</code>, compare <code>OrderedKeys[Slot] == Query</code> at the <strong>original</strong> key width, and return <code>Slot</code> (or <code>SlotToRowId[Slot]</code>) on match and <strong><code>UINT32_MAX</code></strong> (<code>0xFFFFFFFFu</code>) on mismatch.</p>
 <div class="callout callout-style-default callout-warning callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -633,7 +615,7 @@ window.Quarto = {
 <tr class="odd">
 <td><code>Keys</code> only (<code>Rows = NULL</code>, <code>Entries = NULL</code>)</td>
 <td><code>Slot</code> (<code>0..N-1</code>)</td>
-<td>Lowest memory (<span class="math inline">\(4N\)</span> or <span class="math inline">\(8N\)</span> bytes); ideal when payload arrays are already stored in slot order</td>
+<td>Lowest memory (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">4N</annotation></semantics></math> or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">8N</annotation></semantics></math> bytes); ideal when payload arrays are already stored in slot order</td>
 </tr>
 <tr class="even">
 <td><code>Keys</code> + <code>Rows</code> (<code>Entries = NULL</code>)</td>

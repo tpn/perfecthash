@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -548,7 +530,7 @@ window.Quarto = {
 <p>PerfectHash standardizes on a curated family of <strong>six</strong> multiplicative, shift, rotate, and xorshift hash functions (<code>IsGoodPerfectHashHashFunctionId()</code> in <code>include/PerfectHash/PerfectHash.h</code>). Every member of this set is supported across offline codegen, CPU SIMD solving (<code>GraphImpl=3</code> AVX2/AVX-512 and ARM64 NEON), RawDog JIT, LLVM JIT, Python, and CUDA <code>Chm02</code>.</p>
 <section id="the-curated-six-hash-set" class="level2">
 <h2 class="anchored" data-anchor-id="the-curated-six-hash-set">The curated six-hash set</h2>
-<p>Each key gives two vertices. For 32-bit <code>FastRange</code>, the table shows the word <code>U</code> each hash computes for one vertex before range reduction. Write <code>P = Key * S</code>, with <code>S = Seed1</code> on the first leg and <code>S = Seed2</code> on the second. The second multiplier <code>T</code>, when present, is <code>Seed4</code> or <code>Seed5</code>, respectively. Each product wraps modulo <span class="math inline">\(2^{32}\)</span>.</p>
+<p>Each key gives two vertices. For 32-bit <code>FastRange</code>, the table shows the word <code>U</code> each hash computes for one vertex before range reduction. Write <code>P = Key * S</code>, with <code>S = Seed1</code> on the first leg and <code>S = Seed2</code> on the second. The second multiplier <code>T</code>, when present, is <code>Seed4</code> or <code>Seed5</code>, respectively. Each product wraps modulo <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>32</mn></msup><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math>.</p>
 <div id="tbl-hash-functions" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-hash-functions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -612,8 +594,8 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </div>
 </figure>
 </div>
-<p><code>rotr32</code> rotates right. Count bytes from the low end of <code>Seed3</code> and take the low five bits of each count. <code>MultiplyShiftR</code> reads <code>R</code> from bytes 1 and 2; the other hashes that use <code>R</code> read bytes 2 and 3. Under <code>FastRange</code>, <code>MultiplyShiftR</code> promotes its <code>And</code>-mode logical right shift <code>&gt;&gt; R</code> to <code>rotr32(P, R)</code> because range reduction (<span class="math inline">\(\lfloor U B / 2^{32} \rfloor\)</span>) depends on the high bits of <code>U</code>—a zero-filling right shift would clear the top <code>R</code> bits and leave vertices above <span class="math inline">\(\lfloor B / 2^R \rfloor\)</span> unreachable. As a side effect, under <code>FastRange</code>, <code>MultiplyShiftR</code> and <code>Mulshrolate2RX</code> compute the same <code>rotr32(P, R)</code> formula, differing only in which <code>Seed3</code> bytes hold the two rotate counts (<code>Byte1</code>/<code>Byte2</code> vs.&nbsp;<code>Byte2</code>/<code>Byte3</code>). For example, <code>MultiplyShiftR</code> with <code>Seed3 = 0x0000121a</code> and <code>Mulshrolate2RX</code> with <code>Seed3 = 0x00121a00</code> both rotate by 26 and 18 bits, and with the same multipliers and bank sizes they give identical <code>FastRange</code> vertices.</p>
-<p>For banks of <span class="math inline">\(B_1\)</span> and <span class="math inline">\(B_2\)</span> slots, the two vertices are <span class="math inline">\(\lfloor U_1 B_1 / 2^{32} \rfloor\)</span> and <span class="math inline">\(B_1 + \lfloor U_2 B_2 / 2^{32} \rfloor\)</span>. These products use 64 bits. For <code>And</code>, <code>MultiplyShiftR</code> shifts each product right and masks the result (<code>((Key * S) &gt;&gt; R) &amp; Mask</code>). <code>Mulshrolate2RX</code> rotates each product and then shifts both words right by the count in byte 1.</p>
+<p><code>rotr32</code> rotates right. Count bytes from the low end of <code>Seed3</code> and take the low five bits of each count. <code>MultiplyShiftR</code> reads <code>R</code> from bytes 1 and 2; the other hashes that use <code>R</code> read bytes 2 and 3. Under <code>FastRange</code>, <code>MultiplyShiftR</code> promotes its <code>And</code>-mode logical right shift <code>&gt;&gt; R</code> to <code>rotr32(P, R)</code> because range reduction (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><mi>U</mi><mi>B</mi><mi>/</mi><msup><mn>2</mn><mn>32</mn></msup><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor U B / 2^{32} \rfloor</annotation></semantics></math>) depends on the high bits of <code>U</code>—a zero-filling right shift would clear the top <code>R</code> bits and leave vertices above <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><mi>B</mi><mi>/</mi><msup><mn>2</mn><mi>R</mi></msup><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor B / 2^R \rfloor</annotation></semantics></math> unreachable. As a side effect, under <code>FastRange</code>, <code>MultiplyShiftR</code> and <code>Mulshrolate2RX</code> compute the same <code>rotr32(P, R)</code> formula, differing only in which <code>Seed3</code> bytes hold the two rotate counts (<code>Byte1</code>/<code>Byte2</code> vs.&nbsp;<code>Byte2</code>/<code>Byte3</code>). For example, <code>MultiplyShiftR</code> with <code>Seed3 = 0x0000121a</code> and <code>Mulshrolate2RX</code> with <code>Seed3 = 0x00121a00</code> both rotate by 26 and 18 bits, and with the same multipliers and bank sizes they give identical <code>FastRange</code> vertices.</p>
+<p>For banks of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mn>1</mn></msub><annotation encoding="application/x-tex">B_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mn>2</mn></msub><annotation encoding="application/x-tex">B_2</annotation></semantics></math> slots, the two vertices are <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><msub><mi>U</mi><mn>1</mn></msub><msub><mi>B</mi><mn>1</mn></msub><mi>/</mi><msup><mn>2</mn><mn>32</mn></msup><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor U_1 B_1 / 2^{32} \rfloor</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mn>1</mn></msub><mo>+</mo><mo stretchy="false" form="prefix">⌊</mo><msub><mi>U</mi><mn>2</mn></msub><msub><mi>B</mi><mn>2</mn></msub><mi>/</mi><msup><mn>2</mn><mn>32</mn></msup><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">B_1 + \lfloor U_2 B_2 / 2^{32} \rfloor</annotation></semantics></math>. These products use 64 bits. For <code>And</code>, <code>MultiplyShiftR</code> shifts each product right and masks the result (<code>((Key * S) &gt;&gt; R) &amp; Mask</code>). <code>Mulshrolate2RX</code> rotates each product and then shifts both words right by the count in byte 1.</p>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -624,7 +606,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>For <span class="math inline">\(N\)</span> keys, symmetric FastRange targets <span class="math inline">\(V = 2.10N\)</span> vertices before alignment, while classic power-of-two <code>And</code> masking uses <span class="math inline">\(V = 2 \cdot 2^{\lceil \log_2 N \rceil}\)</span>. If each independent seed draw produces an acyclic 2-graph with probability <span class="math inline">\(p\)</span>, the first solution arrives after a geometric number of draws with mean <span class="math inline">\(E[N] = 1/p\)</span> and 99.9% certainty budget <span class="math inline">\(N_{99.9\%} = \lceil \ln(0.001) / \ln(1 - p) \rceil \approx 6.91 / p\)</span>.</p>
+<p>For <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> keys, symmetric FastRange targets <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">V = 2.10N</annotation></semantics></math> vertices before alignment, while classic power-of-two <code>And</code> masking uses <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>2</mn><mo>⋅</mo><msup><mn>2</mn><mrow><mo stretchy="false" form="prefix">⌈</mo><msub><mrow><mi mathvariant="normal">log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mi>N</mi><mo stretchy="false" form="postfix">⌉</mo></mrow></msup></mrow><annotation encoding="application/x-tex">V = 2 \cdot 2^{\lceil \log_2 N \rceil}</annotation></semantics></math>. If each independent seed draw produces an acyclic 2-graph with probability <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>, the first solution arrives after a geometric number of draws with mean <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo stretchy="false" form="prefix">[</mo><mi>N</mi><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mn>1</mn><mi>/</mi><mi>p</mi></mrow><annotation encoding="application/x-tex">E[N] = 1/p</annotation></semantics></math> and 99.9% certainty budget <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mrow><mn>99.9</mn><mi>%</mi></mrow></msub><mo>=</mo><mo stretchy="false" form="prefix">⌈</mo><mrow><mi mathvariant="normal">ln</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>0.001</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mrow><mi mathvariant="normal">ln</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">⌉</mo><mo>≈</mo><mn>6.91</mn><mi>/</mi><mi>p</mi></mrow><annotation encoding="application/x-tex">N_{99.9\%} = \lceil \ln(0.001) / \ln(1 - p) \rceil \approx 6.91 / p</annotation></semantics></math>.</p>
 <p><code>MultiplyShiftRX</code> is the speed-of-light lookup kernel (<code>1 mul + 1 shift</code> per leg, <code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>, <code>0.363-0.417 ns/key</code> AOT lookup). Just like shaving the last tenth of a second off a Formula 1 lap, dropping the last <code>~0.05-0.10 ns/key</code> on clustered virtual-address corpora costs orders of magnitude more offline search:</p>
 <table class="caption-top table">
 <colgroup>
@@ -639,15 +621,15 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <tr class="header">
 <th>Dataset &amp; Layout</th>
 <th>Hash &amp; Search Mode</th>
-<th style="text-align: right;">Solve Ratio <span class="math inline">\(p\)</span></th>
+<th style="text-align: right;">Solve Ratio <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math></th>
 <th style="text-align: right;">Solve Odds</th>
-<th style="text-align: right;"><span class="math inline">\(N_{99.9\%}\)</span></th>
+<th style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>N</mi><mrow><mn>99.9</mn><mi>%</mi></mrow></msub><annotation encoding="application/x-tex">N_{99.9\%}</annotation></semantics></math></th>
 <th>Measured GPU Solve</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>And</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">V=65{,}536</annotation></semantics></math>)</td>
 <td><code>MultiplyShiftR</code> (raw seeds)</td>
 <td style="text-align: right;"><code>0.00044%</code></td>
 <td style="text-align: right;"><code>1 in 224,774</code></td>
@@ -655,15 +637,15 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>5.31 s</code> / 20M (4x B300)</td>
 </tr>
 <tr class="even">
-<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>And</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">V=65{,}536</annotation></semantics></math>)</td>
 <td><code>MultiplyShiftR</code> (odd seeds)</td>
 <td style="text-align: right;"><code>0.00169%</code></td>
 <td style="text-align: right;"><code>1 in 59,011</code></td>
 <td style="text-align: right;"><code>407,633</code></td>
-<td><code>3.81x</code> higher <span class="math inline">\(p\)</span></td>
+<td><code>3.81x</code> higher <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math></td>
 </tr>
 <tr class="odd">
-<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>And</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">V=65{,}536</annotation></semantics></math>)</td>
 <td><code>MultiplyShiftRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>0.00299%</code></td>
 <td style="text-align: right;"><code>1 in 33,453</code></td>
@@ -671,15 +653,15 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>43 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="even">
-<td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
-<td><code>MultiplyShiftRX</code> (<span class="math inline">\(c_2\)</span> sieve)</td>
+<td><code>HologramWorld-31016</code> (<code>And</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">V=65{,}536</annotation></semantics></math>)</td>
+<td><code>MultiplyShiftRX</code> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>c</mi><mn>2</mn></msub><annotation encoding="application/x-tex">c_2</annotation></semantics></math> sieve)</td>
 <td style="text-align: right;"><code>0.0601%</code></td>
 <td style="text-align: right;"><code>1 in 1,663</code></td>
 <td style="text-align: right;"><code>11,483</code></td>
 <td><code>1.28 s</code> / 315 winners (4x B300); <code>69 ms</code> <code>Chm02</code> contraction (4x B200)</td>
 </tr>
 <tr class="odd">
-<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(B=32{,}576\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mn>32</mn><mo>,</mo><mn>576</mn></mrow><annotation encoding="application/x-tex">B=32{,}576</annotation></semantics></math>)</td>
 <td><code>Mulshrolate4RX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>0.00053%</code></td>
 <td style="text-align: right;"><code>1 in 188,725</code></td>
@@ -687,7 +669,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>0.43 s</code> (1x RTX 5080)</td>
 </tr>
 <tr class="even">
-<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(1.05/1.05\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.05</mn><mi>/</mi><mn>1.05</mn></mrow><annotation encoding="application/x-tex">1.05/1.05</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>26.85%</code></td>
 <td style="text-align: right;"><code>1 in 3.7</code></td>
@@ -695,7 +677,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="odd">
-<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(0.44/2.50\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.44</mn><mi>/</mi><mn>2.50</mn></mrow><annotation encoding="application/x-tex">0.44/2.50</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>27.93%</code></td>
 <td style="text-align: right;"><code>1 in 3.6</code></td>
@@ -703,7 +685,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="even">
-<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(0.20/5.50\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.20</mn><mi>/</mi><mn>5.50</mn></mrow><annotation encoding="application/x-tex">0.20/5.50</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>31.65%</code></td>
 <td style="text-align: right;"><code>1 in 3.2</code></td>
@@ -711,7 +693,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="odd">
-<td><code>msedge-283263</code> (<code>And</code>, <span class="math inline">\(V=1{,}048{,}576\)</span>)</td>
+<td><code>msedge-283263</code> (<code>And</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>1</mn><mo>,</mo><mn>048</mn><mo>,</mo><mn>576</mn></mrow><annotation encoding="application/x-tex">V=1{,}048{,}576</annotation></semantics></math>)</td>
 <td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code> contraction)</td>
 <td style="text-align: right;"><code>3.62e-10</code></td>
 <td style="text-align: right;"><strong>1 in 2.76 billion</strong></td>
@@ -719,7 +701,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><strong>26.4 s</strong> <code>Chm02</code> end-to-end (<code>24.5-25.0 s</code> sweep, 4x B200/B300)</td>
 </tr>
 <tr class="even">
-<td><code>msedge-283263</code> (<code>And</code>, <span class="math inline">\(V=1{,}048{,}576\)</span>)</td>
+<td><code>msedge-283263</code> (<code>And</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>1</mn><mo>,</mo><mn>048</mn><mo>,</mo><mn>576</mn></mrow><annotation encoding="application/x-tex">V=1{,}048{,}576</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>58.10%</code></td>
 <td style="text-align: right;"><code>1 in 1.7</code></td>
@@ -727,7 +709,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>22 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="odd">
-<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(1.05/1.05\)</span>)</td>
+<td><code>msedge-283263</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.05</mn><mi>/</mi><mn>1.05</mn></mrow><annotation encoding="application/x-tex">1.05/1.05</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>25.25%</code></td>
 <td style="text-align: right;"><code>1 in 4.0</code></td>
@@ -735,7 +717,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="even">
-<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(0.44/2.50\)</span>)</td>
+<td><code>msedge-283263</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.44</mn><mi>/</mi><mn>2.50</mn></mrow><annotation encoding="application/x-tex">0.44/2.50</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>25.91%</code></td>
 <td style="text-align: right;"><code>1 in 3.9</code></td>
@@ -743,7 +725,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="odd">
-<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(0.20/5.50\)</span>)</td>
+<td><code>msedge-283263</code> (<code>FastRange</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.20</mn><mi>/</mi><mn>5.50</mn></mrow><annotation encoding="application/x-tex">0.20/5.50</annotation></semantics></math>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>29.78%</code></td>
 <td style="text-align: right;"><code>1 in 3.4</code></td>
@@ -752,22 +734,22 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </tr>
 </tbody>
 </table>
-<p>For offline generation with multi-GPU Blackwell compute (or patience) where every tenth of a nanosecond matters, <code>MultiplyShiftRX</code> remains viable even on 283K-key clustered virtual-address corpora via <code>Chm02 --UseFixedSeed1Contraction</code> (Fixed-<code>Seed1</code> collision contraction); adding <code>Chm02</code> GPU workers scales candidates per second without changing the underlying per-draw probability. Paying one extra right-xorshift (<code>XorShiftMultiplyRX</code>, <code>+2</code> native SIMD ops / <code>1-2</code> cycles per leg, <code>0.053</code> vs.&nbsp;<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>) lifts solve probability by 4 to 9 orders of magnitude on these two corpora and unlocks tight <code>2.10N</code> and asymmetric FastRange banks (<code>p = 25.3%-31.7%</code>, <span class="math inline">\(N_{99.9\%} = 19\text{–}24\)</span>) without resizing, with <code>MultiplyXorShiftMultiplyRX</code> available when residual patterns persist. Both solve probabilities and lookup latency depend on the key set and target processor, so measure lookup speed on your deployment CPU.</p>
+<p>For offline generation with multi-GPU Blackwell compute (or patience) where every tenth of a nanosecond matters, <code>MultiplyShiftRX</code> remains viable even on 283K-key clustered virtual-address corpora via <code>Chm02 --UseFixedSeed1Contraction</code> (Fixed-<code>Seed1</code> collision contraction); adding <code>Chm02</code> GPU workers scales candidates per second without changing the underlying per-draw probability. Paying one extra right-xorshift (<code>XorShiftMultiplyRX</code>, <code>+2</code> native SIMD ops / <code>1-2</code> cycles per leg, <code>0.053</code> vs.&nbsp;<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>) lifts solve probability by 4 to 9 orders of magnitude on these two corpora and unlocks tight <code>2.10N</code> and asymmetric FastRange banks (<code>p = 25.3%-31.7%</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mrow><mn>99.9</mn><mi>%</mi></mrow></msub><mo>=</mo><mn>19</mn><mtext mathvariant="normal">–</mtext><mn>24</mn></mrow><annotation encoding="application/x-tex">N_{99.9\%} = 19\text{–}24</annotation></semantics></math>) without resizing, with <code>MultiplyXorShiftMultiplyRX</code> available when residual patterns persist. Both solve probabilities and lookup latency depend on the key set and target processor, so measure lookup speed on your deployment CPU.</p>
 <p>PerfectHash chooses the dimensions once and never grows the table during a solve. Extra vertices would occupy space for the life of the table. Even with two-byte <code>Assigned16</code> entries, a larger array can push more lookups past L1, L2 or L3 and touch more pages than the data TLB covers.</p>
 </div>
 </div>
 </section>
 <section id="why-clustered-keys-can-form-4-cycles" class="level2">
 <h2 class="anchored" data-anchor-id="why-clustered-keys-can-form-4-cycles">Why clustered keys can form 4-cycles</h2>
-<p>Four distinct keys with <span class="math inline">\(a + d \equiv b + c \pmod{2^{32}}\)</span> have two repeated differences, <span class="math inline">\(b-a=d-c\)</span> and <span class="math inline">\(c-a=d-b\)</span> modulo <span class="math inline">\(2^{32}\)</span>. Multiplication preserves each equality. If the first leg maps <span class="math inline">\(a,b\)</span> to one vertex and <span class="math inline">\(c,d\)</span> to another, and the second leg does the same for <span class="math inline">\(a,c\)</span> and <span class="math inline">\(b,d\)</span>, the four edges form a cycle. CHM must reject that seed tuple.</p>
-<p>For keys in a narrow interval, let <span class="math inline">\(w(\delta)\)</span> count pairs with positive difference <span class="math inline">\(\delta\)</span>. Choosing two such pairs gives a candidate for the first leg. Their starting points determine the difference for the second leg.</p>
-<p>Consider a single multiply per leg, as in <code>MultiplyShiftRX</code>. Model the two starting points as independent and uniform within their slots. If both pairs move by <span class="math inline">\(q\)</span> slot widths, <span class="math inline">\(0 \le q \le 1\)</span>, both stay in their original slots with probability <span class="math inline">\((1-q)^2\)</span>. For a displacement uniform around the <span class="math inline">\(B\)</span> slots, counting both directions gives <span class="math inline">\(2\int_0^1(1-q)^2\,dq/B = 2/(3B)\)</span>. Assuming independent legs and neglecting pairs that share a key gives the following estimate for equal-sum 4-cycles.</p>
-<p><span class="math display">\[
+<p>Four distinct keys with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>+</mo><mi>d</mi><mo>≡</mo><mi>b</mi><mo>+</mo><mi>c</mi><mrow><mspace width="0.222em"></mspace><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><msup><mn>2</mn><mn>32</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">a + d \equiv b + c \pmod{2^{32}}</annotation></semantics></math> have two repeated differences, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>−</mo><mi>a</mi><mo>=</mo><mi>d</mi><mo>−</mo><mi>c</mi></mrow><annotation encoding="application/x-tex">b-a=d-c</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi><mo>−</mo><mi>a</mi><mo>=</mo><mi>d</mi><mo>−</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">c-a=d-b</annotation></semantics></math> modulo <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>32</mn></msup><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math>. Multiplication preserves each equality. If the first leg maps <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>,</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a,b</annotation></semantics></math> to one vertex and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi><mo>,</mo><mi>d</mi></mrow><annotation encoding="application/x-tex">c,d</annotation></semantics></math> to another, and the second leg does the same for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>,</mo><mi>c</mi></mrow><annotation encoding="application/x-tex">a,c</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>,</mo><mi>d</mi></mrow><annotation encoding="application/x-tex">b,d</annotation></semantics></math>, the four edges form a cycle. CHM must reject that seed tuple.</p>
+<p>For keys in a narrow interval, let <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo stretchy="false" form="prefix">(</mo><mi>δ</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">w(\delta)</annotation></semantics></math> count pairs with positive difference <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>δ</mi><annotation encoding="application/x-tex">\delta</annotation></semantics></math>. Choosing two such pairs gives a candidate for the first leg. Their starting points determine the difference for the second leg.</p>
+<p>Consider a single multiply per leg, as in <code>MultiplyShiftRX</code>. Model the two starting points as independent and uniform within their slots. If both pairs move by <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math> slot widths, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>q</mi><mo>≤</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">0 \le q \le 1</annotation></semantics></math>, both stay in their original slots with probability <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">(1-q)^2</annotation></semantics></math>. For a displacement uniform around the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> slots, counting both directions gives <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mspace width="0.167em"></mspace><mi>d</mi><mi>q</mi><mi>/</mi><mi>B</mi><mo>=</mo><mn>2</mn><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>3</mn><mi>B</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2\int_0^1(1-q)^2\,dq/B = 2/(3B)</annotation></semantics></math>. Assuming independent legs and neglecting pairs that share a key gives the following estimate for equal-sum 4-cycles.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝔼</mi><mo stretchy="false" form="prefix">[</mo><msub><mi>𝒞</mi><mrow><mn>4</mn><mo>=</mo></mrow></msub><mo stretchy="false" form="postfix">]</mo><mo>≈</mo><mfrac><mn>4</mn><mrow><mn>9</mn><msup><mi>B</mi><mn>2</mn></msup></mrow></mfrac><munder><mo>∑</mo><mrow><mi>δ</mi><mo>≥</mo><mn>1</mn></mrow></munder><mrow><mo stretchy="true" form="prefix">(</mo><mfrac linethickness="0"><mrow><mi>w</mi><mo stretchy="false" form="prefix">(</mo><mi>δ</mi><mo stretchy="false" form="postfix">)</mo></mrow><mn>2</mn></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 \mathbb{E}[\mathcal{C}_{4=}] \approx
 \frac{4}{9 B^2} \sum_{\delta \ge 1} \binom{w(\delta)}{2}.
-\]</span></p>
-<p>In classic CHM, each leg can use all <span class="math inline">\(V\)</span> vertices. Splitting the same array into two equal banks gives each leg <span class="math inline">\(B = M = V/2\)</span> slots. Halving <span class="math inline">\(B\)</span> quadruples this estimate. For <code>HologramWorld-31016</code>, 31,016 addresses span 739,563 bytes. The sum is about <span class="math inline">\(2.41 \times 10^{11}\)</span>, giving roughly 25 such cycles at <span class="math inline">\(B = 65{,}536\)</span> and 101 at the symmetric <code>FastRange</code> size of <span class="math inline">\(B = 32{,}576\)</span>. Actual counts vary with the seeds.</p>
-<p><code>XorShiftMultiplyRX</code> folds high bits into low bits before multiplication, so equal key differences can become unequal. In <code>Mulshrolate4RX</code>, a carry out of bit <span class="math inline">\(R-1\)</span> in one pair but not the other can change the difference after rotation. The second multiply spreads that difference before range reduction. Both hashes can build acyclic graphs on these keys at 32,576 slots per bank.</p>
+</annotation></semantics></math></p>
+<p>In classic CHM, each leg can use all <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>V</mi><annotation encoding="application/x-tex">V</annotation></semantics></math> vertices. Splitting the same array into two equal banks gives each leg <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mi>M</mi><mo>=</mo><mi>V</mi><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">B = M = V/2</annotation></semantics></math> slots. Halving <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> quadruples this estimate. For <code>HologramWorld-31016</code>, 31,016 addresses span 739,563 bytes. The sum is about <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.41</mn><mo>×</mo><msup><mn>10</mn><mn>11</mn></msup></mrow><annotation encoding="application/x-tex">2.41 \times 10^{11}</annotation></semantics></math>, giving roughly 25 such cycles at <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">B = 65{,}536</annotation></semantics></math> and 101 at the symmetric <code>FastRange</code> size of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mn>32</mn><mo>,</mo><mn>576</mn></mrow><annotation encoding="application/x-tex">B = 32{,}576</annotation></semantics></math>. Actual counts vary with the seeds.</p>
+<p><code>XorShiftMultiplyRX</code> folds high bits into low bits before multiplication, so equal key differences can become unequal. In <code>Mulshrolate4RX</code>, a carry out of bit <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">R-1</annotation></semantics></math> in one pair but not the other can change the difference after rotation. The second multiply spreads that difference before range reduction. Both hashes can build acyclic graphs on these keys at 32,576 slots per bank.</p>
 </section>
 <section id="scalar-lookup-anatomy" class="level2">
 <h2 class="anchored" data-anchor-id="scalar-lookup-anatomy">Scalar lookup anatomy</h2>
@@ -879,7 +861,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <h2 class="anchored" data-anchor-id="odd-multiplicative-seeds-and-shift-normalization">Odd multiplicative seeds and shift normalization</h2>
 <p>By default, the CPU and CUDA solvers normalize random 32-bit seeds before hashing.</p>
 <ol type="1">
-<li>An odd multiplier permutes the 32-bit values modulo <span class="math inline">\(2^{32}\)</span>. The solvers set the low bit of <code>Seed1</code> and <code>Seed2</code>, and of <code>Seed4</code> and <code>Seed5</code> for the five-seed hashes. In classic CHM, two odd multipliers with matching shifts or rotations can force a self-loop for <code>0x80000000</code>. On even attempts, the solver can change one unpinned multiplier to twice an odd number for <code>MultiplyShiftRX</code>, equal-shift <code>MultiplyShiftR</code> or equal-rotation <code>Mulshrolate2RX</code>.</li>
+<li>An odd multiplier permutes the 32-bit values modulo <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>32</mn></msup><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math>. The solvers set the low bit of <code>Seed1</code> and <code>Seed2</code>, and of <code>Seed4</code> and <code>Seed5</code> for the five-seed hashes. In classic CHM, two odd multipliers with matching shifts or rotations can force a self-loop for <code>0x80000000</code>. On even attempts, the solver can change one unpinned multiplier to twice an odd number for <code>MultiplyShiftRX</code>, equal-shift <code>MultiplyShiftR</code> or equal-rotation <code>Mulshrolate2RX</code>.</li>
 <li><code>Seed3</code> holds the shift and rotation counts. The solvers choose <code>1..31</code> for rotations and xorshift counts, including the rotations in <code>FastRange</code> <code>MultiplyShiftR</code>. For power-of-two <code>MultiplyShiftR</code>, they choose right shifts in <code>0..HashShift</code>.</li>
 <li>After 64 attempts, every fourth attempt uses raw draws with safety checks. This lets the solvers try even multipliers and zero rotations.</li>
 </ol>

@@ -25,20 +25,9 @@
   --phr-danger: #be123c;
   --phr-danger-soft: rgba(190, 18, 60, 0.09);
   --phr-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
-  --phr-code-bg: #f8fafc;
+  --phr-code-bg: #ffffff;
   --phr-code-hdr: #f1f5f9;
-  --phr-code-fg: #1e293b;
-  --phr-ln: #94a3b8;
-  --phr-cmt: #52637a;
-  --phr-kw: #9d174d;
-  --phr-ty: #0b7285;
-  --phr-fn: #1d4ed8;
-  --phr-simd: #6d28d9;
-  --phr-num: #b45309;
-  --phr-cn: #7c2d12;
-  --phr-pp: #be123c;
-  --phr-str: #15803d;
-  --phr-op: #475569;
+  --phr-code-fg: #1e2736;
 
   --ph-top-nav-h: 56px;
   --ph-subnav-h: 48px;
@@ -71,20 +60,9 @@ html[data-bs-theme="dark"] [data-ph-research] {
   --phr-danger: #fb7185;
   --phr-danger-soft: rgba(251, 113, 133, 0.14);
   --phr-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
-  --phr-code-bg: #0d1117;
+  --phr-code-bg: #000000;
   --phr-code-hdr: #161d27;
-  --phr-code-fg: #e6edf3;
-  --phr-ln: #59677a;
-  --phr-cmt: #7ec699;
-  --phr-kw: #ff79c6;
-  --phr-ty: #8be9fd;
-  --phr-fn: #7dd3fc;
-  --phr-simd: #c4b5fd;
-  --phr-num: #bd93f9;
-  --phr-cn: #ffb86c;
-  --phr-pp: #ffe4b5;
-  --phr-str: #f1fa8c;
-  --phr-op: #cbd5e1;
+  --phr-code-fg: #e4ecf7;
 }
 
 /* Break out of Quarto's narrow body-content grid track across 1080p, QHD, and 4K */
@@ -2378,20 +2356,20 @@ html[data-bs-theme="dark"] .ph-best-star {
   width: 2rem;
   margin-right: 0.8rem;
   text-align: right;
-  color: var(--phr-ln);
+  color: var(--quarto-hl-op-color);
   user-select: none;
 }
 
-.ph-code-pre code span.ph-tok-cmt { color: var(--phr-cmt); font-style: italic; }
-.ph-code-pre code span.ph-tok-kw { color: var(--phr-kw); font-weight: 700; }
-.ph-code-pre code span.ph-tok-ty { color: var(--phr-ty); font-weight: 700; }
-.ph-code-pre code span.ph-tok-fn { color: var(--phr-fn); }
-.ph-code-pre code span.ph-tok-simd { color: var(--phr-simd); font-weight: 700; }
-.ph-code-pre code span.ph-tok-num { color: var(--phr-num); }
-.ph-code-pre code span.ph-tok-cn { color: var(--phr-cn); font-weight: 700; }
-.ph-code-pre code span.ph-tok-pp { color: var(--phr-pp); font-weight: 700; }
-.ph-code-pre code span.ph-tok-str { color: var(--phr-str); }
-.ph-code-pre code span.ph-tok-op { color: var(--phr-op); }
+.ph-code-pre code span.ph-tok-cmt { color: var(--quarto-hl-co-color); font-style: italic; }
+.ph-code-pre code span.ph-tok-kw { color: var(--quarto-hl-kw-color); font-weight: 700; }
+.ph-code-pre code span.ph-tok-ty { color: var(--quarto-hl-dt-color); font-weight: 700; }
+.ph-code-pre code span.ph-tok-fn { color: var(--quarto-hl-fu-color); }
+.ph-code-pre code span.ph-tok-simd { color: var(--quarto-hl-bu-color); font-weight: 700; }
+.ph-code-pre code span.ph-tok-num { color: var(--quarto-hl-dv-color); }
+.ph-code-pre code span.ph-tok-cn { color: var(--quarto-hl-cn-color); font-weight: 700; }
+.ph-code-pre code span.ph-tok-pp { color: var(--quarto-hl-pp-color); font-weight: 700; }
+.ph-code-pre code span.ph-tok-str { color: var(--quarto-hl-st-color); }
+.ph-code-pre code span.ph-tok-op { color: var(--quarto-hl-op-color); }
 
 /* QHD & 4K Workstation Scaling (>= 2200px) */
 @media (min-width: 2200px) {

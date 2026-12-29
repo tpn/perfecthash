@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -481,7 +463,7 @@ window.Quarto = {
 
 <section id="databases-gpu-joins" class="level1">
 <h1>Databases &amp; GPU Joins</h1>
-<p>Analytical dimension-table joins and dictionary remapping follow a common shape: a relatively compact, distinct build side (<span class="math inline">\(10^3\text{--}10^7\)</span> keys) probed repeatedly by a much larger, often skewed fact stream. PerfectHash includes six database and join workloads under <code>examples/</code> covering embedded CPU SQL engines, single-kernel CUDA dimension joins, solver/compiler matrices, and <code>cuCollections</code> / TPC-H baselines.</p>
+<p>Analytical dimension-table joins and dictionary remapping follow a common shape: a relatively compact, distinct build side (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mn>3</mn></msup><mtext mathvariant="normal">–</mtext><msup><mn>10</mn><mn>7</mn></msup></mrow><annotation encoding="application/x-tex">10^3\text{--}10^7</annotation></semantics></math> keys) probed repeatedly by a much larger, often skewed fact stream. PerfectHash includes six database and join workloads under <code>examples/</code> covering embedded CPU SQL engines, single-kernel CUDA dimension joins, solver/compiler matrices, and <code>cuCollections</code> / TPC-H baselines.</p>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -586,7 +568,7 @@ window.Quarto = {
 <div class="callout-body-container callout-body">
 <ul>
 <li><strong>Dense <code>[min, max]</code> or invertible stride keys</strong>: Always check key range density first. A direct-addressed array (<code>key - min</code> + bitmap, as in DuckDB’s <code>perfect_ht_threshold</code>) or closed-form bit formula ran <strong>6.4× faster</strong> than GPU <code>CompactPilot</code> on 60M probes and won both build and probe in SQLite dense dimension tests.</li>
-<li><strong>One-shot ad-hoc joins &amp; low reuse (<span class="math inline">\(K &lt; K^*\)</span>)</strong>: <code>cuco::static_map</code> builds 1.5M GPU keys in <code>&lt; 1 ms</code>, and stock DuckDB hash joins win single-pass ad-hoc CPU queries (or high-temporal-locality repeated key blocks). Dynamic PerfectHash joins pay off only when a dimension index is reused across <span class="math inline">\(K^* \approx 24\text{--}800\)</span> probe passes—or persisted once at segment-write time via zero-build <code>mmap</code> (<span class="math inline">\(K^* = 1\)</span>).</li>
+<li><strong>One-shot ad-hoc joins &amp; low reuse (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>&lt;</mo><msup><mi>K</mi><mo>*</mo></msup></mrow><annotation encoding="application/x-tex">K &lt; K^*</annotation></semantics></math>)</strong>: <code>cuco::static_map</code> builds 1.5M GPU keys in <code>&lt; 1 ms</code>, and stock DuckDB hash joins win single-pass ad-hoc CPU queries (or high-temporal-locality repeated key blocks). Dynamic PerfectHash joins pay off only when a dimension index is reused across <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>≈</mo><mn>24</mn><mtext mathvariant="normal">–</mtext><mn>800</mn></mrow><annotation encoding="application/x-tex">K^* \approx 24\text{--}800</annotation></semantics></math> probe passes—or persisted once at segment-write time via zero-build <code>mmap</code> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">K^* = 1</annotation></semantics></math>).</li>
 <li><strong>1-to-many duplicate build keys</strong>: PerfectHash requires distinct build keys; use <code>cuco::static_multiset</code> / <code>cuco::static_multimap</code> unless deduplicating into unique keys + CSR row-offset arrays amortizes across many queries.</li>
 </ul>
 </div>

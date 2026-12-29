@@ -69,7 +69,7 @@
         } else if (text.startsWith('"') || text.startsWith("'")) {
           cls = "ph-tok-str";
         } else if (/^(?:0x[0-9a-fA-F]+|\d+)/.test(text)) {
-          cls = "ph-tok-num";
+          cls = text.includes("0x") ? "ph-tok-cn" : "ph-tok-num";
         } else if (CODE_KEYWORDS.has(text)) {
           cls = "ph-tok-kw";
         } else if (CODE_TYPES.has(text)) {

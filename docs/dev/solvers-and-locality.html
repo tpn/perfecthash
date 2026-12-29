@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../assets/icon-512.png">
+<script src="../assets/bitplane.js"></script>
+<script src="../assets/aurora.js" defer=""></script>
 <script src="../assets/site-analytics.js" defer=""></script>
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/bitplane-fonts.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="../index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -844,11 +826,11 @@ window.Quarto = {
 <p>With <code>--UseFastRange</code>, each leg maps its hash into its own contiguous bank of <code>Assigned[]</code> by multiply-high instead of a mask. Bank sizes need not be powers of two, and they need not be equal. <span class="ph-term-tip" data-ph-tip="asymmetric-fastrange">Asymmetric FastRange</span> shrinks Bank 1 so it stays in a faster cache level and grows Bank 2 to keep the graph solvable.</p>
 <section id="sec-solvers-two-constraints" class="level3">
 <h3 class="anchored" data-anchor-id="sec-solvers-two-constraints">The two constraints</h3>
-<p>For <span class="math inline">\(N\)</span> keys, let <span class="math inline">\(M_1\)</span> and <span class="math inline">\(M_2\)</span> be the entries in each bank and <span class="math inline">\(\alpha_i = M_i / N\)</span>.</p>
-<p><strong>Solvability.</strong> Each key joins one vertex in each bank. A vertex in bank <span class="math inline">\(i\)</span> has an expected <span class="math inline">\(1/\alpha_i\)</span> further edges. After two steps, Bank 1 to Bank 2 and back, the expected branching factor is <span class="math inline">\((\alpha_1 \alpha_2)^{-1}\)</span>. The solver keeps</p>
-<p><span class="math display">\[
+<p>For <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> keys, let <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>1</mn></msub><annotation encoding="application/x-tex">M_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>2</mn></msub><annotation encoding="application/x-tex">M_2</annotation></semantics></math> be the entries in each bank and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mi>i</mi></msub><mo>=</mo><msub><mi>M</mi><mi>i</mi></msub><mi>/</mi><mi>N</mi></mrow><annotation encoding="application/x-tex">\alpha_i = M_i / N</annotation></semantics></math>.</p>
+<p><strong>Solvability.</strong> Each key joins one vertex in each bank. A vertex in bank <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> has an expected <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><msub><mi>α</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">1/\alpha_i</annotation></semantics></math> further edges. After two steps, Bank 1 to Bank 2 and back, the expected branching factor is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><msup><mo stretchy="false" form="postfix">)</mo><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">(\alpha_1 \alpha_2)^{-1}</annotation></semantics></math>. The solver keeps</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><mo>≥</mo><mn>1.10</mn></mrow><annotation encoding="application/x-tex">
 \alpha_1 \alpha_2 \ge 1.10
-\]</span></p>
+</annotation></semantics></math></p>
 <p>which places the random graph below the threshold where cycles become likely. Individual seed sets can still produce a cycle.</p>
 <p><strong>Translation reach.</strong> Shrinking Bank 1 by a factor of five grows Bank 2 by about the same factor. If Bank 2 then exceeds the <span class="ph-term-tip" data-ph-tip="dtlb-reach">DTLB reach</span> for the page size in use, each Bank 2 load pays a page walk, and that cost can exceed what Bank 1 saves. At one million keys, a 0.20/5.50 split has a 781 KiB Bank 1 and a 21.0 MiB Bank 2. On the same Neoverse V2 processor, that layout was 11.52% slower than equal banks under 4 KiB pages and 13.19% faster under 64 KiB pages.</p>
 </section>
@@ -873,23 +855,23 @@ window.Quarto = {
 <tbody>
 <tr class="odd">
 <td><code>--UseFastRange</code></td>
-<td>Two equal banks of about <span class="math inline">\(1.05N\)</span> entries.</td>
+<td>Two equal banks of about <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.05</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">1.05N</annotation></semantics></math> entries.</td>
 </tr>
 <tr class="even">
 <td><code>--FastRangeAsymmetryPreset=L1</code></td>
-<td>Bank 1 targets 24 KiB, with at least <span class="math inline">\(0.18N\)</span> and at most <span class="math inline">\(N\)</span> entries. Bank 2 is <span class="math inline">\(1.10N^2/M_1\)</span>.</td>
+<td>Bank 1 targets 24 KiB, with at least <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.18</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">0.18N</annotation></semantics></math> and at most <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> entries. Bank 2 is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.10</mn><msup><mi>N</mi><mn>2</mn></msup><mi>/</mi><msub><mi>M</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">1.10N^2/M_1</annotation></semantics></math>.</td>
 </tr>
 <tr class="odd">
 <td><code>--FastRangeAsymmetryPreset=L2</code></td>
-<td>Bank 1 targets just under 512 KiB, with at least <span class="math inline">\(0.20N\)</span> and at most <span class="math inline">\(N\)</span> entries. Bank 2 is <span class="math inline">\(1.10N^2/M_1\)</span>.</td>
+<td>Bank 1 targets just under 512 KiB, with at least <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.20</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">0.20N</annotation></semantics></math> and at most <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> entries. Bank 2 is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.10</mn><msup><mi>N</mi><mn>2</mn></msup><mi>/</mi><msub><mi>M</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">1.10N^2/M_1</annotation></semantics></math>.</td>
 </tr>
 <tr class="even">
 <td><code>--FastRangeAsymmetryPreset=L3</code></td>
-<td><span class="math inline">\(0.44N\)</span> and <span class="math inline">\(2.50N\)</span> entries.</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.44</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">0.44N</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.50</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">2.50N</annotation></semantics></math> entries.</td>
 </tr>
 <tr class="odd">
 <td><code>--FastRangeAsymmetryPreset=Auto</code></td>
-<td>L1 if <span class="math inline">\(0.18N\)</span> entries fit in 24 KiB. Otherwise L2 if <span class="math inline">\(1.05N\)</span> entries fit in 8 MiB. Otherwise L3.</td>
+<td>L1 if <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.18</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">0.18N</annotation></semantics></math> entries fit in 24 KiB. Otherwise L2 if <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.05</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">1.05N</annotation></semantics></math> entries fit in 8 MiB. Otherwise L3.</td>
 </tr>
 </tbody>
 </table>
@@ -921,12 +903,12 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
-<p>If you omit Bank 2, its ratio is <span class="math inline">\(\max(1.10/\alpha_1, 1.05)\)</span>. If you omit Bank 1, its ratio is <span class="math inline">\(\max(1.10/\alpha_2, 0.10)\)</span>. Supplying both fixes the targets even when the product is below 1.10. The aligned total must exceed the key count. <code>--TableElements</code> cannot be combined with a preset, bank options or <code>--UseCacheSkew</code>.</p>
+<p>If you omit Bank 2, its ratio is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">max</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1.10</mn><mi>/</mi><msub><mi>α</mi><mn>1</mn></msub><mo>,</mo><mn>1.05</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\max(1.10/\alpha_1, 1.05)</annotation></semantics></math>. If you omit Bank 1, its ratio is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">max</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1.10</mn><mi>/</mi><msub><mi>α</mi><mn>2</mn></msub><mo>,</mo><mn>0.10</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\max(1.10/\alpha_2, 0.10)</annotation></semantics></math>. Supplying both fixes the targets even when the product is below 1.10. The aligned total must exceed the key count. <code>--TableElements</code> cannot be combined with a preset, bank options or <code>--UseCacheSkew</code>.</p>
 <p><code>PhChm01InitializeFastRangeBanks</code> in <code>Chm01Shared.c</code> applies these rules, rounds each custom bank up to whole 64-byte lines, and applies the skew below. Both banks stay fixed for the whole solve.</p>
 </section>
 <section id="sec-solvers-page-cap" class="level3">
 <h3 class="anchored" data-anchor-id="sec-solvers-page-cap">The 4 KiB page cap</h3>
-<p>On 4 KiB pages, if <span class="math inline">\(1.05N\)</span> entries fit in 8 MiB, every active preset caps the Bank 2 target at 8 MiB. That is 2,048 translations of 4 KiB. When the cap applies, Bank 1 grows to maintain the product and holds at least <span class="math inline">\(0.44N\)</span> entries.</p>
+<p>On 4 KiB pages, if <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.05</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">1.05N</annotation></semantics></math> entries fit in 8 MiB, every active preset caps the Bank 2 target at 8 MiB. That is 2,048 translations of 4 KiB. When the cap applies, Bank 1 grows to maintain the product and holds at least <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.44</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">0.44N</annotation></semantics></math> entries.</p>
 <ul>
 <li>Explicit ratios and counts bypass the cap.</li>
 <li><code>--TryLargePagesForTableData</code> lets the preset probe a large-page allocation on Windows or Linux. A successful probe lifts the cap. The probe is temporary, so verify the mapping the lookup uses. On Linux, check the table’s mapping in <code>/proc/&lt;pid&gt;/smaps</code>. A transparent huge page hint alone does not change the sizing.</li>
@@ -997,7 +979,7 @@ window.Quarto = {
 </tr>
 <tr class="even">
 <td>CUDA</td>
-<td><code>SecondOffset</code> holds <span class="math inline">\(M_1\)</span>, <code>Info.HashMask</code> holds <span class="math inline">\(M_2\)</span></td>
+<td><code>SecondOffset</code> holds <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>1</mn></msub><annotation encoding="application/x-tex">M_1</annotation></semantics></math>, <code>Info.HashMask</code> holds <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>2</mn></msub><annotation encoding="application/x-tex">M_2</annotation></semantics></math></td>
 <td>See <a href="../dev/cuda-internals.html#sec-cuda-device-runtime">CUDA internals</a></td>
 </tr>
 </tbody>
@@ -1281,7 +1263,7 @@ window.Quarto = {
 </section>
 <section id="sec-solvers-pilot-aes" class="level3">
 <h3 class="anchored" data-anchor-id="sec-solvers-pilot-aes">CPU-only AES mapping</h3>
-<p>The optional <code>PILOT_AES</code> mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word <span class="math inline">\(K\)</span>, with 32-bit keys extended by zeros. The high word is <span class="math inline">\(K\)</span> rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A <code>PH_KEY128</code> supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.</p>
+<p>The optional <code>PILOT_AES</code> mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math>, with 32-bit keys extended by zeros. The high word is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A <code>PH_KEY128</code> supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.</p>
 <p>For each attempt, <code>PhAesDeriveKeys</code> draws six consecutive SplitMix64 words from the global seed, pairing them into three round keys. XOR the first pair into the input before the first round. Changing only the final XOR would leave the same relative structure across retries. Two rounds spread changes in a single byte across the state. XOR the two output limbs to get <code>Hx</code>. The high 32 bits of <code>Hx</code> times the shard count supply both the shard and the remainder used for quadratic bucket skew.</p>
 <p>Placement, eviction and lookup all use <code>((Pilot + 1) * 0x9E3779B97F4A7C15) | 1</code> with unsigned 64-bit arithmetic. This removes the dependent coefficient load. A hash collision can occur between different keys, so the solver checks the original inputs before reporting a duplicate. The <a href="../api/c-online-jit.html#sec-jit-create-128">128-bit constructor</a> retains both limbs for exact lookup even when the planner runs.</p>
 <p>This is a non-cryptographic hash. Keep the default mapping for saved dictionaries, WebAssembly or CUDA.</p>

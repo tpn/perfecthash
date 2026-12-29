@@ -75,12 +75,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -108,44 +108,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -324,6 +302,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -500,7 +482,7 @@ window.Quarto = {
 </div>
 <section id="m-64-bit-sparse-matrix-assembly-genomics-k-mers-exampleshpc-sparse-and-kmer" class="level2">
 <h2 class="anchored" data-anchor-id="m-64-bit-sparse-matrix-assembly-genomics-k-mers-exampleshpc-sparse-and-kmer">1. 10M+ 64-Bit Sparse Matrix Assembly &amp; Genomics k-mers (<code>examples/hpc-sparse-and-kmer</code>)</h2>
-<p>In finite-element (<code>hex</code> / <code>tet</code>) assembly, Matrix Market coordinate ingestion, and canonical 31-mer (<code>62-bit</code>) genomics indexing, tables easily reach <span class="math inline">\(10^7+\)</span> distinct 64-bit keys:</p>
+<p>In finite-element (<code>hex</code> / <code>tet</code>) assembly, Matrix Market coordinate ingestion, and canonical 31-mer (<code>62-bit</code>) genomics indexing, tables easily reach <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mn>7</mn></msup><mo>+</mo></mrow><annotation encoding="application/x-tex">10^7+</annotation></semantics></math> distinct 64-bit keys:</p>
 <ul>
 <li><code>CompactPilot</code> (<code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code>) compresses the 10M-key index to <strong>~3.2 MiB</strong> (~3.35 MB at ~2.68 bits/key), keeping pilot metadata inside L3 cache while traditional hash tables spill hundreds of megabytes into main DRAM.</li>
 <li>Compiling with <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code> activates RawDog’s 32-key software prefetch ring (<code>PhOnlineJitLookupExact64</code>), overlapping DRAM loads across batch streams.</li>
@@ -521,7 +503,7 @@ window.Quarto = {
 </section>
 <section id="game-engine-cook-time-128-bit-asset-guids-examplesgame-engine-lookups" class="level2">
 <h2 class="anchored" data-anchor-id="game-engine-cook-time-128-bit-asset-guids-examplesgame-engine-lookups">2. Game Engine Cook-Time 128-Bit Asset GUIDs (<code>examples/game-engine-lookups</code>)</h2>
-<p>Game asset cookers know every packaged mesh, texture, shader, and audio 128-bit GUID at build time. <code>examples/game-engine-lookups</code> builds checked 128-bit tables during asset cooking so runtime level streaming (CPU) and bindless resource lookup (CUDA GPU) execute deterministic <span class="math inline">\(O(1)\)</span> exact lookups with zero runtime hash-table construction or frame-time rehash spikes:</p>
+<p>Game asset cookers know every packaged mesh, texture, shader, and audio 128-bit GUID at build time. <code>examples/game-engine-lookups</code> builds checked 128-bit tables during asset cooking so runtime level streaming (CPU) and bindless resource lookup (CUDA GPU) execute deterministic <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math> exact lookups with zero runtime hash-table construction or frame-time rehash spikes:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build/sdk <span class="dt">\</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>      <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>      <span class="at">-DPERFECTHASH_ENABLE_INSTALL</span><span class="op">=</span>ON <span class="dt">\</span></span>
@@ -582,8 +564,8 @@ window.Quarto = {
 </div>
 <div class="callout-body-container callout-body">
 <ul>
-<li><strong>3D voxel grids &amp; GPU ray marching</strong>: Do <strong>not</strong> use PerfectHash for spatially coherent 3D ray marching—hashing scatters adjacent <code>(x, y, z)</code> coordinates across cache sectors and breaks warp ray-coalescing. On <span class="math inline">\(4096^3\)</span> sparse ray marching, a <strong>3-level sparse Morton radix tree</strong> (NanoVDB/OpenVDB style) with the same <span class="math inline">\(8^3\)</span> occupancy bitmask beat <code>Chm01 + mask</code> by up to <strong>3.86×</strong> with far faster builds. Reserve PerfectHash in game engines for non-spatial 128-bit shader PSOs and cooked asset GUIDs.</li>
-<li><strong>Biological de Bruijn <span class="math inline">\(k\)</span>-mers vs.&nbsp;general 64-bit dictionaries</strong>: Checked <code>CompactPilot</code> targets arbitrary 64-bit integers (<code>~66.7+ bits/key</code> including 64-bit verification keys, with unique GPU construction + <code>DeviceView</code> probing). For contiguous biological <span class="math inline">\(k\)</span>-mer spectra sharing <span class="math inline">\((k-1)\)</span>-base overlaps, specialized SPSS indexes (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>) achieve exact lookup in <strong>4–12 bits/<span class="math inline">\(k\)</span>-mer</strong> (<span class="math inline">\(10\times\text{--}25\times\)</span> less RAM); for pure-Rust CPU-only MPHFs, <code>PtrHash</code> performs on par with <code>CompactPilot D32</code>.</li>
+<li><strong>3D voxel grids &amp; GPU ray marching</strong>: Do <strong>not</strong> use PerfectHash for spatially coherent 3D ray marching—hashing scatters adjacent <code>(x, y, z)</code> coordinates across cache sectors and breaks warp ray-coalescing. On <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>4096</mn><mn>3</mn></msup><annotation encoding="application/x-tex">4096^3</annotation></semantics></math> sparse ray marching, a <strong>3-level sparse Morton radix tree</strong> (NanoVDB/OpenVDB style) with the same <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>8</mn><mn>3</mn></msup><annotation encoding="application/x-tex">8^3</annotation></semantics></math> occupancy bitmask beat <code>Chm01 + mask</code> by up to <strong>3.86×</strong> with far faster builds. Reserve PerfectHash in game engines for non-spatial 128-bit shader PSOs and cooked asset GUIDs.</li>
+<li><strong>Biological de Bruijn <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mers vs.&nbsp;general 64-bit dictionaries</strong>: Checked <code>CompactPilot</code> targets arbitrary 64-bit integers (<code>~66.7+ bits/key</code> including 64-bit verification keys, with unique GPU construction + <code>DeviceView</code> probing). For contiguous biological <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer spectra sharing <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(k-1)</annotation></semantics></math>-base overlaps, specialized SPSS indexes (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>) achieve exact lookup in <strong>4–12 bits/<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer</strong> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mo>×</mo><mtext mathvariant="normal">–</mtext><mn>25</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">10\times\text{--}25\times</annotation></semantics></math> less RAM); for pure-Rust CPU-only MPHFs, <code>PtrHash</code> performs on par with <code>CompactPilot D32</code>.</li>
 <li><strong>ELF <code>.gnu.hash</code> vs.&nbsp;<code>.ph.hash</code></strong>: Standard <code>.gnu.hash</code> wins cold single-pass process-startup relocations (<code>ld.so</code> <code>execve</code>) and early-DSO hits (<code>2</code> memory ops vs.&nbsp;<code>4–6</code>); <code>.ph.hash</code> pays off on repeated resident <code>dlsym</code> / plugin / JIT late-scope symbol resolution across large DSO search lists. See <a href="./when-to-use.html">When &amp; When Not to Use PerfectHash</a>.</li>
 </ul>
 </div>

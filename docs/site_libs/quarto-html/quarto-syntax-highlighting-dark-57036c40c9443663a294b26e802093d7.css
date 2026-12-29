@@ -1,35 +1,35 @@
 /* quarto syntax highlight colors */
 :root {
   --quarto-hl-al-color: #fb7185;
-  --quarto-hl-an-color: #c084fc;
-  --quarto-hl-at-color: #c084fc;
-  --quarto-hl-bn-color: #f97316;
-  --quarto-hl-bu-color: #5eead4;
-  --quarto-hl-ch-color: #86efac;
-  --quarto-hl-co-color: #7b8ba1;
-  --quarto-hl-cv-color: #94a3b8;
-  --quarto-hl-cn-color: #f59e0b;
-  --quarto-hl-cf-color: #a3e635;
-  --quarto-hl-dt-color: #2dd4bf;
-  --quarto-hl-dv-color: #f59e0b;
-  --quarto-hl-do-color: #94a3b8;
-  --quarto-hl-er-color: #ef4444;
-  --quarto-hl-ex-color: #4ade80;
-  --quarto-hl-fl-color: #f59e0b;
+  --quarto-hl-an-color: #dfa8e6;
+  --quarto-hl-at-color: #dfa8e6;
+  --quarto-hl-bn-color: #e89c8a;
+  --quarto-hl-bu-color: #9de0b5;
+  --quarto-hl-ch-color: #f4bc98;
+  --quarto-hl-co-color: #8ce0e0;
+  --quarto-hl-cv-color: #8ce0e0;
+  --quarto-hl-cn-color: #e89c8a;
+  --quarto-hl-cf-color: #f0a1b8;
+  --quarto-hl-dt-color: #a7baf9;
+  --quarto-hl-dv-color: #f2da95;
+  --quarto-hl-do-color: #8ce0e0;
+  --quarto-hl-er-color: #fb7185;
+  --quarto-hl-ex-color: #9de0b5;
+  --quarto-hl-fl-color: #f2da95;
   --quarto-hl-fu-color: #38bdf8;
-  --quarto-hl-im-color: #86efac;
-  --quarto-hl-in-color: #64748b;
-  --quarto-hl-kw-color: #a3e635;
-  --quarto-hl-op-color: #94a3b8;
-  --quarto-hl-ot-color: #4ade80;
-  --quarto-hl-pp-color: #fbbf24;
-  --quarto-hl-re-color: #2dd4bf;
-  --quarto-hl-sc-color: #f97316;
-  --quarto-hl-ss-color: #86efac;
-  --quarto-hl-st-color: #86efac;
-  --quarto-hl-va-color: #7dd3fc;
-  --quarto-hl-vs-color: #86efac;
-  --quarto-hl-wa-color: #fbbf24;
+  --quarto-hl-im-color: #c4b0f9;
+  --quarto-hl-in-color: #8ce0e0;
+  --quarto-hl-kw-color: #f0a1b8;
+  --quarto-hl-op-color: #8fa3bf;
+  --quarto-hl-ot-color: #9de0b5;
+  --quarto-hl-pp-color: #dfa8e6;
+  --quarto-hl-re-color: #a7baf9;
+  --quarto-hl-sc-color: #f4bc98;
+  --quarto-hl-ss-color: #f4bc98;
+  --quarto-hl-st-color: #f4bc98;
+  --quarto-hl-va-color: #dce6f4;
+  --quarto-hl-vs-color: #f4bc98;
+  --quarto-hl-wa-color: #f2da95;
 }
 
 /* other quarto variables */
@@ -39,21 +39,21 @@
 
 /* syntax highlight based on Pandoc's rules */
 pre > code.sourceCode > span {
-  color: #e2e8f0;
+  color: #e4ecf7;
 }
 
 code.sourceCode > span {
-  color: #e2e8f0;
+  color: #e4ecf7;
 }
 
 div.sourceCode,
 div.sourceCode pre.sourceCode {
-  color: #e2e8f0;
+  color: #e4ecf7;
 }
 
 /* Normal */
 code span {
-  color: #e2e8f0;
+  color: #e4ecf7;
 }
 
 /* Alert */
@@ -64,81 +64,81 @@ code span.al {
 
 /* Annotation */
 code span.an {
-  color: #c084fc;
+  color: #dfa8e6;
 }
 
 /* Attribute */
 code span.at {
-  color: #c084fc;
+  color: #dfa8e6;
 }
 
 /* BaseN */
 code span.bn {
-  color: #f97316;
+  color: #e89c8a;
 }
 
 /* BuiltIn */
 code span.bu {
-  color: #5eead4;
+  color: #9de0b5;
 }
 
 /* ControlFlow */
 code span.cf {
-  color: #a3e635;
+  color: #f0a1b8;
   font-weight: bold;
 }
 
 /* Char */
 code span.ch {
-  color: #86efac;
+  color: #f4bc98;
 }
 
 /* Constant */
 code span.cn {
-  color: #f59e0b;
+  color: #e89c8a;
   font-weight: bold;
 }
 
 /* Comment */
 code span.co {
-  color: #7b8ba1;
+  color: #8ce0e0;
   font-style: italic;
 }
 
 /* CommentVar */
 code span.cv {
-  color: #94a3b8;
+  color: #8ce0e0;
 }
 
 /* Documentation */
 code span.do {
-  color: #94a3b8;
+  color: #8ce0e0;
 }
 
 /* DataType */
 code span.dt {
-  color: #2dd4bf;
+  color: #a7baf9;
 }
 
 /* DecVal */
 code span.dv {
-  color: #f59e0b;
+  color: #f2da95;
 }
 
 /* Error */
 code span.er {
-  color: #ef4444;
+  color: #fb7185;
   text-decoration: underline;
 }
 
 /* Extension */
 code span.ex {
-  color: #4ade80;
+  color: #9de0b5;
 }
 
 /* Float */
 code span.fl {
-  color: #f59e0b;
+  color: #f2da95;
 }
 
 /* Function */
@@ -148,73 +148,73 @@ code span.fu {
 
 /* Import */
 code span.im {
-  color: #86efac;
+  color: #c4b0f9;
 }
 
 /* Information */
 code span.in {
-  color: #64748b;
+  color: #8ce0e0;
 }
 
 /* Keyword */
 code span.kw {
-  color: #a3e635;
+  color: #f0a1b8;
   font-weight: bold;
 }
 
 /* Operator */
 code span.op {
-  color: #94a3b8;
+  color: #8fa3bf;
 }
 
 /* Other */
 code span.ot {
-  color: #4ade80;
+  color: #9de0b5;
 }
 
 /* Preprocessor */
 code span.pp {
-  color: #fbbf24;
+  color: #dfa8e6;
   font-weight: bold;
 }
 
 /* RegionMarker */
 code span.re {
-  color: #2dd4bf;
+  color: #a7baf9;
 }
 
 /* SpecialChar */
 code span.sc {
-  color: #f97316;
+  color: #f4bc98;
 }
 
 /* SpecialString */
 code span.ss {
-  color: #86efac;
+  color: #f4bc98;
 }
 
 /* String */
 code span.st {
-  color: #86efac;
+  color: #f4bc98;
 }
 
 /* Variable */
 code span.va {
-  color: #7dd3fc;
+  color: #dce6f4;
 }
 
 /* VerbatimString */
 code span.vs {
-  color: #86efac;
+  color: #f4bc98;
 }
 
 /* Warning */
 code span.wa {
-  color: #fbbf24;
+  color: #f2da95;
 }
 
 .prevent-inlining {
   content: "</";
 }
 
-/*# sourceMappingURL=549390fddfd8662c6ef876e74562812a.css.map */
+/*# sourceMappingURL=213e1c2f0b7d06546b99620f1afae6a4.css.map */

@@ -76,12 +76,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -109,44 +109,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../assets/icon-512.png">
+<script src="../assets/bitplane.js"></script>
+<script src="../assets/aurora.js" defer=""></script>
 <script src="../assets/site-analytics.js" defer=""></script>
 <script src="../assets/ph-tooltips.js" defer=""></script>
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/bitplane-fonts.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -325,6 +303,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="../index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -659,13 +641,13 @@ window.Quarto = {
 </section>
 <section id="sec-cuda-link64" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-link64">Link64 and the choice of root</h3>
-<p>The default Chm02 solver uses a lock-free weighted union-find. Each 64-bit word holds a parent plus one in the low half and a potential difference in the high half. Zero denotes a free root. In a two-bank graph the equation for key <span class="math inline">\(i\)</span> is <span class="math inline">\(P(a)-P(b)=i\)</span>, with <span class="math inline">\(P(a)=G[a]\)</span> and <span class="math inline">\(P(b)=-G[b]\)</span>. A single-space graph uses a sign bit to represent both orientations.</p>
+<p>The default Chm02 solver uses a lock-free weighted union-find. Each 64-bit word holds a parent plus one in the low half and a potential difference in the high half. Zero denotes a free root. In a two-bank graph the equation for key <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>i</mi></mrow><annotation encoding="application/x-tex">P(a)-P(b)=i</annotation></semantics></math>, with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>G</mi><mo stretchy="false" form="prefix">[</mo><mi>a</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">P(a)=G[a]</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>−</mi><mi>G</mi><mo stretchy="false" form="prefix">[</mo><mi>b</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">P(b)=-G[b]</annotation></semantics></math>. A single-space graph uses a sign bit to represent both orientations.</p>
 <p><code>Link64Unite</code> links the larger root under the smaller one. A failed compare-and-swap retries both walks. Relaxed device-scope atomic loads and updates keep each parent and difference together, including during path shortening. Every earlier word still represents a valid relation. The first resolve kernel writes bank A and shortens its paths. The second reads completed A values to resolve B. The stream orders these launches without a grid barrier.</p>
 <p>Unprofiled files and ranked Link64 searches use the same zero per tree as Chm01 graph implementation 3. This keeps coverage scores independent of file output. Chm01 visits vertices in ascending order and immediately follows newly exposed leaves. The greatest original leaf therefore survives until the last edge. Chm02 records degrees of zero, one or many with two bitmaps, picks that leaf and shifts the tree’s potentials to set it to zero. For a hot key subset the smallest requested first-bank vertex takes precedence. The opposite bank receives the opposite shift, preserving every sum.</p>
 </section>
 <section id="sec-cuda-retry" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-retry">Reusing bank A</h3>
-<p>After two unsuccessful worker draws on at least four million keys, an eligible two-bank first-winner search sorts keys by their first endpoint. In a group of <span class="math inline">\(d\)</span> keys the common first-bank value cancels from <span class="math inline">\(d-1\)</span> consecutive differences. Retries hash those pairs into bank B. A passing draw rebuilds the full forest once for canonical assignment. The worker refreshes the first bank after 16 draws, or sooner if the sum of <span class="math inline">\(d(d-1)\)</span> reaches 95% of the second bank size. A declined preparation leaves the current draw eligible for direct solving. Explicit raw-seed requests and the periodic raw fallback use independent draws. A direct or contracted rejection removes no edges, so it contributes zero to the partial peel count.</p>
+<p>After two unsuccessful worker draws on at least four million keys, an eligible two-bank first-winner search sorts keys by their first endpoint. In a group of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math> keys the common first-bank value cancels from <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">d-1</annotation></semantics></math> consecutive differences. Retries hash those pairs into bank B. A passing draw rebuilds the full forest once for canonical assignment. The worker refreshes the first bank after 16 draws, or sooner if the sum of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo stretchy="false" form="prefix">(</mo><mi>d</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">d(d-1)</annotation></semantics></math> reaches 95% of the second bank size. A declined preparation leaves the current draw eligible for direct solving. Explicit raw-seed requests and the periodic raw fallback use independent draws. A direct or contracted rejection removes no edges, so it contributes zero to the partial peel count.</p>
 <p>The classic <code>UseFixedSeed1Contraction</code> search in <code>FixedSeed1Contraction.cu</code> remains separate. See the <a href="../api/c-core.html#sec-api-c-core-banks">C solver choices</a> for replay constraints and the <a href="../api/c-cuda.html#sec-api-link64">Link64 C interface</a> for explicit control.</p>
 </section>
 <section id="sec-cuda-worker-memory" class="level3">
@@ -1084,21 +1066,21 @@ window.Quarto = {
 </section>
 <section id="sec-cuda-algebraic" class="level2">
 <h2 class="anchored" data-anchor-id="sec-cuda-algebraic">Algebraic tables</h2>
-<p>The <a href="../api/c-cuda.html#sec-api-algebraic-cuda">algebraic builders</a> store the input ordinal in two bank reads. They work modulo <span class="math inline">\(P = 2^{31}-1\)</span>. The table alone determines the ordinal for a member, so a caller that needs input order can omit a separate slot-to-row array.</p>
+<p>The <a href="../api/c-cuda.html#sec-api-algebraic-cuda">algebraic builders</a> store the input ordinal in two bank reads. They work modulo <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><msup><mn>2</mn><mn>31</mn></msup><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">P = 2^{31}-1</annotation></semantics></math>. The table alone determines the ordinal for a member, so a caller that needs input order can omit a separate slot-to-row array.</p>
 <section id="sec-cuda-rot31" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-rot31">Rot31</h3>
-<p><code>PhAlgebraicHashKey</code> returns a <code>PH_ALGEBRAIC_EDGE</code> with two vertices and a third hash word. <code>PhRot31ShiftFromThird</code> selects a rotation <span class="math inline">\(k\)</span> from 1 through 30. Each key at position <span class="math inline">\(i\)</span> requires</p>
-<p><span class="math display">\[
+<p><code>PhAlgebraicHashKey</code> returns a <code>PH_ALGEBRAIC_EDGE</code> with two vertices and a third hash word. <code>PhRot31ShiftFromThird</code> selects a rotation <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> from 1 through 30. Each key at position <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> requires</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>k</mi></msup><mi>T</mi><mo stretchy="false" form="prefix">[</mo><mi>a</mi><mo stretchy="false" form="postfix">]</mo><mo>−</mo><mi>T</mi><mo stretchy="false" form="prefix">[</mo><mi>b</mi><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mi>i</mi><mrow><mspace width="0.222em"></mspace><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>P</mi><mo stretchy="false" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 2^k T[a] - T[b] = i \pmod P.
-\]</span></p>
+</annotation></semantics></math></p>
 <p>A 31-bit rotate implements the multiplication. The insertion kernel joins components with affine links. Closing a cycle gives an equation for the component root. A nonzero net rotation fixes that root. With zero net rotation the offset must also vanish. Incompatible constraints reject the seed. The resolve kernel follows the final links and writes a 32-bit residue for each vertex.</p>
 </section>
 <section id="sec-cuda-twoeq64" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-twoeq64">TwoEq64</h3>
-<p><code>PhTwoEq64PackBucket</code> stores the two residues of a <code>PH_TWOEQ64_BUCKET</code> in one aligned word with <span class="math inline">\(A\)</span> in the low half. <code>PhTwoEq64UnpackBucket</code> reverses the layout. <code>PhTwoEq64Combine</code> uses a slope <span class="math inline">\(s\)</span> from the high bits of the third hash word to evaluate</p>
-<p><span class="math display">\[
+<p><code>PhTwoEq64PackBucket</code> stores the two residues of a <code>PH_TWOEQ64_BUCKET</code> in one aligned word with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math> in the low half. <code>PhTwoEq64UnpackBucket</code> reverses the layout. <code>PhTwoEq64Combine</code> uses a slope <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math> from the high bits of the third hash word to evaluate</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>A</mi><mi>a</mi></msub><mo>+</mo><msub><mi>A</mi><mi>b</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>s</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>B</mi><mi>a</mi></msub><mo>+</mo><msub><mi>B</mi><mi>b</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>i</mi><mrow><mspace width="0.222em"></mspace><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>P</mi><mo stretchy="false" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 (A_a + A_b) + s(B_a + B_b) = i \pmod P.
-\]</span></p>
+</annotation></semantics></math></p>
 <p>Each bucket accumulates the count, sum and sum of squares of incident ordinals. For degree one or two these identify the edges. Peeling removes a bucket when it can solve the remaining equations. Two equations need distinct slopes. The 16-bit default reduces ties. A stalled peel can still require a new seed. Assignment visits the waves in reverse so that each opposite bucket is ready.</p>
 <p>The 1.25 layout uses the same solver and lookup. Its smaller banks reduce storage and leave less room to peel. For a fixed seed and input order, verify both the ordinal of every member and the table bytes against the host build. The CPU and GPU can encounter the same constraints in different orders.</p>
 </section>

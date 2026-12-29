@@ -77,12 +77,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="../../site_libs/quarto-html/anchor.min.js"></script>
 <link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-235d2eac949212218782422cdff83160.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../../site_libs/bootstrap/bootstrap-dark-0f054c12457d14dd18ad95d6f7c6f1ce.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-f95a57c50886fcd787c8e5a05979e42e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-2aa46e5f61ee5744f78ce0ed4d205e3a.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -110,44 +110,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="../../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../assets/icon-512.png">
+<script src="../../assets/bitplane.js"></script>
+<script src="../../assets/aurora.js" defer=""></script>
 <script src="../../assets/site-analytics.js" defer=""></script>
 <script src="../../assets/ph-tooltips.js" defer=""></script>
 <script src="../../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../../assets/ph-url-state.js" defer=""></script>
 <script src="../../assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="../../assets/comic-mono.css">
+<link rel="stylesheet" href="../../assets/bitplane-fonts.css">
 <link rel="stylesheet" href="../../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../../assets/aurora.css">
 <meta property="og:title" content="6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header – PerfectHash">
 <meta property="og:description" content="For our inaugural PerfectHash blog entry, I tasked my motley agent crew (Carbon, Astra 6.3, and Fable 5.2) to investigate something I’ve always wondered: “Did I inadvertently write the biggest X-macros in open-source history just to emit a CSV of solving stats?” Proving that us meatbag humans are just as good at writing slop as our benevolent agent counterparts, this is the article they came up with.">
 <meta property="og:image" content="https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/blog-hero.png">
@@ -332,6 +310,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="../../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="../../index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -561,7 +543,7 @@ window.Quarto = {
 <p>Every <a href="../../offline-codegen.html#sec-offline-codegen"><code>PerfectHashCreate</code></a> and <a href="../../offline-codegen.html#bulk-creation-perfecthashbulkcreate-ph-bulk-create"><code>PerfectHashBulkCreate</code></a> run can emit a <a href="../../api/cli-flags.html#sec-flags-output">telemetry <code>.csv</code> row</a> capturing CPU topology, hash function seeds, solve attempts, cycle counts, and memory-coverage metrics. On November 9, 2018 (<a href="https://github.com/tpn/perfecthash/commit/20c648637bfac8537b7326b7a62f701afdb8183b"><code>20c64863</code></a>, renamed to <code>BulkCreateCsv.h</code> in <a href="https://github.com/tpn/perfecthash/commit/da0fd15ea0e386bc9a3527c0a15a9dca49c4ebce"><code>da0fd15e</code></a> two weeks later), it started as an innocent <code>23</code>-column, <code>91</code>-line X-macro.</p>
 <p>Then came early 2020 and <a href="../../cache-locality.html#sec-cache-locality"><code>--FindBestGraph</code> cache-locality research</a>. On January 22, 2020 (<a href="https://github.com/tpn/perfecthash/commit/e182fabd4eb966bd0d146e26c23595bb82c4fdcd"><code>e182fabd</code></a>), Trent decided to record the first 32 improving best-graph winners (<code>BestGraph1_*</code> through <code>BestGraph32_*</code>). On February 11 (<a href="https://github.com/tpn/perfecthash/commit/67d4ebf191dea67191eab9cbfbe9c99ed0fcc6b6"><code>67d4ebf1</code></a>), he unrolled all 37 assigned-memory page, large-page, cache-line, and 17-bucket cache-line occupancy histogram fields (<code>CountOfCacheLinesWithNumberOfAssigned_0</code> through <code>_16</code>) inline inside each of those 32 <code>BestGraph</code> slots (<code>1,184</code> columns). On February 17 (<a href="https://github.com/tpn/perfecthash/commit/c932aa51a3ded2816b264eaecca3331db609d866"><code>c932aa51</code></a>), rather than normalizing a three-dimensional history out of a flat CSV row, he split out a <code>5,284</code>-line <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateBestCsv.h"><code>BulkCreateBestCsv.h</code></a> (<code>5,206</code>-line macro) so non-<a href="../../api/cli-flags.html#sec-flags-search"><code>FindBestGraph</code></a> runs wouldn’t spew <code>1,184</code> empty columns. Two days later on February 19 (<a href="https://github.com/tpn/perfecthash/commit/6fd2edc7f2f34a1c8afcee6988c8e3d44ebf872e"><code>6fd2edc7</code></a>), he unrolled <code>Seed1</code> through <code>Seed8</code> across all 32 slots (<code>+1,065</code> lines, reaching <code>1,440</code> <code>BestGraph</code> columns), and on December 7, 2022 (<a href="https://github.com/tpn/perfecthash/commit/a83768510f187f8d4d78d092053a632dbc17c18f"><code>a8376851</code></a>) he cloned the whole edifice into its single-table twin <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/TableCreateBestCsv.h"><code>TableCreateBestCsv.h</code></a>.</p>
 <p>No nested <code>BEST_GRAPH_SLOT_ENTRIES(1)</code> through <code>(32)</code> helper macro. Every single column was flattened line-by-line into one continuous <code>#define</code>.</p>
-<p>Today <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateBestCsv.h#L36-L6667"><code>src/PerfectHash/BulkCreateBestCsv.h</code></a> spans <code>6,712</code> physical lines and <code>632,731</code> bytes (<code>617.9 KiB</code>), defining a single <code>#define BULK_CREATE_BEST_CSV_ROW_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY)</code> across <code>6,632</code> lines (<code>6,631</code> continuation backslashes) and <code>1,643</code> CSV columns (<code>203</code> base columns plus <code>32</code> <code>BestGraph</code> slots <span class="math inline">\(\times\)</span> <code>45</code> columns per slot). Its twin <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/TableCreateBestCsv.h#L36-L6630"><code>src/PerfectHash/TableCreateBestCsv.h</code></a> spans <code>6,674</code> physical lines and <code>629,258</code> bytes (<code>614.5 KiB</code>) for <code>1,636</code> columns. Together with <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateCsv.h#L35-L880"><code>BulkCreateCsv.h</code></a> (<code>941</code> lines, <code>199</code> columns) and <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/TableCreateCsv.h#L35-L884"><code>TableCreateCsv.h</code></a> (<code>930</code> lines, <code>200</code> columns), PerfectHash devotes <code>15,257</code> lines and <code>1.36 MiB</code> of C headers strictly to enumerating CSV columns.</p>
+<p>Today <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateBestCsv.h#L36-L6667"><code>src/PerfectHash/BulkCreateBestCsv.h</code></a> spans <code>6,712</code> physical lines and <code>632,731</code> bytes (<code>617.9 KiB</code>), defining a single <code>#define BULK_CREATE_BEST_CSV_ROW_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY)</code> across <code>6,632</code> lines (<code>6,631</code> continuation backslashes) and <code>1,643</code> CSV columns (<code>203</code> base columns plus <code>32</code> <code>BestGraph</code> slots <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>×</mi><annotation encoding="application/x-tex">\times</annotation></semantics></math> <code>45</code> columns per slot). Its twin <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/TableCreateBestCsv.h#L36-L6630"><code>src/PerfectHash/TableCreateBestCsv.h</code></a> spans <code>6,674</code> physical lines and <code>629,258</code> bytes (<code>614.5 KiB</code>) for <code>1,636</code> columns. Together with <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateCsv.h#L35-L880"><code>BulkCreateCsv.h</code></a> (<code>941</code> lines, <code>199</code> columns) and <a href="https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/TableCreateCsv.h#L35-L884"><code>TableCreateCsv.h</code></a> (<code>930</code> lines, <code>200</code> columns), PerfectHash devotes <code>15,257</code> lines and <code>1.36 MiB</code> of C headers strictly to enumerating CSV columns.</p>
 </section>
 <section id="is-it-actually-the-largest-x-macro-in-open-source" class="level2">
 <h2 class="anchored" data-anchor-id="is-it-actually-the-largest-x-macro-in-open-source">Is It Actually the Largest X-Macro in Open Source?</h2>

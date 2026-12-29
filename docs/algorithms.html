@@ -41,12 +41,12 @@ ul.task-list li input[type="checkbox"] {
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -74,44 +74,22 @@ ul.task-list li input[type="checkbox"] {
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="PerfectHash">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -290,6 +268,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -515,6 +497,25 @@ window.Quarto = {
 <section id="sec-algorithms" class="level1">
 <h1>Algorithms and Table Layouts</h1>
 <p>PerfectHash provides two complementary algorithm families—2-part acyclic hypergraphs (<strong>CHM</strong>: <code>Chm01</code> on CPU, <code>Chm02</code> on CUDA) and bucket-pilot minimal perfect hashing (<strong><code>CompactPilot</code></strong> / <code>PilotMphf</code>)—plus three CHM vertex-sizing modes (<code>And</code>, <code>Bipartite</code>, and <code>FastRange</code>).</p>
+<nav class="ph-layouts" aria-label="Jump to an algorithm">
+  <a href="#acyclic-2-graph-chm-chm01-and-chm02">
+    <span><strong>CHM</strong>Choose each key’s slot.</span>
+    <svg viewbox="0 0 110 82" aria-hidden="true">
+      <path d="M16 12 94 33 16 45 94 72M16 70 94 33M16 12 94 9"></path>
+      <g><circle cx="16" cy="12" r="5"></circle><circle cx="16" cy="45" r="5"></circle><circle cx="16" cy="70" r="5"></circle></g>
+      <g><circle cx="94" cy="9" r="5"></circle><circle cx="94" cy="33" r="5"></circle><circle cx="94" cy="72" r="5"></circle></g>
+    </svg>
+  </a>
+  <a href="#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
+    <span><strong>CompactPilot</strong>Use about 2.68 bits per key.</span>
+    <svg viewbox="0 0 110 82" aria-hidden="true">
+      <g transform="translate(55 41) scale(.8 .49) rotate(45) translate(-45 -45)">
+      <path d="M0 0H90V90H0Z M18 0V90M36 0V90M54 0V90M72 0V90M0 18H90M0 36H90M0 54H90M0 72H90"></path>
+      <path fill="currentColor" d="M0 18h18v18H0zM18 54h18v18H18zM36 0h18v18H36zM54 72h18v18H54zM72 36h18v18H72z"></path>
+      </g>
+    </svg>
+  </a>
+</nav>
 <section id="side-by-side-comparison" class="level2">
 <h2 class="anchored" data-anchor-id="side-by-side-comparison">Side-by-side comparison</h2>
 <div id="tbl-algorithms" class="quarto-float quarto-figure quarto-figure-center anchored">
@@ -546,15 +547,15 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <tr class="odd">
 <td><code>Chm01</code> / <code>Chm02</code> Classic (<code>And</code>)</td>
 <td>Order-preserved <code>[0, N)</code> (or <code>[0, 2^k)</code>)</td>
-<td><span class="math inline">\(2 \times \text{pow2}(N)\)</span> elements</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mtext mathvariant="normal">pow2</mtext><mo stretchy="false" form="prefix">(</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2 \times \text{pow2}(N)</annotation></semantics></math> elements</td>
 <td>Only if <code>0</code> does not self-loop</td>
 <td>Chm01 offline C with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code></td>
-<td>Small static tables (<span class="math inline">\(\le 16,384\)</span> non-zero keys) needing ~6-cycle scalar latency</td>
+<td>Small static tables (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>16</mn><mo>,</mo><mn>384</mn></mrow><annotation encoding="application/x-tex">\le 16,384</annotation></semantics></math> non-zero keys) needing ~6-cycle scalar latency</td>
 </tr>
 <tr class="even">
 <td><code>Chm01</code> / <code>Chm02</code> <code>--UseBipartiteGraph</code></td>
 <td>Order-preserved <code>[0, N)</code></td>
-<td><span class="math inline">\(2 \times \text{pow2}(N)\)</span> elements</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mtext mathvariant="normal">pow2</mtext><mo stretchy="false" form="prefix">(</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2 \times \text{pow2}(N)</annotation></semantics></math> elements</td>
 <td><strong>Yes</strong></td>
 <td>Chm01 offline C with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code></td>
 <td>Power-of-two masking where literal <code>0</code> can appear or odd cycles/self-loops hurt solve rate</td>
@@ -562,18 +563,18 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <tr class="odd">
 <td><code>Chm01</code> / <code>Chm02</code> <code>--UseFastRange</code></td>
 <td>Order-preserved <code>[0, N)</code></td>
-<td><span class="math inline">\(\approx 2.10 N\)</span> elements (<code>uint16_t</code> up to <strong><span class="math inline">\(65,536\)</span> keys</strong>, else <code>uint32_t</code>)</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">\approx 2.10 N</annotation></semantics></math> elements (<code>uint16_t</code> up to <strong><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">65,536</annotation></semantics></math> keys</strong>, else <code>uint32_t</code>)</td>
 <td><strong>Yes</strong> (implies bipartite)</td>
 <td>Chm01 offline C with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code></td>
-<td>General CHM default above 16K keys; eliminates <span class="math inline">\(4\times\)</span> power-of-two memory cliffs</td>
+<td>General CHM default above 16K keys; eliminates <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">4\times</annotation></semantics></math> power-of-two memory cliffs</td>
 </tr>
 <tr class="even">
 <td><code>Chm01</code> / <code>Chm02</code> <code>--FastRangeAsymmetryPreset=Auto</code></td>
 <td>Order-preserved <code>[0, N)</code></td>
-<td>Unequal banks <span class="math inline">\(M_1 = \alpha_1 N\)</span>, <span class="math inline">\(M_2 = \alpha_2 N\)</span> (<span class="math inline">\(\alpha_1 \alpha_2 \ge 1.10\)</span>, <code>+33</code> CL skew)</td>
+<td>Unequal banks <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>1</mn></msub><mo>=</mo><msub><mi>α</mi><mn>1</mn></msub><mi>N</mi></mrow><annotation encoding="application/x-tex">M_1 = \alpha_1 N</annotation></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>2</mn></msub><mo>=</mo><msub><mi>α</mi><mn>2</mn></msub><mi>N</mi></mrow><annotation encoding="application/x-tex">M_2 = \alpha_2 N</annotation></semantics></math> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><mo>≥</mo><mn>1.10</mn></mrow><annotation encoding="application/x-tex">\alpha_1 \alpha_2 \ge 1.10</annotation></semantics></math>, <code>+33</code> CL skew)</td>
 <td><strong>Yes</strong> (implies FastRange)</td>
 <td>No (32-bit / downsized keys)</td>
-<td>Large random-access CHM tables (<span class="math inline">\(\ge 4\text{--}10\text{M}\)</span> keys) pinning Bank 1 in CPU L3 or GPU L2</td>
+<td>Large random-access CHM tables (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>4</mn><mtext mathvariant="normal">–</mtext><mn>10</mn><mtext mathvariant="normal">M</mtext></mrow><annotation encoding="application/x-tex">\ge 4\text{--}10\text{M}</annotation></semantics></math> keys) pinning Bank 1 in CPU L3 or GPU L2</td>
 </tr>
 <tr class="odd">
 <td><code>CompactPilot</code> (<code>PilotMphf</code>)</td>
@@ -591,10 +592,10 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 </section>
 <section id="acyclic-2-graph-chm-chm01-and-chm02" class="level2">
 <h2 class="anchored" data-anchor-id="acyclic-2-graph-chm-chm01-and-chm02">Acyclic 2-graph CHM (<code>Chm01</code> and <code>Chm02</code>)</h2>
-<p>In a CHM perfect hash table, each key <span class="math inline">\(x\)</span> hashes to two vertices <span class="math inline">\((v_1(x), v_2(x))\)</span> representing an undirected edge labeled with <span class="math inline">\(x\)</span>’s desired output index. If the resulting <span class="math inline">\(N\)</span>-edge graph is <strong>acyclic</strong>, a simple tree traversal assigns vertex values <code>Assigned[]</code> such that:</p>
-<p><span class="math display">\[
+<p>In a CHM perfect hash table, each key <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math> hashes to two vertices <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(v_1(x), v_2(x))</annotation></semantics></math> representing an undirected edge labeled with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math>’s desired output index. If the resulting <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>-edge graph is <strong>acyclic</strong>, a simple tree traversal assigns vertex values <code>Assigned[]</code> such that:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Index</mtext><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">Assigned</mtext><mo stretchy="false" form="prefix">[</mo><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo><mo>+</mo><mtext mathvariant="normal">Assigned</mtext><mo stretchy="false" form="prefix">[</mo><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo><mo stretchy="false" form="postfix">)</mo><mrow><mspace width="0.222em"></mspace><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>M</mi></mrow></mrow><annotation encoding="application/x-tex">
 \text{Index}(x) = (\text{Assigned}[v_1(x)] + \text{Assigned}[v_2(x)]) \bmod M
-\]</span></p>
+</annotation></semantics></math></p>
 <p>Every lookup executes two independent array loads with zero pointer chasing and zero data-dependent branches.</p>
 <ul>
 <li><strong><code>Chm01</code> (<code>--GraphImpl=3</code>, default)</strong> solves graphs on the CPU using vectorized key-hashing kernels (<code>GraphHashKeys</code> in x86-64 AVX2/AVX-512 and ARM64 NEON) and automatic 16-bit <code>USHORT</code> graph state (<code>Hash16</code>) whenever vertex counts fit in 16 bits.</li>
@@ -602,25 +603,25 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 </ul>
 <section id="classic-and-vs.---usebipartitegraph" class="level3">
 <h3 class="anchored" data-anchor-id="classic-and-vs.---usebipartitegraph">Classic <code>And</code> vs.&nbsp;<code>--UseBipartiteGraph</code></h3>
-<p>In classic CHM (<code>And</code> without bipartite partitioning), <span class="math inline">\(v_1\)</span> and <span class="math inline">\(v_2\)</span> both draw from <span class="math inline">\([0, V)\)</span>. Two subtleties follow:</p>
+<p>In classic CHM (<code>And</code> without bipartite partitioning), <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>1</mn></msub><annotation encoding="application/x-tex">v_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>2</mn></msub><annotation encoding="application/x-tex">v_2</annotation></semantics></math> both draw from <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>V</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, V)</annotation></semantics></math>. Two subtleties follow:</p>
 <ol type="1">
-<li><strong>Literal key <code>0</code></strong>: Purely multiplicative/shift/rotate hashes map <code>0</code> to <code>(0, 0)</code>, creating an immediate self-loop (<span class="math inline">\(v_1 == v_2\)</span>).</li>
+<li><strong>Literal key <code>0</code></strong>: Purely multiplicative/shift/rotate hashes map <code>0</code> to <code>(0, 0)</code>, creating an immediate self-loop (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo>=</mo><mo>=</mo><msub><mi>v</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">v_1 == v_2</annotation></semantics></math>).</li>
 <li><strong>Entry width</strong> depends on the output. With default sizing, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.</li>
 </ol>
 <p>Adding <strong><code>--UseBipartiteGraph</code></strong> (<code>--Bipartite</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE</code>) splits the vertex array into two disjoint halves:</p>
-<p><span class="math display">\[
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo>,</mo><mi>V</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">
 v_1(x) \in [0, V/2), \qquad v_2(x) \in [V/2, V)
-\]</span></p>
-<p>Self-loops (<span class="math inline">\(v_1 == v_2\)</span>) and odd-length cycles become structurally impossible, and literal key <code>0</code> maps cleanly to edge <code>(0, V/2)</code> across all six curated hash functions with zero extra scalar lookup instructions.</p>
+</annotation></semantics></math></p>
+<p>Self-loops (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo>=</mo><mo>=</mo><msub><mi>v</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">v_1 == v_2</annotation></semantics></math>) and odd-length cycles become structurally impossible, and literal key <code>0</code> maps cleanly to edge <code>(0, V/2)</code> across all six curated hash functions with zero extra scalar lookup instructions.</p>
 </section>
 <section id="eliminating-power-of-two-cliffs-with---usefastrange" class="level3">
 <h3 class="anchored" data-anchor-id="eliminating-power-of-two-cliffs-with---usefastrange">Eliminating power-of-two cliffs with <code>--UseFastRange</code></h3>
-<p>Consider the generated C index arrays for <span class="math inline">\(N = 65,537 = 2^{16} + 1\)</span> keys at the default vertex count.</p>
+<p>Consider the generated C index arrays for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>537</mn><mo>=</mo><msup><mn>2</mn><mn>16</mn></msup><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">N = 65,537 = 2^{16} + 1</annotation></semantics></math> keys at the default vertex count.</p>
 <ul>
-<li>Classic <code>And</code> rounds up to <span class="math inline">\(2^{17} = 131,072\)</span> edges and doubles that to <span class="math inline">\(V = 262,144\)</span> vertices. The entry width also doubles. Adding one key increases the array from <strong>256 KiB</strong> to <strong>1,024 KiB</strong>.</li>
-<li><strong><code>--UseFastRange</code></strong> (<code>--FastRange</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code>) replaces power-of-two bitmasks with Lemire’s <code>FastRange32</code> high-multiply range reduction: <span class="math display">\[
+<li>Classic <code>And</code> rounds up to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>17</mn></msup><mo>=</mo><mn>131</mn><mo>,</mo><mn>072</mn></mrow><annotation encoding="application/x-tex">2^{17} = 131,072</annotation></semantics></math> edges and doubles that to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>262</mn><mo>,</mo><mn>144</mn></mrow><annotation encoding="application/x-tex">V = 262,144</annotation></semantics></math> vertices. The entry width also doubles. Adding one key increases the array from <strong>256 KiB</strong> to <strong>1,024 KiB</strong>.</li>
+<li><strong><code>--UseFastRange</code></strong> (<code>--FastRange</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code>) replaces power-of-two bitmasks with Lemire’s <code>FastRange32</code> high-multiply range reduction: <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌊</mo><mfrac><mrow><msub><mi>h</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>⋅</mo><mo stretchy="false" form="prefix">(</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow><msup><mn>2</mn><mn>32</mn></msup></mfrac><mo stretchy="true" form="postfix">⌋</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mi>V</mi><mn>2</mn></mfrac><mo>+</mo><mrow><mo stretchy="true" form="prefix">⌊</mo><mfrac><mrow><msub><mi>h</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>⋅</mo><mo stretchy="false" form="prefix">(</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow><msup><mn>2</mn><mn>32</mn></msup></mfrac><mo stretchy="true" form="postfix">⌋</mo></mrow></mrow><annotation encoding="application/x-tex">
 v_1(x) = \left\lfloor \frac{h_1(x) \cdot (V/2)}{2^{32}} \right\rfloor, \qquad v_2(x) = \frac{V}{2} + \left\lfloor \frac{h_2(x) \cdot (V/2)}{2^{32}} \right\rfloor
-\]</span> where <span class="math inline">\(V \approx 2.10 N\)</span>. It grows smoothly with <span class="math inline">\(N\)</span> and uses modular <code>uint16_t</code> / <code>uint32_t</code> direct-sum assignment—extending 2-byte <code>Assigned16</code> tables all the way to <strong><span class="math inline">\(N = 65,536\)</span> keys</strong> (~269 KiB) and holding <span class="math inline">\(N = 65,537\)</span> to ~538 KiB instead of 1,024 KiB.</li>
+</annotation></semantics></math> where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>≈</mo><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">V \approx 2.10 N</annotation></semantics></math>. It grows smoothly with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> and uses modular <code>uint16_t</code> / <code>uint32_t</code> direct-sum assignment—extending 2-byte <code>Assigned16</code> tables all the way to <strong><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">N = 65,536</annotation></semantics></math> keys</strong> (~269 KiB) and holding <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mn>65</mn><mo>,</mo><mn>537</mn></mrow><annotation encoding="application/x-tex">N = 65,537</annotation></semantics></math> to ~538 KiB instead of 1,024 KiB.</li>
 </ul>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -638,13 +639,13 @@ Note
 </section>
 <section id="sec-asymmetric-fastrange" class="level3">
 <h3 class="anchored" data-anchor-id="sec-asymmetric-fastrange">Asymmetric FastRange banks, <code>+33</code> cache-line skew, and cold-leg-first loads</h3>
-<p>Symmetric <code>--UseFastRange</code> splits <span class="math inline">\(V \approx 2.10 N\)</span> into two equal banks (<span class="math inline">\(M_1 = M_2 \approx 1.05 N\)</span>). When the full <code>Assigned[]</code> table exceeds cache, you can shrink Bank 1 so it stays resident in a faster cache level while expanding Bank 2 to keep the 2-step random-graph branching factor <span class="math inline">\((\alpha_1 \alpha_2)^{-1} &lt; 1\)</span>:</p>
-<p><span class="math display">\[
+<p>Symmetric <code>--UseFastRange</code> splits <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>≈</mo><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">V \approx 2.10 N</annotation></semantics></math> into two equal banks (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>1</mn></msub><mo>=</mo><msub><mi>M</mi><mn>2</mn></msub><mo>≈</mo><mn>1.05</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">M_1 = M_2 \approx 1.05 N</annotation></semantics></math>). When the full <code>Assigned[]</code> table exceeds cache, you can shrink Bank 1 so it stays resident in a faster cache level while expanding Bank 2 to keep the 2-step random-graph branching factor <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><msup><mo stretchy="false" form="postfix">)</mo><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>&lt;</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">(\alpha_1 \alpha_2)^{-1} &lt; 1</annotation></semantics></math>:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌊</mo><mfrac><mrow><msub><mi>h</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>⋅</mo><msub><mi>M</mi><mn>1</mn></msub></mrow><msup><mn>2</mn><mn>32</mn></msup></mfrac><mo stretchy="true" form="postfix">⌋</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi>M</mi><mn>1</mn></msub><mo>+</mo><mrow><mo stretchy="true" form="prefix">⌊</mo><mfrac><mrow><msub><mi>h</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>⋅</mo><msub><mi>M</mi><mn>2</mn></msub></mrow><msup><mn>2</mn><mn>32</mn></msup></mfrac><mo stretchy="true" form="postfix">⌋</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mfrac><msub><mi>M</mi><mn>1</mn></msub><mi>N</mi></mfrac><mo>⋅</mo><mfrac><msub><mi>M</mi><mn>2</mn></msub><mi>N</mi></mfrac><mo>≥</mo><mn>1.10</mn></mrow><annotation encoding="application/x-tex">
 v_1(x) = \left\lfloor \frac{h_1(x) \cdot M_1}{2^{32}} \right\rfloor, \qquad v_2(x) = M_1 + \left\lfloor \frac{h_2(x) \cdot M_2}{2^{32}} \right\rfloor, \qquad \frac{M_1}{N} \cdot \frac{M_2}{N} \ge 1.10
-\]</span></p>
+</annotation></semantics></math></p>
 <p>Configure unequal banks via <code>--FastRangeAsymmetryPreset=Auto|L1|L2|L3</code> (or explicit <code>--FastRangeBank1Ratio</code> / <code>--FastRangeBank2Ratio</code> / <code>--FastRangeBank1Elements</code> / <code>--FastRangeBank2Elements</code> on the CLI, and <code>PhOnlineJitSetFastRangeOptions</code> in C/C++):</p>
 <ol type="1">
-<li><strong>DTLB-aware Bank-2 cap</strong>: On <code>4 KiB</code>-page hosts, if a symmetric bank fits within <code>8 MiB</code>, active presets cap Bank 2 at <code>8 MiB</code> (<code>2,048</code> 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1’s cache savings. Online callers passing <code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code> allow FastRange to lift this <code>8 MiB</code> cap when a <code>2 MiB</code> large-page or Linux THP probe succeeds, whereas default automatic <code>&gt;= 2 MiB</code> large-page backing leaves <code>4 KiB</code> FastRange bank sizes unchanged (<a href="./online-jit.html#sec-online-large-pages">Online Large-Page Backing</a>). Once symmetric tables exceed L3/DTLB reach (for example, <code>10M</code> keys with <code>--FastRangeAsymmetryPreset=L3</code>, <span class="math inline">\(\alpha_1 = 0.44, \alpha_2 = 2.50\)</span>), pinning the <code>16.8 MiB</code> Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (<code>+15.3%</code> on RTX 5080, or <code>+33.0%</code> with an L2 persisting access window).</li>
+<li><strong>DTLB-aware Bank-2 cap</strong>: On <code>4 KiB</code>-page hosts, if a symmetric bank fits within <code>8 MiB</code>, active presets cap Bank 2 at <code>8 MiB</code> (<code>2,048</code> 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1’s cache savings. Online callers passing <code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code> allow FastRange to lift this <code>8 MiB</code> cap when a <code>2 MiB</code> large-page or Linux THP probe succeeds, whereas default automatic <code>&gt;= 2 MiB</code> large-page backing leaves <code>4 KiB</code> FastRange bank sizes unchanged (<a href="./online-jit.html#sec-online-large-pages">Online Large-Page Backing</a>). Once symmetric tables exceed L3/DTLB reach (for example, <code>10M</code> keys with <code>--FastRangeAsymmetryPreset=L3</code>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><mo>=</mo><mn>0.44</mn><mo>,</mo><msub><mi>α</mi><mn>2</mn></msub><mo>=</mo><mn>2.50</mn></mrow><annotation encoding="application/x-tex">\alpha_1 = 0.44, \alpha_2 = 2.50</annotation></semantics></math>), pinning the <code>16.8 MiB</code> Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (<code>+15.3%</code> on RTX 5080, or <code>+33.0%</code> with an L2 persisting access window).</li>
 <li><strong><code>+33</code> cache-line inter-bank skew (<code>--UseCacheSkew</code>)</strong>: Enabled automatically on FastRange tables, active presets, and explicit bank sizes whenever Bank 1 exceeds <code>32 KiB</code> (unless <code>--DisableCacheSkew</code> or <code>--TableElements</code> is passed), padding Bank 1 so Bank 2 starts at byte offset <strong><code>2,112 mod 4,096</code></strong> (<code>+33</code> cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (<code>uTag</code>) way predictors at <strong>zero ALU instruction cost</strong> across both Zen 4 (<code>32 KiB</code> 8-way L1d) and Zen 5 (<code>48 KiB</code> 12-way L1d, preserving the same <code>64</code>-set <code>4,096 B</code> way stride).</li>
 <li><strong>Cold-leg-first loads and RawDog <code>Assigned2Base</code></strong>: RawDog JIT hoists <code>Assigned2Base = Assigned + M1</code> into a dedicated register (removing <code>+ M1</code> from address generation) and issues the colder Bank 2 read before Bank 1; generated C, C++17, and Rust likewise place the Bank 2 read first in source order using compile-time constant bank offsets (<code>BANK1_ELEMENTS</code> / <code>bank2_base</code>), while SystemVerilog instantiates independent Bank 1 and Bank 2 ROMs read in parallel (mapping a small Bank 1 to LUTRAM when <code>&lt;= LUTRAM_MAX_ELEMENTS</code>).</li>
 </ol>
@@ -656,13 +657,13 @@ v_1(x) = \left\lfloor \frac{h_1(x) \cdot M_1}{2^{32}} \right\rfloor, \qquad v_2(
 <p>When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integers whose separating bits cannot fit into a 32-bit CHM projection—select <strong><code>CompactPilot</code></strong> (<code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> in C/C++, <code>algorithm="pilot_mphf"</code> in Python, or <code>PhOnlineJitCreateTableFromDeviceKeys*Ex</code> on CUDA):</p>
 <ol type="1">
 <li>Keys partition across shards and hash into small variable-density buckets sorted from largest to smallest.</li>
-<li>For each bucket <span class="math inline">\(b\)</span>, the solver finds an 8-bit <strong><code>uint8_t Pilot</code></strong> value (<code>Pilots[b]</code>) that mixes with the key hash to land every key in <span class="math inline">\(b\)</span> on an unclaimed slot in <span class="math inline">\([0, S)\)</span> (<span class="math inline">\(S \approx 1.01 N\)</span>).</li>
-<li>The few keys landing in <span class="math inline">\([N, S)\)</span> are redirected back into unused holes in <span class="math inline">\([0, N)\)</span> through a tiny <code>uint32_t Remap[]</code> array.</li>
+<li>For each bucket <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math>, the solver finds an 8-bit <strong><code>uint8_t Pilot</code></strong> value (<code>Pilots[b]</code>) that mixes with the key hash to land every key in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math> on an unclaimed slot in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>S</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, S)</annotation></semantics></math> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>≈</mo><mn>1.01</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">S \approx 1.01 N</annotation></semantics></math>).</li>
+<li>The few keys landing in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>N</mi><mo>,</mo><mi>S</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[N, S)</annotation></semantics></math> are redirected back into unused holes in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, N)</annotation></semantics></math> through a tiny <code>uint32_t Remap[]</code> array.</li>
 </ol>
 <p>The resulting packed table (<code>Remap[]</code> followed immediately by <code>Pilots[]</code>) consumes only <strong>~2.65–2.68 bits/key</strong>:</p>
 <ul>
 <li><strong>1,000,000 keys</strong> take <strong>~327 KiB</strong> (~335 KB; comfortably inside a single CPU core’s L2 cache or a GPU’s L2 cache, vs.&nbsp;8–16 MiB for a CHM <code>uint32_t</code> array).</li>
-<li><strong>Slot ordinals</strong> are a dense permutation of <span class="math inline">\([0, N)\)</span>. Note that <code>CompactPilot</code> slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense <code>SlotToRowId[Slot]</code> column (built automatically on GPU with <code>PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID</code>, or supplied in <code>PH_ONLINE_JIT_VERIFY.Rows</code> on CPU; see <a href="./checked-lookups.html">Exact Membership</a>).</li>
+<li><strong>Slot ordinals</strong> are a dense permutation of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, N)</annotation></semantics></math>. Note that <code>CompactPilot</code> slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense <code>SlotToRowId[Slot]</code> column (built automatically on GPU with <code>PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID</code>, or supplied in <code>PH_ONLINE_JIT_VERIFY.Rows</code> on CPU; see <a href="./checked-lookups.html">Exact Membership</a>).</li>
 </ul>
 
 

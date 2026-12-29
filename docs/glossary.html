@@ -39,12 +39,12 @@ ul.task-list li input[type="checkbox"] {
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-176b3da90f8aabde8dc58dba05c28501.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-7d1f530b31f40683cac64be87fc19183.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-991c6d5c29357f897cf844cf6be81418.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -72,44 +72,22 @@ ul.task-list li input[type="checkbox"] {
     "search-label": "Search"
   }
 }</script>
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+<script src="assets/bitplane.js"></script>
+<script src="assets/aurora.js" defer=""></script>
 <script src="assets/site-analytics.js" defer=""></script>
 <script src="assets/ph-tooltips.js" defer=""></script>
 <script src="assets/ph-glossary-tips.js" defer=""></script>
 <script src="assets/ph-url-state.js" defer=""></script>
 <script src="assets/ph-image-lightbox.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 <link rel="stylesheet" href="assets/comic-mono.css">
+<link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
+<link rel="stylesheet" href="assets/aurora.css">
 <meta property="og:title" content="Glossary &amp; Notation">
 <meta property="og:description" content="">
 <meta property="og:site_name" content="PerfectHash">
@@ -288,6 +266,10 @@ window.Quarto = {
     <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
+    <a href="./index.html" class="navbar-brand navbar-brand-logo">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="./assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
@@ -417,7 +399,7 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#sec-glossary-locality" id="toc-sec-glossary-locality" class="nav-link" data-scroll-target="#sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</a></li>
   <li><a href="#sec-glossary-w256-p256" id="toc-sec-glossary-w256-p256" class="nav-link" data-scroll-target="#sec-glossary-w256-p256"><code>W256</code> &amp; <code>P256</code> (Sliding-Window Endpoint Lines &amp; Pages)</a></li>
-  <li><a href="#sec-glossary-color-shift" id="toc-sec-glossary-color-shift" class="nav-link" data-scroll-target="#sec-glossary-color-shift">Zero-Read Blindness &amp; <span class="math inline">\(+t/-t\)</span> Color-Shift Invariance</a></li>
+  <li><a href="#sec-glossary-color-shift" id="toc-sec-glossary-color-shift" class="nav-link" data-scroll-target="#sec-glossary-color-shift">Zero-Read Blindness &amp; <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> Color-Shift Invariance</a></li>
   <li><a href="#sec-glossary-utag" id="toc-sec-glossary-utag" class="nav-link" data-scroll-target="#sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</a></li>
   <li><a href="#sec-glossary-va-ring" id="toc-sec-glossary-va-ring" class="nav-link" data-scroll-target="#sec-glossary-va-ring">17-Page Co-Prime JIT Virtual-Address Ring</a></li>
   <li><a href="#sec-glossary-tune-best-graph" id="toc-sec-glossary-tune-best-graph" class="nav-link" data-scroll-target="#sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</a></li>
@@ -556,9 +538,9 @@ The number of lookup passes (or query batches) run against a table after buildin
 The break-even pass count: the fewest passes for faster PerfectHash lookups to repay a slower build, compared with a fast-building baseline such as <code>absl::flat_hash_map</code> or <code>cuco::static_map</code>.
 </dd>
 </dl>
-<p><span class="math display">\[
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌈</mo><mfrac><mrow><msub><mi>T</mi><mtext mathvariant="normal">build, PH</mtext></msub><mo>−</mo><msub><mi>T</mi><mtext mathvariant="normal">build, base</mtext></msub></mrow><mrow><msub><mi>T</mi><mtext mathvariant="normal">probe, base</mtext></msub><mo>−</mo><msub><mi>T</mi><mtext mathvariant="normal">probe, PH</mtext></msub></mrow></mfrac><mo stretchy="true" form="postfix">⌉</mo></mrow></mrow><annotation encoding="application/x-tex">
 K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
-\]</span></p>
+</annotation></semantics></math></p>
 <dl>
 <dt><code>K* = 1</code></dt>
 <dd>
@@ -569,14 +551,14 @@ PerfectHash wins on the first pass. Either the table was built ahead of time (ge
 The baseline lookup is as fast or faster, so more passes never repay the build. A flat array <code>arr[key - min]</code> on dense integer IDs is the usual example.
 </dd>
 </dl>
-<p>The star follows the ski-rental literature, which writes critical thresholds as <span class="math inline">\(k^*\)</span> or <span class="math inline">\(n^*\)</span>. Here it always counts full passes over the probe stream, never single queries.</p>
+<p>The star follows the ski-rental literature, which writes critical thresholds as <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>k</mi><mo>*</mo></msup><annotation encoding="application/x-tex">k^*</annotation></semantics></math> or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>n</mi><mo>*</mo></msup><annotation encoding="application/x-tex">n^*</annotation></semantics></math>. Here it always counts full passes over the probe stream, never single queries.</p>
 </section>
 <section id="sec-glossary-bpk" class="level3" data-ph-filter-item="" data-group="bench">
 <h3 class="anchored" data-anchor-id="sec-glossary-bpk"><code>bpk</code> (Bits Per Key)</h3>
-<p>Memory footprint divided by the number of distinct build keys <span class="math inline">\(N\)</span>:</p>
-<p><span class="math display">\[
+<p>Memory footprint divided by the number of distinct build keys <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">bpk</mtext><mo>=</mo><mfrac><mrow><mtext mathvariant="normal">Bytes</mtext><mo>×</mo><mn>8</mn></mrow><mi>N</mi></mfrac></mrow><annotation encoding="application/x-tex">
 \text{bpk} = \frac{\text{Bytes} \times 8}{N}
-\]</span></p>
+</annotation></semantics></math></p>
 <p>The <a href="./advisor.html">Configuration Advisor</a> reports two figures:</p>
 <dl>
 <dt>Index <code>bpk</code></dt>
@@ -641,11 +623,11 @@ Separate dense <code>OrderedKeys[N]</code> and <code>Payloads[N]</code> arrays. 
 <dl>
 <dt>Perfect Hash Function (PHF)</dt>
 <dd>
-Maps a fixed set <span class="math inline">\(S\)</span> of <span class="math inline">\(N\)</span> distinct keys into <span class="math inline">\([0, M)\)</span>, with <span class="math inline">\(M \ge N\)</span> and no collisions.
+Maps a fixed set <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math> of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> distinct keys into <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>M</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, M)</annotation></semantics></math>, with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>≥</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">M \ge N</annotation></semantics></math> and no collisions.
 </dd>
 <dt>Minimal Perfect Hash Function (MPHF)</dt>
 <dd>
-A PHF with <span class="math inline">\(M = N\)</span>. Every slot in <span class="math inline">\([0, N)\)</span> is used exactly once. <code>CompactPilot</code>, <code>Chm01</code> and <code>Chm02</code> are all minimal.
+A PHF with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">M = N</annotation></semantics></math>. Every slot in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, N)</annotation></semantics></math> is used exactly once. <code>CompactPilot</code>, <code>Chm01</code> and <code>Chm02</code> are all minimal.
 </dd>
 </dl>
 </section>
@@ -664,10 +646,10 @@ Each key gets some unique slot that the solver picked. Payloads stored in slot o
 </section>
 <section id="sec-glossary-chm" class="level3" data-ph-filter-item="" data-group="graph">
 <h3 class="anchored" data-anchor-id="sec-glossary-chm">CHM (<code>Chm01</code> and <code>Chm02</code>) &amp; Graph Peeling</h3>
-<p>Named after <strong>Czech, Havas and Majewski (1992)</strong>. Each key becomes an edge between two hashed vertices, <span class="math inline">\(v_1\)</span> and <span class="math inline">\(v_2\)</span>. Edges are placed for all <span class="math inline">\(N\)</span> keys. If the graph has <span class="ph-term-tip" data-ph-tip="acyclic">no cycles</span>, the solver can fill <code>Assigned[]</code> so that every key’s two entries add up to its target ID:</p>
-<p><span class="math display">\[
+<p>Named after <strong>Czech, Havas and Majewski (1992)</strong>. Each key becomes an edge between two hashed vertices, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>1</mn></msub><annotation encoding="application/x-tex">v_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>2</mn></msub><annotation encoding="application/x-tex">v_2</annotation></semantics></math>. Edges are placed for all <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> keys. If the graph has <span class="ph-term-tip" data-ph-tip="acyclic">no cycles</span>, the solver can fill <code>Assigned[]</code> so that every key’s two entries add up to its target ID:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Index</mtext><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">Assigned</mtext><mo stretchy="false" form="prefix">[</mo><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">]</mo><mo>+</mo><mtext mathvariant="normal">Assigned</mtext><mo stretchy="false" form="prefix">[</mo><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="postfix">]</mo><mo stretchy="false" form="postfix">)</mo><mrow><mspace width="0.222em"></mspace><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>M</mi></mrow></mrow><annotation encoding="application/x-tex">
 \text{Index}(x) = (\text{Assigned}[v_1] + \text{Assigned}[v_2]) \bmod M
-\]</span></p>
+</annotation></semantics></math></p>
 <dl>
 <dt><code>Chm01</code></dt>
 <dd>
@@ -714,21 +696,21 @@ Flat arrays and XOR-edge peeling. Required for bipartite, FastRange, 16-bit solv
 </section>
 <section id="sec-glossary-bipartite" class="level3" data-ph-filter-item="" data-group="graph">
 <h3 class="anchored" data-anchor-id="sec-glossary-bipartite">Bipartite 2-Graph (<code>--UseBipartiteGraph</code>)</h3>
-<p>Splits the vertex array into two banks, so <span class="math inline">\(v_1 \in [0, V/2)\)</span> and <span class="math inline">\(v_2 \in [V/2, V)\)</span>. An edge can no longer <span class="ph-term-tip" data-ph-tip="self-loop">join a vertex to itself</span>, and odd-length cycles cannot occur. Use it whenever key <code>0</code> can appear, directly or after downsizing. The six curated hashes send <code>0</code> to <code>(0, 0)</code> in a classic graph and to <code>(0, V/2)</code> here.</p>
+<p>Splits the vertex array into two banks, so <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">v_1 \in [0, V/2)</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>2</mn></msub><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo>,</mo><mi>V</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">v_2 \in [V/2, V)</annotation></semantics></math>. An edge can no longer <span class="ph-term-tip" data-ph-tip="self-loop">join a vertex to itself</span>, and odd-length cycles cannot occur. Use it whenever key <code>0</code> can appear, directly or after downsizing. The six curated hashes send <code>0</code> to <code>(0, 0)</code> in a classic graph and to <code>(0, V/2)</code> here.</p>
 </section>
 <section id="sec-glossary-fastrange" class="level3" data-ph-filter-item="" data-group="graph">
 <h3 class="anchored" data-anchor-id="sec-glossary-fastrange">FastRange (<code>--UseFastRange</code>)</h3>
-<p>Daniel Lemire’s division-free <span class="ph-term-tip" data-ph-tip="mulhi">range reduction</span>, <span class="math inline">\(\lfloor (h \cdot R) / 2^{32} \rfloor\)</span>, in place of a power-of-two mask. In PerfectHash the flag:</p>
+<p>Daniel Lemire’s division-free <span class="ph-term-tip" data-ph-tip="mulhi">range reduction</span>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mo>⋅</mo><mi>R</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><msup><mn>2</mn><mn>32</mn></msup><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor (h \cdot R) / 2^{32} \rfloor</annotation></semantics></math>, in place of a power-of-two mask. In PerfectHash the flag:</p>
 <ul>
 <li>implies the bipartite layout;</li>
-<li>sizes the table at about <span class="math inline">\(2.10N\)</span> vertices with no power-of-two jump;</li>
+<li>sizes the table at about <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">2.10N</annotation></semantics></math> vertices with no power-of-two jump;</li>
 <li>keeps 2-byte entries up to 65,536 keys.</li>
 </ul>
 <p>It uses the high bits of the hash, which is <a href="./faqs.html#faq-multiplyshiftr-fastrange-rotr">why <code>&gt;&gt; R</code> becomes a rotate</a>.</p>
 </section>
 <section id="sec-glossary-asymmetric-fastrange" class="level3" data-ph-filter-item="" data-group="graph">
 <h3 class="anchored" data-anchor-id="sec-glossary-asymmetric-fastrange">Asymmetric Bipartite FastRange &amp; Cold-Leg-First (<code>Assigned2Base</code>)</h3>
-<p>FastRange with banks of unequal size. Bank 1 (<span class="math inline">\(M_1 = \alpha_1 N\)</span>) is small enough to stay in a chosen cache level. Bank 2 (<span class="math inline">\(M_2 = \alpha_2 N\)</span>) grows so that <span class="math inline">\(\alpha_1 \alpha_2 \ge 1.10\)</span> and the graph stays solvable. On 4 KiB pages the presets <a href="./faqs.html#faq-bank2-8mib-dtlb-cap">cap Bank 2 at 8 MiB</a> when equal banks would fit in that.</p>
+<p>FastRange with banks of unequal size. Bank 1 (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>1</mn></msub><mo>=</mo><msub><mi>α</mi><mn>1</mn></msub><mi>N</mi></mrow><annotation encoding="application/x-tex">M_1 = \alpha_1 N</annotation></semantics></math>) is small enough to stay in a chosen cache level. Bank 2 (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>2</mn></msub><mo>=</mo><msub><mi>α</mi><mn>2</mn></msub><mi>N</mi></mrow><annotation encoding="application/x-tex">M_2 = \alpha_2 N</annotation></semantics></math>) grows so that <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><mo>≥</mo><mn>1.10</mn></mrow><annotation encoding="application/x-tex">\alpha_1 \alpha_2 \ge 1.10</annotation></semantics></math> and the graph stays solvable. On 4 KiB pages the presets <a href="./faqs.html#faq-bank2-8mib-dtlb-cap">cap Bank 2 at 8 MiB</a> when equal banks would fit in that.</p>
 <p>Select it with <code>--FastRangeAsymmetryPreset=Auto|L1|L2|L3</code>, <code>--FastRangeBank1Ratio</code> or <code>PhOnlineJitSetFastRangeOptions</code>.</p>
 <p>Cold-leg-first means issuing the Bank 2 load, the likelier miss, before the Bank 1 load. RawDog keeps <code>Assigned2Base = Assigned + M1</code> in its own register. Generated C, C++17 and Rust read Bank 2 first in source order. SystemVerilog gives each bank its own ROM. See <a href="./algorithms.html#sec-asymmetric-fastrange">Asymmetric FastRange</a>.</p>
 </section>
@@ -806,11 +788,11 @@ Flat arrays and XOR-edge peeling. Required for bipartite, FastRange, 16-bit solv
 <dl>
 <dt>Block layout</dt>
 <dd>
-A 128-bit <code>PH_KEY128</code> fills the state directly. A 32-bit or 64-bit integer key <span class="math inline">\(K\)</span> places <span class="math inline">\(K\)</span> in the low 64 bits and <span class="math inline">\(\operatorname{rotr}_{64}(K, 32)\)</span> in the high 64 bits.
+A 128-bit <code>PH_KEY128</code> fills the state directly. A 32-bit or 64-bit integer key <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> places <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> in the low 64 bits and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi mathvariant="normal">rotr</mi><mo>⁡</mo></mrow><mn>64</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>K</mi><mo>,</mo><mn>32</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{rotr}_{64}(K, 32)</annotation></semantics></math> in the high 64 bits.
 </dd>
 <dt>Round schedule</dt>
 <dd>
-Six <code>SplitMix64</code> words derived from the attempt seed form three 128-bit round keys <span class="math inline">\((K_0, K_1, K_2)\)</span>: pre-whiten with <span class="math inline">\(K_0\)</span>, run two AES rounds with <span class="math inline">\(K_1\)</span> and <span class="math inline">\(K_2\)</span>, and XOR the resulting 64-bit halves. x86 <code>AESENC</code> / <code>VAESENC</code>, ARM64 <code>AESE + AESMC</code> plus final <code>EOR</code>, and the portable C fallback <code>PhAesHashSoftware</code> produce identical bits.
+Six <code>SplitMix64</code> words derived from the attempt seed form three 128-bit round keys <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>K</mi><mn>0</mn></msub><mo>,</mo><msub><mi>K</mi><mn>1</mn></msub><mo>,</mo><msub><mi>K</mi><mn>2</mn></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(K_0, K_1, K_2)</annotation></semantics></math>: pre-whiten with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mn>0</mn></msub><annotation encoding="application/x-tex">K_0</annotation></semantics></math>, run two AES rounds with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mn>1</mn></msub><annotation encoding="application/x-tex">K_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mn>2</mn></msub><annotation encoding="application/x-tex">K_2</annotation></semantics></math>, and XOR the resulting 64-bit halves. x86 <code>AESENC</code> / <code>VAESENC</code>, ARM64 <code>AESE + AESMC</code> plus final <code>EOR</code>, and the portable C fallback <code>PhAesHashSoftware</code> produce identical bits.
 </dd>
 <dt>Arithmetic pilot mixing</dt>
 <dd>
@@ -841,7 +823,7 @@ Mean distinct pages per window, with <code>W256</code> as the tie-breaker. It ta
 </dl>
 </section>
 <section id="sec-glossary-color-shift" class="level3" data-ph-filter-item="" data-group="cache">
-<h3 class="anchored" data-anchor-id="sec-glossary-color-shift">Zero-Read Blindness &amp; <span class="math inline">\(+t/-t\)</span> Color-Shift Invariance</h3>
+<h3 class="anchored" data-anchor-id="sec-glossary-color-shift">Zero-Read Blindness &amp; <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> Color-Shift Invariance</h3>
 <p>Two flaws in scores based on nonzero <code>Assigned[]</code> values (<code>HighestScore</code>, <code>HighestRank</code>, <code>HighestNumberOfEmptyCacheLines</code>):</p>
 <dl>
 <dt>Zero-read blindness</dt>
@@ -850,7 +832,7 @@ Mean distinct pages per window, with <code>W256</code> as the tie-breaker. It ta
 </dd>
 <dt>Color shift</dt>
 <dd>
-Add <span class="math inline">\(t\)</span> to every vertex on one side of a tree and subtract it on the other. Every sum, address and returned ID stays the same, yet <code>Rank</code> can move by more than 2x with no effect on speed.
+Add <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> to every vertex on one side of a tree and subtract it on the other. Every sum, address and returned ID stays the same, yet <code>Rank</code> can move by more than 2x with no effect on speed.
 </dd>
 </dl>
 <p>The 16 endpoint predicates (IDs 63 to 78) do not change under either transformation.</p>
@@ -858,14 +840,14 @@ Add <span class="math inline">\(t\)</span> to every vertex on one side of a tree
 <section id="sec-glossary-utag" class="level3" data-ph-filter-item="" data-group="cache">
 <h3 class="anchored" data-anchor-id="sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</h3>
 <p>Some CPUs guess the L1d way from a small hash of the linear address, called a micro-tag. Two lines with the same set and the same <code>uTag</code> evict each other on every access, even while other ways are empty. Zen 4 uses an 8-bit fold:</p>
-<p><span class="math display">\[
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">uTag</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">VA</mtext><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mtext mathvariant="normal">VA</mtext><mo stretchy="false" form="prefix">[</mo><mn>19</mn><mo>:</mo><mn>12</mn><mo stretchy="false" form="postfix">]</mo><mo>⊕</mo><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">VA</mtext><mo stretchy="false" form="prefix">[</mo><mn>24</mn><mo>:</mo><mn>20</mn><mo stretchy="false" form="postfix">]</mo><mo>≪</mo><mn>3</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">
 \operatorname{uTag}(\text{VA}) = \text{VA}[19{:}12] \oplus (\text{VA}[24{:}20] \ll 3)
-\]</span></p>
+</annotation></semantics></math></p>
 <p>The <code>+33</code> line skew (<code>--UseCacheSkew</code>) avoids the aligned case with no extra instructions.</p>
 </section>
 <section id="sec-glossary-va-ring" class="level3" data-ph-filter-item="" data-group="cache">
 <h3 class="anchored" data-anchor-id="sec-glossary-va-ring">17-Page Co-Prime JIT Virtual-Address Ring</h3>
-<p>RawDog’s POSIX executable-memory hint ring for CHM emitters, sentinel-patched blobs, and <code>CompactPilot</code> kernels under 17 OS pages. Stepping non-fixed <code>mmap</code> hints by 17 runtime pages across up to 2,048 slots (clamped to 64 slots under tight <code>RLIMIT_AS</code> limits) visits all 16 page colors of a 16-page branch-target-buffer and instruction-cache window (<span class="math inline">\(\gcd(17, 16) = 1\)</span>). See <a href="./faqs.html#faq-rawdog-17-page-va-ring">why 17 pages</a>.</p>
+<p>RawDog’s POSIX executable-memory hint ring for CHM emitters, sentinel-patched blobs, and <code>CompactPilot</code> kernels under 17 OS pages. Stepping non-fixed <code>mmap</code> hints by 17 runtime pages across up to 2,048 slots (clamped to 64 slots under tight <code>RLIMIT_AS</code> limits) visits all 16 page colors of a 16-page branch-target-buffer and instruction-cache window (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">gcd</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>17</mn><mo>,</mo><mn>16</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\gcd(17, 16) = 1</annotation></semantics></math>). See <a href="./faqs.html#faq-rawdog-17-page-va-ring">why 17 pages</a>.</p>
 </section>
 <section id="sec-glossary-tune-best-graph" class="level3" data-ph-filter-item="" data-group="cache">
 <h3 class="anchored" data-anchor-id="sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</h3>
@@ -905,7 +887,7 @@ Uses ordinary pages, with <code>MADV_NOHUGEPAGE</code> on Linux.
 <dl>
 <dt>Unchecked</dt>
 <dd>
-<code>Index(q)</code> computes a number for any input. It is meaningful only if <span class="math inline">\(q\)</span> is a build key. For a stranger, <code>Chm01</code> can return a value of <code>N</code> or more, so <a href="./faqs.html#faq-non-member-unchecked-index">never use it as a subscript unchecked</a>.
+<code>Index(q)</code> computes a number for any input. It is meaningful only if <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math> is a build key. For a stranger, <code>Chm01</code> can return a value of <code>N</code> or more, so <a href="./faqs.html#faq-non-member-unchecked-index">never use it as a subscript unchecked</a>.
 </dd>
 <dt>Checked</dt>
 <dd>
@@ -1173,7 +1155,7 @@ Million packets per second.
 </section>
 <section id="sec-glossary-cuco" class="level3" data-ph-filter-item="" data-group="alt">
 <h3 class="anchored" data-anchor-id="sec-glossary-cuco"><code>cuCollections</code> (<code>cuco</code>)</h3>
-<p>NVIDIA’s header-only CUDA hash tables. <code>cuco::static_map</code> builds 1.5M keys in under 1 ms, which wins for joins used fewer than <span class="math inline">\(K^*\)</span> times. <code>static_multiset</code> handles duplicate keys. <code>dynamic_map</code> handles growth.</p>
+<p>NVIDIA’s header-only CUDA hash tables. <code>cuco::static_map</code> builds 1.5M keys in under 1 ms, which wins for joins used fewer than <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mo>*</mo></msup><annotation encoding="application/x-tex">K^*</annotation></semantics></math> times. <code>static_multiset</code> handles duplicate keys. <code>dynamic_map</code> handles growth.</p>
 </section>
 <section id="sec-glossary-multibit-tries" class="level3" data-ph-filter-item="" data-group="alt">
 <h3 class="anchored" data-anchor-id="sec-glossary-multibit-tries">Multibit Tries</h3>
@@ -1185,7 +1167,7 @@ Million packets per second.
 </section>
 <section id="sec-glossary-spss" class="level3" data-ph-filter-item="" data-group="alt">
 <h3 class="anchored" data-anchor-id="sec-glossary-spss">Spectrum-Preserving String Sets (SPSS)</h3>
-<p>Bioinformatics indexes (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>) that exploit the <span class="math inline">\((k-1)\)</span>-base overlap of adjacent <span class="math inline">\(k\)</span>-mers and need 4 to 12 bits per <span class="math inline">\(k\)</span>-mer. Prefer them for contiguous genomic spectra. PerfectHash suits arbitrary, unrelated 64-bit keys.</p>
+<p>Bioinformatics indexes (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>) that exploit the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(k-1)</annotation></semantics></math>-base overlap of adjacent <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mers and need 4 to 12 bits per <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer. Prefer them for contiguous genomic spectra. PerfectHash suits arbitrary, unrelated 64-bit keys.</p>
 </section>
 <section id="sec-glossary-peer-mphfs" class="level3" data-ph-filter-item="" data-group="alt">
 <h3 class="anchored" data-anchor-id="sec-glossary-peer-mphfs">Peer CPU MPHFs</h3>
@@ -1193,7 +1175,7 @@ Million packets per second.
 </section>
 <section id="sec-glossary-static-filters" class="level3" data-ph-filter-item="" data-group="alt">
 <h3 class="anchored" data-anchor-id="sec-glossary-static-filters">Binary Fuse, Xor &amp; Ribbon Filters</h3>
-<p>Static filters that answer “probably present” or “definitely absent” in about 9 to 10 bits per key, with a false-positive rate <span class="math inline">\(\epsilon\)</span>. They return no slot number. Prefer them when that yes-or-no answer is all you need.</p>
+<p>Static filters that answer “probably present” or “definitely absent” in about 9 to 10 bits per key, with a false-positive rate <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϵ</mi><annotation encoding="application/x-tex">\epsilon</annotation></semantics></math>. They return no slot number. Prefer them when that yes-or-no answer is all you need.</p>
 </section>
 </section>
 </section>
