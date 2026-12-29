@@ -40,12 +40,15 @@ PRESETS = {
 
 
 def find_llvm_mca(llvm_bin: str | None) -> pathlib.Path:
-    for search_path in (llvm_bin, os.getenv("LLVM_BIN"), os.getenv("PATH", os.defpath)):
-        if not search_path:
+    for directory in (llvm_bin, os.getenv("LLVM_BIN")):
+        if not directory:
             continue
         for name in ("llvm-mca", "llvm-mca.exe"):
-            if match := shutil.which(name, path=search_path):
-                return pathlib.Path(match).absolute()
+            candidate = pathlib.Path(directory) / name
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return candidate.absolute()
+    if match := shutil.which("llvm-mca") or shutil.which("llvm-mca.exe"):
+        return pathlib.Path(match).absolute()
     if os.name == "nt":
         default = pathlib.Path(r"C:\Program Files\LLVM\bin\llvm-mca.exe")
         if default.is_file():
