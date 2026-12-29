@@ -79,10 +79,20 @@ struct Feed {
     }
 
     void verify(uint32_t seq, const uint32_t* books) const {
+        // Advance the permutation once per hit. The first entry may be a miss.
+        const uint64_t start = uint64_t(seq) * entries;
+        const unsigned count = 1000 * roots;
+        const unsigned step = 7919 % count;
+        unsigned next = unsigned((start - start / 32) * 7919 % count);
         for (unsigned i = 0; i < entries; ++i) {
-            if (books[i] != book(seq, i)) {
+            const bool miss = (start + i) % 32 == 31;
+            if (books[i] != (miss ? book_miss : next)) {
                 throw std::runtime_error("BookId mismatch at packet " +
                                          std::to_string(seq));
+            }
+            if (!miss) {
+                next += step;
+                if (next >= count) next -= count;
             }
         }
     }
