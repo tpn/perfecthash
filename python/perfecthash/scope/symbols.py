@@ -9,10 +9,12 @@ import os
 import struct
 import sys
 from bisect import bisect_right
+from collections import OrderedDict
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
+from threading import Lock
 
 from perfecthash import _telemetry as native
 from perfecthash._freethreading import ParallelChunkExecutor
@@ -20,7 +22,7 @@ from perfecthash._telemetry import TelemetryIndex
 from perfecthash.ui import ModuleSummary
 from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord
 
-from ._elf import ElfImage
+from ._elf import ElfImage, ElfLayout
 from ._pe import PeImage, loaded_images
 
 
@@ -166,11 +168,120 @@ def pdb_overrides(
     return result
 
 
+type _Functions = tuple[tuple[int, int, str], ...]
+type _Stat = tuple[int, int]
+type _Key = tuple[str, _Stat, tuple[object, ...]]
+
+
 @dataclass(frozen=True, slots=True)
 class _Module:
     summary: ModuleSummary
     arch: int
-    functions: tuple[tuple[int, int, str], ...]
+    functions: _Functions
+    hook_records: tuple[FunctionRecord, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Table:
+    summary: ModuleSummary
+    arch: int
+    layout: ElfLayout | None
+    sampling_functions: _Functions
+    hook_functions: _Functions
+    resolved_pdb_stat: _Stat | None = None
+    hook_records: tuple[FunctionRecord, ...] = ()
+
+
+def _stat_or_none(path: Path | str) -> _Stat | None:
+    try:
+        stat = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _cache_key(path: Path, pdb: tuple[str, bool] | None) -> _Key | None:
+    stamp = _stat_or_none(path)
+    if stamp is None:
+        return None
+    lookup: tuple[object, ...] = ()
+    if sys.platform == "win32":
+        lookup = (native.inspect_pe_debug_info, native.resolve_module_symbols_win)
+        if pdb is None:
+            lookup += (
+                os.environ.get("PERFECTHASH_SYMBOL_PATH", ""),
+                os.environ.get("_NT_SYMBOL_PATH", ""),
+            )
+        else:
+            lookup += (
+                norm_path(os.path.abspath(pdb[0])),
+                _stat_or_none(pdb[0]),
+                bool(pdb[1]),
+            )
+    return norm_path(os.path.abspath(path)), stamp, lookup
+
+
+class SymbolCache:
+    """Bounded per-session LRU. Concurrent misses can load independently."""
+
+    def __init__(self, max_entries: int = 64) -> None:
+        if max_entries < 1:
+            raise ValueError("max_entries must be positive")
+        self._limit = max_entries
+        self._entries: OrderedDict[_Key, _Table] = OrderedDict()
+        self._lock = Lock()
+
+    def _get(self, key: _Key) -> _Table | None:
+        with self._lock:
+            table = self._entries.get(key)
+            if table is None:
+                return None
+            self._entries.move_to_end(key)
+        if table.layout is None and (
+            _stat_or_none(table.summary.resolved_pdb_path) != table.resolved_pdb_stat
+        ):
+            # Another loader may already have replaced this stale entry.
+            with self._lock:
+                if self._entries.get(key) is table:
+                    del self._entries[key]
+            return None
+        return table
+
+    def _load(
+        self, path: Path, mappings: list[Mapping], pdb: tuple[str, bool] | None
+    ) -> _Table:
+        key = _cache_key(path, pdb)
+        if key is None:
+            return _read_table(path, mappings, pdb)
+        table = self._get(key)
+        if table is not None:
+            return table
+
+        table = _read_table(path, mappings, pdb)
+        if table.layout is None:
+            # Leave failures uncached so dropping a PDB into place works
+            # on the next refresh, including after a failed association.
+            if table.summary.pdb_status not in ("matched", "forced"):
+                return table
+            stamp = _stat_or_none(table.summary.resolved_pdb_path)
+            if stamp is None:
+                return table
+            # The common single-image hook can reuse frozen records as
+            # well as RVAs, avoiding tens of thousands of allocations.
+            table = replace(
+                table,
+                resolved_pdb_stat=stamp,
+                hook_records=tuple(
+                    FunctionRecord(table.summary.base_va + rva, size, 0, name)
+                    for rva, size, name in table.hook_functions
+                ),
+            )
+        with self._lock:
+            self._entries[key] = table
+            self._entries.move_to_end(key)
+            if len(self._entries) > self._limit:
+                self._entries.popitem(last=False)
+        return table
 
 
 _PDB_STATUS = {
@@ -183,8 +294,8 @@ _PDB_STATUS = {
 
 
 def _enrich(
-    image: PeImage, summary: ModuleSummary, pdb: tuple[str, bool] | None, hook: bool
-) -> ModuleSummary:
+    summary: ModuleSummary, pdb: tuple[str, bool] | None
+) -> tuple[ModuleSummary, tuple[native.ResolvedSymbol, ...]]:
     try:
         info = native.inspect_pe_debug_info(summary.path)
     except (OSError, ValueError, RuntimeError, OverflowError):
@@ -209,20 +320,66 @@ def _enrich(
     except (OSError, ValueError, RuntimeError, OverflowError):
         if pdb:
             raise
-        return summary
+        return summary, ()
     status = _PDB_STATUS[resolution.pdb_status]
-    if status in ("matched", "forced"):
-        for symbol in resolution.symbols:
-            size, name = image.functions.get(symbol.rva, (0, ""))
-            # A mismatching PDB can label a known PE range but cannot
-            # establish new patch sites or change their bounds.
-            if not hook or status == "matched":
-                size = symbol.byte_size or size
-            image.functions[symbol.rva] = size, symbol.symbol_name or name
-    return replace(
+    summary = replace(
         summary,
         pdb_status=status,
         resolved_pdb_path=resolution.resolved_pdb_path or (pdb[0] if pdb else ""),
+    )
+    return summary, resolution.symbols if status in ("matched", "forced") else ()
+
+
+def _read_table(
+    path: Path, mappings: list[Mapping], pdb: tuple[str, bool] | None
+) -> _Table:
+    with path.open("rb") as file, mmap(file.fileno(), 0, access=ACCESS_READ) as data:
+        try:
+            image: PeImage | ElfImage
+            image = PeImage(data) if data[:2] == b"MZ" else ElfImage(path, data)
+        except (struct.error, IndexError, OverflowError) as error:
+            raise ValueError(f"invalid executable image: {path.name}") from error
+    base = image.base
+    if isinstance(image, PeImage) and mappings:
+        base = min(image.load_base(m.start, m.offset) for m in mappings)
+    summary = ModuleSummary(0, path.name, str(path), base, image.size, image.build_id)
+    pe_ranges = None
+    if isinstance(image, PeImage) and sys.platform == "win32":
+        summary, resolved = _enrich(summary, pdb)
+        if summary.pdb_status == "forced":
+            # Keep the original patch bounds before merging sampling sizes.
+            pe_ranges = image.functions.copy()
+        for symbol in resolved:
+            size, name = image.functions.get(symbol.rva, (0, ""))
+            image.functions[symbol.rva] = (
+                symbol.byte_size or size,
+                symbol.symbol_name or name,
+            )
+    elif isinstance(image, ElfImage) and image.has_dwarf:
+        summary = replace(summary, pdb_status="dwarf")
+
+    sampling = []
+    hooks = []
+    for rva, (size, name) in sorted(image.functions.items()):
+        function = (rva, size or 16, name)
+        sampling.append(function)
+        # Neither a sampling fallback nor a forced PDB establishes a patch site.
+        if pe_ranges is not None:
+            size, _ = pe_ranges.get(rva, (0, ""))
+            if size:
+                hooks.append((rva, size, name))
+        elif size:
+            hooks.append(function)
+    return _Table(
+        replace(
+            summary,
+            function_count=len(sampling),
+            named_function_count=sum(bool(name) for _, _, name in sampling),
+        ),
+        image.target_arch,
+        image.layout if isinstance(image, ElfImage) else None,
+        tuple(sampling),
+        tuple(hooks),
     )
 
 
@@ -232,42 +389,33 @@ def _load(
     pdb: tuple[str, bool] | None = None,
     *,
     hook: bool = False,
+    cache: SymbolCache | None = None,
 ) -> tuple[_Module, ...]:
-    with path.open("rb") as file, mmap(file.fileno(), 0, access=ACCESS_READ) as data:
-        try:
-            image: PeImage | ElfImage
-            image = PeImage(data) if data[:2] == b"MZ" else ElfImage(path, data)
-        except (struct.error, IndexError, OverflowError) as error:
-            raise ValueError(f"invalid executable image: {path.name}") from error
-    bases = (
-        sorted(
+    table = (
+        _read_table(path, mappings, pdb)
+        if cache is None
+        else cache._load(path, mappings, pdb)
+    )
+    layout = table.layout
+    if not mappings:
+        bases = [table.summary.base_va]
+    elif layout is None:
+        bases = sorted({m.start for m in mappings})
+    else:
+        bases = sorted(
             {
                 base
                 for m in mappings
-                if (base := image.load_base(m.start, m.offset)) is not None
+                if (base := layout.load_base(m.start, m.offset)) is not None
             }
         )
-        if mappings
-        else [image.base]
-    )
-    if not bases:
-        return ()
-    summary = ModuleSummary(
-        0, path.name, str(path), bases[0], image.size, image.build_id
-    )
-    if isinstance(image, PeImage) and sys.platform == "win32":
-        # The native resolver returns RVAs, reusable for all loaded copies.
-        summary = _enrich(image, summary, pdb, hook)
-    elif isinstance(image, ElfImage) and image.has_dwarf:
-        summary = replace(summary, pdb_status="dwarf")
-    # A short fallback range for sampling must never become a patch extent.
-    functions = tuple(
-        (rva, size or 16, name)
-        for rva, (size, name) in sorted(image.functions.items())
-        if size or not hook
-    )
     return tuple(
-        _Module(replace(summary, base_va=base), image.target_arch, functions)
+        _Module(
+            replace(table.summary, name=path.name, path=str(path), base_va=base),
+            table.arch,
+            table.hook_functions if hook else table.sampling_functions,
+            table.hook_records if hook and base == table.summary.base_va else (),
+        )
         for base in bases
     )
 
@@ -282,12 +430,21 @@ def _assemble(
     # Leave key zero unused for misses, and include a page between regions.
     cursor = 4096
     pattern = symbol_filter.casefold()
+    # A glob wrapping a literal in stars is exactly a substring search.
+    literal = pattern.strip("*")
+    substring = (
+        pattern.startswith("*")
+        and pattern.endswith("*")
+        and not any(c in literal for c in "*?[")
+    )
     for item in sorted(
         images, key=lambda m: (m.summary.name, m.summary.build_id, m.summary.base_va)
     ):
         image = item.summary
         selected = item.functions
-        if pattern:
+        if substring:
+            selected = tuple(f for f in selected if f[2] and literal in f[2].casefold())
+        elif pattern:
             selected = tuple(
                 f
                 for f in selected
@@ -311,10 +468,13 @@ def _assemble(
         )
         biases.append(cursor - image.base_va)
         cursor += (image.byte_size + 8191) & ~4095
-        functions.extend(
-            FunctionRecord(image.base_va + rva, size, i, name)
-            for rva, size, name in selected
-        )
+        if i == 0 and not pattern and item.hook_records:
+            functions.extend(item.hook_records[: len(selected)])
+        else:
+            functions.extend(
+                FunctionRecord(image.base_va + rva, size, i, name)
+                for rva, size, name in selected
+            )
         if len(functions) == max_functions:
             break
     if not modules:
@@ -339,6 +499,7 @@ def _images(
     pdbs: PdbMap | None,
     *,
     hook: bool = False,
+    cache: SymbolCache | None = None,
 ) -> list[_Module]:
     groups: dict[Path, list[Mapping]] = {}
     for mapping in mappings:
@@ -347,7 +508,7 @@ def _images(
     def load(path: Path) -> tuple[_Module, ...]:
         pdb = pdbs.get(norm_path(path)) if pdbs else None
         try:
-            return _load(path, groups[path], pdb, hook=hook)
+            return _load(path, groups[path], pdb, hook=hook, cache=cache)
         except (OSError, ValueError):
             if pdb:
                 raise
@@ -364,16 +525,12 @@ def list_modules(
     workers: int | None = None,
     *,
     pdbs: PdbMap | None = None,
+    cache: SymbolCache | None = None,
 ) -> tuple[ModuleSummary, ...]:
     """Keep loader order for the picker, even for images without functions."""
     return tuple(
-        replace(
-            image.summary,
-            module_index=i,
-            function_count=len(image.functions),
-            named_function_count=sum(bool(name) for _, _, name in image.functions),
-        )
-        for i, image in enumerate(_images(mappings, workers, pdbs))
+        replace(image.summary, module_index=i)
+        for i, image in enumerate(_images(mappings, workers, pdbs, cache=cache))
     )
 
 
@@ -385,11 +542,12 @@ def resolve(
     symbol_filter: str = "",
     max_functions: int | None = None,
     hook: bool = False,
+    cache: SymbolCache | None = None,
 ) -> Symbols:
     """Parse each backing file once, including images with several text segments."""
     if max_functions is not None and max_functions < 1:
         raise ValueError("max_functions must be positive")
-    images = _images(mappings, workers, pdbs, hook=hook)
+    images = _images(mappings, workers, pdbs, hook=hook, cache=cache)
     if pdbs:
         for image in images:
             module = image.summary

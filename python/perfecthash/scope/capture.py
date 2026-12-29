@@ -57,6 +57,7 @@ class StudioSampling:
     ready: Future[None]
     pdbs: symbols.PdbMap
     progress: Callable[[int], None]
+    cache: symbols.SymbolCache | None = None
 
 
 def resolve_target(
@@ -65,6 +66,7 @@ def resolve_target(
     workers: int | None,
     *,
     pdbs: symbols.PdbMap | None = None,
+    cache: symbols.SymbolCache | None = None,
 ) -> symbols.Symbols:
     hook = options.mode == "hook"
     if hook and not options.modules:
@@ -75,7 +77,9 @@ def resolve_target(
         mappings = symbols.select(mappings, options.modules, exact=pdbs is not None)
     if options.pdb:
         pdbs = symbols.pdb_overrides(mappings, options.pdb, force=options.force_pdb)
-    if not (pdbs or hook or options.symbol_filter or options.max_functions):
+    if cache is None and not (
+        pdbs or hook or options.symbol_filter or options.max_functions
+    ):
         return symbols.resolve(mappings, workers)
     return symbols.resolve(
         mappings,
@@ -84,6 +88,7 @@ def resolve_target(
         symbol_filter=options.symbol_filter,
         max_functions=options.max_functions or (16384 if hook else None),
         hook=hook,
+        cache=cache,
     )
 
 
@@ -162,7 +167,11 @@ def _consume(
 ) -> int:
     start = time.monotonic()
     table = resolve_target(
-        mappings, options, display.workers, pdbs=studio.pdbs if studio else None
+        mappings,
+        options,
+        display.workers,
+        pdbs=studio.pdbs if studio else None,
+        cache=studio.cache if studio else None,
     )
     if len(table.modules) > 1:
         flags |= native.MULTI_MODULE_64

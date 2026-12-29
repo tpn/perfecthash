@@ -112,6 +112,7 @@ class LiveScopeTargetController:
     def __init__(self, workers: int | None = None, *, fixed_target: bool = False):
         self.workers = workers
         self._fixed = fixed_target
+        self._symbol_cache = symbols.SymbolCache()
         self._pdbs: dict[tuple[int, str], tuple[str, bool]] = {}
         self._created: dict[int, int] = {}
         self._control = Lock()
@@ -181,7 +182,10 @@ class LiveScopeTargetController:
 
     def list_modules(self, pid: int) -> tuple[ModuleSummary, ...]:
         return symbols.list_modules(
-            symbols.snapshot(pid), self.workers, pdbs=self._overrides(pid)
+            symbols.snapshot(pid),
+            self.workers,
+            pdbs=self._overrides(pid),
+            cache=self._symbol_cache,
         )
 
     def associate_pdb(
@@ -195,7 +199,10 @@ class LiveScopeTargetController:
         selected = symbols.select(images, (module_path,), exact=True)
         path = symbols.norm_path(module_path)
         summary = symbols.list_modules(
-            selected, self.workers, pdbs={path: (pdb_path, force)}
+            selected,
+            self.workers,
+            pdbs={path: (pdb_path, force)},
+            cache=self._symbol_cache,
         )
         if not summary:
             raise ValueError("cannot inspect the selected module")
@@ -332,6 +339,7 @@ class LiveScopeTargetController:
                             options,
                             self.workers,
                             pdbs=self._overrides(pid),
+                            cache=self._symbol_cache,
                         )
                         trace = _hook_trace(table, options)
                     exited = self._record_hooks(
@@ -340,7 +348,12 @@ class LiveScopeTargetController:
             else:
                 assert server is not None
                 studio = capture.StudioSampling(
-                    server, self._stop, ready, self._overrides(pid), self._progress
+                    server,
+                    self._stop,
+                    ready,
+                    self._overrides(pid),
+                    self._progress,
+                    cache=self._symbol_cache,
                 )
                 with ExitStack() as stack:
                     source = "snapshot"
