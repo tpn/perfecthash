@@ -43,6 +43,100 @@ The executable and tests try the current GPU first, then other visible
 devices. Use `CUDA_VISIBLE_DEVICES` to restrict this search. They return
 77 when there is no compatible device or driver.
 
+## Find a containing unwind record
+
+Use `--unwind-bench` as the first argument. This CPU-only mode builds its
+own data and exits before frame collection. The earlier commands for
+workspace replay, sampling, hooks and CUDA are independent of this mode.
+
+```sh
+ctest --test-dir bench -R unwind --output-on-failure
+bench/unreal_va_profiler --unwind-bench --verify
+for n in 25 50 128 332 600; do
+    bench/unreal_va_profiler --unwind-bench --modules "$n" --events 131072 --repeat 5
+done
+for n in 166 512 1024 2048; do
+    bench/unreal_va_profiler --unwind-bench --slabs "$n" --threads 32 --events 524288 --repeat 5
+done
+```
+
+Equivalent Windows PowerShell sweep, including extra points near 512
+loaded copies, from a single-configuration Release build.
+
+```powershell
+$exe = ".\bench\unreal_va_profiler.exe"
+foreach ($n in 25,50,128,332,480,512,513,600) {
+    & $exe --unwind-bench --modules $n --events 131072 --repeat 5
+    if ($LASTEXITCODE) { throw "Module benchmark failed" }
+}
+foreach ($n in 166,512,1024,2048) {
+    & $exe --unwind-bench --slabs $n --threads 32 --events 524288 --repeat 5
+    if ($LASTEXITCODE) { throw "Slab benchmark failed" }
+}
+```
+
+Each lookup returns the global ordinal of the range containing the
+**unadjusted** PC, or `UINT32_MAX` for a gap. Ranges are half open.
+The ordinal is the position in the concatenated, address-ordered unwind
+tables. For nested ranges the latest containing start wins. A parent
+becomes visible again when its child ends.
+
+| Method | Work per query |
+| --- | --- |
+| `pdata-range-two-level-bsearch` | Search module bases, then local start RVAs and test the end. |
+| `flat-range-va64-bsearch` | Search a single array of 64-bit intervals. Both searches use prefix maxima to recover enclosing records. |
+| `ntdll-rtl-lookup-null`, `ntdll-rtl-lookup-history` | Call the Windows export with NULL or a private, initially zeroed `UNWIND_HISTORY_TABLE` per worker and pass. Check the returned image and convert the function pointer to an ordinal. |
+| `ph-callsite-ret-pilot` | Hash the full return VA. Select the stored ordinal by exact tag comparison. A tag miss invokes the block index, including on batch lanes. |
+| `ph-block256-simd` | Hash `pc >> 8`. Verify the block tag and compare RVAs against eight half-open intervals per 64-byte leaf using two SSE2 or NEON vectors, or one AVX2 vector. Carry spanning records into later blocks with their original ordinals. Dense blocks use more leaves. |
+| `ph-hotpatch-boundary` | Given the image and entry RVA, use one MultiplyShiftR FastRange lookup, verify the start and check the preceding end and pad bytes. Identical layouts share one RVA index. |
+| `ph-jitslab-64k` | Hash `pc >> 16`, check the granule tag and search the selected slab's sorted records. The directory is immutable while readers run. |
+
+The three VA indexes require CompactPilot and RawDog JIT with the strict
+D32 prefetch pipeline. Batch rows include key conversion, `Index64Batch`
+in chunks of up to 256 and result resolution. The benchmark fails if a
+required compiled probe is unavailable. AVX2 is isolated in its own
+translation unit and runs only after a CPU capability check.
+
+* `--modules N` selects 2–1,024 images (default 50). Windows loads distinct
+  temporary copies of the adjacent `unwind_fixture.dll`, reads their
+  exception directories and identifies direct x64 CALL or ARM64 BL sites
+  targeting the fixture's exported helper. This matching is specific to the
+  fixture. Other systems use deterministic, scattered bases and one modeled
+  return per function. `return-shuffle` visits all indexed returns once.
+  `return-zipf` samples shuffled ranks with weights proportional to
+  rank raised to −1.1. `interior` chooses a record then a byte within it.
+* `--slabs N` selects 2–2,048 tables of 128 entries. Windows commits
+  alternating 64 KiB granules, leaves gaps uncommitted and registers each
+  table with `RtlAddFunctionTable` using x64 unwind data or ARM64 packed
+  records. The pages are never executed. Readers finish before table
+  deletion and memory release. `--threads N` adds interior runs at 1, 8
+  and 16 workers below N, then runs N (default 1, maximum 32).
+* `hotpatch` compares complete decisions on shuffled known entries.
+  The input models x64 pad bytes on all architectures, using 0xCC and
+  alternating the last five bytes between 0xCC and 0x90. A valid gap is
+  5–15 bytes with a preceding end hit within 16 probes. `pad16-and-hit`
+  times individual PCs in image gaps at least 16 bytes wide, probing
+  entry minus 1 through 16 and then the preceding record's last byte.
+* `--events N` sets the total interior or Zipf query count (default
+  65,536). `--repeat N` sets timed passes after one warm-up (default 5).
+  Output reports upper-median elapsed ns per query, or per decision for
+  `hotpatch`. Each pass checks every result outside timing.
+* `--verify` checks every byte of three synthetic granules, including
+  nested, overlapping, adjacent and multi-block ranges, empty blocks,
+  malformed pads, outer gaps and address extremes. Each timed scenario
+  also checks boundaries and gaps before reporting lookup times.
+
+On one Windows 11 Threadripper PRO 7975WX run the following medians
+included tag checks and ordinal resolution. See [full measurements and
+limits](RESULTS.md#containing-unwind-ranges) for the other processors.
+
+| Workload | Native NULL | Native history | PerfectHash scalar / batch |
+| --- | ---: | ---: | ---: |
+| 600 DLLs, shuffled returns | 149.27 | 150.48 | 8.89 / 2.87 |
+| 600 DLLs, interior, AVX2 leaf | 148.70 | 151.00 | 18.25 / 8.19 |
+| 2,048 slabs, 1 worker | 100.02 | 100.40 | 55.22 / 41.33 |
+| 2,048 slabs, 32 workers | 46.26 | 46.95 | 3.13 / 2.58 |
+
 ## Extract private data
 
 Use only binaries that you are authorized to inspect. Keep inputs, copies,
