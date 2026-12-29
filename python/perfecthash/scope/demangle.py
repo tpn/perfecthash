@@ -1697,7 +1697,7 @@ class _ItaniumParser:
                     res = _guard(f"{elem} {cv}{dims}")
                 elif self.peek() == "F":
                     res = self._read_function_type(
-                        ptr_sigil="", fn_cv=cv, remember_bare=True
+                        ptr_sigil="", fn_cv=cv, remember_bare=False
                     )
                 else:
                     inner = self.read_type()

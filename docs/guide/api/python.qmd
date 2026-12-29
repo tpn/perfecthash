@@ -867,10 +867,6 @@ Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](
 
 : `perfecthash.ui` classes and functions. {#tbl-python-ui}
 
-### `perfecthash.scope.demangle` {#sec-python-scope-demangle}
-
-Zero-dependency MSVC, CHPEv2 `ARM64EC` (`$$h`, `#`) and Itanium (`_Z`, `__Z`) C++ demangler (`describe_symbol(symbol) -> SymbolDisplay`, `demangle_symbol(symbol, mode="qualified")`, `SYMBOL_MODES = ("qualified", "signature", "raw")`) used by Scope Studio, the TUI, `ph scope summary`, and `--symbol-filter` while leaving `.phscope` v1 records and linker exports untouched.
-
 ```python
 from collections.abc import Sequence
 from contextlib import ExitStack
@@ -974,6 +970,10 @@ with ExitStack() as traces:
         ctrl.start_capture(CaptureConfigRequest(pid=4242, counter_mode="striped"), srv)
         print(srv.export("msvc").decode().splitlines())         # ['?TickFrame@@YAXXZ']
 ```
+
+### `perfecthash.scope.demangle` {#sec-python-scope-demangle}
+
+Zero-dependency MSVC, CHPEv2 `ARM64EC` (`$$h`, `#`) and Itanium (`_Z`, `__Z`) C++ demangler (`describe_symbol(symbol) -> SymbolDisplay`, `demangle_symbol(symbol, mode="qualified")`, `SYMBOL_MODES = ("qualified", "signature", "raw")`) used by Scope Studio, the TUI, `ph scope summary`, and `--symbol-filter` while leaving `.phscope` v1 records and linker exports untouched.
 
 ### `perfecthash._telemetry` {#sec-python-telemetry}
 
