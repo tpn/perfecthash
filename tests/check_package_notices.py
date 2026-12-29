@@ -41,6 +41,7 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
                     f"-DCMAKE_INSTALL_PREFIX={prefix}",
                     f"-DCMAKE_INSTALL_DOCDIR={parent}",
                     "-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit",
+                    "-DPERFECTHASH_ENABLE_INSTALL=ON",
                     "-DPERFECTHASH_ENABLE_LLVM=OFF",
                 ],
                 check=True,
