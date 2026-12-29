@@ -39,7 +39,14 @@ extern "C" {
 #if PH_A64
     VOID PhTiny(VOID);
     ULONG PhHoldOuter(volatile LONG *Gate);
-    extern BYTE PhHoldOuterEnd;
+    ULONG PhHoldCached(volatile LONG *Gate);
+    extern BYTE PhHoldOuterEnd, PhHoldCachedEnd;
+#if defined(_M_ARM64EC)
+    ULONG PhCallHome(volatile LONG *Gate);
+    extern BYTE PhHoldHome, PhHoldHomeEnd;
+#endif
+    ULONG PhExerciseUnwind(VOID);
+    extern BYTE PhPushCookie, PhPopCookie, PhPushNoScope, PhFragment, PhBalanced;
     ULONG *PhPage(VOID);
     ULONG PhTestFlags(ULONG Value);
     ULONG PhTestBit(ULONG Value);
@@ -430,17 +437,49 @@ main(
             ReportFunction((ULONG_PTR)PhHoldOuter, (ULONG_PTR)&PhHoldOuterEnd);
             putchar('\n');
             Reply = nullptr;
-        } else if (!strcmp(Command, "nested") && !Held.joinable()) {
+        } else if (!strcmp(Command, "wait-sites")) {
+            ReportFunction((ULONG_PTR)PhHoldCached, (ULONG_PTR)&PhHoldCachedEnd);
+#if defined(_M_ARM64EC)
+            ReportFunction((ULONG_PTR)&PhHoldHome, (ULONG_PTR)&PhHoldHomeEnd);
+#endif
+            putchar('\n');
+            Reply = nullptr;
+        } else if ((!strcmp(Command, "nested") ||
+#if defined(_M_ARM64EC)
+                    !strcmp(Command, "home") ||
+#endif
+                    !strcmp(Command, "cached")) && !Held.joinable()) {
             InterlockedExchange(&Gate, 0);
-            Held = std::thread([] {
-                if (PhHoldOuter(&Gate) != 29) {
+            Held = std::thread([](char Mode) {
+                ULONG Value;
+
+                if (Mode == 'c') {
+                    Value = PhHoldCached(&Gate);
+#if defined(_M_ARM64EC)
+                } else if (Mode == 'h') {
+                    Value = PhCallHome(&Gate);
+#endif
+                } else {
+                    Value = PhHoldOuter(&Gate);
+                }
+                if (Value != 29) {
                     ExitProcess(8);
                 }
-            });
+            }, Command[0]);
             while (!InterlockedCompareExchange(&Gate, 1, 1)) {
                 Sleep(1);
             }
             Reply = "held";
+        } else if (!strcmp(Command, "unwind-sites")) {
+            ReportFunction((ULONG_PTR)&PhPushCookie, 0);
+            ReportFunction((ULONG_PTR)&PhPopCookie, 0);
+            ReportFunction((ULONG_PTR)&PhPushNoScope, 0);
+            ReportFunction((ULONG_PTR)&PhFragment, 0);
+            ReportFunction((ULONG_PTR)&PhBalanced, 0);
+            putchar('\n');
+            Reply = nullptr;
+        } else if (!strcmp(Command, "unwind")) {
+            Reply = PhExerciseUnwind() == 42 ? "ok" : "failed";
         } else if (!strcmp(Command, "extra")) {
             ReportFunction((ULONG_PTR)PhPage, (ULONG_PTR)&PhPageEnd);
             ReportFunction((ULONG_PTR)PhTestBit, (ULONG_PTR)&PhTestBitEnd);

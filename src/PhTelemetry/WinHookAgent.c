@@ -279,6 +279,52 @@ PhWinHookLeave(
 #if PH_HOOK_ARM64
 
 //
+// A callee can keep its incoming LR in a nonvolatile register across a
+// blocking call. Replace every live copy, including LR itself. The EC
+// context maps only a subset of the registers into scattered x64 fields.
+//
+
+static
+BOOL
+PhRestoreArm64Registers(
+    _Inout_ PCONTEXT Context,
+    _In_ ULONG64 Exit,
+    _In_ ULONG64 Original
+    )
+{
+    ULONG Index;
+    BOOL Restored;
+#if defined(_M_ARM64EC)
+    PARM64EC_NT_CONTEXT Ec = (PARM64EC_NT_CONTEXT)Context;
+    PULONG64 Registers[] = {
+        &Ec->X19, &Ec->X20, &Ec->X21, &Ec->X22,
+        &Ec->X25, &Ec->X26, &Ec->X27
+    };
+#endif
+
+    Restored = PH_CONTEXT_LR(Context) == Exit;
+    if (Restored) {
+        PH_CONTEXT_LR(Context) = Original;
+    }
+#if defined(_M_ARM64EC)
+    for (Index = 0; Index < ARRAYSIZE(Registers); Index++) {
+        if (*Registers[Index] == Exit) {
+            *Registers[Index] = Original;
+            Restored = TRUE;
+        }
+    }
+#else
+    for (Index = 19; Index <= 28; Index++) {
+        if (Context->X[Index] == Exit) {
+            Context->X[Index] = Original;
+            Restored = TRUE;
+        }
+    }
+#endif
+    return Restored;
+}
+
+//
 // A thread may still hold the exit address in LR, may have spilled it,
 // or both. The slot's temporary copy can also survive at CallerSp - 8.
 // Restore all copies in each frame's own half-open stack interval before
@@ -340,14 +386,22 @@ PhRestoreFrames(
                Thread->Frames[Depth - 1].CallerSp == Hi) {
             Frame = &Thread->Frames[--Depth];
         }
-        Restored = Top && PH_CONTEXT_LR(Context) == Exit;
-        if (Restored) {
-            PH_CONTEXT_LR(Context) = Frame->OrigReturnAddr;
-            if (!ExceptionContext &&
-                !SetThreadContext(Thread->Handle, Context)) {
-                return FALSE;
-            }
+        Restored = Top && PhRestoreArm64Registers(Context, Exit,
+                                                  Frame->OrigReturnAddr);
+        if (Restored && !ExceptionContext &&
+            !SetThreadContext(Thread->Handle, Context)) {
+            return FALSE;
         }
+#if defined(_M_ARM64EC)
+        //
+        // Only the outermost frame can scan the caller's home space
+        // without overlapping another shadow frame's stack interval.
+        //
+
+        if (!Depth) {
+            Hi += 32;
+        }
+#endif
         Lo = (max(Lo, Limit) + 7) & ~7ull;
         Hi = min(Hi, (ULONG64)Tib->StackBase);
         for (Slot = (PULONG64)Lo; (ULONG64)Slot < Hi; Slot++) {

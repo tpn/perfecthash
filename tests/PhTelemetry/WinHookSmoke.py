@@ -59,6 +59,14 @@ def exercise(target: Path, agent: Path) -> None:
                     child.pid, [(int(entry, 16), int(size), 0)], agent_path=agent
                 )
 
+            def sites(command: str) -> list[tuple[int, int, int]]:
+                fields = send(command).split()
+                check(len(fields) % 2 == 0, fields)
+                return [
+                    (int(fields[i], 16), int(fields[i + 1]), i // 2)
+                    for i in range(0, len(fields), 2)
+                ]
+
             label_rva = int(send("label"), 16) - base
             check(
                 label_rva > 0 and all(s.rva != label_rva for s in symbols.symbols),
@@ -132,14 +140,44 @@ def exercise(target: Path, agent: Path) -> None:
                     frequency = int(send("frequency"))
                     check(frequency > 0 and status.tsc_frequency == frequency, status)
                 send("release", "released")
-                extra = send("extra").split()
-                check(len(extra) == 8, extra)
-                entries = [
-                    (int(extra[i], 16), int(extra[i + 1]), i // 2)
-                    for i in range(0, len(extra), 2)
-                ]
+                # Stop while the only return address is cached in x19 or
+                # spilled to the outermost EC caller's home space.
+                waits = sites("wait-sites")
+                check(len(waits) == (2 if target.stem.endswith("Ec") else 1), waits)
+                for entry, size, index in waits:
+                    with telemetry.start_win_live_hook_capture(
+                        child.pid,
+                        [(entry, size, 0)],
+                        agent_path=agent,
+                        granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT,
+                    ) as blocked:
+                        send(("cached", "home")[index], "held")
+                        status = blocked.poll()
+                        check(status.counts == (1,), status)
+                        check(not blocked.read_durations(), status)
+                    send("release", "released")
+
+                # The unbalanced helpers and chained fragment must stay
+                # unpatched. Only the balanced function should be timed.
                 with telemetry.start_win_live_hook_capture(
-                    child.pid, entries, agent_path=agent
+                    child.pid,
+                    sites("unwind-sites"),
+                    agent_path=agent,
+                    granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT,
+                ) as unwind:
+                    status = unwind.poll()
+                    check(status.hooked_functions == 1, status)
+                    skipped = status.skipped_counts[
+                        telemetry.HOOK_SKIP_UNSUPPORTED_INSN
+                    ]
+                    check(skipped == 4, status)
+                    send("unwind", "ok")
+                    status = unwind.poll()
+                    check(status.counts == (0, 0, 0, 0, 1), status)
+                    check(set(unwind.read_durations()) == {4}, status)
+
+                with telemetry.start_win_live_hook_capture(
+                    child.pid, sites("extra"), agent_path=agent
                 ) as probes:
                     send("probe", "ok")
                     status = probes.poll()
