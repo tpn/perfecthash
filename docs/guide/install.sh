@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+#
+# Install the native PerfectHash tools and SDK on Linux or macOS.
+
+main() {
+    set -euo pipefail
+    local version=${PERFECTHASH_VERSION:-}
+    local prefix=${PERFECTHASH_INSTALL_DIR:-"$HOME/.local/share/perfecthash"}
+    local bin=${PERFECTHASH_BIN_DIR:-"$HOME/.local/bin"}
+    local base=${PERFECTHASH_BASE_URL:-https://github.com/tpn/perfecthash/releases}
+    local uninstall=false dry_run=false
+    local os arch tag url target tool link old digest expected
+    local tools=(PerfectHashCreate PerfectHashBulkCreate PerfectHashLut6 PerfectHashR11)
+
+    fail() { printf 'PerfectHash: %s\n' "$*" >&2; exit 1; }
+    fetch() { curl --disable --proto '=https' --proto-redir '=https' -fsS "$@"; }
+
+    while (( $# )); do
+        case "$1" in
+            --version) version=${2:?--version needs a release number}; shift ;;
+            --prefix) prefix=${2:?--prefix needs an install directory}; shift ;;
+            --uninstall) uninstall=true ;;
+            --dry-run) dry_run=true ;;
+            --help|-h)
+                echo 'Usage: bash install.sh [--version X.Y.Z[rcN]] [--prefix DIR] [--dry-run] [--uninstall]'
+                return ;;
+            *) fail "Unknown argument $1. See --help." ;;
+        esac
+        shift
+    done
+    [[ $prefix == /* ]] || prefix="$PWD/$prefix"
+    prefix=${prefix%/}
+
+    case "$(uname -s)" in
+        Linux) os=linux ;;
+        Darwin) os=macos ;;
+        *) fail "Use install.sh on Linux or macOS and install.ps1 on Windows." ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) arch=x86_64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) fail "Expected x86_64 or arm64." ;;
+    esac
+
+    if [[ -z $version ]]; then
+        if $uninstall; then
+            old=$(readlink "$bin/PerfectHashCreate") || fail "Specify --version to uninstall."
+            version=${old#"$prefix/"}
+            version=${version%/bin/PerfectHashCreate}
+        else
+            tag=$(fetch -o /dev/null -w '%{redirect_url}' "${base%/}/latest")
+            [[ $tag =~ /tag/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "No stable release redirect."
+            version=${BASH_REMATCH[1]}
+        fi
+    fi
+    version=${version#v}
+    [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
+        fail "Invalid version '$version'."
+    target="$prefix/$version"
+    url="${base%/}/download/v$version/perfecthash-$version-full-$os-$arch.tar.gz"
+
+    if $uninstall; then
+        echo "Uninstall $target and its links in $bin"
+        $dry_run && return 0
+        [[ -f "$target/.perfecthash-install" ]] || fail "No managed install at $target."
+        for tool in "${tools[@]}"; do
+            link="$bin/$tool"
+            if [[ -L $link && $(readlink "$link") == "$target/bin/$tool" ]]; then
+                rm -- "$link"
+            fi
+        done
+        rm -rf -- "$target"
+        return
+    fi
+
+    printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
+    $dry_run && return 0
+
+    # Only replace links to other versions installed under this prefix.
+    for tool in "${tools[@]}"; do
+        link="$bin/$tool"
+        if [[ -e $link || -L $link ]]; then
+            old=$(readlink "$link") || fail "Refusing to replace $link."
+            [[ $old == "$prefix/"*"/bin/$tool" && -f "${old%/bin/*}/.perfecthash-install" ]] ||
+                fail "Refusing to replace $link."
+        fi
+    done
+
+    if [[ -f "$target/.perfecthash-install" ]]; then
+        [[ -x "$target/bin/PerfectHashCreate" ]] ||
+            fail "Incomplete install at $target. Uninstall this version first."
+    else
+        [[ ! -e $target && ! -L $target ]] || fail "Refusing to replace $target."
+        mkdir -p "$prefix"
+        stage=$(mktemp -d "$prefix/.install.XXXXXXXX")
+        trap 'rm -rf -- "$stage"' EXIT
+        fetch -L -o "$stage/archive.tar.gz" "$url"
+        fetch -L -o "$stage/checksum" "$url.sha256"
+        # Older sidecars include the build machine's absolute archive path.
+        expected=$(awk 'NR == 1 { sub(/\r$/, ""); print tolower($1) }' "$stage/checksum")
+        if command -v sha256sum >/dev/null; then
+            digest=$(sha256sum < "$stage/archive.tar.gz")
+        else
+            digest=$(shasum -a 256 < "$stage/archive.tar.gz")
+        fi
+        [[ $expected == "${digest%% *}" ]] || fail "SHA-256 mismatch for $url."
+
+        tar -xzf "$stage/archive.tar.gz" -C "$stage"
+        set -- "$stage"/perfecthash-*
+        [[ $# == 1 && ( ${1##*/} == "perfecthash-$version-$os-$arch" ||
+                        ${1##*/} == "perfecthash-$version-full-$os-$arch" ) &&
+           -x "$1/bin/PerfectHashCreate" ]] || fail "Unexpected archive layout."
+        touch "$1/.perfecthash-install"
+        mv "$1" "$target"
+    fi
+
+    mkdir -p "$bin"
+    [[ ! $bin -ef "$target/bin" ]] || fail "Choose a separate directory for links."
+    for tool in "${tools[@]}"; do
+        if [[ -x "$target/bin/$tool" ]]; then
+            ln -sfn "$target/bin/$tool" "$bin/$tool"
+        elif [[ -L "$bin/$tool" ]]; then
+            rm -- "$bin/$tool"
+        fi
+    done
+    if [[ $os == macos && $version == 0.74.0 ]]; then
+        echo "If 0.74.0 cannot find libc++.1.dylib, try DYLD_FALLBACK_LIBRARY_PATH=/usr/lib PerfectHashCreate"
+    fi
+    echo "Add $bin to PATH. For the Python ph CLI and Scope Studio, run uv tool install tpn-perfecthash"
+}
+
+main "$@"

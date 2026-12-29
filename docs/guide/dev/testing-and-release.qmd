@@ -1,6 +1,9 @@
 # Devtools, Verification & Release Engineering {#sec-dev-testing-and-release}
 
-This chapter covers the developer commands under `ph dev` and `ph docs`, the build and test matrix, the review loop, and how packages and releases are produced.
+Run `ph dev` and `ph docs` from a source checkout with `uv run`. Use the
+[test matrix](#sec-testing-matrix) to select checks for your change.
+For a release, review the [API stability tiers](#sec-testing-stability)
+and [tag the tested commit](#sec-testing-release-steps).
 
 ## `ph dev`: source and build tools {#sec-dev-ph-dev}
 
@@ -206,16 +209,20 @@ An installed package therefore never picks up a stray development build unless y
 
 ```sh
 uv run ph create keys/HologramWorld-31016.keys out \
-    --hash-function MultiplyShiftR --graph-impl 3 --emit-c-argv
+    --hash-function XorShiftMultiplyRX --fast-range --emit-c-argv
 uv run ph create keys/HologramWorld-31016.keys out \
-    --hash-function MultiplyShiftR --dry-run
+    --hash-function XorShiftMultiplyRX --fast-range --dry-run
 ```
 
 `--emit-c-argv` prints the native argument vector. `--dry-run` resolves the binary and prints the command without running it. `--create-binary` selects a specific executable. Use these when a Python option does not do what you expect: the printed vector shows exactly what the native CLI received.
 
 Not every native flag has a Python option. When you add one, add it to the translator and to its test in `python/tests/`, and add the flag to `docs/guide/api/cli-flags.qmd`.
 
-`build_table()` is the in-process path. It calls the online C API through `ctypes`, so one wheel works on every Python 3.12 or later without a compiled extension. Hash function names are spelled exactly as in C.
+`build_table()` calls the online C API in process through `ctypes`.
+In 1.0 the Python API and `ph` select `XorShiftMultiplyRX` and `FastRange`
+for ordinary CHM construction. Test both the implicit choices and explicit
+overrides. In particular, CompactPilot uses its own mapping, LLVM JIT needs
+classic sizing and the low-level C API retains classic sizing for zero flags.
 
 ### Rust {#sec-testing-rust}
 
@@ -306,7 +313,7 @@ Code that parses untrusted bytes at run time is a different case. The [PhDict]{.
 | `online-rawdog-and-llvm-jit` | The online library with RawDog and LLVM. |
 | `online-llvm-jit` | The online library with LLVM and no RawDog. |
 
-Artifact names include the profile, for example `perfecthash-0.63.0-online-rawdog-jit-linux-x86_64.tar.gz`. Python packaging targets the `full` profile only.
+Artifact names include the profile, for example `perfecthash-1.0.0-full-linux-x86_64.tar.gz`. Python packaging targets the `full` profile only.
 
 ### Conda packages {#sec-testing-conda}
 
@@ -334,7 +341,12 @@ skills/perfecthash-conda-packaging/scripts/conda-cycle.sh
 
 The cycle script builds all outputs, indexes `conda/out`, and smoke-tests an install from that local channel. It does not upload unless you opt in.
 
-`.github/workflows/conda-package.yml` runs on packaging pull requests, manual dispatch and `v*` tag pushes. Tag pushes fetch the GitHub archive for the tag and pass its URL and SHA-256 to the recipe, so the build matches what a feedstock would see. Only tag pushes can upload to Anaconda.org, using `ANACONDA_API_TOKEN`. The target is `--user perfecthash --label main --skip-existing`, and the Actions variable `ANACONDA_UPLOAD_USER` changes the channel.
+For tag builds, `.github/workflows/conda-package.yml` uses the source
+archive for the tag and its SHA-256. Check the upload label on the
+`perfecthash` channel. Candidates go to `--label rc` and final releases
+to `--label main`. Verify each from a fresh environment using the
+[matching channel](../install.qmd#sec-install-conda). A successful build
+alone does not establish that a package was uploaded.
 
 #### conda-forge submission {#sec-testing-conda-forge}
 
@@ -376,54 +388,103 @@ Linux x86-64 also produces a source distribution as a GitHub release asset. It n
 
 ### PyPI and TestPyPI {#sec-testing-pypi}
 
-Publication uses Trusted Publishing through GitHub OIDC. No API tokens are stored.
+The `testpypi` and `pypi` GitHub environments use separate trusted
+publishers. Register `tpn/perfecthash` and the `release.yml` workflow on
+each index with its corresponding environment. Require approval on `pypi`.
 
-| Job | Runs on | Environment |
-|---|---|---|
-| `publish_testpypi` | Release tag pushes, and manual dispatch of the `full` profile | `testpypi` |
-| `publish_pypi` | Release tag pushes only, after TestPyPI succeeds | `pypi`, with required manual approval |
-
-Both publish bundled wheels only. A manual dispatch needs an explicit version, and TestPyPI needs one it has not seen before.
-
-One-time setup for a maintainer: create the `testpypi` and `pypi` environments in the repository settings, add an approval rule to `pypi`, and register the trusted publisher on each index with owner `tpn`, repository `perfecthash`, workflow `.github/workflows/release.yml`, and the matching environment name. The two indexes are separate services with separate accounts.
+Check the wheel inventory and installation tests before approving a
+production upload. Use manual dispatch for rehearsals. Inspect the selected
+workflow revision for TestPyPI uploads and choose a fresh test version
+when publishing there. Reserve production uploads for release tags.
 
 ## Cutting a release {#sec-testing-release}
 
-Releases are tag-driven. The tag is created first, and everything else builds from it.
+The 1.0 series starts on `main`. Branch `1.0.x` from the tested release
+commit once the release changes have landed. Qualify candidates and tag
+the final build on `1.0.x`. Carry fixes back to `main` so later releases
+include them.
+
+### API stability tiers {#sec-testing-stability}
+
+| Tier | Compatibility commitment |
+|---|---|
+| Core 1.x | Preserve the documented public C API and ABI and Python table API across 1.x releases. Exercise existing clients against the candidate, including exact misses and error returns. |
+| Rust 0.1 | `perfecthash` and `perfecthash-sys` have their own versions. Record the crate and SDK versions separately. Check the [Rust API](../api/rust.qmd) when upgrading. |
+| Internal tooling | `FunctionHook`, `PhTelemetry` and `PerfectHashAlgebraic` can change with the tools that use them. Build these targets and their consumers from the same revision. |
+
+The [upgrade notes](https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md#upgrading-from-0740)
+cover the transition from 0.74.0. Test saved tables and dynamically loaded
+libraries separately. Table formats and hash ABI identifiers have their
+own compatibility checks.
 
 ### Versions {#sec-testing-versions}
 
-- Tags have a `v` prefix and two to four numeric components: `v1.2.3`. Do not use leading zeros in a component. Python version normalization would change the wheel's version, and the tag helper and workflows reject them.
-- Use a patch bump for release-engineering fixes that do not change behavior. Use a minor or major bump for anything users can observe.
-- CMake resolves the version from `PERFECTHASH_VERSION_OVERRIDE`, then an exact tag on `HEAD`, then the latest reachable `v*` tag, then a fallback in CMake.
-- The Python package resolves it from `PERFECTHASH_PYTHON_VERSION`, `PERFECTHASH_VERSION_OVERRIDE`, `PERFECTHASH_CONDA_VERSION`, an exact tag, the latest reachable tag, and last the fallback in `python/perfecthash/_version.py`.
-- Release scripts pass `PERFECTHASH_VERSION_OVERRIDE`, so native artifacts, wheels and the source distribution report the same version.
+For the stable interfaces, use `1.0.Z` for backward-compatible bug,
+packaging and documentation fixes, `1.Y.0` for features and other
+backward-compatible user-visible additions, and `2.0.0` for a breaking
+API or ABI change.
+
+| Destination | First candidate | Final |
+|---|---|---|
+| Git tag and GitHub release | `v1.0.0rc0`, prerelease | `v1.0.0`, stable |
+| Wheel and Conda version | `1.0.0rc0` | `1.0.0` |
+| npm version and distribution tag | `1.0.0-rc.0`, `next` | `1.0.0`, `latest` |
+| Numeric CMake project version | `1.0.0` | `1.0.0` |
+
+Use three numeric components without leading zeros for new releases.
+The numeric CMake version alone cannot identify a candidate. Supply the
+full version from the requested tag to release builds, including the
+`rcN` suffix, and check the installed `ph --version` and native archive
+names. A checkout can have more than one tag pointing at the same commit.
 
 ### Steps {#sec-testing-release-steps}
 
-1. Update the `Unreleased` section of `RELEASE-NOTES.md`.
-2. Check the result locally without pushing:
+1. **Prepare the candidate.** Fetch the published branch and tags. Check
+   that the clean checkout points at the tested `origin/1.0.x` commit.
+   Review `RELEASE-NOTES.md`, including the upgrade instructions and
+   links. From the repository root, preview the first candidate.
 
    ```sh
-   ci/cut-release.sh --version X.Y.Z --dry-run
-   ci/generate-release-notes.sh --version X.Y.Z --output /tmp/notes.md
+   git fetch origin 1.0.x --tags
+   git status --short --branch
+   git rev-parse HEAD origin/1.0.x
+   ci/cut-release.sh --version 1.0.0rc0 --dry-run
+   ci/generate-release-notes.sh --version 1.0.0rc0 --output candidate.md
    ```
 
-3. Create and push the annotated tag:
+   Inspect the rendered body, then move `candidate.md` out of the
+   checkout. Keep the cumulative comparison against `v0.74.0`. Check
+   that the full curated sections fit without a per-commit dump.
 
-   ```sh
-   ci/cut-release.sh --version X.Y.Z --push
-   ```
+2. **Tag and qualify.** Once approved, run
+   `ci/cut-release.sh --version 1.0.0rc0 --push`. Verify the annotated
+   tag resolves to the reviewed commit. Check the GitHub prerelease
+   flag and confirm the stable download still selects the prior final.
+   Download the `full` archives and checksums. Test the
+   [installers](../install.qmd#sec-install-native) with a pinned version,
+   launch the tools and build a small external CMake consumer.
+   Test the wheels, Conda packages and any separately published bindings
+   from clean environments.
 
-   The helper refuses a dirty tree unless you pass `--allow-dirty`. `--remote` selects the remote.
-4. Wait for `release.yml` to build Linux, macOS and Windows native artifacts for each profile. For the `full` profile it also builds the wheels and the Linux source distribution. Check that the Linux wheels are tagged `manylinux_2_28` on both architectures.
-5. The workflow publishes wheels to TestPyPI. Approve the `pypi` environment to publish to PyPI.
+3. **Retest fixes.** If a correction is needed, publish a fresh candidate
+   such as `v1.0.0rc1`. Compare it with the preceding candidate and rerun
+   qualification. Leave published tags and artifacts intact.
 
-The workflow then creates the GitHub release with the artifacts and generated notes. `conda-package.yml` builds the conda outputs from the tag archive.
+4. **Prepare the final commit.** Review the delta from the last candidate.
+   Give the notes a dated `v1.0.0` heading and reset `Unreleased`.
+   Set `CITATION.cff` to `1.0.0` and the actual local release date. Remove
+   the prior archive identifier and validate with `cffconvert --validate`.
+   Publish the metadata on the release branch and `main`. Verify the
+   release branch again, dry-run `1.0.0`, then use the same tag helper
+   with `--version 1.0.0 --push` for the approved release.
 
-`ci/generate-release-notes.sh` merges the curated notes with the commit history since the previous tag. Its output is the GitHub release body.
-
-Use manual workflow dispatch to smoke-test a profile before tagging. Treat the wheel and source distribution as part of release validation and not as a follow-up.
+5. **Verify publication.** Match artifacts and digests to the final tag.
+   Repeat the install checks without pins, including both native scripts.
+   Verify stable registry versions, GitHub's latest release and the
+   [guide](../index.qmd). Follow the
+   [Software Heritage checklist](https://github.com/tpn/perfecthash/blob/main/skills/perfecthash-release-engineering/SKILL.md#release-workflow)
+   to verify the archived tag object before adding its `swh:1:rel:`
+   identifier to the release notes and current citation metadata.
 
 ### Profile-guided builds {#sec-testing-pgo}
 
@@ -435,7 +496,7 @@ Use manual workflow dispatch to smoke-test a profile before tagging. Treat the w
 
 It supports MSVC (`/GENPROFILE`, `pgomgr /merge`, `/USEPROFILE`), GCC (`-fprofile-generate`, `-fprofile-use`) and Clang (`-fprofile-instr-generate`, `llvm-profdata merge`, `-fprofile-instr-use`).
 
-Every release keeps its baseline non-PGO artifacts. PGO artifacts are published beside them with a `-pgo` suffix.
+Keep a baseline build when evaluating PGO. Check the release asset list for the profiles actually published.
 
 ### Documentation site and research assets {#sec-testing-docs-release}
 
@@ -461,6 +522,6 @@ Run the checks that match your change:
 | A specific component | Its own suite passes: CLI codegen for file work, `-L cuda` for CUDA, pytest for Python, `ph dev build-wasm` for WebAssembly, Cargo for Rust. |
 | New status codes | They are regenerated on Windows and committed with the `.mc` change. |
 | New public symbols | They are documented, and `ph docs check-api` passes. |
-| Guide pages | `ph docs build` passes. |
+| Guide pages | Run `uv run ph docs build` and `uv run ph docs check`. Verify the root `install.sh` and `install.ps1` files match their sources and the [release article](../blog/perfecthash-1-0/index.qmd) opens. |
 
 Finish with the Roborev matrix gate, within the three-round cap.
