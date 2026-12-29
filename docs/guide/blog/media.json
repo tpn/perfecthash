@@ -20,10 +20,45 @@
       "mime": "image/png",
       "sha256": "8a0f9bde0920634e16b5ea895e6150b0858d287ae8c0bc9202c4b85e37d696a9"
     },
+    "blog/live-hooking-falcon-bms/arm64-01-target-pdb-modal.png": {
+      "bytes": 1939648,
+      "mime": "image/png",
+      "sha256": "adb7c984dd516ca5a318908c02f1b9c9a6edf6e301b64d414f44d5718003faac"
+    },
+    "blog/live-hooking-falcon-bms/arm64-02-live-3d-waterfall.png": {
+      "bytes": 2525340,
+      "mime": "image/png",
+      "sha256": "3f4601946c45930c1b2621d919c919fd795c0833e6f4937132966b0a4aed70d3"
+    },
+    "blog/live-hooking-falcon-bms/arm64-03a-count-spikes-ec.png": {
+      "bytes": 2724512,
+      "mime": "image/png",
+      "sha256": "db929ce971a4f8d057dbfda51b3c6025bc010332defe32fbb6e44c7bbcb64286"
+    },
+    "blog/live-hooking-falcon-bms/arm64-03b-call-durations-cntvct.png": {
+      "bytes": 2807699,
+      "mime": "image/png",
+      "sha256": "8997965eef4c4d16587421fd062c32a08d4553234cc47e047ad477f7d2faa05f"
+    },
+    "blog/live-hooking-falcon-bms/arm64-04-post-detach-replay.png": {
+      "bytes": 2601392,
+      "mime": "image/png",
+      "sha256": "41b09fa2b9b5458bc3e6742ed70cf82d7893e823d77a511898d69e76f19c88d3"
+    },
+    "blog/live-hooking-falcon-bms/arm64-video-poster.jpg": {
+      "bytes": 355662,
+      "mime": "image/jpeg",
+      "sha256": "8356efb666b8964012a14fdf7ad033a9c4c702e46922108d1f413456bcb1c67f"
+    },
     "blog/live-hooking-falcon-bms/blog-hero.png": {
       "bytes": 2661560,
       "mime": "image/png",
       "sha256": "b004b7bf752c38cd89baae8a62a5bc35a68860020c377c4eee0e13613cf985ce"
+    },
+    "blog/live-hooking-falcon-bms/falcon-bms-arm64-scope-live-60fps.mp4": {
+      "bytes": 11580607,
+      "mime": "video/mp4",
+      "sha256": "5b5641e44a18f8bdd3a244a5a5dff24e17c297f9ef266331f2145ede611c28b7"
     },
     "blog/live-hooking-falcon-bms/falcon-bms-scope-live-60fps.mp4": {
       "bytes": 27364041,
@@ -34,6 +69,11 @@
       "bytes": 690893,
       "mime": "image/jpeg",
       "sha256": "a9ea5cf9790e57625468188182ea4ecc90dfa36a0dcc2441d4dcc8185b0e2b40"
+    },
+    "blog/live-hooking-falcon-bms/x3d-02-live-3d-waterfall.png": {
+      "bytes": 1327229,
+      "mime": "image/png",
+      "sha256": "fbb64da933a2fe0f8d452f759032edfd166a4663e6e3574c473d9754d7589054"
     },
     "blog/the-632kb-csv-x-macro/astra-signoff.mp4": {
       "bytes": 5643882,
