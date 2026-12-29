@@ -68,8 +68,11 @@ def test_snapshot_machine(
     flags: int,
 ) -> None:
     kernel = Mock()
-    monkeypatch.setattr(windows, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(pe, "_x64_windows", lambda: host == 0x8664)
+    system = SimpleNamespace(platform="win32")
+    monkeypatch.setattr(windows, "sys", system)
+    monkeypatch.setattr(pe, "sys", system)
+    platform = "win-arm64" if host == 0xAA64 else "win-amd64"
+    monkeypatch.setattr(sysconfig, "get_platform", lambda: platform)
     monkeypatch.setattr(ct, "WinDLL", Mock(return_value=kernel), raising=False)
     kernel.OpenProcess.return_value = 17
 
@@ -96,11 +99,18 @@ def test_snapshot_machine(
     kernel.QueryFullProcessImageNameW.side_effect = image_name
     kernel.IsWow64Process2.side_effect = wow64
     kernel.GetProcessInformation.side_effect = query
+    assert pe._x64_windows() == (host == 0x8664)
     if not flags:
         required = "native ARM64 or ARM64EC" if host == 0xAA64 else "native x64"
         with pytest.raises(ValueError, match=required), windows.open_process(42):
             pytest.fail("unsupported process opened")
         kernel.CloseHandle.assert_called_once_with(17)
+        if machine == 0x8664 and not hybrid:
+            monkeypatch.setattr(studio, "sys", system)
+            process = native.ProcessInfo(42, 1, 2, 2, False, "app.exe", "app.exe")
+            monkeypatch.setattr(native, "enum_processes", lambda: (process,))
+            (row,) = LiveScopeTargetController().list_processes()
+            assert row.arch == "x64" and not row.attachable and not row.hook_eligible
         return
 
     # A truncated context must not yield a thread IP. Use distinct values
@@ -136,6 +146,25 @@ def test_snapshot_machine(
     assert kernel.GetProcessInformation.call_count == int(host == 0xAA64)
     assert kernel.PssCaptureSnapshot.call_args.args[:3] == (17, 0x180, flags)
     kernel.CloseHandle.assert_called_once_with(17)
+    if host == 0xAA64:
+        platform = "win-amd64"
+        with (
+            pytest.raises(ValueError, match="native ARM64 Python"),
+            windows.open_process(42),
+        ):
+            pytest.fail("emulated caller opened an ARM64 target")
+        assert kernel.CloseHandle.call_count == 2
+
+
+def test_pe_host_query_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    kernel = Mock()
+    kernel.IsWow64Process2.return_value = False
+    monkeypatch.setattr(pe, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(ct, "WinDLL", Mock(return_value=kernel), raising=False)
+    monkeypatch.setattr(ct, "get_last_error", lambda: 5, raising=False)
+    monkeypatch.setattr(ct, "WinError", OSError, raising=False)
+    with pytest.raises(OSError, match="5"):
+        pe._x64_windows()
 
 
 @pytest.mark.skipif(
@@ -166,7 +195,7 @@ def test_studio_arm64_eligibility(monkeypatch: pytest.MonkeyPatch) -> None:
         replace(process, pid=pid + 3, target_arch=3),
     )
     monkeypatch.setattr(native, "enum_processes", lambda: processes)
-    probe = Mock(side_effect=[True, False])
+    probe = Mock(side_effect=[True, ValueError("unsupported target")])
     monkeypatch.setattr(studio, "_can_sample", probe)
     rows = LiveScopeTargetController().list_processes()
     assert [(row.arch, row.attachable, row.hook_eligible) for row in rows] == [
@@ -346,7 +375,10 @@ def test_hybrid_pdb_respects_code_map(
             native.ResolvedSymbol(0x1048, 8, "Hybrid"),
             native.ResolvedSymbol(0x1080, 0x100, "CrossesBoundary"),
             native.ResolvedSymbol(0x10FC, 0, "ShortTail"),
-            native.ResolvedSymbol(0x1100, 8, "Thunk"),
+            # A resolver using the ordinary exception directory returns
+            # these x64 records along with the actual PDB symbols.
+            native.ResolvedSymbol(0x1100, 36, "Thunk"),
+            native.ResolvedSymbol(0x1130, 16, ""),
         ),
     )
     monkeypatch.setattr(

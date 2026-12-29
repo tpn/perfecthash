@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes as ct
 import struct
 import sys
+import sysconfig
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ _RIP_OFFSET = 248  # offsetof(CONTEXT, Rip) in the x64 Windows SDK
 _PC_OFFSET = 264  # offsetof(CONTEXT, Pc) on ARM64
 _ERROR_NO_MORE_ITEMS = 259
 _ERROR_NOT_FOUND = 1168
+
+
+class EmulatedX64Error(ValueError):
+    """The target runs x64 code under emulation on ARM64 Windows."""
 
 
 class _MachineInfo(ct.Structure):
@@ -195,6 +200,10 @@ def open_process(pid: int) -> Iterator[Process]:
         if not kernel.IsWow64Process2(handle, ct.byref(guest), ct.byref(native)):
             raise ct.WinError(ct.get_last_error())
         if native.value == _MACHINE_ARM64:
+            # PSS uses the caller's CONTEXT layout. An emulated x64
+            # interpreter gets no usable PCs with ARM64 control flags.
+            if sysconfig.get_platform() != "win-arm64":
+                raise ValueError("ARM64 thread snapshots require native ARM64 Python")
             required = "thread snapshots require a native ARM64 or ARM64EC target"
             if guest.value:
                 raise ValueError(required)
@@ -207,6 +216,8 @@ def open_process(pid: int) -> Iterator[Process]:
                 not info.machine_attributes & _MACHINE_ATTRIBUTE_USER_ENABLED
                 or not _has_arm64_code(kernel, handle)
             ):
+                if info.process_machine == _MACHINE_AMD64:
+                    raise EmulatedX64Error(required)
                 raise ValueError(required)
             context_flags, ip_offset = _CONTEXT_CONTROL_ARM64, _PC_OFFSET
         elif native.value == _MACHINE_AMD64 and not guest.value:

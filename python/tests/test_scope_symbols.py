@@ -83,8 +83,9 @@ def _arm64_data(*, hybrid: bool) -> bytearray:
         struct.pack_into("<II", data, 0x560 + index * 8, *entry)
     directories = 64 + 24 + 112
     if hybrid:
-        # Leave the x64 exception directory intact. The load config points
-        # to the CHPEv2 metadata by VA, including the 64-bit image base.
+        # The ordinary exception directory describes x64 code (type 2).
+        struct.pack_into("<6I", data, 0x500, 0x1100, 0x1124, 1, 0x1130, 0x1140, 1)
+        # The load config points to the CHPEv2 metadata by VA.
         struct.pack_into("<II", data, directories + 10 * 8, 0x2200, 208)
         struct.pack_into("<I196xQ", data, 0x600, 208, 0x140002300)
         struct.pack_into(
@@ -164,7 +165,13 @@ def test_hybrid_x64_fallback(
     path.write_bytes(data)
     symbols = extract(path)
     assert symbols.target_arch == 1
-    assert symbols.functions == extract(_pe(tmp_path / "x64.exe")).functions
+    base = symbols.modules[0].base_va
+    assert [(f.entry_va - base, f.byte_size, f.symbol) for f in symbols.functions] == [
+        (0x1000, 16, "Entry"),
+        (0x10F0, 16, "Leaf"),
+        (0x1100, 36, ""),
+        (0x1130, 16, ""),
+    ]
 
 
 def _elf(

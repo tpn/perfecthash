@@ -52,11 +52,34 @@ _SKIPS = (
 
 def _can_sample(pid: int) -> bool:
     # A snapshot requires fewer process rights than installing hooks.
+    with windows.open_process(pid) as process:
+        return process.alive()
+
+
+def _windows_process(p: native.ProcessInfo) -> ProcessSummary:
+    arch = {1: "x64", 2: "arm64", 3: "x86"}.get(p.target_arch, "unknown")
+    is_self = p.pid == os.getpid()
     try:
-        with windows.open_process(pid) as process:
-            return process.alive()
+        attachable = not is_self and (
+            p.is_attachable or (p.target_arch in (1, 2) and _can_sample(p.pid))
+        )
+    except windows.EmulatedX64Error:
+        # Enumeration can report the host architecture for a zero guest.
+        arch = "x64"
+        attachable = False
     except (OSError, ValueError):
-        return False
+        attachable = False
+    return ProcessSummary(
+        p.pid,
+        p.image_name,
+        p.executable_path,
+        arch,
+        p.parent_pid,
+        p.session_id,
+        is_self,
+        attachable,
+        p.is_attachable,
+    )
 
 
 def _linux_processes() -> list[ProcessSummary]:
@@ -141,21 +164,7 @@ class LiveScopeTargetController:
         key = query.strip().casefold()
         if sys.platform == "win32":
             return [
-                ProcessSummary(
-                    p.pid,
-                    p.image_name,
-                    p.executable_path,
-                    {1: "x64", 2: "arm64", 3: "x86"}.get(p.target_arch, "unknown"),
-                    p.parent_pid,
-                    p.session_id,
-                    p.pid == os.getpid(),
-                    p.pid != os.getpid()
-                    and (
-                        p.is_attachable
-                        or (p.target_arch in (1, 2) and _can_sample(p.pid))
-                    ),
-                    p.is_attachable,
-                )
+                _windows_process(p)
                 for p in native.enum_processes()
                 if key in f"{p.pid} {p.image_name} {p.executable_path}".casefold()
             ]
