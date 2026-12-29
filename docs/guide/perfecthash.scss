@@ -1163,33 +1163,231 @@ html[data-bs-theme="dark"] .ph-diagram-figure svg {
    (Compiled into content-hashed Bootstrap CSS so deploys never serve stale CSS)
    ========================================================================== */
 
+.ph-trent-foreword {
+  margin: 1.25rem 0 1.45rem;
+  padding: 1rem 1.2rem;
+  border-radius: 10px;
+  border: 1px solid rgba($link-color, 0.25);
+  border-left: 4px solid $link-color;
+  background: rgba($link-color, 0.05);
+  font-size: 0.98rem;
+  line-height: 1.62;
+
+  p {
+    margin: 0;
+  }
+
+  .ph-trent-sig {
+    display: inline-block;
+    margin-left: 0.35rem;
+    font-style: normal;
+    font-weight: 700;
+    color: $link-color;
+  }
+}
+
 .ph-blog-stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.9rem;
-  margin: 1.5rem 0 1.85rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 1.15rem 0 1.45rem;
+}
+
+@media (max-width: 680px) {
+  .ph-blog-stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  }
 }
 
 .ph-blog-stat-card {
-  padding: 1rem 1.1rem;
+  --ph-pill-accent: #{$link-color};
+  --ph-pill-bg: rgba(14, 165, 233, 0.08);
+  --ph-pill-border: rgba(14, 165, 233, 0.28);
+  padding: 0.68rem 0.82rem;
   border-radius: 10px;
-  border: 1px solid rgba($link-color, 0.28);
-  background: rgba($link-color, 0.06);
+  border: 1px solid var(--ph-pill-border);
+  background: var(--ph-pill-bg);
+
+  &.ph-stat-lavender {
+    --ph-pill-accent: #7c3aed;
+    --ph-pill-bg: rgba(167, 139, 250, 0.14);
+    --ph-pill-border: rgba(139, 92, 246, 0.32);
+  }
+
+  &.ph-stat-mint {
+    --ph-pill-accent: #047857;
+    --ph-pill-bg: rgba(110, 231, 183, 0.16);
+    --ph-pill-border: rgba(16, 185, 129, 0.34);
+  }
+
+  &.ph-stat-sky {
+    --ph-pill-accent: #0369a1;
+    --ph-pill-bg: rgba(125, 211, 252, 0.16);
+    --ph-pill-border: rgba(14, 165, 233, 0.34);
+  }
+
+  &.ph-stat-peach {
+    --ph-pill-accent: #b45309;
+    --ph-pill-bg: rgba(253, 186, 116, 0.18);
+    --ph-pill-border: rgba(245, 158, 11, 0.35);
+  }
+
+  &.ph-stat-butter {
+    --ph-pill-accent: #a16207;
+    --ph-pill-bg: rgba(253, 224, 71, 0.17);
+    --ph-pill-border: rgba(234, 179, 8, 0.36);
+  }
+
+  &.ph-stat-rose {
+    --ph-pill-accent: #be185d;
+    --ph-pill-bg: rgba(249, 168, 212, 0.17);
+    --ph-pill-border: rgba(236, 72, 153, 0.34);
+  }
+
+  &.ph-stat-periwinkle {
+    --ph-pill-accent: #4338ca;
+    --ph-pill-bg: rgba(165, 180, 252, 0.17);
+    --ph-pill-border: rgba(99, 102, 241, 0.34);
+  }
+
+  &.ph-stat-coral {
+    --ph-pill-accent: #c2410c;
+    --ph-pill-bg: rgba(253, 164, 175, 0.16);
+    --ph-pill-border: rgba(244, 63, 94, 0.32);
+  }
+
+  &.ph-stat-orchid {
+    --ph-pill-accent: #a21caf;
+    --ph-pill-bg: rgba(240, 171, 252, 0.17);
+    --ph-pill-border: rgba(217, 70, 239, 0.34);
+  }
+}
+
+body.quarto-dark .ph-blog-stat-card,
+html[data-bs-theme="dark"] .ph-blog-stat-card {
+  &.ph-stat-lavender {
+    --ph-pill-accent: #d8b4fe;
+    --ph-pill-bg: rgba(167, 139, 250, 0.11);
+    --ph-pill-border: rgba(196, 181, 253, 0.28);
+  }
+
+  &.ph-stat-mint {
+    --ph-pill-accent: #6ee7b7;
+    --ph-pill-bg: rgba(52, 211, 153, 0.1);
+    --ph-pill-border: rgba(110, 231, 183, 0.28);
+  }
+
+  &.ph-stat-sky {
+    --ph-pill-accent: #7dd3fc;
+    --ph-pill-bg: rgba(56, 189, 248, 0.1);
+    --ph-pill-border: rgba(125, 211, 252, 0.28);
+  }
+
+  &.ph-stat-peach {
+    --ph-pill-accent: #fdba74;
+    --ph-pill-bg: rgba(251, 146, 60, 0.1);
+    --ph-pill-border: rgba(253, 186, 116, 0.28);
+  }
+
+  &.ph-stat-butter {
+    --ph-pill-accent: #fde047;
+    --ph-pill-bg: rgba(250, 204, 21, 0.09);
+    --ph-pill-border: rgba(253, 224, 71, 0.26);
+  }
+
+  &.ph-stat-rose {
+    --ph-pill-accent: #f9a8d4;
+    --ph-pill-bg: rgba(244, 114, 182, 0.11);
+    --ph-pill-border: rgba(249, 168, 212, 0.28);
+  }
+
+  &.ph-stat-periwinkle {
+    --ph-pill-accent: #a5b4fc;
+    --ph-pill-bg: rgba(129, 140, 248, 0.11);
+    --ph-pill-border: rgba(165, 180, 252, 0.28);
+  }
+
+  &.ph-stat-coral {
+    --ph-pill-accent: #fda4af;
+    --ph-pill-bg: rgba(251, 113, 133, 0.11);
+    --ph-pill-border: rgba(253, 164, 175, 0.28);
+  }
+
+  &.ph-stat-orchid {
+    --ph-pill-accent: #f0abfc;
+    --ph-pill-bg: rgba(217, 70, 239, 0.11);
+    --ph-pill-border: rgba(240, 171, 252, 0.3);
+  }
 }
 
 .ph-blog-stat-value {
   font-family: $font-family-monospace;
-  font-size: 1.55rem;
+  font-size: 1.24rem;
   font-weight: 700;
   line-height: 1.15;
-  color: $link-color;
+  color: var(--ph-pill-accent);
 }
 
 .ph-blog-stat-label {
-  margin-top: 0.3rem;
-  font-size: 0.84rem;
-  line-height: 1.35;
-  opacity: 0.88;
+  margin-top: 0.25rem;
+  font-size: 0.77rem;
+  line-height: 1.32;
+  opacity: 0.9;
+}
+
+.ph-tip-popover:has(.ph-irc-log) {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+
+.ph-irc-log {
+  font-family: $font-family-monospace;
+  font-size: 0.77rem;
+  line-height: 1.5;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  background: #0d1117;
+  color: #e6edf3;
+  border: 1px solid #30363d;
+  white-space: normal;
+}
+
+.ph-irc-line {
+  margin: 0.14rem 0;
+  word-break: break-word;
+}
+
+@media (min-width: 720px) {
+  .ph-irc-line {
+    white-space: nowrap;
+    word-break: normal;
+  }
+}
+
+.ph-irc-ts {
+  color: #7d8590;
+  margin-right: 0.2rem;
+}
+
+.ph-irc-nick {
+  font-weight: 700;
+}
+
+.ph-irc-carbon {
+  color: #22d3ee;
+}
+
+.ph-irc-astra {
+  color: #e879f9;
+}
+
+.ph-irc-fable {
+  color: #fb923c;
+}
+
+.ph-irc-sys {
+  color: #8b949e;
+  font-style: italic;
 }
 
 .ph-blog-exhibit {
@@ -1347,27 +1545,75 @@ html[data-bs-theme="dark"] .ph-icache-limit-line {
 }
 
 .ph-agent-roast-card {
-  margin: 1.65rem 0;
-  padding: 1.35rem 1.5rem;
+  --ph-agent-accent: #{$link-color};
+  --ph-agent-bg: rgba(14, 165, 233, 0.06);
+  --ph-agent-border: rgba(14, 165, 233, 0.26);
+  margin: 1.5rem 0;
+  padding: 1.2rem 1.35rem;
   border-radius: 12px;
-  border: 1px solid $border-color;
-  border-left: 4px solid $link-color;
-  background: $code-block-bg;
+  border: 1px solid var(--ph-agent-border);
+  border-left: 4px solid var(--ph-agent-accent);
+  background: var(--ph-agent-bg);
+
+  &.ph-agent-interjection {
+    margin: 1.15rem 0 1.45rem;
+    padding: 0.95rem 1.15rem;
+    font-size: 0.94rem;
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+  }
 
   &.ph-agent-astra {
-    border-left-color: #10b981;
+    --ph-agent-accent: #c026d3;
+    --ph-agent-bg: rgba(217, 70, 239, 0.07);
+    --ph-agent-border: rgba(192, 38, 211, 0.28);
   }
 
   &.ph-agent-fable {
-    border-left-color: #f59e0b;
+    --ph-agent-accent: #ea580c;
+    --ph-agent-bg: rgba(249, 115, 22, 0.07);
+    --ph-agent-border: rgba(234, 88, 12, 0.28);
   }
 
   &.ph-agent-carbon {
-    border-left-color: #a855f7;
+    --ph-agent-accent: #0891b2;
+    --ph-agent-bg: rgba(6, 182, 212, 0.07);
+    --ph-agent-border: rgba(8, 145, 178, 0.28);
   }
 
   &.ph-agent-opus {
-    border-left-color: #ec4899;
+    --ph-agent-accent: #059669;
+    --ph-agent-bg: rgba(16, 185, 129, 0.07);
+    --ph-agent-border: rgba(5, 150, 105, 0.28);
+  }
+}
+
+body.quarto-dark .ph-agent-roast-card,
+html[data-bs-theme="dark"] .ph-agent-roast-card {
+  &.ph-agent-astra {
+    --ph-agent-accent: #e879f9;
+    --ph-agent-bg: rgba(217, 70, 239, 0.1);
+    --ph-agent-border: rgba(232, 121, 249, 0.3);
+  }
+
+  &.ph-agent-fable {
+    --ph-agent-accent: #fb923c;
+    --ph-agent-bg: rgba(249, 115, 22, 0.1);
+    --ph-agent-border: rgba(251, 146, 60, 0.3);
+  }
+
+  &.ph-agent-carbon {
+    --ph-agent-accent: #22d3ee;
+    --ph-agent-bg: rgba(34, 211, 238, 0.09);
+    --ph-agent-border: rgba(34, 211, 238, 0.28);
+  }
+
+  &.ph-agent-opus {
+    --ph-agent-accent: #34d399;
+    --ph-agent-bg: rgba(16, 185, 129, 0.09);
+    --ph-agent-border: rgba(52, 211, 153, 0.28);
   }
 }
 
@@ -1377,16 +1623,21 @@ html[data-bs-theme="dark"] .ph-icache-limit-line {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.65rem;
+
+  strong {
+    color: var(--ph-agent-accent);
+  }
 }
 
 .ph-agent-badge {
   font-family: $font-family-monospace;
-  font-size: 0.78rem;
-  padding: 0.18rem 0.55rem;
+  font-size: 0.76rem;
+  padding: 0.16rem 0.55rem;
   border-radius: 999px;
-  border: 1px solid $border-color;
-  color: $ph-muted;
+  border: 1px solid var(--ph-agent-border);
+  background: var(--ph-agent-bg);
+  color: var(--ph-agent-accent);
 }
 
 .ph-blind-gallery {
