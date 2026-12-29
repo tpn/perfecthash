@@ -31,10 +31,14 @@ test("only the production demo and explicit loopback tests enable submission", (
   }
   const local = "http://127.0.0.1:8787";
   const override = "?submitApi=" + local;
-  const live = load(demo + override);
+  const live = load(demo);
   assert.equal(live.enabled, true);
   assert.match(live.workerOrigin, /^https:\/\//);
   assert.ok(live.turnstileSiteKey);
+  const queried = load(demo + override);
+  assert.equal(queried.enabled, true);
+  assert.equal(queried.workerOrigin, live.workerOrigin);
+  assert.equal(queried.turnstileSiteKey, live.turnstileSiteKey);
   assert.equal(load("https://example.com/" + override).enabled, false);
   for (const host of ["localhost", "127.0.0.1"]) {
     const preview = "http://" + host + ":8000/demo/";
