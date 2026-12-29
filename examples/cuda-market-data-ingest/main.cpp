@@ -303,6 +303,26 @@ void host_test() {
         }
         trial.feed.verify(seq, books);
     }
+    // Check the rolling verifier against the scalar generator. Sequence 1
+    // at width 31 starts on a miss, then resumes with the next hit.
+    for (Feed f : {Feed{31, 1}, Feed{33, 4}, Feed{max_entries, 1500}}) {
+        for (uint32_t seq : {0u, 1u, 31u, 0xffffffffu}) {
+            uint32_t books[max_entries];
+            for (unsigned i = 0; i < f.entries; ++i) books[i] = f.book(seq, i);
+            f.verify(seq, books);
+            for (unsigned i = 0; i < f.entries; ++i) {
+                books[i] ^= 1;
+                bool rejected = false;
+                try {
+                    f.verify(seq, books);
+                } catch (const std::runtime_error&) {
+                    rejected = true;
+                }
+                require(rejected, "Corrupt BookId accepted");
+                books[i] ^= 1;
+            }
+        }
+    }
     Sequence ids(6);
     for (unsigned id : {3, 2, 0, 4, 2}) ids.record(id);
     require(ids.gaps() == 2 && ids.duplicates == 1, "Sequence tracking");

@@ -63,6 +63,12 @@ assignment. Every 32nd lookup probes a miss, cycling through zero, an
 unknown strike, a high-bit change and a root outside the directory.
 At 60 entries, 32,768 packets visit all 1,500,000 members.
 
+The CPU verifier derives the first expected hit from each packet's sequence
+number. It checks every BookId, advancing by 7,919 modulo the directory
+size only on hits. Misses must return the miss sentinel. This avoids a
+division per hit and keeps verification independent of packet arrival order.
+The UD sender still checks replies against its scalar-generated templates.
+
 The device ceiling reports Mpackets/s and million lookups/s for 64 repeated
 kernel launches over the same ring after warmup. Allocation, table build,
 ring upload, result download and CPU verification are outside that interval.
