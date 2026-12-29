@@ -49,9 +49,11 @@ If the versions differ, check which Python environment owns `ph`. Use
 To test a published release candidate in an isolated environment, pin its
 full version, for example `uvx --from 'tpn-perfecthash==1.0.0rc0' ph --version`.
 
-Continue to the [five-minute quickstart](quickstart.qmd). In 1.0,
-`ph create` and Python's `build_table()` default to CPU `Chm01` with
-`XorShiftMultiplyRX` and `FastRange`. The [layout guide](algorithms.qmd)
+Continue to the [five-minute quickstart](quickstart.qmd). For 32-bit
+keys, `ph create` and Python's `build_table()` in 1.0 default to CPU
+`Chm01` with `XorShiftMultiplyRX` and `FastRange`. With text input,
+[specify the width](offline-codegen.qmd#input-widths) if you know it.
+The [layout guide](algorithms.qmd)
 explains how the two banks accommodate a zero key.
 
 ## Conda packages {#sec-install-conda}

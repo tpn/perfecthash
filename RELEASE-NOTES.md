@@ -276,6 +276,7 @@ specify the hash and layout explicitly and record the resolved choices.
 | Equal power-of-two banks | Request bipartite mode and leave FastRange off. |
 | CompactPilot | Omit CHM hash and bank options. Populate values by computed slot. |
 | LLVM JIT | Use classic CHM on supported keys. |
+| Offline 8-byte or auto-width text input | The CLI defaults to `MultiplyShiftRX` to handle possible wide keys. For 32-bit text input, pass `--key-size-bytes 4` to get `XorShiftMultiplyRX`. |
 | Offline native 64-bit CHM | Use `MultiplyShiftR` or `MultiplyShiftRX` with `Chm01`. Generate C for this path. |
 | Fixed first-seed contraction | Use `MultiplyShiftRX` with classic sizing. |
 | Key delta prefilter | Select `MultiplyShiftR` or `MultiplyShiftRX`. |

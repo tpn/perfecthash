@@ -54,7 +54,7 @@ page-layout: full
 <div>
   <div class="ph-eyebrow"><i aria-hidden="true"></i>Quickstart</div>
   <h2>Build your first table</h2>
-  <p>Try <code>ph</code> with <code>uv tool install tpn-perfecthash</code>, or use <code>pip install tpn-perfecthash</code> to import the Python API. The 1.0 CHM defaults pair <code>XorShiftMultiplyRX</code> with <code>FastRange</code>.</p>
+  <p>Try <code>ph</code> with <code>uv tool install tpn-perfecthash</code>, or use <code>pip install tpn-perfecthash</code> to import the Python API. The 1.0 defaults for 32-bit CHM pair <code>XorShiftMultiplyRX</code> with <code>FastRange</code>.</p>
   <p>In the Python example, product <code>30</code> gets slot <code>2</code> in sorted order. Use <code>index</code> for known members and <a href="checked-lookups.html">exact lookup</a> when an ID might be missing.</p>
   <div class="ph-links"><a href="quickstart.html">Five-minute quickstart →</a><a href="benchmarks/">Benchmarks &amp; SOTA →</a><a href="advisor.html">Configuration Advisor →</a><a href="demo/">Live Demo →</a></div>
 </div>

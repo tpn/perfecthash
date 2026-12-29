@@ -498,9 +498,11 @@ covers release availability, candidate versions and platform support.
 - **JavaScript and WebAssembly.** Try the [live demo](../../demo/index.qmd)
   with local keys, or use the [WASM SDK](../../api/wasm.qmd) from the
   `perfecthash` npm package. `ph wasm pack` builds a `.phwasm1` bundle.
-  The freestanding core handles scalar lookup. For 32-bit CHM, the
-  specialized SIMD128 benchmark returns a checksum. Use scalar `lookup`
-  for individual slots and check membership in the application.
+  Open it with `loadBundle(bytes, { exact: true })` to require embedded
+  keys. Then `lookupExact(key)` returns a slot or `null`. For batches of
+  known 32-bit CHM keys, call `compileJit()` and check `simdCompiled`.
+  With SIMD128 enabled, `indexMany(keys)` computes four slots at a time
+  and finishes any remaining keys with scalar code.
 
 ### Upgrading from 0.74.0 {#upgrading}
 

@@ -424,6 +424,11 @@ commit once the release changes have landed. Qualify candidates and tag
 the final build on `1.0.x`. Carry fixes back to `main` so later releases
 include them.
 
+Before cutting the branch, verify the release helpers accept the `rcN`
+suffix and recognize dated release headings. The GitHub workflow must
+mark candidates as prereleases, and the Conda uploader must select the
+`rc` label. If any of those checks fail, stop before creating the tag.
+
 ### API stability tiers {#sec-testing-stability}
 
 ::: {.table-responsive}
@@ -500,11 +505,16 @@ names. A checkout can have more than one tag pointing at the same commit.
 4. **Prepare the final commit.** Review the delta from the last candidate.
    Give the notes a dated `v1.0.0` heading, point the comparison at
    `v0.74.0...v1.0.0` and reset `Unreleased`.
-   Set `CITATION.cff` to `1.0.0` and the actual local release date. Remove
-   the prior archive identifier and validate with `cffconvert --validate`.
+   Set `CITATION.cff` to `1.0.0` and the actual local release date. Check
+   the year in `README.md` and `CITATION.md` against that date, including
+   the BibTeX key. Remove the prior archive identifier from `CITATION.cff`
+   and validate with `cffconvert --validate`.
    Publish the metadata on the release branch and `main`. Verify the
-   release branch again, dry-run `1.0.0`, then use the same tag helper
-   with `--version 1.0.0 --push` for the approved release.
+   release branch again. Dry-run `1.0.0` and generate the final preview
+   with `ci/generate-release-notes.sh --version 1.0.0 --output final.md`.
+   Check that the dated section survived the reset and move the preview
+   out of the checkout. Use the same tag helper with
+   `--version 1.0.0 --push` for the approved release.
 
 5. **Verify publication.** Match artifacts and digests to the final tag.
    Repeat the install checks without pins, including both native scripts.

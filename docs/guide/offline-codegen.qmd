@@ -38,8 +38,10 @@ paste the file into Compiler Explorer in C mode.
 
 ## Command syntax
 
-In PerfectHash 1.0, `ph create` and `ph bulk-create` default to `Chm01`,
-`XorShiftMultiplyRX` and `FastRange`. To see the translation without running
+For 32-bit binary keys, PerfectHash 1.0 defaults to `Chm01`,
+`XorShiftMultiplyRX` and `FastRange` in `ph create` and `ph bulk-create`.
+The text example specifies the hash explicitly because the CLI chooses
+a hash before it reads the IDs. To see the translation without running
 the solver, add `--emit-c-argv`. For the example above, the corresponding
 native command is
 
@@ -72,6 +74,12 @@ Text input selects 4 or 8 bytes according to the largest value. A binary
 no header. Its default width is 4 bytes. To specify the width for either
 format, use `--key-size-bytes` in `ph` or `--KeySizeInBytes=N` in the native
 CLI. Valid widths are 1, 2, 4 and 8 bytes.
+
+When the hash is omitted, `ph create` allows for full-width values in
+8-byte inputs and text files of unknown width by choosing `MultiplyShiftRX`.
+FastRange remains on by default. Use `--key-size-bytes 4` for a text file
+known to contain only 32-bit values to get the same defaults as a 32-bit
+binary file.
 
 For 8-byte keys, CHM first tries to separate the build keys using 32 bits.
 If you require [native 64-bit C output](key-widths.qmd#sec-native-offline), use

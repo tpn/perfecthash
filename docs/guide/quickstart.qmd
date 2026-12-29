@@ -46,11 +46,13 @@ ph create "$PWD/Sample.txt" "$PWD/out" \
   --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
 ```
 
-In 1.0, `ph create` uses `Chm01` on the CPU with `XorShiftMultiplyRX` and
-`FastRange` by default. The example spells them out so the output name is
-predictable across builds. The text loader sorts the keys, so the first product
-by ID, `10`, has slot `0`. To inspect the native command without running it,
-append `--emit-c-argv`.
+The five IDs fit in 32 bits, so we specify `XorShiftMultiplyRX` and
+`FastRange`, the 1.0 defaults for 32-bit `Chm01` on the CPU. Without the
+hash flag or an explicit width, `ph create` allows for 64-bit IDs in text
+and chooses `MultiplyShiftRX`. Use `--key-size-bytes 4` for 32-bit IDs. Append
+`--emit-c-argv` to see the native command without running it.
+
+The text loader sorts the keys, so the first product by ID, `10`, has slot `0`.
 
 With a C11 compiler you can now test the generated code without linking any
 PerfectHash libraries.
