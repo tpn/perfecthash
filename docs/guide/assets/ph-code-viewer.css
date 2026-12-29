@@ -1,0 +1,1289 @@
+/* Copyright (c) 2026 Trent Nelson <trent@trent.me> */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ============================================================================
+ * PerfectHash Inline Source & Symbol Code Viewer (Split-Pane RHS Reader +
+ * LHS Relocated TOC + Mobile Landscape Support)
+ * ============================================================================ */
+
+:root,
+body.quarto-light,
+html[data-bs-theme="light"] {
+  --phcv-bg: #ffffff;
+  --phcv-panel: #f5f8ff;
+  --phcv-hdr: #eef3fc;
+  --phcv-subhdr: #f8faff;
+  --phcv-text: #101c38;
+  --phcv-muted: #4d6280;
+  --phcv-border: #d3dff3;
+  --phcv-accent: #1455d6;
+  --phcv-accent-strong: #073ca5;
+  --phcv-accent-soft: rgba(20, 85, 214, 0.1);
+  --phcv-code-bg: #fbfdff;
+  --phcv-gutter-bg: #f3f7fe;
+  --phcv-gutter-fg: #7b8fad;
+  --phcv-focus-bg: rgba(20, 85, 214, 0.085);
+  --phcv-focus-gutter: rgba(20, 85, 214, 0.16);
+  --phcv-focus-border: #2563eb;
+  --phcv-find-bg: rgba(245, 158, 11, 0.28);
+  --phcv-find-active: rgba(245, 158, 11, 0.58);
+  --phcv-shadow: 0 12px 34px rgba(15, 28, 56, 0.09);
+
+  /* Syntax Tokens (Light) */
+  --phcv-tok-cmt: #5c708a;
+  --phcv-tok-banner: #3b5978;
+  --phcv-tok-banner-bg: rgba(20, 85, 214, 0.035);
+  --phcv-tok-kw: #9d174d;
+  --phcv-tok-ty: #0b7285;
+  --phcv-tok-sal: #6d28d9;
+  --phcv-tok-sal-bg: rgba(109, 40, 217, 0.08);
+  --phcv-tok-fn: #1d4ed8;
+  --phcv-tok-simd: #047857;
+  --phcv-tok-num: #b45309;
+  --phcv-tok-cn: #9a3412;
+  --phcv-tok-pp: #be123c;
+  --phcv-tok-bs: #cbd5e1;
+  --phcv-tok-str: #15803d;
+  --phcv-tok-reg: #0369a1;
+  --phcv-tok-op: #475569;
+}
+
+body.quarto-dark,
+html[data-bs-theme="dark"] {
+  --phcv-bg: #0a1222;
+  --phcv-panel: #0f1a30;
+  --phcv-hdr: #13213c;
+  --phcv-subhdr: #0d172b;
+  --phcv-text: #eff5ff;
+  --phcv-muted: #9fb3d1;
+  --phcv-border: #233350;
+  --phcv-accent: #63dfff;
+  --phcv-accent-strong: #a3ecff;
+  --phcv-accent-soft: rgba(99, 223, 255, 0.13);
+  --phcv-code-bg: #050a14;
+  --phcv-gutter-bg: #091120;
+  --phcv-gutter-fg: #54698a;
+  --phcv-focus-bg: rgba(56, 189, 248, 0.115);
+  --phcv-focus-gutter: rgba(56, 189, 248, 0.22);
+  --phcv-focus-border: #38bdf8;
+  --phcv-find-bg: rgba(250, 204, 21, 0.25);
+  --phcv-find-active: rgba(250, 204, 21, 0.55);
+  --phcv-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
+
+  /* Syntax Tokens (Dark — tuned for Cutler C, MASM, ARM64 ASM & Python) */
+  --phcv-tok-cmt: #73937e;
+  --phcv-tok-banner: #8ab4c9;
+  --phcv-tok-banner-bg: rgba(56, 189, 248, 0.04);
+  --phcv-tok-kw: #ff79c6;
+  --phcv-tok-ty: #6ee7b7;
+  --phcv-tok-sal: #c4b5fd;
+  --phcv-tok-sal-bg: rgba(196, 181, 253, 0.11);
+  --phcv-tok-fn: #7dd3fc;
+  --phcv-tok-simd: #5eead4;
+  --phcv-tok-num: #d8b4fe;
+  --phcv-tok-cn: #fdba74;
+  --phcv-tok-pp: #fda4af;
+  --phcv-tok-bs: #3b4f73;
+  --phcv-tok-str: #fde047;
+  --phcv-tok-reg: #93c5fd;
+  --phcv-tok-op: #94a3b8;
+}
+
+/* ============================================================================
+ * 1. LHS Relocated TOC Layout (when Viewer is Closed)
+ * ============================================================================ */
+
+@media (min-width: 992px) {
+  /* Article pages with `toc-location: left` render `body.floating:not(.nav-sidebar)`.
+   * Use specificity (1, 5, 2) to beat aurora.css responsive overrides cleanly. */
+  html
+    body.floating:not(.nav-sidebar):not(.fullcontent):not(.ph-cv-open)
+    #quarto-content.page-layout-article.page-columns {
+    grid-template-columns:
+      [screen-start] 1.5rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset] 268px
+      [body-start] 2rem
+      [body-content-start] minmax(0, 960px)
+      [body-content-end body-end body-end-outset page-end-inset page-end] 1fr
+      [screen-end-inset] 1.5rem
+      [screen-end] !important;
+  }
+
+  html body.floating:not(.nav-sidebar):not(.ph-cv-open) #quarto-margin-sidebar {
+    display: none !important;
+  }
+
+  html
+    body.floating:not(.nav-sidebar):not(.ph-cv-open)
+    nav#quarto-sidebar.sidebar.floating {
+    grid-column: page-start / body-start !important;
+    position: sticky;
+    top: calc(var(--ph-top-nav-h, 64px) + 1rem);
+    max-height: calc(100dvh - var(--ph-top-nav-h, 64px) - 1.75rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    border-right: 0 !important;
+    padding: 0.25rem 0.4rem 1.5rem 0 !important;
+    background: transparent !important;
+  }
+
+  #quarto-sidebar #TOC {
+    background: var(--gradient, none), var(--glass, var(--phcv-panel));
+    border: 1px solid var(--rim, var(--phcv-border));
+    border-radius: 14px;
+    padding: 0.95rem 0.85rem !important;
+    -webkit-backdrop-filter: var(--frost, none);
+    backdrop-filter: var(--frost, none);
+  }
+}
+
+@media (min-width: 1500px) {
+  html
+    body.floating:not(.nav-sidebar):not(.fullcontent):not(.ph-cv-open)
+    #quarto-content.page-layout-article.page-columns {
+    grid-template-columns:
+      [screen-start] 1.5rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset] 300px
+      [body-start] 2.25rem
+      [body-content-start] minmax(0, 1140px)
+      [body-content-end body-end body-end-outset page-end-inset page-end] 1fr
+      [screen-end-inset] 1.5rem
+      [screen-end] !important;
+  }
+}
+
+@media (min-width: 2000px) {
+  html
+    body.floating:not(.nav-sidebar):not(.fullcontent):not(.ph-cv-open)
+    #quarto-content.page-layout-article.page-columns {
+    grid-template-columns:
+      [screen-start] 1.75rem
+      [screen-start-inset] 1fr
+      [page-start page-start-inset body-start-outset] 330px
+      [body-start] 2.4rem
+      [body-content-start] minmax(0, 1280px)
+      [body-content-end body-end body-end-outset page-end-inset page-end] 1fr
+      [screen-end-inset] 1.75rem
+      [screen-end] !important;
+  }
+}
+
+/* Style `#TOC` inside `#quarto-sidebar` to match Bitplane's crisp margin TOC */
+#quarto-sidebar #TOC {
+  padding-top: 0.25rem;
+}
+
+#quarto-sidebar #TOC #toc-title {
+  font: 600 12px/1.5 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--phcv-text);
+  margin: 0 0 0.85rem;
+  font-size: 12px;
+}
+
+#quarto-sidebar #TOC ul {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}
+
+#quarto-sidebar #TOC ul > li > a.nav-link {
+  display: block;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.48;
+  color: var(--phcv-muted);
+  padding: 5px 0 5px 13px;
+  border-left: 1.5px solid var(--phcv-border);
+  text-decoration: none;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+#quarto-sidebar #TOC ul > li > a.nav-link:hover,
+#quarto-sidebar #TOC ul > li > a.nav-link.active {
+  color: var(--phcv-accent);
+  border-left-color: var(--phcv-accent);
+}
+
+#quarto-sidebar #TOC ul ul > li > a.nav-link {
+  padding-left: 23px;
+  font-size: 12.5px;
+}
+
+#quarto-sidebar #TOC ul ul ul > li > a.nav-link {
+  padding-left: 32px;
+}
+
+#quarto-sidebar #TOC .toc-actions {
+  border-top: 1px solid var(--phcv-border);
+  margin-top: 1.25rem;
+  padding-top: 0.85rem;
+}
+
+#quarto-sidebar #TOC .toc-actions ul {
+  padding: 0;
+}
+
+#quarto-sidebar #TOC .toc-action {
+  font-size: 12.5px;
+  color: var(--phcv-muted);
+  text-decoration: none;
+}
+
+#quarto-sidebar #TOC .toc-action:hover {
+  color: var(--phcv-accent);
+}
+
+/* LHS TOC Code Explorer Launcher Card */
+.ph-cv-toc-launcher {
+  margin: 0 0 1.15rem;
+  padding: 0.68rem 0.78rem;
+  border-radius: 10px;
+  border: 1px solid var(--phcv-border);
+  background: radial-gradient(
+      circle at 95% 10%,
+      var(--phcv-accent-soft),
+      transparent 70%
+    ),
+    var(--phcv-panel);
+}
+
+#quarto-margin-sidebar .ph-cv-toc-launcher {
+  margin-bottom: 0.85rem;
+}
+
+.ph-cv-toc-launcher-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font: 700 10.5px/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--phcv-accent);
+  margin-bottom: 0.28rem;
+}
+
+.ph-cv-toc-launcher-desc {
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--phcv-muted);
+  margin-bottom: 0.52rem;
+}
+
+.ph-cv-toc-open-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.36rem 0.65rem;
+  border-radius: 7px;
+  border: 1px solid rgba(99, 223, 255, 0.35);
+  background: var(--phcv-accent-soft);
+  color: var(--phcv-text);
+  font: 600 12px/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+body.quarto-light .ph-cv-toc-open-btn {
+  border-color: rgba(20, 85, 214, 0.32);
+}
+
+.ph-cv-toc-open-btn:hover,
+.ph-cv-toc-open-btn:focus-visible {
+  background: var(--phcv-accent);
+  border-color: var(--phcv-accent);
+  color: #07101f;
+}
+
+body.quarto-light .ph-cv-toc-open-btn:hover,
+body.quarto-light .ph-cv-toc-open-btn:focus-visible {
+  color: #ffffff;
+}
+
+/* Floating Re-Open Pill (for viewports where LHS sidebar is collapsed, e.g. mobile landscape) */
+.ph-cv-fab {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1025;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.44rem 0.82rem;
+  border-radius: 999px;
+  border: 1px solid var(--phcv-accent);
+  background: var(--phcv-panel);
+  color: var(--phcv-text);
+  box-shadow: var(--phcv-shadow);
+  font: 650 12px/1.2 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.ph-cv-fab:hover {
+  transform: translateY(-1px);
+  background: var(--phcv-hdr);
+}
+
+.ph-cv-fab[hidden],
+body.ph-cv-open .ph-cv-fab {
+  display: none !important;
+}
+
+/* ============================================================================
+ * 2. Inline Code & File Reference Triggers Inside Article Prose
+ * ============================================================================ */
+
+a.ph-code-ref {
+  text-decoration: none !important;
+  color: inherit;
+  border-radius: 5px;
+  transition: box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+a.ph-code-ref > code {
+  color: var(--phcv-accent);
+  border-bottom: 1.5px dotted rgba(99, 223, 255, 0.48);
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+body.quarto-light a.ph-code-ref > code {
+  border-bottom-color: rgba(20, 85, 214, 0.42);
+}
+
+a.ph-code-ref:hover > code,
+a.ph-code-ref:focus-visible > code {
+  border-bottom-style: solid;
+  border-bottom-color: var(--phcv-accent);
+  background-color: var(--phcv-accent-soft);
+}
+
+a.ph-code-link {
+  cursor: pointer;
+}
+
+a.ph-code-ref.is-cv-active > code,
+a.ph-code-link.is-cv-active,
+a.ph-code-link.is-cv-active > code {
+  box-shadow: 0 0 0 2px var(--phcv-accent);
+  border-radius: 4px;
+  background-color: var(--phcv-accent-soft);
+}
+
+/* Explicit "Inspect in Viewer" pill added to .ph-code-source-bar headers */
+.ph-cv-bar-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ph-cv-bar-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.54rem;
+  border-radius: 6px;
+  border: 1px solid var(--phcv-border);
+  background: var(--phcv-panel);
+  color: var(--phcv-accent) !important;
+  font: 650 0.73rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.ph-cv-bar-open-btn:hover,
+.ph-cv-bar-open-btn:focus-visible {
+  border-color: var(--phcv-accent);
+  background: var(--phcv-accent-soft);
+}
+
+/* ============================================================================
+ * 3. Active Split-Workspace Grid (Hides LHS TOC + Opens Sticky RHS Code Viewer)
+ * ============================================================================ */
+
+.ph-cv-resizer,
+.ph-cv-pane {
+  display: none;
+}
+
+body.ph-cv-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+/* Hide LHS TOC & Quarto Sidebars Whenever Code Viewer Is Active */
+body.ph-cv-open #quarto-sidebar,
+body.ph-cv-open #quarto-sidebar-glass,
+body.ph-cv-open #quarto-margin-sidebar {
+  display: none !important;
+}
+
+/* Enable split workspace on Desktop (>= 900px) AND Mobile Landscape (>= 620px landscape)
+ * Specificity (1, 5, 2) beats aurora.css responsive grid rules on both
+ * `body.nav-sidebar.floating` chapters and `body.floating:not(.nav-sidebar)` articles. */
+@media (min-width: 900px),
+  (min-width: 620px) and (orientation: landscape) {
+  html
+    body.ph-cv-open:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
+    #quarto-content.page-columns {
+    --ph-cv-size: 46%;
+    --ph-cv-sticky-top: calc(var(--ph-top-nav-h, 64px) + 0.6rem);
+    display: grid !important;
+    grid-template-columns:
+      [screen-start page-start body-start body-content-start]
+      minmax(0, calc(100% - var(--ph-cv-size) - 18px))
+      [body-content-end body-end page-end]
+      18px
+      minmax(320px, var(--ph-cv-size))
+      [screen-end] !important;
+    align-items: start !important;
+    width: 100% !important;
+    max-width: 2440px !important;
+    margin-inline: auto !important;
+    padding-inline: clamp(0.85rem, 1.8vw, 2.25rem) !important;
+    box-sizing: border-box !important;
+  }
+
+  html
+    body.ph-cv-open:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
+    #quarto-content.page-columns
+    > main#quarto-document-content {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding-right: 0.45rem !important;
+  }
+
+  html
+    body.ph-cv-open:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
+    #quarto-content.page-columns
+    > .page-navigation {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  body.ph-cv-open main.content table.table th,
+  body.ph-cv-open main.content table.table td {
+    overflow-wrap: break-word;
+  }
+
+  body.ph-cv-open .ph-cv-resizer {
+    grid-column: 2 !important;
+    grid-row: 1 / 3 !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    position: sticky;
+    top: var(--ph-cv-sticky-top);
+    height: calc(100dvh - var(--ph-cv-sticky-top) - 0.7rem);
+    cursor: col-resize;
+    touch-action: none;
+    border-radius: 6px;
+  }
+
+  body.ph-cv-open .ph-cv-resizer::before {
+    content: "";
+    width: 4px;
+    height: 76px;
+    border-radius: 999px;
+    background: var(--phcv-border);
+    transition: background-color 0.15s ease, height 0.15s ease;
+  }
+
+  body.ph-cv-open .ph-cv-resizer:hover::before,
+  body.ph-cv-open .ph-cv-resizer:focus-visible::before,
+  body.ph-cv-resizing .ph-cv-resizer::before {
+    background: var(--phcv-accent);
+    height: 116px;
+  }
+
+  body.ph-cv-open .ph-cv-pane {
+    grid-column: 3 !important;
+    grid-row: 1 / 3 !important;
+    display: flex !important;
+    flex-direction: column;
+    position: sticky;
+    top: var(--ph-cv-sticky-top);
+    height: calc(100dvh - var(--ph-cv-sticky-top) - 0.7rem);
+    min-height: 420px;
+    min-width: 0;
+    background: var(--phcv-panel);
+    border: 1px solid var(--phcv-border);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--phcv-shadow);
+  }
+}
+
+/* ============================================================================
+ * 4. Mobile Portrait Suppression & Mobile Landscape Compact Tuning
+ * ============================================================================ */
+
+/* Strictly disable split viewer in mobile portrait (< 900px portrait, or < 620px any) */
+@media (max-width: 619.98px),
+  (max-width: 899.98px) and (orientation: portrait) {
+  .ph-cv-resizer,
+  .ph-cv-pane,
+  .ph-cv-fab {
+    display: none !important;
+  }
+
+  html body main.content table.table {
+    display: block !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+  }
+}
+
+/* Mobile Landscape Optimization (e.g. 844x390 / 932x430 phones in landscape) */
+@media (min-width: 620px) and (orientation: landscape) and (max-height: 540px),
+  (min-width: 620px) and (max-width: 991.98px) and (orientation: landscape) {
+  html
+    body.ph-cv-open:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
+    #quarto-content.page-columns {
+    --ph-cv-size: 52%;
+    --ph-cv-sticky-top: calc(var(--ph-top-nav-h, 62px) + 0.3rem);
+    grid-template-columns:
+      [screen-start page-start body-start body-content-start]
+      minmax(0, calc(100% - var(--ph-cv-size) - 10px))
+      [body-content-end body-end page-end]
+      10px
+      minmax(280px, var(--ph-cv-size))
+      [screen-end] !important;
+    padding-inline: 0.55rem !important;
+  }
+
+  /* Optional wide-code focus toggle in mobile landscape */
+  html
+    body.ph-cv-open.ph-cv-landscape-wide:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
+    #quarto-content.page-columns {
+    --ph-cv-size: 74%;
+  }
+
+  body.ph-cv-open .ph-cv-pane {
+    min-height: 200px;
+    height: calc(100dvh - var(--ph-cv-sticky-top) - 0.35rem);
+    border-radius: 9px;
+  }
+
+  body.ph-cv-open .ph-cv-toolbar {
+    flex-wrap: wrap;
+    padding: 0.26rem 0.5rem;
+    gap: 0.22rem 0.35rem;
+  }
+
+  body.ph-cv-open .ph-cv-title-col {
+    flex: 1 1 140px;
+    overflow: hidden;
+  }
+
+  body.ph-cv-open .ph-cv-actions {
+    flex-wrap: wrap;
+    gap: 0.2rem;
+  }
+
+  body.ph-cv-open .ph-cv-btn {
+    min-height: 23px;
+    padding: 0.1rem 0.36rem;
+    font-size: 0.68rem;
+  }
+
+  body.ph-cv-open .ph-cv-eyebrow-row,
+  body.ph-cv-open .ph-cv-symbol-sig,
+  body.ph-cv-open .ph-cv-symbol-doc {
+    display: none !important;
+  }
+
+  body.ph-cv-open .ph-cv-symbol-card {
+    padding: 0.22rem 0.5rem;
+  }
+
+  body.ph-cv-open .ph-cv-code-scroll {
+    font-size: 11.4px;
+    line-height: 1.42;
+  }
+
+  body.ph-cv-open .ph-cv-btn-hide-compact,
+  body.ph-cv-open [data-cv-back],
+  body.ph-cv-open [data-cv-fwd] {
+    display: none !important;
+  }
+
+  body.ph-cv-open main.content table.table {
+    display: block !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+  }
+}
+
+@media (min-width: 992px) and (min-height: 541px) {
+  .ph-cv-btn-landscape-only {
+    display: none !important;
+  }
+}
+
+/* ============================================================================
+ * 5. Right-Hand-Side Code Viewer Interior Chrome
+ * ============================================================================ */
+
+.ph-cv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.42rem 0.65rem;
+  padding: 0.56rem 0.8rem;
+  background: var(--phcv-hdr);
+  border-bottom: 1px solid var(--phcv-border);
+  flex-shrink: 0;
+}
+
+.ph-cv-title-col {
+  min-width: 0;
+  flex: 1 1 210px;
+}
+
+.ph-cv-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+  margin-bottom: 0.16rem;
+}
+
+.ph-cv-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.07rem 0.44rem;
+  border-radius: 999px;
+  background: var(--phcv-accent-soft);
+  color: var(--phcv-accent);
+  font: 700 0.67rem/1.35 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.ph-cv-rev-link {
+  font: 600 0.69rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-muted);
+  text-decoration: none;
+}
+
+.ph-cv-rev-link:hover {
+  color: var(--phcv-accent);
+  text-decoration: underline;
+}
+
+.ph-cv-stats-lbl {
+  font: 500 0.69rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-muted);
+}
+
+.ph-cv-path-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.ph-cv-breadcrumb {
+  font: 700 0.81rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ph-cv-breadcrumb-dir {
+  color: var(--phcv-muted);
+  font-weight: 500;
+}
+
+.ph-cv-lines-pill {
+  flex-shrink: 0;
+  padding: 0.06rem 0.4rem;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: var(--phcv-accent-soft);
+  color: var(--phcv-accent);
+  font: 700 0.7rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+}
+
+.ph-cv-lines-pill[hidden] {
+  display: none !important;
+}
+
+.ph-cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ph-cv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 28px;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--phcv-border);
+  background: var(--phcv-bg);
+  color: var(--phcv-text);
+  font: 600 0.73rem/1.2 -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: border-color 0.13s ease, background-color 0.13s ease,
+    color 0.13s ease;
+}
+
+.ph-cv-btn:hover:not(:disabled),
+.ph-cv-btn:focus-visible:not(:disabled) {
+  border-color: var(--phcv-accent);
+  color: var(--phcv-accent);
+}
+
+.ph-cv-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.ph-cv-btn[aria-pressed="true"],
+.ph-cv-btn[aria-expanded="true"] {
+  border-color: var(--phcv-accent);
+  background: var(--phcv-accent-soft);
+  color: var(--phcv-accent);
+}
+
+.ph-cv-btn-icon {
+  padding-inline: 0.42rem;
+  font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+}
+
+.ph-cv-btn-close {
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.ph-cv-btn-close:hover {
+  border-color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171 !important;
+}
+
+/* Dropdown Popover Panels (Article TOC jump, Referenced Files, File Symbols, Find Bar) */
+.ph-cv-drawer {
+  max-height: 52%;
+  overflow-y: auto;
+  background: var(--phcv-subhdr);
+  border-bottom: 1px solid var(--phcv-border);
+  padding: 0.55rem 0.75rem;
+  flex-shrink: 0;
+}
+
+.ph-cv-drawer[hidden] {
+  display: none !important;
+}
+
+.ph-cv-drawer-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.ph-cv-drawer-filter {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.28rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--phcv-border);
+  background: var(--phcv-bg);
+  color: var(--phcv-text);
+  font: 500 0.77rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+}
+
+.ph-cv-drawer-filter:focus {
+  outline: 2px solid var(--phcv-accent);
+  outline-offset: 1px;
+}
+
+.ph-cv-drawer-list {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.ph-cv-drawer-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.32rem 0.52rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--phcv-text);
+  font: 550 0.76rem/1.35 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  cursor: pointer;
+}
+
+.ph-cv-drawer-item:hover,
+.ph-cv-drawer-item.is-current {
+  background: var(--phcv-accent-soft);
+  border-color: rgba(99, 223, 255, 0.28);
+}
+
+.ph-cv-drawer-item-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ph-cv-drawer-kind {
+  display: inline-block;
+  min-width: 3.1rem;
+  color: var(--phcv-accent);
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  margin-right: 0.35rem;
+}
+
+.ph-cv-drawer-meta {
+  flex-shrink: 0;
+  font-size: 0.69rem;
+  color: var(--phcv-muted);
+}
+
+/* In-File Find Bar */
+.ph-cv-findbar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.38rem 0.75rem;
+  background: var(--phcv-subhdr);
+  border-bottom: 1px solid var(--phcv-border);
+  flex-shrink: 0;
+}
+
+.ph-cv-findbar[hidden] {
+  display: none !important;
+}
+
+.ph-cv-find-count {
+  font: 600 0.72rem/1.2 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-muted);
+  white-space: nowrap;
+  min-width: 4.2rem;
+  text-align: right;
+}
+
+/* Cutler Symbol Contract / Active Focus Card */
+.ph-cv-symbol-card {
+  padding: 0.52rem 0.8rem;
+  background: var(--phcv-subhdr);
+  border-bottom: 1px solid var(--phcv-border);
+  flex-shrink: 0;
+}
+
+.ph-cv-symbol-card[hidden] {
+  display: none !important;
+}
+
+.ph-cv-symbol-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.65rem;
+}
+
+.ph-cv-symbol-name {
+  font: 700 0.82rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-accent);
+}
+
+.ph-cv-symbol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.ph-cv-mini-btn {
+  padding: 0.12rem 0.44rem;
+  border-radius: 5px;
+  border: 1px solid var(--phcv-border);
+  background: var(--phcv-bg);
+  color: var(--phcv-muted);
+  font: 600 0.68rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  cursor: pointer;
+}
+
+.ph-cv-mini-btn:hover {
+  border-color: var(--phcv-accent);
+  color: var(--phcv-accent);
+}
+
+.ph-cv-mini-btn-peer {
+  color: var(--phcv-accent);
+  border-color: rgba(99, 223, 255, 0.34);
+  background: var(--phcv-accent-soft);
+}
+
+.ph-cv-symbol-sig {
+  margin-top: 0.24rem;
+  font: 500 0.73rem/1.42 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-text);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ph-cv-symbol-doc {
+  margin-top: 0.26rem;
+  font-size: 0.76rem;
+  line-height: 1.44;
+  color: var(--phcv-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ph-cv-symbol-doc.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+/* ============================================================================
+ * 6. Scrollable Syntax-Highlighted Code Canvas & Sticky Line Gutter
+ * ============================================================================ */
+
+.ph-cv-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--phcv-code-bg);
+}
+
+.ph-cv-code-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  font-size: 12.6px;
+  line-height: 1.56;
+  tab-size: 4;
+  color: var(--phcv-text);
+}
+
+.ph-cv-code-table {
+  min-width: 100%;
+  width: max-content;
+  padding: 0.55rem 0 1.75rem;
+}
+
+.ph-cv-code-scroll.is-wrapped .ph-cv-code-table {
+  width: 100%;
+}
+
+.ph-cv-chunk {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 486px;
+}
+
+.ph-cv-chunk.is-focus-chunk {
+  content-visibility: visible;
+}
+
+.cv-line {
+  display: flex;
+  align-items: stretch;
+  min-height: 1.56em;
+  padding-right: 1.15rem;
+}
+
+.cv-line:hover {
+  background: rgba(148, 163, 184, 0.07);
+}
+
+.cv-ln {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex: 0 0 3.55rem;
+  width: 3.55rem;
+  padding: 0 0.65rem 0 0.35rem;
+  margin-right: 0.8rem;
+  text-align: right;
+  color: var(--phcv-gutter-fg);
+  background: var(--phcv-gutter-bg);
+  border-right: 1px solid var(--phcv-border);
+  border-left: 3px solid transparent;
+  user-select: none;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-ln:hover {
+  color: var(--phcv-accent);
+}
+
+.cv-src {
+  flex: 1 1 auto;
+  white-space: pre;
+}
+
+.ph-cv-code-scroll.is-wrapped .cv-src {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Highlighted Line Range / Function Spotlight */
+.cv-line.is-focused {
+  background: var(--phcv-focus-bg);
+}
+
+.cv-line.is-focused .cv-ln {
+  background: var(--phcv-focus-gutter);
+  color: var(--phcv-accent);
+  font-weight: 700;
+  border-left-color: var(--phcv-focus-border);
+}
+
+.cv-line.is-focus-first {
+  box-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.35);
+}
+
+.cv-line.is-focus-last {
+  box-shadow: inset 0 -1px 0 rgba(56, 189, 248, 0.35);
+}
+
+/* Cutler /*++ ... --*/ Banner Lines */
+.cv-line.is-banner {
+  background: var(--phcv-tok-banner-bg);
+}
+
+/* Syntax Token Classes */
+.cv-t-cmt {
+  color: var(--phcv-tok-cmt);
+  font-style: italic;
+}
+
+.cv-t-ban {
+  color: var(--phcv-tok-banner);
+}
+
+.cv-t-kw {
+  color: var(--phcv-tok-kw);
+  font-weight: 700;
+}
+
+.cv-t-ty {
+  color: var(--phcv-tok-ty);
+  font-weight: 600;
+}
+
+.cv-t-sal {
+  color: var(--phcv-tok-sal);
+  background: var(--phcv-tok-sal-bg);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.cv-t-fn {
+  color: var(--phcv-tok-fn);
+}
+
+.cv-t-simd {
+  color: var(--phcv-tok-simd);
+  font-weight: 600;
+}
+
+.cv-t-num {
+  color: var(--phcv-tok-num);
+}
+
+.cv-t-cn {
+  color: var(--phcv-tok-cn);
+  font-weight: 600;
+}
+
+.cv-t-pp {
+  color: var(--phcv-tok-pp);
+  font-weight: 700;
+}
+
+.cv-t-bs {
+  color: var(--phcv-tok-bs);
+}
+
+.cv-t-str {
+  color: var(--phcv-tok-str);
+}
+
+.cv-t-reg {
+  color: var(--phcv-tok-reg);
+}
+
+.cv-t-op {
+  color: var(--phcv-tok-op);
+}
+
+/* Intra-code clickable symbol references */
+.cv-sym-jump {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: rgba(99, 223, 255, 0.42);
+  text-underline-offset: 0.18em;
+}
+
+body.quarto-light .cv-sym-jump {
+  text-decoration-color: rgba(20, 85, 214, 0.38);
+}
+
+.cv-sym-jump:hover {
+  text-decoration-style: solid;
+  text-decoration-color: var(--phcv-accent);
+  background: var(--phcv-accent-soft);
+  border-radius: 3px;
+}
+
+/* In-file search match marks */
+mark.cv-find-hit {
+  background: var(--phcv-find-bg);
+  color: inherit;
+  padding: 0;
+  border-radius: 2px;
+}
+
+mark.cv-find-hit.is-current-hit {
+  background: var(--phcv-find-active);
+  outline: 1.5px solid var(--phcv-accent);
+}
+
+/* Directory Empty / Index View inside Viewer */
+.ph-cv-directory {
+  padding: 1rem 1.05rem 1.5rem;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.ph-cv-directory[hidden] {
+  display: none !important;
+}
+
+.ph-cv-dir-title {
+  margin: 0 0 0.3rem;
+  font-size: 0.98rem;
+  font-weight: 750;
+  color: var(--phcv-text);
+}
+
+.ph-cv-dir-sub {
+  margin: 0 0 0.85rem;
+  font-size: 0.81rem;
+  line-height: 1.5;
+  color: var(--phcv-muted);
+}
+
+.ph-cv-dir-grid {
+  display: grid;
+  gap: 0.42rem;
+}
+
+.ph-cv-dir-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-radius: 9px;
+  border: 1px solid var(--phcv-border);
+  background: var(--phcv-panel);
+  color: var(--phcv-text);
+  cursor: pointer;
+  transition: border-color 0.13s ease, background-color 0.13s ease;
+}
+
+.ph-cv-dir-card:hover {
+  border-color: var(--phcv-accent);
+  background: var(--phcv-hdr);
+}
+
+.ph-cv-dir-path {
+  font: 650 0.78rem/1.35 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-accent);
+  word-break: break-all;
+}
+
+.ph-cv-dir-meta {
+  font: 500 0.7rem/1.3 "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  color: var(--phcv-muted);
+  white-space: nowrap;
+}
+
+/* Mobile Portrait Toast (when tapping a code reference on narrow portrait phones) */
+.ph-cv-portrait-toast {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.85rem;
+  z-index: 1050;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 11px;
+  border: 1px solid var(--phcv-accent);
+  background: var(--phcv-panel);
+  color: var(--phcv-text);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  font-size: 0.79rem;
+  line-height: 1.4;
+}
+
+.ph-cv-portrait-toast[hidden] {
+  display: none !important;
+}
+
+.ph-cv-toast-code {
+  font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+  font-weight: 700;
+  color: var(--phcv-accent);
+}
+
+.ph-cv-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}

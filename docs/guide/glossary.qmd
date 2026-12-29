@@ -1,5 +1,6 @@
 ---
 pagetitle: "Glossary & Notation"
+toc-location: left
 ---
 
 :::::: {data-ph-filter-root="glossary"}

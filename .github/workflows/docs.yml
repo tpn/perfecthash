@@ -96,6 +96,7 @@ jobs:
         run: >-
           env -u PYTHONPATH uv run pytest
           python/tests/test_advisor.py
+          python/tests/test_code_viewer.py
           python/tests/test_research_docs.py
           python/tests/test_dev_cli.py
           python/tests/test_docs_inventory.py
