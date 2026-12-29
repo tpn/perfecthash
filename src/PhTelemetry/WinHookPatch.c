@@ -205,6 +205,7 @@ PhNearSlab(
 //
 
 ULONG64 PhArm64ExitBase;
+static BOOL PhSignedReturns;
 
 static
 BOOL
@@ -322,11 +323,20 @@ PhWalkArm64Unwind(
             if (First & 0x20) {
                 *Stack += ((Second & 63) + 1) * 16;
             }
-        } else if (Op != 0xe3 && Op != 0xe6 && Op != 0xfc) {
+        } else if (Op == 0xfc) {
+            //
+            // pac_sign_lr describes one instruction. When signing is
+            // enabled we cannot restore a signed spill by address.
+            //
+
+            if (PhSignedReturns) {
+                return FALSE;
+            }
+        } else if (Op != 0xe3 && Op != 0xe6) {
             //
             // Reject end_c fragments, clear_unwound_to_call, special
-            // frames and unknown operations. Accept nop, save_next and
-            // pac_sign_lr as single instructions with no stack effect.
+            // frames and unknown operations. nop and save_next have
+            // no stack effect.
             //
 
             return FALSE;
@@ -442,7 +452,8 @@ PhUnwindPrefixArm64(
 
     //
     // A stack-pushing helper can return without describing an epilog.
-    // Allow functions that never return, respecting both known extents.
+    // Account for indirect returns via BR as well as RET. Respect both
+    // known extents and allow functions with no apparent return.
     //
 
     if (!Count && PrologStack) {
@@ -452,6 +463,7 @@ PhUnwindPrefixArm64(
         for (Index = 0; Index < Count; Index++) {
             Instruction = ((PULONG)Entry)[Index];
             if ((Instruction & 0xfffffc1f) == 0xd65f0000 ||
+                (Instruction & 0xfffffc1f) == 0xd61f0000 ||
                 Instruction == 0xd65f0bff || Instruction == 0xd65f0fff) {
                 return FALSE;
             }
@@ -980,6 +992,9 @@ PhInstallPatches(
     PPH_SLAB Slab;
     PIMAGE_DOS_HEADER Dos;
     PIMAGE_NT_HEADERS Nt;
+#if PH_HOOK_ARM64
+    PROCESS_MITIGATION_USER_POINTER_AUTH_POLICY Policy;
+#endif
 
     PhNextThread = (PPH_GET_NEXT_THREAD)GetProcAddress(
         GetModuleHandleW(L"ntdll.dll"), "NtGetNextThread"
@@ -999,6 +1014,10 @@ PhInstallPatches(
         return PH_TELEMETRY_NO_MEMORY;
     }
 #if PH_HOOK_ARM64
+    PhSignedReturns = !GetProcessMitigationPolicy(GetCurrentProcess(),
+                                                   ProcessUserPointerAuthPolicy,
+                                                   &Policy, sizeof(Policy)) ||
+                      Policy.EnablePointerAuthUserIp;
     if (!PhPrepareArm64Exits()) {
         return PH_TELEMETRY_NO_MEMORY;
     }

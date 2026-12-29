@@ -341,10 +341,12 @@ PhRestoreArm64Registers(
 {
     ULONG Index;
     BOOL Changed;
+    ULONG64 Value;
 #if defined(_M_ARM64EC)
     PARM64EC_NT_CONTEXT Ec = (PARM64EC_NT_CONTEXT)Context;
+    PBYTE Vectors = (PBYTE)Ec->V;
+    ULONG VectorBytes = sizeof(Ec->V);
     ULONG Part;
-    ULONG64 Value;
     PUSHORT Split[][4] = {
         { &Ec->X16_0, &Ec->X16_1, &Ec->X16_2, &Ec->X16_3 },
         { &Ec->X17_0, &Ec->X17_1, &Ec->X17_2, &Ec->X17_3 }
@@ -354,6 +356,9 @@ PhRestoreArm64Registers(
         &Ec->X7, &Ec->X8, &Ec->X9, &Ec->X10, &Ec->X11, &Ec->X12, &Ec->X15,
         &Ec->X19, &Ec->X20, &Ec->X21, &Ec->X22, &Ec->X25, &Ec->X26, &Ec->X27
     };
+#else
+    PBYTE Vectors = (PBYTE)Context->V;
+    ULONG VectorBytes = sizeof(Context->V);
 #endif
 
     Changed = PhRestoreArm64Slot(Thread, &PH_CONTEXT_LR(Context), Found, TRUE);
@@ -385,6 +390,18 @@ PhRestoreArm64Registers(
         }
     }
 #endif
+    //
+    // A leaf can also keep a second copy in a vector lane with FMOV.
+    // Finding LR alone would leave that copy pointing into a freed slab.
+    //
+
+    for (Index = 0; Index < VectorBytes; Index += sizeof(Value)) {
+        memcpy(&Value, Vectors + Index, sizeof(Value));
+        if (PhRestoreArm64Slot(Thread, &Value, Found, TRUE)) {
+            memcpy(Vectors + Index, &Value, sizeof(Value));
+            Changed = TRUE;
+        }
+    }
     return Changed;
 }
 
@@ -424,7 +441,15 @@ PhRestoreFrames(
     }
     Lo = max((ULONG64)Tib->StackLimit, PH_CONTEXT_SP(Context));
     Lo = (Lo + 7) & ~7ull;
+    //
+    // A nonlocal transfer can leave a lower, stale frame before a
+    // newer call on the same stack. Include the highest live caller.
+    //
+
     Hi = Thread->Frames[0].CallerSp;
+    for (Index = 1; Index < Depth; Index++) {
+        Hi = max(Hi, Thread->Frames[Index].CallerSp);
+    }
 #if defined(_M_ARM64EC)
     //
     // The outermost caller's home space extends beyond all shadow
@@ -435,7 +460,25 @@ PhRestoreFrames(
 #endif
     Hi = min(Hi, (ULONG64)Tib->StackBase);
     Changed = PhRestoreArm64Registers(Thread, Context, Found);
-    if (!ExceptionContext) {
+    if (ExceptionContext) {
+        ULONG64 Pc;
+
+        //
+        // A single step can stop on either instruction of a return pad,
+        // or at the common thunk before its first instruction. Resume
+        // directly at the caller once we discard the shadow frames.
+        //
+
+        Pc = PH_CONTEXT_PC(Context);
+        if (Pc == (ULONG64)PhWinHookExitThunk) {
+            Pc = PhArm64ExitBase + (Depth - 1) * 8;
+        } else {
+            Pc &= ~4ull;
+        }
+        if (PhRestoreArm64Slot(Thread, &Pc, Found, TRUE)) {
+            PH_CONTEXT_PC(Context) = Pc;
+        }
+    } else {
         //
         // Check for missing returns before committing any changes. A
         // retry must see the original stack and the full shadow depth.

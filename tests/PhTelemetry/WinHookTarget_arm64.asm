@@ -104,10 +104,11 @@ Waiting yield
         ENDP
         MARK PhHoldCachedEnd
 
-; Keep both LR and a volatile copy live, then return via the copy.
+; Check both volatile copies against the restored LR before returning.
 
         PH_FUNCTION PhHoldVolatile
         mov     x9, x30
+        fmov    d0, x30
         mov     w1, #1
         stlr    w1, [x0]
 Spin    yield
@@ -115,7 +116,11 @@ Spin    yield
         cmp     w1, #2
         bne     Spin
         mov     w0, #29
-        ret     x9
+        fmov    x10, d0
+        cmp     x9, x30
+        ccmp    x10, x30, #0, eq
+        csel    w0, w0, wzr, eq
+        ret
         ENDP
         MARK PhHoldVolatileEnd
 
