@@ -3,8 +3,8 @@
 This Worker accepts results from the [Live Demo](https://perfecthash.trent.me/demo/).
 It opens a reviewable pull request on
 [perfecthash-benchmarks](https://github.com/tpn/perfecthash-benchmarks).
-Benchmarking and the draft download work without a Worker. Live submission
-is off by default.
+The production demo submits directly to the Worker. Other origins keep the
+draft download unless a loopback preview selects a local Worker for testing.
 
 ## Build and test
 

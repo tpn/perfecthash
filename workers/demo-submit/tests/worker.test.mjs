@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { build } from "../build-bundle.mjs";
 import shared from "../../../docs/guide/assets/ph-demo-submit-config.js";
@@ -19,6 +20,33 @@ const demo = origin + "/demo/";
 const primary = "hologram-31016";
 const client = shared.createOracle(coreModule, datasets);
 const hash = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+
+test("only the production demo and explicit loopback tests enable submission", () => {
+  const config = new URL("../../../docs/guide/assets/ph-demo-submit-config.js", import.meta.url);
+  const source = readFileSync(config, "utf8");
+  function load(url) {
+    const window = {};
+    runInNewContext(source, { window, location: new URL(url), URLSearchParams });
+    return window.PERFECTHASH_DEMO_SUBMIT_CONFIG;
+  }
+  const local = "http://127.0.0.1:8787";
+  const override = "?submitApi=" + local;
+  const live = load(demo);
+  assert.equal(live.enabled, true);
+  assert.match(live.workerOrigin, /^https:\/\//);
+  assert.ok(live.turnstileSiteKey);
+  const queried = load(demo + override);
+  assert.equal(queried.enabled, true);
+  assert.equal(queried.workerOrigin, live.workerOrigin);
+  assert.equal(queried.turnstileSiteKey, live.turnstileSiteKey);
+  assert.equal(load("https://example.com/" + override).enabled, false);
+  for (const host of ["localhost", "127.0.0.1"]) {
+    const preview = "http://" + host + ":8000/demo/";
+    assert.equal(load(preview).enabled, false);
+    assert.equal(load(preview + override).enabled, true);
+    assert.equal(load(preview + override).workerOrigin, local);
+  }
+});
 
 test("multipart bundle boots with its binary parts and no Node or npm imports", async t => {
   const out = mkdtempSync(join(tmpdir(), "demo-submit-"));

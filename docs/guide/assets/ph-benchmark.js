@@ -1369,8 +1369,8 @@
         ? "GitHub sign-in checks your public profile only. Submitting opens or updates a public " +
           "pull request for this device. Sending the same configuration again today replaces " +
           "its pending results. Accounts must be at least 14 days old."
-        : "Live community endpoint provisioning in progress — download a pre-validated submission " +
-          "bundle or open GitHub. Your results stay on this device.";
+        : "Download a submission bundle or open GitHub. To submit directly, run the benchmark " +
+          "at https://perfecthash.trent.me/demo/. Your results stay on this device.";
       find("#phb-repo").href = benchmarksRepoUrl;
       const previews = {};
       for (const name of ["submission.json", "wasm_environment.json", "results.csv"]) {
