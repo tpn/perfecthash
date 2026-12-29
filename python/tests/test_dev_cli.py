@@ -450,7 +450,9 @@ def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:
 
     header = repo / "src" / "macro.h"
     header.parent.mkdir(parents=True)
-    header.write_text("#define BAD \\\n    1000 + 2000\n", encoding="utf-8")
+    banner = "/*++\nModule Name: macro.h\nAbstract: Test macro alignment.\n--*/\n"
+    macro = banner + "#define BAD \\\n    1000 + 2000\n"
+    header.write_text(macro, encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "src/macro.h"], check=True)
 
     failed = lint.run_lint(repo, staged=True)
@@ -465,7 +467,7 @@ def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:
 
     subprocess.run(["git", "-C", str(repo), "add", "src/macro.h"], check=True)
     # Dirty the working tree with an unaligned edit while the staged index is clean.
-    header.write_text("#define BAD    \\\n  1 + 2\n", encoding="utf-8")
+    header.write_text(banner + "#define BAD    \\\n  1 + 2\n", encoding="utf-8")
     clean_index = lint.run_lint(repo, staged=True)
     assert clean_index.ok
 
@@ -484,10 +486,7 @@ def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:
         "#define BAD \\\n    1000 + 2000\n", encoding="utf-8"
     )
     subprocess.run(["git", "-C", str(repo), "rm", "-f", "notes.txt"], check=True)
-    header.write_text(
-        tsa.align_trailing_slashes("#define BAD \\\n    1000 + 2000\n"),
-        encoding="utf-8",
-    )
+    header.write_text(tsa.align_trailing_slashes(macro), encoding="utf-8")
     dot_report = lint.run_lint(repo, paths=[repo])
     assert dot_report.ok
     with pytest.raises(ValueError, match="outside repository root"):

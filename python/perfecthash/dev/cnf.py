@@ -26,7 +26,8 @@ _TOKEN = re.compile(
     r'"(?:[^"\\\n]++|\\[\s\S])*+"'
     r"|'(?:[^'\\\n]++|\\[\s\S])*+'"
     rf"|{_COMMENT}(?:\n[ \t]*{_COMMENT})*|/\*.*?(?:\*/|\Z)"
-    r"|#[ \t]*(?:(define[ \t]+\w+(?:\([\w \t,.]*\))?)|(?:if|else)\b)"
+    r"|#[ \t]*(?:(define[ \t]+\w+(?:\([\w \t,.]*\))?)"
+    r"|(if|ifdef|ifndef|elif|else|endif)\b)"
     r"|\\\n|\{|\}|if\s*\(|for\s*\(|while\s*\(|switch\s*\(|else\b|do\b",
     re.S,
 )
@@ -36,8 +37,11 @@ _PAREN = re.compile(r"[()]")
 _BODY = re.compile(r"\S")
 _DEFINE = re.compile(r"^[ \t]*#[ \t]*define\b")
 _LINKAGE = re.compile(r"\bextern\s+0$")
-_INITIALIZER = re.compile(r"=\s*\([^()]*\)$")
+_INITIALIZER = re.compile(r"(?:^|=)\s*\([^()]*\)$")
 _ELSE_IF = re.compile(r"if\b")
+_ROUTINE = re.compile(
+    r"/\*\+\+\s*Routine Description:.*?\nArguments:.*?\nReturn Value:.*?--\*/", re.S
+)
 
 
 def _line_starts(lines: list[str], issues: list[Violation]) -> list[int]:
@@ -74,46 +78,66 @@ def _line_starts(lines: list[str], issues: list[Violation]) -> list[int]:
     return starts
 
 
-def _body_start(code: str, keyword: re.Match[str]) -> int | None:
+def _macro_end(text: str, pos: int) -> int:
+    """A caller may supply the body of a loop defined by a macro."""
+    end = text.find("\n", pos)
+    while end != -1 and text[end - 1] == "\\":
+        end = text.find("\n", end + 1)
+    return end if end != -1 else len(text)
+
+
+def _body_start(code: str, keyword: re.Match[str], limit: int) -> int | None:
     """Find the statement after a control keyword and its balanced condition."""
     end = keyword.end()
     if keyword[0].endswith("("):
         depth = 1
-        for paren in _PAREN.finditer(code, end):
+        for paren in _PAREN.finditer(code, end, limit):
             depth += 1 if paren[0] == "(" else -1
             if not depth:
                 end = paren.end()
                 break
         else:
             return None
-    body = _BODY.search(code, end)
+    body = _BODY.search(code, end, limit)
     return body.start() if body else None
 
 
 def _check_layout(
     code: str, starts: list[int], tokens: list[re.Match[str]], issues: list[Violation]
 ) -> None:
-    depth = 0
-    control = False
+    blocks: list[str] = []
+    branches: list[list[str]] = []
+    control = ""
     top = 0
-    last_close = -1
+    do_close = -1
+    macro_end = 0
     for match in tokens:
         pos = match.start()
         token = match[0]
+        if token[0] == "#":
+            # Each alternative can close the same block opened before #if.
+            if match[1]:
+                macro_end = _macro_end(match.string, pos)
+            elif match[2].startswith("if"):
+                branches.append(blocks.copy())
+            elif branches and match[2] == "endif":
+                branches.pop()
+            elif branches:
+                blocks = branches[-1].copy()
+            continue
         if token == "}":
-            last_close = match.end()
-            depth = max(0, depth - 1)
-            if not depth:
+            do_close = match.end() if blocks and blocks.pop() == "do" else -1
+            if not blocks:
                 top = match.end()
             continue
         if token == "{":
-            if not depth and not control:
+            if not blocks and not control:
                 prefix = code[top:pos].rpartition(";")[2].rstrip()
                 # The string in extern "C" was replaced by a single zero.
                 if prefix.endswith("0") and _LINKAGE.search(prefix):
                     top = match.end()
                     continue
-                # A top-level compound literal has an initializer before the cast.
+                # A compound literal can be an initializer or a whole macro.
                 if (
                     code[pos - 1] != "\n"
                     and prefix.endswith(")")
@@ -126,27 +150,25 @@ def _check_layout(
                             "Start the function body at column 0",
                         )
                     )
-            depth += 1
-            control = False
+            blocks.append(control)
+            control = ""
             continue
         if pos and (code[pos - 1].isalnum() or code[pos - 1] == "_"):
             continue
         kind = token.removesuffix("(").rstrip()
-        body = _body_start(code, match)
+        body = _body_start(code, match, macro_end if pos < macro_end else len(code))
         if body is None:
             continue
         if code[body] == "{":
-            control = True
+            control = kind
             continue
         if kind == "else" and _ELSE_IF.match(code, body):
             continue
-        # A do/while tail may close a different conditional compilation
-        # branch, or end a macro (with the semicolon supplied by the caller).
         if (
             kind == "while"
-            and last_close >= 0
-            and not code[last_close:pos].strip()
-            and (code[body] == ";" or "\n" in code[pos:body])
+            and code[body] == ";"
+            and do_close >= 0
+            and not code[do_close:pos].strip()
         ):
             continue
         issues.append(
@@ -192,6 +214,7 @@ def check_source(text: str) -> list[Violation]:
             layout.append(match)
             return token
         if token[0] == "#":
+            layout.append(match)
             # Keep macro bodies but separate them from their parameter lists.
             return (";" if match[1] else " ") + " " * (len(token) - 1)
         if token[0] == "\\":
@@ -216,12 +239,15 @@ def check_source(text: str) -> list[Violation]:
                     )
                 )
         elif token.startswith("/*"):
-            if pos or not (token.startswith("/*++") and token.endswith("--*/")):
+            # Structured routine banners also feed the API documentation.
+            if pos == 0 and token.startswith("/*++") and token.endswith("--*/"):
+                return " " * len(token)
+            if not (pos and text[pos - 1] == "\n" and _ROUTINE.fullmatch(token)):
                 issues.append(
                     Violation(
                         bisect_right(starts, pos),
                         "no-c-block-comments",
-                        "Use a // block outside the file banner",
+                        "Use bordered // comments outside CNF banners",
                     )
                 )
         else:
@@ -363,7 +389,7 @@ _LEGACY = frozenset(
             bitmap.c bsthreadpool.h dllmain.c mem.c stdafx.c stdafx.h targetver.h
         """,
         "src/PerfectHashAlgebraic": """
-            Algebraic.c AlgebraicRot31.h AlgebraicTwoEq64.h
+            AlgebraicRot31.h AlgebraicTwoEq64.h
         """,
         "src/PerfectHashBulkCreateExe": """
             PerfectHashBulkCreateExe.c stdafx.c stdafx.h targetver.h
@@ -394,9 +420,14 @@ _VENDOR_DIRS = frozenset(
 
 def is_source(path: str) -> bool:
     """Accept C files and headers except generated or third-party sources."""
+    # External targets stay absolute for diagnostics. Their ancestor names
+    # are unrelated to the repository. The walk prunes nested vendor trees.
+    if not path.endswith((".c", ".h")):
+        return False
+    if Path(path).is_absolute():
+        path = Path(path).name
     return (
-        path.endswith((".c", ".h"))
-        and not path.startswith("examples/")
+        not path.startswith("examples/")
         and not path.endswith("RawCString.h")
         and path
         not in {
@@ -415,19 +446,22 @@ def is_strict(rel: str, *, added: bool = False) -> bool:
     return rel.startswith("tests/PhTelemetry/") and rel.endswith(".c")
 
 
-def sources(path: Path) -> Iterator[Path]:
+def sources(path: Path, repo: Path) -> Iterator[Path]:
     """Walk an explicit directory without descending into build or vendor trees."""
     if not path.is_dir():
         if path.suffix not in {".c", ".h"}:
             raise ValueError(f"Expected a C file or header: {path}")
         yield path
         return
+    roots = (repo / "include", repo / "src", repo / "tests/PhTelemetry")
     for parent, directories, names in path.walk():
+        # A source directory such as src/target is not a Rust build tree.
+        in_source = any(parent.is_relative_to(root) for root in roots)
         directories[:] = [
             name
             for name in directories
             if name.lower() not in _VENDOR_DIRS
-            and not tsa._should_prune_dir(parent / name, path)
+            and (in_source or not tsa._should_prune_dir(parent / name, path))
         ]
         for name in names:
             if name.endswith((".c", ".h")):

@@ -203,26 +203,19 @@ def _git_tracked_files(root: Path) -> list[str]:
         check=False,
     )
     if proc.returncode == 0:
-        return sorted(
-            item
-            for item in proc.stdout.decode("utf-8", errors="surrogateescape").split(
-                "\0"
-            )
-            if item
-            and (
-                not any(part in tsa.PRUNED_DIR_NAMES for part in Path(item).parts)
-                or (cnf.is_strict(item) and cnf.is_source(item))
-            )
-            and (root / item).is_file()
+        candidates = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    else:
+        candidates = [path.relative_to(root).as_posix() for path in root.rglob("*")]
+    return sorted(
+        item
+        for item in candidates
+        if item
+        and (
+            not any(part in tsa.PRUNED_DIR_NAMES for part in Path(item).parts)
+            or (cnf.is_strict(item) and cnf.is_source(item))
         )
-    results: list[str] = []
-    for path in sorted(root.rglob("*")):
-        rel_parts = path.relative_to(root).parts
-        if path.is_file() and not any(
-            part in tsa.PRUNED_DIR_NAMES for part in rel_parts
-        ):
-            results.append(path.relative_to(root).as_posix())
-    return results
+        and (root / item).is_file()
+    )
 
 
 def _git_index_files(root: Path) -> list[str]:
@@ -606,7 +599,7 @@ def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
         for target in paths:
             root = target.resolve()
             in_repo = root.is_relative_to(repo)
-            for source in cnf.sources(root):
+            for source in cnf.sources(root, repo):
                 if in_repo:
                     source = source.relative_to(repo)
                 sources.add(source.as_posix())

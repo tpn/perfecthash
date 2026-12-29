@@ -103,6 +103,7 @@ def test_macros_and_compound_literals_are_not_functions() -> None:
     source = r"""
 #define RUN(X) do { Run(X); } while (0)
 #define ENTRY(X) { X, 0 }
+#define ZERO(T) (T) { 0 }
 #define CHECK(X) if (X) \
     { Run(); }
 
@@ -285,3 +286,61 @@ def test_checkout_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         assert cnf.check_source(
             text
         ), f"Remove clean file {rel} from the CNF legacy list"
+
+
+def test_routine_banner_and_iteration_macro() -> None:
+    source = r"""
+#define FOR_EACH_KEY \
+    for (Index = 0; Index < Count; Index++)
+
+ULONG
+Example(
+    _In_ ULONG Count
+    )
+/*++
+Routine Description:
+    Count keys.
+Arguments:
+    Count - Supplies the number of keys.
+Return Value:
+    The number of keys.
+--*/
+{
+    ULONG Index;
+
+    FOR_EACH_KEY {
+        Visit(Index);
+    }
+    return Count;
+}
+"""
+    assert not cnf.check_source(BANNER + source)
+    bad = source.replace("Return Value:", "Other:")
+    assert [v.rule for v in cnf.check_source(BANNER + bad)] == ["no-c-block-comments"]
+
+
+@pytest.mark.parametrize("body", [";", "\n    Next();"])
+def test_standalone_while_after_block(body: str) -> None:
+    source = BANNER + "if (Ready) { Run(); }\nwhile (More())" + body
+    assert [v.rule for v in cnf.check_source(source)] == ["braced-control-flow"]
+
+
+def test_target_source_directory_without_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "pyproject.toml", "")
+    _write(tmp_path, "LICENSE", "")
+    _write(tmp_path, "include/PerfectHash/PhTelemetry.h", CLEAN)
+    monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(tmp_path))
+    _write(tmp_path, "src/target/Platform.h", "int Bad;\n")
+    for result in (lint.run_cnf(), lint.run_cnf([tmp_path / "src"])):
+        assert not result.ok
+        assert result.details[0].startswith("src/target/Platform.h:1: [file-banner]")
+
+
+def test_external_audit_ignores_ancestor_names(tmp_path: Path) -> None:
+    target = _write(tmp_path, "vendor/checkout/Example.c", "int Value;\n")
+    for path in (target, target.parent):
+        result = lint.run_cnf([path])
+        assert not result.ok
+        assert "Example.c:1: [file-banner]" in result.details[0]

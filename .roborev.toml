@@ -39,8 +39,10 @@ Check touched .c and .h files, generated C templates and C-style CUDA kernels.
 - Put qualifiers, return type and function name on separate lines at column 0.
   Indent SAL parameters and the closing ) four spaces. Start the function body
   with { at column 0. Brace all control flow.
-- Limit lines to 80 columns. Use /*++ ... --*/ file banners and surround every
-  comment block with bare // lines. Avoid trailing and inline block comments.
+- Limit lines to 80 columns. Start with a /*++ ... --*/ file banner containing
+  Module Name: and Abstract:. Reserve other /*++ ... --*/ banners for structured
+  routine headers. Reject all other block comments and trailing comments.
+  Surround each // comment block with bare // lines.
 
 When generated-file code is touched, verify file-work ordering invariants stay
 intact, streams remain adjacent to their owning files, VC project entries stay
