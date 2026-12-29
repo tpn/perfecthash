@@ -21,6 +21,7 @@ To run both the CLI and the Python examples, use `python -m pip install tpn-perf
 in a Python 3.12+ environment. A tool installed with `uv tool` has its own Python
 environment, separate from the one your application imports from.
 
+::: {.table-responsive}
 | If you use… | Start here |
 |---|---|
 | Conda on Linux x86-64 | `mamba install -c perfecthash -c conda-forge perfecthash` ([RC label](install.qmd#sec-install-conda)) |
@@ -28,6 +29,7 @@ environment, separate from the one your application imports from.
 | Rust | `cargo add perfecthash` · [Rust bindings](api/rust.qmd) |
 | Native tools and SDK | [`install.sh` or `install.ps1`](install.qmd#sec-install-native) |
 | CMake with the 1.0 SDK | `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` |
+:::
 
 [Installation](install.qmd) covers release candidates, package availability
 and building from source. You can also try a table in the [browser](demo/index.qmd).
@@ -40,11 +42,13 @@ integer per line and build a table with one solver thread.
 ```bash
 printf '30\n10\n50\n20\n40\n' > Sample.txt
 mkdir -p out
-ph create "$PWD/Sample.txt" "$PWD/out" --maximum-concurrency 1
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
 ```
 
 In 1.0, `ph create` uses `Chm01` on the CPU with `XorShiftMultiplyRX` and
-`FastRange` by default. The text loader sorts the keys, so the first product
+`FastRange` by default. The example spells them out so the output name is
+predictable across builds. The text loader sorts the keys, so the first product
 by ID, `10`, has slot `0`. To inspect the native command without running it,
 append `--emit-c-argv`.
 

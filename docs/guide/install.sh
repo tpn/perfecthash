@@ -84,11 +84,13 @@ main() {
         if [[ -e $link || -L $link ]]; then
             old=$(readlink "$link") || fail "Refusing to replace $link."
             [[ $old == "$prefix/"*"/bin/$tool" && -f "${old%/bin/*}/.perfecthash-install" ]] ||
-                fail "Refusing to replace $link."
+                fail "Refusing to replace $link. Check the link and remove it if stale."
         fi
     done
 
     if [[ -f "$target/.perfecthash-install" ]]; then
+        [[ $(cat "$target/.perfecthash-install") == "$os-$arch" ]] ||
+            fail "Platform mismatch at $target. Use --prefix for a separate SDK."
         [[ -x "$target/bin/PerfectHashCreate" ]] ||
             fail "Incomplete install at $target. Uninstall this version first."
     else
@@ -112,7 +114,7 @@ main() {
         [[ $# == 1 && ( ${1##*/} == "perfecthash-$version-$os-$arch" ||
                         ${1##*/} == "perfecthash-$version-full-$os-$arch" ) &&
            -x "$1/bin/PerfectHashCreate" ]] || fail "Unexpected archive layout."
-        touch "$1/.perfecthash-install"
+        echo "$os-$arch" > "$1/.perfecthash-install"
         mv "$1" "$target"
     fi
 

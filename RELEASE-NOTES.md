@@ -130,7 +130,8 @@ and a C11 compiler, run the following in an empty directory.
 ```sh
 printf '30\n10\n50\n20\n40\n' > Products.txt
 mkdir -p out
-ph create "$PWD/Products.txt" "$PWD/out" --maximum-concurrency 1
+ph create "$PWD/Products.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
 table=Products_Chm01_XorShiftMultiplyRX_And
 cc -O3 -std=c11 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
 ./check
@@ -346,7 +347,7 @@ for the branch and compatibility policy.
   Measure host-to-device transfers separately when comparing a GPU
   kernel with an in-process CPU lookup.
 
-[Full comparison from v0.74.0 to v1.0.0](https://github.com/tpn/perfecthash/compare/v0.74.0...v1.0.0)
+[Full comparison since v0.74.0 on main](https://github.com/tpn/perfecthash/compare/v0.74.0...main)
 
 ## v0.72.2 - 2026-03-08
 

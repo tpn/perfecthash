@@ -27,6 +27,10 @@
     if (!$bin) { $bin = Join-Path $root 'bin' }
     $Prefix = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Prefix)
     $bin = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($bin)
+    # A custom launcher directory needs the absolute prefix in an ASCII .cmd.
+    if ($bin -ne (Join-Path $Prefix 'bin') -and $Prefix -match '[^\x00-\x7f]') {
+        throw 'For a non-ASCII install path, set PERFECTHASH_BIN_DIR to the bin directory under the prefix.'
+    }
     $base = $env:PERFECTHASH_BASE_URL
     if (!$base) { $base = 'https://github.com/tpn/perfecthash/releases' }
     $base = $base.TrimEnd('/')
@@ -102,6 +106,9 @@
     }
 
     if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        if ([IO.File]::ReadAllText($marker) -ne "windows-$arch") {
+            throw "Platform mismatch at $target. Use -Prefix for a separate SDK."
+        }
         if (!(Test-Path -LiteralPath (Join-Path $target 'bin\PerfectHashCreate.exe') -PathType Leaf)) {
             throw "Incomplete install at $target. Uninstall this version first."
         }
@@ -126,7 +133,7 @@
                 !(Test-Path -LiteralPath (Join-Path $folders[0].FullName 'bin\PerfectHashCreate.exe') -PathType Leaf)) {
                 throw 'Unexpected archive layout.'
             }
-            [IO.File]::WriteAllText((Join-Path $folders[0].FullName '.perfecthash-install'), '')
+            [IO.File]::WriteAllText((Join-Path $folders[0].FullName '.perfecthash-install'), "windows-$arch")
             [IO.Directory]::Move($folders[0].FullName, $target)
         } finally {
             Remove-Item -LiteralPath $stage -Recurse -Force

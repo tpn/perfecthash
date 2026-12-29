@@ -20,6 +20,7 @@ and your package manager before using a 1.0 feature. An unpinned install can
 still resolve to 0.74.0. On older wheels, run `uvx --from tpn-perfecthash ph --version`.
 :::
 
+::: {.table-responsive}
 | I want to… | Install |
 |---|---|
 | [Use Python or Scope Studio](#sec-install-python) | `python -m pip install tpn-perfecthash` |
@@ -29,6 +30,7 @@ still resolve to 0.74.0. On older wheels, run `uvx --from tpn-perfecthash ph --v
 | [Install the native tools and SDK](#sec-install-native) | `install.sh` on Linux or macOS, `install.ps1` on Windows |
 | [Link the installed SDK](#sec-install-cmake) | `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` |
 | [Enable CUDA or choose a smaller runtime](#sec-install-profiles) | Configure a source build with CMake |
+:::
 
 ## Python and `ph` {#sec-install-python}
 
@@ -71,6 +73,7 @@ mamba create -n ph-rc -c perfecthash/label/rc -c conda-forge perfecthash=1.0.0rc
 mamba run -n ph-rc ph --version
 ```
 
+::: {.table-responsive}
 | Package | Contents |
 |---|---|
 | `perfecthash` | `perfecthash-full` and `perfecthash-python` |
@@ -79,6 +82,7 @@ mamba run -n ph-rc ph --version
 | `perfecthash-online-rawdog-jit` | RawDog online runtime without LLVM |
 | `perfecthash-online-rawdog-and-llvm-jit` | Both RawDog and LLVM MCJIT |
 | `perfecthash-online-llvm-jit` | LLVM MCJIT only |
+:::
 
 Each native profile installs the same library names. Use separate environments
 to compare them.
@@ -154,18 +158,28 @@ The Windows x86-64 archive installs under
 `%LOCALAPPDATA%\PerfectHash\<version>`. Add
 `%LOCALAPPDATA%\PerfectHash\bin` to your user `Path` for new shells.
 
-To inspect the script and select a published candidate, use
+Windows PowerShell 5.1 can block saved `.ps1` files. To inspect the
+installer and select a published candidate, download the text first.
 
 ```powershell
-Invoke-WebRequest https://perfecthash.trent.me/install.ps1 -OutFile install.ps1
-Get-Content .\install.ps1
-.\install.ps1 -Version 1.0.0rc0 -DryRun
-.\install.ps1 -Version 1.0.0rc0
+$source = Invoke-RestMethod -UseBasicParsing https://perfecthash.trent.me/install.ps1
+$source
+```
+
+After reviewing the script, if you trust it and local policy allows it,
+run these commands in the same session. They use the text you inspected
+and leave the execution policy unchanged.
+
+```powershell
+$install = [scriptblock]::Create($source)
+& $install -Version 1.0.0rc0 -DryRun
+& $install -Version 1.0.0rc0
 ```
 
 Use `-Prefix DIR` to choose the parent directory. Run
-`.\install.ps1 -Version 1.0.0rc0 -Uninstall` with the same path settings
-to remove the candidate.
+`& $install -Version 1.0.0rc0 -Uninstall` with the same path settings
+to remove the candidate. If scripts are restricted, download the archive
+and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
 
 :::
 
@@ -179,18 +193,25 @@ The launchers expose `PerfectHashCreate`, `PerfectHashBulkCreate` and,
 where included, `PerfectHashLut6` and `PerfectHashR11`. Older releases
 can have fewer tools. To switch back, rerun the installer with the previous
 version and the same path settings. An existing managed copy is reused.
+If you share a home directory across architectures, use separate SDK and
+command directories for each platform. On Windows, keep the command
+directory at `<prefix>\bin` if the prefix contains non-ASCII characters.
 
+::: {.table-responsive}
 | Environment variable | Meaning |
 |---|---|
 | `PERFECTHASH_VERSION` | Release to install, for example `1.0.0rc0` or `v1.0.0rc0` |
 | `PERFECTHASH_INSTALL_DIR` | Parent of version directories |
 | `PERFECTHASH_BIN_DIR` | Directory for links or Windows launchers |
 | `PERFECTHASH_BASE_URL` | HTTPS mirror of `https://github.com/tpn/perfecthash/releases`, including the `latest` redirect and `download/` tree |
+:::
 
 ## Use an installed SDK from CMake {#sec-install-cmake}
 
 Save this as `CMakeLists.txt` beside the [quickstart's `main.c`](quickstart.qmd).
-The `OnlineCore` component selects the in-process runtime.
+The `OnlineCore` component selects the in-process runtime. With a pre-1.0 SDK that exports
+the target but lacks component discovery, omit `COMPONENTS OnlineCore`
+and keep the same link target.
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)
@@ -219,12 +240,14 @@ From a source checkout, choose the profile when configuring the **SDK**.
 The examples use CMake 3.20+, Ninja, Python 3 and C11/C++17 compilers. RawDog emits
 machine code on x86-64 or ARM64. For LLVM, use LLVM 15 or newer.
 
+::: {.table-responsive}
 | `PERFECTHASH_BUILD_PROFILE` | Choose it for |
 |---|---|
 | `full` (default) | Offline tools, online runtime, tests and optional CUDA or LLVM |
 | `online-rawdog-jit` | Embedding the RawDog runtime without LLVM |
 | `online-rawdog-and-llvm-jit` | Comparing RawDog and LLVM MCJIT |
 | `online-llvm-jit` | LLVM MCJIT without RawDog |
+:::
 
 ::: {.panel-tabset}
 
@@ -241,6 +264,11 @@ cmake --install build-rawdog
 ```
 
 ### Full CPU SDK
+
+The test suite builds generated projects as well as the SDK. Install a
+C++23 toolchain and Rust with Cargo for these tests, plus Make on Unix.
+To build only the SDK, pass `-DPERFECTHASH_ENABLE_TESTS=OFF` when
+configuring and skip the `ctest` step.
 
 ```bash
 cmake -S . -B build -G Ninja \

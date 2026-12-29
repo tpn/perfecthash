@@ -45,9 +45,9 @@ page-layout: full
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M19.5 2 5 18h10l-2 12 14-17H17z"/></svg>
     <span><strong>18–58 <small>µs</small></strong>Warm RawDog JIT compile</span>
   </a>
-  <a href="when-to-use.html#sec-when-to-use" title="50 million 64-bit keys on an RTX 5080 and a B300">
+  <a href="when-to-use.html#sec-when-to-use" title="Warm median construction times for 50 million 32-bit or 64-bit keys on RTX 5080 and B300">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 11h10v10H11zM10 2v4m6-4v4m6-4v4M10 26v4m6-4v4m6-4v4M2 10h4m-4 6h4m-4 6h4M26 10h4m-4 6h4m-4 6h4"/></svg>
-    <span><strong>430–948 <small>Mkeys/s</small></strong>CUDA build · 50M keys</span>
+    <span><strong>52–100 <small>ms</small></strong>CUDA build · 50M keys</span>
   </a>
 </div>
 <section class="ph-demo">
@@ -83,7 +83,8 @@ with build_table(products) as table:
 ```bash
 printf '30\n10\n50\n20\n40\n' > Sample.txt
 mkdir -p out
-ph create "$PWD/Sample.txt" "$PWD/out" --maximum-concurrency 1
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
 ph advise --list-presets
 ```
 

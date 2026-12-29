@@ -15,7 +15,8 @@ and rejects duplicates. Work in a fresh directory.
 ```bash
 mkdir -p out
 printf '30\n10\n50\n20\n40\n' > Sample.txt
-ph create "$PWD/Sample.txt" "$PWD/out" --maximum-concurrency 1
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
 table=Sample_Chm01_XorShiftMultiplyRX_And
 cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
 ./check
@@ -51,11 +52,13 @@ The positional arguments after the paths select the algorithm, hash, mask
 and maximum concurrency. Use `0` for the default worker budget. The mask
 argument remains `And` for all three layouts, including FastRange.
 
+::: {.table-responsive}
 | Layout | `ph create` in 1.0 | `PerfectHashCreate` |
 |---|---|---|
 | Two banks sized for the key count, supports zero | `--fast-range` (default) | `--UseFastRange` |
 | Two power-of-two banks, supports zero | `--bipartite` | `--UseBipartiteGraph` |
 | Classic power-of-two layout for nonzero keys | `--no-fast-range` | Omit both bank flags |
+:::
 
 See [hash functions](hash-functions.qmd) for the six supported choices and
 [table layouts](algorithms.qmd) for asymmetric banks. For GPU solving with
@@ -99,11 +102,13 @@ CMake, Make and Visual Studio projects. Native 64-bit `Chm01` targets compiled
 C and omits the language-specific C++ header, Rust, Python and CUDA outputs.
 That path does not support `--BinaryOnly` or runtime reload.
 
+::: {.table-responsive}
 | Native option | Effect |
 |---|---|
 | `--IndexOnly` (`ph create --index-only`) | Omit the value array and value operations from the multi-file C library. The standalone file retains exact lookup. |
 | `--BinaryOnly` (`ph create --binary-only`) | Write the table, its `:Info` metadata and CSV metrics. Skip the source and project files. |
 | `--NoFileIo` | Solve in memory without writing a table or source. Add `--DisableCsvOutputFile` to suppress CSV output. |
+:::
 
 Preserve the `:Info` metadata when copying a binary table. On NTFS it is an
 alternate data stream that an archiver can discard. Rebuild 0.74.0 tables
@@ -201,6 +206,7 @@ Use a directory with one `.keys` file per table. This example sets the same
 ```bash
 mkdir -p bulk-out
 ph bulk-create "$PWD/keys" "$PWD/bulk-out" \
+  --hash-function XorShiftMultiplyRX --fast-range \
   --maximum-concurrency 1 --max-solve-attempts 128
 ```
 

@@ -87,11 +87,15 @@ a stream of keys. It needs a batch long enough to look 32 keys ahead.
 
 ### Building and probing on the GPU
 
-For 50 million 64-bit keys, the [GPU benchmark](benchmarks/index.qmd)
-measured CompactPilot construction at 430.4 million keys/s on an RTX 5080
-and 948 million keys/s on a B300. The index used 2.67 bits/key. In the
-same RTX 5080 construction comparison, PHOBIC-GPU reached 86.3 million
-keys/s and GpuRecSplit reached 33.5 million keys/s.
+In the [CUDA construction study](https://github.com/tpn/perfecthash/pull/149),
+CompactPilot built an index for 50 million keys in **81.72–100.22 ms on
+RTX 5080** and **52.45–68.52 ms on B300**. These are warm medians for
+32-bit and 64-bit keys in host and device buffers. They include temporary
+workspace and transfers. The index used about 2.67 bits/key. Adding the
+optional slot-to-row array costs another four bytes per key. See the
+[release article](blog/perfecthash-1-0/index.qmd#cuda) for the timing
+boundaries and the [benchmark browser](benchmarks/index.qmd) for separate
+comparisons with PHOBIC-GPU and GpuRecSplit.
 
 For a [GPU join](examples-databases.qmd), include the cost of moving
 columns and preparing verification keys. A [device view](cuda-gpu.qmd)

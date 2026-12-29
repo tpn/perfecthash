@@ -47,12 +47,14 @@ Look at the tree on the right. Start at `R0`, put a zero there and walk
 down the path. At every step we know one end of the edge and the sum we
 want, so a subtraction gives the value at the other end.
 
+::: {.table-responsive}
 | Key | Row wanted | Value already known | Value to write |
 |---:|---:|---|---|
 | 0 | 0 | `R0 = 0` | `L0 = 0 − 0 = 0` |
 | 16 | 1 | `L0 = 0` | `R2 = 1 − 0 = 1` |
 | 32 | 2 | `R2 = 1` | `L1 = 2 − 1 = 1` |
 | 48 | 3 | `L1 = 1` | `R4 = 3 − 1 = 2` |
+:::
 
 That's the whole assignment. Once the table exists, both addresses for
 key `32` are known independently. Load `L1` and `R2` in parallel, add
@@ -143,12 +145,14 @@ On real binaries the graph has thousands of opportunities to form a
 cycle. The [seed experiments](../../hash-functions.qmd) make the effect
 visible in the fraction of attempts that produce a usable graph.
 
+::: {.table-responsive}
 | Input | Hash and layout | Successful attempts |
 |---|---|---:|
 | `HologramWorld`, 31,016 keys | `MultiplyShiftRX`, classic `And` | 0.00299% |
 | Same keys | `XorShiftMultiplyRX`, symmetric `FastRange` | 26.85% |
 | `msedge`, 283,263 keys | `XorShiftMultiplyRX`, classic `And` | 58.10% |
 | Same keys | `XorShiftMultiplyRX`, symmetric `FastRange` | 25.25% |
+:::
 
 The first pair changes **both** hash and layout. At independent success
 probability $p$, a search takes $1/p$ attempts on average. On those
@@ -167,12 +171,14 @@ separate user CPU time accumulated across threads from elapsed time.
 First came `sys32`, a directory of 13,637 key files. None of these four
 runs grew a table during the search.
 
+::: {.table-responsive}
 | Build and hash | Attempts | User CPU (s) | Elapsed (s) |
 |---|---:|---:|---:|
 | `v0.42-PGO`, `MultiplyShiftR` | 744,723 | 436.23 | 34.04 |
 | `v0.74.0`, `MultiplyShiftRX` | 276,396 | 85.19 | 21.01 |
 | December 2026, `MultiplyShiftRX` | 165,198 | 38.79 | 8.20 |
 | December 2026, `XorShiftMultiplyRX` with `FastRange` | 56,665 | 4.82 | 6.94 |
+:::
 
 **90.5×** is the ratio of user CPU times from the 2020 `v0.42-PGO`
 baseline to the last row. Elapsed time improved **4.9×**. The process
@@ -184,12 +190,14 @@ The second experiment, `set1`, put 24 difficult tables in front of
 different hashes. One input, `msedge`, exhausted the time budget for
 `MultiplyShiftR`.
 
+::: {.table-responsive}
 | Hash | Solved | Attempts | User CPU (s) |
 |---|---:|---:|---:|
 | `MultiplyShiftR` | 23/24 | 213,635 | 229.25 |
 | `Mulshrolate4RX` | 24/24 | 587 | 5.80 |
 | `XorShiftMultiplyRX` | 24/24 | 134 | 0.80 |
 | `MultiplyXorShiftMultiplyRX` | 24/24 | 92 | 0.55 |
+:::
 
 Dividing 229.25 by 0.55 gives **417×**. That's CPU time spent by a
 timed-out run divided by the time to finish all 24 with the **two-multiply**
@@ -291,11 +299,13 @@ nanoseconds per key. Each column uses the same 31,016 uniformly distributed
 32-bit members. These are medians of nine samples of eight passes each,
 after warmup, at [`ca03b8cc`](https://github.com/tpn/perfecthash/commit/ca03b8ccd5edf35497c3cecf240fe3545202e1de).
 
+::: {.table-responsive}
 | CPU and logical width | `MultiplyShiftRX` classic | `XorShiftMultiplyRX` classic | `XorShiftMultiplyRX` FastRange |
 |---|---:|---:|---:|
 | EPYC 9575F, Linux, AVX2 ×8 | 0.417 | 0.423 | 0.458 |
 | EPYC 9575F, Linux, AVX-512 ×16 | 0.431 | 0.440 | 0.462 |
 | Apple M1, macOS, NEON ×8 | 0.472 | 0.517 | 0.568 |
+:::
 
 The [EPYC](https://github.com/tpn/perfecthash-benchmarks/blob/105a95dfd4341cbdbcf46af59c835b8178fee45d/data/amd-epyc-9575f/tpn/20261218-linux-x86_64-ca03b8cc/results.csv)
 and [M1](https://github.com/tpn/perfecthash-benchmarks/blob/105a95dfd4341cbdbcf46af59c835b8178fee45d/data/apple-m1/tpn/20261218-macos-arm64-ca03b8cc/results.csv)
@@ -333,11 +343,13 @@ stock `CompactPilot` time by AES time. Each cell summarizes three fixtures
 and four sizes from 100,000 to 50 million keys, seven timed passes per
 case on one pinned thread with D32. A ratio above one favors AES.
 
+::: {.table-responsive}
 | CPU, Linux | 64-bit slots | 128-bit slots | 128-bit exact hits |
 |---|---:|---:|---:|
 | Xeon E5-2698 v4 | 1.041× | 1.518× | 1.183× |
 | Cortex-X925 | 1.051× | 2.803× | 1.554× |
 | Threadripper PRO 7975WX | 0.951× | 1.188× | 1.181× |
+:::
 
 The 128-bit comparison includes the change in projection. On the
 Threadripper the stock mapping still wins for 64-bit slots. Rebuild
@@ -411,11 +423,13 @@ offer three choices. Latencies below count clock intervals after accepting
 the input. A pipelined design can accept new inputs before the first
 result comes back.
 
+::: {.table-responsive}
 | Circuit | Input contract | Result latency |
 |---|---|---:|
 | Generated `Chm01` | 32-bit keys, optional `CHECK_KEY` | 2–4 clocks |
 | `PerfectHashLut6` | Known members only, power-of-two count from 2 to 8,192 | 1 clock |
 | `PerfectHashR11` | Two lanes of keys with their upstream seeded hashes, up to 32,440 keys | 12 clocks |
+:::
 
 `LUT6` uses logic alone to split the set into balanced groups.
 `R11` uses pilots and byte dot products, then checks the original key.

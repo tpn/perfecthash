@@ -9,6 +9,7 @@ and [tag the tested commit](#sec-testing-release-steps).
 
 `ph dev` groups the maintenance tools that used to be loose scripts. Run them from a checkout with `uv run ph dev <command>`. The implementation is in `python/perfecthash/dev/`.
 
+::: {.table-responsive}
 | Command | Purpose |
 |---|---|
 | `lint` | Run fast tree-wide or `--staged` style, `tsa`, `raw-c-strings`, Python/JS/Rust and hygiene checks (`--fix` formats in place). |
@@ -21,6 +22,7 @@ and [tag the tested commit](#sec-testing-release-steps).
 | `build-wasm` | Build and verify the WebAssembly runtime and SDK assets. |
 | `gen-message-table` | Embed the binary message table in C for non-Windows builds. |
 | `gen-rawdog-header` | Embed an assembled RawDog blob in a C header. |
+:::
 
 ### `ph dev lint`, `pre-commit` and `install-hooks` {#sec-dev-lint}
 
@@ -33,7 +35,7 @@ uv run ph dev install-hooks [--check] [--force]
 `ph dev lint` runs the fast preflight checks that gate both local commits and CI builds:
 
 - `tsa` multiline `#define` backslash alignment across tracked C, C++ and CUDA files (excluding vendored `examples/sqlite-online-jit/sqlite/`).
-- `raw-c-strings` byte-for-byte parity across all 28 `src/PerfectHash/*_RawCString.h` headers and their source templates.
+- `raw-c-strings` byte-for-byte parity across all `src/PerfectHash/*_RawCString.h` headers and their source templates.
 - `filework-order` contiguity and stream-ordering invariants in `src/PerfectHash/PerfectHashFileWork.h`.
 - `ruff`, `black` and strict `mypy` on the Python package and helper scripts, plus Python syntax checks across `tests/` and `examples/`.
 - JavaScript/ESM syntax checks (`node --check`), `cargo fmt --check` when Cargo and `rustfmt` are installed, JSON/YAML config validation, Conda staged-recipe script parity, and merge-conflict or removed-header hygiene checks.
@@ -56,7 +58,7 @@ Aligns the continuation backslashes of multiline `#define` directives in C, C++ 
 uv run ph dev raw-c-strings [--check] [--format text|json]
 ```
 
-Regenerates or checks all 28 `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
+Regenerates or checks all `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
 
 ### `ph dev cfg-rvas` {#sec-dev-cfg-rvas}
 
@@ -100,6 +102,7 @@ Both turn a binary file into a C byte array. For the first, `INPUT_DBG` is the b
 
 ## `ph docs`: documentation tools {#sec-dev-ph-docs}
 
+::: {.table-responsive}
 | Command | Purpose |
 |---|---|
 | `ph docs inventory [--surface S] [--out FILE]` | Emit a JSON inventory of a public surface. `S` is `all`, `c_headers`, `errors`, `flags`, `etw`, `python`, `wasm` or `rust`. |
@@ -108,6 +111,7 @@ Both turn a binary file into a C byte array. For the first, `INPUT_DBG` is the b
 | `ph docs check [--output DIR]` | Verify a rendered site. |
 | `ph docs sync` | Regenerate the advisor and research data without rendering. |
 | `ph docs stage-assets` | Stage, split, restore or upload research PDFs and exhibits. |
+:::
 
 `ph docs build` needs `quarto`, `clang`, `wasm-ld` and `node`. The default output is `docs/guide/_site`.
 
@@ -119,6 +123,7 @@ The inventories are parsed from source: C headers with their SAL annotations and
 
 ### Configure and build {#sec-testing-build}
 
+::: {.table-responsive}
 | Configure preset | Build directory | Contents |
 |---|---|---|
 | `ninja-multi` | `build/` | Default: full profile, RawDog and LLVM, tests. |
@@ -128,6 +133,7 @@ The inventories are parsed from source: C headers with their SAL annotations and
 | `ninja-multi-online-rawdog-and-llvm-jit` | `build-online-rawdog-and-llvm-jit/` | Online library with both backends. |
 | `ninja-multi-online-llvm-jit` | `build-online-llvm-jit/` | Online library with LLVM only. |
 | `ninja-multi-macos-x86_64` | `build-macos-x86_64/` | Cross-build for Intel macOS. |
+:::
 
 Build presets pair a configure preset with a configuration: `ninja-debug`, `ninja-release`, `ninja-full-release`, and one `-release` preset per online profile.
 
@@ -147,6 +153,7 @@ cmake --build build-cpu --parallel
 ctest --test-dir build-cpu --no-tests=error --output-on-failure
 ```
 
+::: {.table-responsive}
 | CMake option | Default | Effect |
 |---|---|---|
 | `PERFECTHASH_BUILD_PROFILE` | `full` | `full`, `online-rawdog-jit`, `online-rawdog-and-llvm-jit` or `online-llvm-jit`. |
@@ -159,11 +166,13 @@ ctest --test-dir build-cpu --no-tests=error --output-on-failure
 | `PERFECTHASH_ENABLE_GBENCH` | `OFF` | Google Benchmark mode for `perfecthash_benchmarks`. |
 | `PERFECTHASH_ENABLE_PGO_GENERATE`, `PERFECTHASH_ENABLE_PGO_USE`, `PERFECTHASH_PGO_DIR` | `OFF` | Profile-guided optimization. |
 | `PERFECTHASH_ENABLE_PENTER` | `OFF` | Function-entry hooks for the ETW function-entry events on Windows. |
+:::
 
 To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CUDA_COMPILER=NOTFOUND` and `CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit=ON` in the cache, and keep them set through CTest so nested builds inherit them.
 
 ### Test suites {#sec-testing-suites}
 
+::: {.table-responsive}
 | Suite | Runner | Command | Covers |
 |---|---|---|---|
 | Fast unit tests | CTest label `fast` | `ctest --preset ctest-fast-release` | GoogleTest binary `perfecthash_unit_tests` and other quick checks. Run this on every change. |
@@ -175,6 +184,7 @@ To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CU
 | WebAssembly | Node test runner | `uv run ph dev build-wasm` | Parity across the three WebAssembly lookup paths, then `wasm/tests/wasm-sdk.test.mjs`. |
 | Rust | Cargo | `cargo +stable test --workspace` in `rust/` | `perfecthash-sys` and `perfecthash`. CI also runs `fmt --check`, `clippy -D warnings` and `doc`. |
 | UI | Playwright | `npm run test:e2e` in `ui/` | The table-creation web UI. |
+:::
 
 ### Python {#sec-testing-python}
 
@@ -230,17 +240,20 @@ The workspace in `rust/` has two crates. [`perfecthash-sys`]{.ph-term-tip data-p
 
 `perfecthash-sys` vendors the native sources so it can build from crates.io. `rust/scripts/stage-vendor.py` copies them from Git `HEAD` into `rust/perfecthash-sys/vendor`. Run `python3 scripts/stage-vendor.py --package` from `rust/` before publishing. Uncommitted native changes are not staged, because the script reads from Git.
 
-### What is not covered {#sec-testing-gaps}
+### Coverage and gaps {#sec-testing-gaps}
 
+::: {.table-responsive}
 | Area | Current state |
 |---|---|
-| Free-threaded Python | No test or CI job runs a free-threaded interpreter. The package requires Python 3.12 or later and makes no claim about `3.13t`. |
-| The documentation front end | `wasm/tests/url-state-and-tooltips.test.mjs` tests the tab-state and tooltip scripts, and no runner invokes it yet. Run it by hand with `node --test`. Playwright is an optional `docs` extra in `pyproject.toml`, and the only Playwright suite today is the UI's. |
+| Free-threaded Python | Linux CI runs the Python tests on 3.14t with `-X gil=0`. Check the interpreter and GIL mode explicitly when reproducing a failure. |
+| The documentation front end | The docs workflow runs `node --test wasm/tests/url-state-and-tooltips.test.mjs` and the Python WASM tests. Check layout, navigation and the live demo in a browser when changing the site. |
 | Windows commands in this guide | The ETW recipes and WinDbg commands are documented from the manifest, the build rules and the tools' documented behavior. Verify them on your Windows version. |
 | GPU hardware variety | CUDA tests run on whatever device the machine has. Fallback kernel paths are exercised only when you set the `PH_FORCE_CUDA_*` variables. |
+:::
 
 ### Environment variables {#sec-testing-env}
 
+::: {.table-responsive}
 | Variable | Effect |
 |---|---|
 | `PERFECT_HASH_ONLINE_MAX_CONCURRENCY` | Caps solver threads for online table creation. |
@@ -253,6 +266,7 @@ The workspace in `rust/` has two crates. [`perfecthash-sys`]{.ph-term-tip data-p
 | `PERFECT_HASH_KEEP_OS_QOS` | Same as `--keep-os-qos` for the benchmark. |
 | `PERFECTHASH_PREFIX` | Install prefix for Python's native discovery. |
 | `PERFECTHASH_RESEARCH_CACHE`, `PERFECTHASH_PDFS_DIR` | Locations for research assets used by the docs build. |
+:::
 
 ## Review loop {#sec-testing-review}
 
@@ -306,12 +320,14 @@ Code that parses untrusted bytes at run time is a different case. The [PhDict]{.
 
 ### Build profiles {#sec-testing-profiles}
 
+::: {.table-responsive}
 | Profile | Contents |
 |---|---|
 | `full` | CLI executables and the full online and JIT set. |
 | `online-rawdog-jit` | The online library with RawDog. |
 | `online-rawdog-and-llvm-jit` | The online library with RawDog and LLVM. |
 | `online-llvm-jit` | The online library with LLVM and no RawDog. |
+:::
 
 Artifact names include the profile, for example `perfecthash-1.0.0-full-linux-x86_64.tar.gz`. Python packaging targets the `full` profile only.
 
@@ -319,6 +335,7 @@ Artifact names include the profile, for example `perfecthash-1.0.0-full-linux-x8
 
 `conda/recipe/` builds six outputs on Linux:
 
+::: {.table-responsive}
 | Package | Contents |
 |---|---|
 | `perfecthash` | Meta package: `perfecthash-full` plus `perfecthash-python`. |
@@ -327,6 +344,7 @@ Artifact names include the profile, for example `perfecthash-1.0.0-full-linux-x8
 | `perfecthash-online-rawdog-jit` | RawDog only. |
 | `perfecthash-online-rawdog-and-llvm-jit` | RawDog and LLVM. |
 | `perfecthash-online-llvm-jit` | LLVM only. |
+:::
 
 The four native outputs share header, library and CMake configuration paths. Install one per environment. Each native output uses the conda toolchain's `CMAKE_ARGS`, disables `-march=native` and builds in its own directory. Only LLVM-backed outputs need `llvmdev` and `llvm`.
 
@@ -356,11 +374,13 @@ alone does not establish that a package was uploaded.
 
 The `full` profile ships wheels for the distribution `tpn-perfecthash`. The import name is `perfecthash`. Native libraries and CLI executables are bundled under `perfecthash/_native/`. The binding uses `ctypes`, so the wheel tag is `py3-none` and one wheel per platform serves every supported interpreter.
 
+::: {.table-responsive}
 | Target | Wheel platform | Repair tool |
 |---|---|---|
 | Linux x86-64 and Arm64 | `manylinux_2_28_x86_64`, `manylinux_2_28_aarch64` | auditwheel |
 | macOS 14 or later, Intel and Apple Silicon | `macosx_14_0_x86_64`, `macosx_14_0_arm64` | delocate |
 | Windows x64 | `win_amd64` | delvewheel |
+:::
 
 Linux wheels are built in the matching PyPA container. To reproduce on a Linux Docker host:
 
@@ -406,11 +426,13 @@ include them.
 
 ### API stability tiers {#sec-testing-stability}
 
+::: {.table-responsive}
 | Tier | Compatibility commitment |
 |---|---|
 | Core 1.x | Preserve the documented public C API and ABI and Python table API across 1.x releases. Exercise existing clients against the candidate, including exact misses and error returns. |
 | Rust 0.1 | `perfecthash` and `perfecthash-sys` have their own versions. Record the crate and SDK versions separately. Check the [Rust API](../api/rust.qmd) when upgrading. |
 | Internal tooling | `FunctionHook`, `PhTelemetry` and `PerfectHashAlgebraic` can change with the tools that use them. Build these targets and their consumers from the same revision. |
+:::
 
 The [upgrade notes](https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md#upgrading-from-0740)
 cover the transition from 0.74.0. Test saved tables and dynamically loaded
@@ -424,12 +446,14 @@ packaging and documentation fixes, `1.Y.0` for features and other
 backward-compatible user-visible additions, and `2.0.0` for a breaking
 API or ABI change.
 
+::: {.table-responsive}
 | Destination | First candidate | Final |
 |---|---|---|
 | Git tag and GitHub release | `v1.0.0rc0`, prerelease | `v1.0.0`, stable |
 | Wheel and Conda version | `1.0.0rc0` | `1.0.0` |
 | npm version and distribution tag | `1.0.0-rc.0`, `next` | `1.0.0`, `latest` |
 | Numeric CMake project version | `1.0.0` | `1.0.0` |
+:::
 
 Use three numeric components without leading zeros for new releases.
 The numeric CMake version alone cannot identify a candidate. Supply the
@@ -453,8 +477,11 @@ names. A checkout can have more than one tag pointing at the same commit.
    ```
 
    Inspect the rendered body, then move `candidate.md` out of the
-   checkout. Keep the cumulative comparison against `v0.74.0`. Check
-   that the full curated sections fit without a per-commit dump.
+   checkout. Keep the cumulative comparison against `v0.74.0`. Verify the
+   complete curated sections appear and the body stays below 125,000
+   characters. If the preview includes the full commit history, update
+   the release helper before tagging. For this release it should include
+   a commit count and comparison link instead.
 
 2. **Tag and qualify.** Once approved, run
    `ci/cut-release.sh --version 1.0.0rc0 --push`. Verify the annotated
@@ -471,7 +498,8 @@ names. A checkout can have more than one tag pointing at the same commit.
    qualification. Leave published tags and artifacts intact.
 
 4. **Prepare the final commit.** Review the delta from the last candidate.
-   Give the notes a dated `v1.0.0` heading and reset `Unreleased`.
+   Give the notes a dated `v1.0.0` heading, point the comparison at
+   `v0.74.0...v1.0.0` and reset `Unreleased`.
    Set `CITATION.cff` to `1.0.0` and the actual local release date. Remove
    the prior archive identifier and validate with `cffconvert --validate`.
    Publish the metadata on the release branch and `main`. Verify the
@@ -515,6 +543,7 @@ Content addressing means a file is uploaded once and never changes. To add a pap
 
 Run the checks that match your change:
 
+::: {.table-responsive}
 | Change | Check |
 |---|---|
 | Any change | `uv run ph dev lint` and `ctest --preset ctest-fast-release` pass. |
@@ -523,5 +552,6 @@ Run the checks that match your change:
 | New status codes | They are regenerated on Windows and committed with the `.mc` change. |
 | New public symbols | They are documented, and `ph docs check-api` passes. |
 | Guide pages | Run `uv run ph docs build` and `uv run ph docs check`. Verify the root `install.sh` and `install.ps1` files match their sources and the [release article](../blog/perfecthash-1-0/index.qmd) opens. |
+:::
 
 Finish with the Roborev matrix gate, within the three-round cap.
