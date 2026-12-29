@@ -52,6 +52,8 @@
 - [CLI Flag, Header, and Error Reference](https://perfecthash.trent.me/reference.html)
 - [Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation](https://perfecthash.trent.me/glossary.html)
 - [C API: Generated Tables and the Core COM ABI](https://perfecthash.trent.me/api/c-compiled-and-com.html)
+- [Choosing a graph solver in C](https://perfecthash.trent.me/api/c-core.html)
+- [CUDA construction from C](https://perfecthash.trent.me/api/c-cuda.html)
 - [C API: `PhDict.h` and `PhString.h`](https://perfecthash.trent.me/api/c-dict-and-string.html)
 - [C API: `PerfectHashOnlineJit.h`](https://perfecthash.trent.me/api/c-online-jit.html)
 - [C API: `PerfectHashOnlineRawdog.h`](https://perfecthash.trent.me/api/c-online-rawdog.html)
@@ -4764,6 +4766,102 @@ End:
 Output: `16 unique indexes, 53 -> 15`. The keys are ascending and the default order sorts them, so 53 is rank 15.
 
 The same program through the opaque-handle header is the [scalar Rawdog example](https://perfecthash.trent.me/api/c-online-rawdog.html#sec-rawdog-example-scalar): four calls, no vtables, no shim struct, no reference counts. Prefer it unless you need a method that only this ABI has.
+
+---
+
+# Choosing a graph solver in C (https://perfecthash.trent.me/api/c-core.html)
+
+# Choosing a graph solver in C {#sec-api-c-core}
+
+Use [`PERFECT_HASH_TABLE::Create`](https://perfecthash.trent.me/api/c-compiled-and-com.html#sec-com-table) to create a table for later loading or code generation. Choose `PerfectHashChm01AlgorithmId` for a CPU solve or `PerfectHashChm02AlgorithmId` for a CUDA solve. Both return the input ordinal for each member. A result for any other key needs a separate membership check.
+
+| Input or constraint | Selection |
+|---|---|
+| A CPU-only installation | Chm01. The CUDA plugin can be absent. |
+| A CUDA device and a table that must reload on the CPU | Chm02 with a supported hash and a positive `CuConcurrency`. The table uses the same assigned array format as Chm01. |
+| An existing CUDA stream and device buffers | [Link64](https://perfecthash.trent.me/api/c-cuda.html#sec-api-link64). The caller owns the seeds, buffers and stream. |
+| A fixed first multiplier search for classic `MultiplyShiftRX` | `UseFixedSeed1Contraction`. This selects the separate classic search. |
+
+## Selecting a bank layout {#sec-api-c-core-banks}
+
+Set `UseFastRange` or `UseBipartiteGraph` in `PERFECT_HASH_TABLE_CREATE_FLAGS` for two disjoint vertex banks. A key can be zero in either layout. In a classic graph, equal endpoints reject the draw. The [flag reference](https://perfecthash.trent.me/api/cli-flags.html#sec-cli-flags) describes the table size and seed controls.
+
+For a first-winner search, Chm02 normally tries two independent draws before it considers reusing a bank. Each subsequent draw still consumes one attempt. Save the winning seed words and both bank sizes to replay the winner. An attempt number alone cannot reconstruct a reused bank. Explicit seeds, raw draws, weighted masks, ranked searches and sharded searches keep their own schedules.
+
+A `TableCreateParameterKeysSubsetId` value in `PERFECT_HASH_TABLE_CREATE_PARAMETERS` supplies hot key **values** as an array of 32-bit words. Keep the array valid throughout creation. In a two-bank Link64 solve, each tree containing a requested first-bank vertex gives the smallest such vertex value zero. On the first eligible `MultiplyShiftRX` draw the solver also tries a monotone first multiplier. It retains the normal multiplier when the ordered keys would crowd too few buckets. Both choices preserve the stored hash function and member ordinals. A profiled assignment can have different bytes from an unprofiled one.
+
+For an unprofiled file-backed solve, Link64 chooses the same zero as Chm01 graph implementation 3. Compare the assigned payload with matching keys, layout, width, vertex counts and seeds. The metadata includes solver-specific timing. Ranked Link64 searches use the same roots with or without file output. An in-memory first-winner solve can use a different free root. [CUDA internals](https://perfecthash.trent.me/dev/cuda-internals.html#sec-cuda-link64) explains the selection and fallback paths.
+
+---
+
+# CUDA construction from C (https://perfecthash.trent.me/api/c-cuda.html)
+
+# CUDA construction from C {#sec-api-c-cuda}
+
+Link the CUDA plugin `PerfectHash::PerfectHashCuda` to construct a table in caller-owned buffers. Use [Chm02](https://perfecthash.trent.me/api/c-core.html#sec-api-c-core) for automatic retries and file output. Use a [CUDA device view](https://perfecthash.trent.me/api/cpp-and-cuda.html#sec-api-cuda-device-view) to query a table in a kernel.
+
+## Solve one graph with Link64 {#sec-api-link64}
+
+Include `<PerfectHash/PerfectHashCudaLink64.h>`. Zero-initialize a `PH_CU_LINK64_REQUEST`, set `SizeOfStruct` to its size and select a supported `HashFunctionId`. Use the same key order for construction and verification.
+
+```c
+HRESULT
+PhCuLink64Solve(
+    _In_ PPH_CU_LINK64_REQUEST Request,
+    _Out_ PPH_CU_LINK64_STATUS Status
+    );
+```
+
+| Field | Contract |
+|---|---|
+| `Layout` | `PH_CU_LINK64_LAYOUT_CLASSIC_POW2` uses a single space of at most `PH_CU_LINK64_MAX_SIGNED_VERTICES`. `PH_CU_LINK64_LAYOUT_BIPARTITE_POW2` uses equal banks. `PH_CU_LINK64_LAYOUT_FAST_RANGE` uses explicit sizes. |
+| `NumberOfKeys`, `Keys` | From 1 through `INT32_MAX` distinct 32-bit input words, readable on the device. |
+| `NumberOfVertices`, `Bank1Vertices` | Total vertex count and first bank size. Use zero for the latter in a single space. |
+| `VertexMask` or `Bank2Vertices` | For power-of-two layouts use the in-bank mask. For FastRange supply the remaining vertex count in the same union. |
+| `Seeds` | Up to `PH_CU_LINK64_MAX_SEEDS` words in hash order. The final shift must keep each endpoint in its bank. |
+| `AssignedMask`, `AssignedBytes`, `Assigned` | A low-bit mask covering all ordinals and fitting the element width. Provide one writable 2- or 4-byte element per vertex. |
+| `Link` | One writable, naturally aligned 64-bit word per vertex. Scratch contents change during the solve. |
+| `Status` field | A separate writable device `PH_CU_LINK64_STATUS`. The function's output parameter receives the host copy. |
+| `Stream`, `MultiprocessorCount`, `ThreadsPerBlock`, `MinimumKeysPerThread` | A borrowed CUDA stream, or null for the default stream. Zero launch parameters select defaults. |
+| `Flags`, `Scratch` | Combine the flags below. Leave scratch null unless the degree-one pass needs it. |
+| `Partitions` | Optional borrowed partition set for contracted retries. Its stream must match the request. |
+
+`PH_CU_LINK64_FLAG_VERIFY` checks each member's ordinal. Set `PH_CU_LINK64_FLAG_LINK_IS_CLEAR` only when all forest words are already zero. With `PH_CU_LINK64_FLAG_PRESTRIP`, supply two bitmaps of `ceil(NumberOfVertices / 32)` words each in `Scratch`. This optimization can change the chosen assignment.
+
+`PH_CU_LINK64_FLAG_HOST_ADDRESSABLE` permits a synchronous host solve at or below `PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS` after the stream drains. Keys, links and assigned storage must also be accessible to the host. `PhCuLink64SolveHost(Request)` runs the serial reference directly and ignores the degree-one optimization. `PhCuLink64HashKey(Request, Key, Vertex1, Vertex2)` writes the two endpoints and returns false for an unsupported hash.
+
+`S_OK` publishes the assigned array. A self-loop or cycle returns `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` or `PH_E_GRAPH_CYCLIC_FAILURE`. Retry with new seeds. A failed ordinal check returns `PH_E_TABLE_VERIFICATION_FAILED`. Invalid dimensions or shifts can return `E_INVALIDARG`. The status fields `Abort` and `VerifyFailures` describe the device verdict. An ordinal is meaningful only for a member.
+
+### Queue work or screen candidates {#sec-api-link64-submit}
+
+`PhCuLink64Submit(Request)` queues `PhCuLink64SubmitBuild` and `PhCuLink64SubmitResolve` on the request stream. Call `PhCuLink64Collect(Request, Status)` to wait for that stream and read the verdict. The split calls also accept the request pointer individually. Keep every referenced buffer alive and free from conflicting writes until queued work finishes, including after a partial submission error.
+
+Use `PhCuLink64ScreenMaximumVertices()` to check the single-block capacity. Zero means unavailable. A `PH_CU_LINK64_SCREEN` takes the graph shape, keys, stream, device status and `NumberOfCandidates` rows of `PH_CU_LINK64_MAX_SEEDS` words in `SeedTable`. Provide one writable word per candidate in `Verdicts`. `PhCuLink64Screen(Screen, Status)` waits and returns the lowest passing row in `Winner`, or `PH_CU_LINK64_SCREEN_NO_WINNER`. For asynchronous use, pair `PhCuLink64SubmitScreen(Screen)` with `PhCuLink64CollectScreen(Screen, Status)`.
+
+### Reuse the first bank {#sec-api-link64-retry}
+
+Include `<PerfectHash/PerfectHashCudaLink64Contraction.h>` for two-bank graphs without prestripping.
+
+1. Call `PhCuLink64ContractPrepare(Request, &State)` once. Only `S_OK` transfers an opaque state to the caller. On `S_FALSE`, try this draw directly and choose a fresh first bank for the next attempt.
+2. Call `PhCuLink64ContractBuild(State, Request, Status)` for each second bank. Keep the context, stream, partitions, keys, dimensions, hash and first-bank seeds fixed. Seed2 and Seed5 may change, along with byte three of Seed3, or byte two for `MultiplyShiftR`. Bytes are numbered from one, least significant first.
+3. On `S_OK`, submit the resolve with the same buffers and collect its verdict. Destroy the single-caller state with `PhCuLink64ContractDestroy(State)` in its original context on every exit.
+
+The regression in `tests/CudaLink64ContractionTest.cu` compares each successful retry with both direct GPU construction and the serial host reference.
+
+## Place the buffers {#sec-api-cu-locality}
+
+Include `<PerfectHash/PerfectHashCudaLocality.h>`. `PhCuLocalityQuery(DeviceOrdinal, Info)` fills a `PH_CU_LOCALITY_INFO`. A negative `HostNumaNode` means host placement is unknown. `PhCuLocalityUseHost(Info, NumberOfKeys)` selects coherent access for nonempty inputs up to `PH_CU_COHERENT_MAXIMUM_KEYS` (16,384). It does not make an arbitrary pointer device-accessible.
+
+| Operation | Ownership and fallback |
+|---|---|
+| `PhCuLocalityBindThread(Info)` | Narrows affinity within the allowed CPUs. `S_FALSE` leaves it unchanged. |
+| `PhCuLocalityAllocateHost(Info, Bytes, Flags, Address)` | `PH_CU_HOST_FLAG_BIND` prefers a CPU-bearing node near the PCI device and allows spillover under memory pressure. `PH_CU_HOST_FLAG_PREFAULT` touches the pages. `PH_CU_HOST_FLAG_HUGE_PAGES` requests large pages. On `S_FALSE` the allocation succeeded without a node preference. Pair both success statuses with `PhCuLocalityFreeHost(Address, Bytes)`. |
+| `PhCuPartitionCreate(DeviceOrdinal, RequestedPartitions, Flags, Set)` | Requires the device primary context. Zero requests one partition per domain. `PH_CU_PARTITION_FLAG_FORCE` permits a count-based split. The `PH_CU_PARTITION_SET` owns each `PH_CU_PARTITION` and stream. Finish work before `PhCuPartitionDestroy(Set)`. |
+| `PhCuPartitionAllocate(Set, Index, Bytes, Allocation)` | Couples a partition to memory in its domain when `SplitByLocalityDomain` is true. On failure, fall back to ordinary execution and memory together. |
+| `PhCuLargeAllocate(DeviceOrdinal, Bytes, LocalityDomainId, Allocation)` | Use `PH_CU_NO_LOCALITY_DOMAIN` for unrestricted allocation. Inspect the returned domain for a preference. Both allocation calls produce a `PH_CU_LARGE_ALLOCATION`. Call `PhCuLargeFree(Allocation)` and check the returned `HRESULT`. On failure retry in the owning context only if `Address` remains set. The helper tracks partial VMM release in `Unmapped` and `HandleReleased`. A successful release clears the record. An ordinary free also clears the record on error because the address might already belong to another allocation. |
+| `PhCuStreamSetPersistingWindow(Info, Stream, Base, Bytes, SavedLimit)` | Saves the context limit, reserves cache and sets a window. On multiple domains the window is at most half the L2 size. Pass zero bytes with the saved limit after work completes. Reset affects the entire context, so serialize window changes. |
+
+A missing driver facility can return `PH_E_NOT_IMPLEMENTED`. Use ordinary allocation or a full-device stream in that case. The helpers leave context selection to the caller.
 
 ---
 
@@ -17146,7 +17244,7 @@ PerfectHash uses GPUs in four separate ways:
 
 | Use | Code | Purpose |
 |---|---|---|
-| Chm02 solving | `src/PerfectHashCuda/Graph.cu`, `Chm02*.c`, `GraphCu.c` | Build and peel CHM graphs on the device. |
+| Chm02 solving | `src/PerfectHashCuda/Graph.cu`, `Chm02*.c`, `GraphCu.c` | Build and assign CHM graphs on the device. |
 | CompactPilot solving | `src/PerfectHashCuda/PilotMphfCuda.cu` | Place pilot buckets on the device. |
 | Device lookups | `PerfectHashCudaDeviceView.cuh`, `PerfectHashOnlineJitCudaRuntime.cuh`, PTX | Query a solved table from a kernel. |
 | Section decompression | `src/PerfectHashCuda/Decompression.cu` | Upload compressed table sections and decode them in device memory. |
@@ -17155,7 +17253,7 @@ This chapter describes how each is built. For usage, see [CUDA GPU Solving and D
 
 ## Chm02 architecture {#sec-cuda-chm02}
 
-[Chm02]{.ph-term-tip data-ph-tip="chm02"} solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. The difference is where hashing, peeling, assignment and verification run.
+[Chm02]{.ph-term-tip data-ph-tip="chm02"} solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. Chm02 hashes keys, tests for cycles, assigns values and verifies ordinals on the device.
 
 ### Host side {#sec-cuda-host}
 
@@ -17171,9 +17269,29 @@ A CUDA graph is a `GRAPH` with `Flags.IsCuGraph` set. Because it shares the stru
 
 `--CuConcurrency=N` is mandatory for Chm02. Omitting it returns `PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM`. `--CuDevices` selects device ordinals.
 
-### Kernels {#sec-cuda-kernels}
+### Link64 and the choice of root {#sec-cuda-link64}
 
-All kernels are in `Graph.cu`.
+The default Chm02 solver uses a lock-free weighted union-find. Each 64-bit word holds a parent plus one in the low half and a potential difference in the high half. Zero denotes a free root. In a two-bank graph the equation for key $i$ is $P(a)-P(b)=i$, with $P(a)=G[a]$ and $P(b)=-G[b]$. A single-space graph uses a sign bit to represent both orientations.
+
+`Link64Unite` links the larger root under the smaller one. A failed compare-and-swap retries both walks. Relaxed device-scope atomic loads and updates keep each parent and difference together, including during path shortening. Every earlier word still represents a valid relation. The first resolve kernel writes bank A and shortens its paths. The second reads completed A values to resolve B. The stream orders these launches without a grid barrier.
+
+Unprofiled files and ranked Link64 searches use the same zero per tree as Chm01 graph implementation 3. This keeps coverage scores independent of file output. Chm01 visits vertices in ascending order and immediately follows newly exposed leaves. The greatest original leaf therefore survives until the last edge. Chm02 records degrees of zero, one or many with two bitmaps, picks that leaf and shifts the tree's potentials to set it to zero. For a hot key subset the smallest requested first-bank vertex takes precedence. The opposite bank receives the opposite shift, preserving every sum.
+
+### Reusing bank A {#sec-cuda-retry}
+
+After two unsuccessful worker draws on at least four million keys, an eligible two-bank first-winner search sorts keys by their first endpoint. In a group of $d$ keys the common first-bank value cancels from $d-1$ consecutive differences. Retries hash those pairs into bank B. A passing draw rebuilds the full forest once for canonical assignment. The worker refreshes the first bank after 16 draws, or sooner if the sum of $d(d-1)$ reaches 95% of the second bank size. A declined preparation leaves the current draw eligible for direct solving. Explicit raw-seed requests and the periodic raw fallback use independent draws. A direct or contracted rejection removes no edges, so it contributes zero to the partial peel count.
+
+The classic `UseFixedSeed1Contraction` search in `FixedSeed1Contraction.cu` remains separate. See the [C solver choices](https://perfecthash.trent.me/api/c-core.html#sec-api-c-core-banks) for replay constraints and the [Link64 C interface](https://perfecthash.trent.me/api/c-cuda.html#sec-api-link64) for explicit control.
+
+### Placing worker memory {#sec-cuda-worker-memory}
+
+On a coherent host the worker can use local pages directly through 16,384 keys. Larger inputs use device storage. Linux staging checks that the PCI node has CPUs, uses `mbind` with `MPOL_PREFERRED` where available and faults pages in before transfer. The kernel can allocate on another node under memory pressure. Memory placement matters even when the submitting thread runs elsewhere.
+
+Independent workers can divide a device by locality domain when the driver exposes the split. Each green context uses a stream and virtual memory mappings in the same domain. If placement fails, the worker returns to its ordinary stream. The persisting window helper limits a full-device request to half of L2 on multi-domain devices.
+
+### Peeling and diagnostic kernels {#sec-cuda-kernels}
+
+`PH_CUDA_LINK64=0` selects the original solver. Explicit CPU comparison, debug graph tracing and batch validation also retain peeling so they can inspect the order or count of removed edges. The following kernels live in `Graph.cu`.
 
 | Phase | Kernels |
 |---|---|
@@ -17189,7 +17307,7 @@ There is no separate kernel that orders peeled edges. `GraphCuClaimOrderSlot` re
 
 ### Vertex state on the device {#sec-cuda-vertex}
 
-The CPU solver keeps a degree and an XOR of incident edges per vertex. The device packs both into one word and uses a [modular sum]{.ph-term-tip data-ph-tip="modular-sum-incidence"} in place of XOR:
+The CPU solver keeps a degree and an XOR of incident edges per vertex. The device peeling path packs both into one word and uses a [modular sum]{.ph-term-tip data-ph-tip="modular-sum-incidence"} in place of XOR:
 
 - `GraphCuIncidence` forms `(Edge << bits) | 1`: the edge number in the high field and a count of one in the low field.
 - `GraphCuAddEdge` applies it with one `atomicAdd`.
@@ -17203,7 +17321,7 @@ The packed word limits the key count. Assigned16 graphs take at most `UINT16_MAX
 
 The device generates its own seeds with [Philox]{.ph-term-tip data-ph-tip="philox"} from `curand_kernel.h`. `GraphCuGenerateCandidate` calls `curand_init(Batch.Seed, Subsequence, Batch.Offset, &State)` on a `curandStatePhilox4_32_10_t`. Chm02 does not load the host cuRAND library.
 
-The subsequence is the global attempt number, so attempt `k` draws the same seeds on any device, in any batch, in any process. That property is what makes a GPU solve deterministic and what makes sharding possible.
+Sharded solves derive their subsequence from the global attempt number and never reuse the first bank across draws. This keeps each shard on its assigned seed sequence.
 
 ### Batched screening {#sec-cuda-batch}
 
@@ -17401,7 +17519,11 @@ python3 tests/check_cuda_chm02_best_graph.py \
 
 On Linux, if another build is on `LD_LIBRARY_PATH`, add `--library-dir build-cuda/lib/Release`.
 
-The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. At 11 attempts there are seven solutions. At 12 there are eight, and the eighth wins with seeds 37031609, 1296881941 and 1310. At 256 there are 122 and the winner is unchanged.
+The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. Both solvers find seven solutions in 11 attempts, eight in 12 and 122 in 256. They choose different zero vertices, so the same seeds can give different scores.
+
+Link64 ranks attempt 3 first at both short budgets. At 256 attempts it selects attempt 112 with a line score of 414,459 and a sector score of 208,837. Replaying its seeds 2766001564, 877235322 and 5123 with Chm01 graph implementation 3 reproduces the same occupancy histogram.
+
+The table shows the peeling run (`PH_CUDA_LINK64=0`). Its eighth solution wins at attempt 12 with seeds 37031609, 1296881941 and 1310. It remains the winner at 256 attempts.
 
 | Attempt | `HighestScore`, 64 B | `HighestGpuSectorScore`, 32 B | Used 64 B lines |
 |---:|---:|---:|---:|

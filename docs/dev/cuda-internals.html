@@ -115,6 +115,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
@@ -474,7 +503,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-cuda-chm02" id="toc-sec-cuda-chm02" class="nav-link" data-scroll-target="#sec-cuda-chm02">Chm02 architecture</a>
   <ul class="collapse">
   <li><a href="#sec-cuda-host" id="toc-sec-cuda-host" class="nav-link" data-scroll-target="#sec-cuda-host">Host side</a></li>
-  <li><a href="#sec-cuda-kernels" id="toc-sec-cuda-kernels" class="nav-link" data-scroll-target="#sec-cuda-kernels">Kernels</a></li>
+  <li><a href="#sec-cuda-link64" id="toc-sec-cuda-link64" class="nav-link" data-scroll-target="#sec-cuda-link64">Link64 and the choice of root</a></li>
+  <li><a href="#sec-cuda-retry" id="toc-sec-cuda-retry" class="nav-link" data-scroll-target="#sec-cuda-retry">Reusing bank A</a></li>
+  <li><a href="#sec-cuda-worker-memory" id="toc-sec-cuda-worker-memory" class="nav-link" data-scroll-target="#sec-cuda-worker-memory">Placing worker memory</a></li>
+  <li><a href="#sec-cuda-kernels" id="toc-sec-cuda-kernels" class="nav-link" data-scroll-target="#sec-cuda-kernels">Peeling and diagnostic kernels</a></li>
   <li><a href="#sec-cuda-vertex" id="toc-sec-cuda-vertex" class="nav-link" data-scroll-target="#sec-cuda-vertex">Vertex state on the device</a></li>
   <li><a href="#sec-cuda-philox" id="toc-sec-cuda-philox" class="nav-link" data-scroll-target="#sec-cuda-philox">Random numbers</a></li>
   <li><a href="#sec-cuda-batch" id="toc-sec-cuda-batch" class="nav-link" data-scroll-target="#sec-cuda-batch">Batched screening</a></li>
@@ -550,7 +582,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td>Chm02 solving</td>
 <td><code>src/PerfectHashCuda/Graph.cu</code>, <code>Chm02*.c</code>, <code>GraphCu.c</code></td>
-<td>Build and peel CHM graphs on the device.</td>
+<td>Build and assign CHM graphs on the device.</td>
 </tr>
 <tr class="even">
 <td>CompactPilot solving</td>
@@ -572,7 +604,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>This chapter describes how each is built. For usage, see <a href="../cuda-gpu.html">CUDA GPU Solving and Device Lookups</a>. Build with the <code>ninja-multi-cuda</code> preset, which sets <code>PERFECTHASH_USE_CUDA=ON</code> and builds into <code>build-cuda/</code>.</p>
 <section id="sec-cuda-chm02" class="level2">
 <h2 class="anchored" data-anchor-id="sec-cuda-chm02">Chm02 architecture</h2>
-<p><span class="ph-term-tip" data-ph-tip="chm02">Chm02</span> solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. The difference is where hashing, peeling, assignment and verification run.</p>
+<p><span class="ph-term-tip" data-ph-tip="chm02">Chm02</span> solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. Chm02 hashes keys, tests for cycles, assigns values and verifies ordinals on the device.</p>
 <section id="sec-cuda-host" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-host">Host side</h3>
 <table class="caption-top table">
@@ -619,9 +651,25 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A CUDA graph is a <code>GRAPH</code> with <code>Flags.IsCuGraph</code> set. Because it shares the struct and the vtbl layout, <code>GraphEnterSolvingLoop</code>, <code>RegisterSolved</code> and the file work pipeline run unchanged.</p>
 <p><code>--CuConcurrency=N</code> is mandatory for Chm02. Omitting it returns <code>PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM</code>. <code>--CuDevices</code> selects device ordinals.</p>
 </section>
+<section id="sec-cuda-link64" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-link64">Link64 and the choice of root</h3>
+<p>The default Chm02 solver uses a lock-free weighted union-find. Each 64-bit word holds a parent plus one in the low half and a potential difference in the high half. Zero denotes a free root. In a two-bank graph the equation for key <span class="math inline">\(i\)</span> is <span class="math inline">\(P(a)-P(b)=i\)</span>, with <span class="math inline">\(P(a)=G[a]\)</span> and <span class="math inline">\(P(b)=-G[b]\)</span>. A single-space graph uses a sign bit to represent both orientations.</p>
+<p><code>Link64Unite</code> links the larger root under the smaller one. A failed compare-and-swap retries both walks. Relaxed device-scope atomic loads and updates keep each parent and difference together, including during path shortening. Every earlier word still represents a valid relation. The first resolve kernel writes bank A and shortens its paths. The second reads completed A values to resolve B. The stream orders these launches without a grid barrier.</p>
+<p>Unprofiled files and ranked Link64 searches use the same zero per tree as Chm01 graph implementation 3. This keeps coverage scores independent of file output. Chm01 visits vertices in ascending order and immediately follows newly exposed leaves. The greatest original leaf therefore survives until the last edge. Chm02 records degrees of zero, one or many with two bitmaps, picks that leaf and shifts the tree’s potentials to set it to zero. For a hot key subset the smallest requested first-bank vertex takes precedence. The opposite bank receives the opposite shift, preserving every sum.</p>
+</section>
+<section id="sec-cuda-retry" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-retry">Reusing bank A</h3>
+<p>After two unsuccessful worker draws on at least four million keys, an eligible two-bank first-winner search sorts keys by their first endpoint. In a group of <span class="math inline">\(d\)</span> keys the common first-bank value cancels from <span class="math inline">\(d-1\)</span> consecutive differences. Retries hash those pairs into bank B. A passing draw rebuilds the full forest once for canonical assignment. The worker refreshes the first bank after 16 draws, or sooner if the sum of <span class="math inline">\(d(d-1)\)</span> reaches 95% of the second bank size. A declined preparation leaves the current draw eligible for direct solving. Explicit raw-seed requests and the periodic raw fallback use independent draws. A direct or contracted rejection removes no edges, so it contributes zero to the partial peel count.</p>
+<p>The classic <code>UseFixedSeed1Contraction</code> search in <code>FixedSeed1Contraction.cu</code> remains separate. See the <a href="../api/c-core.html#sec-api-c-core-banks">C solver choices</a> for replay constraints and the <a href="../api/c-cuda.html#sec-api-link64">Link64 C interface</a> for explicit control.</p>
+</section>
+<section id="sec-cuda-worker-memory" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-worker-memory">Placing worker memory</h3>
+<p>On a coherent host the worker can use local pages directly through 16,384 keys. Larger inputs use device storage. Linux staging checks that the PCI node has CPUs, uses <code>mbind</code> with <code>MPOL_PREFERRED</code> where available and faults pages in before transfer. The kernel can allocate on another node under memory pressure. Memory placement matters even when the submitting thread runs elsewhere.</p>
+<p>Independent workers can divide a device by locality domain when the driver exposes the split. Each green context uses a stream and virtual memory mappings in the same domain. If placement fails, the worker returns to its ordinary stream. The persisting window helper limits a full-device request to half of L2 on multi-domain devices.</p>
+</section>
 <section id="sec-cuda-kernels" class="level3">
-<h3 class="anchored" data-anchor-id="sec-cuda-kernels">Kernels</h3>
-<p>All kernels are in <code>Graph.cu</code>.</p>
+<h3 class="anchored" data-anchor-id="sec-cuda-kernels">Peeling and diagnostic kernels</h3>
+<p><code>PH_CUDA_LINK64=0</code> selects the original solver. Explicit CPU comparison, debug graph tracing and batch validation also retain peeling so they can inspect the order or count of removed edges. The following kernels live in <code>Graph.cu</code>.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -661,7 +709,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="sec-cuda-vertex" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-vertex">Vertex state on the device</h3>
-<p>The CPU solver keeps a degree and an XOR of incident edges per vertex. The device packs both into one word and uses a <span class="ph-term-tip" data-ph-tip="modular-sum-incidence">modular sum</span> in place of XOR:</p>
+<p>The CPU solver keeps a degree and an XOR of incident edges per vertex. The device peeling path packs both into one word and uses a <span class="ph-term-tip" data-ph-tip="modular-sum-incidence">modular sum</span> in place of XOR:</p>
 <ul>
 <li><code>GraphCuIncidence</code> forms <code>(Edge &lt;&lt; bits) | 1</code>: the edge number in the high field and a count of one in the low field.</li>
 <li><code>GraphCuAddEdge</code> applies it with one <code>atomicAdd</code>.</li>
@@ -673,7 +721,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="sec-cuda-philox" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-philox">Random numbers</h3>
 <p>The device generates its own seeds with <span class="ph-term-tip" data-ph-tip="philox">Philox</span> from <code>curand_kernel.h</code>. <code>GraphCuGenerateCandidate</code> calls <code>curand_init(Batch.Seed, Subsequence, Batch.Offset, &amp;State)</code> on a <code>curandStatePhilox4_32_10_t</code>. Chm02 does not load the host cuRAND library.</p>
-<p>The subsequence is the global attempt number, so attempt <code>k</code> draws the same seeds on any device, in any batch, in any process. That property is what makes a GPU solve deterministic and what makes sharding possible.</p>
+<p>Sharded solves derive their subsequence from the global attempt number and never reuse the first bank across draws. This keeps each shard on its assigned seed sequence.</p>
 </section>
 <section id="sec-cuda-batch" class="level3">
 <h3 class="anchored" data-anchor-id="sec-cuda-batch">Batched screening</h3>
@@ -971,7 +1019,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tests/check_cuda_chm02_best_graph.py <span class="dt">\</span></span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--exe</span> build-cuda/bin/Release/PerfectHashCreate <span class="at">--output</span> /tmp/ph-coverage</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>On Linux, if another build is on <code>LD_LIBRARY_PATH</code>, add <code>--library-dir build-cuda/lib/Release</code>.</p>
-<p>The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, <code>MultiplyShiftR</code>, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs <code>--FindBestGraph</code> with three <code>--FixedAttempts</code> budgets. At 11 attempts there are seven solutions. At 12 there are eight, and the eighth wins with seeds 37031609, 1296881941 and 1310. At 256 there are 122 and the winner is unchanged.</p>
+<p>The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, <code>MultiplyShiftR</code>, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs <code>--FindBestGraph</code> with three <code>--FixedAttempts</code> budgets. Both solvers find seven solutions in 11 attempts, eight in 12 and 122 in 256. They choose different zero vertices, so the same seeds can give different scores.</p>
+<p>Link64 ranks attempt 3 first at both short budgets. At 256 attempts it selects attempt 112 with a line score of 414,459 and a sector score of 208,837. Replaying its seeds 2766001564, 877235322 and 5123 with Chm01 graph implementation 3 reproduces the same occupancy histogram.</p>
+<p>The table shows the peeling run (<code>PH_CUDA_LINK64=0</code>). Its eighth solution wins at attempt 12 with seeds 37031609, 1296881941 and 1310. It remains the winner at 256 attempts.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 25%">

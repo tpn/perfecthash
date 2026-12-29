@@ -52,6 +52,8 @@
 - [CLI Flag, Header, and Error Reference](https://perfecthash.trent.me/reference.html)
 - [Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation](https://perfecthash.trent.me/glossary.html)
 - [C API: Generated Tables and the Core COM ABI](https://perfecthash.trent.me/api/c-compiled-and-com.html)
+- [Choosing a graph solver in C](https://perfecthash.trent.me/api/c-core.html)
+- [CUDA construction from C](https://perfecthash.trent.me/api/c-cuda.html)
 - [C API: `PhDict.h` and `PhString.h`](https://perfecthash.trent.me/api/c-dict-and-string.html)
 - [C API: `PerfectHashOnlineJit.h`](https://perfecthash.trent.me/api/c-online-jit.html)
 - [C API: `PerfectHashOnlineRawdog.h`](https://perfecthash.trent.me/api/c-online-rawdog.html)
