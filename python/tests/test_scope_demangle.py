@@ -155,11 +155,66 @@ runner = CliRunner()
             "memcpy_unaligned",
             "memcpy_unaligned",
         ),
+        (
+            "??$?0H@Foo@@QEAA@H@Z",
+            "Foo::Foo<int>",
+            "Foo::Foo<int>(int)",
+        ),
+        (
+            "?foo$$helper@@YAXXZ",
+            "foo$$helper",
+            "foo$$helper()",
+        ),
         # Itanium C++ ABI (_Z / __Z) + ELF @plt, version tags and compiler clones
         (
             "_ZN2bp13RendererD3D1120executeFrameDrawListEPNS_13FrameDrawListE",
             "bp::RendererD3D11::executeFrameDrawList",
             "bp::RendererD3D11::executeFrameDrawList(bp::FrameDrawList*)",
+        ),
+        (
+            "_Z1fIiEv3BoxIdET_",
+            "f<int>",
+            "f<int>(Box<double>, int)",
+        ),
+        (
+            "_Z3fooIcEvSt6vectorIiSaIiEET_",
+            "foo<char>",
+            "foo<char>(std::vector<int, std::allocator<int>>, char)",
+        ),
+        (
+            "_Z5caf\u00e9v",
+            "caf\u00e9",
+            "caf\u00e9()",
+        ),
+        (
+            "_Z1fIJidEEvDpT_",
+            "f<int, double>",
+            "f<int, double>(int, double)",
+        ),
+        (
+            "_Z1fIJEEvDpT_",
+            "f<>",
+            "f<>()",
+        ),
+        (
+            "_Z1fIRiEvOT_",
+            "f<int&>",
+            "f<int&>(int&)",
+        ),
+        (
+            "_Z1fRA3_i",
+            "f",
+            "f(int (&)[3])",
+        ),
+        (
+            "_Z1fA2_A3_i",
+            "f",
+            "f(int[2][3])",
+        ),
+        (
+            "_Z1gIL_ZN3foo3barEEEiv",
+            "g<foo::bar>",
+            "g<foo::bar>()",
         ),
         (
             "__ZNK11DrawableBSP18RandomGeometryDrawER9RenderOTW",
@@ -214,13 +269,17 @@ def test_demangle_modes(raw: str, qualified: str, signature: str) -> None:
         "#123",
         "#bad space",
         "?unterminated",
+        "?foo@@YAXX",
         "?foo@bar@@QEAAXXZ_trailing_garbage",
         "_Z",
+        "_Z0",
+        "_ZNEv",
         "_ZN3foo",
         "_ZNIiE1fEv",
         "_ZN3fooUlvE\u00b2_E",
         "_ZZ3foovE1x_\u00b2",
         "_ZN999truncated",
+        "_ZN" + "1a" * 5000 + "E",
         "?" + "?$Wrap@" * 80 + "H" + "@" * 80 + "@YAXXZ",
     ],
 )
@@ -268,7 +327,8 @@ def test_symbol_filter_matches_demangled_and_preserves_raw_records() -> None:
     by_dtor = symbols._assemble([module], symbol_filter="*~ALock*")
     assert [f.symbol for f in by_dtor.functions] == ["??1ALock@@$$hQEAA@XZ"]
 
-    by_sig = symbols._assemble([module], symbol_filter="*FrameDrawList**")
+    # Signature-only match: neither raw nor qualified has '(bp::FrameDrawList*)'.
+    by_sig = symbols._assemble([module], symbol_filter="*(bp::FrameDrawList*)*")
     assert len(by_sig.functions) == 1
     assert by_sig.functions[0].entry_va == 0x140001100
 
@@ -309,6 +369,13 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
         assert "bp::RendererD3D11::executeFrameDrawList(bp::FrameDrawList*)" in md_sig
         md_raw = report.summary(replay, top=3, symbols="raw")
         assert raw_ec in md_raw and raw_x64 in md_raw
+
+    tmpl_trace = ScopeArtifact(
+        [ModuleRecord(0x140000000, 0x1000, "app")],
+        [FunctionRecord(0x140000100, 16, 0, "_Z1fIiEvT_")],
+    )
+    tmpl_trace.append_epoch({0: 100})
+    assert "f&lt;int&gt;" in report.summary(tmpl_trace, top=1)
 
     # CLI ph scope summary --symbols
     cli_qual = runner.invoke(

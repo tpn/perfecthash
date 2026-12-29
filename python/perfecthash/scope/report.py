@@ -87,7 +87,13 @@ def _spikes(
 
 def _cell(name: str) -> str:
     text = "".join(c if c.isprintable() else " " for c in name)
-    return text.replace("\\", "\\\\").replace("|", "\\|")
+    return (
+        text.replace("\\", "\\\\")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("|", "\\|")
+    )
 
 
 def summary(

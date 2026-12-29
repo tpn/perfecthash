@@ -477,6 +477,9 @@ def _matches_symbol_filter(
             return True
     elif pattern in raw or fnmatchcase(raw, pattern):
         return True
+    # Only decorated C++ or ARM64EC names can differ after demangling.
+    if not symbol.startswith(("?", "_Z", "__Z", "#")):
+        return False
     info = describe_symbol(symbol)
     for candidate in (info.qualified, info.signature):
         if candidate == symbol:
