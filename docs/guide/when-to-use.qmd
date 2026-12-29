@@ -133,9 +133,11 @@ Three comparisons illustrate how much the workload matters.
 - **Persistent data.** In the [columnar sidecar example](examples-hpc-systems.qmd),
   a warm-cache CPU lookup over one million keys took 9.99 ms with a
   prebuilt index against 40.15 ms rebuilding a hash map on open. For
-  ELF symbols, `.ph.hash` took 434 ns against 590 ns for `.gnu.hash` on
-  late lookups across 150 resident shared libraries. The standard
-  `.gnu.hash` won all eight cold startup trials.
+  [ELF symbols](https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/examples/persistent-columnar-and-elf/README.md#where-repeated-searches-pay-off),
+  the position of the owning library mattered. With the owner last among
+  150 resident libraries, median lookup took 433 ns per name for `.ph.hash`
+  and 591 ns for `.gnu.hash`. With the owner first, `.gnu.hash` won all
+  eight seed and order pairs. The experiment excluded application startup.
 
 ## How many passes pay for a build? {#sec-when-to-use-breakeven}
 
