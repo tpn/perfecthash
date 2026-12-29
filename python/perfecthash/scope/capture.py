@@ -637,7 +637,8 @@ def capture(
         sys.platform != "win32" or options.mode not in ("auto", "pss")
     ):
         raise ValueError(
-            "use auto or pss on Windows for native x64 snapshots, or lbr/pmu on Linux"
+            "use auto or pss on Windows for native x64 or ARM64 snapshots, "
+            "or lbr/pmu on Linux"
         )
     if native.find_telemetry_library_path() is None:
         raise FileNotFoundError(

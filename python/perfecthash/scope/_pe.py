@@ -1,26 +1,102 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""PE32+ x64 exception ranges, exports and loaded image bases."""
+"""PE32+ x64 and ARM64 exception ranges, exports and loaded image bases."""
 
 from __future__ import annotations
 
 import ctypes as ct
 import struct
 import sys
+from bisect import bisect_right
+from collections.abc import Callable
 from mmap import mmap
+from operator import itemgetter
 from pathlib import Path
 
 
-class PeImage:
-    target_arch = 1
+def _contains(ranges: list[tuple[int, int]], rva: int, size: int) -> bool:
+    i = bisect_right(ranges, rva, key=itemgetter(0))
+    return size > 0 and i > 0 and rva + size <= ranges[i - 1][1]
 
+
+class _HybridFunctions(dict[int, tuple[int, str]]):
+    """Apply the code map even to later PDB assignments in symbols._read_table."""
+
+    def __init__(self, ranges: list[tuple[int, int]]) -> None:
+        super().__init__()
+        self._ranges = ranges
+
+    def __setitem__(self, rva: int, function: tuple[int, str]) -> None:
+        # Older native resolvers also return x64 thunks. Unknown-size exports
+        # and PDB symbols get a 16-byte sampling range, never a patch size.
+        if _contains(self._ranges, rva, function[0] or 16):
+            super().__setitem__(rva, function)
+
+
+def _x64_windows() -> bool:
+    if sys.platform != "win32":
+        return False
+    # Query the host even when the interpreter itself runs under emulation.
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ct.c_void_p
+    kernel.IsWow64Process2.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_void_p]
+    guest, native = ct.c_uint16(), ct.c_uint16()
+    if not kernel.IsWow64Process2(
+        kernel.GetCurrentProcess(), ct.byref(guest), ct.byref(native)
+    ):
+        raise ct.WinError(ct.get_last_error())
+    return native.value == 0x8664
+
+
+def _chpe_v2(
+    data: mmap,
+    base: int,
+    config: tuple[int, int],
+    offset: Callable[[int, int], int],
+) -> tuple[int, int, list[tuple[int, int]]] | None:
+    # ARM64EC and ARM64X present an AMD64 header. Only CHPEMetadataPointer
+    # is a VA. The code map and extra runtime function table use RVAs.
+    rva, size = config
+    if not rva or size < 208:
+        return None
+    (pointer,) = struct.unpack_from("<Q", data, offset(rva, 208) + 200)
+    if not pointer or _x64_windows():
+        return None
+    version, code_map, count, table, length = struct.unpack_from(
+        "<III52xII", data, offset(pointer - base, 72)
+    )
+    if (
+        version != 2
+        or not code_map
+        or not count
+        or not table
+        or not length
+        or length % 8
+    ):
+        return None
+
+    pos = offset(code_map, count * 8)
+    ranges = []
+    previous_end = 0
+    for tagged, span in sorted(struct.iter_unpack("<II", data[pos : pos + count * 8])):
+        start = tagged & ~3
+        if start < previous_end:
+            raise ValueError("overlapping CHPE code ranges")
+        previous_end = start + span
+        if tagged & 3 in (0, 1):  # ARM64 and ARM64EC, excluding AMD64 thunks
+            ranges.append((start, previous_end))
+    return table, length, ranges
+
+
+class PeImage:
     def __init__(self, data: mmap) -> None:
         (nt,) = struct.unpack_from("<I", data, 60)
         magic, machine, count, stamp, length, kind = struct.unpack_from(
             "<4sHHI8xH2xH", data, nt
         )
-        if (magic, machine, kind) != (b"PE\0\0", 0x8664, 0x20B):
-            raise ValueError("expected an x64 PE32+ image")
+        if magic != b"PE\0\0" or machine not in (0x8664, 0xAA64) or kind != 0x20B:
+            raise ValueError("expected an x64 or ARM64 PE32+ image")
+        self.target_arch = 2 if machine == 0xAA64 else 1
         optional = nt + 24
         (self.base,) = struct.unpack_from("<Q", data, optional + 24)
         (self.size,) = struct.unpack_from("<I", data, optional + 56)
@@ -30,7 +106,7 @@ class PeImage:
             raise ValueError("invalid PE directory count")
 
         sections: list[tuple[int, int, int]] = []
-        code = []
+        code: list[tuple[int, int]] = []
         for i in range(count):
             virtual, rva, size, raw, flags = struct.unpack_from(
                 "<IIII12xI", data, optional + length + 40 * i + 8
@@ -54,13 +130,44 @@ class PeImage:
                     return raw + addr - start
             raise ValueError(f"unmapped PE table at RVA {addr:#x}")
 
-        self.functions: dict[int, tuple[int, str]] = {}
         pdata, size = directory(3)
+        hybrid = (
+            _chpe_v2(data, self.base, directory(10), offset)
+            if machine == 0x8664
+            else None
+        )
+        if hybrid:
+            self.target_arch = 2
+            pdata, size, ranges = hybrid
+            code = [
+                (max(lo, start), min(hi, end))
+                for start, end in ranges
+                for lo, hi in code
+                if lo < end and start < hi
+            ]
+        self.code_ranges = sorted(code)
+        self.functions: dict[int, tuple[int, str]] = (
+            _HybridFunctions(self.code_ranges) if hybrid else {}
+        )
         if size:
             pos = offset(pdata, size)
-            for begin, end in struct.iter_unpack("<II4x", data[pos : pos + size]):
-                if any(lo <= begin < end <= hi for lo, hi in code):
-                    self.functions[begin] = end - begin, ""
+            entries = data[pos : pos + size]
+            if self.target_arch == 2:
+                for begin, unwind in struct.iter_unpack("<II", entries):
+                    flag = unwind & 3
+                    if flag in (1, 2):  # Packed function or fragment
+                        length = ((unwind >> 2) & 0x7FF) * 4
+                    elif flag == 0 and unwind and self.is_code_rva(begin, 4):
+                        (header,) = struct.unpack_from("<I", data, offset(unwind, 4))
+                        length = (header & 0x3FFFF) * 4
+                    else:
+                        continue
+                    if self.is_code_rva(begin, length):
+                        self.functions[begin] = length, ""
+            else:
+                for begin, end in struct.iter_unpack("<II4x", entries):
+                    if self.is_code_rva(begin, end - begin):
+                        self.functions[begin] = end - begin, ""
 
         exports, size = directory(0)
         if not size:
@@ -89,10 +196,14 @@ class PeImage:
                 # Ignore data exports and forwarder strings.
                 if not addr or exports <= addr < exports + size:
                     continue
-                if any(lo <= addr < hi for lo, hi in code):
+                if self.is_code_rva(addr):
                     # The export table gives an address but no function size.
                     length, name = self.functions.get(addr, (0, ""))
                     self.functions[addr] = length, names.get(i, name)
+
+    def is_code_rva(self, rva: int, size: int = 1) -> bool:
+        """Require the entire span to belong to one executable code range."""
+        return _contains(self.code_ranges, rva, size)
 
     def load_base(self, start: int, offset: int) -> int:
         # Toolhelp provides the actual ASLR image base.

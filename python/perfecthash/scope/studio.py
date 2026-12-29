@@ -149,7 +149,8 @@ class LiveScopeTargetController:
                     p.pid == os.getpid(),
                     p.pid != os.getpid()
                     and (
-                        p.is_attachable or (p.target_arch == 1 and _can_sample(p.pid))
+                        p.is_attachable
+                        or (p.target_arch in (1, 2) and _can_sample(p.pid))
                     ),
                     p.is_attachable,
                 )

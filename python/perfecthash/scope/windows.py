@@ -16,17 +16,31 @@ from dataclasses import dataclass
 
 _PROCESS_QUERY_INFORMATION = 0x0400
 _SYNCHRONIZE = 0x100000
+_MACHINE_AMD64 = 0x8664
+_MACHINE_ARM64 = 0xAA64
+_PROCESS_MACHINE_TYPE_INFO = 9
+_MACHINE_ATTRIBUTE_USER_ENABLED = 1
 _PSS_CAPTURE_THREADS = 0x80
 _PSS_CAPTURE_THREAD_CONTEXT = 0x100
 _PSS_WALK_THREADS = 3
 _CONTEXT_CONTROL_AMD64 = 0x100001
+_CONTEXT_CONTROL_ARM64 = 0x400001
 _RIP_OFFSET = 248  # offsetof(CONTEXT, Rip) in the x64 Windows SDK
+_PC_OFFSET = 264  # offsetof(CONTEXT, Pc) on ARM64
 _ERROR_NO_MORE_ITEMS = 259
 _ERROR_NOT_FOUND = 1168
 
 
+class _MachineInfo(ct.Structure):
+    _fields_ = [
+        ("process_machine", ct.c_uint16),
+        ("reserved", ct.c_uint16),
+        ("machine_attributes", ct.c_uint32),
+    ]
+
+
 class _ThreadEntry(ct.Structure):
-    # x64 PSS_THREAD_ENTRY, through the context pointer. The prefix includes
+    # Win64 PSS_THREAD_ENTRY, through the context pointer. The prefix includes
     # thread identity, priority, timing and system call information.
     _fields_ = [
         ("prefix", ct.c_ubyte * 104),
@@ -36,10 +50,10 @@ class _ThreadEntry(ct.Structure):
         ("context", ct.c_void_p),
     ]
 
-    def ip(self) -> int:
-        if self.flags & 1 or not self.context or self.context_size < _RIP_OFFSET + 8:
+    def ip(self, offset: int = _RIP_OFFSET) -> int:
+        if self.flags & 1 or not self.context or self.context_size < offset + 8:
             return 0
-        return int(ct.c_uint64.from_address(self.context + _RIP_OFFSET).value)
+        return int(ct.c_uint64.from_address(self.context + offset).value)
 
 
 def _check(status: int) -> None:
@@ -55,6 +69,8 @@ class Process:
 
     _kernel: ct.CDLL
     _handle: int
+    context_flags: int = _CONTEXT_CONTROL_AMD64
+    ip_offset: int = _RIP_OFFSET
 
     def creation_time(self) -> int:
         """Return the creation FILETIME to distinguish reused process IDs."""
@@ -80,7 +96,7 @@ class Process:
         status = kernel.PssCaptureSnapshot(
             self._handle,
             _PSS_CAPTURE_THREADS | _PSS_CAPTURE_THREAD_CONTEXT,
-            _CONTEXT_CONTROL_AMD64,
+            self.context_flags,
             ct.byref(handle),
         )
         if status and not self.alive():
@@ -105,7 +121,7 @@ class Process:
                     if status == _ERROR_NO_MORE_ITEMS:
                         return tuple(ips)
                     _check(status)
-                    if ip := entry.ip():
+                    if ip := entry.ip(self.ip_offset):
                         ips.append(ip)
             finally:
                 _check(kernel.PssWalkMarkerFree(marker))
@@ -117,7 +133,7 @@ class Process:
 
 @contextmanager
 def open_process(pid: int) -> Iterator[Process]:
-    """Open a native x64 process for thread snapshots without debug privileges."""
+    """Open a native x64, ARM64 or ARM64EC target without debug privileges."""
     if not 0 < pid <= 0xFFFFFFFF:
         raise ValueError("invalid PID")
     if sys.platform != "win32" or ct.sizeof(ct.c_void_p) != 8:
@@ -134,6 +150,7 @@ def open_process(pid: int) -> Iterator[Process]:
     bind("OpenProcess", word, word, word, result=ptr)
     bind("CloseHandle", ptr)
     bind("IsWow64Process2", ptr, ptr, ptr)
+    bind("GetProcessInformation", ptr, word, ptr, word)
     bind("WaitForSingleObject", ptr, word)
     bind("GetProcessTimes", ptr, ptr, ptr, ptr, ptr)
     bind("GetCurrentProcess", result=ptr)
@@ -147,11 +164,29 @@ def open_process(pid: int) -> Iterator[Process]:
     if not handle:
         raise ct.WinError(ct.get_last_error())
     try:
-        machine, native = ct.c_uint16(), ct.c_uint16()
-        if not kernel.IsWow64Process2(handle, ct.byref(machine), ct.byref(native)):
+        guest, native = ct.c_uint16(), ct.c_uint16()
+        if not kernel.IsWow64Process2(handle, ct.byref(guest), ct.byref(native)):
             raise ct.WinError(ct.get_last_error())
-        if machine.value or native.value != 0x8664:
+        if native.value == _MACHINE_ARM64:
+            required = "thread snapshots require a native ARM64 or ARM64EC target"
+            if guest.value:
+                raise ValueError(required)
+            # ARM64EC and emulated x64 can both report no WOW64 guest.
+            # Only ARM64EC has the UserEnabled bit on an AMD64 image.
+            info = _MachineInfo()
+            if not kernel.GetProcessInformation(
+                handle, _PROCESS_MACHINE_TYPE_INFO, ct.byref(info), ct.sizeof(info)
+            ):
+                raise ct.WinError(ct.get_last_error())
+            if info.process_machine != _MACHINE_ARM64 and not (
+                info.machine_attributes & _MACHINE_ATTRIBUTE_USER_ENABLED
+            ):
+                raise ValueError(required)
+            context_flags, ip_offset = _CONTEXT_CONTROL_ARM64, _PC_OFFSET
+        elif native.value == _MACHINE_AMD64 and not guest.value:
+            context_flags, ip_offset = _CONTEXT_CONTROL_AMD64, _RIP_OFFSET
+        else:
             raise ValueError("thread snapshots require a native x64 target")
-        yield Process(kernel, handle)
+        yield Process(kernel, handle, context_flags, ip_offset)
     finally:
         kernel.CloseHandle(handle)
