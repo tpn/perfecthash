@@ -91,7 +91,9 @@ def _linux_processes() -> list[ProcessSummary]:
     return processes
 
 
-def _hook_trace(table: symbols.Symbols, options: capture.Options) -> ScopeArtifact:
+def _hook_trace(
+    table: symbols.Symbols, options: capture.Options, target_arch: int
+) -> ScopeArtifact:
     flags = native.EXACT_HOOK
     if len(table.modules) > 1:
         flags |= native.MULTI_MODULE_64
@@ -101,7 +103,7 @@ def _hook_trace(table: symbols.Symbols, options: capture.Options) -> ScopeArtifa
         table.modules,
         table.functions,
         flags=flags,
-        target_arch=table.target_arch,
+        target_arch=target_arch,
         epoch_period_ns=options.period_ns,
     )
 
@@ -157,12 +159,12 @@ class LiveScopeTargetController:
                 for p in native.enum_processes()
                 if key in f"{p.pid} {p.image_name} {p.executable_path}".casefold()
             ]
-        elif sys.platform == "linux":
-            processes = _linux_processes()
-        else:
+        if sys.platform != "linux":
             raise OSError("live discovery requires Windows or Linux")
         return [
-            p for p in processes if key in f"{p.pid} {p.name} {p.exe_path}".casefold()
+            p
+            for p in _linux_processes()
+            if key in f"{p.pid} {p.name} {p.exe_path}".casefold()
         ]
 
     def _forget(self, pid: int) -> None:
@@ -342,7 +344,7 @@ class LiveScopeTargetController:
                             pdbs=self._overrides(pid),
                             cache=self._symbol_cache,
                         )
-                        trace = _hook_trace(table, options)
+                        trace = _hook_trace(table, options, process.target_arch)
                     exited = self._record_hooks(
                         pid, options, process, trace, server, ready
                     )
@@ -567,7 +569,7 @@ def run_hook(
                 raise RuntimeError("no live executable available for hooks")
             time.sleep(0.001)
         table = capture.resolve_target(mappings, options, display.workers)
-        trace = stack.enter_context(_hook_trace(table, options))
+        trace = stack.enter_context(_hook_trace(table, options, target.target_arch))
         views = stack.enter_context(
             display.open(trace, live=True, controller=controller)
         )

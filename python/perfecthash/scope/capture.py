@@ -164,6 +164,8 @@ def _consume(
     options: Options,
     display: Display,
     studio: StudioSampling | None = None,
+    *,
+    target_arch: int | None = None,
 ) -> int:
     start = time.monotonic()
     table = resolve_target(
@@ -196,7 +198,8 @@ def _consume(
             table.modules,
             table.functions,
             flags=flags,
-            target_arch=table.target_arch,
+            # Mixed ARM64EC processes can have an x64 DLL first in the table.
+            target_arch=target_arch if target_arch is not None else table.target_arch,
             epoch_period_ns=options.period_ns,
         )
         if studio:
@@ -426,7 +429,15 @@ def _sample(
                             return code
                         raise ValueError("no usable executable mappings recorded")
                     worker = pool.submit(
-                        _consume, stream, stop, images, flags, options, display, studio
+                        _consume,
+                        stream,
+                        stop,
+                        images,
+                        flags,
+                        options,
+                        display,
+                        studio,
+                        target_arch=target.target_arch if target else None,
                     )
                 if worker is not None and worker.done():
                     worker.result()

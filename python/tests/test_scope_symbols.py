@@ -70,6 +70,7 @@ def _arm64_data(*, hybrid: bool) -> bytearray:
         (0x1000, 0x80000000 | (5 << 2) | 1),  # Packed
         (0x1038, (4 << 2) | 1),  # Spans two code ranges in the hybrid
         (0x1048, (7 << 2) | 2),  # Packed fragment
+        (0x1070, 0x3000),  # Unmapped .xdata, followed by a valid entry
         (0x1080, 0x2140),  # Unpacked .xdata
         (0x10C0, 3),  # Reserved
         (0x10D0, 1),  # Empty

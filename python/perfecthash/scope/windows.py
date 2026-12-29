@@ -9,10 +9,14 @@ resumption, so interruption of the sampler cannot strand a suspended thread.
 from __future__ import annotations
 
 import ctypes as ct
+import struct
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from mmap import ACCESS_READ, mmap
+
+from ._pe import PeImage
 
 _PROCESS_QUERY_INFORMATION = 0x0400
 _SYNCHRONIZE = 0x100000
@@ -71,6 +75,10 @@ class Process:
     _handle: int
     context_flags: int = _CONTEXT_CONTROL_AMD64
     ip_offset: int = _RIP_OFFSET
+
+    @property
+    def target_arch(self) -> int:
+        return 2 if self.context_flags == _CONTEXT_CONTROL_ARM64 else 1
 
     def creation_time(self) -> int:
         """Return the creation FILETIME to distinguish reused process IDs."""
@@ -131,6 +139,24 @@ class Process:
             _check(kernel.PssFreeSnapshot(kernel.GetCurrentProcess(), handle))
 
 
+def _has_arm64_code(kernel: ct.CDLL, handle: int) -> bool:
+    # On some Windows 11 builds UserEnabled is set for both ARM64EC and
+    # emulated x64. Check the main image without walking its function table.
+    path = ct.create_unicode_buffer(32768)
+    length = ct.c_uint32(len(path))
+    if not kernel.QueryFullProcessImageNameW(handle, 0, path, ct.byref(length)):
+        raise OSError("cannot query target process image")
+    with (
+        open(path.value, "rb") as file,
+        mmap(file.fileno(), 0, access=ACCESS_READ) as data,
+    ):
+        try:
+            image = PeImage(data, headers_only=True)
+        except struct.error as error:
+            raise ValueError("invalid process image") from error
+    return image.target_arch == 2 and bool(image.code_ranges)
+
+
 @contextmanager
 def open_process(pid: int) -> Iterator[Process]:
     """Open a native x64, ARM64 or ARM64EC target without debug privileges."""
@@ -151,6 +177,7 @@ def open_process(pid: int) -> Iterator[Process]:
     bind("CloseHandle", ptr)
     bind("IsWow64Process2", ptr, ptr, ptr)
     bind("GetProcessInformation", ptr, word, ptr, word)
+    bind("QueryFullProcessImageNameW", ptr, word, ptr, ptr)
     bind("WaitForSingleObject", ptr, word)
     bind("GetProcessTimes", ptr, ptr, ptr, ptr, ptr)
     bind("GetCurrentProcess", result=ptr)
@@ -171,15 +198,14 @@ def open_process(pid: int) -> Iterator[Process]:
             required = "thread snapshots require a native ARM64 or ARM64EC target"
             if guest.value:
                 raise ValueError(required)
-            # ARM64EC and emulated x64 can both report no WOW64 guest.
-            # Only ARM64EC has the UserEnabled bit on an AMD64 image.
             info = _MachineInfo()
             if not kernel.GetProcessInformation(
                 handle, _PROCESS_MACHINE_TYPE_INFO, ct.byref(info), ct.sizeof(info)
             ):
                 raise ct.WinError(ct.get_last_error())
-            if info.process_machine != _MACHINE_ARM64 and not (
-                info.machine_attributes & _MACHINE_ATTRIBUTE_USER_ENABLED
+            if info.process_machine != _MACHINE_ARM64 and (
+                not info.machine_attributes & _MACHINE_ATTRIBUTE_USER_ENABLED
+                or not _has_arm64_code(kernel, handle)
             ):
                 raise ValueError(required)
             context_flags, ip_offset = _CONTEXT_CONTROL_ARM64, _PC_OFFSET

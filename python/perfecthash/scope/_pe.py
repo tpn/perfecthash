@@ -89,7 +89,7 @@ def _chpe_v2(
 
 
 class PeImage:
-    def __init__(self, data: mmap) -> None:
+    def __init__(self, data: mmap, *, headers_only: bool = False) -> None:
         (nt,) = struct.unpack_from("<I", data, 60)
         magic, machine, count, stamp, length, kind = struct.unpack_from(
             "<4sHHI8xH2xH", data, nt
@@ -149,6 +149,11 @@ class PeImage:
         self.functions: dict[int, tuple[int, str]] = (
             _HybridFunctions(self.code_ranges) if hybrid else {}
         )
+        if headers_only:
+            # Process discovery needs the architecture, not every function.
+            if hybrid:
+                offset(pdata, size)
+            return
         if size:
             pos = offset(pdata, size)
             entries = data[pos : pos + size]
@@ -158,7 +163,12 @@ class PeImage:
                     if flag in (1, 2):  # Packed function or fragment
                         length = ((unwind >> 2) & 0x7FF) * 4
                     elif flag == 0 and unwind and self.is_code_rva(begin, 4):
-                        (header,) = struct.unpack_from("<I", data, offset(unwind, 4))
+                        try:
+                            xdata = offset(unwind, 4)
+                        except ValueError:
+                            # A bad .xdata pointer invalidates just this entry.
+                            continue
+                        (header,) = struct.unpack_from("<I", data, xdata)
                         length = (header & 0x3FFFF) * 4
                     else:
                         continue
