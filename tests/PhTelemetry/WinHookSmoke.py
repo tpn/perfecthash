@@ -59,6 +59,14 @@ def exercise(target: Path, agent: Path) -> None:
                     child.pid, [(int(entry, 16), int(size), 0)], agent_path=agent
                 )
 
+            def sites(command: str) -> list[tuple[int, int, int]]:
+                fields = send(command).split()
+                check(len(fields) % 2 == 0, fields)
+                return [
+                    (int(fields[i], 16), int(fields[i + 1]), i // 2)
+                    for i in range(0, len(fields), 2)
+                ]
+
             label_rva = int(send("label"), 16) - base
             check(
                 label_rva > 0 and all(s.rva != label_rva for s in symbols.symbols),
@@ -132,14 +140,55 @@ def exercise(target: Path, agent: Path) -> None:
                     frequency = int(send("frequency"))
                     check(frequency > 0 and status.tsc_frequency == frequency, status)
                 send("release", "released")
-                extra = send("extra").split()
-                check(len(extra) == 8, extra)
-                entries = [
-                    (int(extra[i], 16), int(extra[i + 1]), i // 2)
-                    for i in range(0, len(extra), 2)
-                ]
+
+                def check_wait(command: str, *targets: tuple[int, int, int]) -> None:
+                    hooks = [
+                        (start, size, i) for i, (start, size, _) in enumerate(targets)
+                    ]
+                    with telemetry.start_win_live_hook_capture(
+                        child.pid,
+                        hooks,
+                        agent_path=agent,
+                        granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT,
+                    ) as blocked:
+                        send(command, "held")
+                        status = blocked.poll()
+                        check(status.counts == (1,) * len(hooks), status)
+                        check(not blocked.read_durations(), status)
+                    send("release", "released")
+
+                # Stop with a cached or spilled LR. In the nested cases,
+                # each frame must resume at its own return address.
+                cached, gate, volatile, *ec = sites("wait-sites")
+                check_wait("cached", cached)
+                check_wait("cached", cached, gate)
+                check_wait("volatile", volatile)
+                if target.stem.endswith("Ec"):
+                    home, caller = ec
+                    check_wait("home", home)
+                    check_wait("home", home, caller)
+
+                # The unbalanced helpers and chained fragment must stay
+                # unpatched. Only the balanced function should be timed.
                 with telemetry.start_win_live_hook_capture(
-                    child.pid, entries, agent_path=agent
+                    child.pid,
+                    sites("unwind-sites"),
+                    agent_path=agent,
+                    granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT,
+                ) as unwind:
+                    status = unwind.poll()
+                    check(status.hooked_functions == 1, status)
+                    skipped = status.skipped_counts[
+                        telemetry.HOOK_SKIP_UNSUPPORTED_INSN
+                    ]
+                    check(skipped == 5, status)
+                    send("unwind", "ok")
+                    status = unwind.poll()
+                    check(status.counts == (0, 0, 0, 0, 0, 1), status)
+                    check(set(unwind.read_durations()) == {5}, status)
+
+                with telemetry.start_win_live_hook_capture(
+                    child.pid, sites("extra"), agent_path=agent
                 ) as probes:
                     send("probe", "ok")
                     status = probes.poll()

@@ -90,6 +90,80 @@ Waiting yield
         ENDP
         MARK PhHoldOuterEnd
 
+; Overwrite the slot's temporary LR at caller SP - 8. During the wait,
+; only x19 holds the return address the agent needs to restore.
+
+        PH_FUNCTION PhHoldCached
+        stp     x19, xzr, [sp, #-16]!
+        mov     x19, x30
+        bl      WaitGate
+        add     w0, w0, #1
+        mov     x30, x19
+        ldr     x19, [sp], #16
+        ret
+        ENDP
+        MARK PhHoldCachedEnd
+
+; Check both volatile copies against the restored LR before returning.
+
+        PH_FUNCTION PhHoldVolatile
+        mov     x9, x30
+        fmov    d0, x30
+        mov     w1, #1
+        stlr    w1, [x0]
+Spin    yield
+        ldar    w1, [x0]
+        cmp     w1, #2
+        bne     Spin
+        mov     w0, #29
+        fmov    x10, d0
+        cmp     x9, x30
+        ccmp    x10, x30, #0, eq
+        csel    w0, w0, wzr, eq
+        ret
+        ENDP
+        MARK PhHoldVolatileEnd
+
+        IF :DEF:PH_EC
+; Reserve the caller's home space explicitly. The inner function's
+; return address occupies the last home slot.
+
+        PH_FUNCTION PhCallHome
+        sub     sp, sp, #48
+        stp     x29, x30, [sp, #32]
+        bl      HoldHome
+        add     w0, w0, #1
+        ldp     x29, x30, [sp, #32]
+        add     sp, sp, #48
+        ret
+        ENDP
+        MARK PhCallHomeEnd
+        MARK PhHoldHome
+HoldHome
+        str     x30, [sp, #24]
+        bl      WaitGate
+        ldr     x30, [sp, #24]
+        ret
+        MARK PhHoldHomeEnd
+        ENDIF
+
+; A store to the monitored gate wakes WFE. Check first so an early
+; release is observed even if the store preceded the exclusive load.
+
+        MARK PhWaitGate
+WaitGate
+        mov     w1, #1
+        stlr    w1, [x0]
+Await   ldaxr   w1, [x0]
+        cmp     w1, #2
+        beq     Ready
+        wfe
+        b       Await
+Ready   clrex
+        mov     w0, #28                 ; Caller must add one before returning
+        ret
+        MARK PhWaitGateEnd
+
         PH_FUNCTION PhPage
         adrp    x0, PhDataLabel
         add     x0, x0, PhDataLabel
@@ -203,19 +277,96 @@ Echo    nop
         MARK PhDataLabel
         DCD     123
 
+; Each push/pop pair balances as a whole, but neither helper returns at
+; its own caller SP. A branch enters the split epilogue directly.
+
+        PH_FUNCTION PhExerciseUnwind
+        stp     x29, x30, [sp, #-16]!
+        bl      PushCookie
+        bl      PopCookie
+        bl      PushNoScope
+        bl      PopCookie
+        bl      PushRetReg
+        bl      PopCookie
+        bl      Balanced
+        b       Fragment
+        ENDP
+
+        MARK PhPushCookie
+PushCookie
+        sub     sp, sp, #16
+        ret
+        MARK PhPopCookie
+PopCookie
+        nop
+        add     sp, sp, #16
+        ret
+        MARK PhPushNoScope
+PushNoScope
+        sub     sp, sp, #16
+        ret
+        MARK PhPushRetReg
+PushRetReg
+        sub     sp, sp, #16
+        mov     x9, x30
+        ret     x9
+        MARK PhFragment
+Fragment
+        ldp     x29, x30, [sp], #16
+        ret
+        MARK PhBalanced
+Balanced
+        str     x19, [sp, #-32]!
+        mov     x19, #42
+        mov     w0, w19
+        ldr     x19, [sp], #32
+        ret
+
         PH_FUNCTION PhHandled
 Fault   ldr     w0, [x0]
         add     w0, w0, #1
         ret
         ENDP
 
+        MACRO
+        RUNTIME_ENTRY $Start, $Data
+        DCD     $Start
+        RELOC   2
+        DCD     $Data
+        RELOC   2
+        MEND
+
         AREA |.pdata|, DATA, READONLY, ALIGN=2
-        DCD     Fault
-        RELOC   2
-        DCD     Unwind
-        RELOC   2
+        RUNTIME_ENTRY PushCookie, PushInfo
+        RUNTIME_ENTRY PopCookie, PopInfo
+        RUNTIME_ENTRY PushNoScope, NoScopeInfo
+        RUNTIME_ENTRY PushRetReg, RetRegInfo
+        RUNTIME_ENTRY Fragment, FragmentInfo
+        RUNTIME_ENTRY Balanced, BalancedInfo
+        RUNTIME_ENTRY Fault, Unwind
 
         AREA |.xdata|, DATA, READONLY, ALIGN=2
+PushInfo
+        DCD     0x08600002             ; Packed epilogue at code index 1
+        DCD     0xe3e3e401             ; alloc_s 16, end / end
+PopInfo
+        DCD     0x08400003
+        DCD     0x00400001             ; Instruction 1, code index 1
+        DCD     0xe4ec01e4             ; end / alloc_s 16, clear flag, end
+NoScopeInfo
+        DCD     0x08000002             ; RET without an epilogue scope
+        DCD     0xe3e3e401
+RetRegInfo
+        DCD     0x08000003             ; RET x9 without an epilogue scope
+        DCD     0xe3e3e401
+FragmentInfo
+        DCD     0x08600002
+        DCD     0xe3e481e5             ; end_c / save_fplr_x 16, end
+BalancedInfo
+        DCD     0x10400005
+        DCD     0x01000003             ; Instruction 3, code index 4
+        DCD     0xe40133e7             ; save_any_reg_x x19, 32, end
+        DCD     0xe3e403d4             ; save_reg_x x19, 32, end
 Unwind  DCD     0x08100003             ; Handler, one word, no prologue
         DCD     0xe3e3e3e4
         IF :DEF:PH_EC

@@ -88,7 +88,7 @@ static PPH_PATCH PhPatches;
 static ULONG PhPatchCount;
 static PPH_SUSPENDED PhSuspended;
 static ULONG PhSuspendedCount;
-static ULONG PhAgentSize;
+ULONG PhAgentSize;
 static volatile LONG PhArmed;
 
 static
@@ -198,30 +198,178 @@ PhNearSlab(
 
 #if PH_HOOK_ARM64
 //
+// A caller can hold its return in X19 while a hooked callee holds a
+// different return in LR. Give each shadow depth a distinct address so
+// a register or spill identifies its owner. All pads branch directly to
+// the same exit thunk and share the protection and lifetime of the slabs.
+//
+
+ULONG64 PhArm64ExitBase;
+
+static
+BOOL
+PhPrepareArm64Exits(
+    VOID
+    )
+{
+    PPH_SLAB Slab;
+    ULONG64 Target;
+    ULONG64 Address;
+    ULONG Index;
+    ULONG Code[2];
+
+    C_ASSERT(sizeof(Code) == sizeof(ULONG64));
+    C_ASSERT(PH_SHADOW_SIZE * sizeof(Code) <= sizeof(Slab->Slots));
+
+    Target = (ULONG64)PhWinHookExitThunk;
+    Slab = PhNearSlab(Target);
+    if (!Slab) {
+        return FALSE;
+    }
+    Slab->Count = (PH_SHADOW_SIZE * sizeof(Code) + sizeof(PH_SLOT) - 1) /
+                  sizeof(PH_SLOT);
+    PhArm64ExitBase = (ULONG64)Slab->Slots;
+    for (Index = 0; Index < PH_SHADOW_SIZE; Index++) {
+        Address = PhArm64ExitBase + Index * sizeof(Code);
+        if (!PhReachable(Address + 4, Target)) {
+            return FALSE;
+        }
+        Code[0] = 0xd503245f;  // BTI c
+        Code[1] = 0x14000000 | (ULONG)(((Target - (Address + 4)) >> 2) &
+                                      0x03ffffff);
+        memcpy((PVOID)Address, Code, sizeof(Code));
+    }
+    return TRUE;
+}
+
+//
+// Unwind codes are variable length, but each operation before end describes
+// one instruction. Track the SP adjustment separately from instruction bytes.
+// An epilog can share a suffix of another sequence, including its end.
+//
+
+static
+BOOL
+PhWalkArm64Unwind(
+    _In_reads_bytes_(Size) const BYTE *Codes,
+    _In_ ULONG Size,
+    _In_ ULONG Index,
+    _Out_ PULONG Bytes,
+    _Out_ PULONG64 Stack,
+    _Out_ PBOOL HasFramePointer
+    )
+{
+    ULONG Op;
+    ULONG First;
+    ULONG Second;
+
+    *Bytes = 0;
+    *Stack = 0;
+    *HasFramePointer = FALSE;
+    while (Index < Size) {
+        Op = Codes[Index++];
+        if (Op == 0xe4) {
+            return TRUE;
+        }
+        *Bytes += 4;
+        if (Op < 0x20) {
+            *Stack += Op * 16;                         // alloc_s
+        } else if (Op < 0x40) {
+            *Stack += (Op & 31) * 8;                   // save_r19r20_x
+        } else if (Op < 0x80) {
+            continue;                                  // save_fplr
+        } else if (Op < 0xc0) {
+            *Stack += ((Op & 63) + 1) * 8;             // save_fplr_x
+        } else if (Op < 0xdf) {
+            if (Index == Size) {
+                return FALSE;
+            }
+            First = Codes[Index++];
+            if (Op < 0xc8) {
+                *Stack += (((Op & 7) << 8) | First) * 16;
+            } else if ((Op >= 0xcc && Op <= 0xcf) ||
+                       Op == 0xda || Op == 0xdb) {
+                *Stack += ((First & 63) + 1) * 8;
+            } else if (Op == 0xd4 || Op == 0xd5 || Op == 0xde) {
+                *Stack += ((First & 31) + 1) * 8;
+            }
+        } else if (Op == 0xe0) {
+            if (Size - Index < 3) {
+                return FALSE;
+            }
+            *Stack += ((Codes[Index] << 16) | (Codes[Index + 1] << 8) |
+                       Codes[Index + 2]) * 16;
+            Index += 3;
+        } else if (Op == 0xe1 || Op == 0xe2) {
+            *HasFramePointer = TRUE;
+            if (Op == 0xe2) {
+                Index++;
+            }
+        } else if (Op == 0xe7) {
+            if (Size - Index < 2) {
+                return FALSE;
+            }
+            First = Codes[Index++];
+            Second = Codes[Index++];
+            if ((First & 0x80) || (Second >> 6) == 3) {
+                return FALSE;
+            }
+            //
+            // save_any_reg encodes 0pxrrrrr. Bit x selects writeback,
+            // always in 16-byte units, even for a single X or D register.
+            //
+
+            if (First & 0x20) {
+                *Stack += ((Second & 63) + 1) * 16;
+            }
+        } else if (Op != 0xe3 && Op != 0xe6 && Op != 0xfc) {
+            //
+            // Reject end_c fragments, clear_unwound_to_call, special
+            // frames and unknown operations. Accept nop, save_next and
+            // pac_sign_lr as single instructions with no stack effect.
+            //
+
+            return FALSE;
+        }
+    }
+    return FALSE;
+}
+
+//
 // Even with the EC SDK's twelve-byte RUNTIME_FUNCTION typedef, the native
-// lookup returns pairs of DWORDs. A function with a handler may only move
-// instructions outside the handler scope, in the prologue. Unwind codes
-// have variable byte lengths but describe one instruction apiece.
+// lookup returns pairs of DWORDs. A handler limits the relocated prefix
+// to the prologue. Fragments and helpers with unbalanced returns are unsafe
+// for the shadow stack even when there is no handler.
 //
 
 static
 BOOL
 PhUnwindPrefixArm64(
     _In_ ULONG64 Entry,
+    _In_ ULONG ByteSize,
     _In_ ULONG Prefix
     )
 {
     PPH_ARM64_RUNTIME_FUNCTION Function;
+    MEMORY_BASIC_INFORMATION Region;
     ULONG64 Base;
+    ULONG64 Available;
     PULONG Data;
+    PULONG Scopes;
     ULONG Header;
     ULONG Epilogs;
     ULONG Words;
     PBYTE Codes;
+    ULONG Count;
     ULONG Index;
-    ULONG Length;
-    ULONG Op;
-    ULONG Bytes;
+    ULONG Start;
+    ULONG PrologBytes;
+    ULONG EpilogBytes;
+    ULONG64 PrologStack;
+    ULONG64 EpilogStack;
+    BOOL PrologFp;
+    BOOL EpilogFp;
+    BOOL PackedEpilog;
 
     Function = (PPH_ARM64_RUNTIME_FUNCTION)RtlLookupFunctionEntry(
         Entry, &Base, NULL
@@ -236,46 +384,90 @@ PhUnwindPrefixArm64(
         return (Function->UnwindData & 3) == 1;
     }
     Data = (PULONG)(Base + Function->UnwindData);
+    if (!VirtualQuery(Data, &Region, sizeof(Region)) ||
+        Region.AllocationBase != (PVOID)Base || Region.State != MEM_COMMIT ||
+        (Region.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+        return FALSE;
+    }
+    Available = ((ULONG64)Region.BaseAddress + Region.RegionSize -
+                 (ULONG64)Data) / sizeof(ULONG);
     Header = *Data++;
+    Available--;
     if (Header & (3u << 18)) {
         return FALSE;
     }
-    if (!(Header & (1u << 20))) {
-        return TRUE;
-    }
+    PackedEpilog = (Header & (1u << 21)) != 0;
     Epilogs = (Header >> 22) & 31;
     Words = Header >> 27;
     if (!Words && !Epilogs) {
-        Epilogs = *Data & 0xffff;
-        Words = (*Data++ >> 16) & 0xff;
-    }
-    if (!(Header & (1u << 21))) {
-        Data += Epilogs;
-    }
-    Codes = (PBYTE)Data;
-    Bytes = 0;
-    for (Index = 0; Index < Words * 4; Index += Length) {
-        Op = Codes[Index];
-        if (Op == 0xe4) {
-            return Prefix <= Bytes;
-        }
-        if (Op < 0xc0 || Op == 0xe1 || Op == 0xe3 || Op == 0xe6) {
-            Length = 1;
-        } else if ((Op < 0xe0 && Op != 0xdf) || Op == 0xe2) {
-            Length = 2;
-        } else if (Op == 0xe0) {
-            Length = 4;
-        } else if (Op == 0xe7) {
-            Length = 3;
-        } else {
-            //
-            // Chained scopes, special frames and unknown encodings.
-            //
+        if (PackedEpilog || !Available) {
             return FALSE;
         }
-        Bytes += 4;
+        Epilogs = *Data & 0xffff;
+        Words = (*Data++ >> 16) & 0xff;
+        Available--;
     }
-    return FALSE;
+    Scopes = Data;
+    Count = PackedEpilog ? 0 : Epilogs;
+    if (!Words || Count + Words > Available) {
+        return FALSE;
+    }
+    Codes = (PBYTE)(Scopes + Count);
+    if (!PhWalkArm64Unwind(Codes, Words * 4, 0, &PrologBytes, &PrologStack,
+                           &PrologFp) ||
+        ((Header & (1u << 20)) && Prefix > PrologBytes)) {
+        return FALSE;
+    }
+
+    Count = PackedEpilog ? 1 : Epilogs;
+    for (Index = 0; Index < Count; Index++) {
+        Start = PackedEpilog ? Epilogs : Scopes[Index] >> 22;
+        if (!PhWalkArm64Unwind(Codes, Words * 4, Start, &EpilogBytes,
+                               &EpilogStack, &EpilogFp)) {
+            return FALSE;
+        }
+        //
+        // Restoring SP from FP can subsume part of the allocation. Still
+        // reject a push or pop on just one side of the call.
+        //
+
+        if (PrologFp || EpilogFp) {
+            if ((PrologStack != 0) != (EpilogStack != 0)) {
+                return FALSE;
+            }
+        } else if (PrologStack != EpilogStack) {
+            return FALSE;
+        }
+    }
+
+    //
+    // A stack-pushing helper can return without describing an epilog.
+    // Account for indirect returns via BR as well as RET. Respect both
+    // known extents and allow functions with no apparent return.
+    //
+
+    if (!Count && PrologStack) {
+        ULONG Instruction;
+
+        Count = min(ByteSize / 4, Header & 0x3ffff);
+        for (Index = 0; Index < Count; Index++) {
+            Instruction = ((PULONG)Entry)[Index];
+            //
+            // A direct branch can reach a shared return outside this
+            // record. Compute its instruction index modulo 26 bits so
+            // backward branches within the record remain valid.
+            //
+
+            if (((Instruction & 0xfc000000) == 0x14000000 &&
+                 ((Index + Instruction) & 0x03ffffff) >= Count) ||
+                (Instruction & 0xfffffc1f) == 0xd65f0000 ||
+                (Instruction & 0xfffffc1f) == 0xd61f0000 ||
+                Instruction == 0xd65f0bff || Instruction == 0xd65f0fff) {
+                return FALSE;
+            }
+        }
+    }
+    return TRUE;
 }
 #else
 //
@@ -474,7 +666,7 @@ PhPreparePatch(
     if (!Plan.UsesNearBranch) {
         return PH_HOOK_SKIP_NO_SLAB;
     }
-    if (!PhUnwindPrefixArm64((ULONG64)Entry,
+    if (!PhUnwindPrefixArm64((ULONG64)Entry, Function->ByteSize,
                              Plan.PatchOffset + Plan.StolenBytes)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
@@ -816,6 +1008,11 @@ PhInstallPatches(
     if (!PhPatches || !PhSuspended) {
         return PH_TELEMETRY_NO_MEMORY;
     }
+#if PH_HOOK_ARM64
+    if (!PhPrepareArm64Exits()) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+#endif
     for (Index = 0; Index < Control->Count; Index++) {
         Reason = PhPreparePatch(&Functions[Index], Control->ShadowStackEnabled,
                                 &PhPatches[PhPatchCount]);
@@ -876,6 +1073,7 @@ PhRemovePatches(
     VOID
     )
 {
+    ULONG64 Start;
     ULONG Attempt;
     ULONG Index;
     PPH_SLAB Slab;
@@ -885,9 +1083,13 @@ PhRemovePatches(
     //
     // First close all entry points. Resuming briefly lets threads leave
     // the thunks and relocated prefixes without admitting new entrants.
+    // Keep a minimum retry window even with a 1 ms timer resolution.
     //
 
-    for (Attempt = 0; Attempt < 64; Attempt++) {
+    Start = GetTickCount64();
+    for (Attempt = 0;
+         Attempt < 64 || GetTickCount64() - Start < 2500;
+         Attempt++) {
         if (PhSuspend()) {
             //
             // A saved single-step RIP might resume at the hotpatch E9.
@@ -896,7 +1098,7 @@ PhRemovePatches(
 
             if (PhHiddenContinuation() || PhPendingContinuation()) {
                 PhResume();
-                Sleep(1);
+                Sleep(Attempt < 32 ? 1 : 5);
                 continue;
             }
             Safe = TRUE;
@@ -933,7 +1135,7 @@ PhRemovePatches(
                 return TRUE;
             }
         }
-        Sleep(1);
+        Sleep(Attempt < 32 ? 1 : 5);
     }
     return FALSE;
 }
