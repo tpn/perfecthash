@@ -9,7 +9,7 @@ Module Name:
 
 Abstract:
 
-    Child process for the live x64 tests. The parent owns the command pipe.
+    Child process for the live hook tests. The parent owns the command pipe.
     Report throughput in completed, return-value-checked iterations per second.
 
 --*/
@@ -20,14 +20,38 @@ Abstract:
 #include <cstring>
 #include <thread>
 
+#if defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <intrin.h>
+#define PH_A64 1
+#if defined(_M_ARM64EC)
+#define PH_ARM_CONTEXT(Context) ((PARM64EC_NT_CONTEXT)(Context))
+#else
+#define PH_ARM_CONTEXT(Context) (Context)
+#endif
+#else
+#define PH_A64 0
+#endif
+
 extern "C" {
     ULONG PhRip(ULONG Value);
     ULONG PhBranch(ULONG Value);
     ULONG PhHot(ULONG Value);
+#if PH_A64
+    VOID PhTiny(VOID);
+    ULONG PhHoldOuter(volatile LONG *Gate);
+    extern BYTE PhHoldOuterEnd;
+    ULONG *PhPage(VOID);
+    ULONG PhTestFlags(ULONG Value);
+    ULONG PhTestBit(ULONG Value);
+    VOID PhEcho(VOID);
+    VOID PhProbe(PBYTE Buffer);
+    extern BYTE PhPageEnd, PhTestBitEnd, PhCondition, PhConditionEnd, PhEchoEnd;
+#else
     ULONG PhTiny(VOID);
     ULONG PhStep(VOID);
     ULONG PhResume(const ULONG *Address);
     extern BYTE PhAdjacent, PhNeighbor[];
+#endif
     extern ULONG PhDataLabel;
     ULONG PhHandled(const ULONG *Address);
     ULONG PhHold(volatile LONG *Gate);
@@ -35,7 +59,7 @@ extern "C" {
 }
 
 //
-// Resume immediately after the two-byte faulting load in PhHandled.
+// Resume immediately after the faulting load in PhHandled.
 // The handler applies to the very first instruction in the function.
 //
 
@@ -50,12 +74,21 @@ PhContinue(
 {
     (void)Frame;
     (void)Dispatcher;
+#if PH_A64
+    if (Record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
+        PH_ARM_CONTEXT(Context)->Pc != (ULONG64)PhHandled) {
+        return ExceptionContinueSearch;
+    }
+    PH_ARM_CONTEXT(Context)->Pc += 4;
+    PH_ARM_CONTEXT(Context)->X0 = 41;
+#else
     if (Record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
         Context->Rip != (ULONG64)PhHandled) {
         return ExceptionContinueSearch;
     }
     Context->Rip += 2;
     Context->Rax = 41;
+#endif
     return ExceptionContinueExecution;
 }
 
@@ -116,8 +149,10 @@ CheckFunctions(
 {
     if (PhRip(Value) != Value + 13 ||
         PhBranch(Value & 1) != ((Value & 1) ? 17u : 19u) ||
-        PhHot(Value) != Value + 23 ||
-        PhTiny() != 0) {
+#if !PH_A64
+        PhTiny() != 0 ||
+#endif
+        PhHot(Value) != Value + 23) {
         ExitProcess(2);
     }
 }
@@ -130,6 +165,31 @@ typedef struct alignas(64) _WORKER {
 static WORKER Workers[8];
 static std::atomic<bool> Running{false};
 static volatile LONG Gate;
+#if PH_A64
+
+static
+bool
+CheckRegisters(
+    _In_ bool Timed
+    )
+{
+    alignas(16) BYTE Buffer[2][544];
+
+    for (ULONG Index = 0; Index < sizeof(Buffer[0]); Index++) {
+        Buffer[0][Index] = (BYTE)(Index * 29 + Index / 7);
+    }
+    memcpy(Buffer[1], Buffer[0], sizeof(Buffer[0]));
+    PhProbe(Buffer[0]);
+    if (Timed) {
+        //
+        // The return thunk uses IP0 as the branch target.
+        //
+        memcpy(Buffer[1] + 128, Buffer[0] + 128, sizeof(ULONG64));
+    }
+    return !memcmp(Buffer[0], Buffer[1], sizeof(Buffer[0]));
+}
+
+#else
 static volatile LONG Blocked;
 static PVOID Alternate;
 static PVOID Original;
@@ -206,6 +266,8 @@ ResumeAfterFault(
         ConvertFiberToThread();
     }
 }
+
+#endif
 
 static
 void
@@ -298,7 +360,14 @@ ReportFunction(
         if (!Function || Entry != Base + Function->BeginAddress) {
             ExitProcess(4);
         }
+#if PH_A64
+        ULONG Data = ((PULONG)Function)[1];
+        ULONG Length = (Data & 3) ? ((Data >> 2) & 0x7ff) :
+                                    (*(PULONG)(Base + Data) & 0x3ffff);
+        End = Entry + Length * 4;
+#else
         End = Base + Function->EndAddress;
+#endif
     }
     printf(" %llx %llu", Entry, End - Entry);
 }
@@ -309,7 +378,9 @@ main(
     )
 {
     std::thread Held;
+#if !PH_A64
     PVOID Handler = nullptr;
+#endif
     PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY Policy = { 0 };
     char Command[32];
     const char *Reply;
@@ -351,6 +422,44 @@ main(
         } else if (!strcmp(Command, "label")) {
             printf("%llx\n", (ULONG_PTR)&PhDataLabel);
             Reply = nullptr;
+#if PH_A64
+        } else if (!strcmp(Command, "frequency")) {
+            printf("%llu\n", (ULONG64)_ReadStatusReg(ARM64_SYSREG(3, 3, 14, 0, 0)));
+            Reply = nullptr;
+        } else if (!strcmp(Command, "outer")) {
+            ReportFunction((ULONG_PTR)PhHoldOuter, (ULONG_PTR)&PhHoldOuterEnd);
+            putchar('\n');
+            Reply = nullptr;
+        } else if (!strcmp(Command, "nested") && !Held.joinable()) {
+            InterlockedExchange(&Gate, 0);
+            Held = std::thread([] {
+                if (PhHoldOuter(&Gate) != 29) {
+                    ExitProcess(8);
+                }
+            });
+            while (!InterlockedCompareExchange(&Gate, 1, 1)) {
+                Sleep(1);
+            }
+            Reply = "held";
+        } else if (!strcmp(Command, "extra")) {
+            ReportFunction((ULONG_PTR)PhPage, (ULONG_PTR)&PhPageEnd);
+            ReportFunction((ULONG_PTR)PhTestBit, (ULONG_PTR)&PhTestBitEnd);
+            ReportFunction((ULONG_PTR)&PhCondition, (ULONG_PTR)&PhConditionEnd);
+            ReportFunction((ULONG_PTR)PhEcho, (ULONG_PTR)&PhEchoEnd);
+            putchar('\n');
+            Reply = nullptr;
+        } else if (!strcmp(Command, "probe") || !strcmp(Command, "timed")) {
+            if (PhPage() != &PhDataLabel || PhTestBit(0) || !PhTestBit(4) ||
+                !PhTestFlags(2) || PhTestFlags(1) ||
+                !CheckRegisters(!strcmp(Command, "timed"))) {
+                Reply = "failed";
+            }
+        } else if (!strcmp(Command, "landing")) {
+            const ULONG *Code = (const ULONG *)PhHot;
+
+            Reply = Code[0] == 0xd503245f &&
+                    (Code[1] & 0xfc000000) == 0x14000000 ? "patched" : "other";
+#else
         } else if (!strcmp(Command, "adjacent")) {
             printf("%llx 3\n", (ULONG_PTR)&PhAdjacent);
             Reply = nullptr;
@@ -380,6 +489,7 @@ main(
             Held.join();
             RemoveVectoredExceptionHandler(Handler);
             Reply = "resumed";
+#endif
         } else if (!strcmp(Command, "handler")) {
             ReportFunction((ULONG_PTR)PhHandled, 0);
             putchar('\n');
@@ -412,7 +522,9 @@ main(
 
     PauseWorkers();
     if (Held.joinable()) {
+#if !PH_A64
         InterlockedExchange(&Blocked, 2);
+#endif
         InterlockedExchange(&Gate, 2);
         Held.join();
     }

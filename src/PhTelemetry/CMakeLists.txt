@@ -6,7 +6,8 @@ if(NOT PERFECTHASH_IS_TOP_LEVEL_PROJECT AND NOT PERFECTHASH_ENABLE_INSTALL)
 endif()
 
 set(scope_sources File.c Scope.c Metrics.c)
-set(telemetry_sources Index.c Session.c Perf.c WinDisasm64.c WinPdb.c
+set(telemetry_sources Index.c Session.c Perf.c WinDisasm64.c WinDisasmArm64.c
+    WinPdb.c
     WinInject.c ${scope_sources})
 add_library(PhTelemetry STATIC ${telemetry_sources})
 add_library(PerfectHash::PhTelemetry ALIAS PhTelemetry)
@@ -39,11 +40,63 @@ if(WIN32 AND PERFECTHASH_ARCH_X86_64)
     else()
         set_source_files_properties(WinHookReduce.c PROPERTIES COMPILE_OPTIONS -mavx2)
     endif()
-    if(PERFECTHASH_ENABLE_INSTALL)
-        install(TARGETS PerfectHashHookAgent
-            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+elseif(WIN32 AND PERFECTHASH_ARCH_ARM64)
+    enable_language(ASM_MARMASM)
+    add_library(PerfectHashHookAgentAsmArm64 OBJECT WinHookThunk_arm64.asm)
+    set_source_files_properties(WinHookThunk_arm64.asm PROPERTIES LANGUAGE ASM_MARMASM)
+
+    function(ph_arm64_agent_objects target)
+        add_library(${target} OBJECT WinHookAgent.c WinDisasmArm64.c
+            WinHookPatch.c WinHookReduce.c)
+        target_compile_definitions(${target} PRIVATE PH_WIN_HOOK_AGENT)
+        target_include_directories(${target} PRIVATE "${PERFECTHASH_ROOT_DIR}/include")
+    endfunction()
+
+    ph_arm64_agent_objects(PerfectHashHookAgentObjArm64)
+    add_library(PerfectHashHookAgent SHARED
+        $<TARGET_OBJECTS:PerfectHashHookAgentAsmArm64>
+        $<TARGET_OBJECTS:PerfectHashHookAgentObjArm64>)
+    set_target_properties(PerfectHashHookAgent PROPERTIES LINKER_LANGUAGE C)
+    if(MSVC)
+        include(CheckCCompilerFlag)
+        # An EC object cannot be linked into the default native test program.
+        function(ph_check_arm64ec)
+            set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+            set(CMAKE_REQUIRED_LINK_OPTIONS /MACHINE:ARM64EC)
+            check_c_compiler_flag("/arm64EC" PERFECTHASH_HAS_MSVC_ARM64EC)
+        endfunction()
+        ph_check_arm64ec()
     endif()
+    if(PERFECTHASH_HAS_MSVC_ARM64EC)
+        # The EC assembler needs its own machine switch and output for each
+        # configuration. Use the same rule for the live test fixture.
+        function(ph_add_ec_asm target source)
+            set(dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+            set(obj "${dir}/${target}_arm64ec.obj")
+            add_custom_command(OUTPUT "${obj}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
+                COMMAND "${CMAKE_ASM_MARMASM_COMPILER}" -nologo -machine ARM64EC
+                    -ignore 4258 -ignore 4259 -predefine "PH_EC SETL {TRUE}" -o "${obj}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/${source}"
+                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${source}" VERBATIM)
+            target_sources(${target} PRIVATE "${obj}")
+        endfunction()
+        ph_arm64_agent_objects(PerfectHashHookAgentObjArm64Ec)
+        target_compile_options(PerfectHashHookAgentObjArm64Ec PRIVATE /arm64EC)
+        target_sources(PerfectHashHookAgent PRIVATE
+            $<TARGET_OBJECTS:PerfectHashHookAgentObjArm64Ec>)
+        ph_add_ec_asm(PerfectHashHookAgent WinHookThunk_arm64ec.asm)
+        target_link_options(PerfectHashHookAgent PRIVATE /MACHINE:ARM64X)
+        target_link_libraries(PerfectHashHookAgent PRIVATE onecore)
+    elseif(MSVC)
+        target_link_options(PerfectHashHookAgent PRIVATE /MACHINE:ARM64)
+    endif()
+endif()
+
+if(TARGET PerfectHashHookAgent AND PERFECTHASH_ENABLE_INSTALL)
+    install(TARGETS PerfectHashHookAgent
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 endif()
 
 if(UNIX)

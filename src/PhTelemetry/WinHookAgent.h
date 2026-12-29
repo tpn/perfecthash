@@ -18,13 +18,38 @@ Abstract:
 #include "WinHookShared.h"
 #include <intrin.h>
 
+#if defined(_M_ARM64) || defined(_M_ARM64EC) || defined(__aarch64__)
+#define PH_HOOK_ARM64 1
+#if defined(_M_ARM64EC)
+//
+// The EC ABI supplies an x64 CONTEXT. Its floating-point area holds LR.
+// Always request CONTEXT_FULL when reading or changing that register.
+//
+#define PH_CONTEXT_PC(Context) (((PARM64EC_NT_CONTEXT)(Context))->Pc)
+#define PH_CONTEXT_SP(Context) (((PARM64EC_NT_CONTEXT)(Context))->Sp)
+#define PH_CONTEXT_LR(Context) (((PARM64EC_NT_CONTEXT)(Context))->Lr)
+#else
+#define PH_CONTEXT_PC(Context) ((Context)->Pc)
+#define PH_CONTEXT_SP(Context) ((Context)->Sp)
+#define PH_CONTEXT_LR(Context) ((Context)->Lr)
+#endif
+#else
+#define PH_HOOK_ARM64 0
+#define PH_CONTEXT_PC(Context) ((Context)->Rip)
+#define PH_CONTEXT_SP(Context) ((Context)->Rsp)
+#endif
+
 #define PH_STRIPES 64
 #define PH_RING_SIZE 16384
 #define PH_SHADOW_SIZE 256
 #define PH_HISTOGRAM_BANKS 4
 
 typedef struct _PH_SHADOW_FRAME {
+#if PH_HOOK_ARM64
+    ULONG64 CallerSp;
+#else
     PULONG64 ReturnSlotPtr;
+#endif
     ULONG64 OrigReturnAddr;
     ULONG64 EntryTsc;
     ULONG Ordinal;

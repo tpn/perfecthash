@@ -212,6 +212,17 @@ class _ProloguePlan(ct.Structure):
     ]
 
 
+class _Arm64ProloguePlan(ct.Structure):
+    _fields_ = [
+        ("stolen_bytes", ct.c_uint32),
+        ("relocated_bytes", ct.c_uint32),
+        ("patch_offset", ct.c_uint32),
+        ("uses_near_branch", ct.c_uint32),
+        ("skip_reason", ct.c_uint32),
+        ("relocated_code", ct.c_uint8 * 96),
+    ]
+
+
 class _ProcessInfo(ct.Structure):
     _fields_ = [
         ("pid", ct.c_uint32),
@@ -336,6 +347,17 @@ def _load_library() -> ct.CDLL:
     bind("StopLinuxPerfCapture", ptr, result=None)
     bind("IngestPerfDataFile", ptr, string, string, u32, out, addresses)
     bind("FreeEdges", ptr, result=None)
+
+    if hasattr(library, "PhTelemetryPlanArm64PrologueHook"):
+        bind(
+            "PlanArm64PrologueHook",
+            string,
+            size,
+            u64,
+            u64,
+            u64,
+            ct.POINTER(_Arm64ProloguePlan),
+        )
 
     # Legacy installations can still use indexing, sessions and perf.
     if not hasattr(library, "PhTelemetryPlanX64PrologueHook"):
@@ -808,6 +830,60 @@ def plan_x64_prologue_hook(
 
 
 @dataclass(frozen=True, slots=True)
+class Arm64ProloguePlan:
+    """A nonzero skip_reason means the entry must remain unmodified."""
+
+    stolen_bytes: int
+    patch_offset: int
+    uses_near_branch: bool
+    skip_reason: int
+    relocated_code: bytes
+
+    @property
+    def relocated_bytes(self) -> int:
+        return len(self.relocated_code)
+
+
+def plan_arm64_prologue_hook(
+    code: bytes,
+    target_va: int,
+    trampoline_slot_va: int,
+    trampoline_body_va: int,
+) -> Arm64ProloguePlan:
+    """Preview an A64 detour without accessing the represented addresses.
+
+    Supply the function's little-endian bytes. The detour targets the slot
+    and preserves any leading BTI landing pad. Relocation starts at the body.
+    The live agent checks the full function before patching.
+    """
+    library = _load_library()
+    if not hasattr(library, "PhTelemetryPlanArm64PrologueHook"):
+        raise NotImplementedError(
+            "rebuild PerfectHashTelemetry with ARM64 hook support"
+        )
+    code = bytes(code)
+    plan = _Arm64ProloguePlan()
+    _check(
+        library.PhTelemetryPlanArm64PrologueHook(
+            code,
+            len(code),
+            _uint(target_va, 64),
+            _uint(trampoline_slot_va, 64),
+            _uint(trampoline_body_va, 64),
+            ct.byref(plan),
+        ),
+        "plan ARM64 hook",
+    )
+    return Arm64ProloguePlan(
+        plan.stolen_bytes,
+        plan.patch_offset,
+        bool(plan.uses_near_branch),
+        plan.skip_reason,
+        bytes(plan.relocated_code[: plan.relocated_bytes]),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class ProcessInfo:
     pid: int
     parent_pid: int
@@ -978,7 +1054,8 @@ class WinLiveHookCapture:
     Each candidate is (live entry VA, byte size, canonical ordinal). Assign each
     ordinal from zero through len(functions) - 1 exactly once. Supply verified
     function extents in user modules and keep those modules loaded until
-    stop() succeeds. The agent requires AVX2. Fibers and processes using
+    stop() succeeds. The x64 agent requires AVX2. An ARM64 controller can
+    hook A64 code in ARM64 and ARM64EC processes. Fibers and processes using
     hardware-enforced shadow stacks (CET) support entry counts only. With
     CET, the agent skips prefixes that require a synthetic return. First-chance
     exceptions cancel outstanding duration samples on the throwing thread.
@@ -996,8 +1073,8 @@ class WinLiveHookCapture:
         if agent_path is None:
             agent_path = find_win_hook_agent_path()
             if agent_path is None:
-                if sysconfig.get_platform() != "win-amd64":
-                    raise NotImplementedError("live hooks require Windows x64")
+                if sysconfig.get_platform() not in ("win-amd64", "win-arm64"):
+                    raise NotImplementedError("live hooks require Windows x64 or ARM64")
                 raise FileNotFoundError("PerfectHashHookAgent.dll not found")
         entries = [
             _HookFunction(_uint(va, 64), _uint(size), _uint(ordinal))
@@ -1144,7 +1221,7 @@ def start_win_live_hook_capture(
     counter_mode: int = WIN_COUNTER_INTERLOCKED,
     granularity: int = WIN_GRANULARITY_ENTRY_ONLY,
 ) -> WinLiveHookCapture:
-    """Attach to another same-user x64 process by PID and live function table."""
+    """Attach to another same-user Windows process by PID and live function table."""
     return WinLiveHookCapture(
         pid,
         functions,

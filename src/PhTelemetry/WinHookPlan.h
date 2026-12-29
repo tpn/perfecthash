@@ -40,4 +40,14 @@ PhWinPlanX64PrologueHook(
     _Out_ PPH_X64_PROLOGUE_PLAN Plan,
     _Inout_ PPH_WIN_RELOCATION Info
     );
+
+int32_t
+PhWinPlanArm64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineSlotVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_ARM64_PROLOGUE_PLAN Plan
+    );
 #endif

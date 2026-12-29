@@ -9,17 +9,21 @@ Module Name:
 
 Abstract:
 
-    Same-user Windows x64 capture controller. A dedicated remote worker owns
+    Same-user Windows capture controller. A dedicated remote worker owns
     the LoadLibrary reference and exits only after removing the hooks.
 
 --*/
 
-#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__) || \
+                        defined(_M_ARM64) || defined(_M_ARM64EC) || \
+                        defined(__aarch64__))
 
 #include "WinHookShared.h"
 #include <tlhelp32.h>
 #include <bcrypt.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 BOOL
 PhWinCanAttach(
@@ -65,29 +69,28 @@ PhReleaseCapture(
 }
 
 static
-PBYTE
+BOOL
 PhRemoteModule(
     _In_ DWORD Pid,
-    _In_z_ PCWSTR Path
+    _In_z_ PCWSTR Path,
+    _Out_ LPMODULEENTRY32W Entry
     )
 {
-    MODULEENTRY32W Entry;
     HANDLE Snapshot;
-    PBYTE Base;
     ULONG Attempt;
 
-    Base = NULL;
     for (Attempt = 0; Attempt < 8; Attempt++) {
         Snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, Pid);
         if (Snapshot != INVALID_HANDLE_VALUE) {
-            Entry.dwSize = sizeof(Entry);
-            if (Module32FirstW(Snapshot, &Entry)) {
+            Entry->dwSize = sizeof(*Entry);
+            if (Module32FirstW(Snapshot, Entry)) {
                 do {
-                    if (!_wcsicmp(Entry.szExePath, Path)) {
-                        Base = Entry.modBaseAddr;
-                        break;
+                    if (!_wcsicmp(Entry->szExePath, Path) ||
+                        !_wcsicmp(Entry->szModule, Path)) {
+                        CloseHandle(Snapshot);
+                        return TRUE;
                     }
-                } while (Module32NextW(Snapshot, &Entry));
+                } while (Module32NextW(Snapshot, Entry));
             }
             CloseHandle(Snapshot);
             break;
@@ -96,40 +99,207 @@ PhRemoteModule(
             break;
         }
     }
-    return Base;
+    return FALSE;
 }
 
 //
-// Resolve the module containing the actual export to account for forwarded
-// kernel32 exports and different process load addresses.
+// The ARM64X loader selects different export RVAs for native ARM64 and
+// ARM64EC. Read the target's mapped export table, bounding all reads by
+// the module extent from Toolhelp. Widen table arithmetic before adding.
 //
+
+static
+BOOL
+PhReadRemote(
+    _In_ HANDLE Process,
+    _In_ const MODULEENTRY32W *Module,
+    _In_ ULONGLONG Rva,
+    _Out_writes_bytes_(Length) PVOID Buffer,
+    _In_ SIZE_T Length
+    )
+{
+    SIZE_T Read;
+
+    return Rva < Module->modBaseSize &&
+           Length <= Module->modBaseSize - Rva &&
+           ReadProcessMemory(Process, Module->modBaseAddr + Rva,
+                             Buffer, Length, &Read) &&
+           Read == Length;
+}
+
+static
+BOOL
+PhRemoteExportIndex(
+    _In_ HANDLE Process,
+    _In_ const MODULEENTRY32W *Module,
+    _In_ const IMAGE_EXPORT_DIRECTORY *Exports,
+    _In_z_ PCSTR Procedure,
+    _Out_ PULONG Index
+    )
+{
+    ULONG Low = 0;
+    ULONG High = Exports->NumberOfNames;
+    SIZE_T Length = strlen(Procedure) + 1;
+    CHAR Name[256];
+
+    if (*Procedure == '#') {
+        PSTR End;
+        ULONG Ordinal;
+
+        Ordinal = strtoul(Procedure + 1, &End, 10);
+        if (End == Procedure + 1 || *End || Ordinal > 0xffff ||
+            Ordinal < Exports->Base) {
+            return FALSE;
+        }
+        *Index = Ordinal - Exports->Base;
+        return TRUE;
+    }
+    if (!Exports->AddressOfNames || !Exports->AddressOfNameOrdinals ||
+        Length > sizeof(Name)) {
+        return FALSE;
+    }
+    while (Low < High) {
+        ULONG Mid = Low + (High - Low) / 2;
+        ULONG Rva;
+        USHORT Ordinal;
+        SIZE_T Bytes;
+        int Order;
+
+        if (!PhReadRemote(Process, Module, Exports->AddressOfNames + 4ull * Mid,
+                          &Rva, sizeof(Rva)) ||
+            !Rva || Rva >= Module->modBaseSize) {
+            return FALSE;
+        }
+        //
+        // A shorter name visited during the search may end at the
+        // module boundary. Require a terminator in any partial read.
+        //
+
+        Bytes = min(Length, Module->modBaseSize - Rva);
+        if (!PhReadRemote(Process, Module, Rva, Name, Bytes) ||
+            (Bytes < Length && !memchr(Name, 0, Bytes))) {
+            return FALSE;
+        }
+        Order = strncmp(Procedure, Name, Bytes);
+        if (Order < 0) {
+            High = Mid;
+        } else if (Order > 0) {
+            Low = Mid + 1;
+        } else {
+            if (!PhReadRemote(Process, Module,
+                              Exports->AddressOfNameOrdinals + 2ull * Mid,
+                              &Ordinal, sizeof(Ordinal))) {
+                return FALSE;
+            }
+            *Index = Ordinal;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
 
 static
 LPTHREAD_START_ROUTINE
 PhRemoteProcedure(
-    _In_ DWORD Pid,
-    _In_ PCWSTR Procedure
+    _In_ HANDLE Process,
+    _In_ const MODULEENTRY32W *Module,
+    _In_z_ PCSTR Procedure,
+    _In_ ULONG Depth
     )
 {
-    WCHAR Path[MAX_PATH];
-    HMODULE Module;
-    PBYTE Base;
-    DWORD Length;
+    IMAGE_DOS_HEADER Dos;
+    IMAGE_NT_HEADERS64 Nt;
+    PIMAGE_DATA_DIRECTORY Directory;
+    IMAGE_EXPORT_DIRECTORY Exports;
+    ULONG Index;
+    ULONG Rva;
+    CHAR Forwarder[256];
+    PSTR Separator;
+    WCHAR Library[MAX_PATH];
+    MODULEENTRY32W Next;
+    ULONG Length;
 
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            Procedure, &Module)) {
+    if (Depth >= 8 ||
+        !PhReadRemote(Process, Module, 0, &Dos, sizeof(Dos)) ||
+        Dos.e_magic != IMAGE_DOS_SIGNATURE || Dos.e_lfanew < 0 ||
+        !PhReadRemote(Process, Module, (ULONG)Dos.e_lfanew, &Nt, sizeof(Nt)) ||
+        Nt.Signature != IMAGE_NT_SIGNATURE ||
+        Nt.FileHeader.SizeOfOptionalHeader <
+            offsetof(IMAGE_OPTIONAL_HEADER64, DataDirectory) +
+            sizeof(IMAGE_DATA_DIRECTORY) ||
+        Nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+        !Nt.OptionalHeader.NumberOfRvaAndSizes) {
         return NULL;
     }
-    Length = GetModuleFileNameW(Module, Path, MAX_PATH);
-    if (!Length || Length >= MAX_PATH) {
+    Directory = &Nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (!Directory->VirtualAddress || Directory->Size < sizeof(Exports) ||
+        Directory->VirtualAddress >= Module->modBaseSize ||
+        Directory->Size > Module->modBaseSize - Directory->VirtualAddress ||
+        !PhReadRemote(Process, Module, Directory->VirtualAddress,
+                      &Exports, sizeof(Exports)) ||
+        !Exports.AddressOfFunctions ||
+        !PhRemoteExportIndex(Process, Module, &Exports, Procedure, &Index) ||
+        Index >= Exports.NumberOfFunctions ||
+        !PhReadRemote(Process, Module,
+                      Exports.AddressOfFunctions + 4ull * Index,
+                      &Rva, sizeof(Rva)) ||
+        !Rva || Rva >= Module->modBaseSize) {
         return NULL;
     }
-    Base = PhRemoteModule(Pid, Path);
-    if (!Base) {
+    if (Rva < Directory->VirtualAddress ||
+        Rva - Directory->VirtualAddress >= Directory->Size) {
+        return (LPTHREAD_START_ROUTINE)(Module->modBaseAddr + Rva);
+    }
+
+    //
+    // An RVA inside the export directory is a forwarder string. Resolve
+    // only already-loaded DLLs and bound the recursion in case of a loop.
+    //
+
+    Length = Directory->Size - (Rva - Directory->VirtualAddress);
+    if (Length > sizeof(Forwarder)) {
+        Length = sizeof(Forwarder);
+    }
+    if (!PhReadRemote(Process, Module, Rva, Forwarder, Length) ||
+        !memchr(Forwarder, 0, Length)) {
         return NULL;
     }
-    return (LPTHREAD_START_ROUTINE)(Base + ((PBYTE)Procedure - (PBYTE)Module));
+    Separator = strrchr(Forwarder, '.');
+    if (!Separator || Separator == Forwarder || !Separator[1]) {
+        return NULL;
+    }
+    *Separator++ = 0;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, Forwarder, -1,
+                              Library, MAX_PATH - 4)) {
+        return NULL;
+    }
+    if (!wcschr(Library, L'.')) {
+        memcpy(Library + wcslen(Library), L".dll", sizeof(L".dll"));
+    }
+    if (!PhRemoteModule(Module->th32ProcessID, Library, &Next)) {
+        return NULL;
+    }
+    return PhRemoteProcedure(Process, &Next, Separator, Depth + 1);
+}
+
+static
+LPTHREAD_START_ROUTINE
+PhKernelProcedure(
+    _In_ HANDLE Process,
+    _In_z_ PCSTR Procedure
+    )
+{
+    MODULEENTRY32W Module;
+    DWORD Pid = GetProcessId(Process);
+    LPTHREAD_START_ROUTINE Address = NULL;
+
+    if (PhRemoteModule(Pid, L"kernel32.dll", &Module)) {
+        Address = PhRemoteProcedure(Process, &Module, Procedure, 0);
+    }
+    if (!Address && PhRemoteModule(Pid, L"kernelbase.dll", &Module)) {
+        Address = PhRemoteProcedure(Process, &Module, Procedure, 0);
+    }
+    return Address;
 }
 
 static
@@ -169,8 +339,8 @@ PhInjectAgent(
     HANDLE Process;
     HANDLE Handles[2];
     HMODULE Local;
-    FARPROC Attach;
-    PBYTE Remote;
+    LPTHREAD_START_ROUTINE Start;
+    MODULEENTRY32W Remote;
     PVOID Argument;
     int32_t Result;
 
@@ -197,24 +367,30 @@ PhInjectAgent(
         memmove(Path, Path + 4, (Length - 3) * sizeof(WCHAR));
     }
     Length = GetLongPathNameW(Path, Path, MAX_PATH);
-    if (!Length || Length >= MAX_PATH || PhRemoteModule(Pid, Path)) {
+    if (!Length || Length >= MAX_PATH || PhRemoteModule(Pid, Path, &Remote)) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
 
-    Load = PhRemoteProcedure(Pid, (PCWSTR)LoadLibraryW);
-    Unload = PhRemoteProcedure(Pid, (PCWSTR)FreeLibrary);
+    Load = PhKernelProcedure(Process, "LoadLibraryW");
+    Unload = PhKernelProcedure(Process, "FreeLibrary");
     if (!Load || !Unload) {
         return Result;
     }
+
+    //
+    // Reject a wrong DLL before the target runs its initializer. This
+    // local preflight provides no address to the remote worker.
+    //
+
     Local = LoadLibraryExW(Path, NULL, DONT_RESOLVE_DLL_REFERENCES);
     if (!Local) {
         return PH_TELEMETRY_INVALID_IMAGE;
     }
-    Attach = GetProcAddress(Local, "PhWinHookAgentAttach");
-    if (!Attach) {
+    if (!GetProcAddress(Local, "PhWinHookAgentAttach")) {
         FreeLibrary(Local);
         return PH_TELEMETRY_INVALID_IMAGE;
     }
+    FreeLibrary(Local);
 
     //
     // The handshake and loader path occupy the same temporary allocation
@@ -225,7 +401,6 @@ PhInjectAgent(
     Argument = VirtualAllocEx(Process, NULL, sizeof(*Names),
                               MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!Argument) {
-        FreeLibrary(Local);
         return PH_TELEMETRY_NO_MEMORY;
     }
     if (!WriteProcessMemory(Process, Argument, Path,
@@ -233,20 +408,19 @@ PhInjectAgent(
         !PhRunRemote(Process, Load, Argument)) {
         goto End;
     }
-    Remote = PhRemoteModule(Pid, Path);
-    if (!Remote) {
+    if (!PhRemoteModule(Pid, Path, &Remote)) {
         goto End;
     }
-    if (WriteProcessMemory(Process, Argument, Names, sizeof(*Names), NULL)) {
-        LPTHREAD_START_ROUTINE Start;
-
-        Start = (LPTHREAD_START_ROUTINE)(Remote +
-                                         ((PBYTE)Attach - (PBYTE)Local));
+    Start = PhRemoteProcedure(Process, &Remote, "PhWinHookAgentAttach", 0);
+    if (!Start) {
+        Result = PH_TELEMETRY_INVALID_IMAGE;
+    } else if (WriteProcessMemory(Process, Argument, Names,
+                                  sizeof(*Names), NULL)) {
         Capture->Worker = CreateRemoteThread(Process, NULL, 0, Start,
                                              Argument, 0, NULL);
     }
     if (!Capture->Worker) {
-        PhRunRemote(Process, Unload, Remote);
+        PhRunRemote(Process, Unload, Remote.modBaseAddr);
         goto End;
     }
     Handles[0] = Capture->Reply;
@@ -260,7 +434,6 @@ PhInjectAgent(
 
 End:
     VirtualFreeEx(Process, Argument, 0, MEM_RELEASE);
-    FreeLibrary(Local);
     return Result;
 }
 

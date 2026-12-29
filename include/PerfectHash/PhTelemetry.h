@@ -445,6 +445,35 @@ PhTelemetryPlanX64PrologueHook(
     );
 
 //
+// A64 instructions are little-endian. All three addresses must be aligned
+// to four bytes. PatchOffset leaves a leading BTI landing pad intact.
+// TrampolineSlotVa selects the branch width at the patch site. The relocated
+// instructions and their jump back start at TrampolineBodyVa. Long jumps
+// and some expanded literal loads use X16 as scratch. As on x64 this is a
+// bounded preview. The agent checks the entire function before patching.
+//
+
+typedef struct _PH_ARM64_PROLOGUE_PLAN {
+    uint32_t StolenBytes;
+    uint32_t RelocatedBytes;
+    uint32_t PatchOffset;
+    uint32_t UsesNearBranch;
+    uint32_t SkipReason;
+    uint8_t RelocatedCode[96];
+} PH_ARM64_PROLOGUE_PLAN, *PPH_ARM64_PROLOGUE_PLAN;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPlanArm64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineSlotVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_ARM64_PROLOGUE_PLAN Plan
+    );
+
+//
 // TargetArch uses the scope encoding (1 = x64, 2 = ARM64, 3 = x86,
 // 0 = unknown). Release the process list and module symbol result with
 // their corresponding Free routines, including all nested UTF-8 strings.
@@ -531,8 +560,10 @@ PhTelemetryFreeModuleSymbolsWin(
     );
 
 //
-// Live capture requires another same-user Windows x64 process. Pass a full
-// path to the matching agent DLL and live addresses in loaded PE images.
+// Live capture requires another same-user Windows process. The x64 agent
+// targets x64 code. The ARM64 controller targets A64 code in ARM64 and
+// ARM64EC processes. Pass a full path to the matching agent DLL and live
+// addresses in loaded PE images.
 // Assign each ordinal in [0, Count) exactly once. Keep target modules loaded
 // until stop. Use trusted executable function extents. System routines
 // needed by the agent are unsuitable targets. Serialize calls on a capture.
@@ -549,9 +580,10 @@ PhTelemetryFreeModuleSymbolsWin(
 // counts such overflows while TotalEvents retains the full 64-bit sum.
 // RegistrationDrops counts entries lost to a thread registration failure
 // before joining any epoch. This cumulative diagnostic is sampled at poll.
-// The agent requires AVX2. With hardware shadow stacks only entry counts
-// are available, and prefixes requiring a synthetic return are skipped.
-// Fibers receive counts only. The duration clock is calibrated against QPC.
+// The x64 agent requires AVX2. With CET shadow stacks only entry counts are
+// available and prefixes requiring a synthetic return are skipped. Fibers
+// receive counts only. TscFrequency reports the duration clock frequency
+// in Hz (TSC calibrated against QPC on x64, virtual counter on ARM64).
 // First-chance exceptions cancel outstanding timing samples on that thread.
 //
 

@@ -9,13 +9,47 @@ Module Name:
 
 Abstract:
 
-    AVX2 reduction of four independent partial histograms and 64 thread
+    SIMD reduction of four independent partial histograms and 64 thread
     stripes. All private rows have a multiple of 16 counters. Shared
     output is dense. Preserve the high word of any overflowing lane.
 
 --*/
 
 #include "WinHookAgent.h"
+
+#if PH_HOOK_ARM64
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <arm64_neon.h>
+#else
+#include <arm_neon.h>
+#endif
+
+static
+uint32x4_t
+PhAddLanes(
+    _In_ uint32x4_t Left,
+    _In_ uint32x4_t Right,
+    _Inout_updates_(4) PULONG Wraps
+    )
+{
+    uint32x4_t Sum;
+    uint32x4_t Carry;
+    uint32_t Lanes[4];
+    ULONG Lane;
+
+    Sum = vaddq_u32(Left, Right);
+    Carry = vcgtq_u32(Left, Sum);
+    if (vmaxvq_u32(Carry)) {
+        vst1q_u32(Lanes, Carry);
+        for (Lane = 0; Lane < 4; Lane++) {
+            if (Lanes[Lane]) {
+                InterlockedIncrement((PLONG)&Wraps[Lane]);
+            }
+        }
+    }
+    return Sum;
+}
+#else
 #include <immintrin.h>
 
 //
@@ -48,6 +82,7 @@ PhAddLanes(
     }
     return Sum;
 }
+#endif
 
 VOID
 PhMergeBatch(
@@ -56,6 +91,29 @@ PhMergeBatch(
     )
 {
     ULONG Index;
+#if PH_HOOK_ARM64
+    uint32x4_t A;
+    uint32x4_t B;
+    uint32x4_t Sum;
+    uint32_t *Values;
+    uint32_t *Totals;
+
+    //
+    // A batch contains at most the drain threshold plus one ring.
+    // Only the addition to the running epoch can overflow.
+    //
+
+    for (Index = 0; Index < Stride; Index += 4) {
+        Values = (uint32_t *)(Bank->Histogram + Index);
+        A = vaddq_u32(vld1q_u32(Values), vld1q_u32(Values + Stride));
+        B = vaddq_u32(vld1q_u32(Values + 2 * Stride),
+                      vld1q_u32(Values + 3 * Stride));
+        Totals = (uint32_t *)(Bank->Reduced + Index);
+        Sum = PhAddLanes(vld1q_u32(Totals), vaddq_u32(A, B),
+                         &Bank->Wraps[Index]);
+        vst1q_u32(Totals, Sum);
+    }
+#else
     __m256i A;
     __m256i B;
     __m256i *Values;
@@ -73,6 +131,7 @@ PhMergeBatch(
         *Totals = PhAddLanes(*Totals, _mm256_add_epi32(A, B),
                              &Bank->Wraps[Index]);
     }
+#endif
     ZeroMemory(Bank->Histogram, PH_HISTOGRAM_BANKS * Stride * sizeof(ULONG));
     Bank->Pending = 0;
 }
@@ -88,12 +147,27 @@ PhFoldCounters(
     ULONG Index;
     ULONG Row;
     ULONG64 Total;
+#if PH_HOOK_ARM64
+    uint32x4_t Sum;
+    uint32_t *Values;
+#else
     __m256i Sum;
     __m256i *Values;
+#endif
 
     if (Bank->Pending) {
         PhMergeBatch(Bank, Stride);
     }
+#if PH_HOOK_ARM64
+    for (Index = 0; Index < Stride; Index += 4) {
+        Sum = vld1q_u32((uint32_t *)(Bank->Reduced + Index));
+        for (Row = 0; Row < PH_STRIPES; Row++) {
+            Values = (uint32_t *)(Bank->Stripes + Row * Stride + Index);
+            Sum = PhAddLanes(Sum, vld1q_u32(Values), &Bank->Wraps[Index]);
+        }
+        vst1q_u32((uint32_t *)(Bank->Reduced + Index), Sum);
+    }
+#else
     for (Index = 0; Index < Count; Index += 8) {
         Sum = _mm256_load_si256((__m256i *)(Bank->Reduced + Index));
         for (Row = 0; Row < PH_STRIPES; Row++) {
@@ -102,6 +176,7 @@ PhFoldCounters(
         }
         _mm256_store_si256((__m256i *)(Bank->Reduced + Index), Sum);
     }
+#endif
     Status->EventsDrained += Bank->Drained;
     Status->RingDrops += Bank->Drops;
     Bank->Drained = 0;
