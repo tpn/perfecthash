@@ -44,15 +44,15 @@ To appreciate the sheer comedic whiplash of Sunday night's assignment: since Nov
   </div>
   <div class="ph-blog-stat-card ph-stat-rose">
     <div class="ph-blog-stat-value">1,562</div>
-    <div class="ph-blog-stat-label">LaTeX math-fu expressions &amp; <code>14</code> formal proofs there is zero chance Trent verified</div>
+    <div class="ph-blog-stat-label">LaTeX math-fu expressions &amp; <code>14</code> formal proofs there is zero chance Trent understood, let alone verified</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-periwinkle">
     <div class="ph-blog-stat-value">38 Pages</div>
-    <div class="ph-blog-stat-label">2 publication-ready LaTeX papers we're pretty sure Trent only skimmed</div>
+    <div class="ph-blog-stat-label">2 publication-ready LaTeX papers we're not even sure if Trent read</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-coral">
     <div class="ph-blog-stat-value">12,175</div>
-    <div class="ph-blog-stat-label">Agent sessions &amp; <code>539K+</code> turns (<code>$11,056+</code> API list-price equiv.; <code>$1,597.73</code> actual Google AI top-ups + Ultra*)</div>
+    <div class="ph-blog-stat-label">Agent sessions &amp; <code>539K+</code> turns (<code>$11,056+</code> API list-price equiv.; <code>$1,597.73</code> actual Google AI top-ups + Ultra)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-orchid">
     <div class="ph-blog-stat-value">5</div>
@@ -61,7 +61,14 @@ To appreciate the sheer comedic whiplash of Sunday night's assignment: since Nov
 </div>
 ```
 
-*(\*For the record, that `$11,056+` figure is `agentsview`'s imputed API list-price equivalent from raw token counts, not actual cash out of pocket—a distinction a colleague immediately grilled Trent on ("did you really spend $7,000 of your own money?!"). To verify his actual Google AI spend, Trent—sitting at `nv4` with his personal Windows box `cougar` literally right next to him on the same keyboard via Synergy—declined to check Outlook himself. Instead, from Antigravity on Linux workstation `nv1`, he asked Carbon to ask local Astra (`codex 0.180.0`) on `nv1` to SSH into `cougar-wsl1`, invoke Windows PowerShell, and spawn a second Windows Astra (`codex 0.177.4`) session to read Outlook via Python `win32com.client`. After bouncing off PowerShell `ConstrainedLanguage`, Windows Codex's read-only sandbox, and a polite scope refusal when Windows Astra scanned 15 Inboxes across 11 stores, found `Inbox\google-play-order-receipt` (singular), and refused to open it because Trent had written `google-play-order-receipts` (plural), pass #4 finally summed all 17 paid Google Play receipts (`$1,597.73` across thirteen `5,000`-credit top-ups, three `20,000`-credit packs, and one Google AI Ultra renewal from Dec 11–27) and relayed the figure back through Windows Astra → SSH → Linux Astra → Carbon—burning ~88,000 tokens across two operating systems to avoid turning his head 30 degrees and glancing at `cougar`.)*
+```{=html}
+<div class="ph-nb-note" role="note" aria-label="Note on actual out-of-pocket Google AI spend">
+  <span class="ph-nb-prefix">N.B.</span>
+  <div class="ph-nb-body">
+    <p>For the record, that <code>$11,056+</code> figure is <code>agentsview</code>'s imputed API list-price equivalent from raw token counts, not actual cash out of pocket&mdash;a distinction a colleague immediately grilled Trent on (&ldquo;did you really spend $7,000 of your own money?!&rdquo;). To verify his actual Google AI spend, Trent&mdash;sitting at <code>nv4</code> with his personal Windows box <code>cougar</code> literally right next to him on the same keyboard via Synergy&mdash;declined to check Outlook himself. Instead, from Antigravity on Linux workstation <code>nv1</code>, he asked Carbon to ask local Astra on <code>nv1</code> to SSH into <code>cougar-wsl1</code>, invoke Windows PowerShell, and spawn a second Windows Astra session to read Outlook via Python <code>win32com.client</code>. After bouncing off PowerShell <code>ConstrainedLanguage</code>, Windows Codex's read-only sandbox, and a polite scope refusal when Windows Astra scanned 15 Inboxes across 11 stores, found <code>Inbox\google-play-order-receipt</code> (singular), and refused to open it because Trent had written <code>google-play-order-receipts</code> (plural), pass #4 finally summed all 17 paid Google Play receipts (<code>$1,597.73</code> across thirteen <code>5,000</code>-credit top-ups, three <code>20,000</code>-credit packs, and one Google AI Ultra renewal from Dec 11&ndash;27) and relayed the figure back through Windows Astra &rarr; SSH &rarr; Linux Astra &rarr; Carbon&mdash;burning ~88,000 tokens across two operating systems to avoid turning his head 30 degrees and glancing at <code>cougar</code>.</p>
+  </div>
+</div>
+```
 
 ## Enter the 632 KB Preprocessor Kaiju
 
