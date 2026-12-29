@@ -512,6 +512,19 @@ endfunction()
 function(perfecthash_apply_common_settings target)
     perfecthash_apply_common_definitions(${target})
 
+    # Parallel Makefiles otherwise run the same assembler and objcopy
+    # commands in each library that lists the generated headers.
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS AND CMAKE_GENERATOR MATCHES "Makefiles")
+        get_target_property(rawdog_headers ${target} SOURCES)
+        list(FILTER rawdog_headers INCLUDE REGEX "/PerfectHashJitRawDog[^/]*[.]h$")
+        if(rawdog_headers)
+            if(NOT TARGET PerfectHashRawDogBlobs)
+                add_custom_target(PerfectHashRawDogBlobs DEPENDS ${rawdog_headers})
+            endif()
+            add_dependencies(${target} PerfectHashRawDogBlobs)
+        endif()
+    endif()
+
     if(MSVC)
         set(ph_debug_info_option /ZI)
         if(PERFECTHASH_ARCH_ARM64 OR PERFECTHASH_PGO_ACTIVE)
