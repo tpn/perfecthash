@@ -96,6 +96,18 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
             assert child_id in by_id
             assert item["id"] in by_id[child_id]["builds_upon"]
 
+    # Verify Novel view prose stays broken into digestible Foundations-sized paragraphs
+    for nov in catalog["novel"]:
+        for field in ("problem_html", "hurts_html", "solution_html"):
+            paragraphs = re.findall(r"<p[^>]*>(.*?)</p>", nov[field], flags=re.S)
+            assert paragraphs, f"{nov['id']}.{field} missing <p> blocks"
+            for para_html in paragraphs:
+                plain = html.unescape(re.sub(r"<[^>]+>", "", para_html)).strip()
+                word_count = len(plain.split())
+                assert (
+                    word_count <= 95
+                ), f"{nov['id']}.{field} paragraph too dense ({word_count} words)"
+
     # Verify LLM plain-text markdown rendering across all 4 sections and SOTA rows
     llm_md = render_research_markdown_for_llms("https://perfecthash.trent.me")
     assert "## Section 1: Chronological Progression" in llm_md
