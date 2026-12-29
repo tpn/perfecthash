@@ -207,6 +207,14 @@ def exercise(target: Path, agent: Path) -> None:
                     check(status.counts == (1, 2, 2, 1), status)
                     check(len(probes.read_durations()) == 4, status)
             else:
+                # The OS lookup itself would consume this table guard.
+                send("guard-table", "ok")
+                with attach_one("step-site") as blocked_table:
+                    status = blocked_table.poll()
+                    check(status.hooked_functions == 0, status)
+                    send("landing", "original")
+                send("restore-table", "ok")
+
                 # Unrelated guarded unwind data must survive the fallback.
                 send("guard", "guarded")
                 with attach_one("step-site") as fallback:

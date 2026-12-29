@@ -286,6 +286,7 @@ typedef struct _PH_IMAGE_INDEX {
     struct _PH_IMAGE_INDEX *Next;
     PBYTE Base;
     PH_PDATA_INDEX Pdata;
+    BOOL Blocked;
 } PH_IMAGE_INDEX, *PPH_IMAGE_INDEX;
 
 typedef struct _PH_PREPARE {
@@ -355,26 +356,29 @@ PhMetadataReadable(
 //
 
 static
-const PH_PDATA_INDEX *
+BOOL
 PhImageIndex(
     _Inout_ PPH_PREPARE Prepare,
-    _In_ PBYTE Base
+    _In_ PBYTE Base,
+    _Out_ const PH_PDATA_INDEX **Pdata
     )
 {
     PPH_IMAGE_INDEX Image;
     MODULEINFO Info;
     MEMORY_BASIC_INFORMATION Cache = { 0 };
-    PH_PDATA_READER Reader = { PhMetadataReadable, &Cache };
+    PH_PDATA_READER Reader = { PhMetadataReadable, &Cache, 0 };
     BOOL Built = FALSE;
 
     for (Image = Prepare->Images; Image; Image = Image->Next) {
         if (Image->Base == Base) {
-            return Image->Pdata.Count ? &Image->Pdata : NULL;
+            *Pdata = Image->Pdata.Count ? &Image->Pdata : NULL;
+            return !Image->Blocked;
         }
     }
+    *Pdata = NULL;
     Image = calloc(1, sizeof(*Image));
     if (!Image) {
-        return NULL;
+        return FALSE;
     }
     Image->Base = Base;
     Image->Next = Prepare->Images;
@@ -387,14 +391,22 @@ PhImageIndex(
         } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
                     GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
                     EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
-            Built = FALSE;
+            Reader.DirectoryBlocked = 1;
         }
     }
     if (!Built || Image->Pdata.Arm64 != PH_HOOK_ARM64) {
+        //
+        // Native lookup also searches the runtime function table. A
+        // guarded table precludes both paths. Guarded xdata only rules
+        // out indexing and candidates that need the unreadable data.
+        //
+
         PhFreePdata(&Image->Pdata);
-        return NULL;
+        Image->Blocked = Reader.DirectoryBlocked;
+        return !Image->Blocked;
     }
-    return &Image->Pdata;
+    *Pdata = &Image->Pdata;
+    return TRUE;
 }
 
 static
@@ -888,7 +900,9 @@ PhPreparePatch(
     if (!Slab) {
         return PH_HOOK_SKIP_NO_SLAB;
     }
-    Pdata = PhImageIndex(Prepare, Image);
+    if (!PhImageIndex(Prepare, Image, &Pdata)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
     Slot = &Slab->Slots[Slab->Count];
 #if PH_HOOK_ARM64
     (void)ShadowStackEnabled;

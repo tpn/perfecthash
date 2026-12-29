@@ -25,6 +25,7 @@ Abstract:
 #define _In_
 #define _In_opt_
 #define _Inout_
+#define _Inout_opt_
 #define _Out_
 #define _In_reads_(Count)
 #define _In_reads_bytes_(Size)
@@ -79,6 +80,7 @@ int
 typedef struct _PH_PDATA_READER {
     PPH_PDATA_READABLE Readable;
     void *Context;
+    int DirectoryBlocked;     // Native lookup could touch these pages too.
 } PH_PDATA_READER;
 
 typedef struct _PH_PDATA_INDEX {
@@ -97,7 +99,7 @@ PhBuildPdata(
     _Out_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
     _In_ size_t Size,
-    _In_opt_ const PH_PDATA_READER *Reader
+    _Inout_opt_ PH_PDATA_READER *Reader
     );
 
 const void *

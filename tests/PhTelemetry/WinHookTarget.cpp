@@ -467,6 +467,8 @@ main(
     BYTE OriginalLanding[8];
 #else
     PVOID Handler = nullptr;
+    PRUNTIME_FUNCTION Table = nullptr;
+    DWORD Protection = 0;
     const BYTE *Landing = (const BYTE *)((ULONG_PTR)PhHot - 5);
     BYTE OriginalLanding[7];
 #endif
@@ -586,6 +588,24 @@ main(
                 Reply = "failed";
             }
 #else
+        } else if (!strcmp(Command, "guard-table")) {
+            ULONG64 Base;
+
+            Table = RtlLookupFunctionEntry((ULONG64)PhHot - 6, &Base, nullptr);
+            if (!Table || !VirtualProtect(Table, sizeof(*Table),
+                                          PAGE_READONLY | PAGE_GUARD,
+                                          &Protection)) {
+                Reply = "failed";
+            }
+        } else if (!strcmp(Command, "restore-table")) {
+            MEMORY_BASIC_INFORMATION Region;
+            DWORD Ignored;
+
+            if (!Table || !VirtualQuery(Table, &Region, sizeof(Region)) ||
+                !(Region.Protect & PAGE_GUARD) ||
+                !VirtualProtect(Table, sizeof(*Table), Protection, &Ignored)) {
+                Reply = "failed";
+            }
         } else if (!strcmp(Command, "guard")) {
             Reply = GuardUnwind(true) ? "guarded" : "failed";
         } else if (!strcmp(Command, "unguard")) {

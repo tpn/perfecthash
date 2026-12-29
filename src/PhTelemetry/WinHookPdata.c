@@ -276,11 +276,26 @@ PhReadable(
 
 static
 int
+PhDirectoryReadable(
+    _Inout_opt_ PH_PDATA_READER *Reader,
+    _In_ const void *Address,
+    _In_ size_t Size
+    )
+{
+    if (Reader && !PhReadable(Reader, Address, Size)) {
+        Reader->DirectoryBlocked = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static
+int
 PhReadDirectory(
     _Inout_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
     _In_ size_t Size,
-    _In_opt_ const PH_PDATA_READER *Reader
+    _Inout_opt_ PH_PDATA_READER *Reader
     )
 {
     const uint8_t *Nt;
@@ -293,12 +308,12 @@ PhReadDirectory(
     uint32_t Directories;
     uint32_t Stride;
 
-    if (!Image || Size < 64 || !PhReadable(Reader, Image, 64) ||
+    if (!Image || Size < 64 || !PhDirectoryReadable(Reader, Image, 64) ||
         (PhWord(Image) & 0xffff) != 0x5a4d) {
         return 0;
     }
     Offset = PhWord(Image + 60);
-    if (Offset > Size - 24 || !PhReadable(Reader, Image + Offset, 24)) {
+    if (Offset > Size - 24 || !PhDirectoryReadable(Reader, Image + Offset, 24)) {
         return 0;
     }
     Nt = Image + Offset;
@@ -309,7 +324,7 @@ PhReadDirectory(
         return 0;
     }
     Optional = Nt + 24;
-    if (!PhReadable(Reader, Optional, Length)) {
+    if (!PhDirectoryReadable(Reader, Optional, Length)) {
         return 0;
     }
     Index->Size = PhWord(Optional + 56);
@@ -341,7 +356,7 @@ PhReadDirectory(
             return 0;
         }
         if (Bytes >= 208) {
-            if (!PhReadable(Reader, Image + Offset, 208) ||
+            if (!PhDirectoryReadable(Reader, Image + Offset, 208) ||
                 PhWord(Image + Offset) < 208) {
                 return 0;
             }
@@ -352,7 +367,7 @@ PhReadDirectory(
                     Rva = Address - PhAddress(Optional + 24);
                 }
                 if (Rva > Index->Size - 72 ||
-                    !PhReadable(Reader, Image + Rva, 72) ||
+                    !PhDirectoryReadable(Reader, Image + Rva, 72) ||
                     PhWord(Image + Rva) != 2) {
                     return 0;
                 }
@@ -367,7 +382,7 @@ PhReadDirectory(
     if (!Offset || (Offset & 3) || !Bytes || Bytes % Stride ||
         Offset >= Index->Size || Bytes > Index->Size - Offset ||
         Bytes / Stride > PH_MAX_KEYS ||
-        !PhReadable(Reader, Image + Offset, Bytes)) {
+        !PhDirectoryReadable(Reader, Image + Offset, Bytes)) {
         return 0;
     }
     Index->Records = Image + Offset;
@@ -391,7 +406,7 @@ PhBuildPdata(
     _Out_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
     _In_ size_t Size,
-    _In_opt_ const PH_PDATA_READER *Reader
+    _Inout_opt_ PH_PDATA_READER *Reader
     )
 {
     const uint8_t *Record;
@@ -405,6 +420,9 @@ PhBuildPdata(
     uint32_t Words;
 
     memset(Index, 0, sizeof(*Index));
+    if (Reader) {
+        Reader->DirectoryBlocked = 0;
+    }
     if (!PhReadDirectory(Index, Image, Size, Reader)) {
         goto Error;
     }

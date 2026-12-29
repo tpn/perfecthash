@@ -370,7 +370,7 @@ TestInvalid(
         { PDATA + 20, IMAGE_BYTES - 8 }
     };
     PH_PDATA_INDEX Index = { 0 };
-    PH_PDATA_READER Reader = { CheckReadable, NULL };
+    PH_PDATA_READER Reader = { CheckReadable, NULL, 0 };
     size_t Item;
     uint32_t Offset;
     uint8_t Saved[4];
@@ -389,8 +389,10 @@ TestInvalid(
     PhFreePdata(&Index);
     Reader.Context = Image + PDATA + 23;
     CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
+    CHECK(Reader.DirectoryBlocked);
     Reader.Context = Image + XDATA + 3;
     CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
+    CHECK(!Reader.DirectoryBlocked);
     Reader.Context = Image + XDATA + 4;
     CHECK(PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
     PhFreePdata(&Index);
