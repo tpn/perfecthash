@@ -448,7 +448,10 @@ def test_lint_first_party_spdx(tmp_path: Path) -> None:
         check_rejected(lint.run_lint(tmp_path, paths=[header, vendored]))
 
     subprocess.run(["git", "-C", str(tmp_path), "add", "example.h"], check=True)
-    header.write_text(f"// {tag} Apache-2.0\n", encoding="utf-8")
+    header.write_text(
+        f'// {tag} Apache-2.0\nconst char *example = "{tag} BSD-3-Clause";\n',
+        encoding="utf-8",
+    )
     assert lint.run_lint(tmp_path, paths=[header, vendored]).ok
     check_rejected(lint.run_lint(tmp_path, staged=True))
 

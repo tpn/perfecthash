@@ -94,7 +94,11 @@ LEGACY_REF_EXCLUDES = frozenset(
 )
 
 _CONFLICT_MARKER_RE = re.compile(rb"^(?:<{7}(?: .*)?|>{7}(?: .*)?)\r?$", re.M)
-_BSD_SPDX_RE = re.compile(rb"SPDX-License-Identifier:[^\r\n]*\bBSD-3-Clause\b")
+_BSD_SPDX_RE = re.compile(
+    rb'^[ \t]*"?(?:(?:[#;*]|//|/\*|--|<!--|rem)[^\r\n]*)?'
+    rb"SPDX-License-Identifier:[^\r\n]*\bBSD-3-Clause\b",
+    re.M | re.I,
+)
 _LEGACY_REF_RE = re.compile(
     r"wdk[\\/]+10[\\/]+|"
     r"(?:ks|kx|mac)amd64\.inc|"
