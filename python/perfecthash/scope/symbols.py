@@ -203,15 +203,26 @@ def _stat_or_none(path: Path | str) -> _Stat | None:
     return stat.st_mtime_ns, stat.st_size, stat.st_dev, stat.st_ino
 
 
+def _symbol_paths() -> tuple[str, str]:
+    return (
+        os.environ.get("PERFECTHASH_SYMBOL_PATH", ""),
+        os.environ.get("_NT_SYMBOL_PATH", ""),
+    )
+
+
 def _local_pdbs(summary: ModuleSummary) -> _PdbFiles:
-    # PhFindPdb tries these two locations before the configured symbol
-    # paths. Snapshot them before resolution to also notice a rebuild
-    # during a slow load. Leave symbol-server syntax to the native reader.
+    # Snapshot local candidates before resolution to notice a rebuild or
+    # a new higher-priority match. DbgHelp handles symbol-server syntax.
     embedded = summary.embedded_pdb_path
     if not embedded:
         return ()
-    adjacent = os.path.join(os.path.dirname(summary.path), ntpath.basename(embedded))
-    return tuple((path, _stat_or_none(path)) for path in (embedded, adjacent))
+    leaf = ntpath.basename(embedded)
+    paths = [embedded, os.path.join(os.path.dirname(summary.path), leaf)]
+    for search in _symbol_paths():
+        for directory in search.split(";"):
+            if directory and "*" not in directory:
+                paths.append(os.path.join(directory, leaf))
+    return tuple((path, _stat_or_none(path)) for path in paths)
 
 
 def _cache_key(path: Path, pdb: tuple[str, bool] | None) -> _Key | None:
@@ -222,10 +233,7 @@ def _cache_key(path: Path, pdb: tuple[str, bool] | None) -> _Key | None:
     if sys.platform == "win32":
         lookup = (native.inspect_pe_debug_info, native.resolve_module_symbols_win)
         if pdb is None:
-            lookup += (
-                os.environ.get("PERFECTHASH_SYMBOL_PATH", ""),
-                os.environ.get("_NT_SYMBOL_PATH", ""),
-            )
+            lookup += _symbol_paths()
         else:
             lookup += (
                 norm_path(os.path.abspath(pdb[0])),
@@ -280,8 +288,9 @@ class SymbolCache:
                 return table
             if table.resolved_pdb_stat is None:
                 return table
-            # The common single-image hook can reuse frozen records as
-            # well as RVAs, avoiding tens of thousands of allocations.
+            # Build these during discovery. Allocating a frozen record per
+            # function on first attach can itself take tens of milliseconds.
+            # A different load base or module index still uses the RVAs.
             table = replace(
                 table,
                 hook_records=tuple(
@@ -306,12 +315,12 @@ _PDB_STATUS = {
 }
 
 
-def _inspect(summary: ModuleSummary) -> ModuleSummary:
+def _inspect(summary: ModuleSummary) -> ModuleSummary | None:
     try:
         info = native.inspect_pe_debug_info(summary.path)
     except (OSError, ValueError, RuntimeError, OverflowError):
-        # Inspection is optional, including with older telemetry libraries.
-        return summary
+        # Keep the fallback usable, but retry inspection on the next load.
+        return None
     return replace(
         summary,
         build_id=info.build_id or summary.build_id,
@@ -366,7 +375,11 @@ def _read_table(
     local_pdbs: _PdbFiles = ()
     resolved_pdb_stat = None
     if isinstance(image, PeImage) and sys.platform == "win32":
-        summary = _inspect(summary)
+        inspected = _inspect(summary)
+        if inspected is None:
+            cacheable = False
+        else:
+            summary = inspected
         if cacheable and pdb is None:
             local_pdbs = _local_pdbs(summary)
         summary, resolved = _enrich(summary, pdb)

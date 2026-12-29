@@ -376,10 +376,13 @@ def test_symbol_cache_automatic_pdb_search(
 ) -> None:
     cache = symbols.SymbolCache()
     adjacent = images[0].path.with_suffix(".pdb")
+    preferred = adjacent.parent / "preferred" / adjacent.name
+    preferred.parent.mkdir()
     fallback = adjacent.parent / "symbols" / adjacent.name
     fallback.parent.mkdir()
     fallback.touch()
-    monkeypatch.setenv("PERFECTHASH_SYMBOL_PATH", str(fallback.parent))
+    monkeypatch.setenv("PERFECTHASH_SYMBOL_PATH", str(preferred.parent))
+    monkeypatch.setenv("_NT_SYMBOL_PATH", str(fallback.parent))
     lookup = Mock(
         return_value=native.ModuleSymbolResolution(
             native.PDB_STATUS_MATCHED, str(fallback), ()
@@ -391,17 +394,20 @@ def test_symbol_cache_automatic_pdb_search(
         return symbols.list_modules(images[:1], cache=cache)[0].resolved_pdb_path
 
     assert refresh() == str(fallback)
+    preferred.touch()
+    lookup.return_value = replace(lookup.return_value, resolved_pdb_path=str(preferred))
+    assert refresh() == str(preferred)
     adjacent.touch()
     lookup.return_value = replace(lookup.return_value, resolved_pdb_path=str(adjacent))
     assert refresh() == str(adjacent)
     assert refresh() == str(adjacent)
-    assert lookup.call_count == 2
+    assert lookup.call_count == 3
     # A same-size replacement may preserve the original timestamp.
     replacement = adjacent.with_suffix(".new")
     shutil.copy2(adjacent, replacement)
     replacement.replace(adjacent)
     assert refresh() == str(adjacent)
-    assert lookup.call_count == 3
+    assert lookup.call_count == 4
 
     # If the file changes during resolution, the next refresh must retry.
     adjacent.write_bytes(b"before")
@@ -416,7 +422,31 @@ def test_symbol_cache_automatic_pdb_search(
     assert refresh() == str(adjacent)
     lookup.side_effect = None
     assert refresh() == str(adjacent)
-    assert lookup.call_count == 5
+    assert lookup.call_count == 6
+
+
+def test_symbol_cache_retries_inspection(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdb = images[0].path.with_suffix(".pdb")
+    pdb.touch()
+    assert isinstance(native.inspect_pe_debug_info, Mock)
+    info = native.inspect_pe_debug_info.return_value
+    native.inspect_pe_debug_info.side_effect = [OSError, info]
+    lookup = Mock(
+        return_value=native.ModuleSymbolResolution(
+            native.PDB_STATUS_MATCHED, str(pdb), ()
+        )
+    )
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+    cache = symbols.SymbolCache()
+    assert not symbols.list_modules(images[:1], cache=cache)[0].codeview_guid
+    for _ in range(2):
+        assert (
+            symbols.list_modules(images[:1], cache=cache)[0].codeview_guid
+            == info.codeview_guid
+        )
+    assert lookup.call_count == 2
 
 
 def test_symbol_cache_pdb_keys(
