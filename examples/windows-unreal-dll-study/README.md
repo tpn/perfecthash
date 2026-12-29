@@ -46,7 +46,9 @@ devices. Use `CUDA_VISIBLE_DEVICES` to restrict this search. They return
 ## Find a containing unwind record
 
 Use `--unwind-bench` as the first argument. This CPU-only mode builds its
-own data and exits before frame collection. The earlier commands for
+own data and exits before frame collection. Leave `PERFECT_HASH_PILOT_CUDA`
+unset or set it to `0`. The study rejects `1` to avoid selecting a GPU
+builder through a CUDA-enabled SDK. The earlier commands for
 workspace replay, sampling, hooks and CUDA are independent of this mode.
 
 ```sh
@@ -56,7 +58,7 @@ for n in 25 50 128 332 600; do
     bench/unreal_va_profiler --unwind-bench --modules "$n" --events 131072 --repeat 5
 done
 for n in 166 512 1024 2048; do
-    bench/unreal_va_profiler --unwind-bench --slabs "$n" --threads 32 --events 524288 --repeat 5
+    bench/unreal_va_profiler --unwind-bench --slabs "$n" --threads 32 --events 8388608 --repeat 5
 done
 ```
 
@@ -70,7 +72,7 @@ foreach ($n in 25,50,128,332,480,512,513,600) {
     if ($LASTEXITCODE) { throw "Module benchmark failed" }
 }
 foreach ($n in 166,512,1024,2048) {
-    & $exe --unwind-bench --slabs $n --threads 32 --events 524288 --repeat 5
+    & $exe --unwind-bench --slabs $n --threads 32 --events 8388608 --repeat 5
     if ($LASTEXITCODE) { throw "Slab benchmark failed" }
 }
 ```
@@ -130,15 +132,18 @@ translation unit and runs only after a CPU capability check.
   also checks boundaries and gaps before reporting lookup times.
 
 On one Windows 11 Threadripper PRO 7975WX run the following medians
-included tag checks and ordinal resolution. See [full measurements and
+included tag checks and ordinal resolution. The history column measures
+passing a zero-initialized table, leaving `Search` initially zero. Windows
+may follow the same path as NULL. The large interior history gap did
+not repeat in two further launches. See [full measurements and
 limits](RESULTS.md#containing-unwind-ranges) for the other processors.
 
 | Workload | Native NULL | Native history | PerfectHash scalar / batch |
 | --- | ---: | ---: | ---: |
-| 600 DLLs, shuffled returns | 149.48 | 150.79 | 8.85 / 2.75 |
-| 600 DLLs, interior, AVX2 leaf | 152.63 | 149.09 | 17.91 / 7.82 |
-| 2,048 slabs, 1 worker | 99.83 | 100.23 | 55.62 / 42.50 |
-| 2,048 slabs, 32 workers | 41.75 | 43.17 | 2.63 / 2.62 |
+| 600 DLLs, shuffled returns | 221.77 | 221.10 | 8.73 / 2.73 |
+| 600 DLLs, interior, AVX2 leaf | 157.80 | 220.06 | 18.02 / 7.74 |
+| 2,048 slabs, 1 worker | 99.74 | 100.95 | 55.25 / 40.84 |
+| 2,048 slabs, 32 workers | 44.09 | 42.77 | 2.38 / 1.85 |
 
 ## Extract private data
 

@@ -138,11 +138,11 @@ including CPU verification. Neither placement guarantees a frame budget.
 
 ## Containing unwind ranges
 
-On the Windows 11 Threadripper PRO 7975WX, the 600-DLL test took **152.63 ns**
-per arbitrary PC with a NULL history, **67.91 ns** by flat binary search
-and **17.91 ns** with a scalar block lookup and AVX2 leaf. For known
-returns the call-site index took **8.85 ns** scalar or **2.75 ns** batched.
-For arbitrary samples, probing that index first cost an extra 11.27 ns
+On the Windows 11 Threadripper PRO 7975WX, the 600-DLL test took **157.80 ns**
+per arbitrary PC with a NULL history, **68.50 ns** by flat binary search
+and **18.02 ns** with a scalar block lookup and AVX2 leaf. For known
+returns the call-site index took **8.73 ns** scalar or **2.73 ns** batched.
+For arbitrary samples, probing that index first cost an extra 9.97 ns
 per scalar query over going straight to the block index.
 
 ### What was timed
@@ -155,13 +155,18 @@ The Windows rows include converting the returned pointer to an ordinal
 using the image-base map for DLLs or a contiguous entry array for slabs.
 NULL and history both call `ntdll!RtlLookupFunctionEntry`. Each worker
 starts each history pass with a zeroed table and reuses it throughout.
-The benchmark does not control how Windows consults that table.
+The caller never requests a search via `Search`, initially zero.
+The history rows measure the cost of passing that pointer. Windows
+may take the same path as NULL. These timings cannot establish whether
+Windows searched the table or whether a particular lookup was a cache hit.
 
 Each test image has 128 unwind records and 128 indexed returns. The
 600-image runs therefore have 76,800 records. Windows loads compiler-built
 copies with distinct names and bases. Linux and macOS simulate scattered
-images with different code lengths and gaps. Compare methods **within**
-a row. The test domains are separate from the engine captures above.
+bases using one synthetic layout whose lengths and gaps differ from the
+DLL layout. Shuffles and Zipf samples can vary by C++ standard library.
+Compare methods **within** a row. The test domains are separate from
+the engine captures above.
 No engine binaries or application traces are needed. The study measures
 lookup only, excluding construction, registration, verification, context
 capture and stack walking.
@@ -181,16 +186,25 @@ capture and stack walking.
 Return + fallback first checks the exact VA tag. Only 7,711 of the
 Windows x64 interior probes and 6,524 on Windows ARM64 matched that tag.
 The block index handles the rest, including multi-block functions.
+Interior sampling is byte-granular on all platforms. In particular, this
+includes unaligned ARM64 addresses and does not estimate tag hit rates
+for a trace of executing instructions.
 
 | Platform | Two-level | Flat | NULL | History | Return + fallback | SSE2 | AVX2 or NEON |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Linux GCC | 77.51 | 82.42 | — | — | 45.14 / 24.62 | 23.27 / 10.68 | 22.00 / 9.92 |
-| Linux Clang | 46.90 | 44.18 | — | — | 35.39 / 22.80 | 21.35 / 10.36 | 21.13 / 9.44 |
-| macOS M1 | 42.08 | 43.43 | — | — | 28.99 / 19.48 | — | 16.27 / 7.99 |
-| 7975WX | 67.92 | 67.91 | 152.63 | 149.09 | 29.18 / 18.87 | 18.62 / 8.96 | 17.91 / 7.82 |
-| 14900K | 106.74 | 95.09 | 184.65 | 180.80 | 45.01 / 30.65 | 23.99 / 12.37 | 23.68 / 11.61 |
-| 7950X3D | 66.29 | 65.02 | 124.95 | 126.53 | 26.75 / 17.16 | 17.36 / 8.33 | 16.77 / 7.50 |
-| Neoverse V2 | 95.35 | 118.53 | 158.82 | 159.06 | 90.88 / 47.75 | — | 48.82 / 19.23 |
+| Linux GCC | 73.69 | 76.31 | — | — | 33.02 / 22.51 | 22.66 / 10.50 | 21.28 / 9.52 |
+| Linux Clang | 46.08 | 44.40 | — | — | 34.07 / 24.97 | 26.05 / 10.99 | 21.19 / 9.40 |
+| macOS M1 | 147.24 | 153.44 | — | — | 122.73 / 31.98 | — | 48.96 / 11.34 |
+| 7975WX | 69.05 | 68.50 | 157.80 | 220.06 | 27.99 / 17.96 | 18.57 / 8.66 | 18.02 / 7.74 |
+| 14900K | 105.59 | 99.26 | 180.69 | 185.02 | 42.77 / 27.32 | 30.57 / 12.49 | 29.67 / 12.32 |
+| 7950X3D | 67.24 | 64.37 | 123.60 | 126.87 | 26.57 / 16.61 | 16.40 / 7.95 | 15.88 / 7.20 |
+| Neoverse V2 | 96.94 | 126.81 | 155.25 | 157.44 | 89.96 / 47.59 | — | 47.83 / 19.20 |
+
+The 7975WX history time of 220.06 ns stood out. Two more launches with
+the same arguments measured 165.49 / 166.56 and 160.99 / 159.70 ns
+for NULL / history, with scalar AVX2 block times of 19.61 and 19.74 ns.
+The original sweep remains in the tables. The large difference between
+the two native calls did not repeat.
 
 ### Does lookup cost jump above 512 DLLs?
 
@@ -200,20 +214,20 @@ Other modules are already present in the process.
 
 | CPU | 25 | 50 | 128 | 332 | 600 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 7975WX | 51.19 / 51.78 / 11.34 | 57.40 / 57.76 / 12.16 | 62.04 / 61.52 / 12.46 | 74.34 / 73.79 / 14.83 | 152.63 / 149.09 / 17.91 |
-| 14900K | 79.15 / 79.83 / 18.94 | 109.60 / 88.30 / 19.20 | 91.71 / 96.43 / 24.49 | 116.61 / 112.16 / 23.25 | 184.65 / 180.80 / 23.68 |
-| 7950X3D | 49.38 / 49.96 / 9.88 | 53.92 / 54.53 / 10.12 | 58.05 / 58.50 / 10.98 | 67.85 / 68.27 / 13.69 | 124.95 / 126.53 / 16.77 |
-| Neoverse V2 | 61.77 / 61.40 / 16.86 | 65.99 / 66.22 / 17.82 | 72.09 / 71.79 / 20.22 | 87.83 / 87.28 / 31.33 | 158.82 / 159.06 / 48.82 |
+| 7975WX | 53.70 / 54.41 / 11.79 | 59.66 / 60.36 / 11.99 | 63.43 / 64.10 / 13.06 | 74.90 / 76.57 / 15.56 | 157.80 / 220.06 / 18.02 |
+| 14900K | 89.05 / 77.66 / 18.91 | 82.65 / 88.91 / 19.19 | 87.82 / 91.08 / 21.77 | 113.90 / 126.71 / 23.08 | 180.69 / 185.02 / 29.67 |
+| 7950X3D | 49.36 / 50.27 / 10.12 | 55.58 / 55.94 / 10.43 | 58.16 / 59.12 / 11.09 | 69.00 / 69.46 / 13.22 | 123.60 / 126.87 / 15.88 |
+| Neoverse V2 | 60.14 / 60.28 / 16.79 | 66.03 / 65.90 / 17.83 | 70.92 / 71.11 / 20.48 | 86.94 / 87.11 / 27.70 | 155.25 / 157.44 / 47.83 |
 
 Runs around 512 copies, with the 600-copy result repeated
 for comparison.
 
 | CPU | 480 | 512 | 513 | 600 |
 | --- | ---: | ---: | ---: | ---: |
-| 7975WX | 78.61 / 79.86 / 16.89 | 96.54 / 96.80 / 17.51 | 93.79 / 94.18 / 17.20 | 152.63 / 149.09 / 17.91 |
-| 14900K | 123.82 / 128.03 / 25.74 | 129.77 / 126.84 / 26.10 | 133.33 / 129.66 / 22.97 | 184.65 / 180.80 / 23.68 |
-| 7950X3D | 76.15 / 77.25 / 14.81 | 87.06 / 87.99 / 15.19 | 84.32 / 85.43 / 15.10 | 124.95 / 126.53 / 16.77 |
-| Neoverse V2 | 100.75 / 101.10 / 40.23 | 110.81 / 111.00 / 41.87 | 118.53 / 118.94 / 43.50 | 158.82 / 159.06 / 48.82 |
+| 7975WX | 80.42 / 82.45 / 17.87 | 95.40 / 96.14 / 17.61 | 101.90 / 100.61 / 17.10 | 157.80 / 220.06 / 18.02 |
+| 14900K | 123.27 / 125.53 / 31.79 | 133.87 / 136.71 / 24.17 | 134.71 / 148.34 / 30.02 | 180.69 / 185.02 / 29.67 |
+| 7950X3D | 74.32 / 76.28 / 14.41 | 88.01 / 88.50 / 15.64 | 84.49 / 85.82 / 15.77 | 123.60 / 126.87 / 15.88 |
+| Neoverse V2 | 100.46 / 100.82 / 40.73 | 110.62 / 108.89 / 42.31 | 110.09 / 110.05 / 42.68 | 155.25 / 157.44 / 47.83 |
 
 Native NULL times rose on all four CPUs between 332 and 600. The
 512-to-513 step alone shows no consistent penalty. The block lookup
@@ -231,13 +245,13 @@ mix, as the interior results above show.
 
 | Platform | Shuffle NULL | Shuffle history | Shuffle pilot | Zipf NULL | Zipf history | Zipf pilot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Linux GCC | — | — | 10.71 / 3.24 | — | — | 9.05 / 2.92 |
-| Linux Clang | — | — | 10.62 / 2.91 | — | — | 10.66 / 3.02 |
-| macOS M1 | — | — | 9.54 / 4.34 | — | — | 8.97 / 4.06 |
-| 7975WX | 149.48 | 150.79 | 8.85 / 2.75 | 125.33 | 124.72 | 9.30 / 3.21 |
-| 14900K | 187.80 | 189.52 | 11.28 / 5.33 | 131.57 | 136.28 | 11.20 / 6.16 |
-| 7950X3D | 124.96 | 125.95 | 7.91 / 2.58 | 103.15 | 104.47 | 7.39 / 2.48 |
-| Neoverse V2 | 159.42 | 160.35 | 19.73 / 6.04 | 120.54 | 122.50 | 14.11 / 6.65 |
+| Linux GCC | — | — | 10.21 / 3.16 | — | — | 8.67 / 2.86 |
+| Linux Clang | — | — | 10.55 / 2.95 | — | — | 8.99 / 2.68 |
+| macOS M1 | — | — | 11.84 / 5.64 | — | — | 11.72 / 11.78 |
+| 7975WX | 221.77 | 221.10 | 8.73 / 2.73 | 146.75 | 213.47 | 8.94 / 2.83 |
+| 14900K | 174.75 | 173.15 | 11.20 / 6.09 | 152.47 | 144.83 | 12.78 / 5.04 |
+| 7950X3D | 126.17 | 126.98 | 8.01 / 2.64 | 104.40 | 104.26 | 7.39 / 2.69 |
+| Neoverse V2 | 159.20 | 158.43 | 20.09 / 6.05 | 119.09 | 124.67 | 13.10 / 5.42 |
 
 ### Hotpatch pre-pads in 600 images
 
@@ -249,6 +263,11 @@ and slab controls also include short accepted pads. The x64 DLL and
 registered slab tests use bytes copied from the mappings before timing.
 The ARM64 DLL run and portable simulations model x64 padding bytes.
 
+The decision comparison changes the algorithm as well as the index.
+A sorted entry search could use the same predecessor shortcut. The
+difference includes eliminating repeated probes and cannot isolate the
+gain from hashing. All images in a run share one 128-key RVA table.
+
 The last three columns time **one PC** in a stream of 16 backward gap
 misses followed by the preceding function's final byte. PC block gives
 **scalar / batch** with AVX2 or NEON. That final hit is a separate
@@ -256,66 +275,69 @@ query outside the decision's 16-probe budget.
 
 | Platform | Scan NULL | Scan history | Boundary | PC NULL | PC history | PC block |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Linux GCC | — | — | 15.43 | — | — | 11.37 / 5.88 |
-| Linux Clang | — | — | 14.16 | — | — | 11.13 / 5.52 |
-| macOS M1 | — | — | 14.51 | — | — | 14.53 / 6.09 |
-| 7975WX | 1306.80 | 1498.45 | 6.13 | 73.28 | 72.30 | 10.62 / 5.01 |
-| 14900K | 1437.58 | 1429.68 | 6.54 | 71.53 | 71.82 | 15.28 / 9.30 |
-| 7950X3D | 1156.03 | 1161.80 | 5.71 | 64.72 | 64.72 | 8.42 / 4.38 |
-| Neoverse V2 | 1128.71 | 1127.22 | 11.68 | 63.10 | 63.00 | 15.18 / 6.56 |
+| Linux GCC | — | — | 12.46 | — | — | 10.92 / 5.67 |
+| Linux Clang | — | — | 13.73 | — | — | 11.27 / 5.65 |
+| macOS M1 | — | — | 16.84 | — | — | 28.70 / 7.98 |
+| 7975WX | 2400.68 | 2396.64 | 6.10 | 90.12 | 98.83 | 10.56 / 5.08 |
+| 14900K | 1479.34 | 1453.24 | 6.29 | 74.32 | 78.45 | 16.43 / 9.60 |
+| 7950X3D | 1162.21 | 1146.38 | 5.25 | 63.31 | 63.33 | 8.84 / 4.07 |
+| Neoverse V2 | 1131.40 | 1119.13 | 12.93 | 63.37 | 63.12 | 15.19 / 6.53 |
 
 ### Dynamic 64 KiB slabs
 
 Each cell gives **1 worker / 32 workers**. All workers together query
-524,288 interior PCs, split into disjoint chunks. Time runs from first
+8,388,608 interior PCs, split into disjoint chunks. Time runs from first
 worker start to last finish, divided by the total query count. This is
 reciprocal aggregate throughput. Individual requests need not complete
-in the displayed time. Thread creation and joining are excluded.
+in the displayed time. Thread creation and joining are excluded. With 32 workers,
+each processes 262,144 queries. Workers wake on a condition variable.
+Wake-up skew after the first worker starts is included and can affect
+the fastest rows.
 Windows registers one table per committed slab. Linux and macOS run the
 same sizes against synthetic layouts without OS registration.
 
 | Platform | Slabs | Two-level | Flat | NULL | History | Slab scalar | Slab batch |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Linux GCC | 166 | 64.16 / 8.74 | 62.24 / 7.51 | — | — | 64.62 / 5.59 | 48.05 / 4.84 |
-| Linux GCC | 2048 | 96.11 / 11.31 | 124.93 / 12.03 | — | — | 72.94 / 6.53 | 54.87 / 6.15 |
-| Linux Clang | 166 | 39.16 / 4.91 | 34.97 / 6.91 | — | — | 28.73 / 4.56 | 17.17 / 3.21 |
-| Linux Clang | 2048 | 59.67 / 8.40 | 124.13 / 9.32 | — | — | 46.32 / 5.66 | 30.32 / 4.90 |
-| macOS M1 | 166 | 35.66 / 7.44 | 40.76 / 8.69 | — | — | 27.19 / 6.48 | 15.66 / 3.82 |
-| macOS M1 | 2048 | 46.62 / 10.12 | 59.42 / 14.67 | — | — | 34.33 / 8.09 | 21.25 / 5.29 |
-| 7975WX | 166 | 55.64 / 2.91 | 55.19 / 2.96 | 63.22 / 46.37 | 63.40 / 42.44 | 42.37 / 2.53 | 32.45 / 2.53 |
-| 7975WX | 2048 | 82.80 / 4.13 | 102.74 / 4.76 | 99.83 / 41.75 | 100.23 / 43.17 | 55.62 / 2.63 | 42.50 / 2.62 |
-| 14900K | 166 | 90.32 / 8.03 | 78.61 / 6.39 | 101.17 / 95.26 | 99.09 / 95.77 | 65.31 / 4.25 | 53.14 / 3.72 |
-| 14900K | 2048 | 125.07 / 8.95 | 136.12 / 9.41 | 149.22 / 121.57 | 151.04 / 120.17 | 78.56 / 5.95 | 62.27 / 4.48 |
-| 7950X3D | 166 | 54.82 / 4.14 | 53.51 / 4.19 | 60.83 / 72.77 | 60.95 / 70.81 | 41.97 / 3.20 | 32.77 / 2.63 |
-| 7950X3D | 2048 | 80.95 / 5.96 | 101.36 / 7.09 | 96.04 / 67.47 | 95.76 / 66.23 | 52.72 / 4.24 | 40.31 / 2.94 |
-| Neoverse V2 | 166 | 80.39 / 2.71 | 77.02 / 2.61 | 76.32 / 135.54 | 76.58 / 149.48 | 62.69 / 2.14 | 46.00 / 1.60 |
-| Neoverse V2 | 2048 | 144.62 / 4.91 | 256.16 / 8.59 | 138.68 / 139.48 | 139.57 / 139.13 | 96.79 / 3.35 | 70.41 / 2.55 |
+| Linux GCC | 166 | 62.44 / 3.72 | 60.98 / 3.50 | — | — | 49.75 / 2.99 | 37.50 / 2.36 |
+| Linux GCC | 2048 | 95.11 / 4.54 | 119.48 / 5.96 | — | — | 66.49 / 3.37 | 48.29 / 2.76 |
+| Linux Clang | 166 | 37.13 / 2.84 | 34.26 / 2.29 | — | — | 28.23 / 2.15 | 17.38 / 1.40 |
+| Linux Clang | 2048 | 57.44 / 4.31 | 102.20 / 4.58 | — | — | 40.71 / 2.80 | 31.03 / 2.49 |
+| macOS M1 | 166 | 83.07 / 26.09 | 89.20 / 32.40 | — | — | 68.12 / 28.18 | 37.80 / 19.00 |
+| macOS M1 | 2048 | 69.63 / 22.07 | 234.59 / 49.34 | — | — | 102.48 / 15.86 | 66.16 / 8.51 |
+| 7975WX | 166 | 56.06 / 2.24 | 54.24 / 2.23 | 63.55 / 44.91 | 63.69 / 43.80 | 42.19 / 1.79 | 31.91 / 1.42 |
+| 7975WX | 2048 | 83.41 / 3.28 | 106.72 / 4.09 | 99.74 / 44.09 | 100.95 / 42.77 | 55.25 / 2.38 | 40.84 / 1.85 |
+| 14900K | 166 | 93.17 / 5.84 | 82.50 / 5.22 | 100.23 / 112.78 | 105.37 / 114.73 | 64.99 / 4.17 | 57.13 / 3.48 |
+| 14900K | 2048 | 127.25 / 7.90 | 143.25 / 9.04 | 148.58 / 108.31 | 146.76 / 108.87 | 75.72 / 4.78 | 61.14 / 3.88 |
+| 7950X3D | 166 | 54.25 / 2.72 | 52.95 / 3.59 | 59.91 / 65.06 | 60.27 / 62.78 | 41.15 / 2.66 | 31.79 / 1.83 |
+| 7950X3D | 2048 | 80.77 / 4.42 | 99.98 / 5.83 | 96.16 / 74.71 | 96.74 / 72.18 | 53.38 / 4.00 | 40.76 / 3.01 |
+| Neoverse V2 | 166 | 82.72 / 2.58 | 79.45 / 2.48 | 78.12 / 131.63 | 77.92 / 130.58 | 64.11 / 2.01 | 48.21 / 1.48 |
+| Neoverse V2 | 2048 | 148.13 / 4.61 | 267.24 / 8.38 | 146.34 / 139.05 | 146.92 / 137.75 | 102.66 / 3.23 | 76.03 / 2.37 |
 
 Windows worker sweep. Each cell gives **native NULL / scalar slab
 dispatcher** for the indicated worker count.
 
 | CPU | Slabs | 1 | 8 | 16 | 32 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 7975WX | 166 | 63.22 / 42.37 | 39.57 / 5.81 | 49.71 / 4.11 | 46.37 / 2.53 |
-| 7975WX | 512 | 74.99 / 45.85 | 44.21 / 6.99 | 48.10 / 4.31 | 43.35 / 2.49 |
-| 7975WX | 1024 | 86.99 / 50.59 | 44.12 / 7.30 | 45.86 / 3.50 | 44.49 / 2.82 |
-| 7975WX | 2048 | 99.83 / 55.62 | 43.21 / 8.29 | 49.17 / 4.71 | 41.75 / 2.63 |
-| 14900K | 166 | 101.17 / 65.31 | 89.41 / 8.00 | 92.92 / 7.51 | 95.26 / 4.25 |
-| 14900K | 512 | 120.61 / 71.66 | 92.99 / 9.04 | 103.31 / 7.44 | 107.25 / 4.91 |
-| 14900K | 1024 | 129.63 / 72.84 | 98.62 / 9.61 | 105.61 / 6.16 | 115.19 / 5.09 |
-| 14900K | 2048 | 149.22 / 78.56 | 106.95 / 9.47 | 117.86 / 7.70 | 121.57 / 5.95 |
-| 7950X3D | 166 | 60.83 / 41.97 | 81.48 / 5.86 | 65.33 / 3.73 | 72.77 / 3.20 |
-| 7950X3D | 512 | 71.52 / 44.17 | 70.73 / 6.54 | 60.58 / 3.78 | 67.70 / 3.37 |
-| 7950X3D | 1024 | 82.14 / 49.30 | 68.00 / 7.04 | 67.61 / 4.91 | 71.93 / 4.23 |
-| 7950X3D | 2048 | 96.04 / 52.72 | 60.54 / 7.26 | 67.41 / 4.31 | 67.47 / 4.24 |
-| Neoverse V2 | 166 | 76.32 / 62.69 | 152.35 / 7.92 | 153.10 / 4.03 | 135.54 / 2.14 |
-| Neoverse V2 | 512 | 90.72 / 68.30 | 137.20 / 8.81 | 138.82 / 4.47 | 136.94 / 2.58 |
-| Neoverse V2 | 1024 | 108.90 / 85.33 | 162.67 / 10.82 | 135.28 / 5.64 | 135.53 / 3.08 |
-| Neoverse V2 | 2048 | 138.68 / 96.79 | 138.89 / 12.69 | 172.28 / 6.42 | 139.48 / 3.35 |
+| 7975WX | 166 | 63.55 / 42.19 | 38.28 / 5.75 | 44.34 / 3.07 | 44.91 / 1.79 |
+| 7975WX | 512 | 72.71 / 44.96 | 42.77 / 6.13 | 42.42 / 3.11 | 44.88 / 1.87 |
+| 7975WX | 1024 | 87.05 / 50.99 | 61.12 / 6.79 | 47.77 / 3.42 | 49.52 / 2.30 |
+| 7975WX | 2048 | 99.74 / 55.25 | 48.21 / 7.48 | 46.12 / 3.83 | 44.09 / 2.38 |
+| 14900K | 166 | 100.23 / 64.99 | 104.99 / 7.69 | 111.57 / 4.38 | 112.78 / 4.17 |
+| 14900K | 512 | 117.13 / 72.98 | 92.91 / 8.38 | 100.02 / 5.02 | 106.77 / 4.52 |
+| 14900K | 1024 | 127.63 / 75.17 | 88.18 / 8.53 | 92.64 / 5.73 | 98.58 / 4.78 |
+| 14900K | 2048 | 148.58 / 75.72 | 93.76 / 8.74 | 102.30 / 4.98 | 108.31 / 4.78 |
+| 7950X3D | 166 | 59.91 / 41.15 | 51.13 / 5.39 | 65.05 / 3.27 | 65.06 / 2.66 |
+| 7950X3D | 512 | 69.62 / 46.61 | 70.87 / 5.75 | 66.64 / 3.45 | 65.60 / 3.03 |
+| 7950X3D | 1024 | 81.29 / 47.84 | 55.41 / 6.35 | 67.54 / 3.77 | 66.31 / 2.45 |
+| 7950X3D | 2048 | 96.16 / 53.38 | 57.13 / 6.96 | 74.64 / 4.25 | 74.71 / 4.00 |
+| Neoverse V2 | 166 | 78.12 / 64.11 | 142.06 / 7.84 | 136.42 / 3.99 | 131.63 / 2.01 |
+| Neoverse V2 | 512 | 89.54 / 72.00 | 130.09 / 8.63 | 138.45 / 4.44 | 130.28 / 2.16 |
+| Neoverse V2 | 1024 | 114.20 / 89.26 | 130.49 / 10.72 | 153.15 / 5.35 | 149.34 / 2.66 |
+| Neoverse V2 | 2048 | 146.34 / 102.66 | 135.23 / 12.90 | 140.09 / 6.42 | 139.05 / 3.23 |
 
-At 2,048 slabs the scalar dispatcher gained about 21.1× throughput on
-the 7975WX and 28.9× on Neoverse V2 at 32 workers. The corresponding
-native NULL ratios were 2.39× and 0.99×. The hash path has no OS table
+At 2,048 slabs the scalar dispatcher gained about 23.2× throughput on
+the 7975WX and 31.8× on Neoverse V2 at 32 workers. The corresponding
+native NULL ratios were 2.26× and 1.05×. The hash path has no OS table
 lock on reads. These are end-to-end lookup timings without internal
 lock instrumentation. Scheduling, cache contention and memory traffic
 can also affect scaling. No concurrent table updates were measured.

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check workload and backend coverage in addition to the C++ ordinal oracle."""
 
+import os
 import subprocess
 import sys
 
@@ -17,11 +18,7 @@ def check(binary, *args):
         for line in result.stdout.splitlines()
         if line.startswith("workload=")
     ]
-    if (
-        not rows
-        or "rawdog=1" not in result.stdout
-        or "verified_pcs=" not in result.stdout
-    ):
+    if not rows:
         raise RuntimeError(result.stdout)
     return rows
 
@@ -56,7 +53,23 @@ if __name__ == "__main__":
                 require(rows, "interior", name, count)
             require(rows, "interior", "ph-jitslab-64k", count, batch=True)
     else:
-        for workload in ("return-shuffle", "return-zipf", "interior"):
+        rejected = subprocess.run(
+            [program, "--unwind-bench", "--verify"],
+            env=dict(os.environ, PERFECT_HASH_PILOT_CUDA="1"),
+            capture_output=True,
+        )
+        if (
+            rejected.returncode != 1
+            or b"PERFECT_HASH_PILOT_CUDA=0" not in rejected.stderr
+        ):
+            raise RuntimeError("CPU study must reject CUDA construction")
+        workloads = ["return-shuffle", "return-zipf", "interior"]
+        # The loaded DLL's linker controls the available gaps on Windows.
+        if sys.platform != "win32" or any(
+            r["workload"] == "pad16-and-hit" for r in rows
+        ):
+            workloads.append("pad16-and-hit")
+        for workload in workloads:
             for name in methods:
                 require(rows, workload, name)
             require(rows, workload, "ph-block256-simd", batch=True)

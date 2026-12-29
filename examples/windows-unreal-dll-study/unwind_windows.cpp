@@ -140,7 +140,8 @@ struct Native::State {
         check(size && size < 32768, "cannot find executable");
         const auto fixture = fs::path(path).parent_path() / L"unwind_fixture.dll";
         auto temp = fs::temp_directory_path() /
-                    ("unwind-" + std::to_string(GetCurrentProcessId()));
+                    ("unwind-" + std::to_string(GetCurrentProcessId()) + "-" +
+                     std::to_string(GetTickCount64()));
         check(fs::create_directory(temp), "cannot create fixture directory");
         directory = std::move(temp);
         loaded.reserve(images.size());

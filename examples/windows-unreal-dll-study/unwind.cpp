@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <functional>
 #include <iomanip>
 #include <iostream>
@@ -86,7 +87,9 @@ void generate(Images& images, bool nested)
         if (nested) {
             image.ranges.insert(image.ranges.end(),
                 {{16384, 17700}, {16388, 16420}, {16400, 16412}, {16420, 16428},
-                 {16640, 16700}, {16900, 17000}, {16950, 17200}, {17600, 17800}});
+                 {16640, 16700}, {16900, 17000}, {16950, 17200}, {17600, 17800},
+                 // The enclosing record supplies the end before this 8-byte pad.
+                 {17640, 17680}, {17808, 17812}});
             image.returns.push_back(16404);
             image.returns.push_back(16980);
             // Exact lower/upper accepted gaps, then one too long.
@@ -470,7 +473,14 @@ void run(const Study& study, uint64_t gap)
     for (unsigned i = 0; i < config.events; ++i) hot.push_back(uniform[zipf(rng)]);
     study.queries("return-shuffle", uniform, 1, config.repeat);
     study.queries("return-zipf", hot, 1, config.repeat);
-    if (!misses.empty()) study.queries("pad16-and-hit", misses, 1, config.repeat);
+    if (!misses.empty()) {
+        for (size_t i = 0; i < misses.size(); ++i) {
+            if ((data.oracle(misses[i]) != miss) != (i % 17 == 16)) {
+                throw std::runtime_error("expected 16 misses and a predecessor hit");
+            }
+        }
+        study.queries("pad16-and-hit", misses, 1, config.repeat);
+    }
 }
 
 } // namespace
@@ -478,6 +488,10 @@ void run(const Study& study, uint64_t gap)
 int benchmark(int argc, char** argv)
 {
     const auto config = parse(argc, argv);
+    const auto cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
+    if (cuda && std::string(cuda) == "1") {
+        throw std::runtime_error("set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
+    }
     Images images(config.count);
     uint64_t gap;
     const char* source = "synthetic";
