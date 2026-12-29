@@ -12,6 +12,7 @@ from bisect import bisect_right
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
+from itertools import islice
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
 from threading import Lock
@@ -24,6 +25,7 @@ from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord
 
 from ._elf import ElfImage, ElfLayout
 from ._pe import PeImage, loaded_images
+from .demangle import describe_symbol
 
 
 @dataclass(frozen=True, slots=True)
@@ -461,6 +463,37 @@ def _load(
     )
 
 
+def _matches_symbol_filter(
+    symbol: str,
+    *,
+    pattern: str,
+    literal: str,
+    substring: bool,
+) -> bool:
+    if not symbol:
+        return False
+    raw = symbol.casefold()
+    if substring:
+        if literal in raw:
+            return True
+    elif pattern in raw or fnmatchcase(raw, pattern):
+        return True
+    # Only decorated C++ or ARM64EC names can differ after demangling.
+    if not symbol.startswith(("?", "_Z", "__Z", "#")):
+        return False
+    info = describe_symbol(symbol)
+    for candidate in (info.qualified, info.signature):
+        if candidate == symbol:
+            continue
+        folded = candidate.casefold()
+        if substring:
+            if literal in folded:
+                return True
+        elif pattern in folded or fnmatchcase(folded, pattern):
+            return True
+    return False
+
+
 def _assemble(
     images: list[_Module], symbol_filter: str = "", max_functions: int | None = None
 ) -> Symbols:
@@ -483,17 +516,20 @@ def _assemble(
     ):
         image = item.summary
         selected = item.functions
-        if substring:
-            selected = tuple(f for f in selected if f[2] and literal in f[2].casefold())
-        elif pattern:
-            selected = tuple(
+        remaining = None if max_functions is None else max_functions - len(functions)
+        if pattern:
+            matches = (
                 f
                 for f in selected
-                if (name := f[2].casefold())
-                and (pattern in name or fnmatchcase(name, pattern))
+                if _matches_symbol_filter(
+                    f[2], pattern=pattern, literal=literal, substring=substring
+                )
             )
-        if max_functions is not None:
-            selected = selected[: max_functions - len(functions)]
+            selected = tuple(
+                matches if remaining is None else islice(matches, remaining)
+            )
+        elif remaining is not None:
+            selected = selected[:remaining]
         if not selected:
             continue
         i = len(modules)

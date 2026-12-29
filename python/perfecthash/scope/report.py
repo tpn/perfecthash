@@ -6,10 +6,16 @@ from __future__ import annotations
 
 import heapq
 import json
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from itertools import groupby, pairwise
 
+from perfecthash.scope.demangle import (
+    SYMBOL_MODES,
+    SymbolMode,
+    describe_symbol,
+)
 from perfecthash.ui.phscope_io import EpochMeta, ScopeArtifact, summarize
 
 
@@ -38,6 +44,9 @@ class _Spike:
     ordinal: int
     module: str
     symbol: str
+    qualified_symbol: str
+    signature_symbol: str
+    display_symbol: str
     entry_va: str
     count: int
     prior_ema: float
@@ -45,7 +54,10 @@ class _Spike:
 
 
 def _spikes(
-    trace: ScopeArtifact, epochs: Sequence[EpochMeta], top: int
+    trace: ScopeArtifact,
+    epochs: Sequence[EpochMeta],
+    top: int,
+    symbols: SymbolMode = "qualified",
 ) -> list[_Spike]:
     def candidates() -> Iterator[tuple[float, int, int, int, float]]:
         # Retaining only the winner of each epoch would miss simultaneous
@@ -64,6 +76,7 @@ def _spikes(
     for delta, neg_i, neg_o, count, prior in heapq.nlargest(top, candidates()):
         i, o = -neg_i, -neg_o
         fn = trace.functions[o]
+        info = describe_symbol(fn.symbol)
         result.append(
             _Spike(
                 i,
@@ -71,7 +84,10 @@ def _spikes(
                 epochs[i].phase_id,
                 o,
                 trace.modules[fn.module_index].name,
-                fn.symbol,
+                info.raw,
+                info.qualified,
+                info.signature,
+                info.get(symbols),
                 hex(fn.entry_va),
                 count,
                 prior,
@@ -81,17 +97,44 @@ def _spikes(
     return result
 
 
+_MD_CODE_META = frozenset("<>[]`*")
+
+
 def _cell(name: str) -> str:
     text = "".join(c if c.isprintable() else " " for c in name)
     return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
-def summary(trace: ScopeArtifact, top: int = 20, fmt: str = "markdown") -> str:
+def _symbol_cell(name: str) -> str:
+    text = "".join(c if c.isprintable() else " " for c in name)
+    if text and any(c in _MD_CODE_META for c in text):
+        # Wrap C++ template `<int>`, `operator[](int)` and local-scope backtick
+        # names in an N+1-backtick CommonMark code span so Markdown renderers
+        # never parse `<int>` as HTML or `[](int)` as an empty link, while
+        # leaving ordinary symbols and module names plain.
+        runs = [len(m.group(0)) for m in re.finditer(r"`+", text)]
+        fence = "`" * (max(runs, default=0) + 1)
+        escaped = text.replace("|", "\\|")
+        if escaped.startswith("`") or escaped.endswith("`"):
+            return f"{fence} {escaped} {fence}"
+        return f"{fence}{escaped}{fence}"
+    return _cell(name)
+
+
+def summary(
+    trace: ScopeArtifact,
+    top: int = 20,
+    fmt: str = "markdown",
+    *,
+    symbols: SymbolMode = "qualified",
+) -> str:
     """Rank positive spikes and strongest adjacent shifts, including unlabeled runs."""
     if top < 1:
         raise ValueError("top must be positive")
     if fmt not in ("markdown", "json"):
         raise ValueError("expected markdown or json")
+    if symbols not in SYMBOL_MODES:
+        raise ValueError("expected qualified, signature or raw symbols")
     epochs = _epochs(trace)
     metrics = _metrics(epochs)
     phases = []
@@ -122,7 +165,7 @@ def summary(trace: ScopeArtifact, top: int = 20, fmt: str = "markdown") -> str:
         }
         for previous, i in shifts
     ]
-    spikes = _spikes(trace, epochs, top)
+    spikes = _spikes(trace, epochs, top, symbols)
     if fmt == "json":
         return json.dumps(
             {
@@ -176,8 +219,8 @@ def summary(trace: ScopeArtifact, top: int = 20, fmt: str = "markdown") -> str:
             "|---:|---:|---|---|---:|---:|---:|",
             *(
                 f"| {s.epoch} | {s.start_ns/1e6:.3f} | {_cell(s.module)} | "
-                f"{_cell(s.symbol) or s.entry_va} | {s.count:,} | {s.prior_ema:.2f} | "
-                f"{s.delta:.2f} |"
+                f"{_symbol_cell(s.display_symbol) or s.entry_va} | {s.count:,} | "
+                f"{s.prior_ema:.2f} | {s.delta:.2f} |"
                 for s in spikes
             ),
         ]

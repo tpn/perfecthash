@@ -56,6 +56,12 @@ class Format(StrEnum):
     json = "json"
 
 
+class SymbolFormat(StrEnum):
+    qualified = "qualified"
+    signature = "signature"
+    raw = "raw"
+
+
 Epoch = Annotated[int, typer.Option(min=1, max=1000, help="Epoch period (ms).")]
 Banks = Annotated[int, typer.Option(min=2, max=8, help="Concurrent lookup banks.")]
 Workers = Annotated[int | None, typer.Option(min=1)]
@@ -381,7 +387,11 @@ def summary(
     path: CapturePath,
     format: Format = Format.markdown,
     top: Annotated[int, typer.Option(min=1)] = 20,
+    symbols: Annotated[
+        SymbolFormat,
+        typer.Option(help="C++ symbol display mode (qualified, signature or raw)."),
+    ] = SymbolFormat.qualified,
 ) -> None:
     """Rank phase transitions and hitch spikes against the prior moving average."""
     with _errors(), ScopeArtifact.open(path) as trace:
-        typer.echo(report.summary(trace, top, format))
+        typer.echo(report.summary(trace, top, format, symbols=symbols.value))

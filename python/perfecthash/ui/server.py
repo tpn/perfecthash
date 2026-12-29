@@ -28,6 +28,7 @@ from perfecthash._freethreading import (
     RuntimeThreadingInfo,
     require_free_threading,
 )
+from perfecthash.scope.demangle import describe_symbol
 
 from . import protocol
 from .controller import LiveCaptureStatus, ScopeTargetController
@@ -42,11 +43,20 @@ _ASSETS = {
 _DOWNLOAD = {"lld": "symbols.order", "msvc": "symbols.txt", "fdata": "scope.fdata"}
 
 
+def _symbol_fields(symbol: str) -> dict[str, str]:
+    info = describe_symbol(symbol)
+    return {
+        "symbol": info.raw,
+        "qualified_symbol": info.qualified,
+        "signature_symbol": info.signature,
+    }
+
+
 def _durations(
     controller: ScopeTargetController, limit: int = 25
 ) -> list[dict[str, object]]:
     return [
-        {**asdict(d), "entry_va": hex(d.entry_va)}
+        {**asdict(d), **_symbol_fields(d.symbol), "entry_va": hex(d.entry_va)}
         for d in controller.top_durations(limit)
     ]
 
@@ -469,6 +479,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
             "start": start,
             "end": end,
             "row_labels": layout.row_labels,
+            "row_labels_by_mode": layout.labels_by_mode(),
             "epochs": [_epoch(trace, i) for i in range(start, end)],
         }
         return protocol.bulk(meta, rows, columns)
@@ -491,6 +502,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
         meta = {
             "rows": rows,
             "row_labels": report.row_labels,
+            "row_labels_by_mode": dict(report.row_labels_by_mode),
             "before": before,
             "after": after,
             "duration_delta_ns": report.duration_delta_ns,
@@ -786,7 +798,7 @@ class _Handler(BaseHTTPRequestHandler):
                     result["top_durations"] = _durations(controller, top)
             result["epoch"] = _epoch(trace, index)
             result["spikes"] = [
-                {**asdict(s), "entry_va": hex(s.entry_va)}
+                {**asdict(s), **_symbol_fields(s.symbol), "entry_va": hex(s.entry_va)}
                 for s in trace.spikes(index, top)
             ]
             self._reply(protocol.encode_json(result))

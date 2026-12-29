@@ -16,10 +16,26 @@ const peak = columns => columns.reduce((a, b) =>
   !a || a.meta.top_spike_delta < b.meta.top_spike_delta ? b : a, null);
 const notice = error => set($("#notice"), error.message ?? String(error));
 const panes = [];
-let mode, rows, labels, origin = 0, end = 0, view, hover, selection, drag;
+let mode, rows, labels, labelsByMode, origin = 0, end = 0, view, hover, selection, drag;
 let paused = false, dirty = true, socket, retry, generation = 0;
 let capabilities, capture, sessionId, rateSample, statusRevision = 0;
 const invalidate = () => { dirty = true; };
+const symbolMode = () => $("#symbols")?.value || "qualified";
+const rowLabel = row => (labelsByMode?.[symbolMode()] ?? labels)?.[row];
+
+function formatSymbol(item) {
+  const current = symbolMode();
+  if (current === "qualified") return item.qualified_symbol || item.symbol;
+  if (current === "signature") return item.signature_symbol || item.symbol;
+  return item.symbol;
+}
+
+function symbolTitle(item, shown) {
+  const details = [];
+  if (item.signature_symbol && item.signature_symbol !== shown) details.push(item.signature_symbol);
+  if (item.symbol && item.symbol !== shown && item.symbol !== item.signature_symbol) details.push(item.symbol);
+  return details.join("\n");
+}
 
 async function request(url, options = {}) {
   // A paused or reconnecting viewer can miss a reset. Keep reads, exports
@@ -90,6 +106,7 @@ async function load(id, hello) {
   if (hello && paused) return load(id);
   const {meta, data} = unpack(buffer);
   labels = meta.row_labels;
+  labelsByMode = meta.row_labels_by_mode || null;
   if (diff) compare(meta);
   origin = meta.start ?? 0;
   end = origin;
@@ -250,14 +267,19 @@ function renderInspector(durationView) {
       node.textContent = value;
       return li.appendChild(node);
     };
+    const shown = formatSymbol(s) || s.entry_va;
+    const tip = symbolTitle(s, shown);
     if (showDurations) {
-      add("strong", s.symbol).className = "duration-symbol";
+      const title = add("strong", shown);
+      title.className = "duration-symbol";
+      if (tip) title.title = tip;
       add("span", `${latency(s.mean_ns)} / ${latency(s.max_ns)}`).className = "latency";
       add("b", (s.total_ns / 1e6).toFixed(3)).title = latency(s.total_ns);
       add("span", s.call_count.toLocaleString("en"));
       add("small", `${s.module} · VA ${s.entry_va} · Capture ranking`);
     } else {
-      add("strong", s.symbol);
+      const title = add("strong", shown);
+      if (tip) title.title = tip;
       add("span", `${s.count} / ${s.prior_ema.toFixed(1)}`);
       add("b", signed(s.delta)).className = "delta";
       const page = "0x" + (BigInt(s.entry_va) >> 12n).toString(16);
@@ -444,7 +466,7 @@ function pointer(p, e) {
 
 function readout({column: c, row}) {
   if (!c) return set($("#readout"), "No epoch in this run");
-  const label = row === null ? "" : ` · ${labels[row] || "Row " + row} · ${c.counts[row]} counts`;
+  const label = row === null ? "" : ` · ${rowLabel(row) || "Row " + row} · ${c.counts[row]} counts`;
   set($("#readout"), `Epoch ${c.idx} · ${ms(c.meta.start_ns)} · Phase ${c.meta.phase_id}${label}`);
 }
 
@@ -809,7 +831,7 @@ function setupController(meta) {
 function clearSession() {
   sessionId = null;
   $("#capture-start").disabled = true;
-  rateSample = view = selection = hover = drag = null;
+  labels = labelsByMode = rateSample = view = selection = hover = drag = null;
   paused = false;
   origin = end = 0;
   durations = spikes = [];
@@ -878,6 +900,11 @@ async function start() {
   $("#next").onclick = () => scrub(1);
   $("nav").oninput = invalidate;
   $("#grouping").onchange = connect;
+  $("#symbols").onchange = () => {
+    renderInspector(showDurations);
+    if (hover) readout(hover);
+    invalidate();
+  };
   connect();
   let ticks = 0, time = performance.now();
   function animate(now) {

@@ -15,6 +15,7 @@ from queue import Empty, SimpleQueue
 from typing import TextIO
 
 from .._freethreading import RuntimeThreadingInfo
+from ..scope.demangle import SYMBOL_MODES, SymbolMode, demangle_symbol
 from .phscope_io import BandLayout, ScopeArtifact
 
 _RESET = "\x1b[0m"
@@ -97,9 +98,10 @@ def _frame(
     palette: str,
     badge: str,
     status: str,
+    symbols: SymbolMode = "qualified",
 ) -> list[str]:
-    if sort not in _SORTS or palette not in _PALETTES:
-        raise ValueError("unknown scope sort or palette")
+    if sort not in _SORTS or palette not in _PALETTES or symbols not in SYMBOL_MODES:
+        raise ValueError("unknown scope sort, palette or symbol mode")
     if width <= 0 or height <= 0:
         raise ValueError("terminal dimensions must be positive")
 
@@ -111,7 +113,9 @@ def _frame(
         end = min(end, max(0, epoch + 1))
     mode = "LIVE" if epoch is None else "PAUSED"
     lines = [text(f"  PH / SCOPE   {mode}   {palette}   {badge}   {status}", _ACCENT)]
-    keys = "[p] pause  [h/l] scrub  [s] sort  [c] color  [e] export  [q] quit"
+    keys = (
+        "[p] pause  [h/l] scrub  [s] sort  [n] names  [c] color  [e] export  [q] quit"
+    )
     if end and width >= 40 and height >= 12:
         start = max(0, end - (width - _GUTTER))
         metas = [trace.meta(i) for i in range(start, end)]
@@ -149,10 +153,15 @@ def _frame(
         for name, values in series.items():
             label = f"  {name:<7}{values[-1]:>7.3g} "[:_GUTTER]
             lines.append(_ACCENT + label + pad + _bars(values) + _RESET)
+        heading = (
+            "Leading symbol"
+            if symbols == "qualified"
+            else f"Leading symbol ({symbols})"
+        )
         lines.append(
             text(
                 f"  By {sort:<8}  Epoch   Phase     Events"
-                "     Spike   Scatter   Leading symbol",
+                f"     Spike   Scatter   {heading}",
                 _MUTED,
             )
         )
@@ -163,7 +172,7 @@ def _frame(
             symbol = "-"
             if ordinal != 0xFFFFFFFF:
                 # Never replay terminal controls from symbols in a capture.
-                name = trace.functions[ordinal].symbol[:width]
+                name = demangle_symbol(trace.functions[ordinal].symbol, symbols)[:width]
                 symbol = "".join(c if " " <= c <= "~" else "?" for c in name)
             lines.append(
                 text(
@@ -187,10 +196,13 @@ def render_tui_frame(
     epoch: int | None = None,
     sort: str = "spike",
     palette: str = "turbo",
+    symbols: SymbolMode = "qualified",
 ) -> str:
     """Render a deterministic ANSI snapshot ending at the given epoch or latest."""
     return "\n".join(
-        _frame(snapshot, _Window(), width, height, epoch, sort, palette, "", "")
+        _frame(
+            snapshot, _Window(), width, height, epoch, sort, palette, "", "", symbols
+        )
     )
 
 
@@ -295,7 +307,7 @@ class ScopeTuiRunner(threading.Thread):
         window = _Window()
         badge = RuntimeThreadingInfo.current().badge_text
         epoch: int | None = None
-        sort = palette = 0
+        sort = palette = symbol_idx = 0
         status = ""
         # A terminal may split an escape sequence across polling intervals.
         arrows = {
@@ -339,6 +351,9 @@ class ScopeTuiRunner(threading.Thread):
                     epoch = min(last, max(0, current + step))
                 elif key == "s":
                     sort = (sort + 1) % len(_SORTS)
+                elif key == "n":
+                    symbol_idx = (symbol_idx + 1) % len(SYMBOL_MODES)
+                    status = f"Names: {SYMBOL_MODES[symbol_idx]}"
                 elif key == "c":
                     palette = (palette + 1) % len(_PALETTES)
                 elif key == "e":
@@ -361,6 +376,7 @@ class ScopeTuiRunner(threading.Thread):
                 tuple(_PALETTES)[palette],
                 badge,
                 status,
+                SYMBOL_MODES[symbol_idx],
             )
             changes = "".join(
                 f"\x1b[{i+1};1H{line}"
