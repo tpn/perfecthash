@@ -30,10 +30,12 @@ set(
 if(PERFECTHASH_CONSUMER_USE_FETCHCONTENT)
     include(FetchContent)
 
-    set(PERFECTHASH_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-    set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-    set(PERFECTHASH_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
-    set(PERFECTHASH_BUILD_PROFILE "${PERFECTHASH_BUILD_PROFILE}" CACHE STRING "" FORCE)
+    # The SDK relocation tests supply a prefix and need the install rules.
+    # With a default prefix, exercise the normal dependency defaults.
+    if(NOT CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+        option(PERFECTHASH_ENABLE_INSTALL "Install the SDK with this example" ON)
+    endif()
+    set(parent_prefix "${CMAKE_INSTALL_PREFIX}")
 
     FetchContent_Declare(
         PerfectHash
@@ -41,6 +43,9 @@ if(PERFECTHASH_CONSUMER_USE_FETCHCONTENT)
         GIT_TAG ${PERFECTHASH_GIT_TAG}
     )
     FetchContent_MakeAvailable(PerfectHash)
+    if(NOT CMAKE_INSTALL_PREFIX STREQUAL parent_prefix)
+        message(FATAL_ERROR "PerfectHash changed the parent install prefix")
+    endif()
 else()
     find_package(PerfectHash CONFIG REQUIRED)
 endif()

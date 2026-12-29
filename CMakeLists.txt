@@ -4,7 +4,7 @@ if(WIN32 AND NOT DEFINED CMAKE_SYSTEM_VERSION)
     set(CMAKE_SYSTEM_VERSION 10.0 CACHE STRING "" FORCE)
 endif()
 
-set(PERFECTHASH_FALLBACK_VERSION "0.63.0")
+set(PERFECTHASH_FALLBACK_VERSION "1.0.0")
 set(
     PERFECTHASH_VERSION_OVERRIDE
     ""
@@ -20,6 +20,8 @@ perfecthash_resolve_version(
     OUT_VERSION PERFECTHASH_PROJECT_VERSION
     OUT_SOURCE PERFECTHASH_PROJECT_VERSION_SOURCE
     OUT_SEMVER PERFECTHASH_PROJECT_SEMVER
+    OUT_RELEASE_VERSION PERFECTHASH_RELEASE_VERSION
+    OUT_IS_PRERELEASE PERFECTHASH_VERSION_IS_PRERELEASE
     OUT_GIT_TAG PERFECTHASH_GIT_TAG
     OUT_GIT_SHA PERFECTHASH_GIT_SHA
     OUT_GIT_DIRTY PERFECTHASH_GIT_DIRTY
@@ -37,20 +39,21 @@ message(
     "(source: ${PERFECTHASH_PROJECT_VERSION_SOURCE}, semver: ${PERFECTHASH_PROJECT_SEMVER})"
 )
 
-include(CTest)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(PerfectHashProject)
+include(PerfectHashTargets)
+if(PERFECTHASH_ENABLE_TESTS)
+    include(CTest)
+endif()
 include(CMakePackageConfigHelpers)
 
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+if(PERFECTHASH_IS_TOP_LEVEL_PROJECT AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(
         CMAKE_INSTALL_PREFIX
         "${CMAKE_SOURCE_DIR}/install"
         CACHE PATH "Default install prefix." FORCE
     )
 endif()
-
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-include(PerfectHashProject)
-include(PerfectHashTargets)
 
 add_subdirectory(src)
 
@@ -69,7 +72,12 @@ function(perfecthash_add_namespace_alias target_name)
     endif()
 endfunction()
 
-set(PERFECTHASH_EXPORT_TARGETS PhString PhDict)
+set(PERFECTHASH_EXPORT_TARGETS PhString PhDict
+    PerfectHashOnlineCore PerfectHashOnlineCoreStatic)
+if(PERFECTHASH_ENABLE_INSTALL)
+    # Online profiles otherwise build the archive only on explicit request.
+    set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY EXCLUDE_FROM_ALL FALSE)
+endif()
 if(TARGET PerfectHashAlgebraic)
     list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashAlgebraic)
 endif()
@@ -79,32 +87,17 @@ endif()
 if(TARGET PerfectHashHookShim)
     list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashHookShim PerfectHashIcallPgo)
 endif()
-if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
-    list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashOnlineCore)
-elseif(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-and-llvm-jit" OR
-       PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-llvm-jit")
-    list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashOnlineCore)
-    if(TARGET PerfectHashLLVM)
-        list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashLLVM)
-    endif()
-    if(TARGET PerfectHash)
-        # PerfectHashLLVM currently links to PerfectHash.
-        list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHash)
-    endif()
-else()
-    list(
-        APPEND PERFECTHASH_EXPORT_TARGETS
-        PerfectHash
-        PerfectHashOnline
-        PerfectHashOnlineStatic
-        PerfectHashOnlineCore
-        PerfectHashOnlineCoreStatic
-    )
+if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "full")
+    list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashOnline PerfectHashOnlineStatic)
     if(PERFECTHASH_BUILD_EXES)
         list(APPEND PERFECTHASH_EXPORT_TARGETS
             PerfectHashCreateExe PerfectHashBulkCreateExe PerfectHashLut6
             PerfectHashR11)
     endif()
+endif()
+# PerfectHashLLVM currently links to PerfectHash.
+if(NOT PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
+    list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHash)
     if(TARGET PerfectHashLLVM)
         list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashLLVM)
     endif()
@@ -122,6 +115,21 @@ list(REMOVE_DUPLICATES PERFECTHASH_EXPORT_TARGETS)
 
 foreach(perfecthash_export_target ${PERFECTHASH_EXPORT_TARGETS})
     perfecthash_add_namespace_alias("${perfecthash_export_target}")
+    if(PERFECTHASH_ENABLE_COVERAGE)
+        # External clients linking instrumented archives need the runtime too.
+        get_target_property(ph_type "${perfecthash_export_target}" TYPE)
+        if(ph_type STREQUAL "STATIC_LIBRARY" AND
+           NOT perfecthash_export_target STREQUAL "PerfectHashAsm")
+            target_link_options("${perfecthash_export_target}" INTERFACE
+                "$<$<LINK_LANGUAGE:C,CXX>:${PERFECTHASH_COVERAGE_FLAGS}>")
+        endif()
+    endif()
+endforeach()
+
+foreach(tool IN ITEMS PerfectHashCreate PerfectHashBulkCreate)
+    if(TARGET ${tool}Exe AND NOT TARGET PerfectHash::${tool})
+        add_executable(PerfectHash::${tool} ALIAS ${tool}Exe)
+    endif()
 endforeach()
 
 if(PERFECTHASH_ENABLE_TESTS AND BUILD_TESTING)
@@ -161,18 +169,27 @@ if(PERFECTHASH_ENABLE_INSTALL)
             set(ENV{CMAKE_INSTALL_ALWAYS} 1)
         ]])
     endif()
+    set(ph_config_only PhString PhDict PhTelemetry)
+    if(MSVC AND NOT PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "full")
+        # Keep the online SDK's existing DLL search paths unambiguous. The
+        # CRT-free archive overrides SEH and is unsuitable for Rust clients.
+        list(APPEND ph_config_only PerfectHashOnlineCoreStatic)
+    endif()
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")
         if(NOT MSVC AND ph_install_target STREQUAL "PhString")
             # Preserve the standalone package layout. Debug iterators can
             # change the ABI of the std::vector accepted by PhString.
             string(APPEND ph_archive_dir "/PhString/$<CONFIG>")
+        elseif(ph_install_target STREQUAL "PerfectHashOnlineCoreStatic" AND
+               ph_install_target IN_LIST ph_config_only)
+            string(APPEND ph_archive_dir "/PerfectHashOnlineCoreStatic")
         elseif(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
                          ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
             # These archives share their names with the DLL import libraries.
             string(APPEND ph_archive_dir "/static")
         endif()
-        if(MSVC AND NOT ph_install_target MATCHES "^(PhString|PhDict|PhTelemetry)$")
+        if(MSVC AND NOT ph_install_target IN_LIST ph_config_only)
             # Preserve the existing flat SDK for standalone find modules,
             # command-line tools and Python wheel staging. CMake consumers
             # use only the configuration-specific export below.

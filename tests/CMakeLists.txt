@@ -1,3 +1,7 @@
+add_test(NAME perfecthash.cmake.version
+    COMMAND "${CMAKE_COMMAND}" -P "${PERFECTHASH_ROOT_DIR}/cmake/TestPerfectHashVersion.cmake")
+set_tests_properties(perfecthash.cmake.version PROPERTIES LABELS fast)
+
 perfecthash_add_sdk_subdirectory(PhString)
 perfecthash_add_sdk_subdirectory(PhDict)
 perfecthash_add_sdk_subdirectory(PhTelemetry)
