@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import heapq
 import json
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from itertools import groupby, pairwise
@@ -85,15 +86,23 @@ def _spikes(
     return result
 
 
+_MD_META = frozenset("<>[]`*_~")
+
+
 def _cell(name: str) -> str:
     text = "".join(c if c.isprintable() else " " for c in name)
-    return (
-        text.replace("\\", "\\\\")
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("|", "\\|")
-    )
+    if text and any(c in _MD_META for c in text):
+        # Wrap C++ template, operator[], pointer and local-scope backtick names
+        # in an N+1-backtick CommonMark code span (escaping table pipes) so
+        # terminal output stays readable without HTML entities while Markdown
+        # renderers never parse `<int>` as HTML or `[](int)` as a link.
+        runs = [len(m.group(0)) for m in re.finditer(r"`+", text)]
+        fence = "`" * (max(runs, default=0) + 1)
+        escaped = text.replace("|", "\\|")
+        if escaped.startswith("`") or escaped.endswith("`"):
+            return f"{fence} {escaped} {fence}"
+        return f"{fence}{escaped}{fence}"
+    return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
 def summary(

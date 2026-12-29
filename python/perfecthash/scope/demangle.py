@@ -86,6 +86,31 @@ def _strip_template_args(name: str) -> str:
     return name
 
 
+def _unqualified_class_name(scope: str) -> str:
+    base = _strip_template_args(scope)
+    in_quote = False
+    depth = 0
+    last_sep = -1
+    i = 0
+    while i < len(base):
+        ch = base[i]
+        if ch == "`":
+            in_quote = True
+        elif ch == "'" and in_quote:
+            in_quote = False
+        elif not in_quote:
+            if ch == "<":
+                depth += 1
+            elif ch == ">" and depth > 0:
+                depth -= 1
+            elif depth == 0 and base.startswith("::", i):
+                last_sep = i
+                i += 2
+                continue
+        i += 1
+    return base[last_sep + 2 :] if last_sep >= 0 else base
+
+
 # ---------------------------------------------------------------------------
 # MSVC x64 / x86 & CHPEv2 ARM64EC demangler
 # ---------------------------------------------------------------------------
@@ -501,7 +526,7 @@ class _MsvcParser:
         if kind == "string":
             return leaf, leaf
         if kind == "rtti" and leaf.endswith("`RTTI Type Descriptor'"):
-            self._skip_data_tail()
+            self.expect("@8")
             return leaf, leaf
 
         scopes = self.read_scope_chain()
@@ -509,12 +534,12 @@ class _MsvcParser:
         if kind == "ctor":
             if not scopes:
                 raise _DemangleError("MSVC constructor without enclosing class")
-            cls = _strip_template_args(scopes[-1])
+            cls = _unqualified_class_name(scopes[-1])
             leaf = _guard(f"{cls}{targs_suffix}")
         elif kind == "dtor":
             if not scopes:
                 raise _DemangleError("MSVC destructor without enclosing class")
-            cls = _strip_template_args(scopes[-1])
+            cls = _unqualified_class_name(scopes[-1])
             leaf = _guard(f"~{cls}{targs_suffix}")
 
         prefix = "::".join(scopes)
@@ -546,12 +571,25 @@ class _MsvcParser:
         return qualified, signature
 
     def _skip_data_tail(self) -> None:
-        self.pos = len(self.text)
+        if not self.peek():
+            return
+        code = self.get()
+        if code in ("6", "7"):
+            self.read_cv()
+            while not self.consume("@"):
+                if not self.peek():
+                    raise _DemangleError("unterminated vftable/vbtable target")
+                self.read_qualified_type_name()
+        elif code in ("8", "9"):
+            return
 
     def _skip_variable_encoding(self) -> None:
-        self.get()  # storage class 0..5
+        storage = self.get()
+        if storage == "5":
+            self.read_number()
+            return
         self.read_type(allow_backref=True, record_backref=False)
-        self.pos = len(self.text)
+        self.read_cv()
 
     def _read_function_encoding(
         self, *, need_return: bool
@@ -849,13 +887,14 @@ _ITANIUM_BUILTINS: dict[str, str] = {
 _ITANIUM_EXT_BUILTINS: dict[str, str] = {
     "a": "auto",
     "c": "decltype(auto)",
+    "d": "decimal64",
+    "e": "decimal128",
+    "f": "decimal32",
+    "h": "half",
+    "i": "char32_t",
     "n": "std::nullptr_t",
     "s": "char16_t",
-    "i": "char32_t",
     "u": "char8_t",
-    "h": "_Float16",
-    "f": "_Float32",
-    "d": "double",
 }
 
 _ITANIUM_OPS: dict[str, str] = {
@@ -913,15 +952,26 @@ type _TemplateEntry = str | tuple[str, ...]
 
 
 class _ItaniumParser:
-    __slots__ = ("data", "depth", "pack_index", "pos", "subs", "templates")
+    __slots__ = (
+        "allow_unbound_tparam",
+        "data",
+        "depth",
+        "observed_pack_len",
+        "pack_index",
+        "pos",
+        "subs",
+        "templates",
+    )
 
     def __init__(self, data: bytes, pos: int = 0) -> None:
         self.data = data
         self.pos = pos
         self.depth = 0
         self.subs: list[str] = []
-        self.templates: list[_TemplateEntry] = []
+        self.templates: list[_TemplateEntry] | None = None
         self.pack_index: int | None = None
+        self.observed_pack_len: int | None = None
+        self.allow_unbound_tparam = False
 
     def _enter(self) -> None:
         self.depth += 1
@@ -1027,63 +1077,13 @@ class _ItaniumParser:
         return self.subs[idx]
 
     def _template_entry(self, idx: int) -> _TemplateEntry:
+        if self.templates is None:
+            if self.allow_unbound_tparam:
+                return f"T{idx}"
+            raise _DemangleError("unbound Itanium template parameter")
         if idx >= len(self.templates):
-            return f"T{idx}"
+            raise _DemangleError("Itanium template parameter out of range")
         return self.templates[idx]
-
-    def _peek_template_pack_len(self, start_pos: int) -> int | None:
-        """Inspect a Dp <pattern> span for a pack-valued T_ reference."""
-        scan = start_pos
-        while scan < len(self.data) and self.data[scan] != 69:  # 'E'
-            if self.data[scan] == 84:  # 'T'
-                cursor = scan + 1
-                if cursor < len(self.data) and self.data[cursor] == 95:  # '_'
-                    entry = self._template_entry(0)
-                    if isinstance(entry, tuple):
-                        return len(entry)
-                else:
-                    d_start = cursor
-                    while cursor < len(self.data) and 48 <= self.data[cursor] <= 57:
-                        cursor += 1
-                    if (
-                        cursor > d_start
-                        and cursor < len(self.data)
-                        and self.data[cursor] == 95
-                    ):
-                        t_idx = int(self.data[d_start:cursor].decode("ascii")) + 1
-                        entry = self._template_entry(t_idx)
-                        if isinstance(entry, tuple):
-                            return len(entry)
-            # Stop scanning at the end of a single <type> if simple builtin.
-            break
-            scan += 1
-        # Fallback recursive scan for wrapped types such as DpOT_, DpPKT_, etc.
-        cursor = start_pos
-        while cursor < len(self.data) and chr(self.data[cursor]) in (
-            "P",
-            "R",
-            "O",
-            "K",
-            "V",
-            "r",
-        ):
-            cursor += 1
-        if cursor < len(self.data) and self.data[cursor] == 84:  # 'T'
-            c2 = cursor + 1
-            if c2 < len(self.data) and self.data[c2] == 95:
-                entry = self._template_entry(0)
-                if isinstance(entry, tuple):
-                    return len(entry)
-            else:
-                d_start = c2
-                while c2 < len(self.data) and 48 <= self.data[c2] <= 57:
-                    c2 += 1
-                if c2 > d_start and c2 < len(self.data) and self.data[c2] == 95:
-                    t_idx = int(self.data[d_start:c2].decode("ascii")) + 1
-                    entry = self._template_entry(t_idx)
-                    if isinstance(entry, tuple):
-                        return len(entry)
-        return None
 
     def read_template_param(self) -> str:
         self.expect("T")
@@ -1094,7 +1094,10 @@ class _ItaniumParser:
             self.expect("_")
         entry = self._template_entry(idx)
         if isinstance(entry, tuple):
+            self.observed_pack_len = len(entry)
             if self.pack_index is not None:
+                if len(entry) == 0 and self.pack_index == 0:
+                    return "void"
                 if self.pack_index >= len(entry):
                     raise _DemangleError("pack expansion index out of range")
                 return entry[self.pack_index]
@@ -1165,11 +1168,11 @@ class _ItaniumParser:
                 q, s = self.parse_encoding()
                 return _guard(f"virtual thunk to {q}"), _guard(f"virtual thunk to {s}")
             if self.consume("Tc"):
-                self._skip_call_offset()
-                self._skip_call_offset()
+                self._skip_tagged_call_offset()
+                self._skip_tagged_call_offset()
                 q, s = self.parse_encoding()
-                return _guard(f"covariant thunk to {q}"), _guard(
-                    f"covariant thunk to {s}"
+                return _guard(f"covariant return thunk to {q}"), _guard(
+                    f"covariant return thunk to {s}"
                 )
 
             name, quals, has_return_type = self.read_name(bind_templates=True)
@@ -1209,39 +1212,55 @@ class _ItaniumParser:
         return types
 
     def _expand_pack_type(self) -> list[str]:
-        pack_len = self._peek_template_pack_len(self.pos)
-        if pack_len is None:
-            t = self.read_type()
-            res = _guard(f"{t}...")
-            self.remember(res)
-            return [res]
         pattern_start = self.pos
         saved_subs_len = len(self.subs)
         saved_pack = self.pack_index
-        result: list[str] = []
-        end_pos = pattern_start
+        saved_observed = self.observed_pack_len
         try:
+            self.pack_index = 0
+            self.observed_pack_len = None
+            first = self.read_type()
+            pack_len = self.observed_pack_len
+            end_pos = self.pos
+            if pack_len is None:
+                res = _guard(f"{first}...")
+                self.remember(res)
+                return [res]
             if pack_len == 0:
-                # Advance past the pattern once using a dummy placeholder.
-                self.pack_index = None
-                self.read_type()
                 del self.subs[saved_subs_len:]
                 return []
-            for i in range(pack_len):
+            result = [first]
+            total = len(first)
+            for i in range(1, pack_len):
                 self.pos = pattern_start
                 del self.subs[saved_subs_len:]
                 self.pack_index = i
-                result.append(self.read_type())
+                item = self.read_type()
+                total += len(item) + 2
+                if total > _MAX_OUTPUT:
+                    raise _DemangleError("Itanium pack expansion exceeds limit")
+                result.append(item)
                 end_pos = self.pos
             self.pos = end_pos
             return result
         finally:
             self.pack_index = saved_pack
+            self.observed_pack_len = saved_observed
 
     def _skip_call_offset(self) -> None:
         while self.pos < len(self.data) and self.data[self.pos] != 95:  # '_'
             self.pos += 1
         self.expect("_")
+
+    def _skip_tagged_call_offset(self) -> None:
+        kind = self.get()
+        if kind == "h":
+            self._skip_call_offset()
+        elif kind == "v":
+            self._skip_call_offset()
+            self._skip_call_offset()
+        else:
+            raise _DemangleError("invalid Itanium thunk call-offset")
 
     def read_name(self, *, bind_templates: bool) -> tuple[str, str, bool]:
         self._enter()
@@ -1267,10 +1286,13 @@ class _ItaniumParser:
         prefix = ""
         if self.consume("St"):
             prefix = "std::"
+        is_conv = self.slice_ascii(2) == "cv" and not prefix
+        cv_pos = self.pos
+        cv_subs_len = len(self.subs)
         if self.peek() == "S" and not prefix:
             base = self.read_substitution()
         else:
-            unqual = self.read_unqualified_name(last_class="")
+            unqual = self.read_unqualified_name(last_class="", defer_conv_targs=is_conv)
             base = f"{prefix}{unqual}"
         base = self.read_abi_tags(base)
         if self.peek() == "I":
@@ -1278,6 +1300,8 @@ class _ItaniumParser:
             entries = self.read_template_args()
             if bind_templates:
                 self.templates = entries
+            if is_conv:
+                base = self._resolve_templated_conv(cv_pos, cv_subs_len, entries)
             full = _guard(f"{base}{self._format_targs(entries)}")
             return full, "", True
         return _guard(base), "", False
@@ -1304,6 +1328,7 @@ class _ItaniumParser:
             parts.append("decltype(...)")
             total_len += 13
 
+        last_conv_span: tuple[int, int] | None = None
         while not self.consume("E"):
             if not self.peek():
                 raise _DemangleError("unterminated Itanium nested-name")
@@ -1313,6 +1338,11 @@ class _ItaniumParser:
                 entries = self.read_template_args()
                 if bind_templates:
                     self.templates = entries
+                if last_conv_span is not None:
+                    parts[-1] = self._resolve_templated_conv(
+                        last_conv_span[0], last_conv_span[1], entries
+                    )
+                    last_conv_span = None
                 formatted = self._format_targs(entries)
                 total_len += len(formatted)
                 if total_len > _MAX_OUTPUT:
@@ -1324,7 +1354,7 @@ class _ItaniumParser:
                 continue
             if self.consume("M"):
                 continue
-            last_cls = _strip_template_args(parts[-1]) if parts else ""
+            last_cls = _unqualified_class_name(parts[-1]) if parts else ""
             two = self.slice_ascii(2)
             three = self.slice_ascii(3)
             is_ctor_dtor_last = two in (
@@ -1335,7 +1365,10 @@ class _ItaniumParser:
                 "D1",
                 "D2",
             ) or three in ("CI1", "CI2")
-            piece = self.read_unqualified_name(last_class=last_cls)
+            last_conv_span = (self.pos, len(self.subs)) if two == "cv" else None
+            piece = self.read_unqualified_name(
+                last_class=last_cls, defer_conv_targs=(two == "cv")
+            )
             piece = self.read_abi_tags(piece)
             total_len += len(piece) + 2
             if total_len > _MAX_OUTPUT:
@@ -1371,7 +1404,33 @@ class _ItaniumParser:
                 self.pos += 1
         return _guard(f"{outer_q}::{inner}"), quals, is_tmpl
 
-    def read_unqualified_name(self, *, last_class: str) -> str:
+    def _resolve_templated_conv(
+        self, cv_pos: int, cv_subs_len: int, entries: list[_TemplateEntry]
+    ) -> str:
+        end_pos = self.pos
+        saved_subs = list(self.subs)
+        saved_templates = self.templates
+        try:
+            self.pos = cv_pos + 2
+            del self.subs[cv_subs_len:]
+            self.templates = entries
+            t = self.read_type(stop_tparam_targs=True)
+            resolved = self.read_abi_tags(f"operator {t}")
+            return _guard(resolved)
+        finally:
+            self.pos = end_pos
+            self.subs = saved_subs
+            self.templates = saved_templates
+
+    def read_unqualified_name(
+        self, *, last_class: str, defer_conv_targs: bool = False
+    ) -> str:
+        if self.consume("L"):
+            name = self.read_source_name()
+            if self.consume("_"):
+                while self.pos < len(self.data) and 48 <= self.data[self.pos] <= 57:
+                    self.pos += 1
+            return name
         ch = self.peek()
         if "0" <= ch <= "9":
             return self.read_source_name()
@@ -1386,7 +1445,13 @@ class _ItaniumParser:
         if self.consume("D0") or self.consume("D1") or self.consume("D2"):
             return f"~{last_class}" if last_class else "~dtor"
         if self.consume("cv"):
-            t = self.read_type()
+            saved_allow = self.allow_unbound_tparam
+            if defer_conv_targs and self.templates is None:
+                self.allow_unbound_tparam = True
+            try:
+                t = self.read_type(stop_tparam_targs=defer_conv_targs)
+            finally:
+                self.allow_unbound_tparam = saved_allow
             return f"operator {t}"
         if self.consume("li"):
             return f'operator"" {self.read_source_name()}'
@@ -1395,8 +1460,13 @@ class _ItaniumParser:
             return f"{{unnamed type#{num}}}"
         if self.consume("Ul"):
             params: list[str] = []
+            total = 0
             while not self.consume("E"):
-                params.append(self.read_type())
+                item = self.read_type()
+                total += len(item) + 2
+                if total > _MAX_OUTPUT:
+                    raise _DemangleError("Itanium lambda signature exceeds limit")
+                params.append(item)
             if params == ["void"]:
                 params = []
             num = self._read_opt_digits_underscore()
@@ -1480,7 +1550,7 @@ class _ItaniumParser:
             elif ch == "E":
                 depth -= 1
 
-    def _read_array_dims_and_elem(self) -> tuple[str, str]:
+    def _read_array_dims_and_elem(self, *, remember_all: bool) -> tuple[str, str]:
         dims: list[str] = []
         while self.consume("A"):
             dim_start = self.pos
@@ -1490,6 +1560,9 @@ class _ItaniumParser:
             self.expect("_")
             dims.append(f"[{dim}]")
         elem = self.read_type()
+        stop = 0 if remember_all else 1
+        for k in range(len(dims) - 1, stop - 1, -1):
+            self.remember(_guard(f"{elem}{''.join(dims[k:])}"))
         return elem, _guard("".join(dims))
 
     def _read_array_if_present(self, sigil: str) -> str | None:
@@ -1498,14 +1571,15 @@ class _ItaniumParser:
         if self.peek() != "A":
             self.pos = saved
             return None
-        elem, dims = self._read_array_dims_and_elem()
+        elem, dims = self._read_array_dims_and_elem(remember_all=True)
         if cv and not elem.endswith(cv):
             elem = f"{elem} {cv}"
+            self.remember(_guard(f"{elem}{dims}"))
         if sigil:
             return _guard(f"{elem} ({sigil}){dims}")
         return _guard(f"{elem}{dims}")
 
-    def read_type(self) -> str:
+    def read_type(self, *, stop_tparam_targs: bool = False) -> str:
         self._enter()
         saved_templates = self.templates
         try:
@@ -1522,6 +1596,13 @@ class _ItaniumParser:
                 if self.consume("Dt") or self.consume("DT"):
                     self._skip_until_e()
                     return "decltype(...)"
+                if self.consume("DF"):
+                    bits = self.read_length()
+                    sfx = (
+                        "x" if self.consume("x") else ("f" if self.consume("f") else "")
+                    )
+                    self.consume("_")
+                    return f"_Float{bits}{sfx}"
                 self.pos += 1
                 ext = self.get()
                 if ext in _ITANIUM_EXT_BUILTINS:
@@ -1530,8 +1611,12 @@ class _ItaniumParser:
             if ch in ("r", "V", "K"):
                 cv, _ = self.read_cv_ref()
                 if self.peek() == "A":
-                    elem, dims = self._read_array_dims_and_elem()
+                    elem, dims = self._read_array_dims_and_elem(remember_all=True)
                     res = _guard(f"{elem} {cv}{dims}")
+                elif self.peek() == "F":
+                    res = self._read_function_type(
+                        ptr_sigil="", fn_cv=cv, remember_bare=True
+                    )
                 else:
                     inner = self.read_type()
                     res = _guard(f"{inner} {cv}")
@@ -1547,21 +1632,25 @@ class _ItaniumParser:
                 self.remember(res)
                 return res
             if self.consume("R"):
-                if (arr := self._read_array_if_present("&")) is not None:
+                if self.peek() == "F":
+                    res = self._read_function_type(ptr_sigil="&", remember_bare=True)
+                elif (arr := self._read_array_if_present("&")) is not None:
                     res = arr
                 else:
                     res = _apply_ref(self.read_type(), "&")
                 self.remember(res)
                 return res
             if self.consume("O"):
-                if (arr := self._read_array_if_present("&&")) is not None:
+                if self.peek() == "F":
+                    res = self._read_function_type(ptr_sigil="&&", remember_bare=True)
+                elif (arr := self._read_array_if_present("&&")) is not None:
                     res = arr
                 else:
                     res = _apply_ref(self.read_type(), "&&")
                 self.remember(res)
                 return res
             if ch == "A":
-                elem, dims = self._read_array_dims_and_elem()
+                elem, dims = self._read_array_dims_and_elem(remember_all=False)
                 res = _guard(f"{elem}{dims}")
                 self.remember(res)
                 return res
@@ -1571,9 +1660,16 @@ class _ItaniumParser:
                 return res
             if self.consume("M"):
                 cls = self.read_type()
+                saved_m = self.pos
+                fn_cv, _ = self.read_cv_ref()
                 if self.peek() == "F":
-                    res = self._read_function_type(ptr_sigil=f"{cls}::*")
+                    res = self._read_function_type(
+                        ptr_sigil=f"{cls}::*",
+                        fn_cv=fn_cv,
+                        remember_bare=True,
+                    )
                 else:
+                    self.pos = saved_m
                     mem = self.read_type()
                     res = _guard(f"{mem} {cls}::*")
                 self.remember(res)
@@ -1581,7 +1677,7 @@ class _ItaniumParser:
             if ch == "T":
                 tp = self.read_template_param()
                 self.remember(tp)
-                if self.peek() == "I":
+                if not stop_tparam_targs and self.peek() == "I":
                     entries = self.read_template_args()
                     tp = _guard(f"{tp}{self._format_targs(entries)}")
                     self.remember(tp)
@@ -1601,11 +1697,16 @@ class _ItaniumParser:
             self._leave()
 
     def _read_function_type(
-        self, *, ptr_sigil: str, remember_bare: bool = False
+        self,
+        *,
+        ptr_sigil: str,
+        fn_cv: str = "",
+        remember_bare: bool = False,
     ) -> str:
         self.expect("F")
         self.consume("Y")  # extern "C"
         items: list[str] = []
+        total = 0
         ref = ""
         while not self.consume("E"):
             if self.peek() in ("R", "O") and self.peek(1) == "E":
@@ -1613,16 +1714,29 @@ class _ItaniumParser:
                 self.expect("E")
                 break
             if self.consume("Dp"):
-                items.extend(self._expand_pack_type())
+                for item in self._expand_pack_type():
+                    total += len(item) + 2
+                    if total > _MAX_OUTPUT:
+                        raise _DemangleError("Itanium function type exceeds limit")
+                    items.append(item)
             else:
-                items.append(self.read_type())
+                item = self.read_type()
+                total += len(item) + 2
+                if total > _MAX_OUTPUT:
+                    raise _DemangleError("Itanium function type exceeds limit")
+                items.append(item)
         if not items:
             raise _DemangleError("empty Itanium function type")
         ret = items[0]
         params = [] if items[1:] == ["void"] else items[1:]
-        suffix = f" {ref}" if ref else ""
+        quals = " ".join(q for q in (fn_cv, ref) if q)
+        suffix = f" {quals}" if quals else ""
         if remember_bare:
-            self.remember(_guard(f"{ret} ({', '.join(params)}){suffix}"))
+            unqual_suffix = f" {ref}" if ref else ""
+            bare = _guard(f"{ret} ({', '.join(params)}){unqual_suffix}")
+            self.remember(bare)
+            if fn_cv and ptr_sigil:
+                self.remember(_guard(f"{ret} ({', '.join(params)}){suffix}"))
         decl = f"({ptr_sigil})" if ptr_sigil else ""
         return _guard(f"{ret} {decl}({', '.join(params)}){suffix}".replace("  ", " "))
 

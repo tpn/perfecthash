@@ -165,6 +165,11 @@ runner = CliRunner()
             "foo$$helper",
             "foo$$helper()",
         ),
+        (
+            "??$foo@$1?x@@3HA@@YAXXZ",
+            "foo<&x>",
+            "foo<&x>()",
+        ),
         # Itanium C++ ABI (_Z / __Z) + ELF @plt, version tags and compiler clones
         (
             "_ZN2bp13RendererD3D1120executeFrameDrawListEPNS_13FrameDrawListE",
@@ -215,6 +220,56 @@ runner = CliRunner()
             "_Z1gIL_ZN3foo3barEEEiv",
             "g<foo::bar>",
             "g<foo::bar>()",
+        ),
+        (
+            "_Z1fIJidEEvDp3BoxIT_E",
+            "f<int, double>",
+            "f<int, double>(Box<int>, Box<double>)",
+        ),
+        (
+            "_ZNSaIcEC1Ev",
+            "std::allocator<char>::allocator",
+            "std::allocator<char>::allocator()",
+        ),
+        (
+            "_Z1fRA3_iS0_",
+            "f",
+            "f(int (&)[3], int (&)[3])",
+        ),
+        (
+            "_Z1fRFviE",
+            "f",
+            "f(void (&)(int))",
+        ),
+        (
+            "_Z1fM1AKFviE",
+            "f",
+            "f(void (A::*)(int) const)",
+        ),
+        (
+            "_ZL3foov",
+            "foo",
+            "foo()",
+        ),
+        (
+            "_ZNK1AcvT_IiEEv",
+            "A::operator int<int>",
+            "A::operator int<int>() const",
+        ),
+        (
+            "_Z1fDd",
+            "f",
+            "f(decimal64)",
+        ),
+        (
+            "_Z1fd",
+            "f",
+            "f(double)",
+        ),
+        (
+            "_ZTch0_v0_n24_N1A1fEv",
+            "covariant return thunk to A::f",
+            "covariant return thunk to A::f()",
         ),
         (
             "__ZNK11DrawableBSP18RandomGeometryDrawER9RenderOTW",
@@ -270,10 +325,12 @@ def test_demangle_modes(raw: str, qualified: str, signature: str) -> None:
         "#bad space",
         "?unterminated",
         "?foo@@YAXX",
+        "?x@@3Hgarbage",
         "?foo@bar@@QEAAXXZ_trailing_garbage",
         "_Z",
         "_Z0",
         "_ZNEv",
+        "_Z1fIiEvT0_",
         "_ZN3foo",
         "_ZNIiE1fEv",
         "_ZN3fooUlvE\u00b2_E",
@@ -372,10 +429,22 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
 
     tmpl_trace = ScopeArtifact(
         [ModuleRecord(0x140000000, 0x1000, "app")],
-        [FunctionRecord(0x140000100, 16, 0, "_Z1fIiEvT_")],
+        [
+            FunctionRecord(0x140000100, 16, 0, "_Z1fIiEvT_"),
+            FunctionRecord(0x140000200, 16, 0, "_ZN1AixEi"),
+            FunctionRecord(
+                0x140000300,
+                16,
+                0,
+                "?run@<lambda_1>@?1??outer@@YAXXZ@QEBAXXZ",
+            ),
+        ],
     )
-    tmpl_trace.append_epoch({0: 100})
-    assert "f&lt;int&gt;" in report.summary(tmpl_trace, top=1)
+    tmpl_trace.append_epoch({0: 100, 1: 80, 2: 60})
+    md_code_cells = report.summary(tmpl_trace, top=3, symbols="signature")
+    assert "| `f<int>(int)` |" in md_code_cells
+    assert "| `A::operator[](int)` |" in md_code_cells
+    assert "| `` `outer'::`2'::<lambda_1>::run() const `` |" in md_code_cells
 
     # CLI ph scope summary --symbols
     cli_qual = runner.invoke(
