@@ -15,14 +15,11 @@ Abstract:
 --*/
 
 #ifdef _WIN32
-#include <windows.h>
+#include "WinHookShared.h"
 #include <tlhelp32.h>
 #include <dbghelp.h>
 #if defined(_M_ARM64) || defined(_M_ARM64EC) || defined(__aarch64__)
 #define PH_ARM64_CONTROLLER 1
-#endif
-#if defined(PH_ARM64_CONTROLLER) || defined(_M_X64) || defined(__x86_64__)
-#include "WinHookShared.h"
 #endif
 #endif
 #include <stdlib.h>
@@ -65,13 +62,16 @@ PhTelemetryFreeModuleSymbolsWin(
 
 #define PH_PATH_CHARS 32768
 
+typedef const PROCESSENTRY32W *PCPROCESSENTRY32W;
+typedef const IMAGE_SECTION_HEADER *PCIMAGE_SECTION_HEADER;
+
 static
 PSTR
 PhUtf8(
     _In_z_ PCWSTR Text
     )
 {
-    int Length;
+    INT Length;
     PSTR Buffer;
 
     Length = WideCharToMultiByte(CP_UTF8, 0, Text, -1, NULL, 0, NULL, NULL);
@@ -94,15 +94,19 @@ PhTargetArch(
     )
 {
     switch (Machine) {
-        case IMAGE_FILE_MACHINE_AMD64: return 1;
-        case IMAGE_FILE_MACHINE_ARM64: return 2;
-        case IMAGE_FILE_MACHINE_I386: return 3;
-        default: return 0;
+        case IMAGE_FILE_MACHINE_AMD64:
+            return 1;
+        case IMAGE_FILE_MACHINE_ARM64:
+            return 2;
+        case IMAGE_FILE_MACHINE_I386:
+            return 3;
+        default:
+            return 0;
     }
 }
 
 static
-int32_t
+LONG
 PhProcessImagePath(
     _In_ HANDLE Process,
     _Out_ PSTR *Path
@@ -132,6 +136,15 @@ typedef struct _PH_PROCESS_MACHINE_INFO {
     USHORT Reserved;
     ULONG MachineAttributes;
 } PH_PROCESS_MACHINE_INFO, *PPH_PROCESS_MACHINE_INFO;
+typedef const PH_PROCESS_MACHINE_INFO *PCPH_PROCESS_MACHINE_INFO;
+
+typedef
+BOOL
+(WINAPI *PPH_QUERY_MACHINE)(
+    _In_ HANDLE Process,
+    _Out_ PUSHORT ProcessMachine,
+    _Out_opt_ PUSHORT NativeMachine
+    );
 
 static
 ULONG
@@ -141,10 +154,8 @@ PhProcessArch(
     _Out_ PBOOL IsNative
     )
 {
-    typedef BOOL (WINAPI *PQUERY_MACHINE)(HANDLE, USHORT *, USHORT *);
-
     FARPROC Address;
-    PQUERY_MACHINE QueryMachine;
+    PPH_QUERY_MACHINE QueryMachine;
     USHORT Guest;
     USHORT Native;
 
@@ -204,6 +215,7 @@ typedef struct _PH_TOKEN_USER {
     TOKEN_USER User;
     BYTE Space[SECURITY_MAX_SID_SIZE];
 } PH_TOKEN_USER, *PPH_TOKEN_USER;
+typedef const PH_TOKEN_USER *PCPH_TOKEN_USER;
 
 static
 BOOL
@@ -225,6 +237,13 @@ PhQueryUser(
     return Success;
 }
 
+typedef
+BOOL
+(WINAPI *PPH_QUERY_CRITICAL)(
+    _In_ HANDLE Process,
+    _Out_ PBOOL Critical
+    );
+
 //
 // Both enumeration and capture check the actual process handle. The
 // controller also needs access to the target's Local namespace.
@@ -237,15 +256,13 @@ PhCanAttachNative(
     _In_ ULONG Arch
     )
 {
-    typedef BOOL (WINAPI *PQUERY_CRITICAL)(HANDLE, PBOOL);
-
     PH_TOKEN_USER Current;
     PH_TOKEN_USER Target;
     DWORD Pid;
     DWORD Session;
     DWORD TargetSession;
     FARPROC Address;
-    PQUERY_CRITICAL QueryCritical;
+    PPH_QUERY_CRITICAL QueryCritical;
     BOOL Critical;
 
     Pid = GetProcessId(Process);
@@ -283,16 +300,16 @@ PhWinCanAttach(
 #endif
 
 static
-int32_t
+LONG
 PhReadProcess(
-    _In_ const PROCESSENTRY32W *Entry,
+    _In_ PCPROCESSENTRY32W Entry,
     _Out_ PPH_WIN_PROCESS_INFO Info
     )
 {
     HANDLE Process;
     DWORD Session;
     BOOL Native;
-    int32_t Status;
+    LONG Status;
 
     memset(Info, 0, sizeof(*Info));
     Info->Pid = Entry->th32ProcessID;
@@ -337,11 +354,11 @@ PhTelemetryEnumProcesses(
 {
     PPH_WIN_PROCESS_INFO List = NULL;
     PPH_WIN_PROCESS_INFO Next;
-    uint32_t Capacity = 0;
-    uint32_t Used = 0;
+    ULONG Capacity = 0;
+    ULONG Used = 0;
     PROCESSENTRY32W Entry;
     HANDLE Snapshot;
-    int32_t Status = PH_TELEMETRY_IO_ERROR;
+    LONG Status = PH_TELEMETRY_IO_ERROR;
 
     if (!Processes || !Count) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
@@ -389,21 +406,22 @@ PhTelemetryEnumProcesses(
 //
 
 typedef struct _PH_PE_IMAGE {
-    const BYTE *Data;
+    PCBYTE Data;
     SIZE_T Size;
     IMAGE_NT_HEADERS64 Nt;
     IMAGE_SECTION_HEADER Sections[96];
     GUID Guid;
-    const BYTE *CodeMap;
+    PCBYTE CodeMap;
     ULONG CodeMapCount;
-    const BYTE *Pdata;
+    PCBYTE Pdata;
     PPH_PE_DEBUG_INFO Info;
 } PH_PE_IMAGE, *PPH_PE_IMAGE;
+typedef const PH_PE_IMAGE *PCPH_PE_IMAGE;
 
 static
-const BYTE *
+PCBYTE
 PhRaw(
-    _In_ PPH_PE_IMAGE Pe,
+    _In_ PCPH_PE_IMAGE Pe,
     _In_ ULONGLONG Offset,
     _In_ ULONGLONG Length
     )
@@ -415,9 +433,9 @@ PhRaw(
 }
 
 static
-const BYTE *
+PCBYTE
 PhSectionData(
-    _In_ PPH_PE_IMAGE Pe,
+    _In_ PCPH_PE_IMAGE Pe,
     _In_ ULONG Rva,
     _In_ ULONGLONG Length,
     _In_ ULONG Flags,
@@ -427,7 +445,7 @@ PhSectionData(
     USHORT Index;
 
     for (Index = 0; Index < Pe->Nt.FileHeader.NumberOfSections; Index++) {
-        PIMAGE_SECTION_HEADER Section;
+        PCIMAGE_SECTION_HEADER Section;
         ULONG Size;
         ULONG Offset;
 
@@ -452,10 +470,11 @@ PhSectionData(
     return NULL;
 }
 
-typedef struct _PH_CODE_RANGE {
+typedef struct _PH_CHPE_CODE_RANGE {
     ULONG StartAndType;
     ULONG Length;
-} PH_CODE_RANGE, *PPH_CODE_RANGE;
+} PH_CHPE_CODE_RANGE, *PPH_CHPE_CODE_RANGE;
+typedef const PH_CHPE_CODE_RANGE *PCPH_CHPE_CODE_RANGE;
 
 //
 // CHPEv2 entries are sorted by RVA. Check the entire extent, including
@@ -466,7 +485,7 @@ typedef struct _PH_CODE_RANGE {
 static
 BOOL
 PhInCodeMap(
-    _In_ PPH_PE_IMAGE Pe,
+    _In_ PCPH_PE_IMAGE Pe,
     _In_ ULONG Rva,
     _In_ ULONG Size
     )
@@ -476,7 +495,7 @@ PhInCodeMap(
 
     while (Low < High) {
         ULONG Index = Low + (High - Low) / 2;
-        PH_CODE_RANGE Range;
+        PH_CHPE_CODE_RANGE Range;
         ULONG Start;
         ULONG Type;
 
@@ -502,20 +521,20 @@ PhInCodeMap(
 //
 
 static
-int32_t
+LONG
 PhReadHybridMetadata(
     _Inout_ PPH_PE_IMAGE Pe
     )
 {
     PIMAGE_OPTIONAL_HEADER64 Optional = &Pe->Nt.OptionalHeader;
     PIMAGE_DATA_DIRECTORY Config;
-    const BYTE *Data;
+    PCBYTE Data;
     ULONGLONG Address;
     ULONG Words[18];
     ULONG Index;
     ULONG PreviousEnd = 0;
 #if !defined(PH_ARM64_CONTROLLER) && (defined(_M_X64) || defined(__x86_64__))
-    const BYTE *Redirects = NULL;
+    PCBYTE Redirects = NULL;
     ULONG Redirect = 0;
 #endif
 
@@ -556,7 +575,7 @@ PhReadHybridMetadata(
         return PH_TELEMETRY_INVALID_IMAGE;
     }
     for (Index = 0; Index < Pe->CodeMapCount; Index++) {
-        PH_CODE_RANGE Range;
+        PH_CHPE_CODE_RANGE Range;
         ULONG Start;
 
         memcpy(&Range, Pe->CodeMap + Index * sizeof(Range), sizeof(Range));
@@ -610,19 +629,19 @@ PhReadHybridMetadata(
 }
 
 static
-int32_t
+LONG
 PhReadCodeView(
     _Inout_ PPH_PE_IMAGE Pe,
-    _In_reads_bytes_(Size) const BYTE *Data,
+    _In_reads_bytes_(Size) PCBYTE Data,
     _In_ ULONG Size
     )
 {
     IMAGE_DEBUG_DIRECTORY Entry;
     PPH_PE_DEBUG_INFO Info = Pe->Info;
-    const BYTE *Record;
-    const BYTE *End;
-    const BYTE *Path;
-    GUID *Guid = &Pe->Guid;
+    PCBYTE Record;
+    PCBYTE End;
+    PCBYTE Path;
+    LPGUID Guid = &Pe->Guid;
     SIZE_T Length;
 
     if (Size % sizeof(Entry)) {
@@ -691,7 +710,7 @@ PhReadCodeView(
 }
 
 static
-int32_t
+LONG
 PhParsePe(
     _Inout_ PPH_PE_IMAGE Pe,
     _In_ BOOL ArchOnly
@@ -703,7 +722,7 @@ PhParsePe(
     PPH_PE_DEBUG_INFO Info = Pe->Info;
     PIMAGE_DATA_DIRECTORY Directory;
     IMAGE_EXPORT_DIRECTORY Exports;
-    const BYTE *Bytes;
+    PCBYTE Bytes;
     SIZE_T Count;
     USHORT Index;
     ULONG EntrySize;
@@ -756,7 +775,7 @@ PhParsePe(
     Pe->CodeMapCount = 0;
     Pe->Pdata = NULL;
     for (Index = 0; Index < Header->NumberOfSections; Index++) {
-        PIMAGE_SECTION_HEADER Section = &Pe->Sections[Index];
+        PCIMAGE_SECTION_HEADER Section = &Pe->Sections[Index];
         ULONG Length = Section->Misc.VirtualSize;
 
         if (!Length) {
@@ -806,7 +825,7 @@ PhParsePe(
             memcpy(&Exports, Bytes, sizeof(Exports));
             Info->ExportCount = Exports.NumberOfFunctions;
         } else {
-            int32_t Status = PhReadCodeView(Pe, Bytes, Directory->Size);
+            LONG Status = PhReadCodeView(Pe, Bytes, Directory->Size);
 
             if (Status) {
                 return Status;
@@ -817,7 +836,7 @@ PhParsePe(
 }
 
 static
-int32_t
+LONG
 PhOpenPe(
     _In_z_ PCSTR Path,
     _In_ BOOL ArchOnly,
@@ -825,8 +844,8 @@ PhOpenPe(
     _Out_ PPH_PE_DEBUG_INFO Info
     )
 {
-    const void *Base;
-    int32_t Status;
+    PCVOID Base;
+    LONG Status;
 
     if (!Path || !*Path || !Info) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
@@ -868,7 +887,7 @@ PhTelemetryInspectPeDebugInfo(
     )
 {
     PH_PE_IMAGE Pe;
-    int32_t Status;
+    LONG Status;
 
     Status = PhOpenPe(Path, FALSE, &Pe, Info);
     if (!Status) {
@@ -895,6 +914,7 @@ typedef struct _PH_CANDIDATE {
     PH_WIN_RESOLVED_SYMBOL Symbol;
     PH_SYMBOL_SOURCE Source;
 } PH_CANDIDATE, *PPH_CANDIDATE;
+typedef const PH_CANDIDATE *PCPH_CANDIDATE;
 
 typedef struct _PH_SYMBOL_TABLE {
     PPH_PE_IMAGE Pe;
@@ -902,11 +922,12 @@ typedef struct _PH_SYMBOL_TABLE {
     PPH_CANDIDATE Candidates;
     ULONG Count;
     ULONG Capacity;
-    int32_t Error;
+    LONG Error;
 } PH_SYMBOL_TABLE, *PPH_SYMBOL_TABLE;
+typedef const PH_SYMBOL_TABLE *PCPH_SYMBOL_TABLE;
 
 static
-int32_t
+LONG
 PhAddCandidate(
     _Inout_ PPH_SYMBOL_TABLE Table,
     _In_ ULONG Rva,
@@ -948,27 +969,27 @@ PhAddCandidate(
 }
 
 static
-int
+INT
 PhCompareCandidates(
-    _In_ const void *Left,
-    _In_ const void *Right
+    _In_ PCVOID Left,
+    _In_ PCVOID Right
     )
 {
-    const PH_CANDIDATE *First = Left;
-    const PH_CANDIDATE *Second = Right;
+    PCPH_CANDIDATE First = Left;
+    PCPH_CANDIDATE Second = Right;
 
     if (First->Symbol.Rva != Second->Symbol.Rva) {
         return First->Symbol.Rva < Second->Symbol.Rva ? -1 : 1;
     }
     if (First->Source != Second->Source) {
-        return (int)First->Source - (int)Second->Source;
+        return (INT)First->Source - (INT)Second->Source;
     }
     return strcmp(First->Symbol.SymbolName ? First->Symbol.SymbolName : "",
                   Second->Symbol.SymbolName ? Second->Symbol.SymbolName : "");
 }
 
 static
-int32_t
+LONG
 PhMergeSymbols(
     _Inout_ PPH_SYMBOL_TABLE Table,
     _Inout_ PPH_WIN_MODULE_SYMBOLS Result
@@ -1013,13 +1034,13 @@ PhMergeSymbols(
 }
 
 static
-int32_t
+LONG
 PhUnwindSymbols(
     _Inout_ PPH_SYMBOL_TABLE Table
     )
 {
     PPH_PE_IMAGE Pe = Table->Pe;
-    const BYTE *Data = Pe->Pdata;
+    PCBYTE Data = Pe->Pdata;
     ULONG Index;
     BOOL Arm = Pe->Info->TargetArch == 2;
 
@@ -1027,7 +1048,7 @@ PhUnwindSymbols(
         ULONG Rva;
         ULONG Word;
         ULONG Size;
-        int32_t Status;
+        LONG Status;
 
         memcpy(&Rva, Data, 4);
         memcpy(&Word, Data + 4, 4);
@@ -1035,7 +1056,7 @@ PhUnwindSymbols(
         if (!Arm) {
             Size = Word > Rva ? Word - Rva : 0;
         } else if (!(Word & 3)) {
-            const BYTE *Unwind = PhSectionData(Pe, Word, 4, 0, NULL);
+            PCBYTE Unwind = PhSectionData(Pe, Word, 4, 0, NULL);
 
             if (!Unwind) {
                 continue;
@@ -1058,7 +1079,7 @@ PhUnwindSymbols(
 }
 
 static
-int32_t
+LONG
 PhExportSymbols(
     _Inout_ PPH_SYMBOL_TABLE Table
     )
@@ -1066,9 +1087,9 @@ PhExportSymbols(
     PPH_PE_IMAGE Pe = Table->Pe;
     PIMAGE_DATA_DIRECTORY Directory;
     IMAGE_EXPORT_DIRECTORY Exports;
-    const BYTE *Functions;
-    const BYTE *Ordinals;
-    const BYTE *Names;
+    PCBYTE Functions;
+    PCBYTE Ordinals;
+    PCBYTE Names;
     ULONGLONG Index;
 
     Directory = &Pe->Nt.OptionalHeader.DataDirectory[
@@ -1099,7 +1120,7 @@ PhExportSymbols(
         ULONG Slot;
         ULONG Rva;
         PSTR Name = NULL;
-        int32_t Status;
+        LONG Status;
 
         if (Index < Exports.NumberOfNames) {
             USHORT Ordinal;
@@ -1191,19 +1212,89 @@ PhCollectSymbol(
 
 static SRWLOCK PhDbgHelpLock = SRWLOCK_INIT;
 
+typedef
+BOOL
+(WINAPI *PPH_SYM_INITIALIZE)(
+    _In_ HANDLE Process,
+    _In_opt_z_ PCWSTR SearchPath,
+    _In_ BOOL InvadeProcess
+    );
+
+typedef
+BOOL
+(WINAPI *PPH_SYM_CLEANUP)(
+    _In_ HANDLE Process
+    );
+
+typedef
+DWORD
+(WINAPI *PPH_SYM_GET_OPTIONS)(
+    VOID
+    );
+
+typedef
+DWORD
+(WINAPI *PPH_SYM_SET_OPTIONS)(
+    _In_ DWORD Options
+    );
+
+typedef
+BOOL
+(WINAPI *PPH_SYM_INDEX_INFO)(
+    _In_z_ PCWSTR FileName,
+    _Inout_ PSYMSRV_INDEX_INFOW Info,
+    _In_ DWORD Flags
+    );
+
+typedef
+BOOL
+(WINAPI *PPH_SYM_FIND)(
+    _In_ HANDLE Process,
+    _In_opt_z_ PCWSTR SearchPath,
+    _In_z_ PCWSTR FileName,
+    _In_opt_ PVOID Id,
+    _In_ DWORD Two,
+    _In_ DWORD Three,
+    _In_ DWORD Flags,
+    _Out_writes_(MAX_PATH + 1) PWSTR FoundFile,
+    _In_opt_ PFINDFILEINPATHCALLBACKW Callback,
+    _In_opt_ PVOID Context
+    );
+
+typedef
+DWORD64
+(WINAPI *PPH_SYM_LOAD)(
+    _In_ HANDLE Process,
+    _In_opt_ HANDLE File,
+    _In_opt_z_ PCWSTR ImageName,
+    _In_opt_z_ PCWSTR ModuleName,
+    _In_ DWORD64 Base,
+    _In_ DWORD Size,
+    _In_opt_ PMODLOAD_DATA Data,
+    _In_ DWORD Flags
+    );
+
+typedef
+BOOL
+(WINAPI *PPH_SYM_ENUMERATE)(
+    _In_ HANDLE Process,
+    _In_ ULONG64 Base,
+    _In_opt_z_ PCWSTR Mask,
+    _In_ PSYM_ENUMERATESYMBOLS_CALLBACKW Callback,
+    _In_opt_ PVOID Context
+    );
+
 typedef struct _PH_DBG_API {
-    BOOL (WINAPI *Initialize)(HANDLE, PCWSTR, BOOL);
-    BOOL (WINAPI *Cleanup)(HANDLE);
-    DWORD (WINAPI *GetOptions)(VOID);
-    DWORD (WINAPI *SetOptions)(DWORD);
-    BOOL (WINAPI *IndexInfo)(PCWSTR, PSYMSRV_INDEX_INFOW, DWORD);
-    BOOL (WINAPI *Find)(HANDLE, PCWSTR, PCWSTR, PVOID, DWORD, DWORD, DWORD,
-                        PWSTR, PFINDFILEINPATHCALLBACKW, PVOID);
-    DWORD64 (WINAPI *Load)(HANDLE, HANDLE, PCWSTR, PCWSTR, DWORD64, DWORD,
-                           PMODLOAD_DATA, DWORD);
-    BOOL (WINAPI *Enumerate)(HANDLE, ULONG64, PCWSTR,
-                             PSYM_ENUMERATESYMBOLS_CALLBACKW, PVOID);
+    PPH_SYM_INITIALIZE Initialize;
+    PPH_SYM_CLEANUP Cleanup;
+    PPH_SYM_GET_OPTIONS GetOptions;
+    PPH_SYM_SET_OPTIONS SetOptions;
+    PPH_SYM_INDEX_INFO IndexInfo;
+    PPH_SYM_FIND Find;
+    PPH_SYM_LOAD Load;
+    PPH_SYM_ENUMERATE Enumerate;
 } PH_DBG_API, *PPH_DBG_API;
+typedef const PH_DBG_API *PCPH_DBG_API;
 
 static
 BOOL
@@ -1237,11 +1328,12 @@ PhBindDbgHelp(
 typedef struct _PH_PDB_LOOKUP {
     PH_DBG_API Api;
     PPH_PE_IMAGE Pe;
-    uint32_t Status;
+    ULONG Status;
     WCHAR Path[PH_PATH_CHARS];
     WCHAR Candidate[PH_PATH_CHARS];
     WCHAR Buffer[PH_PATH_CHARS];
 } PH_PDB_LOOKUP, *PPH_PDB_LOOKUP;
+typedef const PH_PDB_LOOKUP *PCPH_PDB_LOOKUP;
 
 static
 BOOL
@@ -1271,7 +1363,7 @@ PhTryPdb(
 }
 
 static
-int32_t
+LONG
 PhFindPdb(
     _Inout_ PPH_PDB_LOOKUP Lookup,
     _In_z_ PCSTR ModulePath,
@@ -1350,7 +1442,7 @@ PhFindPdb(
 }
 
 static
-int32_t
+LONG
 PhReadPdb(
     _Inout_ PPH_SYMBOL_TABLE Table,
     _In_z_ PCSTR ModulePath,
@@ -1365,7 +1457,7 @@ PhReadPdb(
     DWORD64 Base;
     PPH_PDB_LOOKUP Lookup;
     PPH_DBG_API Api;
-    int32_t Status = 0;
+    LONG Status = 0;
 
     if (!ExplicitPdbPath && !Table->Pe->Info->CodeViewGuid[0]) {
         return 0;
@@ -1453,7 +1545,7 @@ PhTelemetryResolveModuleSymbolsWin(
     PH_PE_DEBUG_INFO Info;
     PH_SYMBOL_TABLE Table = { 0 };
     ULONG Index;
-    int32_t Status;
+    LONG Status;
 
     if (!Result || ForceLoad > 1 || (ForceLoad && !ExplicitPdbPath) ||
         (ExplicitPdbPath && !*ExplicitPdbPath)) {

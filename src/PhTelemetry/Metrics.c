@@ -18,7 +18,7 @@ Abstract:
 
 int32_t
 PhComputeEpoch(
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
     _In_ uint32_t NumberOfFunctions,
     _In_reads_(NumberOfFunctions) const uint32_t *Counts,
     _In_opt_ const uint32_t *PreviousCounts,

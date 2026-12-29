@@ -19,8 +19,13 @@ Abstract:
 #include <windows.h>
 #include <PerfectHash/PhTelemetry.h>
 
-#define PH_WIN_PROCESS_ACCESS (PROCESS_QUERY_INFORMATION | PROCESS_CREATE_THREAD | \
-    PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | SYNCHRONIZE)
+typedef const BYTE *PCBYTE;
+typedef const void *PCVOID;
+
+#define PH_WIN_PROCESS_ACCESS                                    \
+    (PROCESS_QUERY_INFORMATION | PROCESS_CREATE_THREAD |         \
+     PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | \
+     SYNCHRONIZE)
 #define PH_WIN_HOOK_VERSION 2u
 #define PH_WIN_MAX_FUNCTIONS 1048576u
 #define PH_WIN_MODE_MASK 0xff
@@ -55,9 +60,11 @@ typedef struct _PH_WIN_CONTROL {
     ULONG RetiredBank;
     ULONG Reserved;
 } PH_WIN_CONTROL, *PPH_WIN_CONTROL;
+typedef const PH_WIN_CONTROL *PCPH_WIN_CONTROL;
 
 typedef struct _PH_WIN_HANDSHAKE {
     WCHAR Mapping[128];
     WCHAR Request[136];
     WCHAR Reply[136];
 } PH_WIN_HANDSHAKE, *PPH_WIN_HANDSHAKE;
+typedef const PH_WIN_HANDSHAKE *PCPH_WIN_HANDSHAKE;

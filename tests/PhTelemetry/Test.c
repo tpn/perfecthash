@@ -118,7 +118,10 @@ TestSpans(
     CHECK(Result == 0);
     PhTelemetryCloseIndex(Index);
 
+    //
     // One extra byte spans 65 pages. Probe empty and occupied pages.
+    //
+
     Sizes[0]++;
     Symbols.NumberOfFunctions = 3;
     CHECK(!PhTelemetryCreateIndex64(Keys, &Symbols, &Index));
@@ -184,7 +187,11 @@ TestIndex(
     ));
     CHECK(!Hit);
     PhTelemetryCloseIndex(Index);
+
+    //
     // A regular file in place of a directory prevents cache publication.
+    //
+
     {
         FILE *File = fopen(PH_TEST_PATH, "wb");
 
@@ -212,6 +219,7 @@ typedef struct _PH_TEST_READER {
     uint32_t Seed;
     int Failed;
 } PH_TEST_READER, *PPH_TEST_READER;
+typedef const PH_TEST_READER *PCPH_TEST_READER;
 
 static
 uint32_t
@@ -289,7 +297,10 @@ TestReaders(
     uint32_t Ordinal;
     uint64_t Base;
 
+    //
     // Randomize each image within a separate 64 GiB region.
+    //
+
     for (Module = 0; Module < PH_TEST_MODULES; Module++) {
         Base = ((uint64_t)(Module + 1) << 36) +
                ((uint64_t)(NextRandom(&Seed) % 0xfffff) << 16);
@@ -401,6 +412,7 @@ TestEpochs(
     // Decay the EMA for ordinal 1 until its delta rounds to the same
     // float as the delta for ordinal 3. The exact ordering must survive.
     //
+
     for (Epoch = 3; Epoch < 512; Epoch++) {
         CHECK(!PhTelemetrySessionRotateEpoch(Session, Epoch * 10, 10, 0));
     }

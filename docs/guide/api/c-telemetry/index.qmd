@@ -9,8 +9,9 @@
 | Collect concurrent per-thread VA streams into $N$-buffered epochs and rank 60-epoch EMA spikes | [`PhTelemetrySessionCreate`](#sec-telemetry-session-create), [`PhTelemetrySessionPushBatch64`](#sec-telemetry-session-push), [`PhTelemetrySessionRotateEpoch`](#sec-telemetry-session-rotate), [`PhTelemetrySessionPollEpoch`](#sec-telemetry-session-poll), [`PhTelemetryGetEpochTopSpikes`](#sec-telemetry-session-spikes) | `PerfectHash::PhTelemetry` | Cross-platform (POSIX & Win64) |
 | Read and write `.phscope` v1 binary trace files (`DENSE_U32` or `SPARSE_ORD_COUNT_U32`) | [`PhTelemetryWriteScopeFile`](#sec-telemetry-scope-io), [`PhTelemetrySessionWriteScopeFile`](#sec-telemetry-session-write), [`PhTelemetryReadScopeFile`](#sec-telemetry-scope-io), [`PhTelemetryCloseScopeFile`](#sec-telemetry-scope-io) | `PerfectHashTelemetry` | All desktop targets |
 | Decode x64 prologues, check hotpatch pre-pads, and relocate RIP-relative or branch prefixes | [`PhTelemetryPlanX64PrologueHook`](#sec-telemetry-x64-planner) | `PerfectHash::PhTelemetry` | Linux, Windows, macOS |
+| Plan an A64 branch and relocate the entry instructions | [`PhTelemetryPlanArm64PrologueHook`](#sec-telemetry-arm64-planner) | `PerfectHash::PhTelemetry` | Linux, Windows, macOS |
 | Enumerate Windows processes, inspect PE32+ `RSDS` metadata, and resolve `.pdb` / `.pdata` symbols | [`PhTelemetryEnumProcesses`](#sec-telemetry-win-pdb), [`PhTelemetryInspectPeDebugInfo`](#sec-telemetry-win-pdb), [`PhTelemetryResolveModuleSymbolsWin`](#sec-telemetry-win-pdb) | `PerfectHash::PhTelemetry` | Windows (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
-| Attach in-process Windows x64 live detours, toggle counter/RDTSC modes, poll epochs, and detach | [`PhTelemetryStartWinLiveHookCapture`](#sec-telemetry-win-live-hook), [`PhTelemetrySetWinLiveHookConfig`](#sec-telemetry-win-live-hook), [`PhTelemetryPollWinLiveHookCapture`](#sec-telemetry-win-live-hook), [`PhTelemetryReadWinLiveHookDurations`](#sec-telemetry-win-live-hook), [`PhTelemetryStopWinLiveHookCapture`](#sec-telemetry-win-live-hook) | `PerfectHashTelemetry` + `PerfectHashHookAgent.dll` | Windows x64 (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
+| Attach live Windows hooks, switch counter and timing modes, poll epochs, and detach | [`PhTelemetryStartWinLiveHookCapture`](#sec-telemetry-win-live-hook), [`PhTelemetrySetWinLiveHookConfig`](#sec-telemetry-win-live-hook), [`PhTelemetryPollWinLiveHookCapture`](#sec-telemetry-win-live-hook), [`PhTelemetryReadWinLiveHookDurations`](#sec-telemetry-win-live-hook), [`PhTelemetryStopWinLiveHookCapture`](#sec-telemetry-win-live-hook) | `PerfectHashTelemetry` + `PerfectHashHookAgent.dll` | Windows x64 and ARM64, including ARM64EC targets |
 | Sample live Linux `perf_event_open` rings or ingest uncompressed `PERFILE2` `perf.data` in parallel | [`PhTelemetryStartLinuxPerfCapture`](#sec-telemetry-perf-live), [`PhTelemetryPollLinuxPerfCapture`](#sec-telemetry-perf-live), [`PhTelemetryIngestPerfDataFile`](#sec-telemetry-perf-ingest) | `PerfectHash::PhTelemetry` | Linux (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
 | Count exact `-finstrument-functions` entries or fold Clang `-fprofile-generate` indirect calls | [`PhHookRecordEntry`](#sec-telemetry-hook-shim), [`PhIcallPgoFlush`](#sec-telemetry-icall-shim), [`PhIcallPgoFoldCount`](#sec-telemetry-icall-shim) | `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c` | Linux ELF64 |
 
@@ -25,11 +26,11 @@ Like [`PhDict.h`](../c-dict-and-string/index.qmd#sec-phdict-status), `PhTelemetr
 | `PH_TELEMETRY_SUCCESS` | `0` | Operation succeeded. | Normal return |
 | `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), `Workers > 64`, or insufficient output capacity. | `ValueError` |
 | `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, ELF64, or PE32+ image, or missing `PhWinHookAgentAttach` export. | `ValueError` |
-| `PH_TELEMETRY_NO_MEMORY` | `-3` | Heap, `VirtualAlloc`, or thread-local storage allocation failed. | `MemoryError` |
-| `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing host AVX2 or access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
+| `PH_TELEMETRY_NO_MEMORY` | `-3` | Allocation failed or the index string table would exceed `UINT32_MAX` bytes. | `MemoryError` |
+| `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing AVX2 on x64 or insufficient access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
 | `PH_TELEMETRY_BUILD_FAILED` | `-5` | `CompactPilot` solve or ordinal verification failed. | `RuntimeError` |
 | `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | OS- or architecture-specific routine called on an unsupported build, `ENTRY_EXIT` timing requested at attach or via `PhTelemetrySetWinLiveHookConfig` when user-mode hardware-enforced shadow stacks are enabled, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
-| `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
+| `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), the page count exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
 | `PH_TELEMETRY_NO_EPOCH` | `-8` | Requested zero-based epoch index has not retired yet. | `None` from `poll_epoch()`, or `IndexError` |
 | `PH_TELEMETRY_INVALID_ORDINAL` | `UINT32_MAX` | Sentinel returned when an address does not match an indexed function. | `INVALID_ORDINAL` (`0xFFFFFFFF`) |
 
@@ -45,7 +46,7 @@ Like [`PhDict.h`](../c-dict-and-string/index.qmd#sec-phdict-status), `PhTelemetr
 | `PH_SCOPE_FLAG_MULTI_MODULE_64` | `8u` (`1 << 3`) | `PH_SCOPE_HEADER.Flags`: function table spans multiple modules (`NumberOfModules > 1`). |
 | `PH_SCOPE_FLAG_SYNTHETIC` | `16u` (`1 << 4`) | `PH_SCOPE_HEADER.Flags`: synthetic or fixture-generated trace. |
 | `PH_SCOPE_FLAG_PSS_SAMPLED` | `32u` (`1 << 5`) | `PH_SCOPE_HEADER.Flags`: Windows native thread-context snapshot sampling. |
-| `PH_SCOPE_FLAG_DURATION_RDTSC` | `64u` (`1 << 6`) | `PH_SCOPE_HEADER.Flags`: `entry_exit` `RDTSC` duration timing was enabled during a Windows live hook capture (cumulative duration tables are queried live via `PhTelemetryReadWinLiveHookDurations` rather than stored in `.phscope` v1). |
+| `PH_SCOPE_FLAG_DURATION_RDTSC` | `64u` (`1 << 6`) | `PH_SCOPE_HEADER.Flags`: `entry_exit` timing was enabled during a Windows live hook capture (cumulative duration tables are queried live via `PhTelemetryReadWinLiveHookDurations` rather than stored in `.phscope` v1). |
 | `PH_SCOPE_ENCODING_DENSE_U32` | `0u` | `EpochEncoding`: each epoch stores `NumberOfFunctions` contiguous `uint32_t` counts (`RecordCount == N`). |
 | `PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32` | `1u` | `EpochEncoding`: each epoch stores `RecordCount` strictly ascending `{uint32_t Ordinal, uint32_t Count}` pairs (`8` bytes/active function). |
 
@@ -57,6 +58,22 @@ Three opaque handles form a borrowing chain:
 
 ```text
 PH_TELEMETRY_CAPTURE  --borrows-->  PH_TELEMETRY_SESSION  --borrows-->  PH_TELEMETRY_INDEX
+```
+
+The `P` aliases point to mutable objects. Each `PC` alias points to a const object of the same type. Both spellings of a pointer to const, for example `PCPH_TELEMETRY_INDEX` and `const PH_TELEMETRY_INDEX *`, have the same C and C++ type.
+
+```c
+typedef struct _PH_TELEMETRY_INDEX PH_TELEMETRY_INDEX;
+typedef PH_TELEMETRY_INDEX *PPH_TELEMETRY_INDEX;
+typedef const PH_TELEMETRY_INDEX *PCPH_TELEMETRY_INDEX;
+
+typedef struct _PH_TELEMETRY_SESSION PH_TELEMETRY_SESSION;
+typedef PH_TELEMETRY_SESSION *PPH_TELEMETRY_SESSION;
+typedef const PH_TELEMETRY_SESSION *PCPH_TELEMETRY_SESSION;
+
+typedef struct _PH_TELEMETRY_CAPTURE PH_TELEMETRY_CAPTURE;
+typedef PH_TELEMETRY_CAPTURE *PPH_TELEMETRY_CAPTURE;
+typedef const PH_TELEMETRY_CAPTURE *PCPH_TELEMETRY_CAPTURE;
 ```
 
 Finish all concurrent calls on a handle before releasing it, and release handles strictly from leaf to root:
@@ -108,6 +125,7 @@ typedef struct _PH_SCOPE_HEADER {
     uint32_t TargetArch;
     uint8_t Reserved[32];
 } PH_SCOPE_HEADER, *PPH_SCOPE_HEADER;
+typedef const PH_SCOPE_HEADER *PCPH_SCOPE_HEADER;
 ```
 
 | Offset | Field | Type | Invariant |
@@ -143,6 +161,7 @@ typedef struct _PH_SCOPE_MODULE_RECORD {
     uint32_t FirstFuncOrdinal;
     uint32_t FunctionCount;
 } PH_SCOPE_MODULE_RECORD, *PPH_SCOPE_MODULE_RECORD;
+typedef const PH_SCOPE_MODULE_RECORD *PCPH_SCOPE_MODULE_RECORD;
 
 typedef struct _PH_SCOPE_FUNCTION_RECORD {
     uint64_t EntryVa;
@@ -151,6 +170,7 @@ typedef struct _PH_SCOPE_FUNCTION_RECORD {
     uint32_t SymbolStringOffset;
     uint32_t ClusterId;
 } PH_SCOPE_FUNCTION_RECORD, *PPH_SCOPE_FUNCTION_RECORD;
+typedef const PH_SCOPE_FUNCTION_RECORD *PCPH_SCOPE_FUNCTION_RECORD;
 
 typedef struct _PH_SCOPE_EPOCH_META {
     uint64_t StartNs;
@@ -168,6 +188,7 @@ typedef struct _PH_SCOPE_EPOCH_META {
     float TopSpikeDelta;
     float ReservedF;
 } PH_SCOPE_EPOCH_META, *PPH_SCOPE_EPOCH_META;
+typedef const PH_SCOPE_EPOCH_META *PCPH_SCOPE_EPOCH_META;
 ```
 
 | Struct | Stride & pack format | Field contract |
@@ -182,23 +203,24 @@ typedef struct _PH_SCOPE_EPOCH_META {
 
 ```c
 typedef struct _PH_SCOPE_VIEW {
-    const PH_SCOPE_HEADER *Header;
-    const PH_SCOPE_MODULE_RECORD *Modules;
-    const PH_SCOPE_FUNCTION_RECORD *Functions;
-    const PH_SCOPE_EPOCH_META *Epochs;
+    PCPH_SCOPE_HEADER Header;
+    PCPH_SCOPE_MODULE_RECORD Modules;
+    PCPH_SCOPE_FUNCTION_RECORD Functions;
+    PCPH_SCOPE_EPOCH_META Epochs;
     const uint32_t *Data;
     const char *Strings;
     size_t Size;
 } PH_SCOPE_VIEW, *PPH_SCOPE_VIEW;
+typedef const PH_SCOPE_VIEW *PCPH_SCOPE_VIEW;
 
 PH_TELEMETRY_API
 int32_t
 PhTelemetryWriteScopeFile(
     _In_z_ const char *Path,
-    _In_ const PH_SCOPE_HEADER *Header,
-    _In_ const PH_SCOPE_MODULE_RECORD *Modules,
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
-    _In_opt_ const PH_SCOPE_EPOCH_META *Epochs,
+    _In_ PCPH_SCOPE_HEADER Header,
+    _In_ PCPH_SCOPE_MODULE_RECORD Modules,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
+    _In_opt_ PCPH_SCOPE_EPOCH_META Epochs,
     _In_opt_ const uint32_t *const *Counts,
     _In_ const char *Strings
     );
@@ -222,7 +244,7 @@ PhTelemetryCloseScopeFile(
 | `Path` | In | NUL-terminated | No | Destination or source UTF-8 file path. `PhTelemetryWriteScopeFile` stages a sibling temporary file and renames atomically. |
 | `Header` | In | 1 | No | Supplies `Flags`, `EpochPeriodNs`, `NumberOfFunctions`, `NumberOfModules`, `NumberOfEpochs`, `EpochEncoding`, `StringsSize`, and `TargetArch`. The writer computes `Magic`, `Version`, section offsets, `EpochsDataSize`, and zeros `Reserved`. |
 | `Modules` | In | `Header->NumberOfModules` | No | Module descriptors validated against `NumberOfFunctions` and `StringsSize`. |
-| `Functions` | In | `Header->NumberOfFunctions` | No | Function descriptors in canonical ordinal order. |
+| `Functions` | In | `Header->NumberOfFunctions` | No | Function descriptors in canonical ordinal order. Make each module's `FirstFuncOrdinal` and `FunctionCount` agree with the ordinals assigned by `ModuleIndex`. The C routines check bounds. The Python reader also rejects mismatched ranges. |
 | `Epochs` | In | `Header->NumberOfEpochs` | Only when `NumberOfEpochs == 0` | Per-epoch timing and metric records. The writer recomputes `ActiveFunctions`, `TotalEvents`, `DataRelOffset`, and `RecordCount` from `Counts`. |
 | `Counts` | In | `Header->NumberOfEpochs` pointers, each of `NumberOfFunctions` `uint32_t` words | Only when `NumberOfEpochs == 0` | Dense per-epoch count arrays; converted on the fly when `EpochEncoding == PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32`. |
 | `Strings` | In | `Header->StringsSize` bytes | No | NUL-terminated UTF-8 string arena (`Strings[0] == '\0'` and `Strings[StringsSize - 1] == '\0'`). |
@@ -242,11 +264,11 @@ PhTelemetryCloseScopeFile(
 static
 void
 InspectEpochPayload(
-    _In_ const PH_SCOPE_VIEW *View,
+    _In_ PCPH_SCOPE_VIEW View,
     _In_ uint32_t EpochIndex
     )
 {
-    const PH_SCOPE_EPOCH_META *Meta = &View->Epochs[EpochIndex];
+    PCPH_SCOPE_EPOCH_META Meta = &View->Epochs[EpochIndex];
     const uint32_t *Words = View->Data + (Meta->DataRelOffset / 4);
     uint32_t Cursor;
     uint32_t Ordinal;
@@ -307,6 +329,7 @@ typedef struct _PH_TELEMETRY_SYMBOLS {
     const char *const *ModuleNames;
     const char *const *BuildIds;
 } PH_TELEMETRY_SYMBOLS, *PPH_TELEMETRY_SYMBOLS;
+typedef const PH_TELEMETRY_SYMBOLS *PCPH_TELEMETRY_SYMBOLS;
 ```
 
 `PhTelemetryCreateIndex64` and `PhTelemetryCreateIndex32` construct an in-memory `CompactPilot` index without consulting disk:
@@ -316,7 +339,7 @@ PH_TELEMETRY_API
 int32_t
 PhTelemetryCreateIndex64(
     _In_ const uint64_t *EntryVas,
-    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     );
 ```
@@ -328,7 +351,7 @@ PH_TELEMETRY_API
 int32_t
 PhTelemetryCreateIndex32(
     _In_ const uint32_t *EntryVas,
-    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     );
 ```
@@ -340,7 +363,7 @@ PH_TELEMETRY_API
 int32_t
 PhTelemetryOpenOrCreateCachedIndex64(
     _In_ const uint64_t *EntryVas,
-    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _In_z_ const char *BuildId,
     _In_z_ const char *CacheDir,
     _Out_ uint32_t *CacheHit,
@@ -360,8 +383,8 @@ PhTelemetryCloseIndex(
 | `Symbols` | In | 1 | No | `NumberOfFunctions >= 1`. `NumberOfModules == 0` defaults to `1`. Optional `ByteSizes` entries of `0` (or `NULL` array) default to `16` bytes. Optional `ModuleIndices` must be nondecreasing and `< NumberOfModules`. Optional `Symbols`, `ModuleNames`, and `BuildIds` string arrays are copied into an owned arena. |
 | `BuildId` | In | NUL-terminated | No | Non-empty module or composite Build-ID string hashed with FNV-1a-64 to name `<CacheDir>/<16-hex>.phtbl`. |
 | `CacheDir` | In | NUL-terminated | No | Non-empty directory path for `.phtbl` `PHTABLE1` snapshots. If loading misses or fails digest/bijection checks, a fresh `CompactPilot` index is solved and best-effort published; an unwritable directory still returns `PH_TELEMETRY_SUCCESS` with `*CacheHit = 0`. |
-| `CacheHit` | Out | 1 | No | Set to `1` when `<hash>.phtbl` matched the `PHTABLE1` header, FNV-1a-64 key/payload digests, and full bijection check; `0` otherwise. |
-| `Index` | Out / In | 1 | `CloseIndex` accepts `NULL` | Receives the immutable index handle (`NULL` on error). Compiled with RawDog `DEEP_PREFETCH_BATCH` width 16 when executable memory is available, with automatic portable fallback. |
+| `CacheHit` | Out | 1 | No | On success, `1` for a validated cache hit and `0` for a new index. Read this output only on success. |
+| `Index` | Out / In | 1 | `CloseIndex` accepts `NULL` | Receives the immutable index handle on success. Initialize the handle to `NULL` before the call. Early cache errors can leave it unchanged. Compiled with RawDog `DEEP_PREFETCH_BATCH` width 16 when executable memory is available, with automatic portable fallback. |
 
 : Index construction and cache parameters. {#tbl-telemetry-index-create}
 
@@ -574,6 +597,7 @@ typedef struct _PH_TELEMETRY_SPIKE {
     uint32_t Ordinal;
     float Delta;
 } PH_TELEMETRY_SPIKE, *PPH_TELEMETRY_SPIKE;
+typedef const PH_TELEMETRY_SPIKE *PCPH_TELEMETRY_SPIKE;
 
 PH_TELEMETRY_API
 int32_t
@@ -805,6 +829,7 @@ typedef struct _PH_TELEMETRY_EDGE {
     uint64_t Count;
     uint64_t Mispredicts;
 } PH_TELEMETRY_EDGE, *PPH_TELEMETRY_EDGE;
+typedef const PH_TELEMETRY_EDGE *PCPH_TELEMETRY_EDGE;
 
 PH_TELEMETRY_API
 int32_t
@@ -826,7 +851,7 @@ PhTelemetryFreeEdges(
 
 | Parameter | Dir | Null | Effect |
 |:---|:---|:---|:---|
-| `Session` | Inout | No | Dedicated session reserved exclusively during ingestion. When `PERF_SAMPLE_TIME` is present and `Session`'s `EpochPeriodNs > 0`, non-empty windows retire automatically in timestamp order; otherwise call `PhTelemetrySessionRotateEpoch` afterward. |
+| `Session` | Inout | No | Reserve the session exclusively during ingestion. A valid file with no samples leaves the session's sampling flags unchanged. When `PERF_SAMPLE_TIME` is present and `Session`'s `EpochPeriodNs > 0`, non-empty windows retire automatically in timestamp order; otherwise call `PhTelemetrySessionRotateEpoch` afterward. |
 | `Path` | In | No | Seekable, uncompressed `PERFILE2` `perf.data` recording with a uniform `perf_event_attr` sample layout and no `PERF_SAMPLE_READ` (compressed `PERF_RECORD_COMPRESSED` records return `PH_TELEMETRY_NOT_IMPLEMENTED`). |
 | `ModulePath` | In | Yes | `NULL` matches raw process VAs. A valid local little-endian ELF64 path translates matching executable `PERF_RECORD_MMAP`/`MMAP2` segments to link-time VAs (following `PERF_RECORD_FORK` parent mappings; multi-process recordings require `PERF_SAMPLE_TID`). A bare module name with no local file translates to file offsets. |
 | `Workers` | In | n/a | `1 .. 64` parallel parser threads (`0` selects `1`). Worker-local edge hash tables merge and sort deterministically so `*Edges` order and totals never depend on thread scheduling. |
@@ -917,6 +942,7 @@ typedef struct _PH_X64_PROLOGUE_PLAN {
     uint32_t SkipReason;
     uint8_t RelocatedCode[96];
 } PH_X64_PROLOGUE_PLAN, *PPH_X64_PROLOGUE_PLAN;
+typedef const PH_X64_PROLOGUE_PLAN *PCPH_X64_PROLOGUE_PLAN;
 
 PH_TELEMETRY_API
 int32_t
@@ -1037,6 +1063,50 @@ print(far.relocated_bytes, far.relocated_code[:2].hex(" "))
 
 :::
 
+## Portable ARM64 prologue hook planner {#sec-telemetry-arm64-planner}
+
+`PhTelemetryPlanArm64PrologueHook` previews an A64 patch using bytes supplied by the caller. It leaves a leading BTI landing pad in place. The distance to the trampoline slot determines whether the patch needs a four-byte branch or a 16-byte jump. The planner relocates the displaced instructions to the trampoline body.
+
+```c
+typedef struct _PH_ARM64_PROLOGUE_PLAN {
+    uint32_t StolenBytes;
+    uint32_t RelocatedBytes;
+    uint32_t PatchOffset;
+    uint32_t UsesNearBranch;
+    uint32_t SkipReason;
+    uint8_t RelocatedCode[96];
+} PH_ARM64_PROLOGUE_PLAN, *PPH_ARM64_PROLOGUE_PLAN;
+typedef const PH_ARM64_PROLOGUE_PLAN *PCPH_ARM64_PROLOGUE_PLAN;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPlanArm64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineSlotVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_ARM64_PROLOGUE_PLAN Plan
+    );
+```
+
+| Parameter | Direction | Extent | Null | Contract |
+|:---|:---|:---|:---|:---|
+| `Code` | In | `AvailableBytes` bytes | No | Little-endian A64 instructions at the function entry. |
+| `AvailableBytes` | In | Scalar | n/a | Size of the supplied function prefix. The planner ignores a partial final instruction. |
+| `TargetVa` | In | Scalar | n/a | Virtual address of the first instruction. |
+| `TrampolineSlotVa` | In | Scalar | n/a | Address the entry patch branches to. |
+| `TrampolineBodyVa` | In | Scalar | n/a | Address where the relocated instructions execute. |
+| `Plan` | Out | One record | No | `PatchOffset` skips the landing pad, if present. `StolenBytes` excludes that pad. |
+
+: `PhTelemetryPlanArm64PrologueHook` parameters. {#tbl-telemetry-arm64-planner-params}
+
+All three addresses must be four-byte aligned. Check for `PH_TELEMETRY_SUCCESS` and then `PH_HOOK_SKIP_NONE` before using the first `RelocatedBytes` bytes of `RelocatedCode`. Long jumps and some expanded literal loads use X16 as scratch. The live agent checks the entire function before patching it.
+
+Only the portable preview can select a 16-byte entry patch. The live ARM64 agent needs a single four-byte branch to a slot within A64 branch range (about ±128 MiB). If the slot is out of range, the agent reports `PH_HOOK_SKIP_NO_SLAB`.
+
+For example, with a leading BTI and an in-range slot, the planner sets `PatchOffset` to 4 and displaces one four-byte instruction. See `tests/PhTelemetry/WinDisasmArm64Tests.c` for the branch range and short-buffer cases.
+
 ## Windows process discovery and `.pdb` symbol resolution {#sec-telemetry-win-pdb}
 
 On non-Windows hosts, `PhTelemetryEnumProcesses`, `PhTelemetryInspectPeDebugInfo`, and `PhTelemetryResolveModuleSymbolsWin` return `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`), while `PhTelemetryFreeProcesses` and `PhTelemetryFreeModuleSymbolsWin` remain safe cleanup helpers across all builds.
@@ -1057,6 +1127,7 @@ typedef struct _PH_WIN_PROCESS_INFO {
     char *ImageName;
     char *ExecutablePath;
 } PH_WIN_PROCESS_INFO, *PPH_WIN_PROCESS_INFO;
+typedef const PH_WIN_PROCESS_INFO *PCPH_WIN_PROCESS_INFO;
 
 typedef struct _PH_PE_DEBUG_INFO {
     uint32_t TargetArch;
@@ -1068,12 +1139,14 @@ typedef struct _PH_PE_DEBUG_INFO {
     char BuildId[43];
     char EmbeddedPdbPath[32768];
 } PH_PE_DEBUG_INFO, *PPH_PE_DEBUG_INFO;
+typedef const PH_PE_DEBUG_INFO *PCPH_PE_DEBUG_INFO;
 
 typedef struct _PH_WIN_RESOLVED_SYMBOL {
     uint32_t Rva;
     uint32_t ByteSize;
     char *SymbolName;
 } PH_WIN_RESOLVED_SYMBOL, *PPH_WIN_RESOLVED_SYMBOL;
+typedef const PH_WIN_RESOLVED_SYMBOL *PCPH_WIN_RESOLVED_SYMBOL;
 
 typedef struct _PH_WIN_MODULE_SYMBOLS {
     uint32_t PdbStatus;
@@ -1081,6 +1154,7 @@ typedef struct _PH_WIN_MODULE_SYMBOLS {
     char *ResolvedPdbPath;
     PPH_WIN_RESOLVED_SYMBOL Symbols;
 } PH_WIN_MODULE_SYMBOLS, *PPH_WIN_MODULE_SYMBOLS;
+typedef const PH_WIN_MODULE_SYMBOLS *PCPH_WIN_MODULE_SYMBOLS;
 
 PH_TELEMETRY_API
 int32_t
@@ -1187,9 +1261,14 @@ print(len(named), resolved.resolved_pdb_path)
 
 :::
 
-## Windows x64 live function hooking (`PerfectHashHookAgent.dll`) {#sec-telemetry-win-live-hook}
+## Windows x64 and ARM64 live function hooking (`PerfectHashHookAgent.dll`) {#sec-telemetry-win-live-hook}
 
-On Windows x64 with host AVX2 support, `PhTelemetryStartWinLiveHookCapture` injects the matching-build `PerfectHashHookAgent.dll` into another same-user native x64 process, allocates `±2 GiB` executable trampoline slabs with registered `RUNTIME_FUNCTION` unwind tables, patches candidate prologues atomically while threads are suspended, and exposes runtime mode switching, double-buffered epoch polling, calibrated `RDTSC` duration readouts, and non-destructive detach. On non-Windows or non-x64 builds, all five routines return `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`).
+`PhTelemetryStartWinLiveHookCapture` loads the matching `PerfectHashHookAgent.dll` into another process owned by the same user. The agent suspends threads while it patches candidate entries. The controller can then switch modes, poll counters, read durations and detach.
+
+- The x64 controller requires AVX2 and targets native x64 code. Its agent allocates trampoline slabs within ±2 GiB, registers unwind tables and measures durations with a calibrated time stamp counter.
+- The ARM64 controller targets A64 code in ARM64 and ARM64EC processes. Use the ARM64X agent for ARM64EC targets. The agent uses the virtual counter for timing and skips emulated x64 code.
+
+Other platforms return `PH_TELEMETRY_NOT_IMPLEMENTED` from all five routines.
 
 ```c
 #define PH_WIN_COUNTER_INTERLOCKED      0u
@@ -1204,6 +1283,7 @@ typedef struct _PH_WIN_HOOK_FUNCTION {
     uint32_t ByteSize;
     uint32_t Ordinal;
 } PH_WIN_HOOK_FUNCTION, *PPH_WIN_HOOK_FUNCTION;
+typedef const PH_WIN_HOOK_FUNCTION *PCPH_WIN_HOOK_FUNCTION;
 
 typedef struct _PH_WIN_HOOK_STATUS {
     uint32_t CounterMode;
@@ -1222,21 +1302,25 @@ typedef struct _PH_WIN_HOOK_STATUS {
     uint32_t SaturatedFunctions;
     uint64_t RegistrationDrops;
 } PH_WIN_HOOK_STATUS, *PPH_WIN_HOOK_STATUS;
+typedef const PH_WIN_HOOK_STATUS *PCPH_WIN_HOOK_STATUS;
 
 typedef struct _PH_WIN_FUNCTION_DURATION {
     uint64_t CallCount;
     uint64_t TotalNs;
     uint64_t MaxNs;
 } PH_WIN_FUNCTION_DURATION, *PPH_WIN_FUNCTION_DURATION;
+typedef const PH_WIN_FUNCTION_DURATION *PCPH_WIN_FUNCTION_DURATION;
 
-typedef struct _PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
+typedef struct _PH_WIN_HOOK_CAPTURE PH_WIN_HOOK_CAPTURE;
+typedef PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
+typedef const PH_WIN_HOOK_CAPTURE *PCPH_WIN_HOOK_CAPTURE;
 
 PH_TELEMETRY_API
 int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
     _In_z_ const char *AgentPath,
-    _In_reads_(Count) const PH_WIN_HOOK_FUNCTION *Functions,
+    _In_reads_(Count) PCPH_WIN_HOOK_FUNCTION Functions,
     _In_ uint32_t Count,
     _In_ uint32_t CounterMode,
     _In_ uint32_t Granularity,
@@ -1277,15 +1361,15 @@ PhTelemetryStopWinLiveHookCapture(
 
 | Parameter / field | Contract |
 |:---|:---|
-| `Pid`, `AgentPath` | `Pid` must identify another live same-user native x64 process (`Pid != GetCurrentProcessId()`). Controller eligibility (`PhWinCanAttach`, including host AVX2 presence, same session, non-critical flag, same user SID, and process access rights) returns `PH_TELEMETRY_IO_ERROR` when unsatisfied. `AgentPath` must be a valid UTF-8 local path (`< MAX_PATH` after normalization) to the matching-build `PerfectHashHookAgent.dll` not already loaded in `Pid`. |
+| `Pid`, `AgentPath` | `Pid` must identify another eligible process on the same system (`Pid != GetCurrentProcessId()`). Controller eligibility (`PhWinCanAttach`, including architecture, session, non-critical status, user SID and access rights) returns `PH_TELEMETRY_IO_ERROR` when unsatisfied. `AgentPath` must be a valid UTF-8 local path (`< MAX_PATH` after normalization) to the matching-build `PerfectHashHookAgent.dll` not already loaded in `Pid`. |
 | `Functions`, `Count` | `1 <= Count <= 1,048,576`. Every `Ordinal` in `[0, Count)` must appear once with a non-zero live `EntryVa` and verified executable `ByteSize` inside user modules that stay loaded until `PhTelemetryStopWinLiveHookCapture` succeeds (`ntdll.dll`, `kernel32.dll`, `kernelbase.dll`, and the agent DLL are skipped automatically). |
 | `CounterMode`, `Granularity` | `CounterMode` in `{PH_WIN_COUNTER_INTERLOCKED, PH_WIN_COUNTER_TEB_STRIPED, PH_WIN_COUNTER_RING_SIMD}`; `Granularity` in `{PH_WIN_GRANULARITY_ENTRY_ONLY, PH_WIN_GRANULARITY_ENTRY_EXIT}`. `PhTelemetrySetWinLiveHookConfig` updates both atomically in shared memory without suspending threads or reinstalling hooks. Processes with user-mode hardware-enforced shadow stacks enabled reject `PH_WIN_GRANULARITY_ENTRY_EXIT` with `PH_TELEMETRY_NOT_IMPLEMENTED` both at attach (`PhTelemetryStartWinLiveHookCapture`) and during reconfiguration (`PhTelemetrySetWinLiveHookConfig`, leaving both settings unchanged), and skip prefixes containing `CALL`; Win32 fibers record entry counts only. |
-| `PhTelemetryPollWinLiveHookCapture` | `Count` must equal the initial function `Count`. Rotates the active counter bank, folds all 64 TEB stripes and 4 partial SPSC ring histogram rows via AVX2 `vpaddd`, writes dense per-window counts into `Counts[0 .. Count - 1]` (clamped at `UINT32_MAX`), updates cumulative durations, and populates `*Status`. |
-| `PH_WIN_HOOK_STATUS` | `CandidateFunctions`, `HookedFunctions`, `HotpatchedFunctions`, and `SkippedCounts[0..7]` (indexed by `PH_HOOK_SKIP_*`) report install outcomes. `SaturatedFunctions` counts ordinals exceeding `UINT32_MAX` in the polled window; `ActiveThreadsRings` counts live registered threads that have used `RING_SIMD` mode; `LastDrainDurationNs` reports the duration of the latest non-empty ring drain; `QpcFrequency` and `TscFrequency` hold the target's QPC rate and calibrated TSC frequency; and `TotalEvents` (full 64-bit count excluding ring drops), `RingDrops`, `EventsDrained`, and `RegistrationDrops` (entries skipped if `VirtualAlloc` / `DuplicateHandle` failed during first-entry TLS setup) accumulate across the session. |
+| `PhTelemetryPollWinLiveHookCapture` | `Count` must equal the initial function `Count`. Rotates the active counter bank, folds all 64 TEB stripes and 4 partial SPSC ring histogram rows using AVX2 on x64 or NEON on ARM64, writes dense per-window counts into `Counts[0 .. Count - 1]` (clamped at `UINT32_MAX`), updates cumulative durations, and populates `*Status`. |
+| `PH_WIN_HOOK_STATUS` | `CandidateFunctions`, `HookedFunctions`, `HotpatchedFunctions`, and `SkippedCounts[0..7]` (indexed by `PH_HOOK_SKIP_*`) report install outcomes. `SaturatedFunctions` counts ordinals exceeding `UINT32_MAX` in the polled window; `ActiveThreadsRings` counts live registered threads that have used `RING_SIMD` mode; `LastDrainDurationNs` reports the duration of the latest non-empty ring drain; `QpcFrequency` and `TscFrequency` report the QPC and duration clock frequencies in Hz; and `TotalEvents` (full 64-bit count excluding ring drops), `RingDrops`, `EventsDrained`, and `RegistrationDrops` (entries skipped if `VirtualAlloc` / `DuplicateHandle` failed during first-entry TLS setup) accumulate across the session. |
 | `PhTelemetryReadWinLiveHookDurations` | `Count` must equal the capture's function `Count`. Copies cumulative `(CallCount, TotalNs, MaxNs)` per ordinal as of the last completed `PhTelemetryPollWinLiveHookCapture` call. First-chance SEH / C++ exceptions restore redirected return slots via `PhWinHookVehRestore` and cancel unreturned timing samples on that thread. |
-| `PhTelemetryStopWinLiveHookCapture` | Synchronously disables hooks, drains rings, restores original prologue bytes and active TLS shadow return slots, unregisters unwind tables, unloads `PerfectHashHookAgent.dll`, and frees `Capture`. If a thread holds a pending exception or mid-call fiber continuation inside hook code, returns `PH_TELEMETRY_IO_ERROR` and retains `Capture` exclusively so the caller can retry `Stop` once that thread resumes on its original stack. |
+| `PhTelemetryStopWinLiveHookCapture` | Synchronously disables hooks, drains rings, restores original prologue bytes and active TLS shadow return slots, unregisters any agent-supplied unwind tables, unloads `PerfectHashHookAgent.dll`, and frees `Capture`. If a thread holds a pending exception or mid-call fiber continuation inside hook code, returns `PH_TELEMETRY_IO_ERROR` and retains `Capture` exclusively so the caller can retry `Stop` once that thread resumes on its original stack. |
 
-: Windows x64 live hook capture parameters and status fields. {#tbl-telemetry-win-live-hook}
+: Windows live hook capture parameters and status fields. {#tbl-telemetry-win-live-hook}
 
 ::: {.panel-tabset}
 
@@ -1312,7 +1396,10 @@ if (PhTelemetryStartWinLiveHookCapture(
         PH_WIN_COUNTER_TEB_STRIPED,
         PH_WIN_GRANULARITY_ENTRY_ONLY,
         &Capture) == PH_TELEMETRY_SUCCESS) {
-    /* Switch live to Entry + Exit RDTSC timing (returns NOT_IMPLEMENTED under shadow stacks) */
+    //
+    // Request entry and exit timing unless shadow stacks prevent it.
+    //
+
     TimingEnabled = (PhTelemetrySetWinLiveHookConfig(
         Capture,
         PH_WIN_COUNTER_TEB_STRIPED,
@@ -1429,7 +1516,7 @@ PhIcallPgoFoldCount(
 | `PH_TELEMETRY_CAPTURE` (`PollLinuxPerfCapture`, `StopLinuxPerfCapture`) | Serialize `Poll` and `Stop` on a single `Capture` handle (`perfecthash._telemetry.LinuxPerfCapture` wraps both in a `threading.Lock`). | Drains per-CPU kernel `perf_event_mmap_page` buffers with `__ATOMIC_ACQUIRE` / `__ATOMIC_RELEASE` barriers and forwards resolved batches into `Session`. |
 | `PhTelemetryIngestPerfDataFile` | Reserve `Session` exclusively for the duration of the call. | Spawns `1 .. 64` internal `pthread` workers with disjoint sample ranges and private open-addressed edge hash tables, merges and sorts edges deterministically after `pthread_join`, and replays ordered windows into `Session` on the calling thread. |
 | `PhTelemetryResolveModuleSymbolsWin` | Safe across concurrent caller threads. | Acquires an exclusive process-wide `SRWLOCK` (`PhDbgHelpLock`), binds `dbghelp.dll` from `System32`, runs under a unique handle, and restores prior `SymGetOptions()` flags before releasing the lock. |
-| `PPH_WIN_HOOK_CAPTURE` (`SetWinLiveHookConfig`, `PollWinLiveHookCapture`, `ReadWinLiveHookDurations`, `StopWinLiveHookCapture`) | Serialize calls on a single `Capture` handle (`perfecthash._telemetry.WinLiveHookCapture` guards all methods with a `threading.Lock`). | In-process target hooks never block on the controller: threads write to 64 TEB stripes, 16,384-slot TLS SPSC rings, or atomic banks with generation tags while the dedicated agent worker drains, folds with AVX2 `vpaddd`, and publishes `RetiredBank`. |
+| `PPH_WIN_HOOK_CAPTURE` (`SetWinLiveHookConfig`, `PollWinLiveHookCapture`, `ReadWinLiveHookDurations`, `StopWinLiveHookCapture`) | Serialize calls on a single `Capture` handle (`perfecthash._telemetry.WinLiveHookCapture` guards all methods with a `threading.Lock`). | In-process target hooks never block on the controller: threads write to 64 TEB stripes, 16,384-slot TLS SPSC rings, or atomic banks with generation tags while the dedicated agent worker drains, folds counters with AVX2 on x64 or NEON on ARM64, and publishes `RetiredBank`. |
 | Handle destruction (`StopLinuxPerfCapture`, `StopWinLiveHookCapture`, `SessionClose`, `CloseIndex`, `CloseScopeFile`) | Exclusive: no concurrent call may remain in flight on the handle being closed or on any handle that borrows it. | `Close` / `Stop` frees TLS keys, rings, count banks, remote detour slabs, and memory mappings once retirement completes. |
 
 : Thread-safety and locking rules across `PhTelemetry.h`. {#tbl-telemetry-concurrency}

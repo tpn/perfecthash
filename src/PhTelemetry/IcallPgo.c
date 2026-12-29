@@ -27,25 +27,31 @@ Abstract:
 
 #define PH_EXPORT __attribute__((visibility("default")))
 
-typedef void (*PH_ICALL_WRITER)(
+typedef
+void
+(*PPH_ICALL_WRITER)(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
     _In_ uint64_t CountValue
     );
 
-typedef int (*PH_ICALL_REGISTER)(void);
+typedef
+int
+(*PPH_ICALL_REGISTER)(
+    void
+    );
 
 static pthread_once_t Once = PTHREAD_ONCE_INIT;
 static pthread_key_t ThreadKey;
 static pthread_mutex_t FlushLock = PTHREAD_MUTEX_INITIALIZER;
-static PH_ICALL_WRITER RuntimeWriter;
+static PPH_ICALL_WRITER RuntimeWriter;
 static int Ready;
 static _Atomic uint64_t FoldCount;
 static __thread PH_HOOK_STRIPE Stripe;
-static __thread PH_ICALL_WRITER LocalWriter;
+static __thread PPH_ICALL_WRITER LocalWriter;
 static __thread int Exiting;
-static __thread PH_ICALL_REGISTER RegisterWriter;
+static __thread PPH_ICALL_REGISTER RegisterWriter;
 static __thread volatile sig_atomic_t Busy;
 
 PH_EXPORT
@@ -132,12 +138,12 @@ PhIcallInitialize(
     // Atexit runs callbacks in reverse registration order.
     //
 
-    RuntimeWriter = (PH_ICALL_WRITER)dlsym(
+    RuntimeWriter = (PPH_ICALL_WRITER)dlsym(
         RTLD_NEXT,
         "__llvm_profile_instrument_target_value"
     );
     if (!RegisterWriter) {
-        RegisterWriter = (PH_ICALL_REGISTER)dlsym(
+        RegisterWriter = (PPH_ICALL_REGISTER)dlsym(
             RTLD_NEXT,
             "__llvm_profile_register_write_file_atexit"
         );
@@ -151,15 +157,16 @@ PhIcallInitialize(
     }
 }
 
-static inline
+static
+inline
 void
 PhIcallCount(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
     _In_ uint64_t CountValue,
-    _In_opt_ PH_ICALL_WRITER Writer,
-    _In_opt_ PH_ICALL_REGISTER Register
+    _In_opt_ PPH_ICALL_WRITER Writer,
+    _In_opt_ PPH_ICALL_REGISTER Register
     )
 {
     //
@@ -178,7 +185,11 @@ PhIcallCount(
             Busy = 0;
             return;
         }
+
+        //
         // Later destructors can still make indirect calls after our flush.
+        //
+
         if (Exiting || !Ready || pthread_setspecific(ThreadKey, &Stripe)) {
             Writer(TargetValue, Data, ValueIndex, CountValue);
             Busy = 0;
@@ -201,8 +212,8 @@ PhIcallPgoRecord(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
-    _In_ PH_ICALL_WRITER Writer,
-    _In_ PH_ICALL_REGISTER Register
+    _In_ PPH_ICALL_WRITER Writer,
+    _In_ PPH_ICALL_REGISTER Register
     )
 {
     PhIcallCount(TargetValue, Data, ValueIndex, 1, Writer, Register);

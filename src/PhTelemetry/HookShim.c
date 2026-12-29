@@ -32,13 +32,21 @@ Abstract:
     __attribute__((visibility("default"), no_instrument_function))
 #define PH_RING_SIZE 2048
 
-typedef struct _PH_HOOK_RING {
-    struct _PH_HOOK_RING *Next;
+typedef const Elf64_Ehdr *PCELF64_EHDR;
+typedef const Elf64_Shdr *PCELF64_SHDR;
+typedef const Elf64_Sym *PCELF64_SYM;
+typedef const ElfW(Phdr) *PCELF_PHDR;
+
+typedef struct _PH_HOOK_RING PH_HOOK_RING, *PPH_HOOK_RING;
+typedef const PH_HOOK_RING *PCPH_HOOK_RING;
+
+struct _PH_HOOK_RING {
+    PPH_HOOK_RING Next;
     _Atomic uint32_t Head;
     uint32_t Tail;
     int Registered;
     uint64_t Events[PH_RING_SIZE];
-} PH_HOOK_RING, *PPH_HOOK_RING;
+};
 
 typedef struct _PH_HOOK_IMAGE {
     PH_SCOPE_HEADER Header;
@@ -48,6 +56,7 @@ typedef struct _PH_HOOK_IMAGE {
     size_t Capacity;
     int32_t Status;
 } PH_HOOK_IMAGE, *PPH_HOOK_IMAGE;
+typedef const PH_HOOK_IMAGE *PCPH_HOOK_IMAGE;
 
 static __thread PH_HOOK_RING Ring;
 static __thread volatile sig_atomic_t Busy;
@@ -157,7 +166,11 @@ PhHookRecordEntry(
     if (!atomic_load_explicit(&Enabled, memory_order_relaxed) || Busy) {
         return;
     }
+
+    //
     // Nested instrumentation must never reuse a partially written slot.
+    //
+
     Busy = 1;
     Head = atomic_load_explicit(&Ring.Head, memory_order_relaxed);
     if (!Ring.Registered || !(Head % PH_RING_SIZE)) {
@@ -231,18 +244,18 @@ PhReadElf(
     _In_ size_t Size
     )
 {
-    const Elf64_Ehdr *Header;
-    const Elf64_Shdr *Sections;
-    const Elf64_Shdr *Table;
-    const Elf64_Shdr *Names;
-    const Elf64_Sym *Symbol;
+    PCELF64_EHDR Header;
+    PCELF64_SHDR Sections;
+    PCELF64_SHDR Table;
+    PCELF64_SHDR Names;
+    PCELF64_SYM Symbol;
     const char *Name;
     size_t Section;
     size_t Index;
     PPH_HOOK_SLOT Slot;
     PPH_SCOPE_FUNCTION_RECORD Function;
 
-    Header = (const Elf64_Ehdr *)Base;
+    Header = (PCELF64_EHDR)Base;
     if (Size < sizeof(*Header) ||
         memcmp(Header->e_ident, ELFMAG, SELFMAG) ||
         Header->e_ident[EI_CLASS] != ELFCLASS64 ||
@@ -254,7 +267,7 @@ PhReadElf(
         return;
     }
 
-    Sections = (const Elf64_Shdr *)(Base + Header->e_shoff);
+    Sections = (PCELF64_SHDR)(Base + Header->e_shoff);
     for (Section = 0; Section < Header->e_shnum; Section++) {
         Table = &Sections[Section];
         if ((Table->sh_type != SHT_SYMTAB && Table->sh_type != SHT_DYNSYM) ||
@@ -270,7 +283,7 @@ PhReadElf(
             Names->sh_size > Size - Names->sh_offset) {
             continue;
         }
-        Symbol = (const Elf64_Sym *)(Base + Table->sh_offset);
+        Symbol = (PCELF64_SYM)(Base + Table->sh_offset);
         for (Index = 0; Index < Table->sh_size / sizeof(*Symbol);
              Index++, Symbol++) {
             if (ELF64_ST_TYPE(Symbol->st_info) != STT_FUNC ||
@@ -307,7 +320,7 @@ PhFindLoadBias(
     )
 {
     uint64_t *Address = Context;
-    const ElfW(Phdr) *Segment;
+    PCELF_PHDR Segment;
     uint16_t Index;
 
     (void)Size;
@@ -401,8 +414,8 @@ PhCompareFunctions(
     _In_ const void *Right
     )
 {
-    const PH_SCOPE_FUNCTION_RECORD *First = Left;
-    const PH_SCOPE_FUNCTION_RECORD *Second = Right;
+    PCPH_SCOPE_FUNCTION_RECORD First = Left;
+    PCPH_SCOPE_FUNCTION_RECORD Second = Right;
 
     return (First->EntryVa > Second->EntryVa) -
            (First->EntryVa < Second->EntryVa);

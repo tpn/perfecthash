@@ -29,6 +29,7 @@ typedef struct _PH_BUCKET {
     uint32_t Count;
     uint32_t Next;
 } PH_BUCKET, *PPH_BUCKET;
+typedef const PH_BUCKET *PCPH_BUCKET;
 
 //
 // Use the scalar XorShiftMultiplyRX family at both levels. Derive a
@@ -53,7 +54,7 @@ PhXorShiftMultiplyRX(
 
 uint32_t
 PhLookupPilot(
-    _In_ const PH_PILOT_TABLE *Table,
+    _In_ PCPH_PILOT_TABLE Table,
     _In_ uint64_t Key
     )
 {
@@ -266,7 +267,7 @@ PhAddress(
 static
 int
 PhReadable(
-    _In_opt_ const PH_PDATA_READER *Reader,
+    _In_opt_ PCPH_PDATA_READER Reader,
     _In_ const void *Address,
     _In_ size_t Size
     )
@@ -280,7 +281,7 @@ PhReadDirectory(
     _Inout_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
     _In_ size_t Size,
-    _Inout_opt_ PH_PDATA_READER *Reader
+    _Inout_opt_ PPH_PDATA_READER Reader
     )
 {
     const uint8_t *Nt;
@@ -394,7 +395,7 @@ PhBuildPdata(
     _Out_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
     _In_ size_t Size,
-    _Inout_opt_ PH_PDATA_READER *Reader
+    _Inout_opt_ PPH_PDATA_READER Reader
     )
 {
     const uint8_t *Record;
@@ -495,7 +496,7 @@ Error:
 static
 uint32_t
 PhPredecessor(
-    _In_ const PH_PDATA_INDEX *Index,
+    _In_ PCPH_PDATA_INDEX Index,
     _In_ uint32_t Rva
     )
 {
@@ -517,7 +518,7 @@ PhPredecessor(
 
 const void *
 PhLookupPdata(
-    _In_ const PH_PDATA_INDEX *Index,
+    _In_ PCPH_PDATA_INDEX Index,
     _In_ uint32_t Rva
     )
 {
@@ -538,7 +539,7 @@ PhLookupPdata(
 
 uint32_t
 PhPdataPad(
-    _In_ const PH_PDATA_INDEX *Index,
+    _In_ PCPH_PDATA_INDEX Index,
     _In_ uint32_t Rva,
     _In_ size_t Available
     )
@@ -568,11 +569,11 @@ PhPdataPad(
     return 5;
 }
 
-typedef struct _PH_CODE_LINK {
+struct _PH_CODE_LINK {
     PH_CODE_RANGE Range;
     uint32_t Owner;
     uint32_t Next;
-} PH_CODE_LINK, *PPH_CODE_LINK;
+};
 
 void
 PhFreeCodeIndex(
@@ -601,7 +602,7 @@ PhCompareLines(
 int
 PhBuildCodeIndex(
     _Out_ PPH_CODE_INDEX Index,
-    _In_reads_(Count) const PH_CODE_RANGE *Ranges,
+    _In_reads_(Count) PCPH_CODE_RANGE Ranges,
     _In_ uint32_t Count,
     _In_ uint32_t Shift
     )
@@ -664,7 +665,7 @@ PhBuildCodeIndex(
 void
 PhAddCodeRange(
     _Inout_ PPH_CODE_INDEX Index,
-    _In_ const PH_CODE_RANGE *Range,
+    _In_ PCPH_CODE_RANGE Range,
     _In_ uint32_t Owner
     )
 {
@@ -685,13 +686,13 @@ PhAddCodeRange(
 
 uint32_t
 PhLookupCode(
-    _In_ const PH_CODE_INDEX *Index,
+    _In_ PCPH_CODE_INDEX Index,
     _In_ uint64_t Rip
     )
 {
     uint32_t Item;
     uint32_t Head;
-    const PH_CODE_LINK *Link;
+    PCPH_CODE_LINK Link;
 
     //
     // Slabs are allocation-granularity aligned. A 16-byte line can

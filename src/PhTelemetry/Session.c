@@ -42,12 +42,15 @@ typedef _Atomic uint32_t PH_CURSOR;
     atomic_store_explicit(&(Cursor), (Value), memory_order_release)
 #endif
 
-typedef struct _PH_RING {
+typedef struct _PH_RING PH_RING, *PPH_RING;
+typedef const PH_RING *PCPH_RING;
+
+struct _PH_RING {
     PH_ALIGNED PH_CURSOR Head;
     PH_ALIGNED PH_CURSOR Tail;
-    struct _PH_RING *Next;
+    PPH_RING Next;
     PH_ALIGNED uint64_t Vas[PH_RING_SIZE];
-} PH_RING, *PPH_RING;
+};
 
 struct _PH_TELEMETRY_SESSION {
 #ifdef _WIN32
@@ -143,74 +146,74 @@ PhTelemetrySessionCreate(
     _In_ uint32_t Buffers,
     _In_ uint64_t EpochPeriodNs,
     _In_ uint32_t Flags,
-    _Out_ PPH_TELEMETRY_SESSION *Output
+    _Out_ PPH_TELEMETRY_SESSION *Session
     )
 {
-    PPH_TELEMETRY_SESSION Session;
+    PPH_TELEMETRY_SESSION NewSession;
     uint32_t Buffer;
     uint32_t Count;
 
-    if (!Output) {
+    if (!Session) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
-    *Output = NULL;
+    *Session = NULL;
     if (!Index || Buffers < 2 || Buffers > 8) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
-    Session = calloc(1, sizeof(*Session));
-    if (!Session) {
+    NewSession = calloc(1, sizeof(*NewSession));
+    if (!NewSession) {
         return PH_TELEMETRY_NO_MEMORY;
     }
 #ifdef _WIN32
-    InitializeSRWLock(&Session->Lock);
-    Session->Key = TlsAlloc();
-    if (Session->Key == TLS_OUT_OF_INDEXES) {
-        free(Session);
+    InitializeSRWLock(&NewSession->Lock);
+    NewSession->Key = TlsAlloc();
+    if (NewSession->Key == TLS_OUT_OF_INDEXES) {
+        free(NewSession);
         return PH_TELEMETRY_NO_MEMORY;
     }
 #else
-    if (pthread_mutex_init(&Session->Lock, NULL)) {
-        free(Session);
+    if (pthread_mutex_init(&NewSession->Lock, NULL)) {
+        free(NewSession);
         return PH_TELEMETRY_NO_MEMORY;
     }
-    if (pthread_key_create(&Session->Key, NULL)) {
-        pthread_mutex_destroy(&Session->Lock);
-        free(Session);
+    if (pthread_key_create(&NewSession->Key, NULL)) {
+        pthread_mutex_destroy(&NewSession->Lock);
+        free(NewSession);
         return PH_TELEMETRY_NO_MEMORY;
     }
 #endif
     Count = Index->NumberOfFunctions;
-    Session->Index = Index;
-    Session->Buffers = Buffers;
-    Session->Header.NumberOfFunctions = Count;
-    Session->Header.NumberOfModules = Index->NumberOfModules;
-    Session->Header.StringsSize = Index->StringsSize;
-    Session->Header.EpochPeriodNs = EpochPeriodNs;
-    Session->Header.Flags = Flags;
+    NewSession->Index = Index;
+    NewSession->Buffers = Buffers;
+    NewSession->Header.NumberOfFunctions = Count;
+    NewSession->Header.NumberOfModules = Index->NumberOfModules;
+    NewSession->Header.StringsSize = Index->StringsSize;
+    NewSession->Header.EpochPeriodNs = EpochPeriodNs;
+    NewSession->Header.Flags = Flags;
     if (Index->NumberOfModules > 1) {
-        Session->Header.Flags |= PH_SCOPE_FLAG_MULTI_MODULE_64;
+        NewSession->Header.Flags |= PH_SCOPE_FLAG_MULTI_MODULE_64;
     }
 #if defined(__x86_64__) || defined(_M_X64)
-    Session->Header.TargetArch = 1;
+    NewSession->Header.TargetArch = 1;
 #elif defined(__aarch64__) || defined(_M_ARM64)
-    Session->Header.TargetArch = 2;
+    NewSession->Header.TargetArch = 2;
 #endif
     for (Buffer = 0; Buffer < Buffers; Buffer++) {
-        Session->Counts[Buffer] = calloc(Count, sizeof(uint32_t));
-        if (!Session->Counts[Buffer]) {
+        NewSession->Counts[Buffer] = calloc(Count, sizeof(uint32_t));
+        if (!NewSession->Counts[Buffer]) {
             goto Error;
         }
     }
-    Session->Ema = calloc(Count, sizeof(double));
-    Session->Deltas = calloc(Count, sizeof(double));
-    if (!Session->Ema || !Session->Deltas) {
+    NewSession->Ema = calloc(Count, sizeof(double));
+    NewSession->Deltas = calloc(Count, sizeof(double));
+    if (!NewSession->Ema || !NewSession->Deltas) {
         goto Error;
     }
-    *Output = Session;
+    *Session = NewSession;
     return PH_TELEMETRY_SUCCESS;
 
 Error:
-    PhTelemetrySessionClose(Session);
+    PhTelemetrySessionClose(NewSession);
     return PH_TELEMETRY_NO_MEMORY;
 }
 
@@ -260,7 +263,8 @@ PhProducer(
     return Ring;
 }
 
-static inline
+static
+inline
 void
 PhIncrement(
     _Inout_ PPH_TELEMETRY_SESSION Session,

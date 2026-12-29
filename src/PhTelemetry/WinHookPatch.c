@@ -28,6 +28,7 @@ typedef struct _PH_ARM64_RUNTIME_FUNCTION {
     ULONG BeginAddress;
     ULONG UnwindData;
 } PH_ARM64_RUNTIME_FUNCTION, *PPH_ARM64_RUNTIME_FUNCTION;
+typedef const PH_ARM64_RUNTIME_FUNCTION *PCPH_ARM64_RUNTIME_FUNCTION;
 
 typedef struct _PH_SLOT {
     ULONG Entry[5];
@@ -35,9 +36,13 @@ typedef struct _PH_SLOT {
     ULONG64 Thunk;
     BYTE Code[96];
 } PH_SLOT, *PPH_SLOT;
+typedef const PH_SLOT *PCPH_SLOT;
 
 C_ASSERT(FIELD_OFFSET(PH_SLOT, Code) == 32);
 #else
+typedef const MEMORY_BASIC_INFORMATION *PCMEMORY_BASIC_INFORMATION;
+typedef const RUNTIME_FUNCTION *PCRUNTIME_FUNCTION;
+
 typedef struct _PH_SLOT {
     BYTE Call[6];
     BYTE Skip[2];
@@ -46,10 +51,14 @@ typedef struct _PH_SLOT {
     BYTE Code[96];
     BYTE Unwind[132];
 } PH_SLOT, *PPH_SLOT;
+typedef const PH_SLOT *PCPH_SLOT;
 #endif
 
-typedef struct _PH_SLAB {
-    struct _PH_SLAB *Next;
+typedef struct _PH_SLAB PH_SLAB, *PPH_SLAB;
+typedef const PH_SLAB *PCPH_SLAB;
+
+struct _PH_SLAB {
+    PPH_SLAB Next;
     ULONG Count;
     ULONG Capacity;
     SIZE_T Bytes;
@@ -58,7 +67,7 @@ typedef struct _PH_SLAB {
     BOOL Registered;
     PRUNTIME_FUNCTION Functions;
 #endif
-} PH_SLAB, *PPH_SLAB;
+};
 
 typedef struct _PH_PATCH {
     PBYTE Address;
@@ -68,6 +77,7 @@ typedef struct _PH_PATCH {
     ULONG Stolen;
     BOOL Installed;
 } PH_PATCH, *PPH_PATCH;
+typedef const PH_PATCH *PCPH_PATCH;
 
 typedef struct _PH_SUSPENDED {
     HANDLE Handle;
@@ -75,6 +85,7 @@ typedef struct _PH_SUSPENDED {
     ULONG64 Rip;
     ULONG64 Rsp;
 } PH_SUSPENDED, *PPH_SUSPENDED;
+typedef const PH_SUSPENDED *PCPH_SUSPENDED;
 
 typedef
 LONG
@@ -187,9 +198,17 @@ PhNearSlab(
     SIZE_T Bytes;
     BOOL Lower;
 #if PH_HOOK_ARM64
-    ULONG_PTR LastPc = Entry + 4;     // B after a leading BTI.
+    //
+    // B after a leading BTI.
+    //
+
+    ULONG_PTR LastPc = Entry + 4;
 #else
-    ULONG_PTR LastPc = Entry + 5;     // End of a five-byte JMP.
+    //
+    // End of a five-byte JMP.
+    //
+
+    ULONG_PTR LastPc = Entry + 5;
 #endif
 
     Slab = PhRecent;
@@ -282,12 +301,15 @@ PhNearSlab(
     return NULL;
 }
 
-typedef struct _PH_IMAGE_INDEX {
-    struct _PH_IMAGE_INDEX *Next;
+typedef struct _PH_IMAGE_INDEX PH_IMAGE_INDEX, *PPH_IMAGE_INDEX;
+typedef const PH_IMAGE_INDEX *PCPH_IMAGE_INDEX;
+
+struct _PH_IMAGE_INDEX {
+    PPH_IMAGE_INDEX Next;
     PBYTE Base;
     PH_PDATA_INDEX Pdata;
     BOOL Blocked;
-} PH_IMAGE_INDEX, *PPH_IMAGE_INDEX;
+};
 
 typedef struct _PH_PREPARE {
     HMODULE Ntdll;
@@ -297,12 +319,13 @@ typedef struct _PH_PREPARE {
     MEMORY_BASIC_INFORMATION Unwind;
     PPH_IMAGE_INDEX Images;
 } PH_PREPARE, *PPH_PREPARE;
+typedef const PH_PREPARE *PCPH_PREPARE;
 
 static
 BOOL
 PhQueryRegion(
     _Inout_ PMEMORY_BASIC_INFORMATION Cache,
-    _In_ const void *Address
+    _In_ PCVOID Address
     )
 {
     if ((ULONG_PTR)Address - (ULONG_PTR)Cache->BaseAddress <
@@ -323,15 +346,15 @@ PhQueryRegion(
 //
 
 static
-int
+BOOL
 PhMetadataReadable(
-    _Inout_ void *Context,
-    _In_ const void *Address,
-    _In_ size_t Size
+    _Inout_ PVOID Context,
+    _In_ PCVOID Address,
+    _In_ SIZE_T Size
     )
 {
     PMEMORY_BASIC_INFORMATION Cache = Context;
-    const BYTE *Cursor = Address;
+    PCBYTE Cursor = Address;
     SIZE_T Remaining;
 
     while (Size) {
@@ -360,7 +383,7 @@ BOOL
 PhImageIndex(
     _Inout_ PPH_PREPARE Prepare,
     _In_ PBYTE Base,
-    _Out_ const PH_PDATA_INDEX **Pdata
+    _Out_ PCPH_PDATA_INDEX *Pdata
     )
 {
     PPH_IMAGE_INDEX Image;
@@ -405,7 +428,7 @@ PhImageIndex(
 
         if (!Image->Blocked && (PH_HOOK_ARM64 || !Reader.X64TableReadable)) {
             Image->Blocked = !Info.SizeOfImage ||
-                             !PhMetadataReadable(&Cache, Base, Info.SizeOfImage);
+                !PhMetadataReadable(&Cache, Base, Info.SizeOfImage);
         }
         PhFreePdata(&Image->Pdata);
         return !Image->Blocked;
@@ -415,9 +438,9 @@ PhImageIndex(
 }
 
 static
-const void *
+PCVOID
 PhFindRuntimeFunction(
-    _In_opt_ const PH_PDATA_INDEX *Pdata,
+    _In_opt_ PCPH_PDATA_INDEX Pdata,
     _In_ ULONG64 Entry,
     _Out_ PULONG64 Base
     )
@@ -467,7 +490,12 @@ PhPrepareArm64Exits(
         if (!PhReachable(Address + 4, Target)) {
             return FALSE;
         }
-        Code[0] = 0xd503245f;  // BTI c
+
+        //
+        // Emit BTI c followed by a direct branch to the exit thunk.
+        //
+
+        Code[0] = 0xd503245f;
         Code[1] = 0x14000000 | (ULONG)(((Target - (Address + 4)) >> 2) &
                                       0x03ffffff);
         memcpy((PVOID)Address, Code, sizeof(Code));
@@ -484,7 +512,7 @@ PhPrepareArm64Exits(
 static
 BOOL
 PhWalkArm64Unwind(
-    _In_reads_bytes_(Size) const BYTE *Codes,
+    _In_reads_bytes_(Size) PCBYTE Codes,
     _In_ ULONG Size,
     _In_ ULONG Index,
     _Out_ PULONG Bytes,
@@ -505,14 +533,20 @@ PhWalkArm64Unwind(
             return TRUE;
         }
         *Bytes += 4;
+
+        //
+        // The first four ranges encode alloc_s, save_r19r20_x,
+        // save_fplr and save_fplr_x. Skip save_fplr since it preserves SP.
+        //
+
         if (Op < 0x20) {
-            *Stack += Op * 16;                         // alloc_s
+            *Stack += Op * 16;
         } else if (Op < 0x40) {
-            *Stack += (Op & 31) * 8;                   // save_r19r20_x
+            *Stack += (Op & 31) * 8;
         } else if (Op < 0x80) {
-            continue;                                  // save_fplr
+            continue;
         } else if (Op < 0xc0) {
-            *Stack += ((Op & 63) + 1) * 8;             // save_fplr_x
+            *Stack += ((Op & 63) + 1) * 8;
         } else if (Op < 0xdf) {
             if (Index == Size) {
                 return FALSE;
@@ -578,14 +612,14 @@ PhWalkArm64Unwind(
 static
 BOOL
 PhUnwindPrefixArm64(
-    _In_opt_ const PH_PDATA_INDEX *Pdata,
+    _In_opt_ PCPH_PDATA_INDEX Pdata,
     _Inout_ PMEMORY_BASIC_INFORMATION Cache,
     _In_ ULONG64 Entry,
     _In_ ULONG ByteSize,
     _In_ ULONG Prefix
     )
 {
-    const PH_ARM64_RUNTIME_FUNCTION *Function;
+    PCPH_ARM64_RUNTIME_FUNCTION Function;
     ULONG64 Base;
     ULONG64 Available;
     PULONG Data;
@@ -593,7 +627,7 @@ PhUnwindPrefixArm64(
     ULONG Header;
     ULONG Epilogs;
     ULONG Words;
-    PBYTE Codes;
+    PCBYTE Codes;
     ULONG Count;
     ULONG Index;
     ULONG Start;
@@ -644,7 +678,7 @@ PhUnwindPrefixArm64(
     if (!Words || Count + Words > Available) {
         return FALSE;
     }
-    Codes = (PBYTE)(Scopes + Count);
+    Codes = (PCBYTE)(Scopes + Count);
     if (!PhWalkArm64Unwind(Codes, Words * 4, 0, &PrologBytes, &PrologStack,
                            &PrologFp) ||
         ((Header & (1u << 20)) && Prefix > PrologBytes)) {
@@ -713,16 +747,16 @@ PhUnwindPrefixArm64(
 static
 BOOL
 PhUnwindPrefix(
-    _In_opt_ const PH_PDATA_INDEX *Pdata,
+    _In_opt_ PCPH_PDATA_INDEX Pdata,
     _In_ ULONG64 Entry,
-    _In_ PPH_SLOT Slot,
+    _Inout_ PPH_SLOT Slot,
     _In_ ULONG Stolen,
-    _In_ PPH_WIN_RELOCATION Info
+    _In_ PCPH_WIN_RELOCATION Info
     )
 {
     ULONG64 Base;
-    const RUNTIME_FUNCTION *Function;
-    PBYTE Data;
+    PCRUNTIME_FUNCTION Function;
+    PCBYTE Data;
     ULONG Index;
     ULONG Words;
     ULONG Offset;
@@ -738,7 +772,7 @@ PhUnwindPrefix(
     if (Base + Function->BeginAddress != Entry) {
         return FALSE;
     }
-    Data = (PBYTE)(Base + Function->UnwindData);
+    Data = (PCBYTE)(Base + Function->UnwindData);
     if (!Pdata) {
         MEMORY_BASIC_INFORMATION Cache = { 0 };
 
@@ -804,16 +838,16 @@ PhUnwindPrefix(
 static
 ULONG
 PhHotpatchPad(
-    _In_opt_ const PH_PDATA_INDEX *Pdata,
-    _In_ PBYTE Entry,
-    _In_ const MEMORY_BASIC_INFORMATION *Region
+    _In_opt_ PCPH_PDATA_INDEX Pdata,
+    _In_ PCBYTE Entry,
+    _In_ PCMEMORY_BASIC_INFORMATION Region
     )
 {
     ULONG64 Base;
-    PRUNTIME_FUNCTION Previous;
+    PCRUNTIME_FUNCTION Previous;
     ULONG Distance;
     ULONG_PTR Available;
-    PBYTE Cursor;
+    PCBYTE Cursor;
 
     //
     // VirtualQuery starts at the page containing the query address.
@@ -850,13 +884,13 @@ static
 ULONG
 PhPreparePatch(
     _Inout_ PPH_PREPARE Prepare,
-    _In_ PPH_WIN_HOOK_FUNCTION Function,
+    _In_ PCPH_WIN_HOOK_FUNCTION Function,
     _In_ ULONG ShadowStackEnabled,
     _Out_ PPH_PATCH Patch
     )
 {
     PMEMORY_BASIC_INFORMATION Region = &Prepare->Code;
-    const PH_PDATA_INDEX *Pdata;
+    PCPH_PDATA_INDEX Pdata;
     PPH_SLAB Slab;
     PPH_SLOT Slot;
     PBYTE Entry;
@@ -910,7 +944,7 @@ PhPreparePatch(
     }
     Slot = &Slab->Slots[Slab->Count];
 #if PH_HOOK_ARM64
-    (void)ShadowStackEnabled;
+    UNREFERENCED_PARAMETER(ShadowStackEnabled);
     if (PhWinPlanArm64PrologueHook(Entry, Function->ByteSize, (ULONG64)Entry,
                                   (ULONG64)Slot, (ULONG64)Slot->Code, &Plan)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
@@ -932,11 +966,21 @@ PhPreparePatch(
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
 
-    Slot->Entry[0] = 0xa9bf7bf0;  // stp x16, x30, [sp, #-16]!
-    Slot->Entry[1] = 0x580000b0;  // ldr x16, [pc, #20]
-    Slot->Entry[2] = 0xd63f0200;  // blr x16
-    Slot->Entry[3] = 0xa8c17bf0;  // ldp x16, x30, [sp], #16
-    Slot->Entry[4] = 0x14000004;  // b Slot->Code
+    //
+    // Emit the entry sequence in order.
+    //
+    //     stp x16, x30, [sp, #-16]!
+    //     ldr x16, [pc, #20]
+    //     blr x16
+    //     ldp x16, x30, [sp], #16
+    //     b Slot->Code
+    //
+
+    Slot->Entry[0] = 0xa9bf7bf0;
+    Slot->Entry[1] = 0x580000b0;
+    Slot->Entry[2] = 0xd63f0200;
+    Slot->Entry[3] = 0xa8c17bf0;
+    Slot->Entry[4] = 0x14000004;
     Slot->Ordinal = Function->Ordinal;
     Slot->Thunk = (ULONG64)PhWinHookEntryThunk;
     memcpy(Slot->Code, Plan.RelocatedCode, Plan.RelocatedBytes);
@@ -1137,7 +1181,7 @@ PhSuspend(
 static
 BOOL
 PhHasRip(
-    _In_ PVOID Start,
+    _In_ PCVOID Start,
     _In_ SIZE_T Length
     )
 {
@@ -1277,6 +1321,7 @@ typedef struct _PH_PATCH_PAGE {
     SIZE_T Size;
     DWORD Protection;
 } PH_PATCH_PAGE, *PPH_PATCH_PAGE;
+typedef const PH_PATCH_PAGE *PCPH_PATCH_PAGE;
 
 static
 VOID
@@ -1308,8 +1353,8 @@ PhExchangePatch(
     )
 {
     PBYTE Address;
-    PBYTE Expected;
-    PBYTE Source;
+    PCBYTE Expected;
+    PCBYTE Source;
     PLONG64 Words;
     LONG64 Before[2];
     LONG64 After[2];
@@ -1359,7 +1404,7 @@ PhExchangePatch(
     return Success;
 }
 
-int32_t
+LONG
 PhInstallPatches(
     _Inout_ PPH_WIN_CONTROL Control
     )
@@ -1369,7 +1414,7 @@ PhInstallPatches(
     ULONG Attempt;
     DWORD Old;
     PPH_WIN_HOOK_STATUS Status;
-    PPH_WIN_HOOK_FUNCTION Functions;
+    PCPH_WIN_HOOK_FUNCTION Functions;
     PPH_PATCH Patch;
     PPH_SLAB Slab;
     PIMAGE_DOS_HEADER Dos;
@@ -1392,7 +1437,7 @@ PhInstallPatches(
     PhAgentSize = Nt->OptionalHeader.SizeOfImage;
     Status = &Control->Status;
     Status->CandidateFunctions = Control->Count;
-    Functions = (PPH_WIN_HOOK_FUNCTION)(Control + 1);
+    Functions = (PCPH_WIN_HOOK_FUNCTION)(Control + 1);
     PhPatches = calloc(Control->Count, sizeof(*PhPatches));
     PhSuspended = calloc(PH_MAX_THREADS, sizeof(*PhSuspended));
     if (!PhPatches || !PhSuspended) {

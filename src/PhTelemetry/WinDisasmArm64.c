@@ -37,6 +37,7 @@ typedef struct _PH_A64_INSTRUCTION {
     uint32_t Bits;
     uint64_t Target;
 } PH_A64_INSTRUCTION, *PPH_A64_INSTRUCTION;
+typedef const PH_A64_INSTRUCTION *PCPH_A64_INSTRUCTION;
 
 static
 uint32_t
@@ -270,8 +271,12 @@ PhFarJumpArm64(
     _In_ uint64_t Target
     )
 {
-    PhWriteWord(Out, 0x58000050u);              // LDR X16, #8
-    PhWriteWord(Out + 4, 0xd61f0200u);          // BR X16
+    //
+    // LDR X16, #8 loads the target from the literal following BR X16.
+    //
+
+    PhWriteWord(Out, 0x58000050u);
+    PhWriteWord(Out + 4, 0xd61f0200u);
     PhWriteWord(Out + 8, (uint32_t)Target);
     PhWriteWord(Out + 12, (uint32_t)(Target >> 32));
     return 16;
@@ -311,7 +316,11 @@ PhExpandLiteral(
     uint32_t Op;
 
     if (Opc == 3) {
-        PhWriteWord(Out, PH_A64_NOP);           // PRFM
+        //
+        // Replace the PRFM hint with a NOP.
+        //
+
+        PhWriteWord(Out, PH_A64_NOP);
         return 4;
     }
     Op = VectorLoad ? Vector[Opc] : Integer[Opc];
@@ -366,10 +375,11 @@ PhRelocateArm64(
                 return 4;
             }
             //
-            // Three instructions plus an eight-byte literal. ADR must
-            // return past both halves of that literal.
+            // ADR X30, #20 sets the return address past all three
+            // instructions and the eight-byte literal.
             //
-            PhWriteWord(Out, 0x100000beu);      // ADR X30, #20
+
+            PhWriteWord(Out, 0x100000beu);
             return 4 + PhFarJumpArm64(Out + 4, Insn.Target);
 
         default:
@@ -426,8 +436,8 @@ PhPlanArm64(
     AvailableBytes &= ~(size_t)3;
     Start = AvailableBytes && PhIsLandingPad(PhReadWord(Code)) ? 4 : 0;
     Plan->PatchOffset = Start;
-    Plan->UsesNearBranch = PhFitsImmediate(TrampolineSlotVa - (TargetVa + Start),
-                                          26);
+    Plan->UsesNearBranch =
+        PhFitsImmediate(TrampolineSlotVa - (TargetVa + Start), 26);
     Width = Plan->UsesNearBranch ? 4 : 16;
     if (AvailableBytes < Start + Width) {
         Plan->SkipReason = PH_HOOK_SKIP_TOO_SMALL;
@@ -447,8 +457,13 @@ PhPlanArm64(
     Resume = TargetVa + Start + Width;
     for (Offset = Start; Offset < Start + Width; Offset += 4) {
         Insn = PhDecodeArm64(PhReadWord(Code + Offset), TargetVa + Offset);
-        Written += PhRelocateArm64(Insn, TrampolineBodyVa + Written,
-                                    Resume, Live, Plan->RelocatedCode + Written);
+        Written += PhRelocateArm64(
+            Insn,
+            TrampolineBodyVa + Written,
+            Resume,
+            Live,
+            Plan->RelocatedCode + Written
+        );
     }
     if (Written + 16 <= sizeof(Plan->RelocatedCode)) {
         Written += PhJumpArm64(Plan->RelocatedCode + Written,
