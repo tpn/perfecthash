@@ -23,7 +23,7 @@ ph wasm inspect hologram.phwasm</code></pre>
 </div>
 ```
 
-### How the Live Demo WebAssembly Tiers Work
+### How the Live Demo WebAssembly Tiers Work {#how-the-on-device-webassembly-tiers-work}
 
 | Execution Tier | How It Runs on Mobile & Desktop Browsers | Typical Footprint |
 | :--- | :--- | :--- |

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -633,3 +634,70 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
     )
     assert 'class="nav-link ph-nav-live-demo"' in prepared
     assert prepared.count("ph-nav-live-demo") == 1
+
+    for self_href in ("../demo/index.html", "./index.html"):
+        demo_self_page = (
+            '<head></head><header id="quarto-header"><nav class="navbar">'
+            '<a class="nav-link" href="./index.html">'
+            '<span class="menu-text">PerfectHash</span></a>'
+            f'<a class="nav-link active" href="{self_href}" aria-current="page">'
+            '<span class="menu-text">Live Demo</span></a>'
+            "</nav></header><main>"
+            '<header id="title-block-header"><h1>Live Demo</h1></header><p>body</p>'
+            "</main>"
+        )
+        demo_prepared = site._prepare_guide_html(
+            demo_self_page, Path("demo/index.html"), "https://example.org"
+        )
+        assert (
+            site._prepare_guide_html(
+                demo_prepared, Path("demo/index.html"), "https://example.org"
+            )
+            == demo_prepared
+        )
+        assert 'class="nav-link active ph-nav-live-demo"' in demo_prepared
+        assert demo_prepared.count("ph-nav-live-demo") == 1
+
+    node = shutil.which("node")
+    if node:
+        for target_rel, current_url, expected_url in [
+            (
+                "../demo/",
+                "https://example.org/benchmark/?ds=mshtml-37209#how-the-on-device-webassembly-tiers-work",
+                "https://example.org/demo/?ds=mshtml-37209#how-the-on-device-webassembly-tiers-work",
+            ),
+            (
+                "when-to-use.html#sec-when-not-to-use",
+                "https://example.org/when-not-to-use.html?lang=c#stale",
+                "https://example.org/when-to-use.html?lang=c#sec-when-not-to-use",
+            ),
+        ]:
+            js_stub = tmp_path / "redir-check.html"
+            site._write_redirect_stub(js_stub, target_rel, "Target")
+            script_match = re.search(
+                r"<script>(.*?)</script>",
+                js_stub.read_text(encoding="utf-8"),
+                flags=re.DOTALL,
+            )
+            assert script_match is not None
+            proc = subprocess.run(
+                [
+                    node,
+                    "-e",
+                    (
+                        "const u = new URL(process.argv[1]);"
+                        "let out = '';"
+                        "globalThis.location = {"
+                        "  href: u.href, search: u.search, hash: u.hash,"
+                        "  replace: (v) => { out = v; }"
+                        "};"
+                        f"{script_match[1]}\n"
+                        "process.stdout.write(out);"
+                    ),
+                    current_url,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert proc.stdout == expected_url

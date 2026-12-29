@@ -323,6 +323,12 @@ _NAV_DEMO_LINK_RE = re.compile(
     r"([^\"']*\bnav-link\b(?![^\"']*\bph-nav-live-demo\b)[^\"']*)"
     r'(["\'][^>]*\bhref=["\'](?:\./|\.\./)*demo/(?:index\.html)?["\'])'
 )
+_NAV_DEMO_SELF_LINK_RE = re.compile(
+    r'(<a\b[^>]*\bclass=["\'])'
+    r"([^\"']*\bnav-link\b(?![^\"']*\bph-nav-live-demo\b)[^\"']*)"
+    r'(["\'][^>]*\bhref=["\'](?:\./)?index\.html["\'][^>]*>\s*'
+    r'<span\b[^>]*\bclass=["\']menu-text["\'][^>]*>Live Demo</span>)'
+)
 _CALLOUT = '<div class="ph-agent-source-callout"'
 
 
@@ -385,11 +391,13 @@ def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
     if prefix:
         text = _ASSET_RE.sub(lambda m: f"{m[1]}{prefix}assets/", text)
 
-    text = _HEADER_RE.sub(
-        lambda m: _NAV_DEMO_LINK_RE.sub(r"\1\2 ph-nav-live-demo\3", m[0]),
-        text,
-        count=1,
-    )
+    def _stamp_nav_demo(header_match: re.Match[str]) -> str:
+        hdr = _NAV_DEMO_LINK_RE.sub(r"\1\2 ph-nav-live-demo\3", header_match[0])
+        if rel_html.as_posix() == "demo/index.html":
+            hdr = _NAV_DEMO_SELF_LINK_RE.sub(r"\1\2 ph-nav-live-demo\3", hdr)
+        return hdr
+
+    text = _HEADER_RE.sub(_stamp_nav_demo, text, count=1)
 
     raw = _raw_source_url(rel_html)
     base = html.escape(site_url.rstrip("/"), quote=True)
