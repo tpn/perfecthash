@@ -60,6 +60,7 @@ EXPORTS
     PhOnlineJitCreateTable128
     PhOnlineJitCreateTable128Ex
     PhOnlineJitGetDownsizePlan128
+    PhOnlineJitIndex128
     PhOnlineJitIndex128Batch
     PhOnlineJitFind128
     PhOnlineJitFind128Batch
