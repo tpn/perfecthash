@@ -616,10 +616,9 @@ html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :is(cap
   font-weight:300;
   font-size:0.96rem;
 }
-html.ph-lato body #quarto-content:not(.ph-never) .ph-hero-lead { font-size:1.22rem; line-height:1.56; }
-html.ph-lato body #quarto-content:not(.ph-never) .ph-feature-card p { font-size:1.01rem; line-height:1.54; }
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) .ph-hero-lead { font-size:1.22rem; line-height:1.56; }
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) .ph-feature-card p { font-size:1.01rem; line-height:1.54; }
 html.ph-lato body #quarto-content main :not(pre) > code:not(.sourceCode):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)),
-html.ph-lato body #quarto-content main table :not(pre) > code:not(.sourceCode):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)),
 html.ph-lato .ph-feature-card code,
 html.ph-lato .ph-candid-strip code,
 html.ph-lato .ph-agent-strip code {
