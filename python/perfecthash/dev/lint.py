@@ -13,14 +13,14 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from .._repo import _is_repo_root, resolve_repo_root
-from . import raw_cstrings, tsa
+from . import cnf, raw_cstrings, tsa
 
 LintMode = Literal["full", "staged", "paths"]
 
@@ -209,7 +209,10 @@ def _git_tracked_files(root: Path) -> list[str]:
                 "\0"
             )
             if item
-            and not any(part in tsa.PRUNED_DIR_NAMES for part in Path(item).parts)
+            and (
+                not any(part in tsa.PRUNED_DIR_NAMES for part in Path(item).parts)
+                or (cnf.is_strict(item) and cnf.is_source(item))
+            )
             and (root / item).is_file()
         )
     results: list[str] = []
@@ -235,7 +238,7 @@ def _git_index_files(root: Path) -> list[str]:
     )
 
 
-def _git_staged_files(root: Path) -> list[str]:
+def _git_staged_files(root: Path, *, added_only: bool = False) -> list[str]:
     proc = subprocess.run(
         [
             "git",
@@ -244,7 +247,8 @@ def _git_staged_files(root: Path) -> list[str]:
             "diff",
             "--cached",
             "--name-only",
-            "--diff-filter=ACMR",
+            "--diff-filter=A" if added_only else "--diff-filter=ACMR",
+            *(["--no-renames"] if added_only else []),
             "-z",
         ],
         capture_output=True,
@@ -564,6 +568,54 @@ def _check_tsa(
         ),
         details=drifted,
     )
+
+
+def _check_cnf(
+    rel_paths: Sequence[str],
+    read_bytes: Callable[[str], bytes | None],
+    *,
+    added: Set[str] = frozenset(),
+    audit: bool = False,
+) -> CheckResult:
+    details: list[str] = []
+    count = 0
+    for rel in rel_paths:
+        if not cnf.is_source(rel):
+            continue
+        if not audit and not cnf.is_strict(rel, added=rel in added):
+            continue
+        raw = read_bytes(rel)
+        if raw is None:
+            raise ValueError(f"Cannot read CNF source: {rel}")
+        count += 1
+        for issue in cnf.check_source(raw.decode("utf-8", errors="replace")):
+            details.append(f"{rel}:{issue.line}: [{issue.rule}] {issue.message}")
+    return CheckResult(
+        name="cnf",
+        ok=not details,
+        summary=f"{len(details)} violation(s) in {count} file(s) checked",
+        details=details,
+    )
+
+
+def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
+    """Audit explicit paths strictly, or check the repository policy."""
+    repo = resolve_repo_root()
+    if paths:
+        sources = set()
+        for target in paths:
+            root = target.resolve()
+            in_repo = root.is_relative_to(repo)
+            for source in cnf.sources(root):
+                if in_repo:
+                    source = source.relative_to(repo)
+                sources.add(source.as_posix())
+        return _check_cnf(
+            sorted(sources), lambda rel: (repo / rel).read_bytes(), audit=True
+        )
+    if not _is_repo_root(repo):
+        raise ValueError("Pass explicit PATHS outside a PerfectHash checkout")
+    return _check_cnf(_git_tracked_files(repo), lambda rel: (repo / rel).read_bytes())
 
 
 def _check_raw_cstrings(
@@ -1001,6 +1053,9 @@ def run_lint(
     tsa_res = _check_tsa(repo, rel_paths, read_bytes, mode=mode, fix=fix)
     if tsa_res is not None:
         checks.append(tsa_res)
+
+    added = set(_git_staged_files(repo, added_only=True)) if staged else set()
+    checks.append(_check_cnf(rel_paths, read_bytes, added=added))
 
     raw_res = _check_raw_cstrings(repo, rel_paths, read_bytes, mode=mode, fix=fix)
     if raw_res is not None:
