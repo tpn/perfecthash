@@ -185,6 +185,31 @@ fn chm_layout_defaults_and_overrides() -> Result<(), Error> {
         .create_flags(CreateFlags::FAST_RANGE | CreateFlags::NO_ASSIGNED16)
         .compile(&keys)?;
     assert_eq!(info(&full)?.IndexMask, u32::MAX);
+
+    #[cfg(perfecthash_fast_range_options)]
+    {
+        // With 32K keys, Auto uses L1 and each preset has a distinct
+        // total size. Allow for cache-line alignment and page skew.
+        use FastRangePreset::*;
+        let keys: Vec<_> = (0..32768u32).map(|i| i.wrapping_mul(2654435761)).collect();
+        let mut count = |preset| -> Result<u64, Error> {
+            let table = ctx
+                .builder()
+                .fast_range_ratios(0.5, 3.5)
+                .fast_range_preset(preset)
+                .compile(&keys)?;
+            Ok(info(&table)?.NumberOfTableElements)
+        };
+        let (auto, l1, l2, l3) = (count(Auto)?, count(L1)?, count(L2)?, count(L3)?);
+        assert_eq!(auto, l1);
+        assert!(l2 < l3 && l3 < l1);
+        let custom = ctx
+            .builder()
+            .fast_range_preset(L2)
+            .fast_range_ratios(0.5, 3.5)
+            .compile(&keys)?;
+        assert!(info(&custom)?.NumberOfTableElements >= 4 * keys.len() as u64);
+    }
     Ok(())
 }
 

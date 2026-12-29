@@ -24,3 +24,8 @@ function compile(ptr: number) {
   const descriptor = readTableDescriptor(engine.memory.buffer, ptr);
   return compileRawDogWasmJit(descriptor, engine.memory).exports;
 }
+
+async function latency() {
+  const { results } = await engine.runBenchmarkSuite({ mode: "latency" });
+  return results.map(row => row.latency?.medianNsPerLookup);
+}

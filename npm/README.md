@@ -80,8 +80,9 @@ exports `readTableDescriptor` and `compileRawDogWasmJit`. Refresh views of
 ## Build from source
 
 Run `npm test` in the repository's `npm/` directory to install and test a
-local tarball. Both `npm run build` and `npm pack` stage the two JavaScript
-modules and the core from the guide build. A fresh clone uses the copy in
-`npm/prebuilt/` so no compiler is needed. To refresh that copy after a core
-change, run `uv run ph dev build-wasm` at the repository root and copy
-`docs/guide/assets/wasm/perfecthash-core.wasm` into `npm/prebuilt/`.
+local tarball. With `tsc` on your PATH this also type-checks the consumer.
+Both `npm run build` and `npm pack` stage the JavaScript modules and the
+guide core checked into `npm/prebuilt/`. No compiler is needed to pack.
+After a core change, run `uv run ph dev build-wasm` at the repository
+root, then `npm run build -- --from-guide` in `npm/` to refresh the copy
+from `docs/guide/assets/wasm/perfecthash-core.wasm`.

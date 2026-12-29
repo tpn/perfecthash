@@ -111,3 +111,27 @@ test("public low-level exports, byte and URL overrides and invalid inputs", asyn
   await assert.rejects(buildTable([1, 2 ** 32]), RangeError);
   await assert.rejects(loadBundle(new Uint8Array(4)), /bundle/i);
 });
+
+test("scalar batches support overlapping shared views with distinct buffer handles", async () => {
+  const table = await buildTable([1, 3, 5, 7]);
+  const memory = new SharedArrayBuffer(20);
+  const input = new Uint32Array(memory, 0, 4);
+  input.set([7, 5, 3, 1]);
+  const out = new Uint32Array(structuredClone(memory), 4, 4);
+  assert.deepEqual(table.indexMany(input, out), new Uint32Array([3, 2, 1, 0]));
+  table.dispose();
+});
+
+test("each CHM layout verifies hits and rejects nonmembers after a bundle round trip", async () => {
+  await assert.rejects(buildTable(keys, { layout: "classic" }), /literal key 0/);
+  for (const layout of ["classic", "bipartite", "fastrange", "fastrange_skew"]) {
+    const members = keys.subarray(1);
+    const table = await buildTable(members, { layout });
+    const restored = await loadBundle(table.toBundle());
+    restored.compileJit();
+    for (const key of members) assert.equal(restored.lookupExact(key), table.index(key));
+    assert.equal(restored.lookupExact(0), null);
+    table.dispose();
+    restored.dispose();
+  }
+});

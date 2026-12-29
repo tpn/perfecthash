@@ -229,6 +229,8 @@ test("Full benchmark suite with AOT fixture, baselines, CSV & Markdown export", 
     mode: "both",
   });
 
+  const generic = report.results.find(row => row.id === "generic_wasm_chm01");
+  assert.ok(Number.isFinite(generic.latency.medianNsPerLookup));
   const tierIds = report.results.map((r) => r.id);
   for (const expected of [
     "aot_c_wasm",

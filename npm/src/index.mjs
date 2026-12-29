@@ -188,7 +188,9 @@ export class PerfectHashWasmTable {
       }
     } else {
       // A caller can supply overlapping subarrays, even across key widths.
-      const source = input.buffer === out.buffer ? input.slice() : input;
+      // Cloned SharedArrayBuffer handles can alias despite being distinct.
+      const alias = input.buffer === out.buffer || !(input.buffer instanceof ArrayBuffer);
+      const source = alias ? input.slice() : input;
       for (let i = 0; i < source.length; i++) out[i] = this.#lookup(source[i]);
     }
     return out;

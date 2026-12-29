@@ -230,7 +230,7 @@ export interface BenchmarkReport {
     label: string;
     checksum: number;
     throughput: { medianNsPerKey: number; gkeysPerSec: number } | null;
-    latency: { medianNsPerKey: number; mopsPerSec: number } | null;
+    latency: { medianNsPerLookup: number; mopsPerSec: number } | null;
     [field: string]: unknown;
   }>;
 }
