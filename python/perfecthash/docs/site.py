@@ -34,6 +34,7 @@ from .build_research_catalog import (
     render_research_markdown_for_llms,
     sync_research_catalog_files,
 )
+from .code_viewer import RepoCodeIndex, annotate_page_html
 from .diagrams import DIAGRAM_LLM_SUMMARIES, sync_diagram_assets
 from .research_tooltips import RESEARCH_TOOLTIPS
 from .stage_research_assets import (
@@ -346,6 +347,16 @@ _NAV_DEMO_SELF_LINK_RE = re.compile(
     r'<span\b[^>]*\bclass=["\']menu-text["\'][^>]*>Live Demo</span>)'
 )
 _CALLOUT = '<div class="ph-agent-source-callout"'
+_EXCLUDED_CODE_VIEWER_PAGES = frozenset(
+    {
+        "index.html",
+        "advisor.html",
+        "demo/index.html",
+        "benchmarks/index.html",
+        "research/index.html",
+        "blog/index.html",
+    }
+)
 
 
 def _is_guide_page(text: str, rel_html: Path) -> bool:
@@ -756,12 +767,31 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         "PerfectHash Engineering Blog",
     )
 
+    code_index = RepoCodeIndex(REPO_ROOT)
     for page in sorted(output_abs.rglob("*.html")):
+        rel_html = page.relative_to(output_abs)
         text = page.read_text(encoding="utf-8")
-        updated = _prepare_guide_html(text, page.relative_to(output_abs), site_url)
+        updated = _prepare_guide_html(text, rel_html, site_url)
+        rel_posix = rel_html.as_posix()
+        if _is_guide_page(updated, rel_html):
+            prefix = "../" * (len(rel_html.parts) - 1)
+            if rel_posix not in _EXCLUDED_CODE_VIEWER_PAGES:
+                updated, _ = annotate_page_html(
+                    updated, rel_html, code_index, asset_prefix=prefix
+                )
+            elif rel_posix == "blog/index.html":
+                css_tag = (
+                    f'<link rel="stylesheet" '
+                    f'href="{prefix}assets/ph-code-viewer.css" />'
+                )
+                if "ph-code-viewer.css" not in updated:
+                    h_pre, h_sep, h_tail = updated.partition("</head>")
+                    if h_sep:
+                        updated = f"{h_pre}{css_tag}\n{h_sep}{h_tail}"
         if updated != text:
             page.write_text(updated, encoding="utf-8")
 
+    code_index.write_bundles(output_abs)
     stage_all_research_assets(output_abs)
 
 
@@ -795,6 +825,9 @@ def check_site(output_dir: Path) -> None:
         "assets/benchmarks-data.js",
         "benchmarks/data.json",
         "assets/ph-image-lightbox.js",
+        "assets/ph-code-viewer.css",
+        "assets/ph-code-viewer.js",
+        "assets/code-viewer/manifest.json",
         "assets/ph-tooltips.css",
         "assets/ph-tooltips.js",
         "assets/ph-research.css",
@@ -1013,9 +1046,14 @@ def check_site(output_dir: Path) -> None:
             f"Broken relative links in rendered site ({len(broken)}): {sample}"
         )
 
-    # All public HTML, including the standalone viewer, exhibits and redirects.
+    # All public HTML, including viewer, exhibits, code blobs and redirects.
+    code_blob_files = sorted(
+        (output_abs / "assets" / "code-viewer" / "blobs").glob("*.json")
+    )
     public_scan_targets = [
         *all_html_files,
+        *code_blob_files,
+        output_abs / "assets" / "code-viewer" / "manifest.json",
         output_abs / "assets" / "research-data.js",
         output_abs / "assets" / "benchmarks-data.js",
         output_abs / "benchmarks" / "data.json",

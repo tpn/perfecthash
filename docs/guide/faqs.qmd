@@ -1,5 +1,6 @@
 ---
 pagetitle: "Frequently Asked Questions"
+toc-location: left
 ---
 
 :::::: {data-ph-filter-root="faqs"}
