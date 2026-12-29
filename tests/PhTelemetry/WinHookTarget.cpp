@@ -40,13 +40,16 @@ extern "C" {
     VOID PhTiny(VOID);
     ULONG PhHoldOuter(volatile LONG *Gate);
     ULONG PhHoldCached(volatile LONG *Gate);
-    extern BYTE PhHoldOuterEnd, PhHoldCachedEnd;
+    ULONG PhHoldVolatile(volatile LONG *Gate);
+    extern BYTE PhHoldOuterEnd, PhHoldCachedEnd, PhHoldVolatileEnd;
+    extern BYTE PhWaitGate, PhWaitGateEnd;
 #if defined(_M_ARM64EC)
     ULONG PhCallHome(volatile LONG *Gate);
-    extern BYTE PhHoldHome, PhHoldHomeEnd;
+    extern BYTE PhCallHomeEnd, PhHoldHome, PhHoldHomeEnd;
 #endif
     ULONG PhExerciseUnwind(VOID);
-    extern BYTE PhPushCookie, PhPopCookie, PhPushNoScope, PhFragment, PhBalanced;
+    extern BYTE PhPushCookie, PhPopCookie, PhPushNoScope, PhPushRetReg;
+    extern BYTE PhFragment, PhBalanced;
     ULONG *PhPage(VOID);
     ULONG PhTestFlags(ULONG Value);
     ULONG PhTestBit(ULONG Value);
@@ -438,13 +441,19 @@ main(
             putchar('\n');
             Reply = nullptr;
         } else if (!strcmp(Command, "wait-sites")) {
-            ReportFunction((ULONG_PTR)PhHoldCached, (ULONG_PTR)&PhHoldCachedEnd);
+            ReportFunction((ULONG_PTR)PhHoldCached,
+                           (ULONG_PTR)&PhHoldCachedEnd);
+            ReportFunction((ULONG_PTR)&PhWaitGate, (ULONG_PTR)&PhWaitGateEnd);
+            ReportFunction((ULONG_PTR)PhHoldVolatile,
+                           (ULONG_PTR)&PhHoldVolatileEnd);
 #if defined(_M_ARM64EC)
             ReportFunction((ULONG_PTR)&PhHoldHome, (ULONG_PTR)&PhHoldHomeEnd);
+            ReportFunction((ULONG_PTR)PhCallHome, (ULONG_PTR)&PhCallHomeEnd);
 #endif
             putchar('\n');
             Reply = nullptr;
         } else if ((!strcmp(Command, "nested") ||
+                    !strcmp(Command, "volatile") ||
 #if defined(_M_ARM64EC)
                     !strcmp(Command, "home") ||
 #endif
@@ -455,6 +464,8 @@ main(
 
                 if (Mode == 'c') {
                     Value = PhHoldCached(&Gate);
+                } else if (Mode == 'v') {
+                    Value = PhHoldVolatile(&Gate);
 #if defined(_M_ARM64EC)
                 } else if (Mode == 'h') {
                     Value = PhCallHome(&Gate);
@@ -474,6 +485,7 @@ main(
             ReportFunction((ULONG_PTR)&PhPushCookie, 0);
             ReportFunction((ULONG_PTR)&PhPopCookie, 0);
             ReportFunction((ULONG_PTR)&PhPushNoScope, 0);
+            ReportFunction((ULONG_PTR)&PhPushRetReg, 0);
             ReportFunction((ULONG_PTR)&PhFragment, 0);
             ReportFunction((ULONG_PTR)&PhBalanced, 0);
             putchar('\n');

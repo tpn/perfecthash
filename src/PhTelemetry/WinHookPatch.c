@@ -198,6 +198,51 @@ PhNearSlab(
 
 #if PH_HOOK_ARM64
 //
+// A caller can hold its return in X19 while a hooked callee holds a
+// different return in LR. Give each shadow depth a distinct address so
+// a register or spill identifies its owner. All pads branch directly to
+// the same exit thunk and share the protection and lifetime of the slabs.
+//
+
+ULONG64 PhArm64ExitBase;
+
+static
+BOOL
+PhPrepareArm64Exits(
+    VOID
+    )
+{
+    PPH_SLAB Slab;
+    ULONG64 Target;
+    ULONG64 Address;
+    ULONG Index;
+    ULONG Code[2];
+
+    C_ASSERT(sizeof(Code) == sizeof(ULONG64));
+    C_ASSERT(PH_SHADOW_SIZE * sizeof(Code) <= sizeof(Slab->Slots));
+
+    Target = (ULONG64)PhWinHookExitThunk;
+    Slab = PhNearSlab(Target);
+    if (!Slab) {
+        return FALSE;
+    }
+    Slab->Count = (PH_SHADOW_SIZE * sizeof(Code) + sizeof(PH_SLOT) - 1) /
+                  sizeof(PH_SLOT);
+    PhArm64ExitBase = (ULONG64)Slab->Slots;
+    for (Index = 0; Index < PH_SHADOW_SIZE; Index++) {
+        Address = PhArm64ExitBase + Index * sizeof(Code);
+        if (!PhReachable(Address + 4, Target)) {
+            return FALSE;
+        }
+        Code[0] = 0xd503245f;  // BTI c
+        Code[1] = 0x14000000 | (ULONG)(((Target - (Address + 4)) >> 2) &
+                                      0x03ffffff);
+        memcpy((PVOID)Address, Code, sizeof(Code));
+    }
+    return TRUE;
+}
+
+//
 // Unwind codes are variable length, but each operation before end describes
 // one instruction. Track the SP adjustment separately from instruction bytes.
 // An epilog can share a suffix of another sequence, including its end.
@@ -406,8 +451,8 @@ PhUnwindPrefixArm64(
         Count = min(ByteSize / 4, Header & 0x3ffff);
         for (Index = 0; Index < Count; Index++) {
             Instruction = ((PULONG)Entry)[Index];
-            if (Instruction == 0xd65f03c0 || Instruction == 0xd65f0bff ||
-                Instruction == 0xd65f0fff) {
+            if ((Instruction & 0xfffffc1f) == 0xd65f0000 ||
+                Instruction == 0xd65f0bff || Instruction == 0xd65f0fff) {
                 return FALSE;
             }
         }
@@ -953,6 +998,11 @@ PhInstallPatches(
     if (!PhPatches || !PhSuspended) {
         return PH_TELEMETRY_NO_MEMORY;
     }
+#if PH_HOOK_ARM64
+    if (!PhPrepareArm64Exits()) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+#endif
     for (Index = 0; Index < Control->Count; Index++) {
         Reason = PhPreparePatch(&Functions[Index], Control->ShadowStackEnabled,
                                 &PhPatches[PhPatchCount]);

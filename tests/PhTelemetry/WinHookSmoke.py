@@ -140,22 +140,33 @@ def exercise(target: Path, agent: Path) -> None:
                     frequency = int(send("frequency"))
                     check(frequency > 0 and status.tsc_frequency == frequency, status)
                 send("release", "released")
-                # Stop while the only return address is cached in x19 or
-                # spilled to the outermost EC caller's home space.
-                waits = sites("wait-sites")
-                check(len(waits) == (2 if target.stem.endswith("Ec") else 1), waits)
-                for entry, size, index in waits:
+
+                def check_wait(command: str, *targets: tuple[int, int, int]) -> None:
+                    hooks = [
+                        (start, size, i) for i, (start, size, _) in enumerate(targets)
+                    ]
                     with telemetry.start_win_live_hook_capture(
                         child.pid,
-                        [(entry, size, 0)],
+                        hooks,
                         agent_path=agent,
                         granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT,
                     ) as blocked:
-                        send(("cached", "home")[index], "held")
+                        send(command, "held")
                         status = blocked.poll()
-                        check(status.counts == (1,), status)
+                        check(status.counts == (1,) * len(hooks), status)
                         check(not blocked.read_durations(), status)
                     send("release", "released")
+
+                # Stop with a cached or spilled LR. In the nested cases,
+                # each frame must resume at its own return address.
+                cached, gate, volatile, *ec = sites("wait-sites")
+                check_wait("cached", cached)
+                check_wait("cached", cached, gate)
+                check_wait("volatile", volatile)
+                if target.stem.endswith("Ec"):
+                    home, caller = ec
+                    check_wait("home", home)
+                    check_wait("home", home, caller)
 
                 # The unbalanced helpers and chained fragment must stay
                 # unpatched. Only the balanced function should be timed.
@@ -170,11 +181,11 @@ def exercise(target: Path, agent: Path) -> None:
                     skipped = status.skipped_counts[
                         telemetry.HOOK_SKIP_UNSUPPORTED_INSN
                     ]
-                    check(skipped == 4, status)
+                    check(skipped == 5, status)
                     send("unwind", "ok")
                     status = unwind.poll()
-                    check(status.counts == (0, 0, 0, 0, 1), status)
-                    check(set(unwind.read_durations()) == {4}, status)
+                    check(status.counts == (0, 0, 0, 0, 0, 1), status)
+                    check(set(unwind.read_durations()) == {5}, status)
 
                 with telemetry.start_win_live_hook_capture(
                     child.pid, sites("extra"), agent_path=agent

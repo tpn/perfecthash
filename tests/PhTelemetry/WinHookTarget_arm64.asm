@@ -97,24 +97,42 @@ Waiting yield
         stp     x19, xzr, [sp, #-16]!
         mov     x19, x30
         bl      WaitGate
+        add     w0, w0, #1
         mov     x30, x19
         ldr     x19, [sp], #16
         ret
         ENDP
         MARK PhHoldCachedEnd
 
+; Keep both LR and a volatile copy live, then return via the copy.
+
+        PH_FUNCTION PhHoldVolatile
+        mov     x9, x30
+        mov     w1, #1
+        stlr    w1, [x0]
+Spin    yield
+        ldar    w1, [x0]
+        cmp     w1, #2
+        bne     Spin
+        mov     w0, #29
+        ret     x9
+        ENDP
+        MARK PhHoldVolatileEnd
+
         IF :DEF:PH_EC
-; Reserve the caller's home space explicitly. Hook only the inner
-; function, whose live return address occupies the last home slot.
+; Reserve the caller's home space explicitly. The inner function's
+; return address occupies the last home slot.
 
         PH_FUNCTION PhCallHome
         sub     sp, sp, #48
         stp     x29, x30, [sp, #32]
         bl      HoldHome
+        add     w0, w0, #1
         ldp     x29, x30, [sp, #32]
         add     sp, sp, #48
         ret
         ENDP
+        MARK PhCallHomeEnd
         MARK PhHoldHome
 HoldHome
         str     x30, [sp, #24]
@@ -127,6 +145,7 @@ HoldHome
 ; A store to the monitored gate wakes WFE. Check first so an early
 ; release is observed even if the store preceded the exclusive load.
 
+        MARK PhWaitGate
 WaitGate
         mov     w1, #1
         stlr    w1, [x0]
@@ -136,8 +155,9 @@ Await   ldaxr   w1, [x0]
         wfe
         b       Await
 Ready   clrex
-        mov     w0, #29
+        mov     w0, #28                 ; Caller must add one before returning
         ret
+        MARK PhWaitGateEnd
 
         PH_FUNCTION PhPage
         adrp    x0, PhDataLabel
@@ -261,6 +281,8 @@ Echo    nop
         bl      PopCookie
         bl      PushNoScope
         bl      PopCookie
+        bl      PushRetReg
+        bl      PopCookie
         bl      Balanced
         b       Fragment
         ENDP
@@ -278,6 +300,11 @@ PopCookie
 PushNoScope
         sub     sp, sp, #16
         ret
+        MARK PhPushRetReg
+PushRetReg
+        sub     sp, sp, #16
+        mov     x9, x30
+        ret     x9
         MARK PhFragment
 Fragment
         ldp     x29, x30, [sp], #16
@@ -308,6 +335,7 @@ Fault   ldr     w0, [x0]
         RUNTIME_ENTRY PushCookie, PushInfo
         RUNTIME_ENTRY PopCookie, PopInfo
         RUNTIME_ENTRY PushNoScope, NoScopeInfo
+        RUNTIME_ENTRY PushRetReg, RetRegInfo
         RUNTIME_ENTRY Fragment, FragmentInfo
         RUNTIME_ENTRY Balanced, BalancedInfo
         RUNTIME_ENTRY Fault, Unwind
@@ -322,6 +350,9 @@ PopInfo
         DCD     0xe4ec01e4             ; end / alloc_s 16, clear flag, end
 NoScopeInfo
         DCD     0x08000002             ; RET without an epilogue scope
+        DCD     0xe3e3e401
+RetRegInfo
+        DCD     0x08000003             ; RET x9 without an epilogue scope
         DCD     0xe3e3e401
 FragmentInfo
         DCD     0x08600002
