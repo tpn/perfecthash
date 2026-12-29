@@ -88,7 +88,7 @@ static PPH_PATCH PhPatches;
 static ULONG PhPatchCount;
 static PPH_SUSPENDED PhSuspended;
 static ULONG PhSuspendedCount;
-static ULONG PhAgentSize;
+ULONG PhAgentSize;
 static volatile LONG PhArmed;
 
 static
@@ -205,7 +205,6 @@ PhNearSlab(
 //
 
 ULONG64 PhArm64ExitBase;
-static BOOL PhSignedReturns;
 
 static
 BOOL
@@ -323,20 +322,11 @@ PhWalkArm64Unwind(
             if (First & 0x20) {
                 *Stack += ((Second & 63) + 1) * 16;
             }
-        } else if (Op == 0xfc) {
-            //
-            // pac_sign_lr describes one instruction. When signing is
-            // enabled we cannot restore a signed spill by address.
-            //
-
-            if (PhSignedReturns) {
-                return FALSE;
-            }
-        } else if (Op != 0xe3 && Op != 0xe6) {
+        } else if (Op != 0xe3 && Op != 0xe6 && Op != 0xfc) {
             //
             // Reject end_c fragments, clear_unwound_to_call, special
-            // frames and unknown operations. nop and save_next have
-            // no stack effect.
+            // frames and unknown operations. Accept nop, save_next and
+            // pac_sign_lr as single instructions with no stack effect.
             //
 
             return FALSE;
@@ -462,7 +452,15 @@ PhUnwindPrefixArm64(
         Count = min(ByteSize / 4, Header & 0x3ffff);
         for (Index = 0; Index < Count; Index++) {
             Instruction = ((PULONG)Entry)[Index];
-            if ((Instruction & 0xfffffc1f) == 0xd65f0000 ||
+            //
+            // A direct branch can reach a shared return outside this
+            // record. Compute its instruction index modulo 26 bits so
+            // backward branches within the record remain valid.
+            //
+
+            if (((Instruction & 0xfc000000) == 0x14000000 &&
+                 ((Index + Instruction) & 0x03ffffff) >= Count) ||
+                (Instruction & 0xfffffc1f) == 0xd65f0000 ||
                 (Instruction & 0xfffffc1f) == 0xd61f0000 ||
                 Instruction == 0xd65f0bff || Instruction == 0xd65f0fff) {
                 return FALSE;
@@ -992,9 +990,6 @@ PhInstallPatches(
     PPH_SLAB Slab;
     PIMAGE_DOS_HEADER Dos;
     PIMAGE_NT_HEADERS Nt;
-#if PH_HOOK_ARM64
-    PROCESS_MITIGATION_USER_POINTER_AUTH_POLICY Policy;
-#endif
 
     PhNextThread = (PPH_GET_NEXT_THREAD)GetProcAddress(
         GetModuleHandleW(L"ntdll.dll"), "NtGetNextThread"
@@ -1014,10 +1009,6 @@ PhInstallPatches(
         return PH_TELEMETRY_NO_MEMORY;
     }
 #if PH_HOOK_ARM64
-    PhSignedReturns = !GetProcessMitigationPolicy(GetCurrentProcess(),
-                                                   ProcessUserPointerAuthPolicy,
-                                                   &Policy, sizeof(Policy)) ||
-                      Policy.EnablePointerAuthUserIp;
     if (!PhPrepareArm64Exits()) {
         return PH_TELEMETRY_NO_MEMORY;
     }

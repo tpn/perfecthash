@@ -18,6 +18,8 @@ Abstract:
 
 #if PH_HOOK_ARM64
 extern ULONG64 PhArm64ExitBase;
+extern ULONG PhAgentSize;
+static ULONG64 PhMaxUserAddress;
 #endif
 
 HMODULE PhAgentModule;
@@ -288,6 +290,11 @@ PhWinHookLeave(
 
 #if PH_HOOK_ARM64
 
+typedef struct _PH_ARM64_RETURNS {
+    BOOLEAN Found[PH_SHADOW_SIZE];
+    BOOLEAN Ambiguous;
+} PH_ARM64_RETURNS, *PPH_ARM64_RETURNS;
+
 //
 // Identify the physical return by its depth-specific exit address. A
 // nested callee can preserve an outer return in a register or spill it in
@@ -299,7 +306,7 @@ BOOL
 PhRestoreArm64Slot(
     _In_ PPH_WIN_THREAD Thread,
     _Inout_ PULONG64 Slot,
-    _Inout_updates_(PH_SHADOW_SIZE) PBOOLEAN Found,
+    _Inout_ PPH_ARM64_RETURNS Returns,
     _In_ BOOL Apply
     )
 {
@@ -308,15 +315,28 @@ PhRestoreArm64Slot(
     PPH_SHADOW_FRAME Frame;
 
     Offset = *Slot - PhArm64ExitBase;
-    if ((Offset & 7) || Offset / 8 >= Thread->Depth) {
+    if ((Offset & 7) || (ULONG)Offset / 8 >= Thread->Depth) {
+        return FALSE;
+    }
+    if (Offset != (ULONG)Offset) {
+        //
+        // A tail callee can sign the pad even when the selected entry
+        // has no signing instruction. A low word match is insufficient
+        // to rewrite a pointer. Defer detach even if an unsigned copy
+        // elsewhere would otherwise satisfy the frame check.
+        //
+
+        if (*Slot > PhMaxUserAddress) {
+            Returns->Ambiguous = TRUE;
+        }
         return FALSE;
     }
     Index = (ULONG)(Offset / 8);
     Frame = &Thread->Frames[Index];
-    Found[Index] = TRUE;
+    Returns->Found[Index] = TRUE;
     while (Index && Frame->CallerSp == Frame[-1].CallerSp &&
            Frame->OrigReturnAddr == PhArm64ExitBase + (Index - 1) * 8) {
-        Found[--Index] = TRUE;
+        Returns->Found[--Index] = TRUE;
         Frame--;
     }
     if (Apply) {
@@ -336,7 +356,7 @@ BOOL
 PhRestoreArm64Registers(
     _In_ PPH_WIN_THREAD Thread,
     _Inout_ PCONTEXT Context,
-    _Inout_updates_(PH_SHADOW_SIZE) PBOOLEAN Found
+    _Inout_ PPH_ARM64_RETURNS Returns
     )
 {
     ULONG Index;
@@ -361,10 +381,10 @@ PhRestoreArm64Registers(
     ULONG VectorBytes = sizeof(Context->V);
 #endif
 
-    Changed = PhRestoreArm64Slot(Thread, &PH_CONTEXT_LR(Context), Found, TRUE);
+    Changed = PhRestoreArm64Slot(Thread, &PH_CONTEXT_LR(Context), Returns, TRUE);
 #if defined(_M_ARM64EC)
     for (Index = 0; Index < ARRAYSIZE(Registers); Index++) {
-        Changed |= PhRestoreArm64Slot(Thread, Registers[Index], Found, TRUE);
+        Changed |= PhRestoreArm64Slot(Thread, Registers[Index], Returns, TRUE);
     }
     //
     // X16 and X17 are split across the high words of x87 registers.
@@ -375,7 +395,7 @@ PhRestoreArm64Registers(
         for (Part = 0; Part < 4; Part++) {
             Value |= (ULONG64)*Split[Index][Part] << (Part * 16);
         }
-        if (PhRestoreArm64Slot(Thread, &Value, Found, TRUE)) {
+        if (PhRestoreArm64Slot(Thread, &Value, Returns, TRUE)) {
             for (Part = 0; Part < 4; Part++) {
                 *Split[Index][Part] = (USHORT)(Value >> (Part * 16));
             }
@@ -385,7 +405,7 @@ PhRestoreArm64Registers(
 #else
     for (Index = 0; Index <= 28; Index++) {
         if (Index != 18) {
-            Changed |= PhRestoreArm64Slot(Thread, &Context->X[Index], Found,
+            Changed |= PhRestoreArm64Slot(Thread, &Context->X[Index], Returns,
                                           TRUE);
         }
     }
@@ -397,7 +417,7 @@ PhRestoreArm64Registers(
 
     for (Index = 0; Index < VectorBytes; Index += sizeof(Value)) {
         memcpy(&Value, Vectors + Index, sizeof(Value));
-        if (PhRestoreArm64Slot(Thread, &Value, Found, TRUE)) {
+        if (PhRestoreArm64Slot(Thread, &Value, Returns, TRUE)) {
             memcpy(Vectors + Index, &Value, sizeof(Value));
             Changed = TRUE;
         }
@@ -413,27 +433,42 @@ PhRestoreFrames(
     )
 {
     PNT_TIB Tib;
-    CONTEXT Suspended;
-    PCONTEXT Context;
+    CONTEXT Local;
+    PCONTEXT Context = &Local;
     ULONG Depth;
     ULONG Index;
     ULONG64 Lo;
     ULONG64 Hi;
     PULONG64 Slot;
-    BOOLEAN Found[PH_SHADOW_SIZE] = { 0 };
+    PH_ARM64_RETURNS Returns = { 0 };
     BOOL Changed;
 
     Depth = Thread->Depth;
     if (!Depth) {
         return TRUE;
     }
+    if (ExceptionContext) {
+        ULONG64 Pc;
+
+        //
+        // A continuable exception can interrupt any instruction of a
+        // return pad or thunk. Keep its shadow frames intact so it can
+        // finish normally. Detach already waits for such continuations.
+        //
+
+        Pc = PH_CONTEXT_PC(ExceptionContext);
+        if (Pc - (ULONG64)PhAgentModule < PhAgentSize ||
+            Pc - PhArm64ExitBase < PH_SHADOW_SIZE * 8) {
+            return FALSE;
+        }
+    }
     Tib = Thread->Tib;
     if (Tib->StackBase != Thread->StackBase) {
         return FALSE;
     }
-    Context = ExceptionContext;
-    if (!Context) {
-        Context = &Suspended;
+    if (ExceptionContext) {
+        Local = *ExceptionContext;
+    } else {
         Context->ContextFlags = CONTEXT_FULL;
         if (!GetThreadContext(Thread->Handle, Context)) {
             return FALSE;
@@ -459,36 +494,26 @@ PhRestoreFrames(
     Hi += 32;
 #endif
     Hi = min(Hi, (ULONG64)Tib->StackBase);
-    Changed = PhRestoreArm64Registers(Thread, Context, Found);
+    //
+    // Validate both the context and the stack before changing either.
+    // A retry must see the original stack and the full shadow depth.
+    //
+
+    Changed = PhRestoreArm64Registers(Thread, Context, &Returns);
+    for (Slot = (PULONG64)Lo; (ULONG64)Slot < Hi; Slot++) {
+        PhRestoreArm64Slot(Thread, Slot, &Returns, FALSE);
+    }
+    if (Returns.Ambiguous) {
+        return FALSE;
+    }
     if (ExceptionContext) {
-        ULONG64 Pc;
-
-        //
-        // A single step can stop on either instruction of a return pad,
-        // or at the common thunk before its first instruction. Resume
-        // directly at the caller once we discard the shadow frames.
-        //
-
-        Pc = PH_CONTEXT_PC(Context);
-        if (Pc == (ULONG64)PhWinHookExitThunk) {
-            Pc = PhArm64ExitBase + (Depth - 1) * 8;
-        } else {
-            Pc &= ~4ull;
-        }
-        if (PhRestoreArm64Slot(Thread, &Pc, Found, TRUE)) {
-            PH_CONTEXT_PC(Context) = Pc;
+        if (Changed) {
+            *ExceptionContext = Local;
         }
     } else {
-        //
-        // Check for missing returns before committing any changes. A
-        // retry must see the original stack and the full shadow depth.
-        //
-
-        for (Slot = (PULONG64)Lo; (ULONG64)Slot < Hi; Slot++) {
-            PhRestoreArm64Slot(Thread, Slot, Found, FALSE);
-        }
         for (Index = 0; Index < Depth; Index++) {
-            if (!Found[Index] && Thread->Frames[Index].CallerSp >= Lo) {
+            if (!Returns.Found[Index] &&
+                Thread->Frames[Index].CallerSp >= Lo) {
                 return FALSE;
             }
         }
@@ -497,7 +522,7 @@ PhRestoreFrames(
         }
     }
     for (Slot = (PULONG64)Lo; (ULONG64)Slot < Hi; Slot++) {
-        PhRestoreArm64Slot(Thread, Slot, Found, TRUE);
+        PhRestoreArm64Slot(Thread, Slot, &Returns, TRUE);
     }
     Thread->Depth = 0;
     return TRUE;
@@ -859,8 +884,12 @@ PhInitialize(
     PPH_WIN_BANK Bank;
     PPH_WIN_HOOK_STATUS Status;
     PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY Policy = { 0 };
+#if PH_HOOK_ARM64
+    SYSTEM_INFO Info;
 
-#if !PH_HOOK_ARM64
+    GetSystemInfo(&Info);
+    PhMaxUserAddress = (ULONG64)Info.lpMaximumApplicationAddress;
+#else
     if (!IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE)) {
         return PH_TELEMETRY_NOT_IMPLEMENTED;
     }
