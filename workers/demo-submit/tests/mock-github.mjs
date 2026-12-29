@@ -59,10 +59,11 @@ export async function mockGitHub(format = "pkcs1") {
     const path = pathname.slice(prefix.length);
     if (method === "GET") {
       if (path === "/pulls") {
-        assert.equal(searchParams.get("state"), "open");
+        const state = searchParams.get("state");
+        assert.ok(["open", "closed"].includes(state));
         const head = searchParams.get("head");
         assert.match(head, /^tpn:wasm-submit\//);
-        return Response.json(pulls.filter(p => p.state === "open" && "tpn:" + p.head.ref === head));
+        return Response.json(pulls.filter(p => p.state === state && "tpn:" + p.head.ref === head).reverse());
       }
       if (/^\/pulls\/\d+$/.test(path)) {
         return Response.json(pulls.find(p => path === "/pulls/" + p.number));
@@ -79,6 +80,12 @@ export async function mockGitHub(format = "pkcs1") {
       if (path.startsWith("/contents/data-wasm/")) {
         assert.equal(searchParams.get("ref"), main);
         return merged.length ? Response.json(merged) : missing();
+      }
+      if (path.startsWith("/commits/")) {
+        assert.equal(searchParams.get("per_page"), "100");
+        const sha = path.slice("/commits/".length);
+        const files = trees.get(commits.get(sha).tree);
+        return Response.json({sha, files: files.map(f => ({filename: f.path, sha: f.sha, status: "added"}))});
       }
       if (/^\/pulls\/\d+\/files$/.test(path)) {
         const pr = pulls.find(p => path === `/pulls/${p.number}/files`);

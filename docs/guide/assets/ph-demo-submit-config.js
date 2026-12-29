@@ -28,21 +28,41 @@ if (typeof window !== "undefined") {
     perfecthashCommit: demoWasmCommit,
   });
   window.phDemoFiles = phDemoFiles;
+  window.phDemoFallback = phDemoFallback;
 } else if (typeof DedicatedWorkerGlobalScope !== "undefined") {
   // The calibration runs in a disposable same-origin worker so the dialog
   // stays responsive and closing it can stop the work immediately.
-  self.onmessage = ({ data }) => {
+  self.onmessage = async ({ data }) => {
     const { module, keys, datasetId, chmTable, challenge, sweepTables } = data;
     try {
-      const verify = createOracle(module, { [datasetId]: keys });
-      self.postMessage(verify(datasetId, chmTable, challenge, sweepTables, true));
+      self.postMessage(await phDemoFallback(module, keys, datasetId, chmTable, challenge, sweepTables));
     } catch {
       self.postMessage({ error: "invalid_proof" });
     }
   };
 } else if (typeof module !== "undefined") {
   // The Node bundler includes these same pure functions in the Worker.
-  module.exports = { createOracle, phDemoFiles, demoWasmCommit };
+  module.exports = { createOracle, phDemoFiles, phDemoFallback, demoWasmCommit };
+}
+
+// Calibrate in the browser only. If the dedicated worker is unavailable,
+// yield between timed passes so the dialog can still cancel the operation.
+function phDemoFallback(module, keys, datasetId, chmTable, challenge, sweepTables, signal) {
+  const verify = createOracle(module, { [datasetId]: keys });
+  return verify(datasetId, chmTable, challenge, sweepTables, async run => {
+    for (let pass = 0; pass < 16; pass++) {
+      if (signal) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        signal.throwIfAborted();
+      }
+      const start = performance.now();
+      let count = 0;
+      do {
+        if (++count > 4096) throw new Error("Calibration clock stalled");
+        run();
+      } while (performance.now() - start < 16);
+    }
+  });
 }
 
 function createOracle(module, datasets, catalog = null) {
@@ -127,18 +147,9 @@ function createOracle(module, datasets, catalog = null) {
     const queryChecksum = E.PhWasmBenchThroughput32(ptr, queries, 1024, 1) >>> 0;
     const view = new Uint32Array(E.memory.buffer, keys, n);
     const probeSlots = probeIndices.map(i => E.PhWasmLookup32(ptr, view[i]) >>> 0);
-    if (calibrate) {
-      // Browser only. Time sixteen passes on the live challenge ring.
-      for (let pass = 0; pass < 16; pass++) {
-        const start = performance.now();
-        let count = 0;
-        do {
-          check(++count <= 4096);
-          E.PhWasmBenchThroughput32(ptr, queries, 1024, 64);
-        } while (performance.now() - start < 16);
-      }
-    }
-    return { queryChecksum, probeSlots };
+    const proof = { queryChecksum, probeSlots };
+    if (!calibrate) return proof;
+    return calibrate(() => E.PhWasmBenchThroughput32(ptr, queries, 1024, 64)).then(() => proof);
   };
 }
 
@@ -256,11 +267,11 @@ function phDemoFiles(data, user, ua) {
       const aot = tier === "AOT_WASM_SIMD128";
       requireValue(t && g === graph && b === String(t.bits) && size === String(t.elements) &&
         (simd || aot || tier === "Generic_WASM_Chm01" || tier === "RawDog_WASM_Scalar") &&
-        (!simd || (d.simd128 && !dependent)) && width === (simd || aot ? "4" : "1") &&
-        isa === (simd || (aot && d.simd128) ? "wasm-simd128" : "wasm32"));
+        (!simd || !dependent) && (!(simd || aot) || d.simd128) &&
+        width === (simd || aot ? "4" : "1") && isa === (simd || aot ? "wasm-simd128" : "wasm32"));
       if (!dependent) measured.add(hash);
     }
-    requireValue(/^[1-9]\d{0,2}$/.test(samples) && +samples >= 7 &&
+    requireValue(samples === (configuration.presetId === "standard" ? "7" : "9") &&
       /^[1-9]\d{0,9}$/.test(queries) && +queries >= 256 && +queries <= 0xffffffff);
     const metrics = row.slice(10);
     requireValue(metrics.every(x => /^\d{1,8}(?:\.\d{1,9})?$/.test(x) && +x > 0), "invalid_timing");
@@ -269,7 +280,13 @@ function phDemoFiles(data, user, ua) {
     const floor = dependent ? (tier === "Baseline_WASM_BinarySearch" ? 2.50 : 0.55) : 0.20;
     requireValue(ns >= floor && ns <= 50000 && min <= q1 && q1 <= ns &&
       ns <= q3 * 1.001 && Math.abs(rate - 1 / ns) <= 0.015, "invalid_timing");
-    csv.push([d.display, d.os, dataset.id, n, ...row].join(","));
+    // Preserve SDK rounding (both columns have six fractional digits).
+    // Within the protocol tolerance, normalize any larger discrepancy so
+    // slow rows cannot publish an inflated rate alongside a valid median.
+    const rounding = 0.00000051 * (1 + 1 / (ns * ns));
+    const published = Math.abs(rate - 1 / ns) <= rounding ? row :
+      [...row.slice(0, -1), (1 / ns).toFixed(6)];
+    csv.push([d.display, d.os, dataset.id, n, ...published].join(","));
   }
   requireValue(latency && measured.has(primary) && measured.size === tables.length, "missing_rows");
   const common = {

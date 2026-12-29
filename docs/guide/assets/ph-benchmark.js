@@ -29,28 +29,42 @@
     const url = new URL(location.href);
     const fragment = new URLSearchParams(url.hash.slice(1));
     const flow = url.searchParams.get("ph_flow");
-    if (!flow && !fragment.has("ph-demo-token") && !fragment.has("ph-demo-error")) {
-      return null;
+    if (flow || fragment.has("ph-demo-token") || fragment.has("ph-demo-error")) {
+      url.hash = "";
+      url.searchParams.delete("ph_flow");
+      history.replaceState(history.state, "", url);
     }
-    url.hash = "";
-    url.searchParams.delete("ph_flow");
-    history.replaceState(history.state, "", url);
-    if (!submitConfig.enabled || !/^[0-9a-f]{32}$/.test(flow)) return null;
+    // Keep only the non-secret flow identifier across a failed SDK load.
+    // A reload must never accept a fresh token without its matching flow.
+    const pendingFlow = flow || history.state?.phDemoFlow;
+    if (!submitConfig.enabled || !/^[0-9a-f]{32}$/.test(pendingFlow)) return null;
     try {
       const pending = JSON.parse(sessionStorage.getItem(pendingKey));
-      if (pending?.flow !== flow || pending.origin !== submitConfig.workerOrigin ||
+      if (pending?.flow !== pendingFlow || pending.origin !== submitConfig.workerOrigin ||
           pending.commit !== submitConfig.perfecthashCommit || pending.until < Date.now()) {
         return null;
       }
-      sessionStorage.removeItem(pendingKey);
-      sessionToken = fragment.get("ph-demo-token") || "";
-      return { ...pending, error: fragment.get("ph-demo-error") };
+      if (flow) {
+        history.replaceState({ ...history.state, phDemoFlow: flow }, "");
+        sessionToken = fragment.get("ph-demo-token") || "";
+      }
+      return { ...pending, error: flow && fragment.get("ph-demo-error") };
     } catch {
       return null;
     }
   }
 
   const redirectedRun = takeRedirect();
+
+  function offerRestore(host) {
+    host.innerHTML = `
+      <div class="ph-bench-alert ph-bench-alert-err" role="alert">
+        The demo could not load. Your run is saved in this tab.
+        Reload to restore it. You may need to sign in again.
+      </div>
+      <button class="ph-bench-secondary-btn" type="button">Reload saved run</button>`;
+    host.querySelector("button").addEventListener("click", () => location.reload());
+  }
 
   function rendererHint() {
     // Keep only a coarse vendor hint. The full renderer can identify a device.
@@ -761,9 +775,15 @@
           syncUrlQuery();
         }
         render();
-        if (redirectedRun) openSubmission(redirectedRun);
+        if (redirectedRun) {
+          openSubmission(redirectedRun);
+          const { phDemoFlow, ...rest } = history.state || {};
+          history.replaceState(rest, "");
+          try { sessionStorage.removeItem(pendingKey); } catch { /* Storage disabled. */ }
+        }
       })
       .catch((err) => {
+        if (redirectedRun) return offerRestore(host);
         state.error = `WASM initialization error: ${err.message}`;
         render();
       });
@@ -1299,10 +1319,16 @@
         popup = null;
         try { sessionStorage.removeItem(pendingKey); } catch { /* Storage disabled. */ }
       }
+      function removeTurnstile() {
+        if (widget != null) {
+          window.turnstile.remove(widget);
+          widget = null;
+        }
+      }
       dialog.addEventListener("close", () => {
         controller.abort();
         clearPopup();
-        if (widget != null) window.turnstile.remove(widget);
+        removeTurnstile();
         dialog.remove();
       });
       dialog.showModal();
@@ -1498,24 +1524,30 @@
 
       async function liveProof(module, keys, datasetId, challenge) {
         signal.throwIfAborted();
-        const verifier = new Worker(new URL("./ph-demo-submit-config.js", currentScriptUrl));
-        let cancel;
+        const { chmTable, sweepTables } = data;
+        let verifier, cancel, proof;
         try {
-          return await new Promise((resolve, reject) => {
+          verifier = new Worker(new URL("./ph-demo-submit-config.js", currentScriptUrl));
+          proof = await new Promise((resolve, reject) => {
             cancel = () => reject(signal.reason);
             signal.addEventListener("abort", cancel, { once: true });
-            const failed = () => reject(new Error("Unable to verify the live WASM proof."));
-            verifier.onerror = verifier.onmessageerror = failed;
-            verifier.onmessage = ({ data: proof }) => proof.error ? failed() : resolve(proof);
-            verifier.postMessage({
-              module, keys, datasetId, challenge,
-              chmTable: data.chmTable, sweepTables: data.sweepTables,
-            }, [keys]);
+            verifier.onerror = verifier.onmessageerror = (event) => {
+              event.preventDefault();
+              reject(event);
+            };
+            verifier.onmessage = (event) => resolve(event.data);
+            // Keep the canonical keys available if the worker fails to start.
+            verifier.postMessage({ module, keys, datasetId, challenge, chmTable, sweepTables });
           });
+        } catch {
+          signal.throwIfAborted();
+          return window.phDemoFallback(module, keys, datasetId, chmTable, challenge, sweepTables, signal);
         } finally {
-          signal.removeEventListener("abort", cancel);
-          verifier.terminate();
+          if (cancel) signal.removeEventListener("abort", cancel);
+          verifier?.terminate();
         }
+        if (proof.error) throw new Error("Unable to verify the live WASM proof.");
+        return proof;
       }
 
       async function submit() {
@@ -1535,6 +1567,7 @@
         const digest = await crypto.subtle.digest("SHA-256", bytes);
         const previewDigest = Array.from(new Uint8Array(digest), (b) =>
           b.toString(16).padStart(2, "0")).join("");
+        signal.throwIfAborted();
         const result = await api("submit", {
           ...data, previewDigest, challengeToken: challenge.challengeToken, ...proof,
         });
@@ -1542,10 +1575,12 @@
         if (!result.prUrl?.startsWith(prefix) || !/^\d+$/.test(result.prUrl.slice(prefix.length))) {
           throw new Error("The server returned an unexpected pull request URL.");
         }
+        verification("");
         pr.href = result.prUrl;
         pr.hidden = false;
         publish.hidden = true;
         find("#phb-human").hidden = true;
+        removeTurnstile();
         status.textContent = "Verified and submitted for review.";
         pr.focus();
       }
@@ -1559,6 +1594,7 @@
           return;
         }
         busy = true;
+        const submitting = Boolean(user);
         showError("");
         updateControls();
         try {
@@ -1573,9 +1609,9 @@
           await submit();
         } catch (error) {
           fail(error);
-          if (user && !signal.aborted) {
-            token = "";
-            updateControls();
+          // Even a 401 that cleared the session may have spent the token.
+          if (submitting && !signal.aborted) {
+            verification("");
             window.turnstile.reset(widget);
           }
         }
@@ -1594,6 +1630,7 @@
       // Verification and the session request can finish in either order.
       // A model edit or a new preview must never erase a Turnstile error.
       function verification(value, message = "") {
+        if (signal.aborted || !pr.hidden) return;
         token = value;
         verificationError.textContent = message;
         verificationError.hidden = retry.hidden = !message;
@@ -1603,8 +1640,8 @@
         verification("");
         try {
           const turnstile = await loadTurnstile();
-          if (signal.aborted) return;
-          if (widget != null) turnstile.remove(widget);
+          if (signal.aborted || !pr.hidden) return;
+          removeTurnstile();
           widget = turnstile.render(find("#phb-human"), {
             sitekey: turnstileSiteKey,
             size: "flexible",
@@ -5927,6 +5964,7 @@
     initTermTooltips();
     document.querySelectorAll("[data-ph-benchmark]").forEach((host) => {
       mountBenchmarkApp(host).catch((err) => {
+        if (redirectedRun) return offerRestore(host);
         host.innerHTML = `<div class="ph-bench-alert ph-bench-alert-err">Failed initializing PerfectHash WASM Benchmark: ${escapeHtml(
           err && err.message ? err.message : String(err)
         )}</div>`;

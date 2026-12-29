@@ -79,14 +79,18 @@ for (const [id, sweep] of Object.entries(tables)) {
   });
 }
 
-test("the browser's timed calibration preserves the challenge proof", () => {
+test("the browser's timed calibration preserves the proof and can be cancelled", async () => {
   const id = "hologram-31016";
-  const client = createOracle(coreModule, { [id]: datasets[id] });
   const primary = tables[id][4];
   const expected = edge(id, primary, challenge);
   const start = performance.now();
-  assert.deepEqual(client(id, primary, challenge, [], true), expected);
+  const run = signal => shared.phDemoFallback(coreModule, datasets[id], id, primary, challenge, [], signal);
+  assert.deepEqual(await run(), expected);
   assert.ok(performance.now() - start >= 250);
+  const controller = new AbortController();
+  const pending = run(controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
 });
 
 function summarize(times) {

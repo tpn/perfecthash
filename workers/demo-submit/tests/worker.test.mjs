@@ -107,6 +107,7 @@ async function setup(t) {
     add("JSMap", "EngineHash", n, "Baseline_JS_Map");
     add("LinearProbe50", "Fibonacci", n === 31016 ? 65536 : 131072, "Baseline_WASM_FlatHash");
     add("SortedArray", "LowerBound", n, "Baseline_WASM_BinarySearch");
+    add("CompactPilot", "SplitMix64Pilot", n === 31016 ? 8616 : 10336, "CompactPilot_WASM");
     const body = {
       dataset: { id }, configuration: { presetId: "standard", layoutId: "fastrange" },
       chmTable: structuredClone(chmTable), perfecthashCommit: shared.demoWasmCommit,
@@ -264,7 +265,8 @@ test("closed schema, PII, quartiles, speed and dependent L1d traps reject before
     b => { b.device.display = "C:\\Users\\test"; }, b => { b.device.display = "Test 10.1.2.3"; },
     b => { b.device.display = "Invalid\nmodel"; }, b => { b.device.display = "../escape"; },
     b => { b.results[4][3] = "1"; },
-    b => { b.results[2].splice(0, 6, "CompactPilot", "32", "SplitMix64Pilot", "1", "latency", "CompactPilot_WASM"); b.results[2][7] = "wasm32"; },
+    b => { b.results[8][3] = "1"; }, b => { b.results[3][8] = "9"; },
+    b => { b.device.simd128 = false; b.results[0].splice(5, 2, "AOT_WASM_SIMD128", "4"); },
     b => { b.results[1][10] = "Infinity"; }, b => { b.results[0][8] = "6"; },
     b => { b.results[1][11] = "6"; }, b => { b.results[0][12] = "4"; },
     b => { b.results[1][14] = "0.3"; }, b => { b.results[0][2] = "MultiplyShiftR"; },
@@ -280,6 +282,20 @@ test("closed schema, PII, quartiles, speed and dependent L1d traps reject before
     assert.match((await rejected.json()).error, /^(invalid_report|bad_request|invalid_challenge)$/);
   }
   assert.equal(s.github.calls.length, 0);
+});
+
+test("Thorough requires nine samples and exports rates consistent with rounded medians", async t => {
+  const s = await setup(t);
+  await s.login();
+  const body = await s.report();
+  body.configuration.presetId = "thorough";
+  assert.throws(() => s.preview(body), /invalid_report/);
+  for (const row of body.results) row[8] = "9";
+  body.results[0].splice(10, 5, "0.200001", "0.2", "1", "0.1", "4.999986");
+  body.results[1].splice(10, 5, "100", "90", "110", "80", "0.024");
+  const lines = s.preview(body)["results.csv"].split("\n");
+  assert.match(lines[1], /,4\.999986$/);
+  assert.match(lines[2], /,0\.010000$/);
 });
 
 test("single-use challenge binds identity, dataset, time, exact files, table, checksum and every probe", async t => {

@@ -142,28 +142,43 @@ async function checkResubmission(git, prior, sub, files) {
     githubCheck(blob.encoding === "base64");
     return atob(blob.content);
   }
-  function hashes(csv) {
-    const rows = resultRows(csv).filter(r => !r[9].startsWith("Baseline_") &&
-      r[9] !== "CompactPilot_WASM");
-    return [...new Set(rows.map(r => r[6]))].sort().join(",");
+  function measurements(rows) {
+    // Hash, contract, tier, width and ISA identify a measurement, including
+    // optional AOT, CompactPilot and baseline rows. Timings and order can vary.
+    return rows.map(r => [r[6], ...r.slice(8, 12)].join(":")).sort().join(",");
   }
   const [json, csv] = await Promise.all([read("submission.json"), read("results.csv")]);
   const old = JSON.parse(json);
-  const fields = ["dataset_id", "preset_id", "primary_hash", "layout_id",
-    "perfecthash_commit", "browser_engine"];
-  if (fields.some(k => old[k] !== sub[k]) || hashes(csv) !== hashes(files["results.csv"])) {
+  const fields = ["dataset_id", "preset_id", "layout_id", "perfecthash_commit", "browser_engine"];
+  const rows = resultRows(csv);
+  const chm = rows.filter(r => !r[9].startsWith("Baseline_") && r[9] !== "CompactPilot_WASM");
+  // In a six-hash sweep the primary hash is an outcome of the timings.
+  if (new Set(chm.map(r => r[6])).size !== 6) fields.push("primary_hash");
+  if (fields.some(k => old[k] !== sub[k]) ||
+      measurements(rows) !== measurements(resultRows(files["results.csv"]))) {
     throw new Error("run_conflict");
   }
 }
 
 // Rebuild on current main, retaining pending runs only from the same bot-owned
 // PR. A resubmission may replace a pending run, never an already merged one.
-async function pendingEntries(git, pr, base, prefix, run, sub, files) {
+async function pendingEntries(git, {branch, pr, recoverTip, base, prefix, run}, sub, files) {
   const dirs = await git(`/contents/${prefix}?ref=${base}`, "GET", undefined, true) || [];
   const merged = new Set(dirs.map(d => d.name));
   requireOwnership(dirs.length < 1000 && !merged.has(run));
-  if (!pr) return [];
-  const changes = await git(`/pulls/${pr.number}/files?per_page=100`);
+  let changes;
+  if (pr) {
+    changes = await git(`/pulls/${pr.number}/files?per_page=100`);
+  } else if (recoverTip) {
+    // The bot wrote this tip but may have lost its response before recording
+    // a PR. Exclude deliberately closed PRs. This commit's first parent is main.
+    const head = encodeURIComponent("tpn:" + branch);
+    const closed = await git(`/pulls?state=closed&head=${head}&per_page=1`);
+    if (closed[0]?.head.sha === recoverTip) return [];
+    changes = (await git(`/commits/${recoverTip}?per_page=100`)).files;
+  } else {
+    return [];
+  }
   requireOwnership(changes.length > 0 && changes.length < 100 && changes.length % 3 === 0);
   const entries = [];
   const prior = new Map();
@@ -229,7 +244,8 @@ export async function upsert(env, files, request = fetch) {
 
     const base = gitSha((await git("/git/ref/heads/main")).object.sha);
     const main = await git(`/git/commits/${base}`);
-    const tree = await pendingEntries(git, pr, base, prefix, run, sub, files);
+    const recoverTip = owner.pr_number ? null : tip;
+    const tree = await pendingEntries(git, {branch, pr, recoverTip, base, prefix, run}, sub, files);
     const blobs = await Promise.all(runFiles.map(async file => {
       const blob = await git("/git/blobs", "POST", {content: files[file], encoding: "utf-8"});
       return {path: `${prefix}/${run}/${file}`, type: "blob", mode: "100644", sha: gitSha(blob.sha)};
@@ -253,12 +269,23 @@ export async function upsert(env, files, request = fetch) {
     `).bind(branch, tip, sha, pr?.number ?? null, uid, slug, lease).run();
     requireOwnership(saved.meta.changes === 1 && Date.now() < now + 150000);
     assertSubmitBranch(branch);
-    if (ref) {
-      await git(`/git/refs/heads/${branch}`, "PATCH", {sha, force: false});
-    } else {
-      await git("/git/refs", "POST", {ref: "refs/heads/" + branch, sha});
+    try {
+      if (ref) {
+        await git(`/git/refs/heads/${branch}`, "PATCH", {sha, force: false});
+      } else {
+        await git("/git/refs", "POST", {ref: "refs/heads/" + branch, sha});
+      }
+      written = sha;
+    } catch (error) {
+      // An earlier timed-out proposal may have won the race with this retry.
+      // Record only a proposal we recognize while still holding the lease.
+      if (owner.pending_sha && owner.pending_sha !== tip) {
+        const live = await git(`/git/ref/heads/${branch}`, "GET", undefined, true);
+        const actual = live?.object.sha;
+        if (actual === owner.pending_sha || actual === sha) written = actual;
+      }
+      throw error;
     }
-    written = sha;
     const summary = describeRun(sub, files);
     const pull = pr ? await git(`/pulls/${pr.number}`, "PATCH", summary) :
       await git("/pulls", "POST", {...summary, head: branch, base: "main"});

@@ -25,6 +25,16 @@ const files = (fields = {}) => ({
   ].join("\n"),
 });
 
+function sweepFiles() {
+  const sweep = files();
+  const row = sweep["results.csv"].split("\n")[1];
+  for (const hash of ["MultiplyShiftRX", "Mulshrolate2RX", "Mulshrolate4RX",
+    "XorShiftMultiplyRX", "MultiplyXorShiftMultiplyRX"]) {
+    sweep["results.csv"] += "\n" + row.replace("MultiplyShiftR", hash);
+  }
+  return sweep;
+}
+
 const branch = "wasm-submit/octocat--apple-iphone-16-pro";
 const run = "20261229-ios-webkit-aaaaaaaa";
 const prefix = "data-wasm/apple-iphone-16-pro/OctoCat/";
@@ -71,12 +81,7 @@ test("pending collisions keep the original tree and only a matching run can repl
   ]) {
     await assert.rejects(send(change), /run_conflict/);
   }
-  const sweep = files();
-  const row = sweep["results.csv"].split("\n")[1];
-  for (const hash of ["MultiplyShiftRX", "Mulshrolate2RX", "Mulshrolate4RX",
-    "XorShiftMultiplyRX", "MultiplyXorShiftMultiplyRX"]) {
-    sweep["results.csv"] += "\n" + row.replace("MultiplyShiftR", hash);
-  }
+  const sweep = sweepFiles();
   await assert.rejects(upsert(env, sweep, request), /run_conflict/);
   assert.equal(refs.get(branch), original);
   assert.equal(trees.size, 1);
@@ -93,6 +98,27 @@ test("pending collisions keep the original tree and only a matching run can repl
   assert.equal(reports.length, 2);
   assert.equal(reports.find(r => r.dataset_id === second.dataset_id).submitted_utc, second.submitted_utc);
   assert.equal(reports.find(r => r.dataset_id === "hologram-31016").submitted_utc, "2026-12-29T20:00:00Z");
+});
+
+test("a replacement keeps all measurements but a sweep can change winners", async t => {
+  const {env, request, send} = await setup(t);
+  const withAot = files();
+  withAot["results.csv"] += "\n" + withAot["results.csv"].split("\n")[1]
+    .replace("RawDog_WASM_SIMD128", "AOT_WASM_SIMD128");
+  await upsert(env, withAot, request);
+  await assert.rejects(send(), /run_conflict/);
+  const sweep = sweepFiles();
+  const next = files({submitted_utc: "2026-12-30T01:00:00Z"});
+  sweep["submission.json"] = next["submission.json"];
+  await upsert(env, sweep, request);
+  const [header, ...rows] = sweep["results.csv"].split("\n");
+  const changed = JSON.parse(sweep["submission.json"]);
+  changed.primary_hash = "MultiplyShiftRX";
+  sweep["submission.json"] = JSON.stringify(changed);
+  const revised = rows.reverse().map(row => row.includes(",MultiplyShiftRX,")
+    ? row.replace("1.25", "1.24") : row);
+  sweep["results.csv"] = [header, ...revised].join("\n");
+  assert.equal((await upsert(env, sweep, request)).prNumber, 42);
 });
 
 test("a maintainer advancing the branch during publication wins the ref race", async t => {
@@ -156,12 +182,47 @@ test("ref writes fail closed outside the namespace or without branch ownership",
 });
 
 test("failed GitHub PR creation can be retried without exposing the upstream error", async t => {
-  const {env, send, request, pulls} = await setup(t);
+  const {env, send, request, pulls, refs, commits, trees} = await setup(t);
   await assert.rejects(upsert(env, files(), (url, init) =>
     url.endsWith("/pulls") ? Response.json({message: "internal detail"}, {status: 500}) :
       request(url, init)), /^Error: github_unavailable$/);
-  await send();
+  const first = trees.get(commits.get(refs.get(branch)).tree);
+  await assert.rejects(send({dataset_id: "mshtml-37209"}), /run_conflict/);
+  await send({submitted_utc: "2026-12-30T01:00:00Z"});
+  const final = trees.get(commits.get(refs.get(branch)).tree);
+  assert.equal(final.length, 6);
+  assert.deepEqual(final.slice(0, 3), first);
   assert.equal(pulls.length, 1);
+});
+
+test("a deliberately closed PR is not restored after a lost PR response", async t => {
+  const {env, send, request, pulls, refs, commits, trees} = await setup(t);
+  await assert.rejects(upsert(env, files(), async (url, init) => {
+    const response = await request(url, init);
+    if (url.endsWith("/pulls")) throw new Error("lost response");
+    return response;
+  }), /lost response/);
+  pulls[0].state = "closed";
+  await send({submitted_utc: "2026-12-30T01:00:00Z"});
+  const entries = trees.get(commits.get(refs.get(branch)).tree);
+  assert.equal(entries.length, 3);
+  assert.ok(entries.every(f => !f.path.startsWith(prefix + run)));
+});
+
+test("a delayed ref update during the next write remains a recognized proposal", async t => {
+  const {env, send, request} = await setup(t);
+  await send();
+  let apply;
+  await assert.rejects(upsert(env, files(), (url, init) => {
+    if (!url.includes("/git/refs")) return request(url, init);
+    apply = () => request(url, init);
+    throw new Error("write timeout");
+  }), /write timeout/);
+  await assert.rejects(upsert(env, files(), async (url, init) => {
+    if (url.includes("/git/refs")) await apply();
+    return request(url, init);
+  }), conflict);
+  assert.equal((await send()).prNumber, 42);
 });
 
 test("a lost ref response can be retried before or after GitHub applies the write", async t => {
