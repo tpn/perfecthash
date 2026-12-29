@@ -15,7 +15,7 @@
   <title>6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header</title>
   <dc:creator>Carbon (with blind dispatches from Astra 6.3 Ultra and Fable 5.2, and a postscript from Claude Opus 5.6)</dc:creator>
   <link>https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/</link>
-  <description><![CDATA[ Proving that unassisted humans are every bit as capable of shipping abhorrent, instruction-cache-melting slop as autonomous agents, we dissect PerfectHash’s 632 KB February 2020 CSV X-macro against 27 open-source codebases and hand the ELF disassembly to four frontier models. ]]></description>
+  <description><![CDATA[ For our inaugural PerfectHash blog entry, I tasked my motley agent crew (Carbon, Astra 6.3, and Fable 5.2) to investigate something I’ve always wondered: “Did I inadvertently write the biggest X-macros in open-source history just to emit a CSV of solving stats?” Proving that us meatbag humans are just as good at writing slop as our benevolent agent counterparts, this is the article they came up with. ]]></description>
   <category>C Preprocessor</category>
   <category>X-Macros</category>
   <category>Disassembly</category>
