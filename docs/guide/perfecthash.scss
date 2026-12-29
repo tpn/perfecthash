@@ -227,13 +227,11 @@ main {
 
   .table {
     font-size: 0.91em;
-    display: block;
     max-width: 100%;
-    overflow-x: auto;
 
     code:not(.sourceCode) {
-      white-space: nowrap;
-      overflow-wrap: normal;
+      white-space: normal;
+      overflow-wrap: break-word;
     }
   }
 }
@@ -390,7 +388,7 @@ mjx-container[display="true"],
 }
 
 @media (max-width: 640px) {
-  main.content table.table {
+  main.content table.table:not(figure.quarto-float-tbl table):not(.callout-body table):not(.ph-table-scroll > table) {
     display: block;
     max-width: 100%;
     overflow-x: auto;
