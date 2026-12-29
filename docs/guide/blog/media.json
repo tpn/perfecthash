@@ -1,5 +1,40 @@
 {
   "files": {
+    "blog/live-hooking-falcon-bms/01-target-pdb-modal.png": {
+      "bytes": 2222528,
+      "mime": "image/png",
+      "sha256": "3814312b99ecfb031ba8d687f215835acb8e81a2a64db99ca3cd3b3b4ae379b9"
+    },
+    "blog/live-hooking-falcon-bms/02-live-3d-waterfall.png": {
+      "bytes": 2187151,
+      "mime": "image/png",
+      "sha256": "5f6d4d9941e431024d945eafb2b6b5cca02ae7305f03ef9e387f5a04717e9f56"
+    },
+    "blog/live-hooking-falcon-bms/03-hitch-inspector-rdtsc.png": {
+      "bytes": 2176838,
+      "mime": "image/png",
+      "sha256": "db99f0614018eb74f7fa3dc15b0356e9e5d76afc40c00b864466870dd4c62065"
+    },
+    "blog/live-hooking-falcon-bms/04-cloud-flight-zoomed-replay.png": {
+      "bytes": 1746903,
+      "mime": "image/png",
+      "sha256": "8a0f9bde0920634e16b5ea895e6150b0858d287ae8c0bc9202c4b85e37d696a9"
+    },
+    "blog/live-hooking-falcon-bms/blog-hero.png": {
+      "bytes": 2661560,
+      "mime": "image/png",
+      "sha256": "b004b7bf752c38cd89baae8a62a5bc35a68860020c377c4eee0e13613cf985ce"
+    },
+    "blog/live-hooking-falcon-bms/falcon-bms-scope-live-60fps.mp4": {
+      "bytes": 27364041,
+      "mime": "video/mp4",
+      "sha256": "e035b950ea6b517792c2c0d3a11b8d797855f659cf6f9e724d195596990ac387"
+    },
+    "blog/live-hooking-falcon-bms/video-poster.jpg": {
+      "bytes": 690893,
+      "mime": "image/jpeg",
+      "sha256": "a9ea5cf9790e57625468188182ea4ecc90dfa36a0dcc2441d4dcc8185b0e2b40"
+    },
     "blog/the-632kb-csv-x-macro/astra-signoff.mp4": {
       "bytes": 5643882,
       "mime": "video/mp4",
