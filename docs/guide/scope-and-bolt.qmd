@@ -349,7 +349,7 @@ ph scope diff before.phscope after.phscope --format json -o layout-delta.json
 | `ph scope attach [--pid PID] [OPTIONS]` | Same capture, hook, `.pdb`, display, and worker flags as `run` (capture options require `--pid`; omitting `--pid` with `--web` accepts viewer settings only and opens the `studio` picker) | Attach Windows x64 live detours (`--mode hook`), Windows thread snapshots (`auto`, `pss`), or Linux `perf` rings to an existing process. Sampling stops on target exit, `Ctrl-C`, TUI `q`, or `--duration-s` (plus browser `Unhook & Detach` for Studio captures and Windows `--mode hook` sessions), leaving the target running. |
 | `ph scope view PATH [OPTIONS]` | UI flags (defaults to `--web` on `127.0.0.1:8765`), `--headless-check` | Memory-map a `.phscope` v1 file for interactive browser/TUI scrubbing, spike inspection, and per-image order/`.fdata` downloads. |
 | `ph scope diff BEFORE AFTER [OPTIONS]` | `--format {markdown,json}`, `-o PATH`, `--ui none` (default; add `--web`, `--tui`, or `--both` for visual replay), `--headless-check` (requires a viewer and defaults to `--web`) | Align functions across two traces by `(module, symbol)` identity, print duration/page/scatter deltas, and optionally open split comparison. |
-| `ph scope summary PATH [OPTIONS]` | `--format {markdown,json}`, `--top 20` (`--top >= 1`) | Emit phase durations, lowest adjacent-cosine transitions, and highest positive `Count - PriorEma` hitch spikes across all epochs. |
+| `ph scope summary PATH [OPTIONS]` | `--format {markdown,json}`, `--top 20` (`--top >= 1`), `--symbols {qualified,signature,raw}` (defaults to `qualified`) | Emit phase durations, lowest adjacent-cosine transitions, and highest positive `Count - PriorEma` hitch spikes across all epochs. |
 
 : `ph scope` CLI subcommands and options. {#tbl-scope-cli tbl-colwidths="[24,36,40]"}
 
@@ -357,8 +357,8 @@ ph scope diff before.phscope after.phscope --format json -o layout-delta.json
 
 In the WebGL2 (`#version 300 es`, automatic RGBA8 and Canvas2D fallbacks) browser view:
 
-- Columns advance with retired epochs while 256 (up to 1,024) horizontal rows group functions by `(module_index, cluster_id, entry_va)` (`cluster` mode) or cumulative execution count (`hot` mode).
-- Clicking any column or event-strip spike queries `/api/epoch/<id>/spikes` and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive `Count - PriorEma` delta, moving standard deviation multiple (`sigma`), and spanned `4 KiB` pages. While a live controller server remains open (including after detaching in `ph scope studio` / `ph scope attach --web`) and `Entry + Exit (RDTSC)` timing has recorded returned calls, the Hitch Inspector exposes a `Count Spikes` / `Call Durations` tab toggle ranking per-function `Mean / Max`, `Total ms`, and `Calls` across the capture (fixed-target CLI sessions exit after detach, and saved `.phscope` v1 files store per-epoch counts rather than cumulative duration tables).
+- Columns advance with retired epochs while 256 (up to 1,024) horizontal rows group functions by `(module_index, cluster_id, entry_va)` (`cluster` mode) or cumulative execution count (`hot` mode), and the `Symbols` selector switches displayed C++ names across `Qualified` (`Namespace::Class::Method`, default), `Signature` (`Namespace::Class::Method(Args...)`), and `Raw` (decorated MSVC, CHPEv2 `ARM64EC` `$$h`/`#`, or Itanium `_Z` linker spellings) without altering saved `.phscope` v1 records or linker exports.
+- Clicking any column or event-strip spike queries `/api/epoch/<id>/spikes` and populates the Hitch Inspector with the formatted symbol (with full signature and raw linker spelling on hover), module, entry VA, byte size, raw count, 60-epoch prior EMA, positive `Count - PriorEma` delta, moving standard deviation multiple (`sigma`), and spanned `4 KiB` pages. While a live controller server remains open (including after detaching in `ph scope studio` / `ph scope attach --web`) and `Entry + Exit (RDTSC)` timing has recorded returned calls, the Hitch Inspector exposes a `Count Spikes` / `Call Durations` tab toggle ranking per-function `Mean / Max`, `Total ms`, and `Calls` across the capture (fixed-target CLI sessions exit after detach, and saved `.phscope` v1 files store per-epoch counts rather than cumulative duration tables).
 - The `iTLB 4 KiB` gauge tracks `ActivePages4K / IdealPackedPages4K` (`ScatterRatio`), and the export menu downloads per-module `ld.lld` (`symbols.order`), MSVC (`symbols.txt`), or `no_lbr` BOLT (`scope.fdata`) profiles.
 
 The annotated `Scope Studio` walkthrough below maps all eight controls and diagnostic panels during a live capture (click the figure or use `⛶ Fullscreen` / `Z` to inspect `1:1` native UI pixels):
@@ -385,7 +385,7 @@ The annotated `Scope Studio` walkthrough below maps all eight controls and diagn
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">4</span>
-    <div><strong>Row Grouping (<code>Hot</code> vs. <code>Module / VA</code>) &amp; <code>Log1p</code> Contrast:</strong> Orders horizontal rows by cumulative heat (<code>Top hot functions</code>) or <code>(module_index, cluster_id, entry_va)</code> layout and tunes <code>Turbo</code> / <code>Log1p</code> exposure and floor thresholds.</div>
+    <div><strong>Row Grouping, <code>Symbols</code> Mode &amp; <code>Log1p</code> Contrast:</strong> Orders horizontal rows by cumulative heat (<code>Top hot functions</code>) or <code>(module_index, cluster_id, entry_va)</code> layout, switches C++ names across <code>Qualified</code> (default), <code>Signature</code>, and <code>Raw</code>, and tunes <code>Turbo</code> / <code>Log1p</code> exposure and floor thresholds.</div>
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">5</span>
@@ -406,7 +406,7 @@ The annotated `Scope Studio` walkthrough below maps all eight controls and diagn
 </div>
 ```
 
-In interactive terminal sessions (`ph scope attach --pid ...` and `ph scope view --tui`), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (`▀`) above Braille sparklines (`total`, `spike`, `scatter`), controlled by `[p]` pause/live, `[h]`/`[l]` (or Left/Right arrows) single-epoch scrub, `[s]` sort (`spike`, `total`, `scatter`), `[c]` palette (`turbo`, `inferno`, `viridis`, `plasma`), `[e]` export order file for the busiest named module, and `[q]` quit.
+In interactive terminal sessions (`ph scope attach --pid ...` and `ph scope view --tui`), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (`▀`) above Braille sparklines (`total`, `spike`, `scatter`), controlled by `[p]` pause/live, `[h]`/`[l]` (or Left/Right arrows) single-epoch scrub, `[s]` sort (`spike`, `total`, `scatter`), `[n]` C++ symbol display mode (`qualified`, `signature`, `raw`), `[c]` palette (`turbo`, `inferno`, `viridis`, `plasma`), `[e]` export order file for the busiest named module, and `[q]` quit. `--symbol-filter` matches substrings and globs against both raw decorated symbols and demangled C++ spellings.
 
 ::: {.callout-important}
 ## Operational boundaries and measurement semantics for `ph scope`

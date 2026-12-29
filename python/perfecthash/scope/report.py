@@ -10,6 +10,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from itertools import groupby, pairwise
 
+from perfecthash.scope.demangle import SYMBOL_MODES, SymbolMode, demangle_symbol
 from perfecthash.ui.phscope_io import EpochMeta, ScopeArtifact, summarize
 
 
@@ -45,7 +46,10 @@ class _Spike:
 
 
 def _spikes(
-    trace: ScopeArtifact, epochs: Sequence[EpochMeta], top: int
+    trace: ScopeArtifact,
+    epochs: Sequence[EpochMeta],
+    top: int,
+    symbols: SymbolMode = "qualified",
 ) -> list[_Spike]:
     def candidates() -> Iterator[tuple[float, int, int, int, float]]:
         # Retaining only the winner of each epoch would miss simultaneous
@@ -71,7 +75,7 @@ def _spikes(
                 epochs[i].phase_id,
                 o,
                 trace.modules[fn.module_index].name,
-                fn.symbol,
+                demangle_symbol(fn.symbol, symbols),
                 hex(fn.entry_va),
                 count,
                 prior,
@@ -86,12 +90,20 @@ def _cell(name: str) -> str:
     return text.replace("\\", "\\\\").replace("|", "\\|")
 
 
-def summary(trace: ScopeArtifact, top: int = 20, fmt: str = "markdown") -> str:
+def summary(
+    trace: ScopeArtifact,
+    top: int = 20,
+    fmt: str = "markdown",
+    *,
+    symbols: SymbolMode = "qualified",
+) -> str:
     """Rank positive spikes and strongest adjacent shifts, including unlabeled runs."""
     if top < 1:
         raise ValueError("top must be positive")
     if fmt not in ("markdown", "json"):
         raise ValueError("expected markdown or json")
+    if symbols not in SYMBOL_MODES:
+        raise ValueError("expected qualified, signature or raw symbols")
     epochs = _epochs(trace)
     metrics = _metrics(epochs)
     phases = []
@@ -122,7 +134,7 @@ def summary(trace: ScopeArtifact, top: int = 20, fmt: str = "markdown") -> str:
         }
         for previous, i in shifts
     ]
-    spikes = _spikes(trace, epochs, top)
+    spikes = _spikes(trace, epochs, top, symbols)
     if fmt == "json":
         return json.dumps(
             {

@@ -11,7 +11,12 @@ from typing import Any
 
 import pytest
 
-from perfecthash.ui.phscope_io import generate_synthetic_phscope
+from perfecthash.ui.phscope_io import (
+    FunctionRecord,
+    ModuleRecord,
+    ScopeArtifact,
+    generate_synthetic_phscope,
+)
 from perfecthash.ui.server import ScopeLiveServer
 
 
@@ -195,3 +200,49 @@ def test_render_fallback(browser: Any, fallback: str) -> None:
             _pixels(page, "#waterfall")
         else:
             _pixels(page, "#waterfall", "Canvas2D")
+
+
+def test_symbol_demangle_selector_and_raw_export(browser: Any) -> None:
+    raw_x64 = "?executeFrameDrawList@RendererD3D11@bp@@QEAAXPEAVFrameDrawList@2@@Z"
+    raw_ec = "?GetMaterialManager@RendererD3D11@bp@@$$hUEAAPEAVIMaterialManager@2@XZ"
+    trace = ScopeArtifact(
+        [ModuleRecord(0x140000000, 0x10000, "Falcon BMS.exe")],
+        [
+            FunctionRecord(0x140001000, 96, 0, raw_x64, cluster_id=0),
+            FunctionRecord(0x140002000, 32, 0, raw_ec, cluster_id=1),
+        ],
+    )
+    trace.append_epoch({0: 10, 1: 5})
+    trace.append_epoch({0: 5000, 1: 1200}, phase_id=1)
+
+    with _viewer(browser, ScopeLiveServer(trace, mode="replay", rows=2)) as page:
+        first_title = page.locator("#spikes li:first-child strong")
+        first_title.wait_for()
+        # Default mode is Qualified, with full signature + raw symbol in tooltip.
+        assert page.input_value("#symbols") == "qualified"
+        assert first_title.inner_text() == "bp::RendererD3D11::executeFrameDrawList"
+        tip = first_title.get_attribute("title") or ""
+        assert "executeFrameDrawList(bp::FrameDrawList*)" in tip
+        assert raw_x64 in tip
+
+        page.locator("#waterfall").hover(position={"x": 20, "y": 4})
+        assert "bp::RendererD3D11::executeFrameDrawList" in page.inner_text("#readout")
+
+        # Switch to Signature and Raw in place without reloading.
+        page.select_option("#symbols", "signature")
+        assert (
+            first_title.inner_text()
+            == "bp::RendererD3D11::executeFrameDrawList(bp::FrameDrawList*)"
+        )
+        assert "executeFrameDrawList(bp::FrameDrawList*)" in page.inner_text("#readout")
+
+        page.select_option("#symbols", "raw")
+        assert first_title.inner_text() == raw_x64
+        assert raw_x64 in page.inner_text("#readout")
+
+        # Linker order exports remain raw regardless of active display mode.
+        page.select_option("#symbols", "qualified")
+        with page.expect_download() as download:
+            page.click('[data-format="msvc"]')
+        exported = Path(download.value.path()).read_text().splitlines()
+        assert exported == [raw_x64, raw_ec]

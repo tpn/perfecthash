@@ -17,6 +17,7 @@ from types import MappingProxyType, TracebackType
 from typing import Self
 
 from perfecthash._freethreading import ParallelChunkExecutor
+from perfecthash.scope.demangle import SymbolMode, describe_symbol
 
 PH_SCOPE_HEADER = struct.Struct("<8sIIQIIIIQQQQQQII32s")
 PH_SCOPE_MODULE_RECORD = struct.Struct("<QQIIII")
@@ -278,6 +279,24 @@ class BandLayout:
 
     row_labels: tuple[str, ...]
     _bands: tuple[int, ...] | Mapping[int, int]
+    _qualified_labels: tuple[str, ...] = ()
+    _signature_labels: tuple[str, ...] = ()
+
+    def labels(self, mode: SymbolMode = "raw") -> tuple[str, ...]:
+        if mode == "qualified":
+            return self._qualified_labels or self.row_labels
+        if mode == "signature":
+            return self._signature_labels or self.row_labels
+        if mode == "raw":
+            return self.row_labels
+        raise ValueError(f"unknown symbol display mode: {mode!r}")
+
+    def labels_by_mode(self) -> dict[str, tuple[str, ...]]:
+        return {
+            "qualified": self.labels("qualified"),
+            "signature": self.labels("signature"),
+            "raw": self.row_labels,
+        }
 
     def column(self, epoch: _Epoch) -> tuple[float, ...]:
         values = [0.0] * len(self.row_labels)
@@ -302,6 +321,8 @@ def _bands(
     if rows < 1:
         raise ValueError("rows must be positive")
     labels = [""] * rows
+    qualified = [""] * rows
+    signatures = [""] * rows
     if totals is not None:
         hot = heapq.nsmallest(rows, totals, key=lambda o: (-totals[o], o))
         for ordinal in range(len(functions)):
@@ -310,9 +331,15 @@ def _bands(
             if ordinal not in totals:
                 hot.append(ordinal)
         for row, o in enumerate(hot):
-            labels[row] = functions[o].symbol
+            info = describe_symbol(functions[o].symbol)
+            labels[row] = info.raw
+            qualified[row] = info.qualified
+            signatures[row] = info.signature
         return BandLayout(
-            tuple(labels), MappingProxyType({o: r for r, o in enumerate(hot)})
+            tuple(labels),
+            MappingProxyType({o: r for r, o in enumerate(hot)}),
+            tuple(qualified),
+            tuple(signatures),
         )
 
     def key(o: int) -> tuple[int, int, int]:
@@ -336,9 +363,15 @@ def _bands(
             label += f" · clusters {first.cluster_id}-{last.cluster_id}"
         else:
             label += f" · cluster {first.cluster_id}"
-        members = first.symbol if hi - lo == 1 else f"{hi-lo} functions"
-        labels[row] = f"{label} · {members}"
-    return BandLayout(tuple(labels), tuple(bands))
+        if hi - lo == 1:
+            info = describe_symbol(first.symbol)
+            labels[row] = f"{label} · {info.raw}"
+            qualified[row] = f"{label} · {info.qualified}"
+            signatures[row] = f"{label} · {info.signature}"
+        else:
+            members = f"{hi-lo} functions"
+            labels[row] = qualified[row] = signatures[row] = f"{label} · {members}"
+    return BandLayout(tuple(labels), tuple(bands), tuple(qualified), tuple(signatures))
 
 
 def _totals(
@@ -600,8 +633,14 @@ class ScopeArtifact:
             self._cluster = layout
         return layout
 
-    def row_labels(self, rows: int, grouping: str = "cluster") -> tuple[str, ...]:
-        return self.layout(rows, grouping).row_labels
+    def row_labels(
+        self,
+        rows: int,
+        grouping: str = "cluster",
+        *,
+        symbols: SymbolMode = "raw",
+    ) -> tuple[str, ...]:
+        return self.layout(rows, grouping).labels(symbols)
 
     def waterfall(
         self,
@@ -922,6 +961,7 @@ class ScopeDiffReport:
     row_labels: tuple[str, ...]
     before_matrix: Matrix
     after_matrix: Matrix
+    row_labels_by_mode: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
 def diff_phscope(
@@ -966,10 +1006,17 @@ def diff_phscope(
     a = _bands(modules, functions, rows, totals)
     if isinstance(a._bands, tuple):
         after_bands = tuple(a._bands[o] for o in alignment)
-        b = BandLayout(a.row_labels, after_bands)
+        b = BandLayout(
+            a.row_labels, after_bands, a._qualified_labels, a._signature_labels
+        )
     else:
         hot = {i: a._bands[o] for i, o in enumerate(alignment) if o in a._bands}
-        b = BandLayout(a.row_labels, MappingProxyType(hot))
+        b = BandLayout(
+            a.row_labels,
+            MappingProxyType(hot),
+            a._qualified_labels,
+            a._signature_labels,
+        )
     phase_delta: dict[int, int] = {}
     for frames, sign in ((left, -1), (right, 1)):
         for frame in frames:
@@ -988,6 +1035,7 @@ def diff_phscope(
         a.row_labels,
         before.waterfall(rows, end=len(left), executor=executor, layout=a),
         after.waterfall(rows, end=len(right), executor=executor, layout=b),
+        MappingProxyType(a.labels_by_mode()),
     )
 
 

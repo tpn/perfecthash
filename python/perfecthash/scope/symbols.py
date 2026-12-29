@@ -24,6 +24,7 @@ from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord
 
 from ._elf import ElfImage, ElfLayout
 from ._pe import PeImage, loaded_images
+from .demangle import describe_symbol
 
 
 @dataclass(frozen=True, slots=True)
@@ -461,6 +462,34 @@ def _load(
     )
 
 
+def _matches_symbol_filter(
+    symbol: str,
+    *,
+    pattern: str,
+    literal: str,
+    substring: bool,
+) -> bool:
+    if not symbol:
+        return False
+    raw = symbol.casefold()
+    if substring:
+        if literal in raw:
+            return True
+    elif pattern in raw or fnmatchcase(raw, pattern):
+        return True
+    info = describe_symbol(symbol)
+    for candidate in (info.qualified, info.signature):
+        if candidate == symbol:
+            continue
+        folded = candidate.casefold()
+        if substring:
+            if literal in folded:
+                return True
+        elif pattern in folded or fnmatchcase(folded, pattern):
+            return True
+    return False
+
+
 def _assemble(
     images: list[_Module], symbol_filter: str = "", max_functions: int | None = None
 ) -> Symbols:
@@ -483,14 +512,13 @@ def _assemble(
     ):
         image = item.summary
         selected = item.functions
-        if substring:
-            selected = tuple(f for f in selected if f[2] and literal in f[2].casefold())
-        elif pattern:
+        if pattern:
             selected = tuple(
                 f
                 for f in selected
-                if (name := f[2].casefold())
-                and (pattern in name or fnmatchcase(name, pattern))
+                if _matches_symbol_filter(
+                    f[2], pattern=pattern, literal=literal, substring=substring
+                )
             )
         if max_functions is not None:
             selected = selected[: max_functions - len(functions)]
