@@ -426,6 +426,16 @@ PhPreparePatch(
         (Region.Protect & PAGE_GUARD)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
+#if defined(_M_ARM64EC)
+    //
+    // A mixed module can contain x64 code even when its process is EC.
+    // Check the actual page, including for caller-supplied addresses.
+    //
+
+    if (!RtlIsEcCode((DWORD64)Entry)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+#endif
     Image = Region.AllocationBase;
     if (Image == (PBYTE)PhAgentModule ||
         Image == (PBYTE)GetModuleHandleW(L"ntdll.dll") ||
@@ -824,6 +834,11 @@ PhInstallPatches(
             !FlushInstructionCache(GetCurrentProcess(), Slab, sizeof(*Slab))) {
             return PH_TELEMETRY_IO_ERROR;
         }
+#if defined(_M_ARM64EC)
+        if (!RtlIsEcCode((DWORD64)Slab->Slots)) {
+            return PH_TELEMETRY_IO_ERROR;
+        }
+#endif
     }
     for (Attempt = 0; Attempt < 16; Attempt++) {
         if (PhSuspend()) {

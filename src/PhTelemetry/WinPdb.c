@@ -101,6 +101,36 @@ PhTargetArch(
     }
 }
 
+//
+// Some systems report AMD64 with UserEnabled for both an EC executable
+// and an entirely emulated x64 executable. Confirm the A64 view of the
+// main image before treating such a process as a native hook target.
+//
+
+static
+BOOL
+PhHasArm64Image(
+    _In_ HANDLE Process
+    )
+{
+    WCHAR Image[PH_PATH_CHARS];
+    DWORD Length = ARRAYSIZE(Image);
+    PH_PE_DEBUG_INFO Info;
+    PSTR Path;
+    BOOL Arm64;
+
+    if (!QueryFullProcessImageNameW(Process, 0, Image, &Length)) {
+        return FALSE;
+    }
+    Path = PhUtf8(Image);
+    if (!Path) {
+        return FALSE;
+    }
+    Arm64 = !PhTelemetryInspectPeDebugInfo(Path, &Info) && Info.TargetArch == 2;
+    free(Path);
+    return Arm64;
+}
+
 typedef struct _PH_PROCESS_MACHINE_INFO {
     USHORT ProcessMachine;
     USHORT Reserved;
@@ -131,8 +161,8 @@ PhProcessArch(
 
     //
     // On ARM64, both ARM64EC and emulated x64 may report no guest.
-    // ProcessMachineTypeInfo (9) distinguishes user-enabled A64 code
-    // from an entirely emulated process. Older SDKs lack this enum.
+    // Query ProcessMachineTypeInfo (9) before inspecting ambiguous images.
+    // Older SDKs lack this enum.
     //
 
     if (!Guest && Native == IMAGE_FILE_MACHINE_ARM64) {
@@ -143,7 +173,7 @@ PhProcessArch(
             return 0;
         }
         if (Info.ProcessMachine == IMAGE_FILE_MACHINE_ARM64 ||
-            (Info.MachineAttributes & 1u)) {
+            ((Info.MachineAttributes & 1u) && PhHasArm64Image(Process))) {
             return 2;
         }
         return RequireNative ? 0 : PhTargetArch(Info.ProcessMachine);
