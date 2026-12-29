@@ -30,7 +30,7 @@ if(WIN32 AND PERFECTHASH_ARCH_X86_64)
     add_library(PerfectHashHookAgentAsm OBJECT WinHookThunk_x64.asm)
     set_source_files_properties(WinHookThunk_x64.asm PROPERTIES LANGUAGE ASM_MASM)
     add_library(PerfectHashHookAgent SHARED WinHookAgent.c WinDisasm64.c
-        WinHookPatch.c WinHookReduce.c $<TARGET_OBJECTS:PerfectHashHookAgentAsm>)
+        WinHookPatch.c WinHookPdata.c WinHookReduce.c $<TARGET_OBJECTS:PerfectHashHookAgentAsm>)
     target_compile_definitions(PerfectHashHookAgent PRIVATE PH_WIN_HOOK_AGENT)
     target_include_directories(PerfectHashHookAgent PRIVATE
         "${PERFECTHASH_ROOT_DIR}/include")
@@ -47,7 +47,7 @@ elseif(WIN32 AND PERFECTHASH_ARCH_ARM64)
 
     function(ph_arm64_agent_objects target)
         add_library(${target} OBJECT WinHookAgent.c WinDisasmArm64.c
-            WinHookPatch.c WinHookReduce.c)
+            WinHookPatch.c WinHookPdata.c WinHookReduce.c)
         target_compile_definitions(${target} PRIVATE PH_WIN_HOOK_AGENT)
         target_include_directories(${target} PRIVATE "${PERFECTHASH_ROOT_DIR}/include")
     endfunction()

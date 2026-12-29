@@ -16,9 +16,12 @@ Abstract:
 
 #include "WinHookAgent.h"
 #include "WinHookPlan.h"
+#include "WinHookPdata.h"
+#include <psapi.h>
 
 #define PH_SLOTS 256
 #define PH_MAX_THREADS 16384
+#define PH_PAGE_BYTES 4096u
 
 #if PH_HOOK_ARM64
 typedef struct _PH_ARM64_RUNTIME_FUNCTION {
@@ -48,11 +51,13 @@ typedef struct _PH_SLOT {
 typedef struct _PH_SLAB {
     struct _PH_SLAB *Next;
     ULONG Count;
+    ULONG Capacity;
+    SIZE_T Bytes;
+    PPH_SLOT Slots;
 #if !PH_HOOK_ARM64
     BOOL Registered;
-    RUNTIME_FUNCTION Functions[PH_SLOTS];
+    PRUNTIME_FUNCTION Functions;
 #endif
-    PH_SLOT Slots[PH_SLOTS];
 } PH_SLAB, *PPH_SLAB;
 
 typedef struct _PH_PATCH {
@@ -84,6 +89,10 @@ LONG
 
 static PPH_GET_NEXT_THREAD PhNextThread;
 static PPH_SLAB PhSlabs;
+static PPH_SLAB PhRecent;
+static ULONG PhSlabCapacity = PH_SLOTS;
+static PH_CODE_INDEX PhSlabIndex;
+static PH_CODE_INDEX PhPadIndex;
 static PPH_PATCH PhPatches;
 static ULONG PhPatchCount;
 static PPH_SUSPENDED PhSuspended;
@@ -108,6 +117,62 @@ PhReachable(
 }
 
 static
+SIZE_T
+PhSlabBytes(
+    _In_ ULONG Capacity
+    )
+{
+    SIZE_T Bytes = sizeof(PH_SLAB) + Capacity * sizeof(PH_SLOT);
+
+#if !PH_HOOK_ARM64
+    Bytes += Capacity * sizeof(RUNTIME_FUNCTION);
+#endif
+    return Bytes;
+}
+
+static
+PPH_SLAB
+PhAllocateSlab(
+    _In_ ULONG_PTR Start,
+    _In_ ULONG Capacity
+    )
+{
+    PPH_SLAB Slab;
+    SIZE_T Bytes = PhSlabBytes(Capacity);
+#if defined(_M_ARM64EC)
+    //
+    // Windows uses the EC page bitmap to resume interrupted code.
+    // A plain allocation could resume in the x64 emulator.
+    //
+
+    MEM_EXTENDED_PARAMETER Parameter = { 0 };
+
+    Parameter.Type = MemExtendedParameterAttributeFlags;
+    Parameter.ULong64 = MEM_EXTENDED_PARAMETER_EC_CODE;
+    Slab = VirtualAlloc2(GetCurrentProcess(), (PVOID)Start, Bytes,
+                         MEM_RESERVE, PAGE_EXECUTE_READ, &Parameter, 1);
+    if (Slab && !VirtualAlloc(Slab, Bytes, MEM_COMMIT, PAGE_READWRITE)) {
+        VirtualFree(Slab, 0, MEM_RELEASE);
+        Slab = NULL;
+    }
+#else
+    Slab = VirtualAlloc((PVOID)Start, Bytes, MEM_COMMIT | MEM_RESERVE,
+                        PAGE_READWRITE);
+#endif
+    if (Slab) {
+        Slab->Next = PhSlabs;
+        Slab->Bytes = Bytes;
+        Slab->Capacity = Capacity;
+        Slab->Slots = (PPH_SLOT)(Slab + 1);
+#if !PH_HOOK_ARM64
+        Slab->Functions = (PRUNTIME_FUNCTION)(Slab->Slots + Capacity);
+#endif
+        PhRecent = PhSlabs = Slab;
+    }
+    return Slab;
+}
+
+static
 PPH_SLAB
 PhNearSlab(
     _In_ ULONG_PTR Entry
@@ -118,6 +183,8 @@ PhNearSlab(
     ULONG_PTR Cursor;
     ULONG_PTR Start;
     ULONG_PTR End;
+    ULONG Capacity;
+    SIZE_T Bytes;
     BOOL Lower;
 #if PH_HOOK_ARM64
     ULONG_PTR LastPc = Entry + 4;     // B after a leading BTI.
@@ -125,19 +192,38 @@ PhNearSlab(
     ULONG_PTR LastPc = Entry + 5;     // End of a five-byte JMP.
 #endif
 
+    Slab = PhRecent;
+    if (Slab && Slab->Count < Slab->Capacity &&
+        PhReachable(LastPc, (ULONG_PTR)Slab) &&
+        PhReachable(Entry, (ULONG_PTR)Slab + Slab->Bytes)) {
+        return Slab;
+    }
     for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
-        if (Slab->Count < PH_SLOTS &&
-            PhReachable(Entry, (ULONG_PTR)Slab) &&
+        if (Slab->Count < Slab->Capacity &&
             PhReachable(LastPc, (ULONG_PTR)Slab) &&
-            PhReachable(Entry, (ULONG_PTR)(Slab + 1))) {
+            PhReachable(Entry, (ULONG_PTR)Slab + Slab->Bytes)) {
+            PhRecent = Slab;
             return Slab;
         }
     }
+
     //
-    // Search from the image outwards. Choosing the far edge of the allowed
-    // interval first would strand otherwise reachable PC-relative data.
+    // Prefer the next allocation granule after the last arena. A new
+    // x64 arena holds up to 16 times the original 256 slots under
+    // one sorted function table. Retry with 256 on fragmented maps.
     //
 
+    if (PhSlabs) {
+        Start = ((ULONG_PTR)PhSlabs + PhSlabs->Bytes + 65535) &
+                ~(ULONG_PTR)65535;
+        if (PhReachable(LastPc, Start) &&
+            PhReachable(Entry, Start + PhSlabBytes(PhSlabCapacity))) {
+            Slab = PhAllocateSlab(Start, PhSlabCapacity);
+            if (Slab) {
+                return Slab;
+            }
+        }
+    }
     Lower = FALSE;
     Cursor = Entry;
     for (;;) {
@@ -151,49 +237,196 @@ PhNearSlab(
             continue;
         }
         End = (ULONG_PTR)Region.BaseAddress + Region.RegionSize;
-        Start = (ULONG_PTR)Region.BaseAddress;
-        if (Lower && Region.RegionSize >= sizeof(*Slab)) {
-            Start = (End - sizeof(*Slab)) & ~(ULONG_PTR)65535;
-        } else {
-            Start = (Start + 65535) & ~(ULONG_PTR)65535;
-        }
-        if (Region.State == MEM_FREE && Start >= (ULONG_PTR)Region.BaseAddress &&
-            End >= Start + sizeof(*Slab) && PhReachable(LastPc, Start) &&
-            PhReachable(Entry, Start + sizeof(*Slab))) {
-#if defined(_M_ARM64EC)
-            //
-            // Windows uses the EC page bitmap to resume interrupted code.
-            // A plain allocation could resume in the x64 emulator.
-            //
-
-            MEM_EXTENDED_PARAMETER Parameter = { 0 };
-
-            Parameter.Type = MemExtendedParameterAttributeFlags;
-            Parameter.ULong64 = MEM_EXTENDED_PARAMETER_EC_CODE;
-            Slab = VirtualAlloc2(GetCurrentProcess(), (PVOID)Start,
-                                 sizeof(*Slab), MEM_RESERVE,
-                                 PAGE_EXECUTE_READ, &Parameter, 1);
-            if (Slab && !VirtualAlloc(Slab, sizeof(*Slab), MEM_COMMIT,
-                                      PAGE_READWRITE)) {
-                VirtualFree(Slab, 0, MEM_RELEASE);
-                Slab = NULL;
-            }
-#else
-            Slab = VirtualAlloc((PVOID)Start, sizeof(*Slab),
-                                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-#endif
-            if (Slab) {
-                Slab->Next = PhSlabs;
-                PhSlabs = Slab;
-                return Slab;
+        if (Region.State == MEM_FREE) {
+            Capacity = PhSlabCapacity;
+            for (;;) {
+                Bytes = PhSlabBytes(Capacity);
+                Start = (ULONG_PTR)Region.BaseAddress;
+                if (Lower && Region.RegionSize >= Bytes) {
+                    Start = (End - Bytes) & ~(ULONG_PTR)65535;
+                } else {
+                    Start = (Start + 65535) & ~(ULONG_PTR)65535;
+                }
+                if (Start >= (ULONG_PTR)Region.BaseAddress &&
+                    End >= Start + Bytes && PhReachable(LastPc, Start) &&
+                    PhReachable(Entry, Start + Bytes)) {
+                    Slab = PhAllocateSlab(Start, Capacity);
+                    if (Slab) {
+                        return Slab;
+                    }
+                }
+                if (Capacity == PH_SLOTS) {
+                    break;
+                }
+                Capacity = PH_SLOTS;
             }
         }
         if (End <= Cursor) {
             break;
         }
-        Cursor = Lower ? (ULONG_PTR)Region.BaseAddress - 1 : End;
+        if (Lower) {
+            //
+            // VirtualQuery reports free space from the queried page
+            // upwards. Visit each possible aligned allocation start.
+            //
+
+            Cursor = (ULONG_PTR)Region.BaseAddress;
+            if (!Cursor) {
+                break;
+            }
+            Cursor = (Cursor - 1) & ~(ULONG_PTR)65535;
+        } else {
+            Cursor = End;
+        }
     }
     return NULL;
+}
+
+typedef struct _PH_IMAGE_INDEX {
+    struct _PH_IMAGE_INDEX *Next;
+    PBYTE Base;
+    PH_PDATA_INDEX Pdata;
+    BOOL Blocked;
+} PH_IMAGE_INDEX, *PPH_IMAGE_INDEX;
+
+typedef struct _PH_PREPARE {
+    HMODULE Ntdll;
+    HMODULE KernelBase;
+    HMODULE Kernel32;
+    MEMORY_BASIC_INFORMATION Code;
+    MEMORY_BASIC_INFORMATION Unwind;
+    PPH_IMAGE_INDEX Images;
+} PH_PREPARE, *PPH_PREPARE;
+
+static
+BOOL
+PhQueryRegion(
+    _Inout_ PMEMORY_BASIC_INFORMATION Cache,
+    _In_ const void *Address
+    )
+{
+    if ((ULONG_PTR)Address - (ULONG_PTR)Cache->BaseAddress <
+        Cache->RegionSize) {
+        return TRUE;
+    }
+    if (!VirtualQuery(Address, Cache, sizeof(*Cache))) {
+        Cache->RegionSize = 0;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+//
+// Never probe a guard page by reading it. Doing so clears the guard
+// even if an exception handler catches the fault. A table can span
+// adjacent readable regions with different page protections.
+//
+
+static
+int
+PhMetadataReadable(
+    _Inout_ void *Context,
+    _In_ const void *Address,
+    _In_ size_t Size
+    )
+{
+    PMEMORY_BASIC_INFORMATION Cache = Context;
+    const BYTE *Cursor = Address;
+    SIZE_T Remaining;
+
+    while (Size) {
+        if (!PhQueryRegion(Cache, Cursor) || Cache->State != MEM_COMMIT ||
+            (Cache->Protect & (PAGE_GUARD | PAGE_NOACCESS | PAGE_EXECUTE))) {
+            return FALSE;
+        }
+        Remaining = Cache->RegionSize -
+                    ((ULONG_PTR)Cursor - (ULONG_PTR)Cache->BaseAddress);
+        if (Remaining >= Size) {
+            break;
+        }
+        Size -= Remaining;
+        Cursor += Remaining;
+    }
+    return TRUE;
+}
+
+//
+// Cache failed builds too. SizeOfImage bounds RVAs but does not promise
+// that every page is readable (discarded sections, for example).
+//
+
+static
+BOOL
+PhImageIndex(
+    _Inout_ PPH_PREPARE Prepare,
+    _In_ PBYTE Base,
+    _Out_ const PH_PDATA_INDEX **Pdata
+    )
+{
+    PPH_IMAGE_INDEX Image;
+    MODULEINFO Info = { 0 };
+    MEMORY_BASIC_INFORMATION Cache = { 0 };
+    PH_PDATA_READER Reader = { PhMetadataReadable, &Cache, 0 };
+    BOOL Built = FALSE;
+
+    for (Image = Prepare->Images; Image; Image = Image->Next) {
+        if (Image->Base == Base) {
+            *Pdata = Image->Pdata.Count ? &Image->Pdata : NULL;
+            return !Image->Blocked;
+        }
+    }
+    *Pdata = NULL;
+    Image = calloc(1, sizeof(*Image));
+    if (!Image) {
+        return FALSE;
+    }
+    Image->Base = Base;
+    Image->Next = Prepare->Images;
+    Prepare->Images = Image;
+    if (GetModuleInformation(GetCurrentProcess(), (HMODULE)Base, &Info,
+                             sizeof(Info))) {
+        __try {
+            Built = PhBuildPdata(&Image->Pdata, Base, Info.SizeOfImage,
+                                 &Reader);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+                    GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
+                    EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+            Image->Blocked = TRUE;
+        }
+    }
+    if (!Built || Image->Pdata.Arm64 != PH_HOOK_ARM64) {
+        //
+        // On x64 a checked exception directory suffices. On Arm,
+        // native lookup may read the length from any unpacked xdata
+        // record. For Arm and unverified directories, only fall back
+        // if the entire image is readable. This walk only runs after
+        // indexing failed or returned the wrong record format.
+        //
+
+        if (!Image->Blocked && (PH_HOOK_ARM64 || !Reader.X64TableReadable)) {
+            Image->Blocked = !Info.SizeOfImage ||
+                             !PhMetadataReadable(&Cache, Base, Info.SizeOfImage);
+        }
+        PhFreePdata(&Image->Pdata);
+        return !Image->Blocked;
+    }
+    *Pdata = &Image->Pdata;
+    return TRUE;
+}
+
+static
+const void *
+PhFindRuntimeFunction(
+    _In_opt_ const PH_PDATA_INDEX *Pdata,
+    _In_ ULONG64 Entry,
+    _Out_ PULONG64 Base
+    )
+{
+    if (!Pdata) {
+        return RtlLookupFunctionEntry(Entry, Base, NULL);
+    }
+    *Base = (ULONG64)Pdata->Image;
+    return PhLookupPdata(Pdata, (ULONG)(Entry - *Base));
 }
 
 #if PH_HOOK_ARM64
@@ -219,7 +452,7 @@ PhPrepareArm64Exits(
     ULONG Code[2];
 
     C_ASSERT(sizeof(Code) == sizeof(ULONG64));
-    C_ASSERT(PH_SHADOW_SIZE * sizeof(Code) <= sizeof(Slab->Slots));
+    C_ASSERT(PH_SHADOW_SIZE * sizeof(Code) <= PH_SLOTS * sizeof(PH_SLOT));
 
     Target = (ULONG64)PhWinHookExitThunk;
     Slab = PhNearSlab(Target);
@@ -345,13 +578,14 @@ PhWalkArm64Unwind(
 static
 BOOL
 PhUnwindPrefixArm64(
+    _In_opt_ const PH_PDATA_INDEX *Pdata,
+    _Inout_ PMEMORY_BASIC_INFORMATION Cache,
     _In_ ULONG64 Entry,
     _In_ ULONG ByteSize,
     _In_ ULONG Prefix
     )
 {
-    PPH_ARM64_RUNTIME_FUNCTION Function;
-    MEMORY_BASIC_INFORMATION Region;
+    const PH_ARM64_RUNTIME_FUNCTION *Function;
     ULONG64 Base;
     ULONG64 Available;
     PULONG Data;
@@ -371,9 +605,7 @@ PhUnwindPrefixArm64(
     BOOL EpilogFp;
     BOOL PackedEpilog;
 
-    Function = (PPH_ARM64_RUNTIME_FUNCTION)RtlLookupFunctionEntry(
-        Entry, &Base, NULL
-    );
+    Function = PhFindRuntimeFunction(Pdata, Entry, &Base);
     if (!Function) {
         return TRUE;
     }
@@ -384,12 +616,12 @@ PhUnwindPrefixArm64(
         return (Function->UnwindData & 3) == 1;
     }
     Data = (PULONG)(Base + Function->UnwindData);
-    if (!VirtualQuery(Data, &Region, sizeof(Region)) ||
-        Region.AllocationBase != (PVOID)Base || Region.State != MEM_COMMIT ||
-        (Region.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+    if (!PhQueryRegion(Cache, Data) ||
+        Cache->AllocationBase != (PVOID)Base || Cache->State != MEM_COMMIT ||
+        (Cache->Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
         return FALSE;
     }
-    Available = ((ULONG64)Region.BaseAddress + Region.RegionSize -
+    Available = ((ULONG64)Cache->BaseAddress + Cache->RegionSize -
                  (ULONG64)Data) / sizeof(ULONG);
     Header = *Data++;
     Available--;
@@ -481,6 +713,7 @@ PhUnwindPrefixArm64(
 static
 BOOL
 PhUnwindPrefix(
+    _In_opt_ const PH_PDATA_INDEX *Pdata,
     _In_ ULONG64 Entry,
     _In_ PPH_SLOT Slot,
     _In_ ULONG Stolen,
@@ -488,7 +721,7 @@ PhUnwindPrefix(
     )
 {
     ULONG64 Base;
-    PRUNTIME_FUNCTION Function;
+    const RUNTIME_FUNCTION *Function;
     PBYTE Data;
     ULONG Index;
     ULONG Words;
@@ -498,7 +731,7 @@ PhUnwindPrefix(
 
     ZeroMemory(Slot->Unwind, sizeof(Slot->Unwind));
     Slot->Unwind[0] = 1;
-    Function = RtlLookupFunctionEntry(Entry, &Base, NULL);
+    Function = PhFindRuntimeFunction(Pdata, Entry, &Base);
     if (!Function) {
         return TRUE;
     }
@@ -506,6 +739,19 @@ PhUnwindPrefix(
         return FALSE;
     }
     Data = (PBYTE)(Base + Function->UnwindData);
+    if (!Pdata) {
+        MEMORY_BASIC_INFORMATION Cache = { 0 };
+
+        //
+        // The guarded record that prevented indexing may belong to
+        // this very candidate. Never read it on the native path either.
+        //
+
+        if (!PhMetadataReadable(&Cache, Data, 4) ||
+            !PhMetadataReadable(&Cache, Data, 4 + Data[2] * 2)) {
+            return FALSE;
+        }
+    }
     if ((Data[0] & 7) != 1 || (Data[0] & 0x20) ||
         ((Data[0] & 0x18) && Stolen > Data[1])) {
         return FALSE;
@@ -558,6 +804,7 @@ PhUnwindPrefix(
 static
 ULONG
 PhHotpatchPad(
+    _In_opt_ const PH_PDATA_INDEX *Pdata,
     _In_ PBYTE Entry,
     _In_ const MEMORY_BASIC_INFORMATION *Region
     )
@@ -568,7 +815,15 @@ PhHotpatchPad(
     ULONG_PTR Available;
     PBYTE Cursor;
 
-    Available = (ULONG_PTR)Entry - (ULONG_PTR)Region->BaseAddress;
+    //
+    // VirtualQuery starts at the page containing the query address.
+    // Preserve that boundary even on a cache hit from an earlier page.
+    //
+
+    Available = (ULONG_PTR)Entry & (PH_PAGE_BYTES - 1);
+    if (Pdata) {
+        return PhPdataPad(Pdata, (ULONG)(Entry - Pdata->Image), Available);
+    }
     for (Distance = 1; Distance <= 16 && Distance <= Available; Distance++) {
         Cursor = Entry - Distance;
         if (Distance <= 5 && *Cursor != 0xcc && *Cursor != 0x90) {
@@ -594,12 +849,14 @@ PhHotpatchPad(
 static
 ULONG
 PhPreparePatch(
+    _Inout_ PPH_PREPARE Prepare,
     _In_ PPH_WIN_HOOK_FUNCTION Function,
     _In_ ULONG ShadowStackEnabled,
     _Out_ PPH_PATCH Patch
     )
 {
-    MEMORY_BASIC_INFORMATION Region;
+    PMEMORY_BASIC_INFORMATION Region = &Prepare->Code;
+    const PH_PDATA_INDEX *Pdata;
     PPH_SLAB Slab;
     PPH_SLOT Slot;
     PBYTE Entry;
@@ -616,11 +873,11 @@ PhPreparePatch(
 #endif
 
     Entry = (PBYTE)Function->EntryVa;
-    if (!VirtualQuery(Entry, &Region, sizeof(Region)) ||
-        Region.State != MEM_COMMIT || Region.Type != MEM_IMAGE ||
-        !(Region.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY |
+    if (!PhQueryRegion(Region, Entry) ||
+        Region->State != MEM_COMMIT || Region->Type != MEM_IMAGE ||
+        !(Region->Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY |
                             PAGE_EXECUTE_READWRITE)) ||
-        (Region.Protect & PAGE_GUARD)) {
+        (Region->Protect & PAGE_GUARD)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
 #if defined(_M_ARM64EC)
@@ -633,20 +890,23 @@ PhPreparePatch(
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
 #endif
-    Image = Region.AllocationBase;
+    Image = Region->AllocationBase;
     if (Image == (PBYTE)PhAgentModule ||
-        Image == (PBYTE)GetModuleHandleW(L"ntdll.dll") ||
-        Image == (PBYTE)GetModuleHandleW(L"kernelbase.dll") ||
-        Image == (PBYTE)GetModuleHandleW(L"kernel32.dll")) {
+        Image == (PBYTE)Prepare->Ntdll ||
+        Image == (PBYTE)Prepare->KernelBase ||
+        Image == (PBYTE)Prepare->Kernel32) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
-    if (Function->ByteSize >
-        (ULONG_PTR)Region.BaseAddress + Region.RegionSize - (ULONG_PTR)Entry) {
+    if (Function->ByteSize > Region->RegionSize -
+        ((ULONG_PTR)Entry - (ULONG_PTR)Region->BaseAddress)) {
         return PH_HOOK_SKIP_TOO_SMALL;
     }
     Slab = PhNearSlab((ULONG_PTR)Entry);
     if (!Slab) {
         return PH_HOOK_SKIP_NO_SLAB;
+    }
+    if (!PhImageIndex(Prepare, Image, &Pdata)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
     Slot = &Slab->Slots[Slab->Count];
 #if PH_HOOK_ARM64
@@ -666,7 +926,8 @@ PhPreparePatch(
     if (!Plan.UsesNearBranch) {
         return PH_HOOK_SKIP_NO_SLAB;
     }
-    if (!PhUnwindPrefixArm64((ULONG64)Entry, Function->ByteSize,
+    if (!PhUnwindPrefixArm64(Pdata, &Prepare->Unwind, (ULONG64)Entry,
+                             Function->ByteSize,
                              Plan.PatchOffset + Plan.StolenBytes)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
@@ -688,7 +949,7 @@ PhPreparePatch(
     memcpy(Patch->Original, Patch->Address, sizeof(Branch));
     memcpy(Patch->Detour, &Branch, sizeof(Branch));
 #else
-    Pad = PhHotpatchPad(Entry, &Region);
+    Pad = PhHotpatchPad(Pdata, Entry, Region);
     Info.ShadowStackEnabled = ShadowStackEnabled;
     if (PhWinPlanX64PrologueHook(Entry, Function->ByteSize, Pad, Entry - Pad,
                                 (ULONG64)Entry, (ULONG64)Slot->Code,
@@ -698,7 +959,7 @@ PhPreparePatch(
     if (Plan.SkipReason) {
         return Plan.SkipReason;
     }
-    if (!PhUnwindPrefix((ULONG64)Entry, Slot, Plan.StolenBytes, &Info)) {
+    if (!PhUnwindPrefix(Pdata, (ULONG64)Entry, Slot, Plan.StolenBytes, &Info)) {
         return PH_HOOK_SKIP_UNSUPPORTED_INSN;
     }
 
@@ -745,6 +1006,47 @@ PhResume(
         Thread = PhSuspended[--PhSuspendedCount].Handle;
         ResumeThread(Thread);
         CloseHandle(Thread);
+    }
+}
+
+//
+// In-place heapsort avoids CRT calls with target threads frozen. Move
+// complete records so stack pointers and handles stay with their PCs.
+//
+
+static
+VOID
+PhSortSuspended(
+    VOID
+    )
+{
+    ULONG Limit = PhSuspendedCount;
+    ULONG Parent = Limit / 2;
+    ULONG Index;
+    ULONG Child;
+    PH_SUSPENDED State;
+
+    while (Limit > 1) {
+        if (Parent) {
+            Index = --Parent;
+            State = PhSuspended[Index];
+        } else {
+            Index = 0;
+            State = PhSuspended[--Limit];
+            PhSuspended[Limit] = PhSuspended[0];
+        }
+        while ((Child = 2 * Index + 1) < Limit) {
+            if (Child + 1 < Limit &&
+                PhSuspended[Child].Rip < PhSuspended[Child + 1].Rip) {
+                Child++;
+            }
+            if (PhSuspended[Child].Rip <= State.Rip) {
+                break;
+            }
+            PhSuspended[Index] = PhSuspended[Child];
+            Index = Child;
+        }
+        PhSuspended[Index] = State;
     }
 }
 
@@ -828,6 +1130,7 @@ PhSuspend(
             State->Rsp = PH_CONTEXT_SP(&Context);
         }
     } while (Before != PhSuspendedCount);
+    PhSortSuspended();
     return TRUE;
 }
 
@@ -838,14 +1141,70 @@ PhHasRip(
     _In_ SIZE_T Length
     )
 {
-    ULONG Index;
+    ULONG Low = 0;
+    ULONG High = PhSuspendedCount;
+    ULONG Mid;
 
-    for (Index = 0; Index < PhSuspendedCount; Index++) {
-        if (PhSuspended[Index].Rip - (ULONG64)Start < Length) {
-            return TRUE;
+    while (Low < High) {
+        Mid = (Low + High) >> 1;
+        if (PhSuspended[Mid].Rip < (ULONG64)Start) {
+            Low = Mid + 1;
+        } else {
+            High = Mid;
         }
     }
-    return FALSE;
+    return Low < PhSuspendedCount &&
+           PhSuspended[Low].Rip - (ULONG64)Start < Length;
+}
+
+static
+BOOL
+PhPrepareCodeIndexes(
+    VOID
+    )
+{
+    PPH_SLAB Slab;
+    PPH_CODE_RANGE Ranges;
+    ULONG Slabs = 0;
+    ULONG Pads = 0;
+    ULONG Index;
+    BOOL Success;
+
+    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+        Slabs++;
+    }
+    for (Index = 0; Index < PhPatchCount; Index++) {
+        Pads += PhPatches[Index].Length == 7;
+    }
+    if (!Slabs && !Pads) {
+        return TRUE;
+    }
+    Ranges = calloc(max(Slabs, Pads), sizeof(*Ranges));
+    if (!Ranges) {
+        return FALSE;
+    }
+    Index = 0;
+    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+        Ranges[Index].Address = (ULONG64)Slab;
+        Ranges[Index++].Size = Slab->Bytes;
+    }
+    if (!PhBuildCodeIndex(&PhSlabIndex, Ranges, Slabs, 16)) {
+        free(Ranges);
+        return FALSE;
+    }
+    for (Index = 0; Index < Slabs; Index++) {
+        PhAddCodeRange(&PhSlabIndex, &Ranges[Index], Index);
+    }
+    Pads = 0;
+    for (Index = 0; Index < PhPatchCount; Index++) {
+        if (PhPatches[Index].Length == 7) {
+            Ranges[Pads].Address = (ULONG64)PhPatches[Index].Address;
+            Ranges[Pads++].Size = 5;
+        }
+    }
+    Success = PhBuildCodeIndex(&PhPadIndex, Ranges, Pads, 4);
+    free(Ranges);
+    return Success;
 }
 
 BOOL
@@ -854,28 +1213,16 @@ PhIsHookCode(
     )
 {
     ULONG Index;
-    PPH_PATCH Patch;
-    PPH_SLAB Slab;
 
-    if (!PhArmed) {
+    if (!ReadAcquire(&PhArmed)) {
         return FALSE;
     }
-    if (Rip - (ULONG64)PhAgentModule < PhAgentSize) {
+    if (Rip - (ULONG64)PhAgentModule < PhAgentSize ||
+        PhLookupCode(&PhSlabIndex, Rip) != UINT32_MAX) {
         return TRUE;
     }
-    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
-        if (Rip - (ULONG64)Slab < sizeof(*Slab)) {
-            return TRUE;
-        }
-    }
-    for (Index = 0; Index < PhPatchCount; Index++) {
-        Patch = &PhPatches[Index];
-        if (Patch->Installed && Patch->Length == 7 &&
-            Rip - (ULONG64)Patch->Address < 5) {
-            return TRUE;
-        }
-    }
-    return FALSE;
+    Index = PhLookupCode(&PhPadIndex, Rip);
+    return Index != UINT32_MAX && PhPatches[Index].Installed;
 }
 
 //
@@ -920,6 +1267,33 @@ PhPendingContinuation(
 }
 
 //
+// Consecutive exchanges on one page share its writable interval. Finish
+// the interval before resuming any thread, including on a detach retry.
+// Both words of a crossing patch were checked in the same code region.
+//
+
+typedef struct _PH_PATCH_PAGE {
+    PVOID Base;
+    SIZE_T Size;
+    DWORD Protection;
+} PH_PATCH_PAGE, *PPH_PATCH_PAGE;
+
+static
+VOID
+PhFinishPage(
+    _Inout_ PPH_PATCH_PAGE Page
+    )
+{
+    DWORD Ignored;
+
+    if (Page->Base) {
+        VirtualProtect(Page->Base, Page->Size, Page->Protection, &Ignored);
+        FlushInstructionCache(GetCurrentProcess(), Page->Base, Page->Size);
+        Page->Base = NULL;
+    }
+}
+
+//
 // An entry can straddle an eight-byte boundary. Preserve every adjacent
 // byte and compare the complete old patch before modifying either word.
 // All target threads remain suspended across both exchanges.
@@ -928,6 +1302,7 @@ PhPendingContinuation(
 static
 BOOL
 PhExchangePatch(
+    _Inout_ PPH_PATCH_PAGE Page,
     _Inout_ PPH_PATCH Patch,
     _In_ BOOL Install
     )
@@ -940,8 +1315,8 @@ PhExchangePatch(
     LONG64 After[2];
     ULONG Offset;
     ULONG Size;
-    DWORD Old;
-    DWORD Ignored;
+    ULONG_PTR Base;
+    SIZE_T Span;
     BOOL Success;
 
     Address = Patch->Address;
@@ -950,8 +1325,19 @@ PhExchangePatch(
     Offset = (ULONG)((ULONG_PTR)Address & 7);
     Words = (PLONG64)(Address - Offset);
     Size = Offset + Patch->Length <= 8 ? 8 : 16;
-    if (!VirtualProtect(Words, Size, PAGE_EXECUTE_READWRITE, &Old)) {
-        return FALSE;
+    Base = (ULONG_PTR)Words & ~(ULONG_PTR)(PH_PAGE_BYTES - 1);
+    Span = PH_PAGE_BYTES;
+    if ((ULONG_PTR)Words + Size - Base > Span) {
+        Span += PH_PAGE_BYTES;
+    }
+    if ((ULONG_PTR)Page->Base != Base || Span > Page->Size) {
+        PhFinishPage(Page);
+        if (!VirtualProtect((PVOID)Base, Span, PAGE_EXECUTE_READWRITE,
+                            &Page->Protection)) {
+            return FALSE;
+        }
+        Page->Base = (PVOID)Base;
+        Page->Size = Span;
     }
     memcpy(Before, Words, Size);
     Success = !memcmp((PBYTE)Before + Offset, Expected, Patch->Length);
@@ -967,10 +1353,8 @@ PhExchangePatch(
             Success = FALSE;
         }
     }
-    VirtualProtect(Words, Size, Old, &Ignored);
     if (Success) {
         Patch->Installed = Install;
-        FlushInstructionCache(GetCurrentProcess(), Address, Patch->Length);
     }
     return Success;
 }
@@ -990,9 +1374,15 @@ PhInstallPatches(
     PPH_SLAB Slab;
     PIMAGE_DOS_HEADER Dos;
     PIMAGE_NT_HEADERS Nt;
+    PH_PATCH_PAGE Page = { 0 };
+    PH_PREPARE Prepare = { 0 };
+    PPH_IMAGE_INDEX Image;
 
+    Prepare.Ntdll = GetModuleHandleW(L"ntdll.dll");
+    Prepare.KernelBase = GetModuleHandleW(L"kernelbase.dll");
+    Prepare.Kernel32 = GetModuleHandleW(L"kernel32.dll");
     PhNextThread = (PPH_GET_NEXT_THREAD)GetProcAddress(
-        GetModuleHandleW(L"ntdll.dll"), "NtGetNextThread"
+        Prepare.Ntdll, "NtGetNextThread"
     );
     if (!PhNextThread) {
         return PH_TELEMETRY_NOT_IMPLEMENTED;
@@ -1012,15 +1402,24 @@ PhInstallPatches(
     if (!PhPrepareArm64Exits()) {
         return PH_TELEMETRY_NO_MEMORY;
     }
+#else
+    PhSlabCapacity = min(16 * PH_SLOTS, max(PH_SLOTS, Control->Count));
 #endif
     for (Index = 0; Index < Control->Count; Index++) {
-        Reason = PhPreparePatch(&Functions[Index], Control->ShadowStackEnabled,
+        Reason = PhPreparePatch(&Prepare, &Functions[Index],
+                                Control->ShadowStackEnabled,
                                 &PhPatches[PhPatchCount]);
         if (Reason) {
             Status->SkippedCounts[Reason]++;
         } else {
             PhPatchCount++;
         }
+    }
+    while (Prepare.Images) {
+        Image = Prepare.Images;
+        Prepare.Images = Image->Next;
+        PhFreePdata(&Image->Pdata);
+        free(Image);
     }
     for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
 #if !PH_HOOK_ARM64
@@ -1032,8 +1431,8 @@ PhInstallPatches(
             Slab->Registered = TRUE;
         }
 #endif
-        if (!VirtualProtect(Slab, sizeof(*Slab), PAGE_EXECUTE_READ, &Old) ||
-            !FlushInstructionCache(GetCurrentProcess(), Slab, sizeof(*Slab))) {
+        if (!VirtualProtect(Slab, Slab->Bytes, PAGE_EXECUTE_READ, &Old) ||
+            !FlushInstructionCache(GetCurrentProcess(), Slab, Slab->Bytes)) {
             return PH_TELEMETRY_IO_ERROR;
         }
 #if defined(_M_ARM64EC)
@@ -1041,6 +1440,9 @@ PhInstallPatches(
             return PH_TELEMETRY_IO_ERROR;
         }
 #endif
+    }
+    if (!PhPrepareCodeIndexes()) {
+        return PH_TELEMETRY_NO_MEMORY;
     }
     for (Attempt = 0; Attempt < 16; Attempt++) {
         if (PhSuspend()) {
@@ -1055,13 +1457,19 @@ PhInstallPatches(
         Patch = &PhPatches[Index];
         if (PhHasRip(Patch->Address, Patch->Stolen)) {
             Status->SkippedCounts[PH_HOOK_SKIP_ACTIVE_THREAD_RIP]++;
-        } else if (PhExchangePatch(Patch, TRUE)) {
+        } else if (PhExchangePatch(&Page, Patch, TRUE)) {
             Status->HookedFunctions++;
-            Status->HotpatchedFunctions += Patch->Length == 7;
+            if (Patch->Length == 7) {
+                PH_CODE_RANGE Range = { (ULONG64)Patch->Address, 5 };
+
+                PhAddCodeRange(&PhPadIndex, &Range, Index);
+                Status->HotpatchedFunctions++;
+            }
         } else {
             Status->SkippedCounts[PH_HOOK_SKIP_UNSUPPORTED_INSN]++;
         }
     }
+    PhFinishPage(&Page);
     InterlockedExchange(&PhArmed, TRUE);
     InterlockedExchange(&PhHooksEnabled, TRUE);
     PhResume();
@@ -1079,6 +1487,7 @@ PhRemovePatches(
     PPH_SLAB Slab;
     PPH_PATCH Patch;
     BOOL Safe;
+    PH_PATCH_PAGE Page = { 0 };
 
     //
     // First close all entry points. Resuming briefly lets threads leave
@@ -1112,15 +1521,16 @@ PhRemovePatches(
                 // resume on a restored INT3. Let it finish this hop first.
                 //
                 if ((Patch->Length == 7 && PhHasRip(Patch->Address, 5)) ||
-                    !PhExchangePatch(Patch, FALSE)) {
+                    !PhExchangePatch(&Page, Patch, FALSE)) {
                     Safe = FALSE;
                 }
             }
+            PhFinishPage(&Page);
             if (PhHasRip(PhAgentModule, PhAgentSize)) {
                 Safe = FALSE;
             }
             for (Slab = PhSlabs; Safe && Slab; Slab = Slab->Next) {
-                if (PhHasRip(Slab, sizeof(*Slab))) {
+                if (PhHasRip(Slab, Slab->Bytes)) {
                     Safe = FALSE;
                 }
             }
@@ -1147,6 +1557,10 @@ PhFreePatches(
 {
     PPH_SLAB Slab;
 
+    PhFreeCodeIndex(&PhSlabIndex);
+    PhFreeCodeIndex(&PhPadIndex);
+    PhRecent = NULL;
+    PhSlabCapacity = PH_SLOTS;
     while (PhSlabs) {
         Slab = PhSlabs;
         PhSlabs = Slab->Next;
@@ -1159,4 +1573,7 @@ PhFreePatches(
     }
     free(PhPatches);
     free(PhSuspended);
+    PhPatches = NULL;
+    PhSuspended = NULL;
+    PhPatchCount = 0;
 }

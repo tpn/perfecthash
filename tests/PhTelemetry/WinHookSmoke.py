@@ -78,8 +78,11 @@ def exercise(target: Path, agent: Path) -> None:
             with telemetry.start_win_live_hook_capture(
                 child.pid, functions, agent_path=agent
             ) as capture:
-                if ARM64:
-                    send("landing", "patched")
+                send("landing", "patched")
+                initial = capture.poll()
+                check(initial.candidate_functions == len(functions), initial)
+                if not ARM64:
+                    check(initial.hotpatched_functions >= 1, initial)
                 for mode in range(3):
                     capture.set_config(counter_mode=mode)
                     send("once", "ok")
@@ -103,7 +106,9 @@ def exercise(target: Path, agent: Path) -> None:
                 check(status.counts == (1, 1, 1, 0, 0, 0, 0), status)
                 timings = capture.read_durations()
                 check(set(timings) == (set() if cet else {0, 1, 2}), timings)
-                send("throw", "caught")
+                throw_ns = int(send("throw-ns"))
+                check(throw_ns > 0, throw_ns)
+                print(f"{throw_ns} ns per throw/catch with active hooks")
                 send("hold", "held")
                 status = capture.poll()
                 # CET precludes synthetic returns for a relocated CALL.
@@ -114,9 +119,12 @@ def exercise(target: Path, agent: Path) -> None:
                 )
                 check(status.counts[6] == 1, status)
                 throws = status.counts[4:6]
-                check(max(throws) <= 1 and sum(throws) == 2 - skipped, status)
+                check(set(throws) <= {0, 128}, status)
+                check(sum(throws) == 128 * (2 - skipped), status)
                 check(capture.read_durations() == timings, status)
             send("release", "released")
+            send("landing", "original")
+            send("throw", "caught")
             send("once", "ok")
             # An image handler covering a fault in the first instruction
             # must still run. The agent should decline this candidate.
@@ -199,6 +207,30 @@ def exercise(target: Path, agent: Path) -> None:
                     check(status.counts == (1, 2, 2, 1), status)
                     check(len(probes.read_durations()) == 4, status)
             else:
+                # The OS lookup itself would consume this table guard.
+                send("guard-table", "ok")
+                with attach_one("step-site") as blocked_table:
+                    status = blocked_table.poll()
+                    check(status.hooked_functions == 0, status)
+                    send("landing", "original")
+                send("restore-table", "ok")
+
+                # Unrelated guarded unwind data must survive the fallback.
+                send("guard", "guarded")
+                with attach_one("step-site") as fallback:
+                    check(fallback.poll().hotpatched_functions == 1, "missing pad")
+                    send("landing", "patched")
+                with attach_one("resume-site") as protected:
+                    status = protected.poll()
+                    check(status.hooked_functions == 0, status)
+                    check(
+                        status.skipped_counts[telemetry.HOOK_SKIP_UNSUPPORTED_INSN]
+                        == 1,
+                        status,
+                    )
+                send("unguard", "intact")
+                send("landing", "original")
+
                 # Apparent padding belongs to the preceding instruction.
                 with attach_one("adjacent") as adjacent:
                     status = adjacent.poll()

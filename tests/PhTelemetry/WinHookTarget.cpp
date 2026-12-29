@@ -151,6 +151,35 @@ CheckUnwind(
     return false;
 }
 
+//
+// Time first-chance dispatch and C++ unwinding inside the child so the
+// measurement excludes the command pipe. Check every exception payload.
+//
+
+static
+ULONGLONG
+SampleThrows(
+    void
+    )
+{
+    const ULONG Count = 128;
+    LARGE_INTEGER Frequency;
+    LARGE_INTEGER Start;
+    LARGE_INTEGER End;
+    ULONG Index;
+
+    QueryPerformanceFrequency(&Frequency);
+    QueryPerformanceCounter(&Start);
+    for (Index = 0; Index < Count; Index++) {
+        if (!CheckUnwind()) {
+            return 0;
+        }
+    }
+    QueryPerformanceCounter(&End);
+    return (ULONGLONG)(1.0e9 * (End.QuadPart - Start.QuadPart) /
+                       Frequency.QuadPart / Count);
+}
+
 static
 void
 CheckFunctions(
@@ -382,19 +411,72 @@ ReportFunction(
     printf(" %llx %llu", Entry, End - Entry);
 }
 
+#if !PH_A64
+//
+// Give one unrelated leaf a private page of valid, empty unwind data.
+// The index builder must leave its guard intact. Change only this test
+// process's copy of the record, before attach and after detach.
+//
+
+static
+bool
+GuardUnwind(
+    bool Enable
+    )
+{
+    alignas(4096) static BYTE Page[4096] = { 1 };
+    static DWORD Saved;
+    PRUNTIME_FUNCTION Function;
+    ULONG64 Base;
+    MEMORY_BASIC_INFORMATION Region;
+    DWORD Old;
+    DWORD Ignored;
+
+    Function = RtlLookupFunctionEntry((ULONG64)PhResume, &Base, nullptr);
+    if (!Function || Base + Function->BeginAddress != (ULONG64)PhResume) {
+        return false;
+    }
+    if (!Enable && (!VirtualQuery(Page, &Region, sizeof(Region)) ||
+                    !(Region.Protect & PAGE_GUARD))) {
+        return false;
+    }
+    if (!VirtualProtect(Page, sizeof(Page),
+                        Enable ? PAGE_READWRITE | PAGE_GUARD : PAGE_READWRITE,
+                        &Ignored) ||
+        !VirtualProtect(Function, sizeof(*Function), PAGE_READWRITE, &Old)) {
+        return false;
+    }
+    if (Enable) {
+        Saved = Function->UnwindData;
+        Function->UnwindData = (DWORD)((ULONG64)Page - Base);
+    } else {
+        Function->UnwindData = Saved;
+    }
+    return VirtualProtect(Function, sizeof(*Function), Old, &Ignored) != FALSE;
+}
+#endif
+
 int
 main(
     void
     )
 {
     std::thread Held;
-#if !PH_A64
+#if PH_A64
+    const BYTE *Landing = (const BYTE *)PhHot;
+    BYTE OriginalLanding[8];
+#else
     PVOID Handler = nullptr;
+    PRUNTIME_FUNCTION Table = nullptr;
+    DWORD Protection = 0;
+    const BYTE *Landing = (const BYTE *)((ULONG_PTR)PhHot - 5);
+    BYTE OriginalLanding[7];
 #endif
     PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY Policy = { 0 };
     char Command[32];
     const char *Reply;
 
+    memcpy(OriginalLanding, Landing, sizeof(OriginalLanding));
     printf("%llx", reinterpret_cast<ULONG_PTR>(GetModuleHandleW(nullptr)));
     ReportFunction((ULONG_PTR)PhRip, (ULONG_PTR)&PhRipEnd);
     ReportFunction((ULONG_PTR)PhBranch, (ULONG_PTR)&PhBranchEnd);
@@ -505,12 +587,29 @@ main(
                 !CheckRegisters(!strcmp(Command, "timed"))) {
                 Reply = "failed";
             }
-        } else if (!strcmp(Command, "landing")) {
-            const ULONG *Code = (const ULONG *)PhHot;
-
-            Reply = Code[0] == 0xd503245f &&
-                    (Code[1] & 0xfc000000) == 0x14000000 ? "patched" : "other";
 #else
+        } else if (!strcmp(Command, "guard-table")) {
+            ULONG64 Base;
+
+            Table = RtlLookupFunctionEntry((ULONG64)PhHot - 6, &Base, nullptr);
+            if (!Table || !VirtualProtect(Table, sizeof(*Table),
+                                          PAGE_READONLY | PAGE_GUARD,
+                                          &Protection)) {
+                Reply = "failed";
+            }
+        } else if (!strcmp(Command, "restore-table")) {
+            MEMORY_BASIC_INFORMATION Region;
+            DWORD Ignored;
+
+            if (!Table || !VirtualQuery(Table, &Region, sizeof(Region)) ||
+                !(Region.Protect & PAGE_GUARD) ||
+                !VirtualProtect(Table, sizeof(*Table), Protection, &Ignored)) {
+                Reply = "failed";
+            }
+        } else if (!strcmp(Command, "guard")) {
+            Reply = GuardUnwind(true) ? "guarded" : "failed";
+        } else if (!strcmp(Command, "unguard")) {
+            Reply = GuardUnwind(false) ? "intact" : "failed";
         } else if (!strcmp(Command, "adjacent")) {
             printf("%llx 3\n", (ULONG_PTR)&PhAdjacent);
             Reply = nullptr;
@@ -547,8 +646,26 @@ main(
             Reply = nullptr;
         } else if (!strcmp(Command, "fault")) {
             Reply = PhHandled(nullptr) == 42 ? "handled" : "failed";
+        } else if (!strcmp(Command, "landing")) {
+            if (!memcmp(Landing, OriginalLanding, sizeof(OriginalLanding))) {
+                Reply = "original";
+#if PH_A64
+            } else if (*(const ULONG *)Landing == 0xd503245f &&
+                       (*(const ULONG *)(Landing + 4) & 0xfc000000) ==
+                       0x14000000) {
+#else
+            } else if (Landing[0] == 0xe9 && Landing[5] == 0xeb &&
+                       Landing[6] == 0xf9) {
+#endif
+                Reply = "patched";
+            } else {
+                Reply = "other";
+            }
         } else if (!strcmp(Command, "throw")) {
             Reply = CheckUnwind() ? "caught" : "failed";
+        } else if (!strcmp(Command, "throw-ns")) {
+            printf("%llu\n", SampleThrows());
+            Reply = nullptr;
         } else if (!strcmp(Command, "hold") && !Held.joinable()) {
             InterlockedExchange(&Gate, 0);
             Held = std::thread(Hold);

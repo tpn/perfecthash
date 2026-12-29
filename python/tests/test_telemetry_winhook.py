@@ -579,6 +579,7 @@ def _exercise_live_modes(
     policy = request("cet")
     assert policy in ("0", "1")
     cet = policy == "1"
+    assert request("landing") == "patched"
     once = (1, 1, 1, 0, 0, 0, 0)
     for index, mode in enumerate(modes, start=1):
         capture.set_config(counter_mode=mode)
@@ -682,10 +683,13 @@ def _exercise_live_modes(
         assert 0 < stat.call_count <= status.counts[ordinal] < iterations
         assert 0 < stat.max_ns <= stat.total_ns
 
-    assert request("throw") == "caught"
+    throw_ns = int(request("throw-ns"))
+    assert throw_ns > 0
+    print(f"{throw_ns} ns per throw/catch with active hooks")
     thrown = capture.poll().counts
     assert not any(thrown[:4]) and not thrown[6]
-    assert max(thrown[4:6]) <= 1 and sum(thrown[4:6]) == 2 - skipped
+    assert set(thrown[4:6]) <= {0, 128}
+    assert sum(thrown[4:6]) == 128 * (2 - skipped)
     assert capture.read_durations() == durations
     assert request("once") == "ok"
     assert capture.poll().counts == once
@@ -717,6 +721,8 @@ def _exercise_live_modes(
     capture.stop()
     assert request("release") == "released"
     assert request("pause") == "ok"
+    assert request("landing") == "original"
+    assert request("throw") == "caught"
     assert request("once") == "ok"
 
 
