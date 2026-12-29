@@ -18,8 +18,11 @@
   });
 
   const latoKey = "ph-prose-lato";
-  let savedLato;
-  try { savedLato = localStorage.getItem(latoKey); } catch { /* optional */ }
+  let savedLato, legacySerif;
+  try {
+    savedLato = localStorage.getItem(latoKey);
+    legacySerif = localStorage.getItem("ph-body-serif");
+  } catch { /* optional */ }
   function updateProseTooltip(on) {
     const btn = document.querySelector(".ph-serif-toggle");
     if (!btn) return;
@@ -35,7 +38,7 @@
     root.dataset.phLato = String(on);
     updateProseTooltip(on);
   }
-  setLato(savedLato == null ? true : savedLato === "true");
+  setLato(savedLato == null ? legacySerif !== "false" : savedLato === "true");
 
   // Set the preference before first paint, then enhance Quarto's controls.
   document.addEventListener("DOMContentLoaded", () => {
