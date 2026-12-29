@@ -213,19 +213,6 @@ struct _CU_SLIST_HEADER {
         };
     };
 
-#if 0
-    __host__
-    __device__
-    __forceinline__
-    bool
-    operator< (
-        const struct _CU_SLIST_HEADER& Right
-        ) const
-    {
-        return (this->Depth < Right.Depth);
-    }
-#endif
-
     __device__
     __forceinline__
     struct _CU_SLIST_ENTRY *
@@ -278,47 +265,6 @@ struct _CU_SLIST_HEADER {
 
 using CU_SLIST_HEADER = _CU_SLIST_HEADER<>;
 using PCU_SLIST_HEADER = CU_SLIST_HEADER *;
-
-#if 0
-template<typename HeaderType>
-__device__
-PSLIST_ENTRY
-InterlockedPushEntrySList(
-    HeaderType* ListHead,
-    PSLIST_ENTRY ListEntry
-    )
-{
-    constexpr unsigned int DepthBits = HeaderType::DepthBits::value;
-    constexpr unsigned int SequenceBits = HeaderType::SequenceBits::value;
-    constexpr unsigned int NextEntryBits = HeaderType::NextEntryBits::value;
-    constexpr unsigned int AlignmentBits = HeaderType::AlignmentBits::value;
-
-    unsigned long long OldDepth, OldSequence, OldNextEntry;
-    unsigned long long NewDepth, NewSequence, NewNextEntry;
-    unsigned long long OldAlignment, NewAlignment, Result;
-
-    OldAlignment = ListHead->Alignment;
-    do {
-        OldDepth = OldAlignment & ((1ULL << DepthBits) - 1);
-        OldSequence = (OldAlignment >> DepthBits) & ((1ULL << SequenceBits) - 1);
-        OldNextEntry = (OldAlignment >> (DepthBits + SequenceBits)) & ((1ULL << NextEntryBits) - 1);
-
-        ListEntry->Next = (PSLIST_ENTRY)(OldNextEntry << AlignmentBits);
-
-        NewDepth = OldDepth + 1;
-        NewSequence = OldSequence + 1;
-        NewNextEntry = (unsigned long long)ListEntry >> AlignmentBits;
-
-        NewAlignment = (NewDepth) | (NewSequence << DepthBits) | (NewNextEntry << (DepthBits + SequenceBits));
-
-        Result = atomicCAS(&ListHead->Alignment, OldAlignment, NewAlignment);
-        OldAlignment = Result;
-    } while (Result != OldAlignment);
-
-    return (PSLIST_ENTRY)(OldNextEntry << AlignmentBits);
-}
-#endif
-
 
 //
 // Assigned 8
@@ -562,99 +508,6 @@ using GRAPH32 =
         uint8_t>;              // CountType
         //0xf>;                // MaxCount
 using PGRAPH32 = GRAPH32*;
-
-#if 0
-using GRAPH64 =
-    GRAPH_CU<
-        uint64_t,           // KeyType
-        VERTEX,             // VertexType
-        VERTEX_PAIR_CU64,   // VertexPairType
-        __int128            // VertexPairNativeType
-        EDGE3,              // Edge3Type
-        VERTEX3,            // Vertex3Type
-        EDGE,               // EdgeType
-        ORDER,              // OrderType
-        ASSIGNED,           // AssignedType
-        int64_t,            // ValueType
-        uint8_t,            // CountType
-        0xf>;               // MaxCount
-using PGRAPH64 = GRAPH64*;
-#endif
-
-template<typename AtomicType = int32_t,
-         int16_t SpinCount = 100,
-         int8_t InitialNanosecondSleep = 8,
-         int16_t MaxNanosecondSleep = 128>
-struct LOCK_CU {
-    cuda::std::atomic<AtomicType> Value;
-
-    __device__ __forceinline__
-    bool
-    TryLock() {
-        bool Result;
-        bool Success = false;
-        decltype(MaxNanosecondSleep) Nanoseconds = InitialNanosecondSleep;
-        AtomicType CurrentThreadIndex = GlobalThreadIndex();
-        AtomicType Expected = -1;
-        decltype(SpinCount) Count = 0;
-        do {
-            Result = Value.compare_exchange_strong(
-                Expected,
-                CurrentThreadIndex,
-                cuda::std::memory_order_acquire,
-                cuda::std::memory_order_relaxed
-            );
-            if (Result != false) {
-                Success = true;
-                //__threadfence();
-                break;
-            }
-            Expected = -1;
-            __nanosleep(Nanoseconds);
-            if (Nanoseconds < MaxNanosecondSleep) {
-                Nanoseconds <<= 1;
-            }
-        } while (++Count < SpinCount);
-        return Success;
-    }
-
-    __device__ __forceinline__
-    bool
-    Lock() {
-        bool Result;
-        decltype(MaxNanosecondSleep) Nanoseconds = InitialNanosecondSleep;
-        AtomicType CurrentThreadIndex = GlobalThreadIndex();
-        AtomicType Expected = -1;
-        do {
-            Result = Value.compare_exchange_strong(
-                Expected,
-                CurrentThreadIndex,
-                cuda::std::memory_order_acquire,
-                cuda::std::memory_order_relaxed
-            );
-            if (Result != false) {
-                //__threadfence();
-                break;
-            }
-            Expected = -1;
-            __nanosleep(Nanoseconds);
-            if (Nanoseconds < MaxNanosecondSleep) {
-                Nanoseconds <<= 1;
-            }
-        } while (true);
-        return true;
-    }
-
-    __device__ __forceinline__
-    void
-    Unlock() {
-        Value.store(-1, cuda::std::memory_order_release);
-        //__threadfence();
-    }
-};
-using LOCK = LOCK_CU<>;
-using PLOCK = LOCK*;
-static_assert(sizeof(LOCK) == PH_CUDA_LOCK_SIZE, "Invalid lock size.");
 
 template <typename T>
 __forceinline__

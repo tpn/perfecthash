@@ -360,7 +360,6 @@ def test_raw_cstrings_round_trip_and_orphan_detection(tmp_path: Path) -> None:
     raw_dir.mkdir(parents=True)
     inc.mkdir(parents=True)
 
-    (comp / "CMakeLists.txt").write_text("# cmake\n", encoding="utf-8")
     (comp / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
     (comp / "Sample.c").write_text('#define A \\\n    "hello"\n', encoding="utf-8")
     (inc / "CompiledPerfectHash.props").write_text("<Project />\n", encoding="utf-8")
@@ -417,7 +416,7 @@ def test_repo_filework_order_and_raw_cstrings_clean() -> None:
     )
 
     checked, changed = raw_cstrings.sync_raw_cstrings(ROOT, check=True)
-    assert checked == 28 and changed == []
+    assert checked == 25 and changed == []
 
 
 def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:

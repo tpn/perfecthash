@@ -47,15 +47,9 @@
     <CudaCompile Include="FixedSeed1Contraction.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
-    <CudaCompile Include="GraphImpl.cu">
-      <Filter>Source Files</Filter>
-    </CudaCompile>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\PerfectHashAlgebraic\Algebraic.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Random.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="CuLocality.c">

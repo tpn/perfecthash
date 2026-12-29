@@ -48,7 +48,6 @@ const STRING GdbExtraCommand = RTL_CONSTANT_STRING(
     //"--iex 'set non-stop on' "
     //"--iex 'set debug infrun 1'"
     //"--ex 'set scheduler-locking off' "
-    //"--ex 'handle SIGUSR1 nostop print pass' "
 );
 
 const STRING CudaGdbExtraCommand = RTL_CONSTANT_STRING(
@@ -57,39 +56,7 @@ const STRING CudaGdbExtraCommand = RTL_CONSTANT_STRING(
     //"--iex 'set non-stop on' "
     //"--iex 'set debug infrun 1'"
     //"--ex 'set scheduler-locking off' "
-    //"--ex 'handle SIGUSR1 nostop print pass' "
 );
-
-volatile LONG ContinueExecution = 0;
-
-VOID
-SignalHandlerUsr1(
-    INT Signal
-    )
-/*++
-
-Routine Description:
-
-    This routine is the signal handler for SIGUSR1.  It is registered by
-    WaitForDebugger() and is used to signal to the process that the user
-    has attached a debugger and that the process should continue.  (The
-    user needs to explicitly send the SIGUSR1 signal to the process from
-    an external shell in order to trigger this handler.)
-
-Arguments:
-
-    Signal - Supplies the signal number.
-
-Return Value:
-
-    None.
-
---*/
-{
-    printf("Received signal (%d), continuing.\n", Signal);
-    ContinueExecution = 1;
-}
-
 
 HRESULT
 InitializeDebuggerContext (
@@ -658,26 +625,6 @@ MaybeWaitForDebuggerAttach (
     )
 {
     return DoDebuggerAction(Context, DebuggerMaybeWaitForAttachDisposition);
-}
-
-//
-// Glue for switching between gdb and cuda-gdb.
-//
-
-HRESULT
-MaybeSwitchToCudaGdb (
-    _Inout_ PDEBUGGER_CONTEXT Context
-    )
-{
-    return DoDebuggerAction(Context, DebuggerMaybeSwitchToCudaGdbDisposition);
-}
-
-HRESULT
-MaybeSwitchBackToGdb (
-    _Inout_ PDEBUGGER_CONTEXT Context
-    )
-{
-    return DoDebuggerAction(Context, DebuggerMaybeSwitchBackToGdbDisposition);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

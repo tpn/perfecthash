@@ -414,30 +414,6 @@ TryExtractArgTableCreateFlags(
 }
 
 
-TRY_EXTRACT_ARG_TABLE_LOAD_FLAGS TryExtractArgTableLoadFlags;
-
-_Use_decl_annotations_
-HRESULT
-TryExtractArgTableLoadFlags(
-    PRTL Rtl,
-    PALLOCATOR Allocator,
-    PCUNICODE_STRING Argument,
-    PPERFECT_HASH_TABLE_LOAD_FLAGS Flags
-    )
-{
-    PCUNICODE_STRING Arg = Argument;
-    DECL_ARG(TryLargePagesForTableData);
-    DECL_ARG(TryLargePagesForValuesArray);
-
-    UNREFERENCED_PARAMETER(Allocator);
-
-    SET_FLAG_AND_RETURN_IF_EQUAL(TryLargePagesForTableData);
-    SET_FLAG_AND_RETURN_IF_EQUAL(TryLargePagesForValuesArray);
-
-    return S_FALSE;
-}
-
-
 TRY_EXTRACT_ARG_TABLE_COMPILE_FLAGS TryExtractArgTableCompileFlags;
 
 _Use_decl_annotations_

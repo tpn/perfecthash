@@ -61,14 +61,6 @@ struct _CU_STREAM;
 typedef struct _CU_STREAM *CU_STREAM;
 typedef struct _CU_STREAM **PCU_STREAM;
 
-#if 0
-#ifndef PH_CU
-#define CU_RESULT cudaError_t
-#define CU_STREAM cudaStream_t
-#define CU_EVENT cudaEvent_t
-#endif
-#endif
-
 struct CU_FUNCTION;
 typedef struct CU_FUNCTION *PCU_FUNCTION;
 typedef struct CU_FUNCTION **PPCU_FUNCTION;

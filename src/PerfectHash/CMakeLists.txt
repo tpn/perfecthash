@@ -94,9 +94,7 @@ set(Private_Header_Files
     "TableCreateCsv.h"
     "targetver.h"
     "VCProjectFileChunks.h"
-    "Cu.cuh"
     "GraphCu.h"
-    "PerfectHashCu.h"
     "CuDeviceAttributes.h"
     "CuLocality.h"
     "Debugger.h"
@@ -192,8 +190,6 @@ set(Source_Files
     "Chm01FileWorkSystemVerilogFile.c"
     "Chm01FileWorkSystemVerilogTestFile.c"
     "Chm01FileWorkCppSourceUnityFile.c"
-    "Chm01FileWorkGraphVertexPairsFile.c"
-    "Chm01FileWorkGraphVertices3File.c"
     "Chm01FileWorkMakefileBenchmarkFullMkFile.c"
     "Chm01FileWorkMakefileBenchmarkIndexMkFile.c"
     "Chm01FileWorkMakefileFile.c"
@@ -300,10 +296,8 @@ if(WIN32)
         "Security.c"
         "RtlRandom.c"
         "RtlPrivilege.c"
-        "PerfectHashCu.c"
         "RtlErrorHandling.c"
         "PerfectHashTableCompile.c"
-        "PerfectHashContextBulkCreate.c"
     )
 
     if(PERFECTHASH_HAS_CUDA)
@@ -318,7 +312,6 @@ else()
         APPEND Source_Files
         "mem.c"
         "bitmap.c"
-        "thpool.c"
         "bsthreadpool.cpp"
         "unicode.c"
         "Debugger.c"

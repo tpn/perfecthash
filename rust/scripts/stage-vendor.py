@@ -23,8 +23,6 @@ OMIT = {
     "no_sal2_CHeader_RawCString.h",
     "BS_thread_pool_light.hpp",
     "bsthreadpool.cpp",
-    "thpool.c",
-    "thpool.h",
 }
 
 # CMake checks source lists even for targets excluded from the default build.
@@ -52,7 +50,6 @@ SOURCES = [
             "cpp",
             "h",
             "hpp",
-            "cuh",
             "def",
             "mc",
             "man",

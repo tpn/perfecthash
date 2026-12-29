@@ -130,37 +130,6 @@ typedef PH_CU_DEVICES *PPH_CU_DEVICES;
 //  4. Runtime target in milliseconds for WDDM drivers only.
 //
 
-#if 0
-#define PERFECT_HASH_CUDA_KERNELS_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
-                                                                        \
-    FIRST_ENTRY(                                                        \
-        LoadKeyStats,                                                   \
-        PERFECT_HASH_CU_BLOCKS_PER_GRID,                                \
-        PERFECT_HASH_CU_THREADS_PER_BLOCK,                              \
-        PERFECT_HASH_CU_WDDM_KERNEL_RUNTIME_TARGET_IN_MILLISECONDS      \
-    )                                                                   \
-                                                                        \
-    ENTRY(                                                              \
-        HashKeys,                                                       \
-        PERFECT_HASH_CU_BLOCKS_PER_GRID,                                \
-        PERFECT_HASH_CU_THREADS_PER_BLOCK,                              \
-        PERFECT_HASH_CU_WDDM_KERNEL_RUNTIME_TARGET_IN_MILLISECONDS      \
-    )                                                                   \
-                                                                        \
-    ENTRY(                                                              \
-        AddKeysToGraph,                                                 \
-        PERFECT_HASH_CU_BLOCKS_PER_GRID,                                \
-        PERFECT_HASH_CU_THREADS_PER_BLOCK,                              \
-        PERFECT_HASH_CU_WDDM_KERNEL_RUNTIME_TARGET_IN_MILLISECONDS      \
-    )                                                                   \
-                                                                        \
-    LAST_ENTRY(                                                         \
-        IsGraphAcyclic,                                                 \
-        PERFECT_HASH_CU_BLOCKS_PER_GRID,                                \
-        PERFECT_HASH_CU_THREADS_PER_BLOCK,                              \
-        PERFECT_HASH_CU_WDDM_KERNEL_RUNTIME_TARGET_IN_MILLISECONDS      \
-    )
-#else
 #define PERFECT_HASH_CUDA_KERNELS_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
                                                                         \
     FIRST_ENTRY(                                                        \
@@ -176,7 +145,6 @@ typedef PH_CU_DEVICES *PPH_CU_DEVICES;
 #define EXPAND_AS_CUDA_KERNEL_ENUM(Name, BlocksPerGrid, ThreadsPerBlock, \
                                    RuntimeTargetInMilliseconds)          \
     PerfectHashCudaKernel##Name##Id,
-#endif
 
 typedef enum _PERFECT_HASH_CUDA_KERNEL_ID {
 

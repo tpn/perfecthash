@@ -385,12 +385,6 @@
     <ClCompile Include="Chm01FileWorkCudaSourceFile.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Chm01FileWorkGraphVertexPairsFile.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Chm01FileWorkGraphVertices3File.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="PerfectHashCu.c">
       <Filter>Source Files</Filter>
     </ClCompile>

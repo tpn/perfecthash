@@ -814,21 +814,6 @@ GraphAddEdge3(
     GraphAddEdgeImpl<GRAPH_TRAITS_32>(Graph, Edge, Vertex1Index, Vertex2Index);
 }
 
-GRAPH_ADD_EDGE16 GraphAddEdge16;
-
-_Use_decl_annotations_
-VOID
-NTAPI
-GraphAddEdge16(
-    PGRAPH Graph,
-    EDGE16 Edge,
-    VERTEX16 Vertex1Index,
-    VERTEX16 Vertex2Index
-    )
-{
-    GraphAddEdgeImpl<GRAPH_TRAITS_16>(Graph, Edge, Vertex1Index, Vertex2Index);
-}
-
 GRAPH_ADD_KEYS GraphAddKeys3;
 
 _Use_decl_annotations_

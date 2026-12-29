@@ -14,7 +14,6 @@ RAW_CSTRING_DIR = "src/PerfectHash"
 COMPILED_TABLE_DIR = "src/CompiledPerfectHashTable"
 
 FIXED_TEMPLATES: tuple[tuple[str, str, bool], ...] = (
-    ("src/CompiledPerfectHashTable/CMakeLists.txt", "CMakeLists_Text", False),
     (
         "include/PerfectHash/CompiledPerfectHash.props",
         "CompiledPerfectHash_VCProps",

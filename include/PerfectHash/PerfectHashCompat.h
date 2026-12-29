@@ -911,17 +911,6 @@ typedef VOID (NTAPI *PTP_TIMER_CALLBACK)(
     _Inout_     PTP_TIMER             Timer
     );
 
-typedef DWORD    TP_WAIT_RESULT;
-
-typedef struct _TP_WAIT TP_WAIT, *PTP_WAIT;
-
-typedef VOID (NTAPI *PTP_WAIT_CALLBACK)(
-    _Inout_     PTP_CALLBACK_INSTANCE Instance,
-    _Inout_opt_ PVOID                 Context,
-    _Inout_     PTP_WAIT              Wait,
-    _In_        TP_WAIT_RESULT        WaitResult
-    );
-
 typedef struct _TP_IO TP_IO, *PTP_IO;
 
 typedef
@@ -933,30 +922,6 @@ VOID
     _In_        ULONG                 IoResult,
     _In_        ULONG_PTR             NumberOfBytesTransferred,
     _Inout_     PTP_IO                Io
-    );
-
-WINBASEAPI
-_Must_inspect_result_
-PTP_POOL
-WINAPI
-CreateThreadpool(
-    _Reserved_ PVOID reserved
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-SetThreadpoolThreadMaximum(
-    _Inout_ PTP_POOL ptpp,
-    _In_ DWORD cthrdMost
-    );
-
-WINBASEAPI
-BOOL
-WINAPI
-SetThreadpoolThreadMinimum(
-    _Inout_ PTP_POOL ptpp,
-    _In_ DWORD cthrdMic
     );
 
 WINBASEAPI
@@ -976,34 +941,11 @@ QueryThreadpoolStackInformation(
     );
 
 WINBASEAPI
-VOID
-WINAPI
-CloseThreadpool(
-    _Inout_ PTP_POOL ptpp
-    );
-
-WINBASEAPI
 _Must_inspect_result_
 PTP_CLEANUP_GROUP
 WINAPI
 CreateThreadpoolCleanupGroup(
     VOID
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-CloseThreadpoolCleanupGroupMembers(
-    _Inout_ PTP_CLEANUP_GROUP ptpcg,
-    _In_ BOOL fCancelPendingCallbacks,
-    _Inout_opt_ PVOID pvCleanupContext
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-CloseThreadpoolCleanupGroup(
-    _Inout_ PTP_CLEANUP_GROUP ptpcg
     );
 
 WINBASEAPI
@@ -1105,82 +1047,6 @@ CloseThreadpoolWork(
 
 WINBASEAPI
 _Must_inspect_result_
-PTP_TIMER
-WINAPI
-CreateThreadpoolTimer(
-    _In_ PTP_TIMER_CALLBACK pfnti,
-    _Inout_opt_ PVOID pv,
-    _In_opt_ PTP_CALLBACK_ENVIRON pcbe
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-SetThreadpoolTimer(
-    _Inout_ PTP_TIMER pti,
-    _In_opt_ PFILETIME pftDueTime,
-    _In_ DWORD msPeriod,
-    _In_opt_ DWORD msWindowLength
-    );
-
-WINBASEAPI
-BOOL
-WINAPI
-IsThreadpoolTimerSet(
-    _Inout_ PTP_TIMER pti
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-WaitForThreadpoolTimerCallbacks(
-    _Inout_ PTP_TIMER pti,
-    _In_ BOOL fCancelPendingCallbacks
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-CloseThreadpoolTimer(
-    _Inout_ PTP_TIMER pti
-    );
-
-WINBASEAPI
-_Must_inspect_result_
-PTP_WAIT
-WINAPI
-CreateThreadpoolWait(
-    _In_ PTP_WAIT_CALLBACK pfnwa,
-    _Inout_opt_ PVOID pv,
-    _In_opt_ PTP_CALLBACK_ENVIRON pcbe
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-SetThreadpoolWait(
-    _Inout_ PTP_WAIT pwa,
-    _In_opt_ HANDLE h,
-    _In_opt_ PFILETIME pftTimeout
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-WaitForThreadpoolWaitCallbacks(
-    _Inout_ PTP_WAIT pwa,
-    _In_ BOOL fCancelPendingCallbacks
-    );
-
-WINBASEAPI
-VOID
-WINAPI
-CloseThreadpoolWait(
-    _Inout_ PTP_WAIT pwa
-    );
-
-WINBASEAPI
-_Must_inspect_result_
 PTP_IO
 WINAPI
 CreateThreadpoolIo(
@@ -1217,26 +1083,6 @@ VOID
 WINAPI
 CloseThreadpoolIo(
     _Inout_ PTP_IO pio
-    );
-
-WINBASEAPI
-BOOL
-WINAPI
-SetThreadpoolTimerEx(
-    _Inout_ PTP_TIMER pti,
-    _In_opt_ PFILETIME pftDueTime,
-    _In_ DWORD msPeriod,
-    _In_opt_ DWORD msWindowLength
-    );
-
-WINBASEAPI
-BOOL
-WINAPI
-SetThreadpoolWaitEx(
-    _Inout_ PTP_WAIT pwa,
-    _In_opt_ HANDLE h,
-    _In_opt_ PFILETIME pftTimeout,
-    _Reserved_ PVOID Reserved
     );
 
 FORCEINLINE
@@ -1805,81 +1651,6 @@ GetComputerNameW (
     _Out_writes_to_opt_(*nSize, *nSize + 1) LPWSTR lpBuffer,
     _Inout_ LPDWORD nSize
     );
-
-#if 0
-_Must_inspect_result_
-BOOLEAN
-_bittest (
-    _In_reads_bytes_((Offset/8)+1) LONG const *Base,
-    _In_range_(>=,0) LONG Offset
-    );
-
-BOOLEAN
-_bittestandcomplement (
-    _Inout_updates_bytes_((Offset/8)+1) LONG *Base,
-    _In_range_(>=,0) LONG Offset
-    );
-
-BOOLEAN
-_bittestandset (
-    _Inout_updates_bytes_((Offset/8)+1) LONG *Base,
-    _In_range_(>=,0) LONG Offset
-    );
-
-BOOLEAN
-_bittestandreset (
-    _Inout_updates_bytes_((Offset/8)+1) LONG *Base,
-    _In_range_(>=,0) LONG Offset
-    );
-
-BOOLEAN
-_interlockedbittestandset (
-    _Inout_updates_bytes_((Offset/8)+1) _Interlocked_operand_ LONG volatile *Base,
-    _In_range_(>=,0) LONG Offset
-    );
-
-BOOLEAN
-_interlockedbittestandreset (
-    _Inout_updates_bytes_((Offset/8)+1) _Interlocked_operand_ LONG volatile *Base,
-    _In_range_(>=,0) LONG Offset
-    );
-
-BOOLEAN
-_bittest64 (
-    _In_reads_bytes_((Offset/8)+1) LONG64 const *Base,
-    _In_range_(>=,0) LONG64 Offset
-    );
-
-BOOLEAN
-_bittestandcomplement64 (
-    _Inout_updates_bytes_((Offset/8)+1) LONG64 *Base,
-    _In_range_(>=,0) LONG64 Offset
-    );
-
-BOOLEAN
-_bittestandset64 (
-    _Inout_updates_bytes_((Offset/8)+1) LONG64 *Base,
-    _In_range_(>=,0) LONG64 Offset
-    );
-
-BOOLEAN
-_bittestandreset64 (
-    _Inout_updates_bytes_((Offset/8)+1) LONG64 *Base,
-    _In_range_(>=,0) LONG64 Offset
-    );
-
-BOOLEAN
-_interlockedbittestandset64 (
-    _Inout_updates_bytes_((Offset/8)+1) _Interlocked_operand_ LONG64 volatile *Base,
-    _In_range_(>=,0) LONG64 Offset
-    );
-
-BOOLEAN
-_interlockedbittestandreset64 (
-    _Inout_updates_bytes_((Offset/8)+1) _Interlocked_operand_ LONG64 volatile *Base,
-    _In_range_(>=,0) LONG64 Offset
-    );
-#endif
 
 LONG
 InterlockedCompareExchange(
@@ -2710,17 +2481,6 @@ RemoveDirectoryW(
 #define MOVEFILE_WRITE_THROUGH          0x00000008
 
 WINBASEAPI
-BOOL
-WINAPI
-GetFileTime(
-    _In_ HANDLE hFile,
-    _Out_opt_ LPFILETIME lpCreationTime,
-    _Out_opt_ LPFILETIME lpLastAccessTime,
-    _Out_opt_ LPFILETIME lpLastWriteTime
-    );
-
-
-WINBASEAPI
 _Ret_maybenull_
 HANDLE
 WINAPI
@@ -3371,12 +3131,6 @@ FormatMessageA(
 
 #define FREE_PTR(P)                                               \
     if ((P) != NULL && *(P) != NULL) { free(*(P)); *(P) = NULL; }
-
-PCHAR
-CommandLineArgvAToString(
-    _In_ INT NumberOfArguments,
-    _In_reads_(NumberOfArguments) PSTR *ArgvA
-    );
 
 PWSTR
 CommandLineArgvAToStringW(

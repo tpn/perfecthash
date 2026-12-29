@@ -742,40 +742,6 @@ Abstract:
         BASE_NAME(CompiledPerfectHash)                                     \
     )
 
-#if 0
-
-//
-// These files are intended for debugging.
-//
-
-    ENTRY(                                                                 \
-        Verb,                                                              \
-        VUpper,                                                            \
-        GraphVertexPairsFile,                                              \
-        GRAPH_VERTEX_PAIRS_FILE,                                           \
-        EofInitTypeNumberOfKeysMultiplier,                                 \
-        8,                                                                 \
-        SUFFIX(GraphVertexPairs),                                          \
-        &BinFileExtension,                                                 \
-        NO_STREAM_NAME,                                                    \
-        NO_BASE_NAME                                                       \
-    )                                                                      \
-                                                                           \
-    ENTRY(                                                                 \
-        Verb,                                                              \
-        VUpper,                                                            \
-        GraphVertices3File,                                                \
-        GRAPH_VERTICES3_FILE,                                              \
-        EofInitTypeNumberOfTableElementsMultiplier,                        \
-        4,                                                                 \
-        SUFFIX(GraphVertices3),                                            \
-        &BinFileExtension,                                                 \
-        NO_STREAM_NAME,                                                    \
-        NO_BASE_NAME                                                       \
-    )
-
-#endif
-
 #define PREPARE_FILE_WORK_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY)            \
     VERB_FILE_WORK_TABLE(Prepare, PREPARE, FIRST_ENTRY, ENTRY, LAST_ENTRY)
 

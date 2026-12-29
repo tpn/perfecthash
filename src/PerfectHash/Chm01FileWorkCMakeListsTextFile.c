@@ -15,7 +15,6 @@ Abstract:
 --*/
 
 #include "stdafx.h"
-#include "CMakeLists_Text_RawCString.h"
 
 _Use_decl_annotations_
 HRESULT

@@ -63,9 +63,6 @@ git grep -l 'SPDX-License-Identifier:[ ]*Apache-2.0'
   in `include/PerfectHash/debugbreak.h`. Evan Nemerson and contributors
   waive rights to the extent permitted by law under
   [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-- [C-Thread-Pool](https://github.com/Pithikos/C-Thread-Pool) in
-  `src/PerfectHash/thpool.c` and `src/PerfectHash/thpool.h`.
-  Copyright (c) 2016 Johan Hanssen Seferidis. [MIT](#mit-license).
 - [BS thread pool 3.3.0](https://github.com/bshoshany/thread-pool/tree/v3.3.0)
   in `src/PerfectHash/BS_thread_pool_light.hpp`.
   Copyright (c) 2022 Barak Shoshany. [MIT](#mit-license).
@@ -130,7 +127,7 @@ the applicable copyright and license texts with copies of the fonts.
   Its C2PA metadata identifies ChatGPT and GPT-4o. No separate copyright
   or license is recorded for this image.
 - `data/mshtml-37209.keys` and `data/mshtml-37209.txt` contain numeric
-  keys. The [sample notebook](https://github.com/tpn/perfecthash/blob/main/notebooks/Scratch%201%20-%20Sample%20Key%20Generation.ipynb)
+  keys. The [sample notebook](https://github.com/tpn/perfecthash/blob/c455daa59674f0a66a7e639686be0f9a07fe7a7c/notebooks/Scratch%201%20-%20Sample%20Key%20Generation.ipynb)
   adds random offsets to values from `mshtml.txt`. The text and binary
   fixtures encode the same 37,209 integers and carry no separate license
   notice. The [historical Windows extractor](https://github.com/tpn/perfecthash/blob/186aa3f013e4af6a492839435ff7539f2763e52b/python/perfecthash/commands.py#L49-L100)

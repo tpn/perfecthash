@@ -416,25 +416,6 @@ Return Value:
         goto Error;
     }
 
-#if 0
-    //
-    // Keys were loaded successfully.  If CUDA is available, register the base
-    // address of the array.
-    //
-
-#ifdef PH_WINDOWS
-    if (Context->Cu) {
-        Result = PerfectHashKeysCopyToCuDevice(Keys,
-                                               Context->Cu,
-                                               ActiveCuDevice(Context));
-        if (FAILED(Result)) {
-            PH_KEYS_ERROR(PerfectHashKeysCopyToCuDevice, Result);
-            goto Error;
-        }
-    }
-#endif
-#endif
-
     //
     // Proceed with table creation.
     //
