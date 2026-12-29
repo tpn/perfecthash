@@ -81,8 +81,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-48e374d571320c9b22abbf3a61b18e6f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../../site_libs/bootstrap/bootstrap-dark-a12f7b27b25c0504644c5311ef3efd49.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-8585c475bdd4eafecf599cefa4e585fe.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-f685ce660124c11ccdcd045830529d60.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -447,7 +447,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#live-60-fps-capture-flying-and-detouring-side-by-side-x64" id="toc-live-60-fps-capture-flying-and-detouring-side-by-side-x64" class="nav-link active" data-scroll-target="#live-60-fps-capture-flying-and-detouring-side-by-side-x64">Live 60 FPS Capture: Flying and Detouring Side by Side (x64)</a></li>
+  <li><a href="#live-60-fps-capture-flying-and-detouring-side-by-side-x64" id="toc-live-60-fps-capture-flying-and-detouring-side-by-side-x64" class="nav-link active" data-scroll-target="#live-60-fps-capture-flying-and-detouring-side-by-side-x64">Live 60 FPS Capture: Flying and Detouring Side by Side (x64)</a>
+  <ul class="collapse">
+  <li><a href="#anatomy-of-scope-studio-reading-the-live-waterfall-and-hitch-inspector" id="toc-anatomy-of-scope-studio-reading-the-live-waterfall-and-hitch-inspector" class="nav-link" data-scroll-target="#anatomy-of-scope-studio-reading-the-live-waterfall-and-hitch-inspector">Anatomy of <code>Scope Studio</code>: Reading the Live Waterfall and Hitch Inspector</a></li>
+  </ul></li>
   <li><a href="#separating-address-indexing-from-temporal-epochs" id="toc-separating-address-indexing-from-temporal-epochs" class="nav-link" data-scroll-target="#separating-address-indexing-from-temporal-epochs">Separating Address Indexing From Temporal Epochs</a></li>
   <li><a href="#zero-recompile-x64-live-hooking-on-unmodified-retail-c" id="toc-zero-recompile-x64-live-hooking-on-unmodified-retail-c" class="nav-link" data-scroll-target="#zero-recompile-x64-live-hooking-on-unmodified-retail-c">Zero-Recompile x64 Live Hooking on Unmodified Retail C++</a></li>
   <li><a href="#three-counter-engines-across-two-isas-and-three-systems" id="toc-three-counter-engines-across-two-isas-and-three-systems" class="nav-link" data-scroll-target="#three-counter-engines-across-two-isas-and-three-systems">Three Counter Engines Across Two ISAs and Three Systems</a></li>
@@ -484,7 +487,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="blog-hero.png" class="img-fluid figure-img"></p>
+<p><img src="blog-hero.png" class="img-fluid figure-img" data-ph-lightbox="true"></p>
 <figcaption>Live function telemetry across 42,443 hooked x64 routines inside a flying F-16C simulator streaming into a 60 FPS temporal execution waterfall.</figcaption>
 </figure>
 </div>
@@ -538,7 +541,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Hot-switching counter and timing backends mid-flight (<code>Ring + SIMD</code>, <code>TEB-Striped</code>, <code>Interlocked</code>, and <code>Entry + Exit RDTSC</code>) without pausing or detaching the simulator (<code>21,063</code> cumulative ring drops accumulated across two <code>Ring + SIMD</code> intervals during the interactive recording before switching to <code>TEB-Striped</code>).</li>
 <li>Inspecting inclusive <code>RDTSC</code> call durations across <code>785</code> calls (<code>executeFrameDrawList</code> <code>3.10 ms</code> mean / <code>28.11 ms</code> max, <code>presentFrameDrawList</code> <code>13.34 ms</code>, <code>DoRenderFrame</code> <code>3.54 ms</code>, <code>VCock_RenderDisplaysToTexture</code> <code>745.7 µs</code> across <code>786</code> calls), clicking <code>Unhook &amp; Detach</code> to unload <code>PerfectHashHookAgent.dll</code> cleanly, and downloading <code>269</code> phase-ordered candidate symbols for <code>MSVC /ORDER</code> while the aircraft keeps flying.</li>
 </ol>
-<p><em>(Jump ahead to the <a href="#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking">Windows 11 ARM64 / <code>ARM64EC</code> section</a> for the companion <code>1440p60</code> clip captured on the 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell.)</em></p>
+<p><em>(Use <code>⤢ Theater / Zoom UI</code> or <code>⛶ Fullscreen</code> above any video, screenshot, or diagram to fill your display, press <code>Z</code> or <code>Ctrl</code>+wheel to inspect <code>1:1</code> and <code>2×</code> pixels, and drag to pan across <code>Scope Studio</code> panels. Jump ahead to the <a href="#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking">Windows 11 ARM64 / <code>ARM64EC</code> section</a> for the companion <code>1440p60</code> clip captured on the 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell.)</em></p>
 <figure class="ph-video-frame figure">
   <video controls="" preload="metadata" playsinline="" poster="video-poster.jpg" aria-label="36-second 60 FPS live capture showing Falcon BMS 4.38 flying in 3D on the left while PerfectHash Scope Studio attaches live x64 detours, streams a WebGL2 execution waterfall, toggles TEB-Striped and RDTSC modes mid-flight, catches a 28.11 ms draw-list duration outlier, detaches cleanly, and downloads an MSVC /ORDER candidate list.">
     <source src="falcon-bms-scope-live-60fps.mp4" type="video/mp4">
@@ -548,6 +551,50 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <strong>Live 3D Flight + Zero-Recompile x64 Detours</strong> (<code>Falcon BMS 4.38.2.4003</code> · <code>Intel Core i9-14900K</code> + <code>GeForce RTX 5090</code> · <code>60 FPS</code> <code>ddagrab</code> + <code>h264_nvenc</code> · <code>36.0s</code>): Attaching <code>ph scope studio</code> on free-threaded <code>CPython 3.14.11t</code> (<code>-X gil=0</code>), hot-switching counter and <code>RDTSC</code> modes in <code>1.3</code> to <code>26.4 ms</code> across scripted windows, and detaching with zero residual hook DLLs in the simulator process.
   </figcaption>
 </figure>
+<section id="anatomy-of-scope-studio-reading-the-live-waterfall-and-hitch-inspector" class="level3">
+<h3 class="anchored" data-anchor-id="anatomy-of-scope-studio-reading-the-live-waterfall-and-hitch-inspector">Anatomy of <code>Scope Studio</code>: Reading the Live Waterfall and Hitch Inspector</h3>
+<p>Side-by-side 4K desktop recordings pack dense telemetry into compact toolbar pills and sparklines. The annotated <code>1:1</code> UI guide below maps the eight panels of <a href="../../scope-and-bolt.html#sec-scope-controls"><code>ph scope studio</code></a> and shows how a live capture moves from zero-recompile <code>.pdb</code> discovery to single-frame stall diagnosis and linker symbol ordering:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="scope-studio-ui-annotated.png" class="img-fluid figure-img" data-ph-lightbox="true"></p>
+<figcaption>Annotated 1:1 walkthrough of PerfectHash Scope Studio showing the free-threaded runtime and Target/PDB picker, one-click LLD/MSVC/BOLT profile exports, zero-pause live counter and timing mode toggles, row grouping and Log1p exposure controls, 60 FPS WebGL2 temporal execution waterfall, Event rate and Hitch delta sparklines, 4 KiB iTLB code-page scatter strip, and Hitch Inspector catching a 28.11 ms executeFrameDrawList outlier.</figcaption>
+</figure>
+</div>
+<div class="ph-ui-callout-grid">
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">1</span>
+    <div><strong>Runtime &amp; Target / <code>.pdb</code> Picker:</strong> Confirms GIL-disabled worker threads (<code>CPython 3.14t NOGIL · 16T</code>) and matches loaded PE <code>RSDS</code> GUID+Age or ELF Build-IDs against symbol files without recompiling the target.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">2</span>
+    <div><strong>One-Click Linker &amp; BOLT Exports:</strong> Clusters captured epochs by temporal phase similarity and downloads ready-to-link <code>ld.lld</code>, <code>MSVC /ORDER</code> (preserving raw C++ and <code>$$h</code> ARM64EC names), or <code>BOLT .fdata</code> profiles.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">3</span>
+    <div><strong>Zero-Pause Counter &amp; Timing Toggles:</strong> Flips one atomic config word to switch <code>Interlocked</code>, <code>TEB-Striped</code>, or <code>Ring + SIMD</code> and arm <code>Entry + Exit</code> durations live in <code>1</code> to <code>34 ms</code>, then unloads cleanly on <code>Unhook &amp; Detach</code>.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">4</span>
+    <div><strong>Row Grouping (<code>Hot</code> vs. <code>Module / VA</code>) &amp; <code>Log1p</code> Contrast:</strong> Orders function rows by cumulative heat (<code>Top hot functions</code>) or <code>(module, cluster, entry VA)</code> layout and adjusts <code>Turbo</code> / <code>Log1p</code> exposure so background bursts stand out beside hot render loops.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">5</span>
+    <div><strong>60 FPS WebGL2 Execution Waterfall:</strong> Streams <code>256</code> to <code>1,024</code> function rows across <code>10 ms</code> epoch columns over WebSockets (<code>4 B/row/epoch</code> plus JSON metadata, while saved sparse <code>.phscope</code> traces store <code>~0.03</code> to <code>0.05</code> B/call); drag across columns to zoom into single frames.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">6</span>
+    <div><strong>Event Rate &amp; Hitch <code>Δ</code> Sparklines:</strong> Pairs total call throughput (<code>5M/s</code>) with positive <code>Count - PriorEma</code> surges above a 60-epoch moving average so transient stalls are clickable at a glance.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">7</span>
+    <div><strong><code>4 KiB</code> <code>iTLB</code> Code-Page Scatter Strip:</strong> Tracks active virtual code pages against ideal contiguous packing (<code>3.29×</code>: <code>161</code> active vs. <code>49</code> ideal pages), quantifying instruction-fetch fragmentation per epoch.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">8</span>
+    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch positive <code>Count - PriorEma</code> surges (with <code>σ</code> shown alongside) and shadow-stack <code>Mean / Max</code> timings, isolating the single <code>28.11 ms</code> <code>executeFrameDrawList</code> stall (<code>9×</code> its <code>3.12 ms</code> mean).</div>
+  </div>
+</div>
+</section>
 </section>
 <section id="separating-address-indexing-from-temporal-epochs" class="level2">
 <h2 class="anchored" data-anchor-id="separating-address-indexing-from-temporal-epochs">Separating Address Indexing From Temporal Epochs</h2>
@@ -704,6 +751,275 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>Per-Thread SPSC Ring + Async SIMD</code>: Enqueues <code>Ordinal | (Epoch &lt;&lt; 31)</code> into a <code>16,384</code>-slot per-thread ring (<code>Thread-&gt;Ring</code>) with zero atomic read-modify-write on the shared counter bank, drained asynchronously into four partial histograms and reduced 8 lanes wide with AVX2 on x64 or 4 lanes wide with Arm NEON on ARM64.</li>
 <li><code>TEB-Striped</code>: Hashes the page-aligned Windows Thread Environment Block pointer <code>((ULONG_PTR)Thread-&gt;Tib &gt;&gt; 12) &amp; 63</code> once during thread registration (<code>Thread-&gt;Stripe</code>) and looks up the thread record per call via <code>__declspec(thread) PPH_WIN_THREAD PhCurrent</code> (zero <code>TlsGetValue</code> call), isolating exclusive owners across <code>64</code> private counter rows (<code>PhStride = 62,144</code> allocates <code>15.17 MiB</code> per bank; <code>42,443</code> live ordinals span <code>10.36 MiB</code>).</li>
 </ul>
+<div class="ph-diagram-wrap" data-ph-diagram="winhook-counter-engines">
+  <figure class="ph-diagram-figure figure">
+    <div class="ph-diagram-desktop">
+<svg xmlns="http://www.w3.org/2000/svg" viewbox="0 0 1180 948" role="img" aria-labelledby="winhook-ce-title winhook-ce-desc">
+  <title id="winhook-ce-title">In-process live detour counter engines, 1-bit bank parity, shadow-stack timing, and SIMD epoch reduction</title>
+  <desc id="winhook-ce-desc">Architecture of PerfectHashHookAgent.dll across x64 and ARM64EC: pre-assigned trampoline slot ordinals, VirtualAlloc TLS registration, 1-bit PhBeginWrite bank parity, runtime atomic mode switching between Immediate Interlocked, 64-row TEB-Striped with collision fallback, and 16,384-slot Per-Thread SPSC Ring + 4-row Histogram, alongside optional 256-deep shadow-stack RDTSC/CNTVCT_EL0 call durations and 10 ms AVX2/NEON carry-tracked reduction.</desc>
+  <rect width="1180" height="948" rx="12" fill="var(--ph-diag-canvas, #0b1017)" stroke="var(--ph-diag-frame, #273446)" stroke-width="1.2"></rect>
+  <style>
+    .ph-ce-mono { font-family: "Comic Mono NF", "Comic Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; }
+  </style>
+  <g font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <g data-node="1. Detour Entry and 1-Bit Epoch Join">
+      <rect x="22" y="18" width="1136" height="148" rx="9" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.35"></rect>
+      <path d="M 28.8 18.6 H 27.5 Q 22.6 18.6 22.6 24.4 V 159.6 Q 22.6 165.4 27.5 165.4 H 28.8 Z" fill="var(--ph-diag-blue-bar, #38bdf8)"></path>
+      <rect x="976" y="28" width="166" height="21" rx="10.5" fill="var(--ph-diag-blue-badge-bg, #122b42)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="0.95"></rect>
+    <text x="1059" y="42.4" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">In-Process Entry Path</text>
+    <text x="42" y="43" font-size="14.8px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">1. Trampoline Slot Ordinal Lookup, Heap-Safe TLS Registration &amp; 1-Bit Bank Parity</text>
+      <rect x="40" y="56" width="538" height="96" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.15"></rect>
+    <text x="56" y="76" font-size="12.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Pre-Assigned Slot Ordinal &amp; Register-Safe Thunk (0 Hash Cost)</text>
+    <text x="56" y="97" class="ph-ce-mono" font-size="11.4px" fill="var(--ph-diag-blue-code, #7dd3fc)">x64: 2B EB F9 / 5B E9 -&gt; [rax+10] | pushfq + 12 legacy movdqu</text>
+    <text x="56" y="116" class="ph-ce-mono" font-size="11.4px" fill="var(--ph-diag-blue-code, #7dd3fc)">ARM64X: 4B B imm26 -&gt; [x30,#8] | VirtualAlloc2(EC_CODE) slabs</text>
+    <text x="56" y="137" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">Reads 32-bit Ordinal straight from PH_SLOT; preserves YMM/ZMM &amp; flags.</text>
+      <line x1="578" y1="104" x2="597" y2="104" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.5"></line>
+      <polygon points="597,99.8 597,108.2 604,104" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+      <rect x="604" y="56" width="538" height="96" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.15"></rect>
+    <text x="620" y="76" font-size="12.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">VirtualAlloc Thread Record &amp; PhBeginWrite Epoch Fence</text>
+    <text x="620" y="97" class="ph-ce-mono" font-size="11.4px" fill="var(--ph-diag-teal-code, #5eead4)">__declspec(thread) PhCurrent | VirtualAlloc(PH_WIN_THREAD)</text>
+    <text x="620" y="116" class="ph-ce-mono" font-size="11.4px" fill="var(--ph-diag-green-code, #86efac)">InterlockedExchange(&amp;Thread-&gt;Writing, 1 + (Epoch &amp; 1))</text>
+    <text x="620" y="137" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">Never enters target CRT heap locks; private cache line tracks bank 0/1.</text>
+    </g>
+    <line x1="590" y1="166" x2="590" y2="192" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.6"></line>
+    <path d="M 204 212 V 198 Q 204 192 210 192 H 970 Q 976 192 976 198 V 212" fill="none" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.6"></path>
+    <line x1="590" y1="192" x2="590" y2="212" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.6"></line>
+    <polygon points="199.5,211 208.5,211 204,219" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <polygon points="585.5,211 594.5,211 590,219" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <polygon points="971.5,211 980.5,211 976,219" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="336" y="177" width="508" height="24" rx="12" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1.05"></rect>
+    <text x="590" y="193" text-anchor="middle" font-size="11.4px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">Atomic PhControl-&gt;Config Dispatch  ·  0.9–34.4 ms Zero-Pause Live Toggle</text>
+    <g data-node="2a. Mode 0 Immediate Interlocked">
+      <rect x="22" y="220" width="364" height="406" rx="9" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.4"></rect>
+      <path d="M 28.8 220.6 H 27.5 Q 22.6 220.6 22.6 226.4 V 619.6 Q 22.6 625.4 27.5 625.4 H 28.8 Z" fill="var(--ph-diag-amber-bar, #fbbf24)"></path>
+      <rect x="282" y="230" width="90" height="20" rx="10" fill="var(--ph-diag-amber-badge-bg, #2f2511)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="0.95"></rect>
+    <text x="327" y="243.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #fde047)">Mode 0 · 0u</text>
+    <text x="39" y="245" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Immediate Interlocked</text>
+    <text x="39" y="265" class="ph-ce-mono" font-size="11.2px" fill="var(--ph-diag-amber-code, #fde68a)">InterlockedIncrement(&amp;Counts[Ord])</text>
+      <rect x="38" y="278" width="332" height="160" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"></rect>
+      <rect x="52" y="290" width="94" height="24" rx="6" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1"></rect>
+    <text x="99" y="306" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Thread T0</text>
+      <rect x="157" y="290" width="94" height="24" rx="6" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1"></rect>
+    <text x="204" y="306" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Thread T1</text>
+      <rect x="262" y="290" width="94" height="24" rx="6" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1"></rect>
+    <text x="309" y="306" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Thread Tn</text>
+      <path d="M 99 314 L 180 350" fill="none" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.45"></path>
+      <line x1="204" y1="314" x2="194" y2="350" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.45"></line>
+      <path d="M 309 314 L 208 350" fill="none" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.45"></path>
+      <rect x="130" y="327" width="148" height="17" rx="4" fill="var(--ph-diag-subcard-bg, #0f1620)"></rect>
+    <text x="204" y="339.5" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-amber-code, #fde68a)">InterlockedIncrement</text>
+      <rect x="52" y="354" width="304" height="36" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.25"></rect>
+      <line x1="96" y1="354" x2="96" y2="390" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <line x1="142" y1="354" x2="142" y2="390" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <line x1="246" y1="354" x2="246" y2="390" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <line x1="294" y1="354" x2="294" y2="390" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <rect x="143" y="355" width="102" height="34" fill="var(--ph-diag-amber-badge-bg, #2f2511)"></rect>
+    <text x="74" y="376" text-anchor="middle" class="ph-ce-mono" font-size="10.4px" fill="var(--ph-diag-kicker, #8699ae)">[0]</text>
+    <text x="119" y="376" text-anchor="middle" class="ph-ce-mono" font-size="10.4px" fill="var(--ph-diag-kicker, #8699ae)">[1]</text>
+    <text x="194" y="376" text-anchor="middle" class="ph-ce-mono" font-size="10.4px" fill="var(--ph-diag-amber-badge-ink, #fde047)">Counts[Ord]</text>
+    <text x="270" y="376" text-anchor="middle" class="ph-ce-mono" font-size="10.4px" fill="var(--ph-diag-kicker, #8699ae)">...</text>
+    <text x="325" y="376" text-anchor="middle" class="ph-ce-mono" font-size="10.2px" fill="var(--ph-diag-kicker, #8699ae)">[K-1]</text>
+    <text x="204" y="412" text-anchor="middle" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-amber-code, #fde68a)">Shared Bank-&gt;Counts: 242.7 KiB alloc</text>
+    <text x="204" y="429" text-anchor="middle" font-size="10.8px" fill="var(--ph-diag-prose, #b3c1d1)">(165.8 KiB live; wrap -&gt; Bank-&gt;Wraps[Ord])</text>
+    <text x="39" y="464" font-size="12.1px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">• Exact lossless counts (0 ring drops)</text>
+    <text x="39" y="487" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">• Smallest producer working set: fits inside</text>
+    <text x="51" y="505" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">L2 / 3D V-Cache beside large .text images</text>
+    <text x="39" y="528" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">• Pays MESI cache-line coherence traffic</text>
+    <text x="51" y="546" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">when many cores hit hot or adjacent slots</text>
+      <rect x="38" y="564" width="332" height="48" rx="6" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="0.95"></rect>
+    <text x="50" y="583" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-amber-code, #fde68a)">7950X3D V-Cache: 69.14M/s (42.4K hooks)</text>
+    <text x="50" y="601" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-prose, #b3c1d1)">Neoverse V2 72C: 28.46M/s | i9: 23.10M/s</text>
+    </g>
+    <g data-node="2b. Mode 1 TEB-Striped Matrix">
+      <rect x="408" y="220" width="364" height="406" rx="9" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.4"></rect>
+      <path d="M 414.8 220.6 H 413.5 Q 408.6 220.6 408.6 226.4 V 619.6 Q 408.6 625.4 413.5 625.4 H 414.8 Z" fill="var(--ph-diag-green-bar, #4ade80)"></path>
+      <rect x="668" y="230" width="90" height="20" rx="10" fill="var(--ph-diag-green-badge-bg, #132f22)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="0.95"></rect>
+    <text x="713" y="243.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-green-badge-ink, #86efac)">Mode 1 · 1u</text>
+    <text x="425" y="245" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">TEB-Striped Matrix (64 Rows)</text>
+    <text x="425" y="265" class="ph-ce-mono" font-size="11.1px" fill="var(--ph-diag-green-code, #86efac)">s = (Tib &gt;&gt; 12) &amp; 63  |  CAS(PhOwners[s])</text>
+      <rect x="424" y="278" width="332" height="160" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"></rect>
+      <rect x="436" y="290" width="92" height="24" rx="5" fill="var(--ph-diag-green-lane, #0f1b16)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1"></rect>
+    <text x="482" y="306" text-anchor="middle" font-size="10.4px" font-weight="700" fill="var(--ph-diag-green-badge-ink, #86efac)">T0 (Excl s=3)</text>
+      <line x1="528" y1="302" x2="550" y2="302" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.5"></line>
+      <polygon points="550,298 550,306 557,302" fill="var(--ph-diag-green-border, #4ade80)"></polygon>
+      <rect x="558" y="289" width="186" height="26" rx="4" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.2"></rect>
+    <text x="651" y="306" text-anchor="middle" class="ph-ce-mono" font-size="10.3px" fill="var(--ph-diag-green-code, #86efac)">++Stripes[3*Stride+Ord]</text>
+      <rect x="436" y="324" width="92" height="24" rx="5" fill="var(--ph-diag-green-lane, #0f1b16)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1"></rect>
+    <text x="482" y="340" text-anchor="middle" font-size="10.4px" font-weight="700" fill="var(--ph-diag-green-badge-ink, #86efac)">T1 (Excl s=9)</text>
+      <line x1="528" y1="336" x2="550" y2="336" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.5"></line>
+      <polygon points="550,332 550,340 557,336" fill="var(--ph-diag-green-border, #4ade80)"></polygon>
+      <rect x="558" y="323" width="186" height="26" rx="4" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.2"></rect>
+    <text x="651" y="340" text-anchor="middle" class="ph-ce-mono" font-size="10.3px" fill="var(--ph-diag-green-code, #86efac)">++Stripes[9*Stride+Ord]</text>
+      <rect x="436" y="360" width="92" height="24" rx="5" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1"></rect>
+    <text x="482" y="376" text-anchor="middle" font-size="10.4px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #fde047)">T2 (Coll s=9)</text>
+      <line x1="528" y1="372" x2="550" y2="372" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.4" stroke-dasharray="4 2"></line>
+      <polygon points="550,368 550,376 557,372" fill="var(--ph-diag-amber-border, #f59e0b)"></polygon>
+      <rect x="558" y="359" width="186" height="26" rx="4" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.1"></rect>
+    <text x="651" y="376" text-anchor="middle" class="ph-ce-mono" font-size="10.1px" fill="var(--ph-diag-amber-code, #fde68a)">Fallback: LOCK Counts[Ord]</text>
+    <text x="590" y="411" text-anchor="middle" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-green-code, #86efac)">64 × PhStride: 15.17 MiB/bank alloc</text>
+    <text x="590" y="429" text-anchor="middle" font-size="10.8px" fill="var(--ph-diag-prose, #b3c1d1)">(10.36 MiB live; plain ++ store on Excl rows)</text>
+    <text x="425" y="464" font-size="12.1px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">• Zero atomic RMW for exclusive owners</text>
+    <text x="425" y="487" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">• Eliminates cross-core coherence stalls;</text>
+    <text x="437" y="505" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">stripe collisions stay lossless via Mode 0</text>
+    <text x="425" y="528" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">• Larger L3 footprint (64 rows folded every</text>
+    <text x="437" y="546" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">10 ms by AVX2 vpaddd or Arm NEON)</text>
+      <rect x="424" y="564" width="332" height="48" rx="6" fill="var(--ph-diag-green-lane, #0f1b16)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="0.95"></rect>
+    <text x="436" y="583" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-green-code, #86efac)">32T Contended: 840.1M/s (20.3x vs Mode 0)</text>
+    <text x="436" y="601" class="ph-ce-mono" font-size="10.5px" fill="var(--ph-diag-prose, #b3c1d1)">Live 42K: 59.2M/s X3D | 34.5M i9 | 32.8M Arm</text>
+    </g>
+    <g data-node="2c. Mode 2 Per-Thread SPSC Ring and SIMD">
+      <rect x="794" y="220" width="364" height="406" rx="9" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.4"></rect>
+      <path d="M 800.8 220.6 H 799.5 Q 794.6 220.6 794.6 226.4 V 619.6 Q 794.6 625.4 799.5 625.4 H 800.8 Z" fill="var(--ph-diag-blue-bar, #38bdf8)"></path>
+      <rect x="1054" y="230" width="90" height="20" rx="10" fill="var(--ph-diag-blue-badge-bg, #122b42)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="0.95"></rect>
+    <text x="1099" y="243.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Mode 2 · 2u</text>
+    <text x="811" y="245" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Per-Thread Ring + Async SIMD</text>
+    <text x="811" y="265" class="ph-ce-mono" font-size="10.9px" fill="var(--ph-diag-blue-code, #7dd3fc)">Ring[Head &amp; 16383] = Ord | (Epoch&lt;&lt;31)</text>
+      <rect x="810" y="278" width="332" height="160" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"></rect>
+      <rect x="822" y="290" width="212" height="32" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.2"></rect>
+      <line x1="864" y1="290" x2="864" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <line x1="906" y1="290" x2="906" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <line x1="948" y1="290" x2="948" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+      <line x1="990" y1="290" x2="990" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"></line>
+    <text x="843" y="310" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-kicker, #8699ae)">Tail</text>
+    <text x="885" y="310" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-blue-code, #7dd3fc)">e0</text>
+    <text x="927" y="310" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-blue-code, #7dd3fc)">e1</text>
+    <text x="969" y="310" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-blue-code, #7dd3fc)">e2</text>
+    <text x="1012" y="310" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Head</text>
+      <rect x="1042" y="290" width="88" height="32" rx="5" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1"></rect>
+    <text x="1086" y="304" text-anchor="middle" font-size="9.6px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #fde047)">Full? -&gt;</text>
+    <text x="1086" y="317" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-amber-code, #fde68a)">Drops++</text>
+      <line x1="928" y1="322" x2="928" y2="345" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.45"></line>
+      <polygon points="924,344 932,344 928,351" fill="var(--ph-diag-blue-border, #38bdf8)"></polygon>
+    <text x="1036" y="339" text-anchor="middle" font-size="10.0px" fill="var(--ph-diag-prose, #b3c1d1)">4x unrolled worker</text>
+      <rect x="822" y="353" width="71" height="34" rx="4" fill="var(--ph-diag-blue-lane, #0f1824)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.05"></rect>
+    <text x="857.5" y="374" text-anchor="middle" class="ph-ce-mono" font-size="10.2px" fill="var(--ph-diag-blue-code, #7dd3fc)">Hist[0]</text>
+      <rect x="899" y="353" width="71" height="34" rx="4" fill="var(--ph-diag-blue-lane, #0f1824)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.05"></rect>
+    <text x="934.5" y="374" text-anchor="middle" class="ph-ce-mono" font-size="10.2px" fill="var(--ph-diag-blue-code, #7dd3fc)">Hist[1]</text>
+      <rect x="976" y="353" width="71" height="34" rx="4" fill="var(--ph-diag-blue-lane, #0f1824)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.05"></rect>
+    <text x="1011.5" y="374" text-anchor="middle" class="ph-ce-mono" font-size="10.2px" fill="var(--ph-diag-blue-code, #7dd3fc)">Hist[2]</text>
+      <rect x="1053" y="353" width="71" height="34" rx="4" fill="var(--ph-diag-blue-lane, #0f1824)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.05"></rect>
+    <text x="1088.5" y="374" text-anchor="middle" class="ph-ce-mono" font-size="10.2px" fill="var(--ph-diag-blue-code, #7dd3fc)">Hist[3]</text>
+    <text x="976" y="411" text-anchor="middle" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-blue-code, #7dd3fc)">16,384-slot SPSC ring (64 KiB/thread)</text>
+    <text x="976" y="429" text-anchor="middle" font-size="10.8px" fill="var(--ph-diag-prose, #b3c1d1)">Drains to Histogram[0..3] (no shared atomics)</text>
+    <text x="811" y="464" font-size="12.1px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">• Sequential 64 KiB TLS producer writes</text>
+    <text x="811" y="487" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">• Decouples hot target threads from large</text>
+    <text x="823" y="505" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">histogram scatter updates across 42K slots</text>
+    <text x="811" y="528" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">• Bounded non-blocking overflow increments</text>
+    <text x="823" y="546" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">Drops (shown live next to Drain µs in HUD)</text>
+      <rect x="810" y="564" width="332" height="48" rx="6" fill="var(--ph-diag-blue-lane, #0f1824)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="0.95"></rect>
+    <text x="822" y="583" class="ph-ce-mono" font-size="10.7px" fill="var(--ph-diag-blue-code, #7dd3fc)">32T Synthetic: 680M/s attempt (577M ret.)</text>
+    <text x="822" y="601" class="ph-ce-mono" font-size="10.7px" fill="var(--ph-diag-prose, #b3c1d1)">Live *Render* (978 fn): 3.20M/s · 0 drops</text>
+    </g>
+    <path d="M 204 626 V 646 Q 204 653 211 653 H 292 Q 299 653 299 660 V 668" fill="none" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="1.5" stroke-dasharray="5 3"></path>
+    <polygon points="294.5,667 303.5,667 299,675" fill="var(--ph-diag-violet-border, #a78bfa)"></polygon>
+    <rect x="44" y="641" width="222" height="22" rx="11" fill="var(--ph-diag-violet-badge-bg, #271e3f)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="0.95"></rect>
+    <text x="155" y="655.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">When Granularity == Entry + Exit</text>
+    <path d="M 204 626 V 639 Q 204 645 210 645 H 970 Q 976 645 976 639 V 626" fill="none" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"></path>
+    <line x1="590" y1="626" x2="590" y2="645" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"></line>
+    <line x1="881" y1="645" x2="881" y2="668" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.6"></line>
+    <polygon points="876.5,667 885.5,667 881,675" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="612" y="634" width="248" height="22" rx="11" fill="var(--ph-diag-teal-badge-bg, #133135)" stroke="var(--ph-diag-teal-border, #2dd4bf)" stroke-width="0.95"></rect>
+    <text x="736" y="648.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-teal-badge-ink, #5eead4)">Every 10 ms Poll · Flip Bank 0 &lt;-&gt; 1</text>
+    <g data-node="3a. Entry + Exit Shadow Return Stack">
+      <rect x="22" y="676" width="554" height="252" rx="9" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="1.4"></rect>
+      <path d="M 28.8 676.6 H 27.5 Q 22.6 676.6 22.6 682.4 V 921.6 Q 22.6 927.4 27.5 927.4 H 28.8 Z" fill="var(--ph-diag-violet-bar, #a78bfa)"></path>
+      <rect x="394" y="686" width="168" height="20" rx="10" fill="var(--ph-diag-violet-badge-bg, #271e3f)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="0.95"></rect>
+    <text x="478" y="699.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">256-Deep Shadow Stack</text>
+    <text x="40" y="701" font-size="14.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3a. Optional Entry + Exit Call Durations</text>
+    <text x="40" y="722" class="ph-ce-mono" font-size="10.9px" fill="var(--ph-diag-violet-code, #d8b4fe)">x64: lfence; rdtsc; lfence | ARM64: ISB; MRS CNTVCT_EL0; ISB (CNTFRQ)</text>
+      <rect x="40" y="736" width="520" height="68" rx="6" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"></rect>
+    <text x="54" y="757" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-ink, #f0f6fc)">Enter: Shadow[d++] = {SlotPtr, OrigRet, T0, Ord} -&gt; ExitPad</text>
+    <text x="54" y="777" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-violet-code, #d8b4fe)">Exit : dt = Now()-T0 -&gt; TotalTsc += dt, CAS MaxTsc -&gt; OrigRet</text>
+    <text x="54" y="795" font-size="11.1px" fill="var(--ph-diag-prose, #b3c1d1)">Fibers auto-bypass to entry counts; CET requires Entry Counts mode.</text>
+    <text x="40" y="828" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• x64 Exception Safety: PhWinHookVehRestore retracts redirected [rsp] slots</text>
+    <text x="52" y="846" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">on first-chance SEH or C++ throw before RtlVirtualUnwind walks frames.</text>
+    <text x="40" y="869" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• ARM64 Per-Depth Pads: 256 distinct BTI c; B exit pads (ExitBase + d*8)</text>
+    <text x="52" y="887" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">prevent parent/child LR collisions in X19..X28 or 32B EC home space.</text>
+    <text x="40" y="911" font-size="11.7px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">-&gt; Populates Hitch Inspector Call Durations (Mean / Max, Total ms, Calls)</text>
+    </g>
+    <g data-node="3b. 10 ms Vector Reduction and .phscope Output">
+      <rect x="604" y="676" width="554" height="252" rx="9" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-teal-border, #2dd4bf)" stroke-width="1.4"></rect>
+      <path d="M 610.8 676.6 H 609.5 Q 604.6 676.6 604.6 682.4 V 921.6 Q 604.6 927.4 609.5 927.4 H 610.8 Z" fill="var(--ph-diag-teal-bar, #2dd4bf)"></path>
+      <rect x="1002" y="686" width="142" height="20" rx="10" fill="var(--ph-diag-teal-badge-bg, #133135)" stroke="var(--ph-diag-teal-border, #2dd4bf)" stroke-width="0.95"></rect>
+    <text x="1073" y="699.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-teal-badge-ink, #5eead4)">PhFoldCounters()</text>
+    <text x="622" y="701" font-size="14.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3b. 10 ms SIMD Carry Fold &amp; .phscope Stream</text>
+    <text x="622" y="722" class="ph-ce-mono" font-size="11.0px" fill="var(--ph-diag-teal-code, #5eead4)">Reduced[Ord] = Counts + sum(Histogram[0..3]) + sum(Stripes[0..63])</text>
+      <rect x="622" y="736" width="254" height="68" rx="6" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"></rect>
+    <text x="634" y="756" font-size="11.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">x64 AVX2 (8 × uint32 / iter)</text>
+    <text x="634" y="775" class="ph-ce-mono" font-size="10.5px" fill="var(--ph-diag-teal-code, #5eead4)">_mm256_add_epi32 + 0x80000000</text>
+    <text x="634" y="793" class="ph-ce-mono" font-size="10.5px" fill="var(--ph-diag-prose, #b3c1d1)">sign-XOR cmpgt -&gt; Wraps[Lane]++</text>
+      <rect x="888" y="736" width="254" height="68" rx="6" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"></rect>
+    <text x="900" y="756" font-size="11.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">ARM64 NEON (4 × uint32 / iter)</text>
+    <text x="900" y="775" class="ph-ce-mono" font-size="10.5px" fill="var(--ph-diag-teal-code, #5eead4)">vaddq_u32 + native unsigned</text>
+    <text x="900" y="793" class="ph-ce-mono" font-size="10.4px" fill="var(--ph-diag-prose, #b3c1d1)">vcgtq_u32/vmaxvq -&gt; Wraps[Lane]++</text>
+    <text x="622" y="828" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• Waits only on Thread-&gt;Writing == retiring bank; active hooks keep</text>
+    <text x="634" y="846" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">writing to the freshly flipped bank without ever pausing target threads.</text>
+    <text x="622" y="869" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• Retires sparse {Ordinal, Count} pairs + 72B PH_SCOPE_EPOCH_META</text>
+    <text x="634" y="887" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">(Active/IdealPages4K, Cosine, TopSpikeDelta; derives Scatter &amp; EMA σ).</text>
+    <text x="622" y="911" font-size="11.7px" font-weight="700" fill="var(--ph-diag-teal-badge-ink, #5eead4)">-&gt; Feeds 60 FPS WebGL2 Waterfall, .phscope (~0.03 B/call) &amp; Linker Orders</text>
+    </g>
+  </g>
+</svg>
+    </div>
+    <div class="ph-diagram-mobile">
+<svg xmlns="http://www.w3.org/2000/svg" viewbox="0 0 380 1060" role="img" aria-labelledby="winhook-cem-title winhook-cem-desc">
+  <title id="winhook-cem-title">In-process live detour counter and timing modes (mobile)</title>
+  <desc id="winhook-cem-desc">Vertical mobile overview of trampoline slot ordinals, 1-bit bank parity, Immediate Interlocked, TEB-Striped, Per-Thread SPSC Ring + SIMD, shadow-stack RDTSC/CNTVCT_EL0 call durations, and 10 ms AVX2/NEON epoch reduction.</desc>
+  <rect width="380" height="1060" rx="12" fill="var(--ph-diag-canvas, #0b1017)" stroke="var(--ph-diag-frame, #273446)" stroke-width="1.2"></rect>
+  <style>.ph-cem-mono { font-family: "Comic Mono NF", "Comic Mono", ui-monospace, monospace; font-weight: 700; }</style>
+  <g font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <rect x="14" y="16" width="352" height="132" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border)" stroke-width="1.35"></rect>
+    <text x="28" y="41" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">1. Trampoline Entry &amp; 1-Bit Bank Parity</text>
+    <text x="28" y="62" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-blue-code)">x64 [rax+10] | ARM64X [x30,#8]</text>
+    <text x="28" y="86" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">VirtualAlloc TLS record (heap-lock safe);</text>
+    <text x="28" y="106" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">PhBeginWrite posts 1 + (Epoch &amp; 1) parity;</text>
+    <text x="28" y="126" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">PhControl-&gt;Config switches modes in 1–34 ms.</text>
+    <line x1="190" y1="148" x2="190" y2="162" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.5"></line>
+    <polygon points="185.5,161 194.5,161 190,168" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="14" y="168" width="352" height="152" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border)" stroke-width="1.35"></rect>
+    <text x="28" y="193" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">2a. Mode 0 · Immediate Interlocked</text>
+    <text x="28" y="214" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-amber-code)">InterlockedIncrement(&amp;Counts[Ord])</text>
+    <text x="28" y="238" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">Compact shared bank (242.7 KiB alloc, 0 drops).</text>
+    <text x="28" y="258" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">Pays coherence traffic on shared hot lines;</text>
+    <text x="28" y="278" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">peaks at 69.14M/s inside 96 MB 3D V-Cache.</text>
+    <line x1="190" y1="320" x2="190" y2="334" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.5"></line>
+    <polygon points="185.5,333 194.5,333 190,340" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="14" y="340" width="352" height="166" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border)" stroke-width="1.35"></rect>
+    <text x="28" y="365" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">2b. Mode 1 · TEB-Striped (64 Rows)</text>
+    <text x="28" y="386" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-green-code)">s = (Tib &gt;&gt; 12) &amp; 63 | ++Stripes[...]</text>
+    <text x="28" y="410" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">Exclusive CAS owner writes unlocked ++ store;</text>
+    <text x="28" y="430" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">colliding 2nd thread falls back to Mode 0.</text>
+    <text x="28" y="450" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">840.1M/s synthetic (20.3x); 0 ring drops.</text>
+    <line x1="190" y1="506" x2="190" y2="520" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.5"></line>
+    <polygon points="185.5,519 194.5,519 190,526" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="14" y="526" width="352" height="166" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border)" stroke-width="1.35"></rect>
+    <text x="28" y="551" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">2c. Mode 2 · Per-Thread Ring + SIMD</text>
+    <text x="28" y="572" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-blue-code)">16,384-slot SPSC -&gt; Histogram[0..3]</text>
+    <text x="28" y="596" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">64 KiB thread-local ring avoids shared atomics;</text>
+    <text x="28" y="616" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">4x unrolled worker drains to 4 partial banks;</text>
+    <text x="28" y="636" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">non-blocking overflow increments HUD Drops.</text>
+    <line x1="190" y1="692" x2="190" y2="706" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.5"></line>
+    <polygon points="185.5,705 194.5,705 190,712" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="14" y="712" width="352" height="156" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border)" stroke-width="1.35"></rect>
+    <text x="28" y="737" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3a. Optional Entry + Exit Timing</text>
+    <text x="28" y="758" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-violet-code)">RDTSC (x64) | CNTVCT_EL0 / CNTFRQ (ARM64)</text>
+    <text x="28" y="782" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">256-deep shadow stack; x64 VEH slot retract;</text>
+    <text x="28" y="802" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">ARM64 256 per-depth BTI c; B exit pads;</text>
+    <text x="28" y="822" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">populates Call Durations (Mean / Max ms).</text>
+    <line x1="190" y1="868" x2="190" y2="882" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.5"></line>
+    <polygon points="185.5,881 194.5,881 190,888" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
+    <rect x="14" y="888" width="352" height="156" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-teal-border)" stroke-width="1.35"></rect>
+    <text x="28" y="913" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3b. 10 ms AVX2 / NEON Carry Fold</text>
+    <text x="28" y="934" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-teal-code)">PhFoldCounters() -&gt; .phscope &amp; WebGL2</text>
+    <text x="28" y="958" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">Flips bank 0/1; folds Counts + Hist + Stripes</text>
+    <text x="28" y="978" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">via 8-lane AVX2 or 4-lane NEON into Wraps;</text>
+    <text x="28" y="998" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">streams 60 FPS waterfall &amp; linker orders.</text>
+  </g>
+</svg>
+    </div>
+    <figcaption class="ph-diagram-caption">In-process counter and timing architecture inside <code>PerfectHashHookAgent.dll</code> across Windows x64 and universal <code>ARM64X</code> (<code>ARM64</code> / CHPEv2 <code>ARM64EC</code>): one atomic configuration word switches live detours between compact <code>Immediate Interlocked</code> arrays, 64-row <code>TEB-Striped</code> matrices, and <code>16,384</code>-slot <code>Per-Thread SPSC Rings</code>, while 1-bit bank parity, optional 256-deep shadow-stack timings (<code>RDTSC</code> / <code>CNTVCT_EL0</code>), and <code>10 ms</code> AVX2/NEON carry-tracked reductions stream into <code>Scope Studio</code> without pausing target threads.</figcaption>
+  </figure>
+</div>
 <div class="tabset-margin-container"></div><div class="panel-tabset ph-code-tabset">
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">Heap-Safe Registration &amp; TEB Striping (<code>WinHookAgent.c</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">AVX2 vs.&nbsp;Arm NEON Carry Reduction (<code>WinHookReduce.c</code>)</a></li></ul>
 <div class="tab-content ph-code-tabset">
