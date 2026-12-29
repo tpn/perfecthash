@@ -209,7 +209,7 @@
         } else if (text.startsWith("offset=") || text.startsWith("align=")) {
           cls = "ph-tok-attr";
         } else if (/^-?(?:0x[0-9a-fA-F]+|\d+)$/.test(text)) {
-          cls = "ph-tok-num";
+          cls = text.includes("0x") ? "ph-tok-cn" : "ph-tok-num";
         } else if (WAT_FORMS.has(text)) {
           cls = "ph-tok-kw";
         } else if (WAT_CONTROL.has(text)) {
@@ -229,7 +229,7 @@
         } else if (text.startsWith('"') || text.startsWith("'")) {
           cls = "ph-tok-str";
         } else if (/^(?:0x[0-9a-fA-F]+n?|\d+(?:\.\d+)?n?)$/.test(text)) {
-          cls = "ph-tok-num";
+          cls = text.includes("0x") ? "ph-tok-cn" : "ph-tok-num";
         } else if (JS_KEYWORDS.has(text)) {
           cls = "ph-tok-kw";
         } else if (JS_BUILTINS.has(text)) {
@@ -250,7 +250,7 @@
         } else if (text.startsWith('"') || (text.startsWith("<") && text.endsWith(".h>"))) {
           cls = "ph-tok-str";
         } else if (/^(?:0x[0-9a-fA-F]+|\d+)/.test(text)) {
-          cls = "ph-tok-num";
+          cls = text.includes("0x") ? "ph-tok-cn" : "ph-tok-num";
         } else if (C_KEYWORDS.has(text)) {
           cls = "ph-tok-kw";
         } else if (C_TYPES.has(text)) {
@@ -3900,7 +3900,7 @@
       const maskHex = `0x${(g.indexMask >>> 0).toString(16).toUpperCase()}`;
       const retMask =
         g.indexMask !== 0xffffffff
-          ? ` &amp; <span class="ph-p-num">${maskHex}</span>`
+          ? ` &amp; <span class="ph-p-cn">${maskHex}</span>`
           : "";
 
       if (g.isFastRange) {
@@ -3936,8 +3936,8 @@
         v1Expr = `(<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
         v2Expr = `(<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
       } else if (g.hashId === 1) {
-        v1Expr = `((<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>) &gt;&gt; <span class="ph-p-var">r1</span>) &amp; <span class="ph-p-num">${hMaskHex}</span>`;
-        v2Expr = `((<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>) &gt;&gt; <span class="ph-p-var">r2</span>) &amp; <span class="ph-p-num">${hMaskHex}</span>`;
+        v1Expr = `((<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>) &gt;&gt; <span class="ph-p-var">r1</span>) &amp; <span class="ph-p-cn">${hMaskHex}</span>`;
+        v2Expr = `((<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>) &gt;&gt; <span class="ph-p-var">r2</span>) &amp; <span class="ph-p-cn">${hMaskHex}</span>`;
       } else if (g.hashId === 3) {
         v1Expr = `<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>, <span class="ph-p-var">r1</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
         v2Expr = `<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>, <span class="ph-p-var">r2</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;

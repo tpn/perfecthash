@@ -2,6 +2,28 @@
 
 PerfectHash provides two complementary algorithm families—2-part acyclic hypergraphs (**CHM**: `Chm01` on CPU, `Chm02` on CUDA) and bucket-pilot minimal perfect hashing (**`CompactPilot`** / `PilotMphf`)—plus three CHM vertex-sizing modes (`And`, `Bipartite`, and `FastRange`).
 
+```{=html}
+<nav class="ph-layouts" aria-label="Jump to an algorithm">
+  <a href="#acyclic-2-graph-chm-chm01-and-chm02">
+    <span><strong>CHM</strong>Choose each key’s slot.</span>
+    <svg viewBox="0 0 110 82" aria-hidden="true">
+      <path d="M16 12 94 33 16 45 94 72M16 70 94 33M16 12 94 9"/>
+      <g><circle cx="16" cy="12" r="5"/><circle cx="16" cy="45" r="5"/><circle cx="16" cy="70" r="5"/></g>
+      <g><circle cx="94" cy="9" r="5"/><circle cx="94" cy="33" r="5"/><circle cx="94" cy="72" r="5"/></g>
+    </svg>
+  </a>
+  <a href="#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
+    <span><strong>CompactPilot</strong>Use about 2.68 bits per key.</span>
+    <svg viewBox="0 0 110 82" aria-hidden="true">
+      <g transform="translate(55 41) scale(.8 .49) rotate(45) translate(-45 -45)">
+      <path d="M0 0H90V90H0Z M18 0V90M36 0V90M54 0V90M72 0V90M0 18H90M0 36H90M0 54H90M0 72H90"/>
+      <path fill="currentColor" d="M0 18h18v18H0zM18 54h18v18H18zM36 0h18v18H36zM54 72h18v18H54zM72 36h18v18H72z"/>
+      </g>
+    </svg>
+  </a>
+</nav>
+```
+
 ## Side-by-side comparison
 
 | Layout | Output slot range | Typical index size | Supports key `0`? | Native full-width `uint64_t`? | Best when |

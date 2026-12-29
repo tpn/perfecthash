@@ -6,33 +6,62 @@ toc: false
 page-layout: full
 ---
 
-::: {.ph-landing}
+::: {.ph-landing .ph-home}
 
 ```{=html}
 <section class="ph-hero">
-  <div>
-    <span class="ph-hero-eyebrow">C · C++17 · Python · Rust · CUDA · SystemVerilog</span>
-    <h1>Sub-nanosecond perfect hashing from L1 cache to GPU HBM.</h1>
-    <p class="ph-hero-lead">
-      Build static order-preserving or ~2.68&nbsp;bits/key minimal perfect hash tables over 32-bit, 64-bit, and 128-bit keys or byte strings—emitted ahead of time, JIT-compiled in memory via RawDog SIMD with zero compiler dependencies, memory-mapped instantly from disk, or constructed directly on NVIDIA GPUs.
-    </p>
-    <div class="ph-hero-metrics">
-      <span class="ph-metric-pill">~6 cycles / 8 uops scalar CHM</span>
-      <span class="ph-metric-pill">~2.68 bits/key CompactPilot MPHF</span>
-      <span class="ph-metric-pill">Zero-LLVM x64 &amp; ARM64 RawDog JIT</span>
-      <span class="ph-metric-pill">Zero-copy CUDA DeviceView</span>
-    </div>
+  <div class="ph-pitch">
+    <div class="ph-eyebrow"><i aria-hidden="true"></i>C · C++17 · Python · Rust · CUDA · SystemVerilog</div>
+    <h1>Sub-nanosecond <span>perfect hashing</span> <small>from L1 cache to GPU HBM.</small></h1>
+    <p class="ph-hero-lead">Build static order-preserving or ~2.68 bits/key minimal perfect hash tables over 32-bit, 64-bit, and 128-bit keys or byte strings—emitted ahead of time, JIT-compiled in memory via RawDog SIMD with zero compiler dependencies, memory-mapped instantly from disk, or constructed directly on NVIDIA GPUs.</p>
     <div class="ph-hero-actions">
-      <a class="ph-btn ph-btn-primary" href="install.html">Get Started &rarr;</a>
-      <a class="ph-btn" href="advisor.html">Interactive Configuration Advisor</a>
-      <a class="ph-btn" href="demo/">Live Demo</a>
-      <a class="ph-btn" href="algorithms.html">Read the Guide</a>
+      <a class="ph-btn ph-btn-primary" href="install.html">Get started <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
+      <a class="ph-btn" href="algorithms.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6q-4-3-10-1.5v14q5-1.5 10 1.5 5-3 10-1.5v-14Q16 3 12 6v14"/></svg>Read the guide</a>
     </div>
   </div>
+  <div class="ph-optics" aria-hidden="true">
+    <div class="ph-traces"></div>
+    <div class="ph-base"></div>
+    <div class="ph-bus"></div>
+    <div class="ph-die"></div>
+    <svg class="ph-ray" viewBox="0 0 840 640">
+      <path d="M6 222l147 73 29 -14 87 43"/>
+      <path d="M651 395l127 63 18-9 56 28"/>
+      <path d="M600 444l103 51.5 32-16 99 49.5"/>
+      <path d="M98 534l85-42.5 27 13.5 119-59.5"/>
+    </svg>
+  </div>
+</section>
+<div class="ph-stats">
+  <a href="when-to-use.html" title="View CHM lookup results and conditions">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 25a14 14 0 1 1 24 0M16 6V3m-7 6L7 7m-2 9H2m25 0h3M16 18l8-10"/><circle cx="16" cy="18" r="2.3"/></svg>
+    <span><strong>0.42–0.67 <small>ns/key</small></strong>CHM lookup</span>
+  </a>
+  <a href="algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 10l14-7 14 7-14 7zM2 16l14 7 14-7M2 22l14 7 14-7"/></svg>
+    <span><strong>~2.68 <small>bits/key</small></strong>CompactPilot index</span>
+  </a>
+  <a href="when-to-use.html" title="View RawDog JIT results and conditions">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M19.5 2 5 18h10l-2 12 14-17H17z"/></svg>
+    <span><strong>18–58 <small>µs</small></strong>Warm RawDog JIT compile</span>
+  </a>
+  <a href="when-to-use.html" title="View GPU construction results and conditions">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 11h10v10H11zM10 2v4m6-4v4m6-4v4M10 26v4m6-4v4m6-4v4M2 10h4m-4 6h4m-4 6h4M26 10h4m-4 6h4m-4 6h4"/></svg>
+    <span><strong>430–948 <small>Mkeys/s</small></strong>CUDA build · 50M keys</span>
+  </a>
+</div>
+<section class="ph-demo">
+<div>
+  <div class="ph-eyebrow"><i aria-hidden="true"></i>Quickstart</div>
+  <h2>Build your first table</h2>
+  <p>The Python example maps a million distinct 64-bit keys to a million unique slots. The CompactPilot index takes about 327 KiB.</p>
+  <p>Call <code>index</code> for one key or <code>index_many</code> for a batch. If a key might be missing, use a <a href="checked-lookups.html">checked lookup</a> to verify membership.</p>
+  <div class="ph-links"><a href="quickstart.html">Five-minute quickstart →</a><a href="advisor.html">Configuration Advisor →</a><a href="demo/">Live Demo →</a></div>
+</div>
 ```
 
 ::: {.ph-hero-code}
-::: {.panel-tabset}
+::: {.panel-tabset .ph-code-tabset}
 
 ## Python
 
