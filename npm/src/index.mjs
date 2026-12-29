@@ -94,10 +94,14 @@ export async function buildTable(keys, options = {}) {
     new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
   );
   const width = input.BYTES_PER_ELEMENT;
-  check(pilot
+  const status = pilot
     ? E.PhWasmSolveCompactPilot(ptr, input.length, width, attempts, rngSeed, out)
     : E.PhWasmSolveChm01(ptr, input.length, width, hashFunctionId,
-        LAYOUT_CATALOG[layout].flags, attempts, rngSeed, out));
+        LAYOUT_CATALOG[layout].flags, attempts, rngSeed, out);
+  if (pilot && status === 6) { // PhWasmStatusSolveFailed
+    throw new Error("CompactPilot solve failed. Increase maxSolveAttempts or change rngSeed.");
+  }
+  check(status);
   const table = new DataView(memory.buffer).getUint32(out, true);
   return new PerfectHashWasmTable(engine, table, ptr, exact);
 }
@@ -175,22 +179,27 @@ export class PerfectHashWasmTable {
     if (!(out instanceof Uint32Array) || out.length < input.length) {
       throw new RangeError("Output must be a Uint32Array with at least one slot per key");
     }
-    if (this.#batch && input.length) {
+    // Offset views can overwrite a later query, even across batch boundaries.
+    // Cloned SharedArrayBuffer handles can alias despite being distinct.
+    const alias = input.buffer === out.buffer || !(input.buffer instanceof ArrayBuffer);
+    const source = alias && input !== out ? input.slice() : input;
+    if (this.#batch && source.length) {
+      // Rewinding the arena cannot shrink linear memory. Reuse at most 256 KiB.
       const mark = E.PhWasmGetHeapMark();
       try {
-        const ptr = alloc(E, input.byteLength);
-        const scratch = new Uint32Array(memory.buffer, ptr, input.length);
-        scratch.set(input);
-        this.#batch(ptr, input.length, ptr);
-        out.set(scratch);
+        const capacity = Math.min(source.length, 65536);
+        const ptr = alloc(E, capacity * 4);
+        const scratch = new Uint32Array(memory.buffer, ptr, capacity);
+        for (let i = 0; i < source.length; i += capacity) {
+          const chunk = source.subarray(i, i + capacity);
+          scratch.set(chunk);
+          this.#batch(ptr, chunk.length, ptr);
+          out.set(scratch.subarray(0, chunk.length), i);
+        }
       } finally {
         E.PhWasmRewindHeap(mark);
       }
     } else {
-      // A caller can supply overlapping subarrays, even across key widths.
-      // Cloned SharedArrayBuffer handles can alias despite being distinct.
-      const alias = input.buffer === out.buffer || !(input.buffer instanceof ArrayBuffer);
-      const source = alias ? input.slice() : input;
       for (let i = 0; i < source.length; i++) out[i] = this.#lookup(source[i]);
     }
     return out;

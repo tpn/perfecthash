@@ -70,7 +70,12 @@ Node.js 20+, Bun and Deno read the packaged core via `node:fs/promises`.
 Browsers and workers fetch `../dist/perfecthash-core.wasm` relative to the
 module. When serving the package directly, preserve the `src/` and `dist/`
 directories. For a custom deployment pass `{ wasmUrl: "/assets/core.wasm" }`
-or supply `{ wasmBytes }` to bypass loading. Run large solves in a worker.
+or supply `{ wasmBytes }` to bypass loading. Use a URL for file overrides,
+such as `new URL("./core.wasm", import.meta.url)` in Node. With a bundler
+that moves the JS files, import the exported `perfecthash/perfecthash-core.wasm`
+asset as a URL and pass it as `wasmUrl`. For example, with Vite use
+`import wasmUrl from "perfecthash/perfecthash-core.wasm?url"` and
+`await buildTable(keys, { wasmUrl })`. Run large solves in a worker.
 
 For direct ABI access, `await createEngine(options?)` accepts the same
 loader options and returns a `PerfectHashWasmEngine`. The package also

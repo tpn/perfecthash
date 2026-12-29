@@ -3,7 +3,9 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   buildTable, compileRawDogWasmJit, createEngine, loadBundle,
   PerfectHashWasmEngine, PerfectHashWasmTable,
@@ -11,14 +13,14 @@ import {
 
 const keys = Uint32Array.from({ length: 1027 }, (_, i) => Math.imul(i, 0x9e3779b1));
 
-test("automatic Node loader, exact membership and SIMD128 batches across memory growth", async () => {
+test("automatic Node loader, exact membership and in-place SIMD128 batches", async () => {
   const table = await buildTable(keys);
   assert.ok(table instanceof PerfectHashWasmTable);
   assert.equal(table.size, keys.length);
   assert.equal(table.keyBits, 32);
   assert.equal(table.exact, true);
   const slots = table.indexMany(keys);
-  assert.equal(new Set(slots).size, table.size);
+  assert.deepEqual(slots, Uint32Array.from(keys.keys())); // CHM preserves input order.
   const bundle = table.toBundle();
   assert.equal(table.compileJit().simdCompiled, true);
   const out = new Uint32Array(keys.length + 1).fill(42);
@@ -27,7 +29,7 @@ test("automatic Node loader, exact membership and SIMD128 batches across memory 
   assert.deepEqual(out.subarray(0, -1), slots);
   assert.throws(() => table.indexMany(keys, out.subarray(2)), RangeError);
 
-  // A batch larger than the core's initial 2 MiB detaches existing views.
+  // Several full chunks and a partial final chunk.
   const queries = new Uint32Array(600003).fill(keys[5]);
   table.indexMany(queries, queries);
   assert.ok(queries.every(slot => slot === slots[5]));
@@ -49,6 +51,23 @@ test("automatic Node loader, exact membership and SIMD128 batches across memory 
   assert.deepEqual(loaded.indexMany(keys), slots);
   assert.equal(loaded.has(keys[5]), true);
   loaded.dispose();
+});
+
+test("memory growth during solve and overlapping output across SIMD128 chunks", async () => {
+  // 32-bit assignments and solver scratch exceed the initial 2 MiB.
+  const values = Uint32Array.from({ length: 65541 }, (_, i) => Math.imul(i, 0x9e3779b1));
+  const table = await buildTable(values);
+  const expected = table.indexMany(values);
+  assert.equal(table.compileJit().simdCompiled, true);
+  const storage = new Uint32Array(values.length + 1);
+  storage.set(values);
+  const result = table.indexMany(storage.subarray(0, -1), storage.subarray(1));
+  assert.deepEqual(result, expected);
+  assert.equal(table.lookupExact(values.at(-1)), expected.at(-1));
+  const loaded = await loadBundle(table.toBundle());
+  assert.deepEqual(loaded.indexMany(values), expected);
+  loaded.dispose();
+  table.dispose();
 });
 
 test("index-only tables and keyless bundles cannot claim membership", async () => {
@@ -95,7 +114,8 @@ test("64-bit CHM verifies discarded bits and CompactPilot verifies permuted rows
 });
 
 test("public low-level exports, byte and URL overrides and invalid inputs", async () => {
-  const wasmUrl = new URL(import.meta.resolve("perfecthash/perfecthash-core.wasm"));
+  const require = createRequire(import.meta.url);
+  const wasmUrl = pathToFileURL(require.resolve("perfecthash/perfecthash-core.wasm"));
   const wasmBytes = await readFile(wasmUrl);
   const url = "data:application/wasm;base64," + wasmBytes.toString("base64");
   const engine = await createEngine({ wasmUrl });

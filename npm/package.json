@@ -24,6 +24,6 @@
   "scripts": {
     "build": "node scripts/prepare-dist.mjs",
     "prepack": "node scripts/prepare-dist.mjs",
-    "test": "node --test tests/*.mjs"
+    "test": "node --test tests/npm-package.test.mjs"
   }
 }

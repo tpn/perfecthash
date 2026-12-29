@@ -68,9 +68,9 @@ By default `build.rs` compiles the static `online-rawdog-jit` profile from the r
 |---|---|---|
 | Linux | `x86_64`, `aarch64` | CI covers glibc. The bundled build uses `getentropy` (glibc 2.25 or later). |
 | macOS | `x86_64`, `aarch64` | Xcode command line tools and CMake |
-| Windows | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` | Use the matching MSVC Developer Command Prompt and Windows SDK. x64 also needs MASM. `crt-static` is rejected. Use a short target path. |
+| Windows | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` (experimental) | Use the matching MSVC Developer Command Prompt and Windows SDK. x64 also needs MASM. `crt-static` is rejected. Use a short target path. |
 
-: Supported targets. `build.rs` stops with an error for any other target. {#tbl-rust-targets}
+: Native build targets. `build.rs` stops with an error for any other target. {#tbl-rust-targets}
 
 ### Prebuilt SDK overrides {#sec-rust-sdk}
 
@@ -130,7 +130,7 @@ pub type Table128 = Table<u128>;
 
 `PerfectHashKey` is sealed. Its private supertrait ties each key type to the matching C functions and entry layout, so other crates cannot implement it. Convert signed integers with a cast such as `key as u32`, and apply the same cast to queries.
 
-`Table128` uses `PhOnlineJitCreateTable128Ex` with the low and high 64 bits of each `u128` in `PH_KEY128.Low` and `PH_KEY128.High`. The safe wrapper requires a little-endian target and both 128-bit index functions in the SDK. See the [128-bit example](#sec-rust-example-128).
+`Table128` uses `PhOnlineJitCreateTable128Ex` with the low and high 64 bits of each `u128` in `PH_KEY128.Low` and `PH_KEY128.High`. The safe wrapper requires a little-endian target, both 128-bit index functions and `PhOnlineJitFind128Batch` for checked membership. See the [128-bit example](#sec-rust-example-128).
 
 ## Factory and lifecycle {#sec-rust-context}
 

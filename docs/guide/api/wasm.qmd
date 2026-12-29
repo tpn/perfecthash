@@ -59,7 +59,9 @@ methods are synchronous.
 
 : `PerfectHashWasmTable` properties and methods. {#tbl-wasm-npm-table}
 
-`buildTable` takes 1 to 67,108,864 distinct keys. Pass unsigned 32-bit
+`buildTable` requires distinct keys and rejects empty input. The ABI caps
+the count at 67,108,864. Solver workspace and the WASM32 address space
+can impose a lower limit, especially for CHM. Pass unsigned 32-bit
 keys as a `Uint32Array` or an array of Numbers. For 64-bit keys use a
 `BigUint64Array` or an array of BigInts.
 Use the same width for queries. `buildTable` defaults to `algorithm: "chm01"`,
@@ -95,7 +97,7 @@ packaged core with the same overrides. The package also exports
 [`PerfectHashWasmEngine`](#sec-wasm-engine),
 [`readTableDescriptor`](#sec-wasm-read-descriptor) and
 [`compileRawDogWasmJit`](#sec-wasm-jit). See
-`npm/tests/npm-package.test.mjs` for package examples.
+`npm/tests/consumer/consumer.test.mjs` for package examples.
 
 ## Architecture {#sec-wasm-architecture}
 
