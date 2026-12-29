@@ -54,6 +54,20 @@ def _guard(text: str) -> str:
     return text
 
 
+_DECLARATOR_GROUP = re.compile(
+    r"^(.*?\((?:[^()]+::)?[*&][*&A-Za-z_ ]*)(\)(?:\(|\[).*)$"
+)
+
+
+def _wrap_declarator(target: str, sigil: str) -> str:
+    """Insert outer pointer/reference sigils inside an existing (*)/(A::*) group."""
+    if match := _DECLARATOR_GROUP.match(target):
+        return _guard(f"{match.group(1)}{sigil}{match.group(2)}")
+    if sigil.startswith("&"):
+        return _apply_ref(target, sigil)
+    return _guard(f"{target}{sigil}")
+
+
 def _apply_ref(target: str, ref_sigil: str) -> str:
     """Apply C++ reference-collapsing rules (& + && -> &, && + && -> &&)."""
     is_lref = ref_sigil.startswith("&") and not ref_sigil.startswith("&&")
@@ -403,6 +417,7 @@ class _MsvcParser:
         if ch == "_":
             ext = self.get()
             if ext == "C":
+                self.expect("@_")
                 self.pos = len(self.text)
                 return "`string'", "string"
             if ext == "R":
@@ -780,9 +795,7 @@ class _MsvcParser:
         target = self.read_type(allow_backref=False, record_backref=False)
         if pointee_cv:
             target = f"{target} {pointee_cv}"
-        if sigil.startswith("&"):
-            return _apply_ref(target, sigil)
-        return f"{target}{sigil}"
+        return _wrap_declarator(target, sigil)
 
     def _read_array_type(self, ptr_sigil: str, *, elem_cv: str = "") -> str:
         ndim = self.read_number()
@@ -959,6 +972,7 @@ class _ItaniumParser:
         "observed_pack_len",
         "pack_index",
         "pos",
+        "stop_tparam_targs",
         "subs",
         "templates",
     )
@@ -972,6 +986,7 @@ class _ItaniumParser:
         self.pack_index: int | None = None
         self.observed_pack_len: int | None = None
         self.allow_unbound_tparam = False
+        self.stop_tparam_targs = False
 
     def _enter(self) -> None:
         self.depth += 1
@@ -1228,12 +1243,14 @@ class _ItaniumParser:
                 return [res]
             if pack_len == 0:
                 del self.subs[saved_subs_len:]
+                self.remember("")
                 return []
+            subs_after_first = list(self.subs)
             result = [first]
             total = len(first)
             for i in range(1, pack_len):
                 self.pos = pattern_start
-                del self.subs[saved_subs_len:]
+                self.subs = list(subs_after_first[:saved_subs_len])
                 self.pack_index = i
                 item = self.read_type()
                 total += len(item) + 2
@@ -1242,6 +1259,8 @@ class _ItaniumParser:
                 result.append(item)
                 end_pos = self.pos
             self.pos = end_pos
+            self.subs = subs_after_first
+            self.remember(_guard(", ".join(result)))
             return result
         finally:
             self.pack_index = saved_pack
@@ -1410,17 +1429,20 @@ class _ItaniumParser:
         end_pos = self.pos
         saved_subs = list(self.subs)
         saved_templates = self.templates
+        saved_stop = self.stop_tparam_targs
         try:
             self.pos = cv_pos + 2
             del self.subs[cv_subs_len:]
             self.templates = entries
-            t = self.read_type(stop_tparam_targs=True)
+            self.stop_tparam_targs = True
+            t = self.read_type()
             resolved = self.read_abi_tags(f"operator {t}")
             return _guard(resolved)
         finally:
             self.pos = end_pos
             self.subs = saved_subs
             self.templates = saved_templates
+            self.stop_tparam_targs = saved_stop
 
     def read_unqualified_name(
         self, *, last_class: str, defer_conv_targs: bool = False
@@ -1434,24 +1456,25 @@ class _ItaniumParser:
         ch = self.peek()
         if "0" <= ch <= "9":
             return self.read_source_name()
-        if (
-            self.consume("C1")
-            or self.consume("C2")
-            or self.consume("C3")
-            or self.consume("CI1")
-            or self.consume("CI2")
-        ):
+        if self.consume("CI1") or self.consume("CI2"):
+            base_cls = _unqualified_class_name(self.read_type())
+            return base_cls or last_class or "ctor"
+        if self.consume("C1") or self.consume("C2") or self.consume("C3"):
             return last_class or "ctor"
         if self.consume("D0") or self.consume("D1") or self.consume("D2"):
             return f"~{last_class}" if last_class else "~dtor"
         if self.consume("cv"):
             saved_allow = self.allow_unbound_tparam
+            saved_stop = self.stop_tparam_targs
             if defer_conv_targs and self.templates is None:
                 self.allow_unbound_tparam = True
+            if defer_conv_targs:
+                self.stop_tparam_targs = True
             try:
-                t = self.read_type(stop_tparam_targs=defer_conv_targs)
+                t = self.read_type()
             finally:
                 self.allow_unbound_tparam = saved_allow
+                self.stop_tparam_targs = saved_stop
             return f"operator {t}"
         if self.consume("li"):
             return f'operator"" {self.read_source_name()}'
@@ -1579,7 +1602,7 @@ class _ItaniumParser:
             return _guard(f"{elem} ({sigil}){dims}")
         return _guard(f"{elem}{dims}")
 
-    def read_type(self, *, stop_tparam_targs: bool = False) -> str:
+    def read_type(self) -> str:
         self._enter()
         saved_templates = self.templates
         try:
@@ -1628,7 +1651,7 @@ class _ItaniumParser:
                 elif (arr := self._read_array_if_present("*")) is not None:
                     res = arr
                 else:
-                    res = _guard(f"{self.read_type()}*")
+                    res = _wrap_declarator(self.read_type(), "*")
                 self.remember(res)
                 return res
             if self.consume("R"):
@@ -1637,7 +1660,7 @@ class _ItaniumParser:
                 elif (arr := self._read_array_if_present("&")) is not None:
                     res = arr
                 else:
-                    res = _apply_ref(self.read_type(), "&")
+                    res = _wrap_declarator(self.read_type(), "&")
                 self.remember(res)
                 return res
             if self.consume("O"):
@@ -1646,7 +1669,7 @@ class _ItaniumParser:
                 elif (arr := self._read_array_if_present("&&")) is not None:
                     res = arr
                 else:
-                    res = _apply_ref(self.read_type(), "&&")
+                    res = _wrap_declarator(self.read_type(), "&&")
                 self.remember(res)
                 return res
             if ch == "A":
@@ -1677,8 +1700,13 @@ class _ItaniumParser:
             if ch == "T":
                 tp = self.read_template_param()
                 self.remember(tp)
-                if not stop_tparam_targs and self.peek() == "I":
-                    entries = self.read_template_args()
+                if not self.stop_tparam_targs and self.peek() == "I":
+                    saved_stop = self.stop_tparam_targs
+                    self.stop_tparam_targs = False
+                    try:
+                        entries = self.read_template_args()
+                    finally:
+                        self.stop_tparam_targs = saved_stop
                     tp = _guard(f"{tp}{self._format_targs(entries)}")
                     self.remember(tp)
                 return tp

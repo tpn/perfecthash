@@ -170,6 +170,11 @@ runner = CliRunner()
             "foo<&x>",
             "foo<&x>()",
         ),
+        (
+            "?f@@YAXPEAP6AXH@Z@Z",
+            "f",
+            "f(void (**)(int))",
+        ),
         # Itanium C++ ABI (_Z / __Z) + ELF @plt, version tags and compiler clones
         (
             "_ZN2bp13RendererD3D1120executeFrameDrawListEPNS_13FrameDrawListE",
@@ -272,6 +277,31 @@ runner = CliRunner()
             "covariant return thunk to A::f()",
         ),
         (
+            "_Z1fIJidEEvDpT_S1_",
+            "f<int, double>",
+            "f<int, double>(int, double, int, double)",
+        ),
+        (
+            "_ZNK1AcvPT_IiEEv",
+            "A::operator int*<int>",
+            "A::operator int*<int>() const",
+        ),
+        (
+            "_Z1fPPFviE",
+            "f",
+            "f(void (**)(int))",
+        ),
+        (
+            "_Z1fRPA3_i",
+            "f",
+            "f(int (*&)[3])",
+        ),
+        (
+            "_ZN1DCI11BEi",
+            "D::B",
+            "D::B(int)",
+        ),
+        (
             "__ZNK11DrawableBSP18RandomGeometryDrawER9RenderOTW",
             "DrawableBSP::RandomGeometryDraw",
             "DrawableBSP::RandomGeometryDraw(RenderOTW&) const",
@@ -321,6 +351,8 @@ def test_demangle_modes(raw: str, qualified: str, signature: str) -> None:
         "",
         "?",
         "??",
+        "??_C",
+        "??_Cgarbage",
         "#123",
         "#bad space",
         "?unterminated",
@@ -428,7 +460,7 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
         assert raw_ec in md_raw and raw_x64 in md_raw
 
     tmpl_trace = ScopeArtifact(
-        [ModuleRecord(0x140000000, 0x1000, "app")],
+        [ModuleRecord(0x140000000, 0x1000, "my_app.exe")],
         [
             FunctionRecord(0x140000100, 16, 0, "_Z1fIiEvT_"),
             FunctionRecord(0x140000200, 16, 0, "_ZN1AixEi"),
@@ -438,23 +470,29 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
                 0,
                 "?run@<lambda_1>@?1??outer@@YAXXZ@QEBAXXZ",
             ),
+            FunctionRecord(0x140000400, 16, 0, "zip_source_read"),
         ],
     )
-    tmpl_trace.append_epoch({0: 100, 1: 80, 2: 60})
-    md_code_cells = report.summary(tmpl_trace, top=3, symbols="signature")
-    assert "| `f<int>(int)` |" in md_code_cells
-    assert "| `A::operator[](int)` |" in md_code_cells
-    assert "| `` `outer'::`2'::<lambda_1>::run() const `` |" in md_code_cells
+    tmpl_trace.append_epoch({0: 100, 1: 80, 2: 60, 3: 40})
+    md_code_cells = report.summary(tmpl_trace, top=4, symbols="signature")
+    assert "| my_app.exe | `f<int>(int)` |" in md_code_cells
+    assert "| my_app.exe | `A::operator[](int)` |" in md_code_cells
+    assert (
+        "| my_app.exe | `` `outer'::`2'::<lambda_1>::run() const `` |" in md_code_cells
+    )
+    assert "| my_app.exe | zip_source_read |" in md_code_cells
 
     # CLI ph scope summary --symbols
     cli_qual = runner.invoke(
         app, ["scope", "summary", str(path), "--format", "json", "--top", "2"]
     )
     assert cli_qual.exit_code == 0, cli_qual.output
-    assert [s["symbol"] for s in json.loads(cli_qual.stdout)["spikes"]] == [
+    qual_spikes = json.loads(cli_qual.stdout)["spikes"]
+    assert [s["symbol"] for s in qual_spikes] == [
         "bp::RendererD3D11::GetMaterialManager",
         "bp::RendererD3D11::executeFrameDrawList",
     ]
+    assert [s["raw_symbol"] for s in qual_spikes] == [raw_ec, raw_x64]
     cli_raw = runner.invoke(
         app,
         [

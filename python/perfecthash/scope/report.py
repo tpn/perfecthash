@@ -40,6 +40,7 @@ class _Spike:
     ordinal: int
     module: str
     symbol: str
+    raw_symbol: str
     entry_va: str
     count: int
     prior_ema: float
@@ -77,6 +78,7 @@ def _spikes(
                 o,
                 trace.modules[fn.module_index].name,
                 demangle_symbol(fn.symbol, symbols),
+                fn.symbol,
                 hex(fn.entry_va),
                 count,
                 prior,
@@ -86,23 +88,28 @@ def _spikes(
     return result
 
 
-_MD_META = frozenset("<>[]`*_~")
+_MD_CODE_META = frozenset("<>[]`")
 
 
 def _cell(name: str) -> str:
     text = "".join(c if c.isprintable() else " " for c in name)
-    if text and any(c in _MD_META for c in text):
-        # Wrap C++ template, operator[], pointer and local-scope backtick names
-        # in an N+1-backtick CommonMark code span (escaping table pipes) so
-        # terminal output stays readable without HTML entities while Markdown
-        # renderers never parse `<int>` as HTML or `[](int)` as a link.
+    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _symbol_cell(name: str) -> str:
+    text = "".join(c if c.isprintable() else " " for c in name)
+    if text and any(c in _MD_CODE_META for c in text):
+        # Wrap C++ template `<int>`, `operator[](int)` and local-scope backtick
+        # names in an N+1-backtick CommonMark code span so Markdown renderers
+        # never parse `<int>` as HTML or `[](int)` as an empty link, while
+        # leaving ordinary symbols and module names plain.
         runs = [len(m.group(0)) for m in re.finditer(r"`+", text)]
         fence = "`" * (max(runs, default=0) + 1)
         escaped = text.replace("|", "\\|")
         if escaped.startswith("`") or escaped.endswith("`"):
             return f"{fence} {escaped} {fence}"
         return f"{fence}{escaped}{fence}"
-    return text.replace("\\", "\\\\").replace("|", "\\|")
+    return _cell(name)
 
 
 def summary(
@@ -203,8 +210,8 @@ def summary(
             "|---:|---:|---|---|---:|---:|---:|",
             *(
                 f"| {s.epoch} | {s.start_ns/1e6:.3f} | {_cell(s.module)} | "
-                f"{_cell(s.symbol) or s.entry_va} | {s.count:,} | {s.prior_ema:.2f} | "
-                f"{s.delta:.2f} |"
+                f"{_symbol_cell(s.symbol) or s.entry_va} | {s.count:,} | "
+                f"{s.prior_ema:.2f} | {s.delta:.2f} |"
                 for s in spikes
             ),
         ]
