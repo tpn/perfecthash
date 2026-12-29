@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "lookups.hpp"
+#include "unwind_hash.hpp"
 
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
 #include <algorithm>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #if defined(_MSC_VER) && defined(_M_X64)
@@ -462,4 +464,33 @@ void Lookup::batch(const uint64_t* keys, uint32_t count, uint32_t* out) const {
             out[i] = scalar(keys[i]);
         }
     }
+}
+
+// The unwind study requires compiled probes for every measured hash.
+unwind::Hash unwind::pilot(const std::vector<uint64_t>& keys)
+{
+    Builder builder(true, 1, false);
+    auto table = builder.build(keys, {});
+    if (!table) {
+        throw std::runtime_error("CompactPilot required");
+    }
+    if (builder.portable) {
+        // The deep prefetch schedule requires AVX2 on x64. Keep the
+        // ordinary JIT and the SSE2 leaf available on older processors.
+        check(PhOnlineJitCompileTable(builder.context.get(), table.get(),
+                                      PhOnlineJitBackendRawDogJit, 16,
+                                      PhOnlineJitMaxIsaAuto), "RawDog pilot");
+        std::cout << "pilot_schedule=standard keys=" << keys.size() << '\n';
+    }
+    return table;
+}
+
+unwind::Hash unwind::fast_range(const std::vector<uint32_t>& keys)
+{
+    Builder builder(false, 1, false);
+    auto table = builder.build(keys, {});
+    if (builder.portable) {
+        throw std::runtime_error("RawDog FastRange required");
+    }
+    return table;
 }

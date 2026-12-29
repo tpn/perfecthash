@@ -3,6 +3,7 @@
 
 #include "frames.hpp"
 #include "gpu.hpp"
+#include "unwind.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -212,6 +213,11 @@ uint32_t Domain::resolve(uint64_t pc) const
 
 int main(int argc, char** argv)
 try {
+#ifdef STUDY_UNWIND
+    if (argc >= 2 && std::string(argv[1]) == "--unwind-bench") {
+        return unwind::benchmark(argc, argv);
+    }
+#endif
     if (argc == 2 && std::string(argv[1]) == "--help") {
         std::cout << "unreal_va_profiler [--workspace DIR | --packed | --hooks]\n"
                   << "  [--samples FILE|-] [--threads N] [--frames N] [--events N]\n"
@@ -221,6 +227,10 @@ try {
                   << "  [--only pdata-two-level-bsearch|flat-va64-bsearch|\n"
                   << "          ph-two-level-rva32|ph-unified-downsize64|\n"
                   << "          ph-unified-compactpilot]\n";
+#ifdef STUDY_UNWIND
+        std::cout << "unreal_va_profiler --unwind-bench [--modules N | --slabs N | --verify]\n"
+                  << "  [--threads N] [--events N] [--repeat N]\n";
+#endif
         return 0;
     }
     const auto opt = parse(argc, argv);
