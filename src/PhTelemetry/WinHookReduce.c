@@ -34,7 +34,7 @@ PhAddLanes(
 {
     uint32x4_t Sum;
     uint32x4_t Carry;
-    uint32_t Lanes[4];
+    UINT32 Lanes[4];
     ULONG Lane;
 
     Sum = vaddq_u32(Left, Right);
@@ -95,8 +95,8 @@ PhMergeBatch(
     uint32x4_t A;
     uint32x4_t B;
     uint32x4_t Sum;
-    uint32_t *Values;
-    uint32_t *Totals;
+    PUINT32 Values;
+    PUINT32 Totals;
 
     //
     // A batch contains at most the drain threshold plus one ring.
@@ -104,11 +104,11 @@ PhMergeBatch(
     //
 
     for (Index = 0; Index < Stride; Index += 4) {
-        Values = (uint32_t *)(Bank->Histogram + Index);
+        Values = (PUINT32)(Bank->Histogram + Index);
         A = vaddq_u32(vld1q_u32(Values), vld1q_u32(Values + Stride));
         B = vaddq_u32(vld1q_u32(Values + 2 * Stride),
                       vld1q_u32(Values + 3 * Stride));
-        Totals = (uint32_t *)(Bank->Reduced + Index);
+        Totals = (PUINT32)(Bank->Reduced + Index);
         Sum = PhAddLanes(vld1q_u32(Totals), vaddq_u32(A, B),
                          &Bank->Wraps[Index]);
         vst1q_u32(Totals, Sum);
@@ -149,7 +149,7 @@ PhFoldCounters(
     ULONG64 Total;
 #if PH_HOOK_ARM64
     uint32x4_t Sum;
-    uint32_t *Values;
+    PUINT32 Values;
 #else
     __m256i Sum;
     __m256i *Values;
@@ -160,12 +160,12 @@ PhFoldCounters(
     }
 #if PH_HOOK_ARM64
     for (Index = 0; Index < Stride; Index += 4) {
-        Sum = vld1q_u32((uint32_t *)(Bank->Reduced + Index));
+        Sum = vld1q_u32((PUINT32)(Bank->Reduced + Index));
         for (Row = 0; Row < PH_STRIPES; Row++) {
-            Values = (uint32_t *)(Bank->Stripes + Row * Stride + Index);
+            Values = (PUINT32)(Bank->Stripes + Row * Stride + Index);
             Sum = PhAddLanes(Sum, vld1q_u32(Values), &Bank->Wraps[Index]);
         }
-        vst1q_u32((uint32_t *)(Bank->Reduced + Index), Sum);
+        vst1q_u32((PUINT32)(Bank->Reduced + Index), Sum);
     }
 #else
     for (Index = 0; Index < Count; Index += 8) {

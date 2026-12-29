@@ -27,14 +27,17 @@ typedef struct _PH_HOOK_SLOT {
     uint32_t Site;
     uint32_t Ordinal;
 } PH_HOOK_SLOT, *PPH_HOOK_SLOT;
+typedef const PH_HOOK_SLOT *PCPH_HOOK_SLOT;
 
 typedef struct _PH_HOOK_STRIPE {
     PPH_HOOK_SLOT Slots;
     size_t Capacity;
     size_t Used;
 } PH_HOOK_STRIPE, *PPH_HOOK_STRIPE;
+typedef const PH_HOOK_STRIPE *PCPH_HOOK_STRIPE;
 
-static inline
+static
+inline
 PPH_HOOK_SLOT
 PhFindSlot(
     _In_ PPH_HOOK_STRIPE Stripe,
@@ -86,7 +89,8 @@ PhGrowStripe(
     return 1;
 }
 
-static inline
+static
+inline
 int
 PhCountSlot(
     _Inout_ PPH_HOOK_STRIPE Stripe,

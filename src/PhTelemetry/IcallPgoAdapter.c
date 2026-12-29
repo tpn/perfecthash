@@ -26,11 +26,19 @@ Abstract:
 extern "C" {
 #endif
 
-typedef void (*PH_ICALL_WRITER)(
+typedef
+void
+(*PPH_ICALL_WRITER)(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
     _In_ uint64_t CountValue
+    );
+
+typedef
+int
+(*PPH_ICALL_REGISTER)(
+    void
     );
 
 extern
@@ -54,8 +62,8 @@ PhIcallPgoRecord(
     _In_ uint64_t TargetValue,
     _In_ void *Data,
     _In_ uint32_t ValueIndex,
-    _In_ PH_ICALL_WRITER Writer,
-    _In_ int (*Register)(void)
+    _In_ PPH_ICALL_WRITER Writer,
+    _In_ PPH_ICALL_REGISTER Register
     );
 
 __attribute__((no_profile_instrument_function))

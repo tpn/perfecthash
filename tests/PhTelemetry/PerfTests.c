@@ -32,6 +32,8 @@ Abstract:
 
 #define PH_TEST_FILE "PhTelemetryTest.data"
 
+typedef const struct perf_event_attr *PCPERF_EVENT_ATTR;
+
 typedef struct _PH_TEST_MMAP {
     struct perf_event_header Header;
     uint32_t Pid;
@@ -45,6 +47,7 @@ typedef struct _PH_TEST_MMAP {
     uint64_t Time;
     uint64_t Id;
 } PH_TEST_MMAP, *PPH_TEST_MMAP;
+typedef const PH_TEST_MMAP *PCPH_TEST_MMAP;
 
 typedef struct _PH_TEST_FORK {
     struct perf_event_header Header;
@@ -57,6 +60,7 @@ typedef struct _PH_TEST_FORK {
     uint64_t Timestamp;
     uint64_t Id;
 } PH_TEST_FORK, *PPH_TEST_FORK;
+typedef const PH_TEST_FORK *PCPH_TEST_FORK;
 
 typedef struct _PH_TEST_SAMPLE {
     struct perf_event_header Header;
@@ -73,12 +77,13 @@ typedef struct _PH_TEST_SAMPLE {
     uint64_t HardwareIndex;
     uint64_t Branches[6][3];
 } PH_TEST_SAMPLE, *PPH_TEST_SAMPLE;
+typedef const PH_TEST_SAMPLE *PCPH_TEST_SAMPLE;
 
 static
 int
 WriteHeader(
     _In_ FILE *File,
-    _In_ const struct perf_event_attr *Attr,
+    _In_ PCPERF_EVENT_ATTR Attr,
     _In_ size_t Size
     )
 {
@@ -101,20 +106,23 @@ WriteHeader(
 static
 int
 TestRecordTypes(
-    _Inout_ PH_TELEMETRY_SESSION *Session
+    _Inout_ PPH_TELEMETRY_SESSION Session
     )
 {
     FILE *File;
     struct perf_event_attr Attr = { 0 };
     struct perf_event_header Record = { 0 };
     PH_TEST_MMAP Map = { 0 };
-    PH_TELEMETRY_EDGE *Edges;
+    PPH_TELEMETRY_EDGE Edges;
     uint64_t Count;
     uint64_t Ip = 0x70000001;
     const uint32_t Types[] = { 0, 81, 83 };
     uint32_t Index;
 
+    //
     // Distinguish an empty capture from either format of compressed data.
+    //
+
     Attr.size = sizeof(Attr);
     Attr.sample_type = PERF_SAMPLE_IP;
     for (Index = 0; Index < 3; Index++) {
@@ -133,7 +141,10 @@ TestRecordTypes(
         CHECK(!Edges && !Count);
     }
 
+    //
     // Two processes map different offsets. The sample has no PID.
+    //
+
     Map.Header.type = PERF_RECORD_MMAP2;
     Map.Header.size = offsetof(PH_TEST_MMAP, TidPair);
     Map.Pid = 42;
@@ -241,16 +252,28 @@ WriteCapture(
         }
         CHECK(fwrite(&Sample, Sample.Header.size, 1, File) == 1);
     }
+
+    //
     // Earlier mapping events arrived via another CPU buffer.
+    //
+
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
     CHECK(fwrite(&Fork, sizeof(Fork), 1, File) == 1);
+
+    //
     // Parent remaps after fork must not apply to the child's samples.
+    //
+
     Map.Time = 5;
     Map.FileOffset = 0x2000;
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
     Map.Pid = 43;
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
+
+    //
     // A later child remap at the same time must not apply retroactively.
+    //
+
     Map.Pid = Sample.Pid;
     Map.Time = 210;
     CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
@@ -264,10 +287,10 @@ main(
     )
 {
     PH_TELEMETRY_SYMBOLS Symbols = { 0 };
-    PH_TELEMETRY_INDEX *Index;
-    PH_TELEMETRY_SESSION *Session;
-    PH_TELEMETRY_EDGE *Edges;
-    PH_TELEMETRY_CAPTURE *Capture;
+    PPH_TELEMETRY_INDEX Index;
+    PPH_TELEMETRY_SESSION Session;
+    PPH_TELEMETRY_EDGE Edges;
+    PPH_TELEMETRY_CAPTURE Capture;
     PH_SCOPE_EPOCH_META Meta;
     uint64_t Count;
     uint64_t Vas[] = { 0x1000, 0x1040, 0x1ffc };

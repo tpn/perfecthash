@@ -194,9 +194,8 @@ PhWinHookEnter(
             }
             //
             // Two TEBs can hash to the same stripe. Only its owner writes
-            // there. Colliders increment the shared bank independently.
+            // there. Fall through to the shared bank for collisions.
             //
-            // Fall through.
         default:
             if (!InterlockedIncrement((PLONG)&Bank->Counts[Ordinal])) {
                 InterlockedIncrement((PLONG)&Bank->Wraps[Ordinal]);
@@ -294,6 +293,7 @@ typedef struct _PH_ARM64_RETURNS {
     BOOLEAN Found[PH_SHADOW_SIZE];
     BOOLEAN Ambiguous;
 } PH_ARM64_RETURNS, *PPH_ARM64_RETURNS;
+typedef const PH_ARM64_RETURNS *PCPH_ARM64_RETURNS;
 
 //
 // Identify the physical return by its depth-specific exit address. A
@@ -381,7 +381,8 @@ PhRestoreArm64Registers(
     ULONG VectorBytes = sizeof(Context->V);
 #endif
 
-    Changed = PhRestoreArm64Slot(Thread, &PH_CONTEXT_LR(Context), Returns, TRUE);
+    Changed = PhRestoreArm64Slot(Thread, &PH_CONTEXT_LR(Context),
+                                 Returns, TRUE);
 #if defined(_M_ARM64EC)
     for (Index = 0; Index < ARRAYSIZE(Registers); Index++) {
         Changed |= PhRestoreArm64Slot(Thread, Registers[Index], Returns, TRUE);
@@ -871,7 +872,7 @@ PhRotate(
 }
 
 static
-int32_t
+LONG
 PhInitialize(
     VOID
     )
@@ -894,10 +895,13 @@ PhInitialize(
         return PH_TELEMETRY_NOT_IMPLEMENTED;
     }
 #endif
-    GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy,
-                               &Policy, sizeof(Policy));
+    GetProcessMitigationPolicy(GetCurrentProcess(),
+                               ProcessUserShadowStackPolicy,
+                               &Policy,
+                               sizeof(Policy));
     PhControl->ShadowStackEnabled = Policy.EnableUserShadowStack;
-    if (PhControl->ShadowStackEnabled && (PhControl->Config & PH_WIN_EXIT_BIT)) {
+    if (PhControl->ShadowStackEnabled &&
+        (PhControl->Config & PH_WIN_EXIT_BIT)) {
         return PH_TELEMETRY_NOT_IMPLEMENTED;
     }
     Status = &PhControl->Status;
@@ -974,7 +978,7 @@ PhWinHookAgentAttach(
     _In_ PVOID Parameter
     )
 {
-    PPH_WIN_HANDSHAKE Names;
+    PCPH_WIN_HANDSHAKE Names;
     HANDLE Mapping;
     HANDLE Handles[2];
     HANDLE Reply;
@@ -996,7 +1000,7 @@ PhWinHookAgentAttach(
     PhBusy = TRUE;
     PhAgentModule = Module;
     InitializeSListHead(&PhRegistrations);
-    Names = (PPH_WIN_HANDSHAKE)Parameter;
+    Names = Parameter;
     Mapping = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, Names->Mapping);
     Reply = OpenEventW(EVENT_MODIFY_STATE, FALSE, Names->Reply);
     Handles[0] = OpenEventW(SYNCHRONIZE, FALSE, Names->Request);

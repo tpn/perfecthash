@@ -37,7 +37,10 @@ Abstract:
 #define PERF_SAMPLE_BRANCH_HW_INDEX (1ULL << 17)
 #endif
 
+//
 // User-space perf records are outside the kernel perf_event.h enum.
+//
+
 #define PH_PERF_RECORD_COMPRESSED  81u
 #define PH_PERF_RECORD_COMPRESSED2 83u
 
@@ -49,9 +52,10 @@ typedef struct _PH_PERF_RING {
     int Fd;
     struct perf_event_mmap_page *Page;
 } PH_PERF_RING, *PPH_PERF_RING;
+typedef const PH_PERF_RING *PCPH_PERF_RING;
 
 struct _PH_TELEMETRY_CAPTURE {
-    PH_TELEMETRY_SESSION *Session;
+    PPH_TELEMETRY_SESSION Session;
     size_t PageSize;
     uint64_t SampleType;
     uint32_t Count;
@@ -69,33 +73,36 @@ typedef struct _PH_PERF_MAP {
     uint32_t Parent;
     int Match;
 } PH_PERF_MAP, *PPH_PERF_MAP;
+typedef const PH_PERF_MAP *PCPH_PERF_MAP;
 
 typedef struct _PH_PERF_INPUT {
-    const PH_TELEMETRY_INDEX *Index;
+    PCPH_TELEMETRY_INDEX Index;
     uint64_t SampleType;
     uint64_t BranchType;
     int SampleIdAll;
     const char *Module;
-    PH_PERF_MAP *Maps;
+    PPH_PERF_MAP Maps;
     size_t MapCount;
 } PH_PERF_INPUT, *PPH_PERF_INPUT;
+typedef const PH_PERF_INPUT *PCPH_PERF_INPUT;
 
 typedef struct _PH_PERF_SAMPLE {
     const uint8_t *Record;
     uint64_t Time;
     uint32_t Hits;
 } PH_PERF_SAMPLE, *PPH_PERF_SAMPLE;
+typedef const PH_PERF_SAMPLE *PCPH_PERF_SAMPLE;
 
 typedef struct _PH_PERF_WORKER {
-    const PH_PERF_INPUT *Input;
-    PH_PERF_SAMPLE *Begin;
-    PH_PERF_SAMPLE *End;
-    PH_PERF_SAMPLE *Samples[PH_PERF_BATCH];
+    PCPH_PERF_INPUT Input;
+    PPH_PERF_SAMPLE Begin;
+    PPH_PERF_SAMPLE End;
+    PPH_PERF_SAMPLE Samples[PH_PERF_BATCH];
     uint32_t *Ordinals;
     size_t Spaces;
-    PH_TELEMETRY_SESSION *Session;
+    PPH_TELEMETRY_SESSION Session;
     size_t EventCount;
-    PH_TELEMETRY_EDGE *Edges;
+    PPH_TELEMETRY_EDGE Edges;
     size_t Capacity;
     size_t Count;
     size_t Used;
@@ -105,6 +112,7 @@ typedef struct _PH_PERF_WORKER {
     pthread_t Thread;
     int32_t Result;
 } PH_PERF_WORKER, *PPH_PERF_WORKER;
+typedef const PH_PERF_WORKER *PCPH_PERF_WORKER;
 
 //
 // The file can have arbitrary alignment. Load kernel fields by byte offset.
@@ -141,8 +149,8 @@ PhCompareEdges(
     _In_ const void *Right
     )
 {
-    const PH_TELEMETRY_EDGE *A = Left;
-    const PH_TELEMETRY_EDGE *B = Right;
+    PCPH_TELEMETRY_EDGE A = Left;
+    PCPH_TELEMETRY_EDGE B = Right;
 
     if (A->SrcFuncOrdinal != B->SrcFuncOrdinal) {
         return (A->SrcFuncOrdinal < B->SrcFuncOrdinal) ? -1 : 1;
@@ -159,11 +167,11 @@ PhCompareEdges(
 static
 void
 PhFoldEdge(
-    _Inout_ PH_PERF_WORKER *Worker,
-    _In_ const PH_TELEMETRY_EDGE *Edge
+    _Inout_ PPH_PERF_WORKER Worker,
+    _In_ PCPH_TELEMETRY_EDGE Edge
     )
 {
-    PH_TELEMETRY_EDGE *Slot;
+    PPH_TELEMETRY_EDGE Slot;
     size_t Mask = Worker->Capacity - 1;
     size_t Hash;
 
@@ -189,12 +197,12 @@ PhFoldEdge(
 static
 int32_t
 PhGrowEdges(
-    _Inout_ PH_PERF_WORKER *Worker
+    _Inout_ PPH_PERF_WORKER Worker
     )
 {
     size_t Capacity = Worker->Capacity;
-    PH_TELEMETRY_EDGE *Old = Worker->Edges;
-    PH_TELEMETRY_EDGE *New;
+    PPH_TELEMETRY_EDGE Old = Worker->Edges;
+    PPH_TELEMETRY_EDGE New;
     size_t Index;
 
     if (Capacity > SIZE_MAX / sizeof(*New) / 2) {
@@ -224,14 +232,14 @@ PhGrowEdges(
 static
 int32_t
 PhMergeEdges(
-    _In_reads_(Count) PH_PERF_WORKER *Workers,
+    _In_reads_(Count) PPH_PERF_WORKER Workers,
     _In_ size_t Count,
-    _Out_ PH_TELEMETRY_EDGE **Edges,
+    _Out_ PPH_TELEMETRY_EDGE *Edges,
     _Out_ uint64_t *EdgeCount
     )
 {
-    PH_TELEMETRY_EDGE *Array;
-    PH_PERF_WORKER *Worker;
+    PPH_TELEMETRY_EDGE Array;
+    PPH_PERF_WORKER Worker;
     size_t Index;
     size_t Slot;
     size_t Size = 0;
@@ -281,10 +289,10 @@ PhMergeEdges(
 static
 int32_t
 PhFlushBatch(
-    _Inout_ PH_PERF_WORKER *Worker
+    _Inout_ PPH_PERF_WORKER Worker
     )
 {
-    const PH_TELEMETRY_INDEX *Index = Worker->Input->Index;
+    PCPH_TELEMETRY_INDEX Index = Worker->Input->Index;
     PH_TELEMETRY_EDGE Edge;
     uint32_t Ordinals[PH_PERF_BATCH];
     uint64_t Pcs[2 * PH_PERF_BATCH];
@@ -386,13 +394,13 @@ PhFlushBatch(
 static
 int
 PhMapAddress(
-    _In_ const PH_PERF_INPUT *Input,
-    _In_ const PH_PERF_SAMPLE *Sample,
+    _In_ PCPH_PERF_INPUT Input,
+    _In_ PCPH_PERF_SAMPLE Sample,
     _In_ uint32_t Pid,
     _Inout_ uint64_t *Pc
     )
 {
-    const PH_PERF_MAP *Map;
+    PCPH_PERF_MAP Map;
     size_t Index;
     uint64_t Relative;
 
@@ -435,12 +443,12 @@ PhMapAddress(
 static
 int32_t
 PhDecodeSample(
-    _Inout_ PH_PERF_WORKER *Worker,
-    _Inout_ PH_PERF_SAMPLE *Sample,
+    _Inout_ PPH_PERF_WORKER Worker,
+    _Inout_ PPH_PERF_SAMPLE Sample,
     _In_ size_t Size
     )
 {
-    const PH_PERF_INPUT *Input = Worker->Input;
+    PCPH_PERF_INPUT Input = Worker->Input;
     const uint8_t *Record = Sample->Record;
     uint64_t Type = Input->SampleType;
     int Branch = (Type & PERF_SAMPLE_BRANCH_STACK) != 0;
@@ -544,8 +552,8 @@ PhParseSamples(
     _Inout_ void *Context
     )
 {
-    PH_PERF_WORKER *Worker = Context;
-    PH_PERF_SAMPLE *Sample;
+    PPH_PERF_WORKER Worker = Context;
+    PPH_PERF_SAMPLE Sample;
     struct perf_event_header Header;
 
     for (Sample = Worker->Begin; Sample < Worker->End; Sample++) {
@@ -562,14 +570,14 @@ PhParseSamples(
 static
 int32_t
 PhReplay(
-    _Inout_ PH_TELEMETRY_SESSION *Session,
-    _In_reads_(Count) const PH_PERF_WORKER *Workers,
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_reads_(Count) PCPH_PERF_WORKER Workers,
     _In_ uint32_t Count
     )
 {
-    const PH_PERF_WORKER *Worker;
-    const PH_PERF_SAMPLE *Sample;
-    const PH_TELEMETRY_INDEX *Index = Workers->Input->Index;
+    PCPH_PERF_WORKER Worker;
+    PCPH_PERF_SAMPLE Sample;
+    PCPH_TELEMETRY_INDEX Index = Workers->Input->Index;
     uint64_t Period = PhTelemetrySessionPeriod(Session);
     uint64_t Vas[PH_PERF_BATCH];
     uint64_t Base = Workers->Begin->Time;
@@ -644,8 +652,8 @@ PhCompareTimes(
     _In_ const void *Right
     )
 {
-    const PH_PERF_SAMPLE *A = Left;
-    const PH_PERF_SAMPLE *B = Right;
+    PCPH_PERF_SAMPLE A = Left;
+    PCPH_PERF_SAMPLE B = Right;
 
     return (A->Time > B->Time) - (A->Time < B->Time);
 }
@@ -657,8 +665,8 @@ PhCompareMapTimes(
     _In_ const void *Right
     )
 {
-    const PH_PERF_MAP *A = Left;
-    const PH_PERF_MAP *B = Right;
+    PCPH_PERF_MAP A = Left;
+    PCPH_PERF_MAP B = Right;
 
     if (A->Time == B->Time) {
         return (A->Record > B->Record) - (A->Record < B->Record);
@@ -715,7 +723,7 @@ static
 int
 PhLinkAddress(
     _In_ const uint8_t *Image,
-    _Inout_ PH_PERF_MAP *Map
+    _Inout_ PPH_PERF_MAP Map
     )
 {
     Elf64_Ehdr Header;
@@ -751,11 +759,11 @@ PhLinkAddress(
 static
 int32_t
 PhCollectRecords(
-    _Inout_ PH_PERF_INPUT *Input,
+    _Inout_ PPH_PERF_INPUT Input,
     _In_reads_bytes_(Length) const uint8_t *Data,
     _In_ size_t Length,
     _In_opt_ const void *Image,
-    _Out_ PH_PERF_SAMPLE **Samples,
+    _Out_ PPH_PERF_SAMPLE *Samples,
     _Out_ size_t *Count
     )
 {
@@ -763,8 +771,8 @@ PhCollectRecords(
     const char *Name;
     const char *Slash;
     size_t Field;
-    PH_PERF_SAMPLE *Sample;
-    PH_PERF_MAP *Map;
+    PPH_PERF_SAMPLE Sample;
+    PPH_PERF_MAP Map;
     size_t Slots = 0;
     size_t MapSlots = 0;
     uint64_t Type = Input->SampleType;
@@ -836,7 +844,8 @@ PhCollectRecords(
                     return PH_TELEMETRY_INVALID_IMAGE;
                 }
             } else if (Header.size <= Field + Trailer ||
-                       !memchr(Data + Field, 0, Header.size - Field - Trailer)) {
+                       !memchr(Data + Field, 0,
+                               Header.size - Field - Trailer)) {
                 return PH_TELEMETRY_INVALID_IMAGE;
             }
             if (Input->Module &&
@@ -862,7 +871,11 @@ PhCollectRecords(
                 }
                 Map->Pid = PhPerfDword(Data + 8);
                 Map->Parent = Fork ? PhPerfDword(Data + 12) : 0;
+
+                //
                 // Without sample PIDs we can only resolve one process.
+                //
+
                 if (!(Type & PERF_SAMPLE_TID) &&
                     (Fork || Map->Pid != Input->Maps[0].Pid)) {
                     return PH_TELEMETRY_NOT_IMPLEMENTED;
@@ -904,7 +917,7 @@ PhCollectRecords(
 static
 int32_t
 PhReadHeader(
-    _Inout_ PH_PERF_INPUT *Input,
+    _Inout_ PPH_PERF_INPUT Input,
     _In_reads_bytes_(Size) const uint8_t *Base,
     _In_ size_t Size,
     _Out_ const uint8_t **Data,
@@ -990,8 +1003,8 @@ PhTelemetryIngestPerfDataFile(
 {
 #ifdef __linux__
     PH_PERF_INPUT Input = { 0 };
-    PH_PERF_WORKER *Pool = NULL;
-    PH_PERF_SAMPLE *Samples = NULL;
+    PPH_PERF_WORKER Pool = NULL;
+    PPH_PERF_SAMPLE Samples = NULL;
     const void *Base;
     const void *Image = NULL;
     const uint8_t *Data;
@@ -1130,7 +1143,7 @@ PhTelemetryStopLinuxPerfCapture(
     )
 {
 #ifdef __linux__
-    PH_PERF_RING *Ring;
+    PPH_PERF_RING Ring;
 
     if (!Capture) {
         return;
@@ -1164,8 +1177,8 @@ PhTelemetryStartLinuxPerfCapture(
         0
     };
     struct perf_event_attr Attr = { 0 };
-    PH_TELEMETRY_CAPTURE *Handle;
-    PH_PERF_RING *Ring;
+    PPH_TELEMETRY_CAPTURE Handle;
+    PPH_PERF_RING Ring;
     long PageSize = sysconf(_SC_PAGESIZE);
     long Cpus = Inherit ? sysconf(_SC_NPROCESSORS_CONF) : 1;
     size_t Mode;

@@ -45,6 +45,7 @@ typedef struct _PH_PILOT_TABLE {
     uint32_t BucketShift;
     uint32_t SlotShift;
 } PH_PILOT_TABLE, *PPH_PILOT_TABLE;
+typedef const PH_PILOT_TABLE *PCPH_PILOT_TABLE;
 
 int
 PhBuildPilot(
@@ -55,7 +56,7 @@ PhBuildPilot(
 
 uint32_t
 PhLookupPilot(
-    _In_ const PH_PILOT_TABLE *Table,
+    _In_ PCPH_PILOT_TABLE Table,
     _In_ uint64_t Key
     );
 
@@ -80,8 +81,14 @@ int
 typedef struct _PH_PDATA_READER {
     PPH_PDATA_READABLE Readable;
     void *Context;
-    int X64TableReadable;     // Only x64 stores the end in the table.
-} PH_PDATA_READER;
+
+    //
+    // Only x64 stores the end in the table.
+    //
+
+    int X64TableReadable;
+} PH_PDATA_READER, *PPH_PDATA_READER;
+typedef const PH_PDATA_READER *PCPH_PDATA_READER;
 
 typedef struct _PH_PDATA_INDEX {
     PH_PILOT_TABLE Starts;
@@ -93,24 +100,25 @@ typedef struct _PH_PDATA_INDEX {
     uint32_t Count;
     int Arm64;
 } PH_PDATA_INDEX, *PPH_PDATA_INDEX;
+typedef const PH_PDATA_INDEX *PCPH_PDATA_INDEX;
 
 int
 PhBuildPdata(
     _Out_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
     _In_ size_t Size,
-    _Inout_opt_ PH_PDATA_READER *Reader
+    _Inout_opt_ PPH_PDATA_READER Reader
     );
 
 const void *
 PhLookupPdata(
-    _In_ const PH_PDATA_INDEX *Index,
+    _In_ PCPH_PDATA_INDEX Index,
     _In_ uint32_t Rva
     );
 
 uint32_t
 PhPdataPad(
-    _In_ const PH_PDATA_INDEX *Index,
+    _In_ PCPH_PDATA_INDEX Index,
     _In_ uint32_t Rva,
     _In_ size_t Available
     );
@@ -129,19 +137,24 @@ typedef struct _PH_CODE_RANGE {
     uint64_t Address;
     uint64_t Size;
 } PH_CODE_RANGE, *PPH_CODE_RANGE;
+typedef const PH_CODE_RANGE *PCPH_CODE_RANGE;
+
+typedef struct _PH_CODE_LINK PH_CODE_LINK, *PPH_CODE_LINK;
+typedef const PH_CODE_LINK *PCPH_CODE_LINK;
 
 typedef struct _PH_CODE_INDEX {
     PH_PILOT_TABLE Lines;
-    struct _PH_CODE_LINK *Links;
+    PPH_CODE_LINK Links;
     uint32_t *Heads;
     uint32_t Shift;
     uint32_t Used;
 } PH_CODE_INDEX, *PPH_CODE_INDEX;
+typedef const PH_CODE_INDEX *PCPH_CODE_INDEX;
 
 int
 PhBuildCodeIndex(
     _Out_ PPH_CODE_INDEX Index,
-    _In_reads_(Count) const PH_CODE_RANGE *Ranges,
+    _In_reads_(Count) PCPH_CODE_RANGE Ranges,
     _In_ uint32_t Count,
     _In_ uint32_t Shift
     );
@@ -149,13 +162,13 @@ PhBuildCodeIndex(
 void
 PhAddCodeRange(
     _Inout_ PPH_CODE_INDEX Index,
-    _In_ const PH_CODE_RANGE *Range,
+    _In_ PCPH_CODE_RANGE Range,
     _In_ uint32_t Owner
     );
 
 uint32_t
 PhLookupCode(
-    _In_ const PH_CODE_INDEX *Index,
+    _In_ PCPH_CODE_INDEX Index,
     _In_ uint64_t Rip
     );
 

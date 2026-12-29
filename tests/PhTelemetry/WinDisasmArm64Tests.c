@@ -211,7 +211,12 @@ TestRejects(
         CHECK(!PLAN(Code, 16, ENTRY_VA, NEAR_VA, FAR_VA, &Plan));
         CHECK(Plan.SkipReason == PH_HOOK_SKIP_INTERIOR_BRANCH);
     }
-    Put(Code + 12, 0x17fffffdu);                // Back to BTI, outside patch.
+
+    //
+    // Branch back to the BTI instruction outside the patch.
+    //
+
+    Put(Code + 12, 0x17fffffdu);
     CHECK(!PLAN(Code, 16, ENTRY_VA, NEAR_VA, FAR_VA, &Plan));
     CHECK(!Plan.SkipReason);
     Put(Code + 12, NOP);
@@ -253,7 +258,11 @@ TestBranches(
     size_t Index;
 
     for (Index = 0; Index < sizeof(Tests) / sizeof(Tests[0]); Index++) {
-        Put(Code, Tests[Index] | 0x200);        // Branch ahead 64 bytes.
+        //
+        // Branch ahead 64 bytes.
+        //
+
+        Put(Code, Tests[Index] | 0x200);
         Mask = Index < 4 ? 0xffffe0u : 0x7ffe0u;
         Inverted = Tests[Index] ^ (Index < 2 ? 1u : 0x01000000u);
         CHECK(!PLAN(Code, 4, ENTRY_VA, NEAR_VA, NEAR_VA, &Plan));
@@ -322,17 +331,30 @@ TestData(
     size_t Index;
     uint32_t Base;
 
-    Put(Code, 0x70ffffe9u);                    // ADR X9, #-1
+    //
+    // ADR X9, #-1 points one byte before the instruction.
+    //
+
+    Put(Code, 0x70ffffe9u);
     CHECK(!PLAN(Code, 4, ENTRY_VA, NEAR_VA, FAR_VA, &Plan));
     CHECK(!Plan.SkipReason && !CheckAddress(Out, 9, ENTRY_VA - 1));
-    Put(Code, 0xf0ffffe3u);                    // ADRP X3, #-4096
+
+    //
+    // ADRP X3, #-4096 points to the start of the preceding page.
+    //
+
+    Put(Code, 0xf0ffffe3u);
     CHECK(!PLAN(Code, 4, ENTRY_VA + 16, NEAR_VA, NEAR_VA, &Plan));
     CHECK(!Plan.SkipReason && !CheckAddress(Out, 3, ENTRY_VA - 4096));
     Put(Code, 0x1000001fu);
     CHECK(!PLAN(Code, 4, ENTRY_VA, NEAR_VA, NEAR_VA, &Plan));
     CHECK(!Plan.SkipReason && Get(Out) == NOP);
     for (Index = 0; Index < sizeof(Loads) / sizeof(Loads[0]); Index++) {
-        Put(Code, Loads[Index] | 0x200);        // Load from PC + 64.
+        //
+        // Load from PC + 64.
+        //
+
+        Put(Code, Loads[Index] | 0x200);
         CHECK(!PLAN(Code, 4, ENTRY_VA, NEAR_VA, NEAR_VA, &Plan));
         CHECK(!Plan.SkipReason && Plan.RelocatedBytes == 8);
         CHECK(Get(Out) == (Loads[Index] | 0xff8200u));
@@ -351,7 +373,8 @@ TestData(
         Put(Code + Index, 0x9c000204u);
     }
     CHECK(!PLAN(Code, 16, ENTRY_VA, FAR_VA, FAR_VA, &Plan));
-    CHECK(!Plan.SkipReason && Plan.RelocatedBytes == sizeof(Plan.RelocatedCode));
+    CHECK(!Plan.SkipReason &&
+          Plan.RelocatedBytes == sizeof(Plan.RelocatedCode));
     CHECK(!CheckLongJump(Out + 80, ENTRY_VA + 16));
 #if defined(PH_WIN_HOOK_AGENT)
     Put(Code + 12, 0x94000010u);
@@ -360,10 +383,20 @@ TestData(
     CHECK(!CheckAddress(Out + 60, 30, ENTRY_VA + 16));
     CHECK(!CheckLongJump(Out + 76, ENTRY_VA + 76));
     Put(Code, NOP);
-    Put(Code + 4, 0x9cffff80u);               // PC - 16 overlaps by four.
+
+    //
+    // The load at PC - 16 overlaps the patch by four bytes.
+    //
+
+    Put(Code + 4, 0x9cffff80u);
     CHECK(!PLAN(Code, 8, ENTRY_VA, NEAR_VA, FAR_VA, &Plan));
     CHECK(Plan.SkipReason == PH_HOOK_SKIP_UNSUPPORTED_INSN);
-    Put(Code + 4, 0x9cffff60u);               // PC - 20 ends before patch.
+
+    //
+    // The load at PC - 20 ends just before the patch.
+    //
+
+    Put(Code + 4, 0x9cffff60u);
     CHECK(!PLAN(Code, 8, ENTRY_VA, NEAR_VA, FAR_VA, &Plan));
     CHECK(!Plan.SkipReason);
     Put(Code, 0x58000000u);

@@ -27,6 +27,7 @@ typedef struct _PH_WIN_RELOCATION {
     uint32_t ShadowStackEnabled;
     uint8_t EndOffset[20];
 } PH_WIN_RELOCATION, *PPH_WIN_RELOCATION;
+typedef const PH_WIN_RELOCATION *PCPH_WIN_RELOCATION;
 
 #if defined(PH_WIN_HOOK_AGENT)
 int32_t

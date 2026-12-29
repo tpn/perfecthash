@@ -19,11 +19,15 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <stdio.h>
 
+typedef PH_ONLINE_JIT_CONTEXT *PPH_ONLINE_JIT_CONTEXT;
+typedef PH_ONLINE_JIT_TABLE *PPH_ONLINE_JIT_TABLE;
+
 typedef struct _PH_PAGE_RANGE {
     uint64_t Page;
     uint32_t First;
     uint32_t Limit;
 } PH_PAGE_RANGE, *PPH_PAGE_RANGE;
+typedef const PH_PAGE_RANGE *PCPH_PAGE_RANGE;
 
 typedef struct _PH_PAGE4K_RANGE {
     uint64_t Page;
@@ -31,14 +35,15 @@ typedef struct _PH_PAGE4K_RANGE {
     uint32_t Limit;
     uint32_t Carry;
 } PH_PAGE4K_RANGE, *PPH_PAGE4K_RANGE;
+typedef const PH_PAGE4K_RANGE *PCPH_PAGE4K_RANGE;
 
 struct _PH_TELEMETRY_INDEX {
-    PH_ONLINE_JIT_TABLE *PageTable;
+    PPH_ONLINE_JIT_TABLE PageTable;
     uint32_t *PageSlotToIndex;
-    PH_PAGE4K_RANGE *Pages4K;
+    PPH_PAGE4K_RANGE Pages4K;
     uint32_t NumberOfPages4K;
     int HasLargeSpans;
-    PH_ONLINE_JIT_TABLE *Table;
+    PPH_ONLINE_JIT_TABLE Table;
     uint32_t *SlotToOrdinal;
     uint16_t *EntryOffsets;
     uint32_t *Enclosing;
@@ -48,9 +53,9 @@ struct _PH_TELEMETRY_INDEX {
     uint32_t NumberOfModules;
     uint32_t NumberOfPages;
     uint32_t StringsSize;
-    PH_SCOPE_FUNCTION_RECORD *Functions;
-    PH_SCOPE_MODULE_RECORD *Modules;
-    PH_PAGE_RANGE *Pages;
+    PPH_SCOPE_FUNCTION_RECORD Functions;
+    PPH_SCOPE_MODULE_RECORD Modules;
+    PPH_PAGE_RANGE Pages;
     char *Strings;
 };
 
@@ -72,7 +77,7 @@ PhTelemetrySessionSetFlags(
 
 int32_t
 PhComputeEpoch(
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
     _In_ uint32_t NumberOfFunctions,
     _In_reads_(NumberOfFunctions) const uint32_t *Counts,
     _In_opt_ const uint32_t *PreviousCounts,
@@ -113,11 +118,12 @@ typedef struct _PH_RETIRED_EPOCH {
     uint32_t *Pairs;
     double *Deltas;
 } PH_RETIRED_EPOCH, *PPH_RETIRED_EPOCH;
+typedef const PH_RETIRED_EPOCH *PCPH_RETIRED_EPOCH;
 
 int32_t
 PhWriteRetired(
     _In_z_ const char *Path,
-    _In_ const PH_SCOPE_HEADER *Header,
+    _In_ PCPH_SCOPE_HEADER Header,
     _In_ PCPH_TELEMETRY_INDEX Index,
-    _In_opt_ const PH_RETIRED_EPOCH *Epochs
+    _In_opt_ PCPH_RETIRED_EPOCH Epochs
     );

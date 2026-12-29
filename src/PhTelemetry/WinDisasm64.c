@@ -40,6 +40,7 @@ typedef struct _PH_X64_INSTRUCTION {
     uint8_t Register;
     uint8_t Condition;
 } PH_X64_INSTRUCTION, *PPH_X64_INSTRUCTION;
+typedef const PH_X64_INSTRUCTION *PCPH_X64_INSTRUCTION;
 
 static
 uint64_t
@@ -434,7 +435,7 @@ PhEmitBranch(
 static
 uint32_t
 PhRelocateX64(
-    _In_ const PH_X64_INSTRUCTION *Instruction,
+    _In_ PCPH_X64_INSTRUCTION Instruction,
     _In_reads_bytes_(Instruction->Length) const uint8_t *Code,
     _In_ uint64_t Va,
     _Out_writes_bytes_(16) uint8_t *Out

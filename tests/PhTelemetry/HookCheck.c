@@ -23,7 +23,7 @@ main(
     )
 {
     PH_SCOPE_VIEW View;
-    const PH_SCOPE_FUNCTION_RECORD *Function;
+    PCPH_SCOPE_FUNCTION_RECORD Function;
     uint32_t Index;
     int Found = 0;
 

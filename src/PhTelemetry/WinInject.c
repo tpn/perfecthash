@@ -30,7 +30,10 @@ PhWinCanAttach(
     _In_ HANDLE Process
     );
 
-typedef struct _PH_WIN_HOOK_CAPTURE {
+typedef const MODULEENTRY32W *PCMODULEENTRY32W;
+typedef const IMAGE_EXPORT_DIRECTORY *PCIMAGE_EXPORT_DIRECTORY;
+
+struct _PH_WIN_HOOK_CAPTURE {
     HANDLE Process;
     HANDLE Mapping;
     HANDLE Request;
@@ -39,7 +42,7 @@ typedef struct _PH_WIN_HOOK_CAPTURE {
     PPH_WIN_CONTROL Control;
     ULONG Count;
     BOOL Stopping;
-} PH_WIN_HOOK_CAPTURE;
+};
 
 static
 VOID
@@ -112,7 +115,7 @@ static
 BOOL
 PhReadRemote(
     _In_ HANDLE Process,
-    _In_ const MODULEENTRY32W *Module,
+    _In_ PCMODULEENTRY32W Module,
     _In_ ULONGLONG Rva,
     _Out_writes_bytes_(Length) PVOID Buffer,
     _In_ SIZE_T Length
@@ -131,8 +134,8 @@ static
 BOOL
 PhRemoteExportIndex(
     _In_ HANDLE Process,
-    _In_ const MODULEENTRY32W *Module,
-    _In_ const IMAGE_EXPORT_DIRECTORY *Exports,
+    _In_ PCMODULEENTRY32W Module,
+    _In_ PCIMAGE_EXPORT_DIRECTORY Exports,
     _In_z_ PCSTR Procedure,
     _Out_ PULONG Index
     )
@@ -163,7 +166,7 @@ PhRemoteExportIndex(
         ULONG Rva;
         USHORT Ordinal;
         SIZE_T Bytes;
-        int Order;
+        INT Order;
 
         if (!PhReadRemote(Process, Module, Exports->AddressOfNames + 4ull * Mid,
                           &Rva, sizeof(Rva)) ||
@@ -202,7 +205,7 @@ static
 LPTHREAD_START_ROUTINE
 PhRemoteProcedure(
     _In_ HANDLE Process,
-    _In_ const MODULEENTRY32W *Module,
+    _In_ PCMODULEENTRY32W Module,
     _In_z_ PCSTR Procedure,
     _In_ ULONG Depth
     )
@@ -313,7 +316,8 @@ PhRunRemote(
     HANDLE Thread;
     DWORD Wait;
 
-    Thread = CreateRemoteThread(Process, NULL, 0, Procedure, Parameter, 0, NULL);
+    Thread = CreateRemoteThread(Process, NULL, 0, Procedure,
+                                Parameter, 0, NULL);
     if (!Thread) {
         return FALSE;
     }
@@ -323,11 +327,11 @@ PhRunRemote(
 }
 
 static
-int32_t
+LONG
 PhInjectAgent(
     _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
-    _In_z_ const char *AgentPath,
-    _In_ PPH_WIN_HANDSHAKE Names
+    _In_z_ PCSTR AgentPath,
+    _In_ PCPH_WIN_HANDSHAKE Names
     )
 {
     WCHAR Input[MAX_PATH];
@@ -342,7 +346,7 @@ PhInjectAgent(
     LPTHREAD_START_ROUTINE Start;
     MODULEENTRY32W Remote;
     PVOID Argument;
-    int32_t Result;
+    LONG Result;
 
     Process = Capture->Process;
     Pid = GetProcessId(Process);
@@ -441,7 +445,7 @@ int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
     _In_z_ const char *AgentPath,
-    _In_reads_(Count) const PH_WIN_HOOK_FUNCTION *Functions,
+    _In_reads_(Count) PCPH_WIN_HOOK_FUNCTION Functions,
     _In_ uint32_t Count,
     _In_ uint32_t CounterMode,
     _In_ uint32_t Granularity,
@@ -454,7 +458,7 @@ PhTelemetryStartWinLiveHookCapture(
     ULONGLONG Nonce;
     ULONG Index;
     PBYTE Seen;
-    int32_t Result;
+    LONG Result;
 
     if (!Capture || !AgentPath || !*AgentPath || !Functions ||
         !Count || Count > PH_WIN_MAX_FUNCTIONS || CounterMode > 2 ||
@@ -548,7 +552,7 @@ PhTelemetrySetWinLiveHookConfig(
 }
 
 static
-int32_t
+LONG
 PhSendCommand(
     _In_ PPH_WIN_HOOK_CAPTURE Capture,
     _In_ PH_WIN_COMMAND Command
@@ -569,7 +573,7 @@ PhSendCommand(
 static
 PPH_WIN_FUNCTION_DURATION
 PhDurations(
-    _In_ PPH_WIN_HOOK_CAPTURE Capture
+    _In_ PCPH_WIN_HOOK_CAPTURE Capture
     )
 {
     return (PPH_WIN_FUNCTION_DURATION)(
@@ -585,7 +589,7 @@ PhTelemetryPollWinLiveHookCapture(
     _In_ uint32_t Count
     )
 {
-    int32_t Result;
+    LONG Result;
     PULONG Banks;
 
     if (!Capture || !Status || !Counts || Count != Capture->Count) {
@@ -624,7 +628,7 @@ PhTelemetryStopWinLiveHookCapture(
     _Inout_ PPH_WIN_HOOK_CAPTURE Capture
     )
 {
-    int32_t Result;
+    LONG Result;
 
     if (!Capture) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
@@ -648,7 +652,7 @@ int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
     _In_z_ const char *AgentPath,
-    _In_reads_(Count) const PH_WIN_HOOK_FUNCTION *Functions,
+    _In_reads_(Count) PCPH_WIN_HOOK_FUNCTION Functions,
     _In_ uint32_t Count,
     _In_ uint32_t CounterMode,
     _In_ uint32_t Granularity,

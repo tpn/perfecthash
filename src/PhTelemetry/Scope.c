@@ -35,16 +35,16 @@ PhAlign(
 static
 int
 PhCheckRecords(
-    _In_ const PH_SCOPE_HEADER *Header,
-    _In_ const PH_SCOPE_MODULE_RECORD *Modules,
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
+    _In_ PCPH_SCOPE_HEADER Header,
+    _In_ PCPH_SCOPE_MODULE_RECORD Modules,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
     _In_ const char *Strings
     )
 {
     uint32_t Index;
     uint32_t Count = Header->NumberOfFunctions;
     uint32_t Size = Header->StringsSize;
-    const PH_SCOPE_MODULE_RECORD *Module;
+    PCPH_SCOPE_MODULE_RECORD Module;
 
     if (Header->EpochEncoding > 1 || !Size || *Strings || Strings[Size - 1]) {
         return 0;
@@ -70,8 +70,8 @@ PhCheckRecords(
 static
 int
 PhCheckEpoch(
-    _In_ const PH_SCOPE_HEADER *Header,
-    _In_ const PH_SCOPE_EPOCH_META *Meta,
+    _In_ PCPH_SCOPE_HEADER Header,
+    _In_ PCPH_SCOPE_EPOCH_META Meta,
     _In_ const uint32_t *Data
     )
 {
@@ -123,7 +123,7 @@ PhTelemetryReadScopeFile(
 {
     const void *Base;
     const uint8_t *Bytes;
-    const PH_SCOPE_HEADER *Header;
+    PCPH_SCOPE_HEADER Header;
     PH_SCOPE_VIEW Result;
     uint32_t Epoch;
     size_t Size;
@@ -210,13 +210,13 @@ static
 int32_t
 PhWriteImage(
     _In_z_ const char *Path,
-    _In_ const PH_SCOPE_HEADER *Input,
-    _In_ const PH_SCOPE_MODULE_RECORD *Modules,
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
-    _In_opt_ const PH_SCOPE_EPOCH_META *Epochs,
+    _In_ PCPH_SCOPE_HEADER Input,
+    _In_ PCPH_SCOPE_MODULE_RECORD Modules,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
+    _In_opt_ PCPH_SCOPE_EPOCH_META Epochs,
     _In_opt_ const uint32_t *const *Counts,
     _In_ const char *Strings,
-    _In_opt_ const PH_RETIRED_EPOCH *Retired
+    _In_opt_ PCPH_RETIRED_EPOCH Retired
     )
 {
     PH_SCOPE_HEADER Header = *Input;
@@ -351,9 +351,9 @@ End:
 int32_t
 PhWriteRetired(
     _In_z_ const char *Path,
-    _In_ const PH_SCOPE_HEADER *Header,
+    _In_ PCPH_SCOPE_HEADER Header,
     _In_ PCPH_TELEMETRY_INDEX Index,
-    _In_opt_ const PH_RETIRED_EPOCH *Epochs
+    _In_opt_ PCPH_RETIRED_EPOCH Epochs
     )
 {
     return PhWriteImage(Path, Header, Index->Modules, Index->Functions,
@@ -363,10 +363,10 @@ PhWriteRetired(
 int32_t
 PhTelemetryWriteScopeFile(
     _In_z_ const char *Path,
-    _In_ const PH_SCOPE_HEADER *Header,
-    _In_ const PH_SCOPE_MODULE_RECORD *Modules,
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
-    _In_opt_ const PH_SCOPE_EPOCH_META *Epochs,
+    _In_ PCPH_SCOPE_HEADER Header,
+    _In_ PCPH_SCOPE_MODULE_RECORD Modules,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
+    _In_opt_ PCPH_SCOPE_EPOCH_META Epochs,
     _In_opt_ const uint32_t *const *Counts,
     _In_ const char *Strings
     )

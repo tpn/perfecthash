@@ -82,10 +82,17 @@ extern "C" {
 #define PH_SCOPE_ENCODING_DENSE_U32             0u
 #define PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32  1u
 
-typedef struct _PH_TELEMETRY_INDEX PH_TELEMETRY_INDEX, *PPH_TELEMETRY_INDEX;
+typedef struct _PH_TELEMETRY_INDEX PH_TELEMETRY_INDEX;
+typedef PH_TELEMETRY_INDEX *PPH_TELEMETRY_INDEX;
 typedef const PH_TELEMETRY_INDEX *PCPH_TELEMETRY_INDEX;
-typedef struct _PH_TELEMETRY_SESSION PH_TELEMETRY_SESSION, *PPH_TELEMETRY_SESSION;
-typedef struct _PH_TELEMETRY_CAPTURE PH_TELEMETRY_CAPTURE, *PPH_TELEMETRY_CAPTURE;
+
+typedef struct _PH_TELEMETRY_SESSION PH_TELEMETRY_SESSION;
+typedef PH_TELEMETRY_SESSION *PPH_TELEMETRY_SESSION;
+typedef const PH_TELEMETRY_SESSION *PCPH_TELEMETRY_SESSION;
+
+typedef struct _PH_TELEMETRY_CAPTURE PH_TELEMETRY_CAPTURE;
+typedef PH_TELEMETRY_CAPTURE *PPH_TELEMETRY_CAPTURE;
+typedef const PH_TELEMETRY_CAPTURE *PCPH_TELEMETRY_CAPTURE;
 
 //
 // PHSCOPE1. All fields are little-endian. Section offsets are absolute,
@@ -112,6 +119,7 @@ typedef struct _PH_SCOPE_HEADER {
     uint32_t TargetArch;
     uint8_t Reserved[32];
 } PH_SCOPE_HEADER, *PPH_SCOPE_HEADER;
+typedef const PH_SCOPE_HEADER *PCPH_SCOPE_HEADER;
 
 typedef struct _PH_SCOPE_MODULE_RECORD {
     uint64_t BaseVa;
@@ -121,6 +129,7 @@ typedef struct _PH_SCOPE_MODULE_RECORD {
     uint32_t FirstFuncOrdinal;
     uint32_t FunctionCount;
 } PH_SCOPE_MODULE_RECORD, *PPH_SCOPE_MODULE_RECORD;
+typedef const PH_SCOPE_MODULE_RECORD *PCPH_SCOPE_MODULE_RECORD;
 
 typedef struct _PH_SCOPE_FUNCTION_RECORD {
     uint64_t EntryVa;
@@ -129,6 +138,7 @@ typedef struct _PH_SCOPE_FUNCTION_RECORD {
     uint32_t SymbolStringOffset;
     uint32_t ClusterId;
 } PH_SCOPE_FUNCTION_RECORD, *PPH_SCOPE_FUNCTION_RECORD;
+typedef const PH_SCOPE_FUNCTION_RECORD *PCPH_SCOPE_FUNCTION_RECORD;
 
 typedef struct _PH_SCOPE_EPOCH_META {
     uint64_t StartNs;
@@ -146,16 +156,18 @@ typedef struct _PH_SCOPE_EPOCH_META {
     float TopSpikeDelta;
     float ReservedF;
 } PH_SCOPE_EPOCH_META, *PPH_SCOPE_EPOCH_META;
+typedef const PH_SCOPE_EPOCH_META *PCPH_SCOPE_EPOCH_META;
 
 typedef struct _PH_SCOPE_VIEW {
-    const PH_SCOPE_HEADER *Header;
-    const PH_SCOPE_MODULE_RECORD *Modules;
-    const PH_SCOPE_FUNCTION_RECORD *Functions;
-    const PH_SCOPE_EPOCH_META *Epochs;
+    PCPH_SCOPE_HEADER Header;
+    PCPH_SCOPE_MODULE_RECORD Modules;
+    PCPH_SCOPE_FUNCTION_RECORD Functions;
+    PCPH_SCOPE_EPOCH_META Epochs;
     const uint32_t *Data;
     const char *Strings;
     size_t Size;
 } PH_SCOPE_VIEW, *PPH_SCOPE_VIEW;
+typedef const PH_SCOPE_VIEW *PCPH_SCOPE_VIEW;
 
 //
 // Counts contains one dense array per epoch. Writer calculates offsets,
@@ -167,10 +179,10 @@ PH_TELEMETRY_API
 int32_t
 PhTelemetryWriteScopeFile(
     _In_z_ const char *Path,
-    _In_ const PH_SCOPE_HEADER *Header,
-    _In_ const PH_SCOPE_MODULE_RECORD *Modules,
-    _In_ const PH_SCOPE_FUNCTION_RECORD *Functions,
-    _In_opt_ const PH_SCOPE_EPOCH_META *Epochs,
+    _In_ PCPH_SCOPE_HEADER Header,
+    _In_ PCPH_SCOPE_MODULE_RECORD Modules,
+    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
+    _In_opt_ PCPH_SCOPE_EPOCH_META Epochs,
     _In_opt_ const uint32_t *const *Counts,
     _In_ const char *Strings
     );
@@ -205,12 +217,13 @@ typedef struct _PH_TELEMETRY_SYMBOLS {
     const char *const *ModuleNames;
     const char *const *BuildIds;
 } PH_TELEMETRY_SYMBOLS, *PPH_TELEMETRY_SYMBOLS;
+typedef const PH_TELEMETRY_SYMBOLS *PCPH_TELEMETRY_SYMBOLS;
 
 PH_TELEMETRY_API
 int32_t
 PhTelemetryCreateIndex64(
     _In_ const uint64_t *EntryVas,
-    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     );
 
@@ -218,7 +231,7 @@ PH_TELEMETRY_API
 int32_t
 PhTelemetryCreateIndex32(
     _In_ const uint32_t *EntryVas,
-    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     );
 
@@ -226,7 +239,7 @@ PH_TELEMETRY_API
 int32_t
 PhTelemetryOpenOrCreateCachedIndex64(
     _In_ const uint64_t *EntryVas,
-    _In_ const PH_TELEMETRY_SYMBOLS *Symbols,
+    _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _In_z_ const char *BuildId,
     _In_z_ const char *CacheDir,
     _Out_ uint32_t *CacheHit,
@@ -295,6 +308,7 @@ typedef struct _PH_TELEMETRY_SPIKE {
     uint32_t Ordinal;
     float Delta;
 } PH_TELEMETRY_SPIKE, *PPH_TELEMETRY_SPIKE;
+typedef const PH_TELEMETRY_SPIKE *PCPH_TELEMETRY_SPIKE;
 
 PH_TELEMETRY_API
 int32_t
@@ -372,6 +386,7 @@ typedef struct _PH_TELEMETRY_EDGE {
     uint64_t Count;
     uint64_t Mispredicts;
 } PH_TELEMETRY_EDGE, *PPH_TELEMETRY_EDGE;
+typedef const PH_TELEMETRY_EDGE *PCPH_TELEMETRY_EDGE;
 
 //
 // Live captures borrow Session. Serialize poll and stop. Pid zero selects
@@ -446,6 +461,7 @@ typedef struct _PH_X64_PROLOGUE_PLAN {
     uint32_t SkipReason;
     uint8_t RelocatedCode[96];
 } PH_X64_PROLOGUE_PLAN, *PPH_X64_PROLOGUE_PLAN;
+typedef const PH_X64_PROLOGUE_PLAN *PCPH_X64_PROLOGUE_PLAN;
 
 PH_TELEMETRY_API
 int32_t
@@ -476,6 +492,7 @@ typedef struct _PH_ARM64_PROLOGUE_PLAN {
     uint32_t SkipReason;
     uint8_t RelocatedCode[96];
 } PH_ARM64_PROLOGUE_PLAN, *PPH_ARM64_PROLOGUE_PLAN;
+typedef const PH_ARM64_PROLOGUE_PLAN *PCPH_ARM64_PROLOGUE_PLAN;
 
 PH_TELEMETRY_API
 int32_t
@@ -505,6 +522,7 @@ typedef struct _PH_WIN_PROCESS_INFO {
     char *ImageName;
     char *ExecutablePath;
 } PH_WIN_PROCESS_INFO, *PPH_WIN_PROCESS_INFO;
+typedef const PH_WIN_PROCESS_INFO *PCPH_WIN_PROCESS_INFO;
 
 typedef struct _PH_PE_DEBUG_INFO {
     uint32_t TargetArch;
@@ -516,12 +534,14 @@ typedef struct _PH_PE_DEBUG_INFO {
     char BuildId[43];
     char EmbeddedPdbPath[32768];
 } PH_PE_DEBUG_INFO, *PPH_PE_DEBUG_INFO;
+typedef const PH_PE_DEBUG_INFO *PCPH_PE_DEBUG_INFO;
 
 typedef struct _PH_WIN_RESOLVED_SYMBOL {
     uint32_t Rva;
     uint32_t ByteSize;
     char *SymbolName;
 } PH_WIN_RESOLVED_SYMBOL, *PPH_WIN_RESOLVED_SYMBOL;
+typedef const PH_WIN_RESOLVED_SYMBOL *PCPH_WIN_RESOLVED_SYMBOL;
 
 typedef struct _PH_WIN_MODULE_SYMBOLS {
     uint32_t PdbStatus;
@@ -529,6 +549,7 @@ typedef struct _PH_WIN_MODULE_SYMBOLS {
     char *ResolvedPdbPath;
     PPH_WIN_RESOLVED_SYMBOL Symbols;
 } PH_WIN_MODULE_SYMBOLS, *PPH_WIN_MODULE_SYMBOLS;
+typedef const PH_WIN_MODULE_SYMBOLS *PCPH_WIN_MODULE_SYMBOLS;
 
 PH_TELEMETRY_API
 int32_t
@@ -607,6 +628,7 @@ typedef struct _PH_WIN_HOOK_FUNCTION {
     uint32_t ByteSize;
     uint32_t Ordinal;
 } PH_WIN_HOOK_FUNCTION, *PPH_WIN_HOOK_FUNCTION;
+typedef const PH_WIN_HOOK_FUNCTION *PCPH_WIN_HOOK_FUNCTION;
 
 typedef struct _PH_WIN_HOOK_STATUS {
     uint32_t CounterMode;
@@ -625,21 +647,25 @@ typedef struct _PH_WIN_HOOK_STATUS {
     uint32_t SaturatedFunctions;
     uint64_t RegistrationDrops;
 } PH_WIN_HOOK_STATUS, *PPH_WIN_HOOK_STATUS;
+typedef const PH_WIN_HOOK_STATUS *PCPH_WIN_HOOK_STATUS;
 
 typedef struct _PH_WIN_FUNCTION_DURATION {
     uint64_t CallCount;
     uint64_t TotalNs;
     uint64_t MaxNs;
 } PH_WIN_FUNCTION_DURATION, *PPH_WIN_FUNCTION_DURATION;
+typedef const PH_WIN_FUNCTION_DURATION *PCPH_WIN_FUNCTION_DURATION;
 
-typedef struct _PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
+typedef struct _PH_WIN_HOOK_CAPTURE PH_WIN_HOOK_CAPTURE;
+typedef PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
+typedef const PH_WIN_HOOK_CAPTURE *PCPH_WIN_HOOK_CAPTURE;
 
 PH_TELEMETRY_API
 int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
     _In_z_ const char *AgentPath,
-    _In_reads_(Count) const PH_WIN_HOOK_FUNCTION *Functions,
+    _In_reads_(Count) PCPH_WIN_HOOK_FUNCTION Functions,
     _In_ uint32_t Count,
     _In_ uint32_t CounterMode,
     _In_ uint32_t Granularity,

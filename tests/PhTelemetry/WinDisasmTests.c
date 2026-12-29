@@ -90,6 +90,7 @@ typedef struct _PH_INSTRUCTION_CASE {
     uint8_t RipOffset;
     uint8_t Bytes[16];
 } PH_INSTRUCTION_CASE, *PPH_INSTRUCTION_CASE;
+typedef const PH_INSTRUCTION_CASE *PCPH_INSTRUCTION_CASE;
 
 static
 int
@@ -129,7 +130,7 @@ TestInstructions(
         { 9, 5, { 0xf2, 0x0f, 0x38, 0xf1, 0x05, 0x40, 0, 0, 0 } },
     };
     PH_X64_PROLOGUE_PLAN Plan;
-    const PH_INSTRUCTION_CASE *Case;
+    PCPH_INSTRUCTION_CASE Case;
     const uint8_t *Out = Plan.RelocatedCode;
     size_t Index;
     uint32_t Offset;
@@ -448,6 +449,7 @@ TestLivePlan(
     // Offset 64 and the block reached past a return are outside the
     // portable scan. The installer must detect both back edges.
     //
+
     memset(Scan, 0x90, sizeof(Scan));
     Scan[64] = 0xeb;
     Scan[65] = 0xbf;
@@ -471,6 +473,7 @@ TestLivePlan(
     // The relocated load still addresses +2. A live five-byte patch would
     // change its value. A two-byte patch ends exactly before the load.
     //
+
     CHECK(!PLAN(Load, sizeof(Load), NEAR_VA, &Plan));
     CHECK(!Plan.SkipReason);
     CHECK(ResolveRelative(Plan.RelocatedCode + 2, NEAR_VA + 6) ==
@@ -503,6 +506,7 @@ TestLivePlan(
     // Remap unwind operations at instruction ends. Widening a short Jcc
     // before PUSH moves the first stack change from offset 3 to 7 or 17.
     //
+
     CHECK(!BRANCH_PLAN(Push, sizeof(Push), NEAR_VA, &Plan));
     CHECK(!Plan.SkipReason && Info.EndOffset[2] == 6);
     CHECK(Info.EndOffset[3] == 7 && Info.EndOffset[5] == 9);

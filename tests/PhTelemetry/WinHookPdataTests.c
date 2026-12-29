@@ -386,8 +386,14 @@ TestInvalid(
     Put(PDATA + 16, 0x1030);
     Put(PDATA + 20, XDATA);
     Put(XDATA, 1);
-    Put(IMAGE_BYTES - 8, 0x21);           // Truncated chained record.
-    Put(IMAGE_BYTES - 4, 1 | (2 << 16));  // Truncated unwind codes.
+
+    //
+    // Leave only eight bytes for a chained record and four for a
+    // header that specifies two unwind codes.
+    //
+
+    Put(IMAGE_BYTES - 8, 0x21);
+    Put(IMAGE_BYTES - 4, 1 | (2 << 16));
     CHECK(PhBuildPdata(&Index, Image, sizeof(Image), NULL));
     PhFreePdata(&Index);
     Reader.Context = Image + PDATA + 23;
@@ -418,7 +424,7 @@ TestHookCode(
 {
     static const PH_CODE_RANGE Slab = { UINT64_C(0x170000000), 0x20011 };
     PH_CODE_INDEX Code = { 0 };
-    PH_CODE_RANGE *Pads;
+    PPH_CODE_RANGE Pads;
     uint32_t Item;
     uint32_t Offset;
     uint32_t Expected;

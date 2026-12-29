@@ -54,6 +54,7 @@ typedef struct _PH_SHADOW_FRAME {
     ULONG64 EntryTsc;
     ULONG Ordinal;
 } PH_SHADOW_FRAME, *PPH_SHADOW_FRAME;
+typedef const PH_SHADOW_FRAME *PCPH_SHADOW_FRAME;
 
 typedef struct _PH_WIN_THREAD {
     SLIST_ENTRY Link;
@@ -73,12 +74,14 @@ typedef struct _PH_WIN_THREAD {
     DECLSPEC_ALIGN(64) volatile ULONG Tail;
     DECLSPEC_ALIGN(64) ULONG Ring[PH_RING_SIZE];
 } PH_WIN_THREAD, *PPH_WIN_THREAD;
+typedef const PH_WIN_THREAD *PCPH_WIN_THREAD;
 
 typedef struct _PH_WIN_TICKS {
     ULONG64 CallCount;
     ULONG64 TotalTsc;
     ULONG64 MaxTsc;
 } PH_WIN_TICKS, *PPH_WIN_TICKS;
+typedef const PH_WIN_TICKS *PCPH_WIN_TICKS;
 
 typedef struct _PH_WIN_BANK {
     PULONG Counts;
@@ -91,6 +94,7 @@ typedef struct _PH_WIN_BANK {
     ULONG64 Drops;
     PPH_WIN_TICKS Ticks;
 } PH_WIN_BANK, *PPH_WIN_BANK;
+typedef const PH_WIN_BANK *PCPH_WIN_BANK;
 
 extern HMODULE PhAgentModule;
 extern volatile LONG PhHooksEnabled;
@@ -120,7 +124,7 @@ PhRestoreThreads(
     VOID
     );
 
-int32_t
+LONG
 PhInstallPatches(
     _Inout_ PPH_WIN_CONTROL Control
     );

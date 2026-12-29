@@ -23,7 +23,8 @@ main(
     PH_WIN_BANK Bank = { 0 };
     PH_WIN_HOOK_STATUS Status = { 0 };
     ULONG Counts[9] = { 0 };
-    DECLSPEC_ALIGN(64) ULONG Rows[PH_STRIPES + PH_HISTOGRAM_BANKS + 2][16] = { 0 };
+    DECLSPEC_ALIGN(64)
+    ULONG Rows[PH_STRIPES + PH_HISTOGRAM_BANKS + 2][16] = { 0 };
     ULONG Index;
     ULONG64 Expected;
 
@@ -37,6 +38,7 @@ main(
     Bank.Histogram = Rows[PH_STRIPES];
     Bank.Reduced = Rows[PH_STRIPES + PH_HISTOGRAM_BANKS];
     Bank.Wraps = Bank.Reduced + 16;
+
     //
     // Exercise all lanes, including multiple wraps of a single counter.
     //
