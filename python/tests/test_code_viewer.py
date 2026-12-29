@@ -225,3 +225,26 @@ def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
         assert blob_data["path"] == entry["path"]
         assert blob_data["line_count"] > 0
         assert repo_root_str not in blob_file.read_text(encoding="utf-8")
+
+
+def test_non_git_archive_tree_indexing(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='ph'\n", encoding="utf-8")
+    (tmp_path / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
+    inc = tmp_path / "include" / "PerfectHash"
+    src = tmp_path / "src" / "PerfectHash"
+    inc.mkdir(parents=True)
+    src.mkdir(parents=True)
+    (inc / "Demo.h").write_text(
+        "int32_t\nPhDemoLookup(\n    uint32_t Key\n    );\n",
+        encoding="utf-8",
+    )
+    (src / "Demo.c").write_text(
+        "int32_t\nPhDemoLookup(\n    uint32_t Key\n    )\n"
+        "{\n    return (int32_t)Key;\n}\n",
+        encoding="utf-8",
+    )
+    idx = RepoCodeIndex(tmp_path)
+    sym = idx.resolve_symbol("PhDemoLookup", ("include/PerfectHash/", "src/"))
+    assert sym is not None
+    assert sym.path == "src/PerfectHash/Demo.c"
+    assert sym.decl_path == "include/PerfectHash/Demo.h"

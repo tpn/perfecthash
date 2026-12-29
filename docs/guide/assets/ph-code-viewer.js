@@ -205,7 +205,7 @@
           } else if (/^(?:0x|#?-?\d|[0-9][0-9a-fA-F]*h$)/i.test(tok)) {
             cls = "cv-t-num";
           } else if (/^[A-Za-z_]\w*$/.test(tok)) {
-            if (!firstWordSeen && line.startsWith(" ")) {
+            if (!firstWordSeen && /^\s/.test(line)) {
               cls = "cv-t-kw";
               firstWordSeen = true;
             } else {
@@ -580,6 +580,7 @@
       activeLinkEl: null,
       wasOpenBeforePortrait: false,
       pendingPortraitTarget: null,
+      openReqSeq: 0,
     };
 
     // 1. Upgrade `.ph-code-source-bar` bars with an explicit `Inspect in Viewer` pill
@@ -1067,8 +1068,22 @@
       toast.hidden = true;
       setViewerOpen(true, anchorEl);
 
-      const blobData = await loadBlob(target.blobId);
-      if (!blobData) return;
+      const reqId = ++state.openReqSeq;
+      let blobData = null;
+      try {
+        blobData = await loadBlob(target.blobId);
+      } catch (_err) {
+        if (reqId !== state.openReqSeq) return;
+        els.badge.textContent = "Load Error";
+        els.breadcrumb.textContent = target.path || "Unavailable source bundle";
+        els.directory.hidden = false;
+        els.scroll.hidden = true;
+        els.directory.innerHTML = `<p class="ph-cv-dir-sub">Unable to load static code bundle. You can still inspect <a href="${escapeHtml(
+          target.ghHref || "https://github.com/tpn/perfecthash"
+        )}" target="_blank" rel="noopener noreferrer">this file on GitHub ↗</a>.</p>`;
+        return;
+      }
+      if (!blobData || reqId !== state.openReqSeq) return;
 
       const maxLine = Math.max(1, blobData.line_count || 1);
       const sLine =
@@ -1939,6 +1954,34 @@
       );
       if (lbOpen) return;
 
+      if (
+        ev.key === "/" &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !ev.altKey &&
+        state.activeBlobId
+      ) {
+        const tag = (document.activeElement && document.activeElement.tagName) || "";
+        const editable =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          Boolean(document.activeElement && document.activeElement.isContentEditable);
+        if (!editable) {
+          ev.preventDefault();
+          if (!state.findOpen) {
+            state.findOpen = true;
+            els.findToggle.setAttribute("aria-pressed", "true");
+            els.findbar.hidden = false;
+          }
+          requestAnimationFrame(() => {
+            els.findInput.focus();
+            els.findInput.select();
+          });
+          return;
+        }
+      }
+
       if (ev.key === "Escape") {
         if (!els.drawer.hidden) {
           ev.preventDefault();
@@ -1968,6 +2011,9 @@
         state.wasOpenBeforePortrait = true;
         state.open = false;
         document.body.classList.remove("ph-cv-open");
+        closeDrawer();
+        setActiveProseLink(null);
+        syncUrlState();
       } else if (!portrait) {
         toast.hidden = true;
         if (state.pendingPortraitTarget) {

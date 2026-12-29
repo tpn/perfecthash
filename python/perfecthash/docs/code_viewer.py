@@ -1396,8 +1396,18 @@ class RepoCodeIndex:
 
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root.resolve()
+        self._rev_cache: dict[str, str] = {}
         self.head_full = self._git_rev_parse("HEAD")
         self.head_short = self.head_full[:8]
+        self._rev_cache.update(
+            {
+                "": self.head_full,
+                "HEAD": self.head_full,
+                "main": self.head_full,
+                self.head_full: self.head_full,
+                self.head_short: self.head_full,
+            }
+        )
         self.tracked_paths: set[str] = set()
         self.by_basename: dict[str, list[str]] = {}
         self.example_primary: dict[str, str] = {}
@@ -1407,17 +1417,22 @@ class RepoCodeIndex:
         self._build_head_index()
 
     def _git_rev_parse(self, rev: str) -> str:
-        if rev in {"main", "HEAD", ""}:
-            rev = "HEAD"
+        cached = self._rev_cache.get(rev)
+        if cached is not None:
+            return cached
+        query = "HEAD" if rev in {"main", "HEAD", ""} else rev
         res = subprocess.run(
-            ["git", "-C", str(self.repo_root), "rev-parse", f"{rev}^{{commit}}"],
+            ["git", "-C", str(self.repo_root), "rev-parse", f"{query}^{{commit}}"],
             capture_output=True,
             text=True,
             check=False,
         )
         if res.returncode == 0:
-            return res.stdout.strip()
-        return self.head_full if hasattr(self, "head_full") else rev
+            resolved = res.stdout.strip()
+        else:
+            resolved = self.head_full if hasattr(self, "head_full") else "main"
+        self._rev_cache[rev] = resolved
+        return resolved
 
     def _read_git_file(self, rev_full: str, rel_path: str) -> str | None:
         if rev_full == self.head_full:
@@ -1446,15 +1461,35 @@ class RepoCodeIndex:
             return False
         return rel_path.startswith(_SOURCE_PREFIXES)
 
-    def _build_head_index(self) -> None:
+    def _list_repo_files(self) -> list[str]:
         res = subprocess.run(
             ["git", "-C", str(self.repo_root), "ls-files"],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
         )
+        if res.returncode == 0:
+            return res.stdout.splitlines()
+        # Fallback for `git archive` or source-tarball trees without `.git`
+        found: list[str] = []
+        root_cmake = self.repo_root / "CMakeLists.txt"
+        if root_cmake.is_file():
+            found.append("CMakeLists.txt")
+        for prefix in _SOURCE_PREFIXES:
+            sub = self.repo_root / prefix.rstrip("/")
+            if not sub.exists():
+                continue
+            if sub.is_file():
+                found.append(sub.relative_to(self.repo_root).as_posix())
+            else:
+                for p in sub.rglob("*"):
+                    if p.is_file():
+                        found.append(p.relative_to(self.repo_root).as_posix())
+        return sorted(set(found))
+
+    def _build_head_index(self) -> None:
         by_example_dir: dict[str, list[str]] = {}
-        for raw in res.stdout.splitlines():
+        for raw in self._list_repo_files():
             rel = raw.strip()
             if not rel or not self._is_indexable_path(rel):
                 continue
