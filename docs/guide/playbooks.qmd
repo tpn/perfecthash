@@ -69,7 +69,7 @@ Serializes the `CompactPilot` descriptor, `Remap[] + Pilots[]` byte image, and s
 
 | Workflow | Command entry point | Outcome |
 |:---|:---|:---|
-| Live waterfall & hitch diff | `ph scope {run,attach,view,diff,summary}` | Streams `.phscope` v1 `72`-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (`--both`), isolating 60-epoch EMA hitch spikes and `4 KiB` virtual page scatter. |
+| Live waterfall, Scope Studio & Windows x64 live hooks | `ph scope {studio,run,attach,view,diff,summary}` | Streams `.phscope` v1 `72`-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (`--both`), associates Windows `RSDS` `.pdb` symbols (`MSVC /Gy /ORDER`), toggles `Interlocked` / `TEB-Striped` / `Ring + SIMD` and SEH-safe `Entry + Exit RDTSC` detours live without recompiling, and isolates 60-epoch EMA hitch spikes and `4 KiB` virtual page scatter. |
 | Fast LLVM BOLT conversion | `ph bolt {fdata,optimize,verify}` | Folds in-image Linux `perf.data` LBR edges in parallel (`7.12x-7.16x` faster and `2.05x` lower peak RSS than LLVM 19.1.7 `perf2bolt`) and drives `llvm-bolt -infer-fall-throughs`. |
 | Phase-packed linker ordering | `ph bolt order --strategy temporal-phase` | Clusters co-active `10 ms` phases for `ld.lld --symbol-ordering-file`, GNU `gold`, and MSVC `/Gy /ORDER`, collapsing `65,536`-function Linux `iTLB` load misses from `29.17M` to `4,258`. |
 | Clang indirect-call PGO folding | `ph bolt {icall-ldflags,icall-run}` | Accumulates `-fprofile-generate` virtual call targets per thread via `libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c` (`2.67x` faster 32-thread atomic training with byte-identical `-fprofile-use` promotions). |

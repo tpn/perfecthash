@@ -7,7 +7,7 @@ The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scr
 | In-process native tables | `perfecthash.build_table`, `BuildTableOptions`, `ph build-online` | Solves `chm01` or `pilot_mphf` ([CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}) tables in memory and runs scalar or zero-copy batch queries. |
 | Configuration advisor & WASM | `advise_configuration`, `pack_wasm_bundle`, `ph advise`, `ph wasm` | Recommends algorithms and layouts from workload descriptions and packs `.phwasm1` bundles. |
 | Offline codegen wrappers | `CreateRequest`, `BulkCreateRequest`, `ph create`, `ph bulk-create` | Validates native solver options and drives `PerfectHashCreate` and `PerfectHashBulkCreate`. |
-| Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
+| Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 (`ph scope studio` process/`.pdb` picker + live Windows x64 function hook toggles) and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
 
 : Four tracks in the `perfecthash` Python package. Full symbol reference: [Python API Reference](api/python.qmd#sec-api-python). {#tbl-python-guide-tracks}
 
@@ -162,6 +162,10 @@ ph bulk-create "$PWD/keys" "$PWD/out" \
 ## `ph scope` & `ph bolt`
 
 ```bash
+# Open Scope Studio in the browser to pick a process, associate .pdb files,
+# and toggle Windows x64 live function hook counter/RDTSC modes at run time
+PYTHON_GIL=0 ph scope studio --port 8765 --require-nogil
+
 # Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2
 python3.14t -X gil=0 -m perfecthash scope run \
   --mode auto --both --require-nogil --save run.phscope -- ./my_app
@@ -185,4 +189,4 @@ When resolving `PerfectHashOnlineCore`, `PerfectHashCreate`, or `PerfectHashBulk
 4. Active Python or Conda environment prefixes (`sys.prefix`, `CONDA_PREFIX`).
 5. Source-checkout build trees (`build*/lib`, `build*/bin`, `build/`; Windows also checks `src/x64/Release`).
 
-`perfecthash._telemetry` (`find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_library_dirs()` / `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.
+`perfecthash._telemetry` (`find_telemetry_library_path`, `find_win_hook_agent_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, `PerfectHashHookAgent.dll` (Windows x64), the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_binary_dirs()`, `installed_library_dirs()`, and `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.
