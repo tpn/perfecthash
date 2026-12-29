@@ -1,134 +1,188 @@
 # Five-Minute Quickstart {#sec-quickstart}
 
-You can build and probe a PerfectHash table in three primary ways: in-process from Python, ahead-of-time via the CLI, or in-memory from C/C++17 using RawDog JIT.
+Take five product IDs and turn them into array positions. We'll generate a C
+lookup from a text file, then use the same IDs in Python to check what happens
+when a customer asks for a product we don't carry.
 
-## 1. Python in-process (`perfecthash.build_table`)
+## Start with `ph`
 
-Use `build_table()` when your keys are already in Python lists, `array('I')` / `array('Q')`, or `memoryview` / NumPy buffers:
+Install the command-line tool in its own environment, then check the version.
+These examples target PerfectHash 1.0. Check the
+[release list](https://github.com/tpn/perfecthash/releases) if you get an older version.
+
+```bash
+uv tool install tpn-perfecthash
+ph --version
+ph advise --list-presets
+```
+
+For a single command, use `uvx tpn-perfecthash advise --list-presets`.
+To run both the CLI and the Python examples, use `python -m pip install tpn-perfecthash`
+in a Python 3.12+ environment. A tool installed with `uv tool` has its own Python
+environment, separate from the one your application imports from.
+
+::: {.table-responsive}
+| If you use… | Start here |
+|---|---|
+| Conda on Linux x86-64 | `mamba install -c perfecthash -c conda-forge perfecthash` ([RC label](install.qmd#sec-install-conda)) |
+| WebAssembly | `npm install perfecthash` · [JavaScript SDK](api/wasm.qmd) |
+| Rust | `cargo add perfecthash` · [Rust bindings](api/rust.qmd) |
+| Native tools and SDK | [`install.sh` or `install.ps1`](install.qmd#sec-install-native) |
+| CMake with the 1.0 SDK | `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` |
+:::
+
+[Installation](install.qmd) covers release candidates, package availability
+and building from source. You can also try a table in the [browser](demo/index.qmd).
+
+## Generate a lookup from text
+
+Start in an empty directory. Use these commands in Bash to write one unsigned
+integer per line and build a table with one solver thread.
+
+```bash
+printf '30\n10\n50\n20\n40\n' > Sample.txt
+mkdir -p out
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
+```
+
+The five IDs fit in 32 bits, so we specify `XorShiftMultiplyRX` and
+`FastRange`, the 1.0 defaults for 32-bit `Chm01` on the CPU. Without the
+hash flag or an explicit width, `ph create` allows for 64-bit IDs in text
+and chooses `MultiplyShiftRX`. Use `--key-size-bytes 4` for 32-bit IDs. Append
+`--emit-c-argv` to see the native command without running it.
+
+The text loader sorts the keys, so the first product by ID, `10`, has slot `0`.
+
+With a C11 compiler you can now test the generated code without linking any
+PerfectHash libraries.
+
+```bash
+table=Sample_Chm01_XorShiftMultiplyRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
+./check
+```
+
+Expect `All keys verified.` The `And` suffix is the native mask argument. The two graph banks still use
+FastRange. See [offline code generation](offline-codegen.qmd) for binary inputs,
+batch generation and other output languages.
+
+## Check a sale against the inventory
+
+The Python API can construct a table directly in memory. Run this in the
+environment where you installed the Python package.
 
 ```python
 from perfecthash import build_table
 
-keys = [101, 205, 309, 412, 518, 623, 729, 834]
-
-# Low-latency CHM01 table with Lemire FastRange bipartite sizing
-with build_table(
-    keys,
-    algorithm="chm01",
-    hash_function="MultiplyShiftR",
-    fast_range=True,
-) as table:
-    print("slot for 518:", table.index(518))
-    print("batch slots:", table.index_many(keys))
-    print(f"{table.bits_per_key:.2f} bits/key ({table.table_size_bytes} bytes)")
-
-# Dense [0, N) Minimal Perfect Hash (~2.68 bits/key) for 32-bit or full 64-bit keys
-keys64 = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]
-with build_table(
-    keys64,
-    algorithm="pilot_mphf",
-    key_size_bytes=8,
-    prefetch=True,
-) as mphf:
-    slots = mphf.index_many(keys64)
-    assert sorted(slots) == list(range(len(keys64)))
+products = [30, 10, 50, 20, 40]
+with build_table(products) as table:
+    assert table.index(30) == 2
+    assert table.index_many(products) == [2, 0, 4, 1, 3]
+    assert table.lookup_exact_many([30, 31]) == [2, 0xFFFFFFFF]
 ```
 
-## 2. Offline CLI code generation (`PerfectHashCreate` / `ph create`)
+**Use `index()` only for a known member.** For an arbitrary query, such as
+`31`, the unchecked result could name another product or fall outside the
+array. With the default `exact=True`, `lookup_exact_many()` verifies each
+original key and returns `0xFFFFFFFF` on a miss. Check for that value before
+reading your array.
 
-Offline generation reads a binary `.keys` file (sorted little-endian `uint32_t` or `uint64_t` values) and emits standalone C, header-only C++17, Rust, Python, and CUDA files:
+If your prices already follow the input order, keep them in place with
+`preserve_order=True`.
 
 ```python
-# Create a sample little-endian uint32 .keys file
-from array import array
-from pathlib import Path
+from perfecthash import build_table
 
-Path("sample.keys").write_bytes(array("I", sorted([3, 7, 15, 31, 63, 127, 255, 511])).tobytes())
+products = [30, 10, 50, 20, 40]
+prices = [299, 450, 195, 810, 625]
+with build_table(products, preserve_order=True) as table:
+    assert prices[table.index(30)] == 299
 ```
 
-::: {.panel-tabset}
+## Try a compact index
 
-## Native C CLI
+If you can arrange the payloads after solving, let CompactPilot choose the
+order. It uses its own placement algorithm. Omit the CHM hash and layout
+options. This example queries only known members, so it skips the optional
+verification entries.
 
-```bash
-PerfectHashCreate "$PWD/sample.keys" "$PWD/out" \
-  Chm01 MultiplyShiftRX And 1 \
-  --GraphImpl=3 --IndexOnly --MaxSolveAttempts=4096
+```python
+from perfecthash import build_table
+
+keys = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]
+with build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, exact=False) as table:
+    assert sorted(table.index_many(keys)) == list(range(len(keys)))
+    print(table.bits_per_key)
 ```
 
-## Python Wrapper CLI (`ph`)
+The [index](algorithms.qmd) approaches 2.65–2.68 bits per key on large
+sets. Payloads, generated code and [membership checks](checked-lookups.qmd)
+cost extra.
 
-```bash
-# Preview the exact translated C command with --emit-c-argv or --dry-run
-ph create "$PWD/sample.keys" "$PWD/out" \
-  --hash-function MultiplyShiftRX \
-  --graph-impl 3 \
-  --dry-run
+## Build in C with RawDog JIT
 
-# Or build and verify an online table directly from sample.keys
-ph build-online sample.keys --algorithm chm01 --hash-function MultiplyShiftRX
-```
-
-:::
-
-The `out/` directory receives self-contained generated artifacts including `<Name>.c`, `<Name>.h`, `<Name>_CppHeaderOnly.hpp`, Rust `Cargo.toml` + `src/lib.rs`, `<Name>.pht1` binary table data, and CMake/Makefile test and benchmark targets ([Offline CLI & Codegen](offline-codegen.qmd)).
-
-## 3. C / C++17 in-memory RawDog JIT (`PerfectHashOnlineJit.h`)
-
-Link `PerfectHash::PerfectHashOnlineCore` (`-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit`) to construct and JIT-compile tables at runtime with zero external compiler or LLVM dependency:
+With the [native SDK](install.qmd#sec-install-cmake), save this as `main.c`.
+The C API takes explicit flags. On a fresh context, zero flags select the
+classic power-of-two layout. Set `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` to
+match the Python example.
 
 ```c
 #include <PerfectHash/PerfectHashOnlineJit.h>
-#include <assert.h>
-#include <stdint.h>
+#include <stdio.h>
 
-int main(void) {
-    static const uint32_t Keys[] = {0u, 17u, 42u, 99u, 256u, 1024u, 4096u, 65535u};
+int
+main(void)
+{
+    static const uint32_t Keys[] = {10, 20, 30, 40, 50};
     const size_t Count = sizeof(Keys) / sizeof(Keys[0]);
-    uint32_t Slots[8] = {0};
-
-    PH_ONLINE_JIT_CONTEXT *Ctx = NULL;
+    uint32_t Slots[5];
+    PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    int32_t Result;
 
-    int32_t Hr = PhOnlineJitOpen(&Ctx);
-    assert(Hr >= 0);
-
-    Hr = PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);
-    assert(Hr >= 0);
-
-    // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.
-    Hr = PhOnlineJitCreateTable32Ex(
-        Ctx,
-        PhOnlineJitHashMultiplyShiftR,
+    Result = PhOnlineJitOpen(&Context);
+    if (Result < 0) {
+        return 1;
+    }
+    Result = PhOnlineJitCreateTable32Ex(
+        Context,
+        PhOnlineJitHashXorShiftMultiplyRX,
         Keys,
         Count,
         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
         &Table
-    );
-    assert(Hr >= 0);
-
-    // Emit native x86-64 (AVX2/AVX-512) or ARM64 (NEON) machine code.
-    Hr = PhOnlineJitCompileTable(
-        Ctx,
-        Table,
-        PhOnlineJitBackendRawDogJit,
-        16,
-        PhOnlineJitMaxIsaAuto
-    );
-    assert(Hr >= 0);
-
-    Hr = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
-    assert(Hr >= 0);
-
-    PhOnlineJitReleaseTable(Table);
-    PhOnlineJitClose(Ctx);
+        );
+    if (Result >= 0) {
+        Result = PhOnlineJitCompileTable(
+            Context,
+            Table,
+            PhOnlineJitBackendRawDogJit,
+            16,
+            PhOnlineJitMaxIsaAuto
+            );
+        if (Result >= 0) {
+            Result = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
+        }
+        PhOnlineJitReleaseTable(Table);
+    }
+    PhOnlineJitClose(Context);
+    if (Result < 0) {
+        return 1;
+    }
+    printf("Product 30 has slot %u\n", (unsigned)Slots[2]);
     return 0;
 }
 ```
 
-## 4. Ask `ph advise` for your workload
+The program prints `Product 30 has slot 2`. It requests the RawDog backend
+explicitly, so the process needs permission to execute generated code.
+The [C API](api/c-online-jit.qmd) covers exact queries and backend selection.
 
-Before tuning flags manually, run the built-in advisor from the terminal—or open the [Interactive Configuration Advisor](advisor.qmd) in your browser—to get a tailored command and code recipe:
+## Choose settings for your data
+
+Ask the [advisor](advisor.qmd) for a GPU join configuration or a machine-readable
+plan for checked 128-bit keys.
 
 ```bash
 ph advise --preset gpu-columnar-join --key-count 5000000

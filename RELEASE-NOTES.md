@@ -9,213 +9,346 @@
 - When cutting a release tag `vX.Y.Z`, copy `Unreleased` entries into a new `## vX.Y.Z - YYYY-MM-DD` section, then reset `Unreleased` to empty templates.
 - If a change is not shipped, remove it from `Unreleased` before release.
 
+<!-- The release helper treats flush-left ## headings as release boundaries.
+Indent section headings one space to keep them in the generated body. -->
+
 ## Unreleased
 
-### Added
-- Python tables accept reusable uint32 output buffers for `index_many`
-  and `lookup_exact_many`. Exact lookup checks original 32-bit or 64-bit
-  keys and returns `0xFFFFFFFF` on misses. Use `exact=False` to skip the
-  extra verification storage on index-only tables.
-- Release wheels now target manylinux 2.28 on x86-64 and Arm64, macOS 14
-  on Intel and Apple Silicon, and Windows x64. CI checks repaired wheels
-  in fresh Python environments.
-- The Linux conda recipes now share build scripts and check that the
-  Python package uses the matching full native runtime.
-- All SDK profiles install `PerfectHash::PhString` for exact and prefix
-  queries and `PerfectHash::PhDict` for memory-mapped integer dictionaries.
-  PhDict supports four verification layouts and reads PHDICT64 v1 files.
-- Create tables from unsigned decimal or hexadecimal integers in `.txt`
-  files. Bulk create accepts `--TextKeys` to scan just those files.
-  The Python CLI accepts `--text-keys`.
-- Paste the generated `_Unity.c` into Compiler Explorer for scalar and
-  batch indexing and exact lookup. Define `CPH_STANDALONE_SELFTEST` to
-  check the table using only the C standard library.
-- Generated C preserves 8-, 16-, 32- and 64-bit key types. Chm01 can
-  hash full-width 64-bit keys with `MultiplyShiftR` or `MultiplyShiftRX`
-  when a 32-bit projection is unavailable or disabled.
-- Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
-  across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
-- Added `--BinaryOnly` to create and bulk create. It saves the table and
-  its `:Info` metadata without generating source files or build projects.
-  Successful binary-only reruns archive the previous table directory
-  under `old`. The Python CLI accepts `--binary-only`.
-- `PerfectHashOnlineJit` can build CHM tables on a GPU with
-  `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The new CUDA C++17 runtime
-  header supports precompiled lookup for Chm01, Chm02 and CompactPilot.
-  The CUDA benchmark accepts `--cuda-solve` and `--compile-mode aot`
-  independently.
-- `PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE` keeps the original CHM
-  graph size. Search stops at the CPU threshold of 4096 attempts or
-  the configured CUDA budget. Exhaustion returns `0xE0040082` and no
-  table. CompactPilot and nonzero initial resizes are incompatible.
-- Added symmetric `XorShiftMultiplyRX` (3 seeds, 1 multiply/leg) and
-  `MultiplyXorShiftMultiplyRX` (5 seeds, 2 multiplies/leg) hash functions across
-  scalar C, AVX2, AVX-512, ARM64 NEON, RawDog JIT (x64 & ARM64), LLVM JIT,
-  CUDA `Chm02`, NVRTC/CUDA codegen, C/C++/Rust/Python codegen, Online C APIs,
-  and Python bindings.
-- Added `--DisableOddSeeds` (`--UseRawSeeds`), `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`,
-  `PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS`, and Python `disable_odd_seeds` /
-  `--disable-odd-seeds` to revert to unfiltered RNG seed draws for A/B comparison.
-- Release automation now builds bundled standalone Python wheels for the `full`
-  profile and a matching source distribution on Linux x86_64.
-- Conda packaging now includes a `perfecthash-python` output, and the top-level
-  `perfecthash` package now installs both the native full profile and the
-  Python package.
-- Release automation now publishes bundled Python wheels to TestPyPI from the
-  shared `release.yml` workflow before any real PyPI publish.
-- The online CUDA console accepts `--no-table-resize` for fixed-size
-  CPU and GPU CHM builds.
-- The new CUDA join and remap example checks full keys and returns
-  original row IDs or payloads. The online CUDA benchmark accepts
-  `--cuda-pilot` to build a CompactPilot table from device keys.
+[**User Guide**](https://perfecthash.trent.me/) · [Quickstart](https://perfecthash.trent.me/quickstart.html) · [Live WASM Demo](https://perfecthash.trent.me/demo/) · [Interactive Advisor](https://perfecthash.trent.me/advisor.html) · [Benchmarks](https://perfecthash.trent.me/benchmarks/) · [API Reference](https://perfecthash.trent.me/api/) · [Blog](https://perfecthash.trent.me/blog/)
 
-### Changed
-- FetchContent and subdirectory builds with installation enabled now build
-  the entire exported profile. With `PERFECTHASH_ENABLE_INSTALL=OFF`
-  these builds exclude unused core and companion libraries from the
-  default build. Assembly and resource targets can still build.
-- MSVC installs keep separate CMake artifacts for each configuration.
-  Standalone tools still use the flat files from the last installation.
-- Windows x64 assembly builds no longer need WDK headers. The source
-  tree no longer bundles IACA, pdbex, timemem or deviceQuery.
-- Native archives, CMake installs, Python distributions and conda packages
-  include `THIRD-PARTY-NOTICES.md` alongside the project license.
-- Python table construction and batch queries now reject misaligned,
-  non-contiguous, signed or incorrectly sized typed buffers. Use an aligned
-  native uint32 or uint64 buffer matching the table, or pass an iterable
-  of Python integers. Byte sequences and byte-sized Python arrays and
-  memoryviews retain their one-key-per-element behavior.
-- Retired the unsupported `Modulus` mask (ID 1). Use `And` (still ID 2).
-  Name lookup no longer resolves `Modulus`. The CLI, creation, table-size
-  lookup and loading reject unsupported masks with
-  `PH_E_INVALID_MASK_FUNCTION_ID`. Create and bulk create check the mask
-  before binding the output directory. For capability checks, use
-  `IsSupportedPerfectHashMaskFunctionId` in place of the removed
-  `IsModulusMasking` helper. The header now defines the IDs explicitly
-  and no longer provides the `EXPAND_AS_MASK_FUNCTION_ENUM` macro.
-  The message ID for
-  `PH_E_INITIAL_RESIZES_NOT_SUPPORTED_FOR_MODULUS_MASKING` remains
-  reserved, but creation no longer returns this error.
-- The installed and generated copies of `CompiledPerfectHashMacroGlue.h`
-  no longer define the unused hash and index modulus macros. Generated
-  tables still expose both masks and the FastRange bank sizes.
-- Loading an And table with inconsistent mask dimensions now returns
-  `PH_E_INVARIANT_CHECK_FAILED`. A seed count that disagrees with the
-  hash function returns `PH_E_INVALID_NUMBER_OF_SEEDS`.
-- `--TryInferKeySizeFromKeysFilename` now matches the entire trailing
-  number. `Ids164.keys` defaults to 32 bits. Use `Ids1-64.keys` or pass
-  `--KeySizeInBytes=8` without inference for 64-bit binary data. The
-  loader rejects partial keys at the end of a binary file.
-- With `--SkipKeysVerification`, a binary file containing zero now
-  selects a bipartite graph for the curated Chm01 and Chm02 hashes.
-  This requires `And` and `--GraphImpl=3` and excludes
-  `--UseOriginalSeededHashRoutines`.
-- With `--SkipKeysVerification` and pinned or weighted seeds for a
-  curated hash, binary inputs now default to 4,096 attempts before a
-  permitted resize, including during best-graph search. Set
-  `--AttemptsBeforeTableResize` or an explicit attempt limit to
-  control the search.
-- CUDA `Chm02` can screen wider batches during long FastRange searches
-  on small graphs when the first solution wins and coverage is skipped.
-  A single search using two to eight GPUs can now screen up to 128
-  candidates per GPU in each late wave.
-- CUDA `Chm02` no longer requires the host cuRAND library at runtime.
-  Batched screening avoids retrying atomic updates when many leaves
-  share a neighbor.
-- Create and bulk create reject `--CreateOnly` when a post-create test or
-  JIT compilation needs the in-memory table. JIT compilation now keeps
-  that table even with `--SkipTestAfterCreate`.
-- Accelerated key statistics for sorted 32-bit inputs. Verified 32-bit
-  FastRange CUDA solves can skip rebuilding the CPU graph in first-winner
-  mode when memory coverage is skipped. CPU comparison counters stay at
-  zero when no comparison runs. `--CompareGpuAndCpuGraphs` now checks the
-  GPU peel order and CPU acyclicity even when CUDA debug logging is off.
-  A disagreement stops creation instead of retrying with new seeds.
-- Chm02 now counts each GPU attempt and its CPU reference check once.
-  Fixed and maximum attempt budgets can therefore allow more GPU work.
-  Seed normalization follows the new attempt numbers, so raw Chm02 runs
-  with CPU checks can produce different tables for the same RNG seed.
-- Multiplicative 32-bit random seed draws now default to odd (`|= 1`, with
-  Classic non-bipartite even-attempt singly-even alternation on
-  `MultiplyShiftRX` and equal-5-bit-count `MultiplyShiftR`/`Mulshrolate2RX` so
-  `0x80000000` avoids guaranteed odd-multiplier fixed-point self-loops whenever
-  its shifted/rotated bit remains nonzero), shift/rotate seed bytes are
-  normalized into valid ranges (`[1, 31]` for rotational/xorshift hashes and
-  FastRange `MultiplyShiftR`; `[0, HashShift]` for power-of-two
-  `MultiplyShiftR`), and after 64 attempts at a given table size every 4th
-  attempt falls back to raw RNG seed draws across all CPU solving modes and
-  CUDA `Chm02` host-side seeding (`GraphCuLoadNewSeeds`) unless
-  `--DisableOddSeeds` is set.
-- Consolidated the supported hash roster to the curated symmetric 6-hash set
-  (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`,
-  `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`), retiring asymmetric
-  `Mulshrolate1RX`/`Mulshrolate3RX` and 34 legacy hash variants. This is an
-  intentional breaking renumbering of native/CLI numeric hash IDs (`1..6`),
-  public online hash enums (`PH_ONLINE_JIT_HASH_FUNCTION` and
-  `PH_ONLINE_RAWDOG_HASH_FUNCTION` `0..5`, guarded at runtime by Python
-  `PhOnline*GetHashAbiVersion() == 2` checks, advisory C ABI version queries,
-  and `PerfectHashLLVM`/`PerfectHashCuda` V2 plugin symbols;
-  `PhOnlineJitGetTableMetrics()` also now reports the public
-  `PH_ONLINE_JIT_HASH_FUNCTION` enum in `HashFunctionId`), and `.pht1` on-disk
-  headers (bidirectional V2 magic + `CuratedHashSetV2`; pre-cull `.pht1` files
-  must be regenerated).
-- The supported Python package now resolves its version from the same tag/CI
-  inputs as the native release path instead of using a hard-coded pre-release
-  version string.
-- Linux branch CI now validates the root Python package, bundled-wheel build,
-  and runtime smoke path on the `linux-x86_64-py313` leg.
-- The published Python distribution name is now `tpn-perfecthash`, while the
-  import package and CLI entry point remain `perfecthash` and `ph`.
+PerfectHash 1.0 turns a static set of keys into an array index. Give it
+the entry addresses of the functions in a program, for example, and it
+can assign each function its own counter. Keep your existing row order
+with **Chm01** on a CPU or **Chm02** on an NVIDIA GPU. If you can arrange
+the counters after the build, **CompactPilot** brings the index down to
+about **2.65 bits per key** on large sets. Values and exact membership
+checks take additional space.
 
-### Fixed
-- The CLI aligns guard pages to the runtime page size so an Arm64 build
-  made on a 4 KiB system can write CSV rows on a larger-page kernel.
-- Creation ignores cached And table sizes that would leave fewer edges
-  than keys after the key set grows.
-- Generated C tables now retain all 64 bits of values written with
-  `--ValueSizeInBytes=8`, including carries on interlocked increments.
-  The default value width remains four bytes. Creation now rejects
-  value widths other than 4 and 8, including values previously rounded
-  up to a supported width.
-- Combining `--FixedAttempts` with `--MinAttempts` or `--MaxAttempts`
-  now returns the documented argument error before starting the search.
-- Generated C `IndexBsearch` compares the original full-width key and
-  returns `(CPHINDEX)-1` for a miss. Check for this value before indexing
-  a payload array. Index-only builds also provide this function when
-  the library includes keys.
-- With the seed overrides described above, best-graph searches now
-  have a default attempt limit. Repeating a solved graph can no longer
-  block creation while waiting for another improvement. See
-  `--AttemptsBeforeTableResize` for the budgets and overrides.
-- CSV bitmap statistics recognize contiguous runs that reach bit 31
-  of a 32-bit key or bit 63 of a 64-bit key.
-- CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
-  This prevents the default `-march=native` from enabling instructions
-  unavailable on the target CPU when building on a different machine.
-- `--AttemptsBeforeTableResize` rejects invalid or overflowing unsigned
-  32-bit values so the requested search budget cannot silently wrap.
-- RNG and CUDA RNG seeds, subsequences and offsets now preserve hexadecimal
-  values on platforms where a second decimal conversion read them as zero.
-  Replaying a command with hexadecimal inputs can therefore change the
-  result. Negative, malformed or overflowing values are rejected. A leading
-  `+` is still accepted. Reusing a context now restores the default
-  Philox generator, zero subsequence and zero offset for omitted options.
-- When CMake warns that it disabled CUDA because it could not find a
-  compiler or toolkit, the CPU build no longer references GPU symbols.
-- Chm02 reports worker failures to the caller and discards failed GPU
-  contexts. A failed key upload no longer hangs the Windows solver when
-  standard input is redirected.
-- Tag-triggered conda publication now expands the built package artifact list before invoking the Anaconda CLI, avoiding literal `**` glob failures in GitHub Actions.
-- Standalone bundled Python wheels now report the installed package version
-  correctly outside a git checkout by preferring wheel metadata at runtime.
-- Python release publication now uses GitHub OIDC trusted publishing instead of
-  long-lived index API tokens.
+Version 1.0 adds new ways to deploy a table. Generate a standalone
+C file for an embedded application, compile a SIMD probe when a program
+starts, pass a device view into a CUDA kernel, or build and query a table
+in a web browser. The 1.0 front ends start general CHM builds with
+`XorShiftMultiplyRX` and `FastRange`. Upgrading an existing application
+requires rebuilding its saved tables and native clients.
 
-### Docs
-- Release, packaging, CI, and Python docs now describe the root Python package,
-  bundled-wheel release assets, and the legacy status of `python/`.
-- Release docs now cover the GitHub environment approvals and TestPyPI/PyPI
-  trusted publisher setup for Python releases.
+> **[Read the full PerfectHash 1.0 release article →](https://perfecthash.trent.me/blog/perfecthash-1-0/)**
+>
+> Work through a four-key graph, see which changes cut solver CPU time
+> on 13,637 Windows key sets, and follow the index into a GPU kernel,
+> a hardware pipeline and a live profiler.
+
+ ## Highlights
+
+- **Solve structured key sets in fewer attempts.** On the 31,016-key
+  HologramWorld set, 26.85% of attempts succeeded with `XorShiftMultiplyRX`
+  and symmetric FastRange, up from 0.00299% with `MultiplyShiftRX` and
+  classic sizing. Both the hash and the layout changed.
+  [Measurements](https://perfecthash.trent.me/hash-functions.html) ·
+  [#143](https://github.com/tpn/perfecthash/pull/143) ·
+  [#111](https://github.com/tpn/perfecthash/pull/111)
+- **Choose where the two CHM reads land.** Use asymmetric banks to put
+  one side of the graph in a smaller cache. Generate the same layout
+  for a fixed key set or compile it at runtime.
+  [#230](https://github.com/tpn/perfecthash/pull/230) ·
+  [#233](https://github.com/tpn/perfecthash/pull/233) ·
+  [#236](https://github.com/tpn/perfecthash/pull/236)
+- **Index wider keys.** Use full-width 64-bit keys with CompactPilot
+  or bring 128-bit IDs to the online API. Check a UUID against the
+  original 128 bits even when a projection suffices for indexing.
+  [#174](https://github.com/tpn/perfecthash/pull/174) ·
+  [#301](https://github.com/tpn/perfecthash/pull/301) ·
+  [#375](https://github.com/tpn/perfecthash/pull/375)
+- **Keep batch lookups moving.** RawDog generates SIMD probes on x64
+  and ARM64. CompactPilot adds hardware AES mapping on supported CPUs,
+  and a 32-key lookahead can overlap the pilot loads for one block
+  with work on another.
+  [#203](https://github.com/tpn/perfecthash/pull/203) ·
+  [#336](https://github.com/tpn/perfecthash/pull/336) ·
+  [#375](https://github.com/tpn/perfecthash/pull/375)
+- **Use the table inside your CUDA kernel.** Build CompactPilot from
+  device keys, pass a device view to a join or remapping kernel, or
+  specialize the probe by emitting PTX directly.
+  [#149](https://github.com/tpn/perfecthash/pull/149) ·
+  [#150](https://github.com/tpn/perfecthash/pull/150) ·
+  [#225](https://github.com/tpn/perfecthash/pull/225)
+- **Match strings, prefixes and integer IDs.** `PhString` verifies
+  bytes, `PhPrefix` finds the shortest or longest matching prefix, and
+  `PhDict` reopens an integer dictionary from a memory-mapped image.
+  [#211](https://github.com/tpn/perfecthash/pull/211) ·
+  [#185](https://github.com/tpn/perfecthash/pull/185)
+- **Generate code and hardware from fixed inputs.** Start with text
+  keys, compile the generated C file with its built-in self-test, or
+  evaluate the SystemVerilog, LUT6 and R11 FPGA designs.
+  [#215](https://github.com/tpn/perfecthash/pull/215) ·
+  [#213](https://github.com/tpn/perfecthash/pull/213) ·
+  [#253](https://github.com/tpn/perfecthash/pull/253) ·
+  [#256](https://github.com/tpn/perfecthash/pull/256)
+- **Find short-lived hot spots.** `ph scope` groups function activity
+  into time windows. Inspect the live waterfall, then use `ph bolt` to
+  produce function orders or profiles for binary optimization.
+  [#326](https://github.com/tpn/perfecthash/pull/326) ·
+  [#371](https://github.com/tpn/perfecthash/pull/371) ·
+  [#323](https://github.com/tpn/perfecthash/pull/323)
+
+ ## Quick start
+
+[Try the demo](https://perfecthash.trent.me/demo/) with no installation,
+or install the Python package into a Python 3.12+ environment.
+
+```sh
+python -m pip install tpn-perfecthash
+ph --version
+```
+
+Imagine a catalog whose product IDs are already in shelf order. We want
+to keep prices in the same order, and we need to recognize an unknown ID
+at checkout.
+
+```python
+from perfecthash import build_table
+
+products = [30, 10, 50, 20, 40]
+prices = [299, 450, 195, 810, 625]
+
+with build_table(products, preserve_order=True) as table:
+    assert prices[table.index(50)] == 195
+    slots = table.lookup_exact_many([20, 99, 10])
+    assert slots == [3, 0xFFFFFFFF, 1]
+    total = sum(prices[i] for i in slots if i != 0xFFFFFFFF)
+    assert total == 1260
+```
+
+**Use `index()` only for keys known to be members.** A missing key can
+alias another product or yield a slot outside the array. An exact lookup
+checks the original key before returning a hit. The Python batch method
+returns `0xFFFFFFFF` for a miss. Keep `exact=True`, the default, for
+queries from external sources.
+
+If the keys are known at build time, generate the lookup once. With Bash
+and a C11 compiler, run the following in an empty directory.
+
+```sh
+printf '30\n10\n50\n20\n40\n' > Products.txt
+mkdir -p out
+ph create "$PWD/Products.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
+table=Products_Chm01_XorShiftMultiplyRX_And
+cc -O3 -std=c11 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
+./check
+```
+
+The self-test prints `All keys verified.` The file loader sorts these
+IDs, so the generated table gives `10` slot zero. The Python example
+asked for input order and gave `30` slot zero. Reorder any parallel
+payload array to match the table that will read it.
+
+For a different workload, run `ph advise --list-presets`. Try
+`ph advise --preset gpu-columnar-join` to see an example with exact
+membership on a GPU. The [advisor](https://perfecthash.trent.me/advisor.html)
+also estimates memory for a proposed configuration.
+
+ ## Install
+
+Choose the package that supplies your interface. These are the 1.0
+installation commands. Check the [published releases](https://github.com/tpn/perfecthash/releases)
+and the target registry before relying on an unpinned version.
+
+| Interface | Command | What you get |
+| --- | --- | --- |
+| Command line | `uv tool install tpn-perfecthash` | `ph` in an isolated environment |
+| Single invocation | `uvx tpn-perfecthash advise --list-presets` | The 1.0 CLI without a persistent tool install |
+| Python | `pip install tpn-perfecthash` | `import perfecthash` and `ph` in the active environment |
+| Conda on Linux x86-64 | `mamba install -c perfecthash -c conda-forge perfecthash` | Matched Python and native packages |
+| JavaScript | `npm install perfecthash` | WebAssembly SDK and SIMD128 code generation |
+| Rust | `cargo add perfecthash` | Safe bindings backed by `perfecthash-sys` |
+
+The Python wheels target Linux x86-64 and ARM64 (manylinux 2.28),
+macOS 14+ on Intel and Apple Silicon, and Windows x64. The Rust bindings
+build native code by default and need a C/C++ toolchain and CMake.
+For a CUDA build, follow the [build profiles](https://perfecthash.trent.me/install.html#sec-install-profiles)
+and verify the CUDA backend on the target GPU.
+
+### Standalone native tools and SDK
+
+On Linux or macOS, use Bash.
+
+```sh
+curl -fsSL https://perfecthash.trent.me/install.sh | bash
+```
+
+On Windows, use PowerShell.
+
+```powershell
+irm https://perfecthash.trent.me/install.ps1 | iex
+```
+
+The [Bash](https://perfecthash.trent.me/install.sh) and
+[PowerShell](https://perfecthash.trent.me/install.ps1) scripts follow
+the latest stable GitHub release. They verify the `full` archive against
+its SHA-256 sidecar before extracting it. Set `PERFECTHASH_VERSION` to
+an exact version such as `1.0.0rc0` to test a published candidate.
+The scripts keep each SDK in its own directory so that its binaries
+can find the matching libraries.
+
+Add `~/.local/bin` or `%LOCALAPPDATA%\PerfectHash\bin` to your path for
+`PerfectHashCreate`, `PerfectHashBulkCreate`, `PerfectHashLut6` and
+`PerfectHashR11`. Install `tpn-perfecthash` separately for the Python
+`ph` commands and Scope Studio. The
+[installation guide](https://perfecthash.trent.me/install.html#sec-install-native)
+includes download-and-inspect instructions, alternate directories and
+uninstall commands.
+
+### CMake
+
+Set `CMAKE_PREFIX_PATH` to the installed version directory, for example
+`~/.local/share/perfecthash/1.0.0` on Linux. A project that builds its
+own tables at startup can request just the online core.
+
+```cmake
+find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)
+add_executable(lookup main.c)
+target_link_libraries(lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
+```
+
+Use the [quickstart program](https://perfecthash.trent.me/quickstart.html)
+as `main.c`. Keep the full SDK directory intact when relocating it.
+
+ ## Upgrading from 0.74.0
+
+**Keep the original keys and regenerate your tables.** Install 1.0 in
+a separate prefix, rebuild clients and check both a hit and a miss before
+switching readers. Keep the previous table and runtime together if you
+need to roll back.
+
+### Rebuild tables and consumers
+
+1. **Select a hash by name.** The supported CHM roster is
+   `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`,
+   `XorShiftMultiplyRX` and `MultiplyXorShiftMultiplyRX`. Numeric IDs
+   changed. Update serialized settings and use the enum from the interface
+   you call. The offline and online enumerations have different bases.
+   [#141](https://github.com/tpn/perfecthash/pull/141)
+2. **Replace legacy `.pht1` files.** The extension stays the same.
+   The V2 format (PHT2) changes the magic in the `:Info` metadata.
+   The loader recognizes the legacy header and returns
+   `PH_E_INVALID_HASH_FUNCTION_ID` to prevent old IDs from selecting
+   different routines. Rebuild from keys. Copy the metadata with the
+   table, including the alternate data stream on NTFS. Verify that your
+   transfer or archive tool preserves it.
+3. **Check OnlineJit Hash ABI v3.** Recompile native applications and
+   regenerate code against matching headers and libraries. If you load
+   the library dynamically, compare `PhOnlineJitGetHashAbiVersion()`
+   with `PH_ONLINE_JIT_HASH_ABI_VERSION` before interpreting IDs.
+   The hash ABI, file format and SDK version number serve different
+   purposes. See the [OnlineJit API](https://perfecthash.trent.me/api/c-online-jit.html).
+4. **Use `And` for the native mask argument.** The `Modulus` mask has
+   been retired. `And` keeps ID 2. FastRange uses multiply-high reduction
+   for the two vertex banks and still takes `And` in that argument.
+   [#205](https://github.com/tpn/perfecthash/pull/205) ·
+   [#248](https://github.com/tpn/perfecthash/pull/248)
+
+### Update solver settings
+
+CHM construction is **fixed-size**. Remove the old `TableResize` options
+from scripts. Pick the dimensions up front and set a search budget with
+`--max-solve-attempts` in `ph create`, `--MaxSolveAttempts` in the native
+CLI or `PhOnlineJitSetMaxSolveAttempts` in C. A retry can use another
+hash or layout. Inspect the number of attempts and success status before
+using any output.
+[#251](https://github.com/tpn/perfecthash/pull/251) ·
+[#252](https://github.com/tpn/perfecthash/pull/252)
+
+An offline search that exhausts its attempt budget reports
+`PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` (`0x60040082`). In a native
+caller, a check for negative HRESULTs alone misses this informational
+status. Online creation reports an error (`0xE0040082`) because it has
+no usable table to return.
+
+For general CHM tables, the Python API, `ph create`, `ph bulk-create`
+and the Rust builder now start with `XorShiftMultiplyRX` + `FastRange`.
+Two banks accommodate a literal zero key and avoid rounding the entire
+graph up to the next power of two. To reproduce an earlier experiment,
+specify the hash and layout explicitly and record the resolved choices.
+
+| Configuration | What to check |
+| --- | --- |
+| Classic power-of-two graph | Use `--no-fast-range` or Python `fast_range=False`. The C API retains classic sizing for `Flags == 0`. |
+| Equal power-of-two banks | Request bipartite mode and leave FastRange off. |
+| CompactPilot | Omit CHM hash and bank options. Populate values by computed slot. |
+| LLVM JIT | Use classic CHM on supported keys. |
+| Offline 8-byte or auto-width text input | The CLI defaults to `MultiplyShiftRX` to handle possible wide keys. For 32-bit text input, pass `--key-size-bytes 4` to get `XorShiftMultiplyRX`. |
+| Offline native 64-bit CHM | Use `MultiplyShiftR` or `MultiplyShiftRX` with `Chm01`. Generate C for this path. |
+| Fixed first-seed contraction | Use `MultiplyShiftRX` with classic sizing. |
+| Key delta prefilter | Select `MultiplyShiftR` or `MultiplyShiftRX`. |
+
+With `ph create`, add `--emit-c-argv` to inspect the translated arguments.
+Check [hash selection](https://perfecthash.trent.me/hash-functions.html)
+against your own data. For example, on the 283,263-key `msedge` input,
+`XorShiftMultiplyRX` solved 58.10% of attempts with classic sizing and
+25.25% with symmetric FastRange. A smaller index can take more attempts.
+
+### Check inputs and outputs
+
+- Pass the key width explicitly for binary inputs. With filename
+  inference, the entire trailing number matters. `Ids1-64.keys` ends
+  in a width of 64, while `Ids164.keys` falls back to 32. Reject partial
+  records before sending a file to the loader.
+- Use aligned, contiguous, native-endian unsigned buffers of the right
+  width for Python batch operations. A separate writable `uint32` output
+  buffer can be reused across calls. Plain iterables of Python integers
+  also work. [#207](https://github.com/tpn/perfecthash/pull/207)
+- If you set `exact=False` for a 32- or 64-bit Python table, keep
+  arbitrary queries out of that path. With verification enabled, budget
+  another 8 bytes per 32-bit key or 16 bytes per 64-bit key.
+- Keep a slot-to-row mapping when external row numbers must survive a
+  CompactPilot rebuild. For projected keys, compare the original full
+  key on a candidate hit. A projection can be unique across members
+  and still admit an unrelated key with the same projected bits.
+
+### API Stability Tiers
+
+- **Core 1.x** covers the documented public C API and ABI and Python
+  table API. Backward-compatible fixes go into patch releases. New
+  functionality goes into minor releases.
+- **Rust 0.1** evolves separately. The `perfecthash` and `perfecthash-sys`
+  crates target the 1.0 SDK with their own version numbers.
+  [#214](https://github.com/tpn/perfecthash/pull/214)
+- **Internal tools** such as `FunctionHook`, `PhTelemetry` and
+  `PerfectHashAlgebraic` follow their consumers. Build them together
+  from the same source revision.
+
+See [Testing and Release](https://perfecthash.trent.me/dev/testing-and-release.html#sec-testing-stability)
+for the branch and compatibility policy.
+
+ ## What changed
+
+| Subsystem | Capabilities in 1.0 |
+| --- | --- |
+| [Integer keys](https://perfecthash.trent.me/key-widths.html) | Generated C keeps 8- and 16-bit inputs. Use 32- and 64-bit integer paths or the online 128-bit API for UUIDs and IPv6 addresses. |
+| [Offline generation](https://perfecthash.trent.me/offline-codegen.html) | Generate C, C++17, Rust, Python, CUDA and SystemVerilog for supported tables. Use binary-only output to skip source and project files. |
+| [Runtime](https://perfecthash.trent.me/online-jit.html) | RawDog specializes CPU code for a table and instruction set, including AVX-512, VAES, NEON and opt-in SVE2 paths. LLVM remains available for classic CHM. |
+| [CUDA](https://perfecthash.trent.me/cuda-gpu.html) | Solve Chm02 on the GPU, build CompactPilot from device memory and use views or generated code to probe inside a kernel. |
+| [Dictionaries](https://perfecthash.trent.me/api/c-dict-and-string.html) | Use exact integer rows from a persistent image, compare byte strings or match a prefix without copying a substring. |
+| [WebAssembly](https://perfecthash.trent.me/api/wasm.html) | Build in the browser, compile scalar or SIMD128 lookup modules and exchange `.phwasm1` bundles with `ph wasm pack`. |
+| [Profiling](https://perfecthash.trent.me/scope-and-bolt.html) | Capture activity over time, inspect Windows x64, ARM64 and ARM64EC targets and generate layout inputs for LLVM BOLT. |
+
+ ## Known limitations
+
+- **Changing key sets require a rebuild.** For frequent inserts and
+  deletes, see [when to use PerfectHash](https://perfecthash.trent.me/when-to-use.html)
+  before replacing a mutable map.
+- **Key widths and outputs vary by backend.** Native 64-bit offline CHM
+  produces compiled C. The runtime cannot reload those tables. CPU AES
+  options do not transfer to CUDA or WebAssembly.
+- **Runtime compilation depends on platform policy.** Check executable
+  memory permissions for native JITs. Use generated C when the target
+  environment prohibits runtime code generation.
+- **GPU features require a compatible build, driver and hardware.**
+  Verify that the installed SDK includes the CUDA targets you use.
+  Measure host-to-device transfers separately when comparing a GPU
+  kernel with an in-process CPU lookup.
+
+[Full comparison since v0.74.0 on main](https://github.com/tpn/perfecthash/compare/v0.74.0...main)
 
 ## v0.72.2 - 2026-03-08
 

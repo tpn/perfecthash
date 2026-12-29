@@ -1,6 +1,6 @@
 ---
 title: "PerfectHash Blog"
-subtitle: "Engineering dispatches, solver autopsies, multi-agent war stories, and preprocessor archaeology."
+subtitle: "Releases, solver benchmarks, live profiling and preprocessor archaeology."
 listing:
   id: blog-listings
   contents: "*/index.qmd"
@@ -14,7 +14,7 @@ listing:
   fields: [image, date, title, subtitle, author, reading-time, description, categories]
   feed:
     title: "PerfectHash Engineering Blog"
-    description: "Engineering dispatches, benchmark autopsies, and preprocessor archaeology from PerfectHash."
+    description: "PerfectHash releases and engineering reports on static lookup, code generation and profiling."
     items: 20
     type: partial
 page-layout: full

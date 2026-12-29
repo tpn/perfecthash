@@ -6,6 +6,8 @@ project:
   resources:
     - assets/**
     - benchmarks/data.json
+    - install.sh
+    - install.ps1
 
 website:
   title: "PerfectHash"

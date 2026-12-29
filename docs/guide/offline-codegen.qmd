@@ -1,62 +1,127 @@
 # Offline CLI and Generated Artifacts {#sec-offline-codegen}
 
-Use **`PerfectHashCreate`** with a binary `.keys` file or an integer `.txt` file when the key set is known at build time. **`PerfectHashBulkCreate`** scans a directory for `.keys` files by default. Pass `--TextKeys` to select only text files, including mixed-case extensions. The Python equivalents are `ph create` and `ph bulk-create --text-keys`.
+Use `ph create` when you know the keys before you ship an application.
+The command solves the table once and generates source that your application
+can compile. For a directory of tables, use [`ph bulk-create`](#bulk-creation-perfecthashbulkcreate-ph-bulk-create).
+The [native SDK](install.qmd#sec-install-native) provides the underlying
+`PerfectHashCreate` and `PerfectHashBulkCreate` executables.
 
 ## From text to a standalone C table
 
-Write one unsigned decimal or `0x` hexadecimal integer per line. The loader sorts the keys, skips blank lines and comments beginning with `#` or `//`, and rejects duplicates. Text input selects 4 or 8 bytes according to the largest value. Use `--KeySizeInBytes` to require a specific width.
+Use one unsigned decimal or `0x` hexadecimal integer per line. The loader
+sorts the keys, skips blank lines and comments beginning with `#` or `//`,
+and rejects duplicates. Work in a fresh directory.
 
 ```bash
-mkdir -p tables
-printf '0x100000007\n42 # decimal\n3\n' > Sample.txt
-PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
-table=Sample_Chm01_MultiplyShiftRX_And
-cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "tables/$table/${table}_Unity.c" -o check
+mkdir -p out
+printf '30\n10\n50\n20\n40\n' > Sample.txt
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
+table=Sample_Chm01_XorShiftMultiplyRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
 ./check
 ```
 
-Paste `<Table>_Unity.c` into Compiler Explorer in C mode. It uses standard C headers only. Use `<Table>_Index` or `<Table>_IndexBatch` for known members. For arbitrary probes, `<Table>_Lookup` compares the original key and returns `UINT32_MAX` on a miss. Defining `CPH_OMIT_KEYS` excludes the keys and lookup function from the build. Remove the guarded key array from the source before sharing private data.
+The self-test prints `All keys verified.` To use the same output in an
+application, compile `<Table>_Unity.c` as a separate translation unit without
+`CPH_STANDALONE_SELFTEST`. It needs only standard C headers. You can also
+paste the file into Compiler Explorer in C mode.
 
-Compile each standalone file as its own translation unit. For the multi-file C library, generated headers share `CPHKEY` and `CPHVALUE`. Use separate translation units when either public width differs, for example when combining byte and 16-bit tables. Two tables with the same public types may use different internal widths, including projected and native 64-bit keys.
-
-A generated `--IndexOnly` header selects index-only declarations for that table. To request the same view of a full table, define `CPH_INDEX_ONLY` immediately before its header. To repeat the request for another header, undefine the switch and define it again before that include.
+- `<Table>_Index` and `<Table>_IndexBatch` assume every key is present.
+- `<Table>_Lookup` checks the original key and returns `UINT32_MAX` on a miss.
+  This is the standalone file's contract. The [multi-file C library](api/c-compiled-and-com.qmd#sec-compiled-routines)
+  uses `_Lookup` for an unchecked value read. Use `_IndexBsearch` there
+  for exact queries when keys are included.
+- Defining `CPH_OMIT_KEYS` excludes the key array and exact lookup from the
+  compiled program. The source still contains the keys. Remove that array
+  before sharing code generated from private data.
 
 ## Command syntax
 
+For 32-bit binary keys, PerfectHash 1.0 defaults to `Chm01`,
+`XorShiftMultiplyRX` and `FastRange` in `ph create` and `ph bulk-create`.
+The text example specifies the hash explicitly because the CLI chooses
+a hash before it reads the IDs. To see the translation without running
+the solver, add `--emit-c-argv`. For the example above, the corresponding
+native command is
+
 ```bash
-PerfectHashCreate <KeysPath> <OutputDirectory> \
-  <Algorithm> <HashFunction> <MaskFunction> <MaximumConcurrency> \
-  [CreateFlags] [KeysLoadFlags] [TableCreateFlags] [TableCreateParameters]
+PerfectHashCreate "$PWD/Sample.txt" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 --UseFastRange
 ```
 
-- **`Algorithm`**: `Chm01` (CPU SIMD solver) or `Chm02` (CUDA GPU solver; requires `--CuConcurrency=<N>`).
-- **`HashFunction`**: One of `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, or `MultiplyXorShiftMultiplyRX` ([Hash Functions & Seeds](hash-functions.qmd)).
-- **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
-- **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
+The positional arguments after the paths select the algorithm, hash, mask
+and maximum concurrency. Use `0` for the default worker budget. The mask
+argument remains `And` for all three layouts, including FastRange.
 
-The solver keeps the same vertex count for every attempt. Set
-`--TableElements=<V>` for an explicit count. See the
-[layout constraints](reference.qmd#fixed-sizing-and-solve-limits).
-Use `--MaxSolveAttempts=128` for a bounded first-solution search. To
-rank Chm01 solutions by locality instead, replace that option with
+::: {.table-responsive}
+| Layout | `ph create` in 1.0 | `PerfectHashCreate` |
+|---|---|---|
+| Two banks sized for the key count, supports zero | `--fast-range` (default) | `--UseFastRange` |
+| Two power-of-two banks, supports zero | `--bipartite` | `--UseBipartiteGraph` |
+| Classic power-of-two layout for nonzero keys | `--no-fast-range` | Omit both bank flags |
+:::
+
+See [hash functions](hash-functions.qmd) for the six supported choices and
+[table layouts](algorithms.qmd) for asymmetric banks. For GPU solving with
+a CUDA build, select `--algorithm Chm02` in `ph`, or use `Chm02` and
+`--CuConcurrency=1 --CuDevices=0` in the [native command](api/cli-flags.qmd).
+
+### Input widths
+
+Text input selects 4 or 8 bytes according to the largest value. A binary
+`.keys` file contains sorted, distinct little-endian unsigned integers with
+no header. Its default width is 4 bytes. To specify the width for either
+format, use `--key-size-bytes` in `ph` or `--KeySizeInBytes=N` in the native
+CLI. Valid widths are 1, 2, 4 and 8 bytes.
+
+When the hash is omitted, `ph create` allows for full-width values in
+8-byte inputs and text files of unknown width by choosing `MultiplyShiftRX`.
+FastRange remains on by default. Use `--key-size-bytes 4` for a text file
+known to contain only 32-bit values to get the same defaults as a 32-bit
+binary file.
+
+For 8-byte keys, CHM first tries to separate the build keys using 32 bits.
+If you require [native 64-bit C output](key-widths.qmd#sec-native-offline), use
+`--key-size-bytes 8 --disable-implicit-key-downsizing`. The 1.0 front end
+selects `MultiplyShiftRX` if you omit the hash. The supported hashes on
+this path are `MultiplyShiftR` and `MultiplyShiftRX`. For 128-bit keys,
+see the [online API](api/c-online-jit.qmd#sec-jit-create).
+
+### Solve limits
+
+The solver keeps the same vertex count throughout a search. Use
+`--table-elements` (`--TableElements=V`) to set a count before solving.
+Check the [layout constraints](reference.qmd#fixed-sizing-and-solve-limits)
+first. Use `--max-solve-attempts 128` (`--MaxSolveAttempts=128`) to bound a
+first-solution search. To rank `Chm01` solutions by locality, replace that
+option on the native command line with
 `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
-If a search with `--Seeds` exhausts its budget, try
-`--UseBipartiteGraph` or relax the seed constraints.
-Check each CSV row for `TableCreateResult` equal to `S_OK`, even when
-Bulk Create exits successfully.
+
+If a search with `--Seeds` exhausts its budget, try relaxing the seed
+constraints or changing the dimensions before starting a new search.
 
 ## Output modes
 
-The default output includes `_Unity.c` for the six curated hashes. [Native 64-bit Chm01](key-widths.qmd#sec-native-offline) targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and `--BinaryOnly` is unavailable.
+A full `Chm01` run on the sample writes a C library with tests and benchmarks,
+standalone C, a C++17 header, a Rust crate, a Python module, CUDA source,
+[SystemVerilog](examples-net-hft.qmd), a `.pht1` table, CSV metrics and
+CMake, Make and Visual Studio projects. Native 64-bit `Chm01` targets compiled
+C and omits the language-specific C++ header, Rust, Python and CUDA outputs.
+That path does not support `--BinaryOnly` or runtime reload.
 
-Choose an output mode according to the files you need. `--IndexOnly` affects the multi-file C library. The standalone `_Unity.c` still includes the key array and exact lookup unless you define `CPH_OMIT_KEYS` when compiling it.
+::: {.table-responsive}
+| Native option | Effect |
+|---|---|
+| `--IndexOnly` (`ph create --index-only`) | Omit the value array and value operations from the multi-file C library. The standalone file retains exact lookup. |
+| `--BinaryOnly` (`ph create --binary-only`) | Write the table, its `:Info` metadata and CSV metrics. Skip the source and project files. |
+| `--NoFileIo` | Solve in memory without writing a table or source. Add `--DisableCsvOutputFile` to suppress CSV output. |
+:::
 
-| Mode flag | Files written | Use case |
-|---|---|---|
-| *(default full source tree)* | C library/test/benchmark files, C++17 header-only `.hpp`, Rust crate (`Cargo.toml` + `src/lib.rs`), Python module, CUDA `.cu`, `.pht1` binary, `CMakeLists.txt`, `Makefile`, Visual Studio `.vcxproj`, and CSV metrics | Embedding directly into C, C++17, Rust, Python, or CUDA builds |
-| `--IndexOnly` | Defines `CPH_INDEX_ONLY`, omitting `Values[]`, `Insert()`, `Lookup()`, and `Delete()` from C targets | Smallest compiled binary when your application manages payload arrays separately (`Payloads[Index(Key)]`) |
-| `--BinaryOnly` | Writes **only** `<Table>.pht1` + `:Info` metadata stream and CSV metrics (skips all source/project templates) | Persistent binary artifacts loaded via `mmap` or `PerfectHashTableLoad` without C compilation |
-| `--NoFileIo` | Solves and verifies in memory without writing table or source files (add `--DisableCsvOutputFile` for zero output writes) | Pure solver throughput benchmarking and `--CuAttemptShard` parameter sweeps |
+Preserve the `:Info` metadata when copying a binary table. On NTFS it is an
+alternate data stream that an archiver can discard. Rebuild 0.74.0 tables
+from the original keys before loading them with 1.0. The V2 `.pht1` format
+changes how the loader identifies compatible hash IDs.
 
 ::: {.callout-warning}
 ## Output staging and `old/` directory rotation
@@ -70,63 +135,91 @@ directory per writer.
 
 ## Consuming generated language targets
 
-For a 32-bit key file `Widgets_31016.keys` solved with `Chm01 MultiplyShiftRX And`, the generated bindings are in `<OutputDir>/Widgets_31016_Chm01_MultiplyShiftRX_And/`.
+The sample directory is `out/Sample_Chm01_XorShiftMultiplyRX_And/`.
+The examples below use the generated files as written.
 
 ::: {.panel-tabset}
 
-## Header-Only C++17 (`*_CppHeaderOnly.hpp`)
+### C++17 header
 
-Drop the generated `*_CppHeaderOnly.hpp` file straight into any C++17 target—no library link step required:
+Add the directory to your include path. The header has no library dependency.
 
 ```cpp
-#include "Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"
+#include "Sample_Chm01_XorShiftMultiplyRX_And_CppHeaderOnly.hpp"
 
-uint32_t lookup_slot(uint32_t key) noexcept {
-    namespace Table = perfecthash::generated::Widgets_31016_Chm01_MultiplyShiftRX_And;
-    return Table::index(key);
-}
-```
-
-## C Library (`*.h` + `*.c` / `*_TableData.c`)
-
-The generated CMake project builds a shared library. For a static archive, run `make libWidgets_31016_Chm01_MultiplyShiftRX_And.a` in the table directory.
-
-For a manual build, add the table directory and its parent to the include path. Replace `<Base>` with the generated table name. Compile `<Base>.c` and `<Base>_TableData.c` with these sources.
-
-- Include `<Base>_Keys.c` even if you call only `Index` or use `--IndexOnly`. The same object contains `IndexBsearch`. Omit this source when generating with `--DoNotIncludeKeysInCompiledDll`.
-- Include `<Base>_TableValues.c` unless you generated the table with `--IndexOnly`.
-
-```c
-#include "Widgets_31016_Chm01_MultiplyShiftRX_And.h"
-
-uint32_t
-SlotForKey(
-    uint32_t Key
+std::uint32_t
+SlotForKnownProduct(
+    std::uint32_t Product
     )
 {
-    return CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+    namespace Table = perfecthash::generated::Sample_Chm01_XorShiftMultiplyRX_And;
+    return Table::index(Product);
 }
 ```
 
-## Rust Crate (`Cargo.toml` + `*_RustLib.rs`)
+### C library
 
-Each output directory includes a self-contained Rust crate with `index()`, unit tests (`*_RustTest.rs`), and benchmark harness (`*_RustBench.rs`):
+The generated CMake project builds a shared library. For a static archive,
+run `make libSample_Chm01_XorShiftMultiplyRX_And.a` in the table directory.
+Include both the directory and its parent when compiling your application.
+
+```c
+#include "Sample_Chm01_XorShiftMultiplyRX_And.h"
+
+uint32_t
+SlotForKnownProduct(
+    uint32_t Product
+    )
+{
+    return CompiledPerfectHash_Sample_Chm01_XorShiftMultiplyRX_And_Index(Product);
+}
+```
+
+For a manual build, compile `<Table>.c` and `<Table>_TableData.c` with
+`<Table>_Keys.c` (needed by `IndexBsearch` unless generated with
+`--DoNotIncludeKeysInCompiledDll`) and `<Table>_TableValues.c` (omit for
+`--IndexOnly`).
+
+The generated headers share `CPHKEY` and `CPHVALUE`. Keep tables with
+different public widths in separate translation units. Tables with the
+same public types may use different internal widths. To use only the index
+declarations of a full table, define `CPH_INDEX_ONLY` immediately before
+its header. Undefine and define it again before the next header if needed.
+
+### Rust crate
+
+The generated `Cargo.toml` points to `<Table>_RustLib.rs`. Run the
+[generated Rust executable](api/rust.qmd#sec-rust-offline) from the
+sample's working directory. It checks for collisions and out-of-range
+slots and prints `ok` on success.
 
 ```bash
-cd out/Widgets_31016_Chm01_MultiplyShiftRX_And
-cargo test --release
+cargo run --release --bin rust_test --manifest-path out/Sample_Chm01_XorShiftMultiplyRX_And/Cargo.toml
 ```
+
+### SystemVerilog
+
+The sample's `.sv` file implements two ROM banks. With `CHECK_KEY=1`, the
+pipeline compares the stored key before reporting a hit. Observe `valid_out`
+and `hit_out` before consuming `index_out`. Its `LATENCY_CYCLES` constant
+counts clocks after the sampling edge.
 
 :::
 
-## Bulk creation (`PerfectHashBulkCreate` / `ph bulk-create`)
+## Bulk creation {#bulk-creation-perfecthashbulkcreate-ph-bulk-create}
 
-To solve an entire directory of `.keys` files in one pass and collect consolidated CSV telemetry:
+Use a directory with one `.keys` file per table. This example sets the same
+128-attempt budget for every table.
 
 ```bash
-PerfectHashBulkCreate "$PWD/keys" "$PWD/out" \
-  Chm01 XorShiftMultiplyRX And 1 \
-  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=128 --SkipTestAfterCreate
+mkdir -p bulk-out
+ph bulk-create "$PWD/keys" "$PWD/bulk-out" \
+  --hash-function XorShiftMultiplyRX --fast-range \
+  --maximum-concurrency 1 --max-solve-attempts 128
 ```
 
-Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` when filtering large corpus sweeps.
+To process `.txt` files instead, add `--text-keys` (`--TextKeys` in
+`PerfectHashBulkCreate`). Check each CSV row for `TableCreateResult` equal to
+`S_OK`, even on a successful bulk exit. The native flags
+`--OmitCsvRowIfTableCreateFailed` and `--OmitCsvRowIfTableCreateSucceeded`
+filter rows for large corpus sweeps.
