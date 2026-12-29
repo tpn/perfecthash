@@ -266,15 +266,15 @@ PhNearSlab(
         }
         if (Lower) {
             //
-            // A query one byte below the region would see just the
-            // last page. Step back far enough for the single-slab case.
+            // VirtualQuery reports free space from the queried page
+            // upwards. Visit each possible aligned allocation start.
             //
 
             Cursor = (ULONG_PTR)Region.BaseAddress;
-            if (Cursor <= PhSlabBytes(PH_SLOTS)) {
+            if (!Cursor) {
                 break;
             }
-            Cursor = (Cursor - PhSlabBytes(PH_SLOTS)) & ~(ULONG_PTR)65535;
+            Cursor = (Cursor - 1) & ~(ULONG_PTR)65535;
         } else {
             Cursor = End;
         }
@@ -1490,6 +1490,8 @@ PhFreePatches(
 
     PhFreeCodeIndex(&PhSlabIndex);
     PhFreeCodeIndex(&PhPadIndex);
+    PhRecent = NULL;
+    PhSlabCapacity = PH_SLOTS;
     while (PhSlabs) {
         Slab = PhSlabs;
         PhSlabs = Slab->Next;
@@ -1502,4 +1504,7 @@ PhFreePatches(
     }
     free(PhPatches);
     free(PhSuspended);
+    PhPatches = NULL;
+    PhSuspended = NULL;
+    PhPatchCount = 0;
 }

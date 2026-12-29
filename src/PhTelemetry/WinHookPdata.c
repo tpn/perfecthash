@@ -9,7 +9,7 @@ Module Name:
 
 Abstract:
 
-    MultiplyShiftR bucket pilots for fixed sets of unwind RVAs, slab
+    XorShiftMultiplyRX bucket pilots for fixed sets of unwind RVAs, slab
     granules and hotpatch lines. Only the builders use the C runtime.
 
 --*/
@@ -20,6 +20,8 @@ Abstract:
 #include <string.h>
 
 #define PH_MAX_BUCKET 32
+#define PH_SEED_ATTEMPTS 32
+#define PH_PILOT_ATTEMPTS 4096
 #define PH_MAX_KEYS (1u << 28)
 
 typedef struct _PH_BUCKET {
@@ -28,31 +30,25 @@ typedef struct _PH_BUCKET {
     uint32_t Next;
 } PH_BUCKET, *PPH_BUCKET;
 
+//
+// Use the scalar XorShiftMultiplyRX family at both levels. Derive a
+// nonzero distance from each seed so aligned keys and high address bits
+// participate in the fold before the odd multiply. Retain all 64 bits
+// until selecting the high bucket or slot bits.
+//
+
 static
 uint32_t
-PhMultiplyShiftR(
+PhXorShiftMultiplyRX(
     _In_ uint64_t Key,
     _In_ uint64_t Seed,
     _In_ uint32_t Shift
     )
 {
-    return (uint32_t)((Key * Seed) >> Shift);
-}
+    uint32_t XorShift = 1 + (uint32_t)((Seed >> 36) & 31);
+    uint64_t Folded = Key ^ (Key >> XorShift);
 
-static
-uint32_t
-PhPilotSlot(
-    _In_ uint64_t Key,
-    _In_ uint64_t Pilot,
-    _In_ uint32_t Shift
-    )
-{
-    //
-    // Also permute the output so even key zero can move between trials.
-    //
-
-    return PhMultiplyShiftR(Key, Pilot, Shift) ^
-           (uint32_t)((Pilot << 32) >> Shift);
+    return (uint32_t)((Folded * (Seed | 1)) >> Shift);
 }
 
 uint32_t
@@ -68,8 +64,9 @@ PhLookupPilot(
     if (!Table->Pilots) {
         return UINT32_MAX;
     }
-    Bucket = PhMultiplyShiftR(Key, Table->Seed, Table->BucketShift);
-    Slot = PhPilotSlot(Key, Table->Pilots[Bucket], Table->SlotShift);
+    Bucket = PhXorShiftMultiplyRX(Key, Table->Seed, Table->BucketShift);
+    Slot = PhXorShiftMultiplyRX(Key, Table->Pilots[Bucket],
+                                Table->SlotShift);
     Ordinal = Table->Slots[Slot];
     if (Ordinal == UINT32_MAX || Table->Keys[Ordinal] != Key) {
         return UINT32_MAX;
@@ -118,8 +115,20 @@ PhPlaceKeys(
     memset(Buckets, 0, BucketCount * sizeof(*Buckets));
     memset(Heads, 0xff, sizeof(Heads));
     for (Index = 0; Index < Count; Index++) {
-        Id = PhMultiplyShiftR(Table->Keys[Index], Table->Seed,
-                              Table->BucketShift);
+        //
+        // Zero hashes to slot zero under every pilot. Claim it before
+        // any bucket can place another key there.
+        //
+
+        if (!Table->Keys[Index]) {
+            if (Table->Slots[0] != UINT32_MAX) {
+                return 0;
+            }
+            Table->Slots[0] = Index;
+            continue;
+        }
+        Id = PhXorShiftMultiplyRX(Table->Keys[Index], Table->Seed,
+                                  Table->BucketShift);
         Bucket = &Buckets[Id];
         if (++Bucket->Count > PH_MAX_BUCKET) {
             return 0;
@@ -135,12 +144,12 @@ PhPlaceKeys(
     for (Size = PH_MAX_BUCKET; Size; Size--) {
         for (Id = Heads[Size]; Id != UINT32_MAX; Id = Buckets[Id].Next) {
             Pilot = Table->Seed;
-            for (Attempt = 0; Attempt < 512; Attempt++) {
+            for (Attempt = 0; Attempt < PH_PILOT_ATTEMPTS; Attempt++) {
                 Pilot += UINT64_C(0x9e3779b97f4a7c16);
                 Index = Buckets[Id].Head;
                 for (Used = 0; Used < Size; Used++) {
-                    Slot = PhPilotSlot(Table->Keys[Index], Pilot,
-                                       Table->SlotShift);
+                    Slot = PhXorShiftMultiplyRX(Table->Keys[Index], Pilot,
+                                                Table->SlotShift);
                     if (Table->Slots[Slot] != UINT32_MAX) {
                         break;
                     }
@@ -155,7 +164,7 @@ PhPlaceKeys(
                     Table->Slots[Taken[--Used]] = UINT32_MAX;
                 }
             }
-            if (Attempt == 512) {
+            if (Attempt == PH_PILOT_ATTEMPTS) {
                 return 0;
             }
             Table->Pilots[Id] = Pilot;
@@ -189,7 +198,7 @@ PhSolvePilot(
     Buckets = malloc((Slots / 2) * sizeof(*Buckets));
     Next = malloc(Count * sizeof(*Next));
     if (Table->Pilots && Table->Slots && Buckets && Next) {
-        for (Attempt = 0; Attempt < 8; Attempt++) {
+        for (Attempt = 0; Attempt < PH_SEED_ATTEMPTS; Attempt++) {
             Table->Seed = UINT64_C(0xd6e8feb86659fd93) +
                           Attempt * UINT64_C(0xa0761d6478bd642e);
             memset(Table->Slots, 0xff, Slots * sizeof(*Table->Slots));

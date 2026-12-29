@@ -9,7 +9,7 @@ Module Name:
 
 Abstract:
 
-    Compare the agent's portable indexes with known extents in synthetic
+    Compare the XorShiftMultiplyRX indexes with known extents in synthetic
     PE32+ images and with a set of virtual addresses. No code is executed
     from the images or the indexed ranges.
 
@@ -74,6 +74,68 @@ TestPilot(
     Keys[1] = Keys[0];
     CHECK(!PhBuildPilot(&Table, Keys, 2));
     PhFreePilot(&Table);
+    free(Keys);
+    return 0;
+}
+
+//
+// Recompute both levels independently of the lookup routine. First use
+// a dense set of 64 KiB aligned RVAs, then repeat the same low RVAs
+// with differences confined to high address bits, including bit 63.
+//
+
+static
+int
+TestXorShiftMultiplyRX(
+    void
+    )
+{
+    PH_PILOT_TABLE Table = { 0 };
+    uint64_t *Keys;
+    uint64_t Key;
+    uint64_t Seed;
+    uint64_t Folded;
+    uint32_t Pass;
+    uint32_t Index;
+    uint32_t Bucket;
+    uint32_t Slot;
+    uint32_t Distances;
+
+    Keys = malloc(KEY_COUNT * sizeof(*Keys));
+    CHECK(Keys);
+    for (Pass = 0; Pass < 2; Pass++) {
+        for (Index = 0; Index < KEY_COUNT; Index++) {
+            Key = (uint64_t)Index << 16;
+            if (Pass) {
+                Key = ((uint64_t)(Index / 32) << 16) |
+                      (UINT64_C(1) << (32 + Index % 32));
+            }
+            Keys[Index] = Key;
+        }
+        CHECK(PhBuildPilot(&Table, Keys, KEY_COUNT));
+        Seed = Table.Seed;
+        CHECK(Seed & 1);
+        Distances = 0;
+        for (Index = 0; Index < KEY_COUNT; Index++) {
+            uint64_t Pilot;
+            uint32_t Bits;
+
+            Key = Keys[Index];
+            Folded = Key ^ (Key >> (1 + ((Seed >> 36) & 31)));
+            Bucket = (uint32_t)((Folded * Seed) >> Table.BucketShift);
+            Pilot = Table.Pilots[Bucket];
+            CHECK(!Key || (Pilot & 1));
+            Bits = (uint32_t)(Pilot >> 36) & 31;
+            Distances |= 1u << Bits;
+            Folded = Key ^ (Key >> (1 + Bits));
+            Slot = (uint32_t)((Folded * (Pilot | 1)) >> Table.SlotShift);
+            CHECK(Table.Slots[Slot] == Index);
+            CHECK(PhLookupPilot(&Table, Key) == Index);
+            CHECK(PhLookupPilot(&Table, Key | 1) == UINT32_MAX);
+        }
+        CHECK(Distances & (Distances - 1));
+        PhFreePilot(&Table);
+    }
     free(Keys);
     return 0;
 }
@@ -382,6 +444,7 @@ main(
     )
 {
     CHECK(!TestPilot());
+    CHECK(!TestXorShiftMultiplyRX());
     CHECK(!TestX64());
     CHECK(!TestArm64(0, 0));
     CHECK(!TestArm64(1, PREFERRED));

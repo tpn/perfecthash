@@ -9,8 +9,9 @@ Module Name:
 
 Abstract:
 
-    Private, portable unwind and hook address indexes. Builders return
-    nonzero on success. No allocation or synchronization during lookup.
+    Portable XorShiftMultiplyRX indexes for unwind and hook addresses.
+    Builders return nonzero on success. No allocation or synchronization
+    during lookup.
 
 --*/
 
@@ -27,6 +28,12 @@ Abstract:
 #define _In_reads_(Count)
 #define _In_reads_bytes_(Size)
 #endif
+
+//
+// Each multiplier encodes its own XOR distance in bits 36..40 plus
+// one. Seed selects the bucket, Pilots[Bucket] selects the slot.
+// Keys[Slots[Slot]] must match the entire input, even for ASLR deltas.
+//
 
 typedef struct _PH_PILOT_TABLE {
     uint64_t Seed;
