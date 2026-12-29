@@ -388,8 +388,7 @@ mjx-container[display="true"],
 }
 
 @media (max-width: 640px) {
-  main.content > table.table,
-  main.content section > table.table {
+  main.content table.table:not(figure.quarto-float-tbl table):not(.callout-body table):not(.ph-table-scroll > table) {
     display: block;
     max-width: 100%;
     overflow-x: auto;

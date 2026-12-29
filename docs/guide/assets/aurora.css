@@ -365,9 +365,16 @@ main div.sourceCode pre, main pre code { background:transparent; color:var(--cod
 
 /* Frosted gradient header tables on inner docs pages (never clip text) */
 main figure.quarto-float-tbl > div[aria-describedby],
-main .callout-body {
+main .callout-body,
+main .ph-table-scroll {
   max-width:100%;
   overflow-x:auto;
+}
+main .ph-table-scroll {
+  margin-bottom:1rem;
+}
+main .ph-table-scroll > table.table {
+  margin-bottom:0;
 }
 main table.table {
   display:table;
@@ -393,6 +400,9 @@ main table.table code:not(.sourceCode) {
   overflow-wrap:break-word;
   box-decoration-break:clone;
   -webkit-box-decoration-break:clone;
+}
+main table.table:not(figure.quarto-float-tbl table):not(.callout-body table):not(.ph-table-scroll > table) :is(th, td, code:not(.sourceCode)) {
+  overflow-wrap:anywhere;
 }
 main table.table thead tr {
   background:linear-gradient(92deg, rgba(43,248,255,.16) 0%, rgba(59,130,246,.17) 52%, rgba(168,85,247,.19) 100%);
