@@ -1,0 +1,524 @@
+# C API: Generated Tables and the Core COM ABI {#sec-api-c-compiled-and-com}
+
+This chapter covers the two oldest C surfaces in the project. They sit at opposite ends of a table's life.
+
+| Surface | Header | What it is | Reach for it when |
+|---|---|---|---|
+| [Generated C table](#sec-compiled) | `CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h` | The contract that every offline-generated C table implements. The table is plain C with its data baked in. | The key set is known at build time and the shipped binary must not depend on the PerfectHash library. |
+| [Core COM ABI](#sec-com) | `PerfectHash.h` | The component interfaces the library itself is built from: class factory, context, keys, table, online, JIT. | You are writing a tool, a binding or a test that needs something the opaque-handle headers do not expose. |
+
+: The two surfaces in this chapter. {#tbl-compiled-com-overview}
+
+Application code that builds tables at run time should start with [`PerfectHashOnlineJit.h`](../c-online-jit/index.qmd#sec-api-c-online-jit). It wraps the COM ABI behind stable opaque handles and `<stdint.h>` types.
+
+## Generated C tables {#sec-compiled}
+
+`PerfectHashCreate` and `PerfectHashBulkCreate` solve a key file and write a C library for it: a header, an index routine specialized to the winning hash function, and the table data as constant arrays. [Offline CLI and generated artifacts](../../user-guide/offline-codegen/index.qmd#sec-offline-codegen) covers the command line and the file list. This section covers what the generated code promises to callers.
+
+Each generated `<Base>.h` includes `CompiledPerfectHash.h`, which declares the function shapes, and `CompiledPerfectHashMacroGlue.h`, which pastes the table name into every symbol. `<Base>` is the table name, for example `Widgets_31016_Chm01_MultiplyShiftRX_And`.
+
+### Types {#sec-compiled-types}
+
+The generated types header defines five scalar types before it includes the shared headers. They vary per table.
+
+| Type | Meaning |
+|---|---|
+| `CPHKEY` | The original key type, as the caller supplies it. |
+| `CPHDKEY` | The working key type after downsizing. Equal to `CPHKEY` when no downsizing occurred. |
+| `CPHVALUE` | The element type of the values array. |
+| `CPHINDEX` | The index type that `Index` returns. |
+| `CPHSEED` | The seed type. |
+
+: Per-table scalar types. `CPHKEY32`, `CPHKEY64` and their siblings are fixed-width aliases. {#tbl-compiled-types}
+
+### Routines {#sec-compiled-routines}
+
+`CompiledPerfectHash.h` declares one function type per routine. The generated library defines a function of each type, named `CompiledPerfectHash_<Base>_<Routine>`.
+
+| Function type | Generated name suffix | Signature | Contract |
+|---|---|---|---|
+| `COMPILED_PERFECT_HASH_TABLE_INDEX` | `_Index` | `CPHINDEX (CPHKEY Key)` | Returns the unique index of a member. The result is undefined for a key that was not in the build set. |
+| `COMPILED_PERFECT_HASH_TABLE_LOOKUP` | `_Lookup` | `CPHVALUE (CPHKEY Key)` | Returns `TableValues[Index(Key)]`. Zero if nothing was inserted. |
+| `COMPILED_PERFECT_HASH_TABLE_INSERT` | `_Insert` | `CPHVALUE (CPHKEY Key, CPHVALUE Value)` | Stores `Value` and returns the previous value. |
+| `COMPILED_PERFECT_HASH_TABLE_DELETE` | `_Delete` | `CPHVALUE (CPHKEY Key)` | Stores zero and returns the previous value. |
+| `COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT` | `_InterlockedIncrement` | `CPHVALUE (CPHKEY Key)` | Atomically adds one to the value and returns the new value. |
+| (same type) | `_Increment` | `CPHVALUE (CPHKEY Key)` | Adds one without atomicity. One writer only. |
+| `TEST_COMPILED_PERFECT_HASH_TABLE` | `TestCompiledPerfectHashTable_<Base>` | `ULONG (BOOLEAN DebugBreakOnFailure)` | Runs the table's self test over its keys. Returns the number of failed checks. |
+| `BENCHMARK_FULL_COMPILED_PERFECT_HASH_TABLE` | `BenchmarkFullCompiledPerfectHashTable_<Base>` | `ULONG (ULONG Seconds)` | Benchmarks insert, lookup and delete over all keys. Returns a cycle count. |
+| `BENCHMARK_INDEX_COMPILED_PERFECT_HASH_TABLE` | `BenchmarkIndexCompiledPerfectHashTable_<Base>` | `ULONG (ULONG Seconds)` | Benchmarks `Index` alone. Returns a cycle count. |
+
+: Generated routines. Each also has a pointer typedef with a `P` prefix. {#tbl-compiled-routines}
+
+`Lookup`, `Insert`, `Delete` and the increments are unchecked, like `Index`. Called with a nonmember, they read or write the slot of whichever member that key aliases. The table has one values array, shared by every caller in the process. `Insert`, `Delete` and `Increment` are not synchronized.
+
+When the keys are compiled in (`CPH_HAS_KEYS`), three checked routines share the `Index` signature:
+
+| Suffix | Method | Miss |
+|---|---|---|
+| `_IndexBsearch` | Binary search over the sorted keys. When the key order was not verified, it computes `Index` and compares the stored key. | `(CPHINDEX)-1` |
+| `_IndexBsearchBranchless` | Branch-free binary search. | `(CPHINDEX)-1` |
+| `_IndexLinear` | Linear scan. | `(CPHINDEX)-1` |
+
+: Checked routines available with embedded keys. They double as baselines for benchmarks. {#tbl-compiled-checked}
+
+Search-based increment routines return zero and write nothing on a miss.
+
+On Windows x64 the non-atomic increment can use per-thread counter blocks. `COMPILED_PERFECT_HASH_CONFIGURE_THREAD_COUNTERS` takes `(Buffer, StrideInBytes, Count)`. `Count` must be a power of two and the buffer 64-byte aligned. `(NULL, 0, 0)` detaches the counters.
+
+### Data and constants {#sec-compiled-data}
+
+The glue header derives every data symbol from two macros that the generated header sets: `CPH_TABLENAME` (`<Base>`) and `CPH_TABLENAME_UPPER` (the same name in upper case, written `<UPPER>` below).
+
+| Symbol | Meaning |
+|---|---|
+| `<Base>_TableData` | The assigned array that `Index` reads. |
+| `<Base>_TableValues` | The values array. Absent with `--IndexOnly`. |
+| `<Base>_Keys` | The original keys. Absent with `--DoNotIncludeKeysInCompiledDll`. |
+| `<Base>_Seeds`, `<Base>_NumberOfSeeds`, `<Base>_HashMask`, `<Base>_IndexMask` | Seeds and masks as `extern const` data. |
+| `<UPPER>_SEED1` through `<UPPER>_SEED8` | Seeds as compile-time constants. Byte and word slices such as `<UPPER>_SEED3_BYTE1` hold shift counts. |
+| `<UPPER>_HASH_MASK`, `<UPPER>_INDEX_MASK` | Masks as compile-time constants. |
+| `<UPPER>_BANK1_ELEMENTS`, `<UPPER>_BANK2_ELEMENTS` | FastRange bank sizes. |
+| `<UPPER>_NUMBER_OF_KEYS` | Key count. |
+| `<UPPER>_DOWNSIZE_KEY(Key)` | Bit extraction for downsized 64-bit keys. Identity otherwise. |
+
+: Generated data and constants. {#tbl-compiled-data}
+
+Inside the generated sources, short aliases (`SEED1`, `HASH_MASK`, `INDEX_MASK`, `TABLE_DATA`, `TABLE_VALUES`, `KEYS`, `NUMBER_OF_KEYS`, `DOWNSIZE_KEY`) expand to the table's own symbols. That is how one index routine source serves every table that uses the same hash function. A `MultiplyShiftR` index is five lines:
+
+```c
+DownsizedKey = DOWNSIZE_KEY(Key);
+Vertex1 = (DownsizedKey * SEED1) >> SEED3_BYTE1;
+Vertex2 = (DownsizedKey * SEED2) >> SEED3_BYTE2;
+Index = (CPHINDEX)((TABLE_DATA[Vertex1 & HASH_MASK] +
+                    TABLE_DATA[Vertex2 & HASH_MASK]) & INDEX_MASK);
+```
+
+### Configuration macros {#sec-compiled-macros}
+
+| Macro | Who sets it | Effect |
+|---|---|---|
+| `CPH_INDEX_ONLY` | Caller, or the generator in [index-only mode]{.ph-term-tip data-ph-tip="index-only"} (`--IndexOnly`) | Declare only the `Index` routines, the self test and the index benchmark. No values array. |
+| `CPH_HAS_KEYS` | Generator | Keys are compiled in. Enables the checked routines. |
+| `CPH_INLINE_ROUTINES` | Generated inline and unity sources | Define the routines as `FORCEINLINE` with an `Inline` suffix (`_IndexInline`) so a hot loop pays no call. |
+| `COMPILED_PERFECT_HASH_DLL_BUILD`, `COMPILED_PERFECT_HASH_EXE_BUILD` | Build system | Select `__declspec(dllexport)`, `dllimport` or nothing for `CPHAPI`. |
+| `CPHCALLTYPE` | Header | `__stdcall` on Windows, empty elsewhere. |
+
+: Configuration macros. {#tbl-compiled-macros}
+
+### Portable intrinsics {#sec-compiled-intrinsics}
+
+`CompiledPerfectHash.h` maps a small set of bit operations to the best instruction the target has, with C fallbacks. Generated index routines use only these names.
+
+| Macro | x86-64 | ARM64 | Fallback |
+|---|---|---|---|
+| `RotateRight32`, `RotateLeft32`, `RotateRight64`, `RotateLeft64` | `_rotr`, `_rotl`, `_rotr64`, `_rotl64` | The same intrinsics with MSVC | `RotateRight32_C`, `RotateLeft32_C`, `RotateRight64_C`, `RotateLeft64_C` |
+| `ExtractBits64` | `_pext_u64` (needs BMI2 on Linux and macOS builds) | `svbext_n_u64` when SVE2 BitPerm is enabled | `ExtractBits64_C` |
+| `Crc32u32` | `_mm_crc32_u32` (needs SSE4.2 on Linux and macOS builds) | `__crc32cw` | `Crc32u32_C` |
+
+: Intrinsic mapping. {#tbl-compiled-intrinsics}
+
+Downsized 64-bit tables call `ExtractBits64` on every lookup. Compile them with BMI2 enabled (`-mbmi2` or a matching `-march`) on x86-64. The C fallback is correct and much slower. See [PEXT]{.ph-term-tip data-ph-tip="pext"}.
+
+### Limits {#sec-compiled-limits}
+
+A generated table is fixed. Changing one key means generating again. `Index` gives no membership answer. Use `IndexBsearch`, or keep the keys in index order and compare, when nonmembers can arrive.
+
+The values array is one mutable global per table. For read-only payloads, prefer `--IndexOnly` and index your own `const` array.
+
+The header-only C++17, Rust and SystemVerilog outputs are separate generated files with their own contracts. See [consuming generated language targets](../../user-guide/offline-codegen/index.qmd#sec-offline-codegen) and the [Rust reference](../rust/index.qmd#sec-rust-offline).
+
+### Example: call a generated table {#sec-compiled-example}
+
+Generate an index-only table, then compile its sources with your own. The generated directory also contains a CMake project that builds the same sources as a library.
+
+```bash
+PerfectHashCreate "$PWD/widgets.keys" "$PWD/out" \
+  Chm01 MultiplyShiftRX And 1 --IndexOnly
+```
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+#include "Widgets_31016_Chm01_MultiplyShiftRX_And.h"
+
+//
+// One payload per key, in index order.  Filled at startup or generated.
+//
+
+static const char *WidgetNames[WIDGETS_31016_CHM01_MULTIPLYSHIFTRX_AND_NUMBER_OF_KEYS];
+
+const char *
+WidgetName(uint32_t Key)
+{
+    CPHINDEX Index;
+
+    //
+    // Checked: (CPHINDEX)-1 for a key that is not in the table.
+    //
+
+    Index = CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_IndexBsearch(Key);
+    if (Index == (CPHINDEX)-1) {
+        return NULL;
+    }
+    return WidgetNames[Index];
+}
+
+uint32_t
+WidgetSlot(uint32_t Key)
+{
+    //
+    // Unchecked: valid only when Key is known to be a member.
+    //
+
+    return CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+}
+
+int
+main(void)
+{
+    //
+    // The generated self test walks every key and returns the number
+    // of failures.
+    //
+
+    unsigned long Failures =
+        TestCompiledPerfectHashTable_Widgets_31016_Chm01_MultiplyShiftRX_And(0);
+
+    printf("%lu failures\n", Failures);
+    return Failures != 0;
+}
+```
+
+Compile `<Base>.c`, `<Base>_TableData.c` and `<Base>_Keys.c` with this file, and add the table directory and its parent to the include path. The table name embeds the key count, so the symbol names above change when the key file does. Wrap them in one translation unit, as `WidgetName` and `WidgetSlot` do, so the rest of the program does not see them.
+
+## Core COM ABI {#sec-com}
+
+`PerfectHash.h` declares the library's native interface: reference-counted components reached through tables of function pointers. Every other surface in this guide is built on it. The style follows [Cutler Normal Form]{.ph-term-tip data-ph-tip="cutler-normal-form"} with Windows types (`ULONG`, `HRESULT`, `PVOID`) and full [SAL annotations]{.ph-term-tip data-ph-tip="sal-annotations"}. On Linux and macOS, the [compatibility layer]{.ph-term-tip data-ph-tip="perfecthash-compat"} supplies those types.
+
+Use it with these costs in mind:
+
+- The header is large and pulls Windows-style names into your translation unit.
+- Structures and vtable layouts track the library source. The header carries no ABI version constant comparable to `PH_ONLINE_JIT_HASH_ABI_VERSION`. Build the caller and the library from the same revision.
+- `PERFECT_HASH_TABLE` and several other components are incomplete types to external code. You can hold pointers to them. To call a method you need the vtable pointer, which is the first field of every component.
+
+### Object model {#sec-com-model}
+
+Each component is a struct whose first member is `Vtbl`, a pointer to its [vtable]{.ph-term-tip data-ph-tip="com-vtbl"}. Call a method by passing the object as the first argument:
+
+```c
+Result = Object->Vtbl->Method(Object, ...);
+```
+
+Every vtable begins with the same five entries:
+
+| Slot | Method | Purpose |
+|---|---|---|
+| 0 | `QueryInterface(Object, REFIID, PVOID *Interface)` | Ask the object for another interface. A success adds a reference. |
+| 1 | `AddRef(Object)` | Add a reference. Returns the new count. |
+| 2 | `Release(Object)` | Drop a reference. The object is destroyed at zero. |
+| 3 | `CreateInstance(Object, UnknownOuter, REFIID, PVOID *Interface)` | Create another component. Any component can act as a factory. |
+| 4 | `LockServer(Object, BOOL Lock)` | Class-factory lock count. |
+
+: The common vtable header. {#tbl-com-header}
+
+Every pointer returned by `CreateInstance`, `QueryInterface` or an out-parameter such as `CreateTableFromKeys(..., &Table)` owns one reference. Call `Release` exactly once for each. Each interface has an `IID_PERFECT_HASH_<NAME>` constant. `REFIID` is a pointer in C (`&IID_PERFECT_HASH_ONLINE`) and a reference in C++ on Windows.
+
+Methods return `HRESULT`. Test with `FAILED(Result)` and `SUCCEEDED(Result)`. This ABI returns informational `PH_I_*` codes unchanged, and those are positive. The online headers promote them to failures. Here the caller decides. [Status and error codes](../errors/index.qmd#sec-errors-hresult-layout) explains the [facility]{.ph-term-tip data-ph-tip="facility-itf"} and severity bits.
+
+A table's read methods (`Index`, `Lookup`, the hash methods) can run concurrently on a stable table. `Create` and `Compile` take the table's lock without waiting and return `PH_E_TABLE_LOCKED` (`0xE0040223`) when it is held. Serialize `Create`, `Load` and `Compile` on one table object, and finish lookups before a compile. `Insert` and `Delete` are not synchronized.
+
+### Bootstrap {#sec-com-bootstrap}
+
+```c
+FORCEINLINE
+HRESULT
+PerfectHashBootstrap(
+    _Out_ PICLASSFACTORY *ClassFactoryPointer,
+    _Out_ PPERFECT_HASH_PRINT_ERROR *PrintErrorPointer,
+    _Out_ PPERFECT_HASH_PRINT_MESSAGE *PrintMessagePointer,
+    _Out_ HMODULE *ModulePointer
+    );
+```
+
+`PerfectHashBootstrap` is an inline helper that returns the class factory, the one object from which every other component is created.
+
+| Platform | What it does | Cleanup |
+|---|---|---|
+| Windows | Loads `PerfectHash.dll` with `LoadLibraryA` and resolves `PerfectHashDllGetClassObject`, `PerfectHashPrintError` and `PerfectHashPrintMessage`. Returns `E_FAIL` when the load fails and `E_UNEXPECTED` when a symbol is missing. | Release the factory, then `FreeLibrary(*ModulePointer)`. |
+| Linux, macOS | Calls the linked `PerfectHashDllGetClassObject` directly. `*ModulePointer` is `NULL`. | Release the factory. |
+
+: Bootstrap behavior. {#tbl-com-bootstrap}
+
+The class ID is `CLSID_PERFECT_HASH` (`402045FD-72F4-4A05-902E-D22B7C1877B4`). The exported entry point has the standard shape `PerfectHashDllGetClassObject(REFCLSID, REFIID, LPVOID *)`. The two print pointers format an `HRESULT` to the console. The `PH_ERROR(Name, Result)` macro wraps the first with the current function, file and line.
+
+Create a component from the factory:
+
+```c
+Result = ClassFactory->Vtbl->CreateInstance(ClassFactory,
+                                            NULL,
+                                            &IID_PERFECT_HASH_CONTEXT,
+                                            (PVOID *)&Context);
+```
+
+### Interfaces {#sec-com-interfaces}
+
+| Interface | IID | Role |
+|---|---|---|
+| `ICLASSFACTORY` | `IID_PERFECT_HASH_ICLASSFACTORY` | Creates every other component. |
+| `PERFECT_HASH_CONTEXT` | `IID_PERFECT_HASH_CONTEXT` | Solver thread pools and the file-based create pipelines. |
+| `PERFECT_HASH_KEYS` | `IID_PERFECT_HASH_KEYS` | A loaded, memory-mapped key file. |
+| `PERFECT_HASH_TABLE` | `IID_PERFECT_HASH_TABLE` | A created or loaded table. |
+| `PERFECT_HASH_ONLINE` | `IID_PERFECT_HASH_ONLINE` | Builds and compiles tables from keys in memory, with no file I/O. |
+| `PERFECT_HASH_TABLE_JIT_INTERFACE` | `IID_PERFECT_HASH_TABLE_JIT_INTERFACE` | Native index entry points of a compiled table. |
+| `PERFECT_HASH_TABLE_HASH_JIT_INTERFACE` | `IID_PERFECT_HASH_TABLE_HASH_JIT_INTERFACE` | Native hash routines bound to caller-supplied seeds. |
+
+: Principal interfaces. `PERFECT_HASH_INTERFACE_ID` enumerates all of them. {#tbl-com-interfaces}
+
+#### `PERFECT_HASH_CONTEXT` {#sec-com-context}
+
+The context drives the offline pipeline. The command-line programs are thin shells over it.
+
+| Method | Purpose |
+|---|---|
+| `SetMaximumConcurrency(Context, ULONG)`, `GetMaximumConcurrency(Context, PULONG)` | Solver thread count. |
+| `SetBaseOutputDirectory`, `GetBaseOutputDirectory` | Where generated files go. |
+| `TableCreate(Context, KeysPath, BaseOutputDirectory, AlgorithmId, HashFunctionId, MaskFunctionId, ContextTableCreateFlags, KeysLoadFlags, TableCreateFlags, TableCompileFlags, TableCreateParameters)` | Solve one key file and write its outputs. |
+| `BulkCreate(Context, KeysDirectory, BaseOutputDirectory, ...)` | The same for every key file in a directory. |
+| `TableCreateArgvW`, `BulkCreateArgvW` | Parse a wide-character command line and run it. |
+| `TableCreateArgvA`, `BulkCreateArgvA` | The same for `char` arguments. Present on Linux and macOS only. |
+| `ExtractTableCreateArgsFromArgvW`, `ExtractBulkCreateArgsFromArgvW` | Parse a command line into the typed arguments without running it. |
+
+: Context methods. Paths are `PCUNICODE_STRING`. {#tbl-com-context}
+
+`PerfectHashCreate` is this sequence: bootstrap, create a context, call `TableCreateArgvA` (or `TableCreateArgvW` on Windows), print usage with `PH_USAGE()` on `PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS`, release.
+
+#### `PERFECT_HASH_KEYS` {#sec-com-keys}
+
+| Method | Purpose |
+|---|---|
+| `Load(Keys, LoadFlags, Path, KeySizeInBytes)` | Map a key file. `LoadFlags` is optional. |
+| `GetFlags(Keys, SizeOfFlags, Flags)` | Report `PERFECT_HASH_KEYS_FLAGS`: `KeysDataUsesLargePages`, `Linear`, `DownsizingOccurred`, `KeyArrayIsHeapAllocated`. |
+| `GetAddress(Keys, PVOID *BaseAddress, PULARGE_INTEGER NumberOfElements)` | Borrow the mapped key array. |
+| `GetBitmap`, `GetFile` | Key bitmap statistics and the backing file object. |
+
+: Keys methods. {#tbl-com-keys}
+
+#### `PERFECT_HASH_TABLE` {#sec-com-table}
+
+| Method | Purpose |
+|---|---|
+| `Create(Table, Context, AlgorithmId, HashFunctionId, MaskFunctionId, Keys, TableCreateFlags, TableCreateParameters)` | Solve `Keys` into this table. The last two arguments are optional. |
+| `Load(Table, LoadFlags, Path, Keys)` | Map a table file written earlier, with its info stream. Keep both files unchanged until every reader releases the table. |
+| `Compile(Table, CompileFlags, CpuArchId)` | Compile the table for `CpuArchId`. With `CompileFlags.Jit` set, generate native lookup code in memory. `CompileFlags` is optional. |
+| `Test(Table, Keys, DebugBreakOnFailure)` | Verify that every key maps to a unique index. |
+| `Index(Table, ULONG Key, PULONG Index)` | Unchecked index. |
+| `Lookup(Table, Key, PULONG Value)`, `Insert(Table, Key, Value, PULONG PreviousValue)`, `Delete(Table, Key, PULONG PreviousValue)` | The table's values array, indexed by `Index(Key)`. `PreviousValue` is optional. |
+| `Hash`, `MaskHash`, `MaskIndex`, `SeededHash`, `HashEx`, `SeededHashEx`, `SeededHash16Ex` | The stages of `Index`, exposed individually. |
+| `FastIndex`, `SlowIndex` | The specialized and the generic index routine. |
+| `GetFlags(Table, SizeOfFlags, Flags)` | Report `PERFECT_HASH_TABLE_FLAGS`. |
+| `GetAlgorithmName`, `GetHashFunctionName`, `GetMaskFunctionName`, `GetFile` | Names and the backing file object. |
+
+: Table methods. {#tbl-com-table}
+
+`PERFECT_HASH_TABLE_FLAGS` is where page residency and code-path facts are reported: `Created`, `Loaded`, `TableDataUsesLargePages`, `ValuesArrayUsesLargePages`, `VertexPairsArrayUsesLargePages`, `UsedAvx2HashFunction`, `UsedAvx512HashFunction`, `UsedAvx2MemoryCoverageFunction`, `UsedNeonHashFunction`, `UsedJitHashFunction`, `JitEnabled` and the `AssignedElementSizeInBits` field. On Linux, `TableDataUsesLargePages` can report accepted transparent-huge-page advice. Confirm residency in `/proc/self/smaps`.
+
+Algorithm, hash and mask arguments use the `PERFECT_HASH_ALGORITHM_ID`, `PERFECT_HASH_HASH_FUNCTION_ID` and `PERFECT_HASH_MASK_FUNCTION_ID` enums, for example `PerfectHashChm01AlgorithmId`, `PerfectHashHashMultiplyShiftRFunctionId` and `PerfectHashAndMaskFunctionId`. These numberings differ from `PH_ONLINE_JIT_HASH_FUNCTION`.
+
+#### `PERFECT_HASH_ONLINE` {#sec-com-online}
+
+| Method | Purpose |
+|---|---|
+| `CreateTableFromKeys(Online, AlgorithmId, HashFunctionId, MaskFunctionId, KeySizeInBytes, NumberOfKeys, Keys, KeysLoadFlags, TableCreateFlags, TableCreateParameters, &Table)` | Build a table from an in-memory key array. The three flag and parameter pointers are optional. |
+| `CompileTable(Online, Table, CompileFlags)` | JIT the table. |
+
+: Online methods. The inline helpers `PerfectHashOnlineCreateTableFromSortedKeys` and `PerfectHashOnlineCreateTableFromUnsortedKeys` fill in the key-order flag. {#tbl-com-online}
+
+`PerfectHashOnlineJit.h` is a wrapper over this interface. Its `PhOnlineCreateRawTableWithConcurrency` and `PhOnlineGetRawTableMetrics` accept these raw pointers.
+
+#### JIT interfaces {#sec-com-jit}
+
+After a successful JIT compile, query the table for `IID_PERFECT_HASH_TABLE_JIT_INTERFACE`:
+
+| Method | Purpose |
+|---|---|
+| `Index32(Jit, Key, &Index)`, `Index64(Jit, Key, &Index)` | Scalar native index. |
+| `Index32x2`, `Index32x4`, `Index32x8`, `Index32x16`, `Index64x2`, `Index64x4`, `Index64x8`, `Index64x16` | Fixed groups with one argument per key and one output pointer per index. |
+| `Index32x4Ptr`, `Index32x8Ptr`, `Index32x16Ptr` | Fixed groups over arrays. |
+| `Index32Batch(Jit, Keys, Outputs, Count)` | Arbitrary-length batch. |
+| `GetInfo(Jit, PPERFECT_HASH_TABLE_JIT_INFO)` | Backend, ISA cap, target CPU and feature strings, and which entry points were compiled. |
+
+: JIT interface methods. `GetInfo` reports which entry points the last compile produced. {#tbl-com-jit}
+
+A held JIT interface owns a reference to its table and follows recompiles: after the table is compiled again with another backend, the same interface pointer calls the new code.
+
+`IID_PERFECT_HASH_TABLE_HASH_JIT_INTERFACE` exposes `BindHashEx`, `BindHashEx32x4`, `BindHashEx32x8`, `BindHashEx32x16`, `BindHash16Ex` and its three vector forms. Each binds the table's hash function to caller-supplied seeds (up to `MAX_NUMBER_OF_SEEDS`, 8) and a mask, and returns a native routine. A table keeps one set of bound seeds. Every bind call replaces it, so the bound routines serve one caller at a time. The solver does not use them.
+
+### Example: bootstrap, create and query through vtables {#sec-com-example}
+
+This C program builds a table over 16 keys in memory, queries it through the table vtable, compiles it with RawDog, and queries it again through the JIT interface. It follows `tests/PerfectHashOnlineTests.cpp`.
+
+Link `PerfectHash::PerfectHashOnlineCore`. The CMake target supplies the compile definitions that `PerfectHash.h` requires (`PERFECT_HASH_CMAKE` and `PERFECT_HASH_BUILD_CONFIG`).
+
+```c
+#include <stdio.h>
+#include <PerfectHash/PerfectHash.h>
+
+//
+// PERFECT_HASH_TABLE is an incomplete type outside the library.  Every
+// component starts with its vtable pointer, so this shim is enough to
+// call table methods.
+//
+
+typedef struct _TABLE_OBJECT {
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
+} TABLE_OBJECT;
+
+int
+main(void)
+{
+    ULONG Keys[16] = {
+        1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
+    };
+    PICLASSFACTORY ClassFactory = NULL;
+    PPERFECT_HASH_PRINT_ERROR PrintError = NULL;
+    PPERFECT_HASH_PRINT_MESSAGE PrintMessage = NULL;
+    PPERFECT_HASH_ONLINE Online = NULL;
+    PPERFECT_HASH_TABLE Table = NULL;
+    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit = NULL;
+    PERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_FLAGS TableFlags = { 0 };
+    PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags = { 0 };
+    TABLE_OBJECT *Object = NULL;
+    HMODULE Module = NULL;
+    ULONG Seen = 0;
+    ULONG Portable = 0;
+    ULONG Native = 0;
+    HRESULT Result;
+    int Failed = 1;
+
+    //
+    // 1. Get the class factory.
+    //
+
+    Result = PerfectHashBootstrap(&ClassFactory,
+                                  &PrintError,
+                                  &PrintMessage,
+                                  &Module);
+    if (FAILED(Result)) {
+        return 1;
+    }
+
+    //
+    // 2. Create the online component.
+    //
+
+    Result = ClassFactory->Vtbl->CreateInstance(ClassFactory,
+                                                NULL,
+                                                &IID_PERFECT_HASH_ONLINE,
+                                                (PVOID *)&Online);
+    if (FAILED(Result)) {
+        goto End;
+    }
+
+    //
+    // 3. Build a table from the in-memory keys.  No files, no console.
+    //
+
+    TableFlags.NoFileIo = TRUE;
+    TableFlags.Quiet = TRUE;
+
+    Result = Online->Vtbl->CreateTableFromKeys(
+        Online,
+        PerfectHashChm01AlgorithmId,
+        PerfectHashHashMultiplyShiftRFunctionId,
+        PerfectHashAndMaskFunctionId,
+        sizeof(ULONG),
+        16,
+        Keys,
+        &KeysFlags,
+        &TableFlags,
+        NULL,
+        &Table);
+    if (FAILED(Result)) {
+        fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
+        goto End;
+    }
+
+    //
+    // 4. Query through the table vtable.
+    //
+
+    Object = (TABLE_OBJECT *)Table;
+
+    for (ULONG i = 0; i < 16; i++) {
+        ULONG Index = 0;
+
+        Result = Object->Vtbl->Index(Table, Keys[i], &Index);
+        if (FAILED(Result) || Index >= 16) {
+            goto End;
+        }
+        Seen |= 1u << Index;
+    }
+    if (Seen != 0xFFFFu) {
+        goto End;
+    }
+
+    //
+    // 5. Compile, then query through the JIT interface.
+    //
+
+    CompileFlags.Jit = TRUE;
+    CompileFlags.JitBackendRawDog = TRUE;
+
+    Result = Online->Vtbl->CompileTable(Online, Table, &CompileFlags);
+    if (SUCCEEDED(Result)) {
+        Result = Object->Vtbl->QueryInterface(
+            Table,
+            &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+            (PVOID *)&Jit);
+    }
+    if (FAILED(Result)) {
+        fprintf(stderr, "no native code: 0x%08x\n", (unsigned)Result);
+        goto End;
+    }
+
+    Result = Jit->Vtbl->Index32(Jit, 53, &Native);
+    if (FAILED(Result) ||
+        FAILED(Object->Vtbl->Index(Table, 53, &Portable)) ||
+        Native != Portable) {
+        goto End;
+    }
+
+    printf("16 unique indexes, 53 -> %u\n", (unsigned)Native);
+    Failed = 0;
+
+End:
+
+    //
+    // 6. One Release per reference, newest first.
+    //
+
+    if (Jit != NULL) {
+        Jit->Vtbl->Release(Jit);
+    }
+    if (Table != NULL) {
+        ((TABLE_OBJECT *)Table)->Vtbl->Release(Table);
+    }
+    if (Online != NULL) {
+        Online->Vtbl->Release(Online);
+    }
+    if (ClassFactory != NULL) {
+        ClassFactory->Vtbl->Release(ClassFactory);
+    }
+#ifdef PH_WINDOWS
+    if (Module != NULL) {
+        FreeLibrary(Module);
+    }
+#endif
+    return Failed;
+}
+```
+
+Output: `16 unique indexes, 53 -> 15`. The keys are ascending and the default order sorts them, so 53 is rank 15.
+
+The same program through the opaque-handle header is the [scalar Rawdog example](../c-online-rawdog/index.qmd#sec-rawdog-example-scalar): four calls, no vtables, no shim struct, no reference counts. Prefer it unless you need a method that only this ABI has.

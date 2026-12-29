@@ -14,7 +14,7 @@ Indent section headings one space to keep them in the generated body. -->
 
 ## Unreleased
 
-[**User Guide**](https://perfecthash.trent.me/) · [Quickstart](https://perfecthash.trent.me/quickstart.html) · [Live WASM Demo](https://perfecthash.trent.me/demo/) · [Interactive Advisor](https://perfecthash.trent.me/advisor.html) · [Benchmarks](https://perfecthash.trent.me/benchmarks/) · [API Reference](https://perfecthash.trent.me/api/) · [Blog](https://perfecthash.trent.me/blog/)
+[**User Guide**](https://perfecthash.trent.me/) · [Quickstart](https://perfecthash.trent.me/quickstart/) · [Live WASM Demo](https://perfecthash.trent.me/demo/) · [Interactive Advisor](https://perfecthash.trent.me/advisor/) · [Benchmarks](https://perfecthash.trent.me/benchmarks/) · [API Reference](https://perfecthash.trent.me/api/) · [Blog](https://perfecthash.trent.me/blog/)
 
 PerfectHash 1.0 turns a static set of keys into an array index. Give it
 the entry addresses of the functions in a program, for example, and it
@@ -43,7 +43,7 @@ requires rebuilding its saved tables and native clients.
   HologramWorld set, 26.85% of attempts succeeded with `XorShiftMultiplyRX`
   and symmetric FastRange, up from 0.00299% with `MultiplyShiftRX` and
   classic sizing. Both the hash and the layout changed.
-  [Measurements](https://perfecthash.trent.me/hash-functions.html) ·
+  [Measurements](https://perfecthash.trent.me/user-guide/hash-functions/) ·
   [#143](https://github.com/tpn/perfecthash/pull/143) ·
   [#111](https://github.com/tpn/perfecthash/pull/111)
 - **Choose where the two CHM reads land.** Use asymmetric banks to put
@@ -144,7 +144,7 @@ payload array to match the table that will read it.
 
 For a different workload, run `ph advise --list-presets`. Try
 `ph advise --preset gpu-columnar-join` to see an example with exact
-membership on a GPU. The [advisor](https://perfecthash.trent.me/advisor.html)
+membership on a GPU. The [advisor](https://perfecthash.trent.me/advisor/)
 also estimates memory for a proposed configuration.
 
  ## Install
@@ -165,7 +165,7 @@ and the target registry before relying on an unpinned version.
 The Python wheels target Linux x86-64 and ARM64 (manylinux 2.28),
 macOS 14+ on Intel and Apple Silicon, and Windows x64. The Rust bindings
 build native code by default and need a C/C++ toolchain and CMake.
-For a CUDA build, follow the [build profiles](https://perfecthash.trent.me/install.html#sec-install-profiles)
+For a CUDA build, follow the [build profiles](https://perfecthash.trent.me/install/#sec-install-profiles)
 and verify the CUDA backend on the target GPU.
 
 ### Standalone native tools and SDK
@@ -194,7 +194,7 @@ Add `~/.local/bin` or `%LOCALAPPDATA%\PerfectHash\bin` to your path for
 `PerfectHashCreate`, `PerfectHashBulkCreate`, `PerfectHashLut6` and
 `PerfectHashR11`. Install `tpn-perfecthash` separately for the Python
 `ph` commands and Scope Studio. The
-[installation guide](https://perfecthash.trent.me/install.html#sec-install-native)
+[installation guide](https://perfecthash.trent.me/install/#sec-install-native)
 includes download-and-inspect instructions, alternate directories and
 uninstall commands.
 
@@ -210,7 +210,7 @@ add_executable(lookup main.c)
 target_link_libraries(lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
-Use the [quickstart program](https://perfecthash.trent.me/quickstart.html)
+Use the [quickstart program](https://perfecthash.trent.me/quickstart/)
 as `main.c`. Keep the full SDK directory intact when relocating it.
 
  ## Upgrading from 0.74.0
@@ -240,7 +240,7 @@ need to roll back.
    the library dynamically, compare `PhOnlineJitGetHashAbiVersion()`
    with `PH_ONLINE_JIT_HASH_ABI_VERSION` before interpreting IDs.
    The hash ABI, file format and SDK version number serve different
-   purposes. See the [OnlineJit API](https://perfecthash.trent.me/api/c-online-jit.html).
+   purposes. See the [OnlineJit API](https://perfecthash.trent.me/api/c-online-jit/).
 4. **Use `And` for the native mask argument.** The `Modulus` mask has
    been retired. `And` keeps ID 2. FastRange uses multiply-high reduction
    for the two vertex banks and still takes `And` in that argument.
@@ -282,7 +282,7 @@ specify the hash and layout explicitly and record the resolved choices.
 | Key delta prefilter | Select `MultiplyShiftR` or `MultiplyShiftRX`. |
 
 With `ph create`, add `--emit-c-argv` to inspect the translated arguments.
-Check [hash selection](https://perfecthash.trent.me/hash-functions.html)
+Check [hash selection](https://perfecthash.trent.me/user-guide/hash-functions/)
 against your own data. For example, on the 283,263-key `msedge` input,
 `XorShiftMultiplyRX` solved 58.10% of attempts with classic sizing and
 25.25% with symmetric FastRange. A smaller index can take more attempts.
@@ -317,25 +317,25 @@ against your own data. For example, on the 283,263-key `msedge` input,
   `PerfectHashAlgebraic` follow their consumers. Build them together
   from the same source revision.
 
-See [Testing and Release](https://perfecthash.trent.me/dev/testing-and-release.html#sec-testing-stability)
+See [Testing and Release](https://perfecthash.trent.me/developer-guide/testing-and-release/#sec-testing-stability)
 for the branch and compatibility policy.
 
  ## What changed
 
 | Subsystem | Capabilities in 1.0 |
 | --- | --- |
-| [Integer keys](https://perfecthash.trent.me/key-widths.html) | Generated C keeps 8- and 16-bit inputs. Use 32- and 64-bit integer paths or the online 128-bit API for UUIDs and IPv6 addresses. |
-| [Offline generation](https://perfecthash.trent.me/offline-codegen.html) | Generate C, C++17, Rust, Python, CUDA and SystemVerilog for supported tables. Use binary-only output to skip source and project files. |
-| [Runtime](https://perfecthash.trent.me/online-jit.html) | RawDog specializes CPU code for a table and instruction set, including AVX-512, VAES, NEON and opt-in SVE2 paths. LLVM remains available for classic CHM. |
-| [CUDA](https://perfecthash.trent.me/cuda-gpu.html) | Solve Chm02 on the GPU, build CompactPilot from device memory and use views or generated code to probe inside a kernel. |
-| [Dictionaries](https://perfecthash.trent.me/api/c-dict-and-string.html) | Use exact integer rows from a persistent image, compare byte strings or match a prefix without copying a substring. |
-| [WebAssembly](https://perfecthash.trent.me/api/wasm.html) | Build in the browser, compile scalar or SIMD128 lookup modules and exchange `.phwasm1` bundles with `ph wasm pack`. |
-| [Profiling](https://perfecthash.trent.me/scope-and-bolt.html) | Capture activity over time, inspect Windows x64, ARM64 and ARM64EC targets and generate layout inputs for LLVM BOLT. |
+| [Integer keys](https://perfecthash.trent.me/user-guide/key-widths/) | Generated C keeps 8- and 16-bit inputs. Use 32- and 64-bit integer paths or the online 128-bit API for UUIDs and IPv6 addresses. |
+| [Offline generation](https://perfecthash.trent.me/user-guide/offline-codegen/) | Generate C, C++17, Rust, Python, CUDA and SystemVerilog for supported tables. Use binary-only output to skip source and project files. |
+| [Runtime](https://perfecthash.trent.me/user-guide/online-jit/) | RawDog specializes CPU code for a table and instruction set, including AVX-512, VAES, NEON and opt-in SVE2 paths. LLVM remains available for classic CHM. |
+| [CUDA](https://perfecthash.trent.me/user-guide/cuda-gpu/) | Solve Chm02 on the GPU, build CompactPilot from device memory and use views or generated code to probe inside a kernel. |
+| [Dictionaries](https://perfecthash.trent.me/api/c-dict-and-string/) | Use exact integer rows from a persistent image, compare byte strings or match a prefix without copying a substring. |
+| [WebAssembly](https://perfecthash.trent.me/api/wasm/) | Build in the browser, compile scalar or SIMD128 lookup modules and exchange `.phwasm1` bundles with `ph wasm pack`. |
+| [Profiling](https://perfecthash.trent.me/user-guide/scope-and-bolt/) | Capture activity over time, inspect Windows x64, ARM64 and ARM64EC targets and generate layout inputs for LLVM BOLT. |
 
  ## Known limitations
 
 - **Changing key sets require a rebuild.** For frequent inserts and
-  deletes, see [when to use PerfectHash](https://perfecthash.trent.me/when-to-use.html)
+  deletes, see [when to use PerfectHash](https://perfecthash.trent.me/user-guide/when-to-use/)
   before replacing a mutable map.
 - **Key widths and outputs vary by backend.** Native 64-bit offline CHM
   produces compiled C. The runtime cannot reload those tables. CPU AES

@@ -112,9 +112,9 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     # Verify Quarto search.json section entries for /research/
     search_entries = build_research_search_entries()
     assert len(search_entries) == 5
-    assert search_entries[0]["href"] == "research/index.html"
+    assert search_entries[0]["href"] == "research/"
     for entry in search_entries:
-        assert entry["href"].split("#", 1)[0] == "research/index.html"
+        assert entry["href"].split("#", 1)[0] == "research/"
         assert entry["title"] and entry["section"] and entry["text"]
         assert FORBIDDEN_PUBLIC_TERMS.search(entry["text"]) is None
 

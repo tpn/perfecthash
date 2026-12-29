@@ -15,7 +15,7 @@ page-layout: full
     <h1>Perfect hashing <span>for static keys</span> <small>on CPUs, GPUs and the web.</small></h1>
     <p class="ph-hero-lead">Map a fixed set of distinct keys to array slots without collisions. Keep your existing row numbers with CHM, or let CompactPilot choose the order for a smaller index. Generate code ahead of time or build tables in memory.</p>
     <div class="ph-hero-actions">
-      <a class="ph-btn ph-btn-primary" href="install.html">Get started <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
+      <a class="ph-btn ph-btn-primary" href="install/">Get started <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
       <a class="ph-btn" href="blog/perfecthash-1-0/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6q-4-3-10-1.5v14q5-1.5 10 1.5 5-3 10-1.5v-14Q16 3 12 6v14"/></svg>What’s new in 1.0</a>
     </div>
   </div>
@@ -33,19 +33,19 @@ page-layout: full
   </div>
 </section>
 <div class="ph-stats">
-  <a href="when-to-use.html#sec-when-to-use" title="Chm01 on one pinned core, 100,000 32-bit keys">
+  <a href="user-guide/when-to-use/#sec-when-to-use" title="Chm01 on one pinned core, 100,000 32-bit keys">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 25a14 14 0 1 1 24 0M16 6V3m-7 6L7 7m-2 9H2m25 0h3M16 18l8-10"/><circle cx="16" cy="18" r="2.3"/></svg>
     <span><strong>0.87–0.99 <small>ns/key</small></strong>CHM batch · 100K keys</span>
   </a>
-  <a href="algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
+  <a href="user-guide/algorithms/#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 10l14-7 14 7-14 7zM2 16l14 7 14-7M2 22l14 7 14-7"/></svg>
     <span><strong>~2.65 <small>bits/key</small></strong>Large CompactPilot index</span>
   </a>
-  <a href="faqs.html#faq-what-is-rawdog-jit" title="Compare warm JIT compilation times">
+  <a href="faqs/#faq-what-is-rawdog-jit" title="Compare warm JIT compilation times">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M19.5 2 5 18h10l-2 12 14-17H17z"/></svg>
     <span><strong>18–58 <small>µs</small></strong>Warm RawDog JIT compile</span>
   </a>
-  <a href="when-to-use.html#sec-when-to-use" title="Warm median construction times for 50 million 32-bit or 64-bit keys on RTX 5080 and B300">
+  <a href="user-guide/when-to-use/#sec-when-to-use" title="Warm median construction times for 50 million 32-bit or 64-bit keys on RTX 5080 and B300">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"/><path d="M11 11h10v10H11zM10 2v4m6-4v4m6-4v4M10 26v4m6-4v4m6-4v4M2 10h4m-4 6h4m-4 6h4M26 10h4m-4 6h4m-4 6h4"/></svg>
     <span><strong>52–100 <small>ms</small></strong>CUDA build · 50M keys</span>
   </a>
@@ -55,8 +55,8 @@ page-layout: full
   <div class="ph-eyebrow"><i aria-hidden="true"></i>Quickstart</div>
   <h2>Build your first table</h2>
   <p>Try <code>ph</code> with <code>uv tool install tpn-perfecthash</code>, or use <code>pip install tpn-perfecthash</code> to import the Python API. The 1.0 defaults for 32-bit CHM pair <code>XorShiftMultiplyRX</code> with <code>FastRange</code>.</p>
-  <p>In the Python example, product <code>30</code> gets slot <code>2</code> in sorted order. Use <code>index</code> for known members and <a href="checked-lookups.html">exact lookup</a> when an ID might be missing.</p>
-  <div class="ph-links"><a href="quickstart.html">Five-minute quickstart →</a><a href="benchmarks/">Benchmarks &amp; SOTA →</a><a href="advisor.html">Configuration Advisor →</a><a href="demo/">Live Demo →</a></div>
+  <p>In the Python example, product <code>30</code> gets slot <code>2</code> in sorted order. Use <code>index</code> for known members and <a href="user-guide/checked-lookups/">exact lookup</a> when an ID might be missing.</p>
+  <div class="ph-links"><a href="quickstart/">Five-minute quickstart →</a><a href="benchmarks/">Benchmarks &amp; SOTA →</a><a href="advisor/">Configuration Advisor →</a><a href="demo/">Live Demo →</a></div>
 </div>
 ```
 
@@ -138,7 +138,7 @@ if (Result >= 0) {
 <p class="ph-section-sub">Choose an interface for your keys and the hardware that will query them.</p>
 
 <div class="ph-card-grid">
-  <a class="ph-feature-card" href="offline-codegen.html">
+  <a class="ph-feature-card" href="user-guide/offline-codegen/">
     <div>
       <div class="ph-card-kicker">Ahead-of-Time Codegen</div>
       <h3>Offline C, C++17, Rust &amp; RTL</h3>
@@ -147,7 +147,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">ph create · PerfectHashCreate &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="online-jit.html">
+  <a class="ph-feature-card" href="user-guide/online-jit/">
     <div>
       <div class="ph-card-kicker">In-Process Native JIT</div>
       <h3>RawDog &amp; LLVM Runtime JIT</h3>
@@ -156,7 +156,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">PerfectHashOnlineJit.h · build_table() &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="cuda-gpu.html">
+  <a class="ph-feature-card" href="user-guide/cuda-gpu/">
     <div>
       <div class="ph-card-kicker">GPU Acceleration</div>
       <h3>CUDA Solving &amp; Device Views</h3>
@@ -165,7 +165,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">PerfectHashCudaDeviceView.cuh &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="key-widths.html">
+  <a class="ph-feature-card" href="user-guide/key-widths/">
     <div>
       <div class="ph-card-kicker">Rich Key Domains</div>
       <h3>8–128-bit keys &amp; byte strings</h3>
@@ -176,10 +176,10 @@ if (Result >= 0) {
 </div>
 
 <h2 class="ph-section-heading">Jump straight to your workload</h2>
-<p class="ph-section-sub">Describe your workload in the <a href="advisor.html">Configuration Advisor</a> or choose a guide below.</p>
+<p class="ph-section-sub">Describe your workload in the <a href="advisor/">Configuration Advisor</a> or choose a guide below.</p>
 
 <div class="ph-card-grid ph-card-grid-3">
-  <a class="ph-feature-card" href="algorithms.html">
+  <a class="ph-feature-card" href="user-guide/algorithms/">
     <div>
       <div class="ph-card-kicker">Core Concepts</div>
       <h3>CHM FastRange vs. CompactPilot</h3>
@@ -188,7 +188,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">Algorithms &amp; Table Layouts &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="checked-lookups.html">
+  <a class="ph-feature-card" href="user-guide/checked-lookups/">
     <div>
       <div class="ph-card-kicker">Safety &amp; Membership</div>
       <h3>Reject Non-Member Queries</h3>
@@ -197,7 +197,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">Exact Membership Guide &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="cache-locality.html">
+  <a class="ph-feature-card" href="user-guide/cache-locality/">
     <div>
       <div class="ph-card-kicker">Hardware Tuning</div>
       <h3>Cache-Locality Graph Search</h3>
@@ -206,7 +206,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">Cache-Locality Search &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="examples-databases.html">
+  <a class="ph-feature-card" href="examples/databases/">
     <div>
       <div class="ph-card-kicker">Examples · Databases</div>
       <h3>SQLite &amp; GPU Columnar Joins</h3>
@@ -215,7 +215,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">Databases &amp; GPU Joins &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="examples-ai-llm.html">
+  <a class="ph-feature-card" href="examples/ai-llm/">
     <div>
       <div class="ph-card-kicker">Examples · AI Systems</div>
       <h3>LLM Tokenizers &amp; KV Routing</h3>
@@ -224,7 +224,7 @@ if (Result >= 0) {
     <span class="ph-card-meta">LLM Tokenizers &amp; Inference &rarr;</span>
   </a>
 
-  <a class="ph-feature-card" href="examples-net-hft.html">
+  <a class="ph-feature-card" href="examples/net-hft/">
     <div>
       <div class="ph-card-kicker">Examples · Networking &amp; HFT</div>
       <h3>IPv6/XDP, Tickers &amp; FPGA RTL</h3>
@@ -241,7 +241,7 @@ if (Result >= 0) {
     <p>Estimate the break-even point for your workload. See how key density, misses and cache capacity change the choice between a perfect hash, a mutable map and a direct array.</p>
   </div>
   <div class="ph-hero-actions">
-    <a class="ph-btn" href="when-to-use.html">When &amp; When Not to Use &rarr;</a>
+    <a class="ph-btn" href="user-guide/when-to-use/">When &amp; When Not to Use &rarr;</a>
   </div>
 </div>
 
@@ -251,8 +251,8 @@ if (Result >= 0) {
     <p>Get a recommendation with <code>ph advise --format json</code>, inspect <a href="advisor-schema.json"><code>/advisor-schema.json</code></a>, or read <a href="llms.txt"><code>/llms.txt</code></a>.</p>
   </div>
   <div class="ph-hero-actions">
-    <a class="ph-btn ph-btn-primary" href="advisor.html">Launch Advisor</a>
-    <a class="ph-btn" href="agent-guide.html">Agent Integration Docs</a>
+    <a class="ph-btn ph-btn-primary" href="advisor/">Launch Advisor</a>
+    <a class="ph-btn" href="api/agent-guide/">Agent Integration Docs</a>
   </div>
 </div>
 ```

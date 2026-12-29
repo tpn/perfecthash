@@ -2108,7 +2108,7 @@ def _infer_page_context(rel_posix: str, main_html: str) -> tuple[str, tuple[str,
         )
     elif "api/errors" in rel_posix:
         affinity = ("include/PerfectHash/PerfectHashErrors.h", "src/PerfectHash/")
-    elif "examples-" in rel_posix or "playbooks" in rel_posix:
+    elif rel_posix.startswith("examples/"):
         affinity = ("examples/", "include/PerfectHash/", "src/")
     else:
         affinity = ("include/PerfectHash/", "src/", "python/perfecthash/", "rust/")

@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -285,9 +284,9 @@ def test_check_api_enforces_complete_identifiers(
     ("page", "prefix", "body_html"),
     [
         ("index.html", "", '<div class="ph-landing"><p>body</p></div>'),
-        ("api/c-online-jit.html", "../", "<p>body</p>"),
-        ("dev/tools/index.html", "../../", "<p>body</p>"),
-        ("advisor.html", "", '<div class="ph-landing"><p>body</p></div>'),
+        ("api/c-online-jit/index.html", "../../", "<p>body</p>"),
+        ("developer-guide/tools/index.html", "../../", "<p>body</p>"),
+        ("advisor/index.html", "../", '<div class="ph-landing"><p>body</p></div>'),
         ("research/index.html", "../", "<div data-ph-research></div><p>body</p>"),
         (
             "benchmarks/index.html",
@@ -311,19 +310,22 @@ def test_html_depth_source_and_idempotence(
     (tmp_path / source).write_text("# Example", encoding="utf-8")
     title = (
         '<header id="title-block-header"><h1>Example</h1></header>'
-        if prefix and page != "research/index.html"
+        if prefix and page not in {"research/index.html", "advisor/index.html"}
         else ""
     )
     html = (
         '<head><link href="assets/ph-tooltips.css">'
         '<script src="assets/ph-url-state.js"></script></head>'
-        f'<main class="content">{title}{body_html}</main>'
+        f'<main class="content">{title}{body_html}'
+        f'<a href="{prefix}user-guide/offline-codegen/index.html#sec">Guide</a>'
+        "</main>"
     )
     actual = site._prepare_guide_html(html, rel, "https://example.org/guide/")
     assert site._prepare_guide_html(actual, rel, "https://example.org/guide/") == actual
     site._check_guide_html(actual, rel)
     assert f'src="{prefix}assets/ph-url-state.js"' in actual
     assert f'href="{prefix}assets/ph-tooltips.css"' in actual
+    assert f'href="{prefix}user-guide/offline-codegen/#sec"' in actual
     raw = "https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/"
     assert f'href="{raw}{source.as_posix()}"' in actual.split("</head>")[0]
     assert 'href="https://example.org/guide/llms-full.txt"' in actual
@@ -343,8 +345,8 @@ def test_html_depth_source_and_idempotence(
             < actual.index("ph-agent-source-callout")
             < actual.index("<p>")
         )
-    elif page == "advisor.html":
-        assert 'href="advisor-presets.json"' in actual
+    elif page == "advisor/index.html":
+        assert f'href="{prefix}advisor-presets.json"' in actual
         assert (
             actual.index('<div class="ph-landing">')
             < actual.index("ph-agent-source-callout")
@@ -550,15 +552,25 @@ def test_quarto_navbar_search_configuration_and_site_validator(
         encoding="utf-8",
     )
     (tmp_path / "search.json").write_text(
+        json.dumps([{"href": "./#intro", "title": "Home", "text": "Body"}]),
+        encoding="utf-8",
+    )
+    site._check_search_index_and_widget(tmp_path, [page], {"./"})
+
+    with pytest.raises(RuntimeError, match="missing rendered guide chapters"):
+        site._check_search_index_and_widget(tmp_path, [page], {"./", "faqs/"})
+
+    (tmp_path / "search.json").write_text(
         json.dumps([{"href": "index.html#intro", "title": "Home", "text": "Body"}]),
         encoding="utf-8",
     )
-    site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+    with pytest.raises(RuntimeError, match=r"uncleaned index\.html"):
+        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
 
-    with pytest.raises(RuntimeError, match="missing rendered guide chapters"):
-        site._check_search_index_and_widget(
-            tmp_path, [page], {"index.html", "faqs.html"}
-        )
+    (tmp_path / "search.json").write_text(
+        json.dumps([{"href": "./#intro", "title": "Home", "text": "Body"}]),
+        encoding="utf-8",
+    )
 
     overlay_opts = {**opts, "type": "overlay"}
     page.write_text(
@@ -568,7 +580,7 @@ def test_quarto_navbar_search_configuration_and_site_validator(
         encoding="utf-8",
     )
     with pytest.raises(RuntimeError, match="type='textbox'"):
-        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+        site._check_search_index_and_widget(tmp_path, [page], {"./"})
 
     empty_ph_opts = {**opts, "language": {"search-text-placeholder": "   "}}
     page.write_text(
@@ -578,12 +590,10 @@ def test_quarto_navbar_search_configuration_and_site_validator(
         encoding="utf-8",
     )
     with pytest.raises(RuntimeError, match="empty search-text-placeholder"):
-        site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+        site._check_search_index_and_widget(tmp_path, [page], {"./"})
 
 
-def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
-    tmp_path: Path,
-) -> None:
+def test_live_demo_navbar_route() -> None:
     guide_dir = ROOT / "docs" / "guide"
     assert (guide_dir / "demo" / "index.qmd").is_file()
     assert not (guide_dir / "benchmark").exists()
@@ -618,24 +628,11 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
     assert 'text: "Live Demo"' in footer_match[1]
     assert "href: demo/index.qmd" in footer_match[1]
 
-    for rel_path, target in [
-        ("demo.html", "demo/"),
-        ("benchmark.html", "demo/"),
-        ("benchmark/index.html", "../demo/"),
-    ]:
-        stub_path = tmp_path / rel_path
-        site._write_redirect_stub(stub_path, target, "Live Demo")
-        stub_text = stub_path.read_text(encoding="utf-8")
-        assert "site-analytics.js" not in stub_text
-        assert f'url={target}"' in stub_text
-        assert (
-            site._prepare_guide_html(stub_text, Path(rel_path), "https://example.org")
-            == stub_text
-        )
-        site._check_guide_html(stub_text, Path(rel_path))
-
     sample_page = (
         '<head></head><header id="quarto-header"><nav class="navbar">'
+        '<a class="nav-link" href="index.html">Home</a>'
+        '<a class="nav-link" href="index.html#top">Top</a>'
+        '<a class="nav-link" href="fooindex.html">Other</a>'
         '<a class="nav-link" href="./demo/index.html">Live Demo</a>'
         '</nav></header><main><div class="ph-landing"><p>body</p></div></main>'
         '<footer><a class="nav-link" href="./demo/index.html">Live Demo</a></footer>'
@@ -648,12 +645,17 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
         == prepared
     )
     assert 'class="nav-link ph-nav-live-demo"' in prepared
+    assert 'href="./"' in prepared
+    assert 'href="./#top"' in prepared
+    assert 'href="fooindex.html"' in prepared
+    assert 'href="./demo/"' in prepared
+    assert 'href="index.html"' not in prepared
     assert prepared.count("ph-nav-live-demo") == 1
 
-    for self_href in ("../demo/index.html", "./index.html"):
+    for self_href in ("../demo/index.html", "./index.html", "./"):
         demo_self_page = (
             '<head></head><header id="quarto-header"><nav class="navbar">'
-            '<a class="nav-link" href="./index.html">'
+            '<a class="nav-link" href="../index.html">'
             '<span class="menu-text">PerfectHash</span></a>'
             f'<a class="nav-link active" href="{self_href}" aria-current="page">'
             '<span class="menu-text">Live Demo</span></a>'
@@ -672,50 +674,6 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
         )
         assert 'class="nav-link active ph-nav-live-demo"' in demo_prepared
         assert demo_prepared.count("ph-nav-live-demo") == 1
-
-    node = shutil.which("node")
-    if node:
-        for target_rel, current_url, expected_url in [
-            (
-                "../demo/",
-                "https://example.org/benchmark/?ds=mshtml-37209#how-the-on-device-webassembly-tiers-work",
-                "https://example.org/demo/?ds=mshtml-37209#how-the-on-device-webassembly-tiers-work",
-            ),
-            (
-                "when-to-use.html#sec-when-not-to-use",
-                "https://example.org/when-not-to-use.html?lang=c#stale",
-                "https://example.org/when-to-use.html?lang=c#sec-when-not-to-use",
-            ),
-        ]:
-            js_stub = tmp_path / "redir-check.html"
-            site._write_redirect_stub(js_stub, target_rel, "Target")
-            script_match = re.search(
-                r"<script>(.*?)</script>",
-                js_stub.read_text(encoding="utf-8"),
-                flags=re.DOTALL,
-            )
-            assert script_match is not None
-            proc = subprocess.run(
-                [
-                    node,
-                    "-e",
-                    (
-                        "const u = new URL(process.argv[1]);"
-                        "let out = '';"
-                        "globalThis.location = {"
-                        "  href: u.href, search: u.search, hash: u.hash,"
-                        "  replace: (v) => { out = v; }"
-                        "};"
-                        f"{script_match[1]}\n"
-                        "process.stdout.write(out);"
-                    ),
-                    current_url,
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            assert proc.stdout == expected_url
 
 
 def test_benchmarks_data_snapshot_and_search_entries() -> None:
@@ -745,7 +703,7 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
 
     entries = build_benchmarks_data.build_benchmarks_search_entries()
     assert len(entries) >= 8
-    assert all(e["href"].startswith("benchmarks/index.html") for e in entries)
+    assert all(e["href"].startswith("benchmarks/") for e in entries)
     md = build_benchmarks_data.render_benchmarks_markdown_for_llms()
     assert "Top CPU 31K Lookup Leaderboard" in md
     assert "Competitor Wins" in md

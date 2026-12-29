@@ -122,8 +122,8 @@ Use `ph advise` to choose a configuration, `ph scope` to record or replay
 execution profiles and `ph bolt` to generate linker orders and LLVM BOLT
 profiles.
 
-[Python guide](https://perfecthash.trent.me/python-guide.html) ·
-[API reference](https://perfecthash.trent.me/api/python.html) ·
-[CLI flags](https://perfecthash.trent.me/api/cli-flags.html) ·
+[Python guide](https://perfecthash.trent.me/user-guide/python-guide/) ·
+[API reference](https://perfecthash.trent.me/api/python/) ·
+[CLI flags](https://perfecthash.trent.me/api/cli-flags/) ·
 [Documentation](https://perfecthash.trent.me/) ·
 [Source](https://github.com/tpn/perfecthash)

@@ -29,13 +29,13 @@ spans **1,714 commits and 245+ pull requests**. Three decisions tie the changes
 together. Who gets to choose the slot for each key? Can a query miss?
 How many queries will pay for the build?
 
-[Try the live demo](../../demo/index.qmd) · [Install PerfectHash](../../install.qmd) · [Choose a layout](../../advisor.qmd) · [Upgrade from 0.74.0](#upgrading)
+[Try the live demo](../../demo/index.qmd) · [Install PerfectHash](../../install/index.qmd) · [Choose a layout](../../advisor/index.qmd) · [Upgrade from 0.74.0](#upgrading)
 
 ## A perfect hash in four edges {#four-edges}
 
 Start with the first decision. We want key `32` to map to row `2`, even
 if some other arrangement would be easier to build. The order-preserving
-[CHM algorithm](../../algorithms.qmd) gives us that control.
+[CHM algorithm](../../user-guide/algorithms/index.qmd) gives us that control.
 `Chm01` solves on the CPU and `Chm02` solves on an NVIDIA GPU.
 
 Think of two arrays, left and right. Each key picks one location in each
@@ -121,7 +121,7 @@ go straight to the slot. A profiler taking arbitrary samples needs to
 check the candidate against the original key. For this example the key
 at slot `3` is `48`, so the check rejects `64`.
 
-With the [Python API](../../api/python.qmd) the solver picks its own seeds
+With the [Python API](../../api/python/index.qmd) the solver picks its own seeds
 and dimensions. The ordinals and the checked miss stay the same.
 
 ```python
@@ -136,13 +136,13 @@ with build_table(keys, hash_function="XorShiftMultiplyRX",
 
 For unsorted inputs Python normally returns sorted ranks. Pass
 `preserve_order=True` to CHM when you already have a payload array in input
-order. Use [exact lookup](../../checked-lookups.qmd) for external IDs, join
+order. Use [exact lookup](../../user-guide/checked-lookups/index.qmd) for external IDs, join
 keys that can be absent, and any other input you can't vouch for.
 
 ## Where the solver time went {#solver-time}
 
 On real binaries the graph has thousands of opportunities to form a
-cycle. The [seed experiments](../../hash-functions.qmd) make the effect
+cycle. The [seed experiments](../../user-guide/hash-functions/index.qmd) make the effect
 visible in the fraction of attempts that produce a usable graph.
 
 ::: {.table-responsive}
@@ -206,7 +206,7 @@ the last three rows represent complete builds.
 
 ### Why fix the size before the search?
 
-Add one key to a 65,536-key set. In [generated C](../../faqs.qmd#faq-power-of-two-cliff)
+Add one key to a 65,536-key set. In [generated C](../../faqs/index.qmd#faq-power-of-two-cliff)
 the classic array grows from 256 KiB to 1,024 KiB. Both the number of
 vertices and the width of each entry double. Symmetric `FastRange` targets
 about $2.10N$ vertices before alignment. Its array goes from roughly
@@ -214,7 +214,7 @@ about $2.10N$ vertices before alignment. Its array goes from roughly
 
 PerfectHash 1.0 chooses the dimensions once. If a search runs out of
 attempts, you can change the hash, the budget or the dimensions explicitly.
-For large workloads [unequal banks](../../cache-locality.qmd#sec-quarter-table-vs-asymmetric)
+For large workloads [unequal banks](../../user-guide/cache-locality/index.qmd#sec-quarter-table-vs-asymmetric)
 let you spend extra space on one side to keep the other in cache.
 That choice belongs to the caller who knows how often the table will run.
 
@@ -223,7 +223,7 @@ That choice belongs to the caller who knows how often the table will run.
 Suppose we can put the counters in any order. Then the solver has a
 different job. It only needs to find *some* permutation of the integers
 from zero through $N-1$. A function with that property is a
-[minimal perfect hash function](../../algorithms.qmd#minimal-bucket-pilot-hashing-compactpilot-pilotmphf).
+[minimal perfect hash function](../../user-guide/algorithms/index.qmd#minimal-bucket-pilot-hashing-compactpilot-pilotmphf).
 
 `CompactPilot` splits the keys into parts, then buckets. It tries to
 place the largest buckets first, while the most slots are free.
@@ -262,7 +262,7 @@ compare that extra column with the cost of order-preserving CHM.
 
 ### When the input is wider than the index
 
-[Offline C generation](../../key-widths.qmd) widens 8- and 16-bit integers
+[Offline C generation](../../user-guide/key-widths/index.qmd) widens 8- and 16-bit integers
 to 32 bits for solving and keeps the original input type in the lookup.
 For 64-bit addresses, the solver can often extract just the bits needed
 to distinguish the members. For full-width 64-bit IDs, `CompactPilot` can
@@ -274,13 +274,13 @@ across the build set. The fifth-query problem still applies. Two distinct
 addresses can agree in every bit the planner chose. `PhOnlineJitFind128`
 compares **both original words** before reporting a hit.
 
-For persistent 32- or 64-bit integer dictionaries, [`PhDict`](../../api/c-dict-and-string.qmd#sec-phdict)
+For persistent 32- or 64-bit integer dictionaries, [`PhDict`](../../api/c-dict-and-string/index.qmd#sec-phdict)
 stores the index, verification keys and row numbers in a single relocatable
 image. A reader can memory-map the image and start querying without
 repeating the solve. With many misses the optional one-byte tags can
 reject candidates before fetching full keys.
 
-[`PhString` and `PhPrefix`](../../strings-and-prefixes.qmd) work on byte
+[`PhString` and `PhPrefix`](../../user-guide/strings-and-prefixes/index.qmd) work on byte
 spans, including embedded zero bytes. Store `/` and `/docs/`, then query
 `/docs/api`. Exact matching misses, shortest-prefix matching gives `/`
 and longest-prefix matching gives `/docs/`. Sampling discriminating bytes
@@ -289,7 +289,7 @@ helps narrow the candidates. Comparing the actual bytes settles the result.
 ## What the CPU executes {#cpu}
 
 A solved table changes the compiler's job. The seeds, shifts and dimensions
-are constants for as long as the table lives. The [RawDog JIT](../../online-jit.qmd)
+are constants for as long as the table lives. The [RawDog JIT](../../user-guide/online-jit/index.qmd)
 writes machine code directly, specializing both scalar and batch entry
 points. For a batch, independent keys let the processor overlap loads
 while it computes more addresses.
@@ -321,7 +321,7 @@ lets you compare processors and execution modes.
 
 Large `CompactPilot` tables have a dependency that CHM avoids. Until
 the pilot byte arrives, we don't know where to look for the verification
-key. The [D32 schedule](../../online-jit.qmd#compactpilot-prefetch) keeps
+key. The [D32 schedule](../../user-guide/online-jit/index.qmd#compactpilot-prefetch) keeps
 a rolling window of 32 keys. While the current batch consumes pilot bytes,
 the CPU is already fetching bytes for later keys. Short queries have
 less work to overlap.
@@ -331,7 +331,7 @@ defaults to NEON and can use SVE2 gathers when requested and available.
 D32 refers to the prefetch distance, independent of the hardware vector
 length.
 
-For CPU-only tables, [`PILOT_AES`](../../online-jit.qmd#sec-online-pilot-aes)
+For CPU-only tables, [`PILOT_AES`](../../user-guide/online-jit/index.qmd#sec-online-pilot-aes)
 mixes a key with two rounds of hardware AES instructions. RawDog can
 use AES-NI or VAES on x64 and `AESE` plus `AESMC` on ARM64. A 128-bit
 key fits directly in the state, usually avoiding the projection step.
@@ -361,14 +361,14 @@ A CUDA application makes two separate choices. Where do we build the
 table, and where do we consume the result?
 
 For the four-edge problem at GPU scale, `Chm02` tries seed candidates
-in parallel. The [Link64 solver](../../api/c-cuda.qmd#sec-api-link64)
+in parallel. The [Link64 solver](../../api/c-cuda/index.qmd#sec-api-link64)
 keeps a 64-bit link word **per vertex** for a graph built from 32-bit
 keys. It joins trees and resolves their assignments on the device.
 Closing a cycle rejects the attempt. A caller that manages its own streams
 and buffers can submit a graph and collect the verdict later. `Chm02`
 handles retries and output for an offline build.
 
-For a column already in GPU memory, [CUDA `CompactPilot`](../../cuda-gpu.qmd)
+For a column already in GPU memory, [CUDA `CompactPilot`](../../user-guide/cuda-gpu/index.qmd)
 can build directly from device keys. In the [construction study](https://github.com/tpn/perfecthash/pull/149),
 the GPU sorted hashes, proposed pilot placements in parallel, resolved
 competing claims and compacted the remap. At **50 million keys**, the
@@ -382,7 +382,7 @@ and the optional slot-to-row array.
 ### Put the lookup inside the kernel
 
 A join kernel often needs one payload immediately after finding the slot.
-[`PerfectHashCudaDeviceView.cuh`](../../api/cpp-and-cuda.qmd#sec-api-cuda-device-view)
+[`PerfectHashCudaDeviceView.cuh`](../../api/cpp-and-cuda/index.qmd#sec-api-cuda-device-view)
 lets it do both in one pass. For a validated foreign key,
 `static_mphf_ref` provides the unchecked slot. For arbitrary keys,
 `device_view::find` compares the original key and returns `UINT32_MAX` on
@@ -390,10 +390,10 @@ a miss. Small pilot and remap arrays can move to shared memory while
 the keys and payloads stay in global memory.
 
 When the table arrives at run time,
-[`PhOnlineJitGetCudaPtxEx`](../../dev/codegen-and-rawdog.qmd#sec-rawdog-ptx)
+[`PhOnlineJitGetCudaPtxEx`](../../developer-guide/codegen-and-rawdog/index.qmd#sec-rawdog-ptx)
 can emit specialized PTX text directly, even on a machine without a
 GPU. The CUDA driver compiles it for the target when you load the module.
-For a fixed table you can also [generate CUDA source](../../offline-codegen.qmd)
+For a fixed table you can also [generate CUDA source](../../user-guide/offline-codegen/index.qmd)
 and compile it with the application.
 
 ### How long does the table have to live?
@@ -418,7 +418,7 @@ implementation. Put one bank in each of two ROMs, read them in parallel
 and add the outputs. For a checked router, use the result to fetch the
 stored key and compare it before accepting the payload.
 
-The [SystemVerilog generators](../../dev/codegen-and-rawdog.qmd#sec-codegen-sv)
+The [SystemVerilog generators](../../developer-guide/codegen-and-rawdog/index.qmd#sec-codegen-sv)
 offer three choices. Latencies below count clock intervals after accepting
 the input. A pipelined design can accept new inputs before the first
 result comes back.
@@ -433,18 +433,18 @@ result comes back.
 
 `LUT6` uses logic alone to split the set into balanced groups.
 `R11` uses pilots and byte dot products, then checks the original key.
-Its ROMs belong to that specific design. In the [ECP5 comparison](../../dev/codegen-and-rawdog.qmd#sec-codegen-sv-r11-area),
+Its ROMs belong to that specific design. In the [ECP5 comparison](../../developer-guide/codegen-and-rawdog/index.qmd#sec-codegen-sv-r11-area),
 R11 used 5,528 combinational cells against 10,103 for the two-lane
 CompactPilot fold with Karatsuba multiplication. Both used 28 DSPs and
 132 embedded RAM blocks. Both met 60 MHz and missed 90 MHz across four
 matched place-and-route seeds. Those are tool estimates with unpinned
-I/O, excluding upstream mixing. The [ticker router](../../examples-net-hft.qmd)
+I/O, excluding upstream mixing. The [ticker router](../../examples/net-hft/index.qmd)
 shows how to test hits and misses in simulation.
 
 ## Back to the counters {#profiling}
 
 Those four offsets were a small version of the problem behind
-[`ph scope`](../../scope-and-bolt.qmd). A loaded module's entry addresses
+[`ph scope`](../../user-guide/scope-and-bolt/index.qmd). A loaded module's entry addresses
 are stable for the lifetime of the mapping. Assign each function an
 ordinal and record counts in an array. Rotate arrays every 10 ms by
 default, and a process that looks uniform in a cumulative profile can
@@ -466,7 +466,7 @@ nothing about a function that was never hooked.
 `ph bolt` puts those observations to work. A temporal order file can
 group functions that run in the same phase. On Linux, `ph bolt fdata`
 can turn sampled branch records into a profile for LLVM BOLT. In the
-[interpreter experiment](../../scope-and-bolt.qmd#sec-bench-fdata), 16
+[interpreter experiment](../../user-guide/scope-and-bolt/index.qmd#sec-bench-fdata), 16
 workers on free-threaded Python 3.14 converted a 178.7 MiB profile in
 0.4984 s, versus 3.5494 s with LLVM 19.1.7 `perf2bolt` on a Threadripper
 PRO 7975WX. The converter records observed edges and leaves fall-through
@@ -477,26 +477,26 @@ respectively on the long branch recording.
 ## Choose where to build {#get-started}
 
 Start with a set of real keys. Include the smallest and largest IDs,
-and keep a separate list of plausible misses. The [quickstart](../../quickstart.qmd)
-walks through both the CLI and Python. The [installation guide](../../install.qmd)
+and keep a separate list of plausible misses. The [quickstart](../../quickstart/index.qmd)
+walks through both the CLI and Python. The [installation guide](../../install/index.qmd)
 covers release availability, candidate versions and platform support.
 
 - **Python and the CLI.** Use `uv tool install tpn-perfecthash` for `ph`
   or `python -m pip install tpn-perfecthash` in the environment that
   runs your application. Try `ph advise --list-presets`. Use `ph create`
-  for [offline generation](../../offline-codegen.qmd) in C, C++17, Rust,
+  for [offline generation](../../user-guide/offline-codegen/index.qmd) in C, C++17, Rust,
   CUDA or SystemVerilog when the keys ship with your program.
-- **C and C++.** The [native SDK](../../install.qmd) includes headers,
+- **C and C++.** The [native SDK](../../install/index.qmd) includes headers,
   libraries and standalone tools. For an in-process builder use
   `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` and
   link `PerfectHash::PerfectHashOnlineCore`. For an environment that
   disallows executable memory, plan ahead with generated source.
-- **Rust.** The [`perfecthash` crate](../../api/rust.qmd) manages table
+- **Rust.** The [`perfecthash` crate](../../api/rust/index.qmd) manages table
   lifetimes and borrows caller-owned slices for batches. `perfecthash-sys`
   exposes lower-level C calls. The crates have their own 0.1 release
   series alongside SDK 1.0.
 - **JavaScript and WebAssembly.** Try the [live demo](../../demo/index.qmd)
-  with local keys, or use the [WASM SDK](../../api/wasm.qmd) from the
+  with local keys, or use the [WASM SDK](../../api/wasm/index.qmd) from the
   `perfecthash` npm package. `ph wasm pack` builds a `.phwasm1` bundle.
   Open it with `loadBundle(bytes, { exact: true })` to require embedded
   keys. Then `lookupExact(key)` returns a slot or `null`. For batches of
@@ -508,7 +508,7 @@ covers release availability, candidate versions and platform support.
 
 Keep the original keys. Rebuild old `.pht1` files, regenerate source,
 and recompile clients with matching headers and libraries. The
-[six-hash roster](../../hash-functions.qmd) changed numeric IDs.
+[six-hash roster](../../user-guide/hash-functions/index.qmd) changed numeric IDs.
 The [V2 header check](https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/PerfectHashTableLoad.c#L383-L405)
 rejects the earlier layout to prevent an old ID from selecting a different
 function. OnlineJit uses Hash ABI **3**.

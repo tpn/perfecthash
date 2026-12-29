@@ -5,7 +5,7 @@
 [![windows](https://github.com/tpn/perfecthash/actions/workflows/windows.yml/badge.svg)](https://github.com/tpn/perfecthash/actions/workflows/windows.yml)
 [![docs](https://github.com/tpn/perfecthash/actions/workflows/docs.yml/badge.svg)](https://perfecthash.trent.me/)
 
-[**User Guide**](https://perfecthash.trent.me/) · [Quickstart](https://perfecthash.trent.me/quickstart.html) · [Install](https://perfecthash.trent.me/install.html) · [Live WASM Demo](https://perfecthash.trent.me/demo/) · [Interactive Advisor](https://perfecthash.trent.me/advisor.html) · [Benchmarks](https://perfecthash.trent.me/benchmarks/) · [Research Hub](https://perfecthash.trent.me/research/) · [API Reference](https://perfecthash.trent.me/api/) · [Blog](https://perfecthash.trent.me/blog/)
+[**User Guide**](https://perfecthash.trent.me/) · [Quickstart](https://perfecthash.trent.me/quickstart/) · [Install](https://perfecthash.trent.me/install/) · [Live WASM Demo](https://perfecthash.trent.me/demo/) · [Interactive Advisor](https://perfecthash.trent.me/advisor/) · [Benchmarks](https://perfecthash.trent.me/benchmarks/) · [Research Hub](https://perfecthash.trent.me/research/) · [API Reference](https://perfecthash.trent.me/api/) · [Blog](https://perfecthash.trent.me/blog/)
 
 **Turn a fixed set of keys into a collision-free array index.** Build the
 table once, then go straight from an opcode to its handler, a product ID
@@ -20,13 +20,13 @@ and prefixes. Build in memory, generate standalone lookup code, or
 
 | What you need | Where to start |
 | --- | --- |
-| A specific slot for each key | [Chm01 (CPU) and Chm02 (CUDA)](https://perfecthash.trent.me/algorithms.html) preserve key order. The 1.0 front ends default to `XorShiftMultiplyRX` + `FastRange` for general CHM builds. |
-| A small index for millions of keys | [CompactPilot](https://perfecthash.trent.me/algorithms.html) builds a minimal perfect hash function (MPHF) in about **2.65 bits/key** at scale, excluding values and membership checks. It chooses the slot order. |
-| Exact strings or shortest and longest prefixes | [PhString and PhPrefix](https://perfecthash.trent.me/strings-and-prefixes.html) match sequences of bytes, including embedded zeros. |
-| An integer dictionary you can reopen | [PhDict](https://perfecthash.trent.me/api/c-dict-and-string.html) supports memory-mapped lookups. |
+| A specific slot for each key | [Chm01 (CPU) and Chm02 (CUDA)](https://perfecthash.trent.me/user-guide/algorithms/) preserve key order. The 1.0 front ends default to `XorShiftMultiplyRX` + `FastRange` for general CHM builds. |
+| A small index for millions of keys | [CompactPilot](https://perfecthash.trent.me/user-guide/algorithms/) builds a minimal perfect hash function (MPHF) in about **2.65 bits/key** at scale, excluding values and membership checks. It chooses the slot order. |
+| Exact strings or shortest and longest prefixes | [PhString and PhPrefix](https://perfecthash.trent.me/user-guide/strings-and-prefixes/) match sequences of bytes, including embedded zeros. |
+| An integer dictionary you can reopen | [PhDict](https://perfecthash.trent.me/api/c-dict-and-string/) supports memory-mapped lookups. |
 
-See [when to use PerfectHash](https://perfecthash.trent.me/when-to-use.html)
-and [which key widths each interface accepts](https://perfecthash.trent.me/key-widths.html).
+See [when to use PerfectHash](https://perfecthash.trent.me/user-guide/when-to-use/)
+and [which key widths each interface accepts](https://perfecthash.trent.me/user-guide/key-widths/).
 
 ## Install
 
@@ -48,7 +48,7 @@ versions and platform builds. Unpinned installs can still select an older releas
 The [Bash](docs/guide/install.sh) and [PowerShell](docs/guide/install.ps1)
 installers verify the native archive's SHA-256 before extraction.
 Install the Python package separately for `ph` and Scope Studio.
-See [installation options](https://perfecthash.trent.me/install.html)
+See [installation options](https://perfecthash.trent.me/install/)
 for version pins, SDK paths and source builds.
 
 ## Look up a key in Python
@@ -70,9 +70,9 @@ with build_table(sensors, preserve_order=True) as table:
 > **Unchecked `index()` assumes build-set membership**, so
 > use `lookup_exact()` in Rust or `lookup_exact_many()` in Python to verify arbitrary queries.
 
-See [checked lookups](https://perfecthash.trent.me/checked-lookups.html)
+See [checked lookups](https://perfecthash.trent.me/user-guide/checked-lookups/)
 for the cost of rejecting misses and the
-[Python guide](https://perfecthash.trent.me/python-guide.html) for batch buffers.
+[Python guide](https://perfecthash.trent.me/user-guide/python-guide/) for batch buffers.
 
 ## Generate a lookup function
 
@@ -86,7 +86,7 @@ mkdir -p out
 ph create "$PWD/Sensors.txt" "$PWD/out" --hash-function XorShiftMultiplyRX --fast-range
 ```
 
-The [offline generator](https://perfecthash.trent.me/offline-codegen.html)
+The [offline generator](https://perfecthash.trent.me/user-guide/offline-codegen/)
 can emit C, C++17, Rust, CUDA and SystemVerilog RTL. For a small C
 integration, start with the generated `_Unity.c` file.
 
@@ -102,9 +102,9 @@ add_executable(sensor_lookup main.cpp)
 target_link_libraries(sensor_lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
-- [RawDog JIT](https://perfecthash.trent.me/online-jit.html) generates SIMD lookup code on x64 and ARM64, including AVX-512 and NEON/SVE2 paths. Selected CPU hash kernels can use hardware AES or VAES.
-- [NVIDIA CUDA](https://perfecthash.trent.me/cuda-gpu.html) supports GPU construction and device views for lookups inside your own kernels.
-- [Scope and Bolt](https://perfecthash.trent.me/scope-and-bolt.html) apply perfect hashing to profiling. Follow live execution with `ph scope` and generate code layout inputs with `ph bolt`.
+- [RawDog JIT](https://perfecthash.trent.me/user-guide/online-jit/) generates SIMD lookup code on x64 and ARM64, including AVX-512 and NEON/SVE2 paths. Selected CPU hash kernels can use hardware AES or VAES.
+- [NVIDIA CUDA](https://perfecthash.trent.me/user-guide/cuda-gpu/) supports GPU construction and device views for lookups inside your own kernels.
+- [Scope and Bolt](https://perfecthash.trent.me/user-guide/scope-and-bolt/) apply perfect hashing to profiling. Follow live execution with `ph scope` and generate code layout inputs with `ph bolt`.
 
 [What's new in PerfectHash 1.0](https://perfecthash.trent.me/blog/perfecthash-1-0/) · [Release notes](RELEASE-NOTES.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 

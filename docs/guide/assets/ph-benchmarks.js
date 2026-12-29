@@ -1750,7 +1750,7 @@
             <h2>Real-World Use Cases (<code>examples/</code>) vs. Production Competitors</h2>
             <p>Every major workload in <code>examples/</code> benchmarked against its real production alternative\u2014explicitly calling out <strong>wins</strong>, <strong>regime crossovers</strong> (<code>K*</code>, hit rate, cold vs. resident), and <strong>areas where competitors remain the better choice</strong>.</p>
           </div>
-          <a class="phb-pill-badge" href="../advisor.html">Launch Interactive Advisor \u2192</a>
+          <a class="phb-pill-badge" href="../advisor/">Launch Interactive Advisor \u2192</a>
         </div>
 
         <div class="phb-card">
@@ -1795,7 +1795,7 @@
                 <div class="phb-uc-caveat"><strong>Candid Boundary:</strong> ${esc(u.caveat)}</div>
                 <div class="phb-uc-links">
                   <a href="${esc(u.guide_href)}">Read Guide &amp; Code \u2192</a>
-                  ${u.advisor_preset ? `<a href="../advisor.html?preset=${encodeURIComponent(u.advisor_preset)}">Open in Advisor \u2192</a>` : ""}
+                  ${u.advisor_preset ? `<a href="../advisor/?preset=${encodeURIComponent(u.advisor_preset)}">Open in Advisor \u2192</a>` : ""}
                 </div>
               </article>`
                     )
@@ -2045,7 +2045,7 @@
             <div class="phb-provenance-pills">
               <button type="button" class="phb-pill-badge" data-jump-tab="hardware">Hardware Catalog (${hwList.length}) \u2192</button>
               <a class="phb-pill-badge" href="${esc(data.meta.benchmarks_repo_url)}" target="_blank" rel="noopener">perfecthash-benchmarks \u2197</a>
-              <a class="phb-pill-badge" href="../when-to-use.html">When &amp; When Not to Use \u2192</a>
+              <a class="phb-pill-badge" href="../user-guide/when-to-use/">When &amp; When Not to Use \u2192</a>
             </div>
           </header>
 

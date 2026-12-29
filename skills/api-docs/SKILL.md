@@ -72,7 +72,7 @@ For a dotted definition, use `[term]{.ph-term-tip data-ph-tip="..."}` with a rea
 
 ## Extend and verify
 
-For a new binding such as Go, add a deterministic source reader returning JSON-compatible records in source or sorted order. Register it in `SURFACES` in `python/perfecthash/docs/inventory.py`, extend `required_symbols()` for its public names, and test extraction, CLI parity and missing-name failures in `python/tests/test_docs_inventory.py`. Add `docs/guide/api/go.qmd` and link it from the guide navigation.
+For a new binding such as Go, add a deterministic source reader returning JSON-compatible records in source or sorted order. Register it in `SURFACES` in `python/perfecthash/docs/inventory.py`, extend `required_symbols()` for its public names, and test extraction, CLI parity and missing-name failures in `python/tests/test_docs_inventory.py`. Add `docs/guide/api/go/index.qmd` and link it from the guide navigation.
 
 ```sh
 uv run pytest python/tests/test_docs_inventory.py python/tests/test_research_docs.py

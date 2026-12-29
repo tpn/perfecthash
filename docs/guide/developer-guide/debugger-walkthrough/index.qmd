@@ -1,0 +1,623 @@
+# Debugger and Profiling Walkthrough {#sec-dev-debugger}
+
+This chapter steps through one table build and one JIT compile in a debugger. It then lists the profiling recipes the project uses to measure lookups.
+
+The breakpoints follow the order of [the end-to-end trace](../index.qmd#sec-dev-trace). Read that section first if the routine names are new.
+
+## Build a debug binary {#sec-dbg-build}
+
+```sh
+cmake --preset ninja-multi
+cmake --build --preset ninja-debug
+```
+
+The `ninja-multi` preset uses the Ninja Multi-Config generator. Debug binaries go to `build/bin/Debug/` and libraries to `build/lib/Debug/`. On Windows, open an x64 Native Tools prompt first, or open the folder in Visual Studio and select the same presets.
+
+The session below uses the fixture `keys/HologramWorld-31016.keys` and one solver thread. One thread makes the order of breakpoint hits repeatable.
+
+```sh
+mkdir -p /tmp/ph-out
+exe=build/bin/Debug/PerfectHashCreate
+args="$PWD/keys/HologramWorld-31016.keys /tmp/ph-out Chm01 MultiplyXorShiftMultiplyRX And 1"
+```
+
+The CLI takes absolute paths. The trailing `1` is the maximum solver concurrency.
+
+The default random generator is Philox with a fixed seed, so the run is repeatable. With this command, attempt 1 fails with a cycle and attempt 2 solves. The outputs shown below are from a Linux x86-64 Debug build. Addresses differ on your machine. Seeds and counts should not.
+
+The hash function matters for a debugging session. The same command with `MultiplyShiftRX` needs 31,913 attempts on this fixture, because the keys are clustered addresses. See [equal-sum 4-cycles](../solvers-and-locality/index.qmd#sec-solvers-4cycles).
+
+## Start a session and set breakpoints {#sec-dbg-start}
+
+Most of the code is in the shared library (`libPerfectHash.so`, `libPerfectHash.dylib` or `PerfectHash.dll`), which loads after the debugger starts the process. Set breakpoints by function name and let the debugger resolve them when the library loads.
+
+::: {.panel-tabset}
+
+## LLDB / GDB (Linux & macOS)
+
+GDB:
+
+```
+$ gdb --args $exe $args
+(gdb) set breakpoint pending on
+(gdb) break PerfectHashKeysLoad
+(gdb) break CreatePerfectHashTableImplChm01
+(gdb) break GraphIsAcyclic16
+(gdb) break GraphIsAcyclic3
+(gdb) break GraphAssign16
+(gdb) break GraphAssign3
+(gdb) run
+```
+
+LLDB:
+
+```
+$ lldb -- $exe $args
+(lldb) breakpoint set --name PerfectHashKeysLoad
+(lldb) breakpoint set --name CreatePerfectHashTableImplChm01
+(lldb) breakpoint set --func-regex '^GraphIsAcyclic(3|16)$'
+(lldb) breakpoint set --func-regex '^GraphAssign(3|16)$'
+(lldb) run
+```
+
+LLDB keeps unresolved breakpoints pending without a setting. `breakpoint list` shows how many locations each one resolved to after the library loads.
+
+## WinDbg / Visual Studio (Windows)
+
+WinDbg:
+
+```
+> windbgx build\bin\Debug\PerfectHashCreate.exe ^
+    C:\src\perfecthash\keys\HologramWorld-31016.keys C:\Temp\ph-out ^
+    Chm01 MultiplyXorShiftMultiplyRX And 1
+0:000> bu PerfectHash!PerfectHashKeysLoad
+0:000> bu PerfectHash!CreatePerfectHashTableImplChm01
+0:000> bu PerfectHash!GraphIsAcyclic16
+0:000> bu PerfectHash!GraphIsAcyclic3
+0:000> bu PerfectHash!GraphAssign16
+0:000> bu PerfectHash!GraphAssign3
+0:000> g
+```
+
+`bu` sets a deferred breakpoint that resolves when `PerfectHash.dll` loads. Symbols come from `PerfectHash.pdb` beside the DLL.
+
+Visual Studio:
+
+1. Open the repository folder and select the `ninja-multi` configure preset and the `ninja-debug` build preset.
+2. Choose `PerfectHashCreate.exe` as the startup item. Open `Debug > Debug and Launch Settings` and add the command-line arguments to `args` in `launch.vs.json`.
+3. Open `Debug > New Breakpoint > Function Breakpoint` and enter each function name from the WinDbg list, without the module prefix.
+4. Press F5.
+
+:::
+
+This key set has 31,016 keys. It qualifies for 16-bit assignments (at most 32,767 keys and 65,536 vertices), so the `16` variants are the ones that stop. Add `--DoNotTryUseHash16Impl` to the command line to run the `3` variants.
+
+## Stop 1: keys loaded {#sec-dbg-keys}
+
+`PerfectHashKeysLoad` is the `Load` method of the `Keys` component. Run to its return, then look at the object.
+
+::: {.panel-tabset}
+
+## LLDB / GDB (Linux & macOS)
+
+```
+(gdb) finish
+Run till exit from #0  PerfectHashKeysLoad (Keys=0x55555558aa10, ...)
+Value returned is $1 = 0
+(gdb) print Keys->NumberOfKeys.QuadPart
+$2 = 31016
+(gdb) print Keys->KeySizeInBytes
+$3 = 4
+(gdb) x/4xw Keys->KeyArrayBaseAddress
+0x7ffff7f45000: 0x98000101      0x980002b7      0x980002bb      0x980002bf
+```
+
+```
+(lldb) thread step-out
+(lldb) frame variable Keys->NumberOfKeys.QuadPart Keys->KeySizeInBytes
+(lldb) memory read --size 4 --format x --count 8 Keys->KeyArrayBaseAddress
+```
+
+## WinDbg / Visual Studio (Windows)
+
+```
+0:000> gu
+0:000> ?? Keys->NumberOfKeys.QuadPart
+0:000> ?? Keys->KeySizeInBytes
+0:000> dd @@c++(Keys->KeyArrayBaseAddress) L8
+```
+
+In Visual Studio, press Shift+F11 to step out, then add `Keys` to a Watch window and expand it. Open `Debug > Windows > Memory` and enter `Keys->KeyArrayBaseAddress`.
+
+:::
+
+After the step out you are in `PerfectHashContextTableCreate`, which has its own `Keys` local. The key array is a read-only mapping of the input file, and the keys are sorted.
+
+### 64-bit keys and the downsize bitmap {#sec-dbg-downsize}
+
+For 64-bit keys the loader looks for at most 32 bit positions that distinguish every key and extracts them. The mask of those positions is the [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"}.
+
+Make a 64-bit key file whose keys differ only in scattered bits, and run with a key size of 8:
+
+```sh
+python3 - <<'PY'
+import random, struct
+r = random.Random(7)
+mask = 0x00F0_0FF0_0000_FF00
+keys = set()
+while len(keys) < 4096:
+    v = r.getrandbits(64) & mask
+    keys.add(v | 0x4000_0000_0000_0001)
+with open("/tmp/sparse64.keys", "wb") as f:
+    f.write(struct.pack("<4096Q", *sorted(keys)))
+PY
+```
+
+```
+$ gdb --args $exe /tmp/sparse64.keys /tmp/ph-out Chm01 MultiplyShiftRX And 1 --KeySizeInBytes=8
+(gdb) set breakpoint pending on
+(gdb) break PerfectHashKeysLoadStats64
+(gdb) run
+(gdb) finish
+Value returned is $1 = 0
+(gdb) print/x Keys->DownsizeBitmap
+$2 = 0x40f00ff00000ff01
+(gdb) print Keys->Flags.DownsizingOccurred
+$3 = 1
+(gdb) x/4xg Keys->OriginalKeyArrayBaseAddress
+0x7ffff7f98000: 0x400000000000b601      0x4000002000000801
+0x7ffff7f98010: 0x4000002000006201      0x4000003000000b01
+(gdb) x/4xw Keys->KeyArrayBaseAddress
+0x55555558bb50: 0x0020016d      0x00200411      0x002004c5      0x00200617
+```
+
+After `PerfectHashKeysLoadStats64` returns, `DownsizeBitmap` has at most 32 bits set. Here it has 22: the 20 varying bits plus the two constant bits that the script set in every key. The OR of all keys already fit in 32 bits, so the loader kept it as the mask. `OriginalKeyArrayBaseAddress` points at the 64-bit input and `KeyArrayBaseAddress` at the new 32-bit array. Each 32-bit key is the selected bits of its 64-bit key packed toward bit zero. The first key, `0x400000000000b601`, becomes `0x0020016d`.
+
+The extraction call is `PhDownsizeKeys64To32` in `Downsize64.h`. It can be inlined, so break on `PerfectHashKeysLoadStats64` and step to the call. The table keeps its own copy of the mask in `Table->DownsizeBitmap`, which the generated code and the JIT read.
+
+In WinDbg use `?? Keys->DownsizeBitmap` and `dq @@c++(Keys->OriginalKeyArrayBaseAddress) L4`.
+
+## Stop 2: the Chm01 driver {#sec-dbg-chm01}
+
+`CreatePerfectHashTableImplChm01` runs on the main thread. It sizes the graph, creates the graph instances, submits them to the solver pool and waits.
+
+```
+(gdb) print Table->HashFunctionId
+(gdb) print Table->MaskFunctionId
+(gdb) next                           # repeat until PrepareGraphInfoChm01 has returned
+(gdb) print/x Table->IndexMask
+(gdb) print Table->HashShift
+```
+
+On Linux and macOS this is the version in `Chm01Compat.c`. On Windows it is `Chm01.c`. The body differs in how it creates thread pools and is otherwise the same sequence.
+
+When you continue from here, the next stop is on a different thread: a solver pool worker. `info threads` lists several dozen threads even at a concurrency of 1. Most are file work pool threads waiting for work. Only one runs the solver.
+
+## Stop 3: peeling {#sec-dbg-peel}
+
+`GraphIsAcyclic16` or `GraphIsAcyclic3` runs once per attempt, after the keys have been hashed and added. Its single argument is the graph.
+
+::: {.panel-tabset}
+
+## LLDB / GDB (Linux & macOS)
+
+```
+(gdb) print Graph->Attempt
+$1 = 1
+(gdb) print Graph->NumberOfKeys
+$2 = 31016
+(gdb) print Graph->NumberOfVertices
+$3 = 65536
+(gdb) print/x Graph->Seeds
+$4 = {0x4fb8349b, 0x64e0e8dd, 0x17060110, 0xf7f80ad9, 0x1e2ffc6b, 0x0, 0x0, 0x0}
+(gdb) print Graph->Vtbl->IsAcyclic
+$5 = (PGRAPH_IS_ACYCLIC) 0x7ffff7cafb9e <GraphIsAcyclic16(PGRAPH)>
+(gdb) finish
+Run till exit ...
+Value returned is $6 = -536607856
+(gdb) print/x $6
+$7 = 0xe0040390
+(gdb) print Graph->DeletedEdgeCount
+$8 = 31008
+(gdb) print Graph->OrderIndex
+$9 = 8
+```
+
+`0xE0040390` is `PH_E_GRAPH_CYCLIC_FAILURE`. Attempt 1 peeled 31,008 of 31,016 edges and left 8 on a cycle. Continue, and the breakpoint stops again with `Graph->Attempt` equal to 2.
+
+```
+(lldb) frame variable Graph->Attempt Graph->NumberOfKeys Graph->NumberOfVertices
+(lldb) frame variable --format x Graph->Seeds
+(lldb) thread step-out
+(lldb) thread info
+```
+
+LLDB prints the return value in the stop description after `thread step-out`.
+
+## WinDbg / Visual Studio (Windows)
+
+```
+0:005> ?? Graph->Attempt
+0:005> ?? Graph->NumberOfKeys
+0:005> dx -r1 Graph->Seeds
+0:005> gu
+0:005> r eax
+0:005> ?? Graph->DeletedEdgeCount
+```
+
+In Visual Studio, expand `Graph` in the Locals window. After Shift+F11 the Autos window shows the returned `HRESULT`.
+
+:::
+
+| Value | Meaning |
+|---|---|
+| Return `S_OK` (0) | The graph is acyclic. Assignment runs next. |
+| Return `PH_E_GRAPH_CYCLIC_FAILURE` | Edges remain. The loop draws new seeds and tries again. This is the usual outcome of an attempt and is not an error. |
+| `Graph->DeletedEdgeCount` | Edges peeled. It equals `NumberOfKeys` on success. |
+| `Graph->OrderIndex` | Starts at `NumberOfKeys` and counts down as edges are peeled. Zero on success. On failure it is the number of edges left. |
+| `Graph->Seeds` | The seeds for this attempt. `Seeds[0]` and `Seeds[1]` are odd unless normalization is off. |
+
+`Seeds`, `FirstSeed` and `Seed3Bytes` are views of the same storage. `Seed3Bytes` shows the four shift and rotation bytes of the third seed.
+
+To watch the peel itself, step into `GraphPeel` in `GraphImpl3.cpp`. The loop body is short: test for degree one, record the edge at `Order[--OrderIndex]`, clear the vertex, XOR the edge out of the neighbor.
+
+To skip failed attempts, disable the peel breakpoints and rely on the assignment breakpoints. `GraphAssign16` and `GraphAssign3` run only for a graph that peeled completely.
+
+## Stop 4: assignment {#sec-dbg-assign}
+
+`GraphAssign16` or `GraphAssign3` runs only after a successful peel. It fills `Assigned[]` so that each key's two entries sum to its index.
+
+```
+(gdb) print Graph->Attempt
+$10 = 2
+(gdb) finish
+Value returned is $11 = 0
+(gdb) print Graph->Flags.IsAcyclic
+$12 = 1
+(gdb) x/8xh Graph->Assigned16         # 16-bit tables
+(gdb) x/8xw Graph->Assigned           # 32-bit tables
+```
+
+Check a key by hand. Take the key's two vertices from the pairs array, add their entries, and mask. The result is the key's position in the sorted key array:
+
+```
+(gdb) print (Graph->Assigned16[Graph->Vertex16Pairs[5].Vertex1] + \
+             Graph->Assigned16[Graph->Vertex16Pairs[5].Vertex2]) & \
+             Graph->Context->Table->IndexMask
+$13 = 5
+```
+
+Run the expression before `finish` and it prints 0, because `Assigned16` has just been cleared.
+
+`Assigned16` and `Vertex16Pairs` are the 16-bit members. The 32-bit members are `Assigned` and `VertexPairs`. Use `ptype Graph` (GDB), `image lookup -t _GRAPH` (LLDB) or `dt PerfectHash!_GRAPH` (WinDbg) to list every member for your build.
+
+## Stop 5: the solved table {#sec-dbg-table-info}
+
+The context holds the metadata that will be written to the `:Info` stream. It is filled in two steps. The shape fields are set before solving starts. The seeds and attempt counts are copied from the winning graph when the info stream is saved. Stay in the frame from Stop 4 and print it:
+
+::: {.panel-tabset}
+
+## LLDB / GDB (Linux & macOS)
+
+```
+(gdb) set print pretty on
+(gdb) print *Graph->Context->TableInfoOnDisk
+$14 = {
+  ...
+  SizeOfStruct = 248,
+  Flags = {{UsingAssigned16 = 1, UsingBipartite = 0, UsingFastRange = 0, ...}},
+  AlgorithmId = PerfectHashChm01AlgorithmId,
+  HashFunctionId = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
+  MaskFunctionId = PerfectHashAndMaskFunctionId,
+  KeySizeInBytes = 4,
+  OriginalKeySizeInBytes = 4,
+  NumberOfKeys = {QuadPart = 31016},
+  NumberOfTableElements = {QuadPart = 65536},
+  HashShift = 16,
+  IndexMask = 32767,
+  NumberOfSeeds = 5,
+  Seed1 = 0,
+  ...
+  AssignedElementSizeInBytes = 2,
+  NumberOfAttempts = 0,
+  ...
+}
+(gdb) break SaveTableInfoStreamChm01
+(gdb) continue
+(gdb) finish
+(gdb) print/x Context->Table->TableInfoOnDisk->Seed1
+$15 = 0x7efea947
+(gdb) print/x Context->Table->TableInfoOnDisk->Seed2
+$16 = 0xc649cf69
+(gdb) print Context->Table->TableInfoOnDisk->NumberOfAttempts
+$17 = 2
+```
+
+```
+(lldb) frame variable *Graph->Context->TableInfoOnDisk
+```
+
+## WinDbg / Visual Studio (Windows)
+
+```
+0:005> dt PerfectHash!_TABLE_INFO_ON_DISK @@c++(Graph->Context->TableInfoOnDisk)
+0:005> dx -r2 Graph->Context->TableInfoOnDisk
+```
+
+In Visual Studio, add `*Graph->Context->TableInfoOnDisk` to a Watch window.
+
+:::
+
+Fields to check:
+
+| Field | Expect |
+|---|---|
+| `NumberOfKeys`, `NumberOfTableElements` | The key count and the vertex count. |
+| `KeySizeInBytes`, `OriginalKeySizeInBytes` | 4 and 8 for a downsized 64-bit table. |
+| `HashFunctionId`, `MaskFunctionId`, `AlgorithmId` | The command-line choices. |
+| `HashShift`, `HashMask`, `IndexMask` | The reduction constants every lookup path uses. |
+| `AssignedElementSizeInBytes` | 2 or 4. |
+| `NumberOfSeeds`, `Seed1` to `Seed8` | The count is set before solving. The values are zero until the info stream is saved, and then equal the winning graph's `Seeds`. |
+
+`SaveTableInfoStreamChm01` runs on a file work thread. After it returns, `Context->Table->TableInfoOnDisk` points at a heap copy that the table owns from then on.
+
+The same values appear in the CSV row that `PerfectHashCreate` appends in the output directory, and in the header of every generated source file.
+
+## Watching a RawDog compile {#sec-dbg-rawdog}
+
+The CLI does not JIT by default. Use the unit tests as the driver for an online table:
+
+```sh
+exe=build/bin/Debug/perfecthash_unit_tests
+filter=--gtest_filter=PerfectHashOnlineJitTests.CreateTable32AndIndex32
+```
+
+Break where the public call enters and where RawDog starts emitting.
+
+::: {.panel-tabset}
+
+## LLDB / GDB (Linux & macOS)
+
+```
+$ gdb --args $exe $filter
+(gdb) set breakpoint pending on
+(gdb) break PhOnlineJitCompileTableEx
+(gdb) break PerfectHashTableCompileJitRawDog
+(gdb) set disassembly-flavor intel
+(gdb) run
+(gdb) continue                       # now in PerfectHashTableCompileJitRawDog
+(gdb) finish
+Value returned is $1 = 0
+(gdb) print Table->Jit->Flags
+$2 = {{Valid = 1, BackendLlvm = 0, BackendRawDog = 1, Index32Compiled = 1, ...
+       Index32BatchCompiled = 1, ...}}
+(gdb) print Table->Jit->Index32Function
+$3 = (PVOID) 0x7ffff33ef000
+(gdb) x/13i Table->Jit->Index32Function
+```
+
+```
+$ lldb -- $exe $filter
+(lldb) breakpoint set --name PerfectHashTableCompileJitRawDog
+(lldb) run
+(lldb) thread step-out
+(lldb) frame variable Table->Jit->Index32Function
+(lldb) disassemble --start-address `Table->Jit->Index32Function` --count 24
+```
+
+The backticks make LLDB evaluate the expression and substitute the address.
+
+## WinDbg / Visual Studio (Windows)
+
+```
+0:000> bu PerfectHash!PerfectHashTableCompileJitRawDog
+0:000> g
+0:000> gu
+0:000> ?? Table->Jit->Index32Function
+0:000> u @@c++(Table->Jit->Index32Function) L18
+```
+
+In Visual Studio, step out with Shift+F11, open `Debug > Windows > Disassembly`, and type `Table->Jit->Index32Function` in the Address box.
+
+:::
+
+`PhOnlineJitCompileTable` is a wrapper over `PhOnlineJitCompileTableEx`, so the second name catches both. The test compiles two hash functions, so each breakpoint stops twice.
+
+If you stop in a frame that has the public `PH_ONLINE_JIT_TABLE` and not the inner table, go through the wrapper: `Table->Table->Jit->Index32Function`.
+
+### Reading the code {#sec-dbg-rawdog-read}
+
+This is the scalar kernel from that session: `Mulshrolate2RX` with the `And` mask, eight keys, 16-bit assignments, System V calling convention. The key arrives in `edi` and the index returns in `eax`.
+
+```asm
+0x7ffff33ef000:  endbr64
+0x7ffff33ef004:  movabs r10,0x5555558722b0       ; base of the assigned array
+0x7ffff33ef00e:  imul   edx,edi,0xf2b0255b       ; Key * Seed2
+0x7ffff33ef014:  imul   eax,edi,0x68fb7919       ; Key * Seed1
+0x7ffff33ef01a:  ror    edx,0x19                 ; Seed3 byte 3
+0x7ffff33ef01d:  ror    eax,0x1f                 ; Seed3 byte 2
+0x7ffff33ef020:  shr    edx,0x1c                 ; Seed3 byte 1
+0x7ffff33ef023:  shr    eax,0x1c
+0x7ffff33ef026:  movzx  edx,WORD PTR [r10+rdx*2] ; Assigned[Vertex2]
+0x7ffff33ef02b:  movzx  eax,WORD PTR [r10+rax*2] ; Assigned[Vertex1]
+0x7ffff33ef030:  add    eax,edx
+0x7ffff33ef032:  and    eax,0x7                  ; IndexMask
+0x7ffff33ef037:  ret
+```
+
+Compare the immediates with the table:
+
+```
+(gdb) print/x Table->TableInfoOnDisk->Seed1
+$4 = 0x68fb7919
+(gdb) print/x Table->TableInfoOnDisk->Seed2
+$5 = 0xf2b0255b
+(gdb) print/x Table->TableInfoOnDisk->Seed3
+$6 = 0x14191f1c
+(gdb) print/x Table->IndexMask
+$7 = 0x7
+```
+
+- The two `imul` immediates are `Seed1` and `Seed2`.
+- `Seed3` is `0x14191f1c`. Its low byte, `0x1c`, is the final right shift. The next two bytes, `0x1f` and `0x19`, are the two rotation counts.
+- The final `and` immediate is `IndexMask`.
+- The `movabs` immediate is the base of the array the kernel reads. In this session it is not `Table->Assigned16` (`0x7ffff7fa6000`). The online path compiled against its own copy of the table data. `x/8xh` on both addresses shows the same contents.
+
+The online tests use the system random generator, so your seeds will differ from these. The relationships hold.
+
+If the immediates do not match the table, you are looking at code for a different table or at stale code after a recompile.
+
+The other kernels are in the same structure: `Index32x4Function`, `Index32x8Function`, `Index32x16Function`, the `Ptr` variants and `Index32BatchFunction`. A null pointer means that width was not compiled. `Flags.BackendRawDog` tells RawDog code from LLVM code.
+
+The table does not store the code's byte length. Disassemble a fixed count and stop at the `ret`. The rest of the page is zero bytes, which x86-64 disassembles as `add BYTE PTR [rax],al`. Vector and batch kernels have several exits, so read until that padding starts.
+
+To see how one instruction is produced, break on the emitter: `RawDogEmitScalarIndex32` in `ChmOnline01RawDogEmit.c`. There is one definition per architecture. Step through and watch `Buf.Length` grow as each `X64Emit*` or `A64Emit*` helper appends bytes.
+
+### Stepping into JIT code {#sec-dbg-rawdog-step}
+
+JIT code has no symbols or line tables. Step by instruction:
+
+| Debugger | Enter the call | Step one instruction | Show the next instruction |
+|---|---|---|---|
+| GDB | `stepi` at the `call` | `stepi` | `display/i $pc` |
+| LLDB | `thread step-inst` | `si` | `disassemble --pc --count 4` |
+| WinDbg | `t` | `t` | `r` |
+| Visual Studio | F11 in the Disassembly window | F11 | The Disassembly window follows the instruction pointer. |
+
+Set a breakpoint on the address directly to stop inside a kernel: `break *Table->Jit->Index32Function` in GDB, `breakpoint set --address` in LLDB, `bp @@c++(Table->Jit->Index32Function)` in WinDbg.
+
+For LLVM-compiled tables, set `PH_JIT_DUMP=/tmp/ph-jit` before running. Each compile writes `/tmp/ph-jit.ll` and `/tmp/ph-jit.s`.
+
+## If a breakpoint does not stop {#sec-dbg-troubleshoot}
+
+| Symptom | Cause and fix |
+|---|---|
+| GDB says the function is not defined and does not ask to make it pending | Run `set breakpoint pending on` first, or start the program with `starti` and set breakpoints after the library is mapped. |
+| The breakpoint resolves and never hits | The other width ran. Break on both `GraphIsAcyclic3` and `GraphIsAcyclic16`, or pass `--DoNotTryUseHash16Impl`. With `--GraphImpl=1` or `2` the routines are `GraphIsAcyclic` and `GraphAssign` or `GraphAssign2`. |
+| `GraphRegisterSolved` never hits | That routine runs only in a best-graph search. When the first solved graph wins, `GraphSolve` itself stops the search and queues the graph on the finished work list. Break on `GraphAssign16` or `GraphAssign3`. |
+| GDB's `rbreak` finds nothing | `rbreak` searches only the symbols already loaded. Run to `main` first, or use `break` with pending breakpoints. |
+| `GraphIsAcyclic*` never hits on a CUDA build | Chm02 uses `GraphCuIsAcyclic`. The peel runs in a kernel and cannot be stepped from the host debugger. |
+| The solve finishes before you can look | Add `--MaxSolveAttempts=1`, or pass known seeds with `--Seeds`. |
+| Stops arrive on many threads in mixed order | Use a concurrency of 1. In GDB, `set scheduler-locking step` keeps other threads from running while you step. |
+| The process stops with `SIGTRAP` or a breakpoint exception you did not set | `PH_RAISE` executes a debug break before raising. Look at the backtrace: an invariant failed. |
+| Locals show `<optimized out>` | You are debugging a Release binary. Use `build/bin/Debug/`. |
+| WinDbg resolves no symbols | Run `.sympath+ C:\src\perfecthash\build\bin\Debug` and `.reload /f PerfectHash.dll`. |
+| A JIT breakpoint address is never reached | The table was recompiled and the code moved. Read `Table->Jit->Index32Function` again after the compile returns. |
+| `RawDogEmit*` never hits on x86-64 for a vector width | That kernel came from a prebuilt blob. Break on `PatchRawDogSentinel`, or build with `-DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF`. |
+
+To find the method a vtbl slot points at for one object, print the slot:
+
+```
+(gdb) print Graph->Vtbl->IsAcyclic
+$5 = (PGRAPH_IS_ACYCLIC) 0x7ffff7cafb9e <GraphIsAcyclic16(PGRAPH)>
+```
+
+In WinDbg, `dps @@c++(Graph->Vtbl) L14` lists every slot with its symbol. This is the fastest way to learn which implementation a graph selected. See [per-instance method tables](../nt-runtime-and-cnf/index.qmd#sec-cnf-vtbl-patching).
+
+On Windows, [ETW tracing](../windows-etw/index.qmd) answers many of the same questions without stopping the process.
+
+## Profiling lookups {#sec-dbg-profiling}
+
+A lookup takes a few nanoseconds. Measuring it takes care with core placement, counters and what the loop under test contains.
+
+### `perfecthash_benchmarks` {#sec-dbg-bench}
+
+The target `perfecthash_benchmarks` (source `tests/PerfectHashBenchmarks.cpp`) builds a table online, compiles it, and times scalar, vector and batch lookups against `std::unordered_map` and `std::map` baselines.
+
+```sh
+cmake --build --preset ninja-release --target perfecthash_benchmarks
+build/bin/Release/perfecthash_benchmarks --keys=1000000 \
+    --hash=MultiplyXorShiftMultiplyRX --fast-range --pin-pcore --ccd=vcache
+```
+
+| Option | Effect |
+|---|---|
+| `--keys=N`, `--keys-file=PATH` | Random keys, or a key file. |
+| `--hash=<name>` | One of the six curated functions. |
+| `--bipartite`, `--fast-range`, `--compact-pilot` | Table layout. |
+| `--jit-backend=` with `auto`, `llvm` or `rawdog`, `--jit-max-isa=...`, `--no-jit` | Backend and instruction-set cap. |
+| `--compare-isa`, `--compare-backends` | Run every available width or backend on one table. |
+| `--index32x4`, `--index32x8`, `--index32x16`, `--index-batch`, `--prefetch-batch` | Which kernels to time. |
+| `--pin-pcore` | Run lookups, JIT compilation and baselines on a dedicated worker pinned to a performance core. Hard affinity on Linux and Windows, a scheduling preference on macOS. |
+| `--pin-cpu=N` | Pin to a specific logical CPU. Mutually exclusive with `--pin-pcore`. Not supported on macOS. |
+| `--ccd=` with `auto`, `vcache` or `freq` | On processors with asymmetric L3, choose the cache slice. |
+| `--keep-os-qos` | Leave the operating system's scheduling class alone. |
+
+Multi-worker table solves stay unpinned. Only the measured work moves to the pinned thread.
+
+`--ccd` matters on AMD parts where one [core complex has stacked cache]{.ph-term-tip data-ph-tip="ccd-steering"} and the other reaches a higher frequency. `auto` prefers the larger L3 slice for tables that exceed L2 and the faster slice otherwise. Run `vcache` and `freq` explicitly and report both when you publish numbers. See [the crossover analysis](../../user-guide/cache-locality/index.qmd#sec-asymmetric-l3-ccd).
+
+Configure with `-DPERFECTHASH_ENABLE_GBENCH=ON` for Google Benchmark output. Pass `--gbench` and the usual `--benchmark_*` flags.
+
+The benchmark has no hardware-counter options. Use `perf` around it.
+
+### Hardware counters with `perf stat` {#sec-dbg-perf}
+
+Count only the measured interval. `perf stat` can start disabled and be enabled by the program through a control descriptor, which excludes table construction and warmup:
+
+```sh
+taskset -c 12 perf stat -D -1 --control=fd:3,4 \
+    -e cycles,instructions,branches,branch-misses \
+    -e L1-dcache-loads,L1-dcache-load-misses,dTLB-load-misses \
+    -- bench/trace-bench --perf --keys=run/image.keys --trace=run/trace.bin
+```
+
+`examples/function-trace-bench/` implements the program side of that protocol and documents the full command. `-D -1` starts with counters off. The program writes `enable` and `disable` to descriptor 3 around the timed loop.
+
+Without program support, measure a long steady-state run and subtract a run with zero lookups.
+
+| Counter | What it tells you |
+|---|---|
+| `instructions` per lookup | Should match the kernel's instruction count. If it is higher, the loop overhead or a baseline is being measured. |
+| `cycles` per lookup | Throughput. Compare with the `llvm-mca` estimate below to separate core cost from memory cost. |
+| `L1-dcache-load-misses` per lookup | Up to two for a CHM table. A locality search aims to lower it for your key order. |
+| `dTLB-load-misses` per lookup | Rises sharply when a bank exceeds [DTLB]{.ph-term-tip data-ph-tip="dtlb"} reach. See [the page cap](../solvers-and-locality/index.qmd#sec-solvers-page-cap). |
+| `branch-misses` | Near zero for index-only lookups. A checked lookup adds one data-dependent branch. |
+
+Pin the process (`taskset -c`), disable frequency scaling if you can, and alternate the order of the configurations you compare. On Linux, add `--no-inherit` when helper threads would pollute the counts.
+
+### Static analysis with `llvm-mca` {#sec-dbg-mca}
+
+`llvm-mca` estimates the throughput and dependency-chain latency of a straight-line kernel from its assembly, with memory assumed to hit L1. The difference between its cycles and measured cycles is memory and front-end cost.
+
+```sh
+PH_JIT_DUMP=/tmp/msr build/bin/Release/perfecthash_benchmarks --jit-backend=llvm --keys=100000
+llvm-mca -mcpu=znver4 -iterations=1000 -timeline /tmp/msr.s
+```
+
+For RawDog code, dump the disassembly from the debugger (`x/24i` with GDB's `set disassembly-flavor intel`, or `disassemble` in LLDB), save it to a `.s` file, and wrap the kernel in `# LLVM-MCA-BEGIN` and `# LLVM-MCA-END` comments.
+
+`scripts/llvm_mca_driver.py` automates the marker insertion and output capture for saved dumps:
+
+```sh
+python scripts/llvm_mca_driver.py --input dump.intel.s --function Index32 \
+    --mcpu znver4 --iterations 1000 --output-dir mca-out
+```
+
+The driver was written for Windows. It looks for `llvm-mca.exe`, and its default triple is `x86_64-pc-windows-msvc`. On Linux, pass `--llvm-bin` and `--mtriple x86_64-unknown-linux-gnu`, or call `llvm-mca` directly as above. Its `--preset` names refer to dump files that are not all present in the repository.
+
+Read two numbers from the report: `Block RThroughput`, the [reciprocal throughput]{.ph-term-tip data-ph-tip="reciprocal-throughput"} in cycles per iteration when iterations are independent, and the length of the [dependent chain]{.ph-term-tip data-ph-tip="dependent-chain"} in the timeline, which bounds latency when each lookup's key depends on the previous result.
+
+### GPU memory traffic with `ncu` {#sec-dbg-ncu}
+
+On a GPU, lookup cost is dominated by DRAM sectors read. Nsight Compute reports bytes, and bytes divided by 32 is sectors:
+
+```sh
+ncu --profile-from-start off --cache-control none --clock-control none \
+    --metrics dram__bytes_op_read.sum,dram__bytes_op_write.sum \
+    ./bench --keys=10000000
+```
+
+`examples/cpp-cuda-rawdog-ptx-star-join/` has the full command and a benchmark that starts profiling around the timed kernel. `--profile-from-start off` leaves the program in control of the profiled range. `--cache-control none` keeps `ncu` from flushing caches between kernels, which would hide the effect you are measuring.
+
+Divide `dram__bytes_op_read.sum` by the number of lookups. For random keys on a table larger than L2, expect about two [32-byte sectors]{.ph-term-tip data-ph-tip="32b-sector"} per CHM lookup. A sector-locality search or an asymmetric layout that keeps Bank 1 in L2 lowers it. A value far above two means something else in the kernel reads memory, such as a key verification load.
+
+When you run GPU profiles on a shared workstation, pin the process to one compute device with `CUDA_VISIBLE_DEVICES` and run one profile at a time. `ncu` serializes kernels and holds driver locks while it collects.
+
+### What to record with a measurement {#sec-dbg-record}
+
+- CPU or GPU model, core pinning, `--ccd` choice, page size and whether huge pages backed the table.
+- Table size in bytes, element width, layout and hash function.
+- Key order of the probe stream: sorted, shuffled, or a trace.
+- Whether the timed loop was scalar, vector or batch, and whether batch prefetch was on.
+- The winning seeds, so the exact table can be rebuilt.

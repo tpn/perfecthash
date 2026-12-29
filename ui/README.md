@@ -110,7 +110,7 @@ add `--TextKeys` in **Extra arguments**. Binary **Infer from filename**
 uses the entire number before the extension. `K16.keys` selects 16 bits,
 while `HologramWorld-31016.keys` falls back to 32 bits.
 
-See [CLI options](../docs/guide/api/cli-flags.qmd) for extra arguments. The UI splits these
+See [CLI options](../docs/guide/api/cli-flags/index.qmd) for extra arguments. The UI splits these
 on whitespace outside single or double quotes and preserves backslashes.
 The UI checks for conflicts with the search and layout controls.
 If you supply the whole ranked search here, clear **Max solve attempts**

@@ -799,7 +799,7 @@
 
     const notes = [];
     const rationale = [];
-    let docs = ["advisor.html"];
+    let docs = ["advisor/"];
     let examples = [];
 
     if (key_domain === "u128-wide" && membership === "guaranteed-member") {
@@ -855,7 +855,7 @@
       verificationId = "checked-span";
       primaryHeader = "PerfectHash/PhString.h";
       cmakeProfile = "online-rawdog-jit";
-      docs.push("strings-and-prefixes.html", "playbooks.html");
+      docs.push("user-guide/strings-and-prefixes/", "examples/");
       examples.push(
         key_domain === "string-prefixes"
           ? "examples/llm-tokenizer-perfecthash"
@@ -881,7 +881,7 @@
       verificationId = checked ? "checked-keys" : "unchecked-index";
       cmakeProfile = "full";
       primaryHeader = "PerfectHash/CompiledPerfectHash.h";
-      docs.push("offline-codegen.html", "playbooks.html");
+      docs.push("user-guide/offline-codegen/", "examples/");
       examples.push("examples/hft-ticker-routing");
       rationale.push(
         hashFunction === "XorShiftMultiplyRX"
@@ -940,7 +940,7 @@
           runtimeId = "cuda-runtime";
           primaryHeader = "PerfectHash/PerfectHashCudaDeviceView.cuh";
           cmakeProfile = "full";
-          docs.push("cuda-gpu.html", "checked-lookups.html");
+          docs.push("user-guide/cuda-gpu/", "user-guide/checked-lookups/");
           examples.push(
             "examples/cpp-cuda-device-view-join-remap",
             "examples/llm-inference-kernels"
@@ -955,7 +955,7 @@
             ? "examples/persistent-columnar-and-elf/files.hpp"
             : "PerfectHash/PerfectHashCudaDeviceView.cuh";
           cmakeProfile = "online-rawdog-jit";
-          docs.push("playbooks.html", "checked-lookups.html");
+          docs.push("examples/", "user-guide/checked-lookups/");
           examples.push("examples/persistent-columnar-and-elf");
           rationale.push(
             "Writing the immutable CompactPilot descriptor + Remap/Pilots + OrderedKeys image lets readers mmap and probe immediately with zero startup build or JIT."
@@ -965,7 +965,7 @@
           runtimeId = priority === "scalar-latency" ? "cuda-nvrtc" : "cuda-runtime";
           primaryHeader = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh";
           cmakeProfile = "full";
-          docs.push("cuda-gpu.html", "algorithms.html");
+          docs.push("user-guide/cuda-gpu/", "user-guide/algorithms/");
           examples.push("examples/cpp-console-online-cuda-nvrtc");
           rationale.push(
             "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots (or the entire table) fit in GPU shared memory or L2 cache."
@@ -975,7 +975,7 @@
           runtimeId = platform === "x86_64" || platform === "arm64" ? "rawdog-jit" : "aot-compiled";
           primaryHeader = "PerfectHash/PerfectHashOnlineJit.h";
           cmakeProfile = "online-rawdog-jit";
-          docs.push("online-jit.html", "algorithms.html");
+          docs.push("user-guide/online-jit/", "user-guide/algorithms/");
           examples.push(
             effectiveCount >= 1000000
               ? "examples/hpc-sparse-and-kmer"
@@ -1066,7 +1066,7 @@
           primaryHeader = offlineDense
             ? nativeCFiles(hashFunction).source
             : "PerfectHash/CompiledPerfectHash.h";
-          docs.push("offline-codegen.html");
+          docs.push("user-guide/offline-codegen/");
           examples.push(
             key_domain === "u128-wide"
               ? "examples/networking-ipv6-xdp"
@@ -1076,13 +1076,13 @@
           runtimeId = "mmap-view";
           cmakeProfile = "full";
           primaryHeader = "PerfectHash/PerfectHash.h";
-          docs.push("offline-codegen.html", "playbooks.html");
+          docs.push("user-guide/offline-codegen/", "examples/");
           examples.push("examples/persistent-columnar-and-elf");
         } else if (isCuda) {
           runtimeId = priority === "scalar-latency" ? "cuda-nvrtc" : "cuda-runtime";
           cmakeProfile = "full";
           primaryHeader = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh";
-          docs.push("cuda-gpu.html");
+          docs.push("user-guide/cuda-gpu/");
           examples.push("examples/cpp-console-online-cuda-nvrtc");
         } else if (platform === "portable") {
           runtimeId = "aot-compiled";
@@ -1094,7 +1094,7 @@
             message:
               "When executable JIT memory is unavailable, skip compilation and query the table directly with the portable C lookup routines.",
           });
-          docs.push("online-jit.html");
+          docs.push("user-guide/online-jit/");
           examples.push("examples/cpp-console-online-jit");
         } else {
           runtimeId = "rawdog-jit";
@@ -1103,7 +1103,7 @@
             ingestionId === "native-u32" && !checked && !useGpuSolver
               ? "PerfectHash/PerfectHashOnlineRawdog.h"
               : "PerfectHash/PerfectHashOnlineJit.h";
-          docs.push("online-jit.html");
+          docs.push("user-guide/online-jit/");
           examples.push(
             probe_pattern === "vector-batch"
               ? "examples/sqlite-online-jit"
@@ -1181,7 +1181,7 @@
           if (lifecycle === "hardware-rtl") {
             rationale.push("This objective scores software lookups only. It does not predict FPGA block RAM timing.");
           }
-          docs.push("cache-locality.html");
+          docs.push("user-guide/cache-locality/");
         }
       }
 
@@ -1263,13 +1263,13 @@
       }
     }
 
-    if (host_language === "python") docs.push("python-guide.html");
-    if (checked && !docs.includes("checked-lookups.html")) docs.push("checked-lookups.html");
+    if (host_language === "python") docs.push("user-guide/python-guide/");
+    if (checked && !docs.includes("user-guide/checked-lookups/")) docs.push("user-guide/checked-lookups/");
     if (
       (key_domain === "u64-sparse" || key_domain === "u64-dense" || key_domain === "u128-wide") &&
-      !docs.includes("key-widths.html")
+      !docs.includes("user-guide/key-widths/")
     ) {
-      docs.push("key-widths.html");
+      docs.push("user-guide/key-widths/");
     }
     if (selectedPreset) {
       if (!docs.includes(selectedPreset.doc_path)) docs.unshift(selectedPreset.doc_path);
@@ -1295,7 +1295,7 @@
         code: `exit-ramp-${workload_fit}`,
         message: `${ramp.headline_prefix}: ${ramp.reason} Recommended alternative: ${ramp.alternative_name}.`,
       });
-      docs.unshift("when-to-use.html");
+      docs.unshift("user-guide/when-to-use/");
     } else {
       if (isCuda && lifecycle !== "persistent-mmap" && cautionRules["gpu-amortization"]) {
         betterAlternatives.push(Object.assign({}, cautionRules["gpu-amortization"]));
@@ -1319,7 +1319,7 @@
       }
       if (betterAlternatives.length > 0) {
         fitVerdict = "caution";
-        docs.push("when-to-use.html");
+        docs.push("user-guide/when-to-use/");
       }
     }
 
@@ -1983,7 +1983,7 @@
             ? "Stop / Exit-Ramp: Another SOTA Data Structure Fits Better Here"
             : "SOTA Crossover & Amortization Check";
         const guideLink = document.createElement("a");
-        guideLink.href = "when-to-use.html#sec-when-not-to-use";
+        guideLink.href = "../user-guide/when-to-use/#sec-when-not-to-use";
         guideLink.textContent = "Read: When & When Not to Use →";
         headerRow.append(titleEl, guideLink);
         fitAlert.append(headerRow);
@@ -2058,8 +2058,8 @@
       linksBox.append(docsLabel);
       for (const docHref of latestRec.relevant_docs.slice(0, 3)) {
         const a = document.createElement("a");
-        a.href = docHref;
-        a.textContent = docHref.replace(".html", "");
+        a.href = "../" + docHref;
+        a.textContent = docHref.replace(/\/(#.*)?$/, "$1");
         linksBox.append(a);
       }
       for (const exPath of latestRec.relevant_examples.slice(0, 2)) {

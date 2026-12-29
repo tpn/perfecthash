@@ -1,0 +1,542 @@
+# Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA) {#sec-dev-etw}
+
+On Windows, `PerfectHash.dll` registers an [ETW]{.ph-term-tip data-ph-tip="etw"} provider that reports what each solver graph is doing: hashing keys, [peeling]{.ph-term-tip data-ph-tip="peeling"}, assigning, and registering solutions. Reach for it when a CSV row is too coarse. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.
+
+The provider exists only in Windows builds. Linux, macOS and WebAssembly builds compile every event macro to nothing. For those platforms use the [debugger and profiling walkthrough](../debugger-walkthrough/index.qmd).
+
+This chapter covers the provider's identity and build wiring, all 10 keywords, all 15 events and their payloads, and three capture recipes: a light `logman` session, a combined [xperf]{.ph-term-tip data-ph-tip="xperf"} kernel and user trace, and analysis in [WPA]{.ph-term-tip data-ph-tip="wpa"} with a reusable `wpr` profile.
+
+## Provider identity {#sec-etw-provider}
+
+| Property | Value |
+|---|---|
+| Provider name | `PerfectHash` |
+| Provider GUID | `{D0B3028E-70A7-410F-AF7E-4D495B4A3C8B}` |
+| Manifest symbol | `PerfectHashEvents` |
+| Manifest | `src/PerfectHash/PerfectHashEvents.man` |
+| Channel | `PerfectHash/Analytic` (type `Analytic`, disabled by default) |
+| Level | Every event is `win:Informational` (level `4`) |
+| Events | 15 (IDs `0` to `14`) across 12 tasks and 12 templates |
+| Keywords | 10 (bits `0x1` to `0x200`) |
+| Registration | `EventRegisterPerfectHash()` in `DllMain` on `DLL_PROCESS_ATTACH` |
+| Resource and message file | `PerfectHash.dll` |
+
+Use level `4` or higher in every session. A session at level `3` records nothing, because no event is more severe than informational.
+
+The `Analytic` channel matters only to Event Viewer. `logman`, `xperf` and `wpr` enable the provider by GUID and never need the channel turned on.
+
+## Build wiring {#sec-etw-build}
+
+The Windows build runs the message compiler once over the manifest and the status-code file:
+
+```bat
+mc.exe -v -o -c -b -h "<build>\src\PerfectHash\mc" -x . -km PerfectHashEvents.man PerfectHashErrors.mc
+```
+
+`src/PerfectHash/CMakeLists.txt` runs this from `src/PerfectHash` as a custom command that depends on both inputs. `-km` selects kernel-mode-compatible logging macros, which avoids a dependency on user-mode helper libraries. `-h` sends the generated headers to the private `mc` directory under the build tree.
+
+The command produces:
+
+| Output | Location | Role |
+|---|---|---|
+| `PerfectHashEvents.h` | `<build>/src/PerfectHash/mc/` | `EventWrite*`, `EventEnabled*`, `EventRegisterPerfectHash` and `EventUnregisterPerfectHash` macros. Private to the library. |
+| `PerfectHashErrors.h` | Copied to `include/PerfectHash/` | Public status codes. See [the error pipeline](../nt-runtime-and-cnf/index.qmd#sec-cnf-errors). |
+| `PerfectHashErrors.rc` | `src/PerfectHash/` | Names both binary resources below. |
+| `PerfectHashErrors_English.bin` | `src/PerfectHash/` | Message table (`RT_MESSAGETABLE`, resource type `11`). |
+| `PerfectHashErrorsTEMP.BIN` | `src/PerfectHash/` | `WEVT_TEMPLATE` resource: the binary form of the event manifest. |
+
+`PerfectHash.rc` includes `PerfectHashErrors.rc`, so `rc.exe` embeds the message table and the `WEVT_TEMPLATE` in `PerfectHash.dll`. Decoders such as WPA and `tracerpt` read event names and field layouts from that resource. The CMake rule marks `PerfectHash.rc` as depending on the generated resource inputs, so a manifest edit relinks the DLL in the same build.
+
+The Visual Studio project runs an equivalent `GeneratePerfectHashEvents` target before `ClCompile`. `src/PerfectHash/run-mc.bat` runs the same command by hand and refreshes the public error header.
+
+### What the wrapper header does {#sec-etw-private-header}
+
+Solver code never calls `EventWrite*` directly. It uses the macros in `src/PerfectHash/PerfectHashEventsPrivate.h`:
+
+| Macro | Event written |
+|---|---|
+| `EVENT_WRITE_GRAPH(AddKeys)`, `EVENT_WRITE_GRAPH(HashKeys)` | `GraphAddKeysEvent`, `GraphHashKeysEvent` |
+| `EVENT_WRITE_GRAPH_ADD_HASHED_KEYS()` | `GraphAddHashedKeysEvent` |
+| `EVENT_WRITE_GRAPH_IS_ACYCLIC()` | `GraphIsAcyclicEvent` |
+| `EVENT_WRITE_GRAPH_ASSIGN_START()`, `_STOP()`, `_RESULT()` | `GraphAssignStartEvent`, `GraphAssignStopEvent`, `GraphAssignResultEvent` |
+| `EVENT_WRITE_GRAPH_FOUND(Found)`, `(FoundNewBest)`, `(FoundEqualBest)` | `GraphFoundEvent`, `GraphFoundNewBestEvent`, `GraphFoundEqualBestEvent` |
+| `EVENT_WRITE_GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS()` | `GraphMemoryCoverageCacheLineCountsEvent` |
+| `EVENT_WRITE_RTL_RANDOM_BYTES_START(Size)`, `_STOP(Size, Result)` | `RtlGenerateRandomBytesStartEvent`, `RtlGenerateRandomBytesStopEvent` |
+
+Under `PH_WINDOWS` the header includes the generated `PerfectHashEvents.h` and each macro expands to one `EventWrite*` call. The macros read locals by name (`Graph`, `Edge`, `Key`, `Result`, `Cycles`, `Microseconds`, `Coverage`), so a call site must have those in scope.
+
+On every other platform the same macros expand to nothing, and `EventEnabledGraphMemoryCoverageCacheLineCountsEvent()` is the constant `0`. `Graph.c` and `GraphCoverage.cpp` define `EventEnabledGraphFoundEvent()` and `EventEnabledGraphFoundEqualBestEvent()` as `0` the same way. The compiler removes the guarded code, so a non-Windows build carries no tracing cost.
+
+On Windows, a disabled event costs one test of the provider's enable mask. The generated `EventWrite*` macro checks that mask before it marshals any argument.
+
+### Register the manifest {#sec-etw-register}
+
+Decoding needs the manifest registered on the machine that reads the trace. Capture works without it, but the events then appear as raw GUIDs and byte blobs.
+
+The manifest's `resourceFileName` and `messageFileName` attributes carry a fixed development path. Override both with the real location of the DLL. Run from an elevated prompt in `src\PerfectHash`:
+
+```bat
+wevtutil um PerfectHashEvents.man
+wevtutil im PerfectHashEvents.man ^
+    /rf:"C:\full\path\to\PerfectHash.dll" ^
+    /mf:"C:\full\path\to\PerfectHash.dll"
+```
+
+`um` first removes any older registration. `im` fails if the provider is already installed. Use absolute paths: the Event Log service resolves them, and it does not share your working directory. The service account must be able to read the DLL.
+
+Confirm the registration:
+
+```bat
+wevtutil gp PerfectHash /ge:true /gm:true
+logman query providers PerfectHash
+```
+
+The first command lists every event and its message. The second lists the keyword names and masks from the table below.
+
+Re-register after rebuilding with a changed manifest, and after moving the DLL. Remove the registration when you are done with a test machine:
+
+```bat
+wevtutil um PerfectHashEvents.man
+```
+
+`src/PerfectHash/run-wevtutil.bat` runs `um` then `im` without the `/rf` and `/mf` overrides. It works only when the DLL sits at the path written in the manifest.
+
+## Keyword reference {#sec-etw-keywords}
+
+A session's keyword mask selects which events the provider writes. Combine bits with OR.
+
+| Mask | Keyword | Symbol | Events | Fires |
+|---|---|---|---|---|
+| `0x1` | `GRAPH_HASH` | `PH_ETW_GRAPH_HASH` | `0`, `1`, `2` | Per solver attempt, per worker. One or two events each. |
+| `0x2` | `GRAPH_FOUND_BEST` | `PH_ETW_GRAPH_FOUND_BEST` | `3` | Once per new best graph. |
+| `0x4` | `GRAPH_FOUND_EQUAL_BEST` | `PH_ETW_GRAPH_FOUND_EQUAL_BEST` | `4` | Once per graph that ties the current best. |
+| `0x8` | `GRAPH_FOUND` | `PH_ETW_GRAPH_FOUND` | `5` | Once per registered solved graph. Changes solver behavior. See below. |
+| `0x10` | `GRAPH_ASSIGN` | `PH_ETW_GRAPH_ASSIGN` | `6`, `7`, `10` | Three events per assignment. |
+| `0x20` | `RTL_RANDOM` | `PH_ETW_RTL_RANDOM` | `8`, `9` | Two events per `GenerateRandomBytes` call. |
+| `0x40` | `GRAPH_IS_ACYCLIC` | `PH_ETW_GRAPH_IS_ACYCLIC` | `11` | Once per attempt on `--GraphImpl=3` graphs. |
+| `0x80` | `GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS` | `PH_ETW_GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS` | `12` | One event per 4 KiB page of the table, for each best or equal-best graph. |
+| `0x100` | `FUNCTION_ENTRY` | `PH_ETW_FUNCTION_ENTRY` | `13` | Not written by the current tree. |
+| `0x200` | `PERFECT_HASH_INDEX32` | `PH_ETW_INDEX32` | `14` | Not written by the current tree. |
+
+### Event volume and useful masks {#sec-etw-volume}
+
+Volume differs by five or more orders of magnitude between keywords. Pick the mask from the question you are asking.
+
+| Mask | Keywords | Volume | Use it for |
+|---|---|---|---|
+| `0x6` | `FOUND_BEST`, `FOUND_EQUAL_BEST` | Tens of events per table | [`--FindBestGraph`]{.ph-term-tip data-ph-tip="find-best-graph"} convergence with no change to solver behavior. |
+| `0xE` | `0x6` plus `GRAPH_FOUND` | One event per solved graph | Convergence plus the distribution of every solution's score. |
+| `0x8E` | `0xE` plus cache-line counts | Adds one event per table page per improvement | Per-page occupancy heat maps of each winning table. |
+| `0x41` | `GRAPH_HASH`, `GRAPH_IS_ACYCLIC` | Two or three events per attempt | Phase timing of failed attempts. Hard key sets run millions of attempts. |
+| `0x5F` | All graph keywords except random and page counts | The sum of the rows above | Full solver timeline for one table. |
+| `0x20` | `RTL_RANDOM` | One pair per graph created, plus a pair per seed draw under the system RNG | Entropy-source latency. |
+| `0x300` | `FUNCTION_ENTRY`, `PERFECT_HASH_INDEX32` | Per call and per lookup, if a build writes them | Reserved. See the note below. |
+
+Size buffers for the per-attempt masks. `0x41` on a solve that needs two million attempts writes four to six million events. Use at least 1 MiB buffers, raise the maximum buffer count, and keep the run short. Lost events appear in the trace header and in WPA's status bar.
+
+::: {.callout-important}
+## `GRAPH_FOUND` changes what the solver does
+
+The solver checks `EventEnabledGraphFoundEvent()` and disables several shortcuts while a session has `0x8` enabled:
+
+- In `--FindBestGraph` searches that score endpoint pairs, the CPU and CUDA paths normally reject a non-improving graph before assignment. With `0x8` on, every solved graph is assigned and fully scored so the event carries real coverage numbers.
+- The windowed cache-line and simulated [DTLB]{.ph-term-tip data-ph-tip="dtlb"} scorers normally stop early once a candidate cannot beat the best. With `0x8` on they run to completion.
+- The lock-free shadow threshold that lets a worker skip registration is bypassed.
+- Every solved graph samples its solve time.
+
+Solutions and winners are unchanged. Throughput in solved graphs per second drops, sometimes by a large factor, because the fast rejection path is the reason endpoint searches are cheap. Use `0x6` when you only need the improvements. `0x4` and `0x80` have a smaller version of the same effect: they force preparation of graphs that tie the best.
+
+The decision is made once per candidate. A session that attaches mid-solve starts seeing complete events from the next candidate.
+:::
+
+::: {.callout-note}
+## `0x100` and `0x200` have no writers
+
+The manifest defines `FunctionEntryEvent` and `PerfectHashIndex32Event`, and `mc.exe` generates `EventWriteFunctionEntryEvent` and `EventWritePerfectHashIndex32Event`. No source file in the current tree calls either one. Enabling `0x300` records nothing.
+
+They exist for instrumented builds. `FunctionEntryEvent` matches the register set that the [`_penter` hook]{.ph-term-tip data-ph-tip="function-hook"} in `src/FunctionHook/` passes to a callback (`ReturnAddress`, `FunctionAddress`, `Rcx`, `Rdx`, `R8`, `R9`). A callback DLL loaded with `--FunctionHookCallbackDllPath` can write it. `PerfectHashIndex32Event` carries one `Key` and its `Index`.
+
+If you add a writer, treat both as per-call firehoses. A lookup costs a few nanoseconds and an ETW write costs hundreds. Enable them only for short bursts with large buffers, and never while measuring lookup speed.
+:::
+
+### Which mode emits what {#sec-etw-modes}
+
+| Mode | Events you can expect |
+|---|---|
+| First graph wins (the default) | `GRAPH_HASH`, `GRAPH_IS_ACYCLIC`, `GRAPH_ASSIGN`, `RTL_RANDOM`. No `GraphFound*` events: the winner returns before registration. |
+| `--FindBestGraph` | All of the above plus `GraphFoundEvent`, `GraphFoundNewBestEvent`, `GraphFoundEqualBestEvent` and page counts. |
+| `--FixedAttempts` or `--TargetNumberOfSolutions` without `--FindBestGraph` | `GraphFoundEvent` for each solved graph. No best or equal-best events. |
+| `--GraphImpl=1` or `2` | No `GraphIsAcyclicEvent`. The write in `GraphImpl1.c` is commented out and implementation 2 reuses that routine. |
+| `Chm02` (CUDA) | `GraphFound*` events from the shared registration code. The device phases do not write hash, acyclic or assign events. Use the `Cu*Microseconds` CSV fields for those. |
+
+## Event and payload reference {#sec-etw-events}
+
+All 15 events use the `PerfectHash/Analytic` channel and level `win:Informational`.
+
+| ID | Event symbol | Task (value) | Opcode | Keyword | Template | Version |
+|---:|---|---|---|---|---|---:|
+| 0 | `GraphAddKeysEvent` | `AddKeys` (1) | Info | `GRAPH_HASH` | `GraphAddKeysTemplate` | 1 |
+| 1 | `GraphHashKeysEvent` | `HashKeys` (2) | Info | `GRAPH_HASH` | `GraphAddKeysTemplate` | 1 |
+| 2 | `GraphAddHashedKeysEvent` | `AddHashedKeys` (3) | Info | `GRAPH_HASH` | `GraphAddHashedKeysTemplate` | 1 |
+| 3 | `GraphFoundNewBestEvent` | `FoundNewBestGraph` (4) | Info | `GRAPH_FOUND_BEST` | `GraphFoundTemplate` | 0 |
+| 4 | `GraphFoundEqualBestEvent` | `FoundEqualBestGraph` (5) | Info | `GRAPH_FOUND_EQUAL_BEST` | `GraphFoundTemplate` | 0 |
+| 5 | `GraphFoundEvent` | `FoundGraph` (6) | Info | `GRAPH_FOUND` | `GraphFoundTemplate` | 0 |
+| 6 | `GraphAssignStartEvent` | `Assign` (7) | Start | `GRAPH_ASSIGN` | `GraphAssignStartTemplate` | 0 |
+| 7 | `GraphAssignStopEvent` | `Assign` (7) | Stop | `GRAPH_ASSIGN` | `GraphAssignStopTemplate` | 0 |
+| 8 | `RtlGenerateRandomBytesStartEvent` | `GenerateRandomBytes` (8) | Start | `RTL_RANDOM` | `GenerateRandomBytesStartTemplate` | 0 |
+| 9 | `RtlGenerateRandomBytesStopEvent` | `GenerateRandomBytes` (8) | Stop | `RTL_RANDOM` | `GenerateRandomBytesStopTemplate` | 0 |
+| 10 | `GraphAssignResultEvent` | `Assign` (7) | Info | `GRAPH_ASSIGN` | `GraphAssignResultTemplate` | 0 |
+| 11 | `GraphIsAcyclicEvent` | `IsAcyclic` (9) | Info | `GRAPH_IS_ACYCLIC` | `GraphIsAcyclicTemplate` | 0 |
+| 12 | `GraphMemoryCoverageCacheLineCountsEvent` | `MemoryCoverageCacheLineCounts` (10) | Info | `GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS` | `GraphMemoryCoverageCacheLineCountsTemplate` | 0 |
+| 13 | `FunctionEntryEvent` | `FunctionEntry` (11) | Info | `FUNCTION_ENTRY` | `FunctionEntryTemplate_x64` | 0 |
+| 14 | `PerfectHashIndex32Event` | `PerfectHashIndex32` (12) | Info | `PERFECT_HASH_INDEX32` | `PerfectHashIndex32Template` | 0 |
+
+The `Assign` and `GenerateRandomBytes` tasks use `win:Start` and `win:Stop` opcodes. WPA pairs them into regions when you add the Regions of Interest graph or group by task and opcode.
+
+### Activity IDs {#sec-etw-activity}
+
+Every graph event passes `&Graph->Activity` as its [activity ID]{.ph-term-tip data-ph-tip="activity-guid"}. `GraphInitialize` fills that 16-byte `GUID` with random bytes when the graph instance is created, and `GraphCu.c` does the same for CUDA graphs.
+
+A solver worker owns one graph instance for the whole table build and reuses it across attempts. So one activity ID covers every attempt, peel and assignment that one worker performed. To follow one attempt, filter on the activity ID and then on the `Attempt` field.
+
+In a `--FindBestGraph` search a worker that finds a new best swaps its graph for the spare. From that point its events carry the spare graph's activity ID. The `Attempt` and `SolutionNumber` fields stay continuous across the swap.
+
+The two `RTL_RANDOM` events pass a null activity ID. Correlate them by thread ID and time.
+
+### Hash and add templates {#sec-etw-template-hash}
+
+`GraphAddKeysTemplate` (events `0` and `1`, 15 fields):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `KeysFileName` | Unicode string | File name of the key set, or `<memory>` for keys loaded from an array. |
+| `KeysProcessed` | `UInt32` | Number of keys hashed before the routine returned. Less than `NumberOfKeys` when a collision ended the attempt early. |
+| `NumberOfKeys` | `UInt32` | Keys in the set. |
+| `LastKey` | `UInt32` | The last key processed. On a failed attempt this is the key that collided. |
+| `Result` | `UInt32` | The routine's [HRESULT]{.ph-term-tip data-ph-tip="hresult"}. `0` is `S_OK`. |
+| `Cycles` | `Int64` | Elapsed timestamp-counter cycles. |
+| `Microseconds` | `Int64` | Elapsed wall time. |
+| `Seed1` to `Seed8` | `UInt32` each | The attempt's seeds. Unused seeds are zero. |
+
+`GraphAddHashedKeysTemplate` (event `2`, 4 fields): `KeysFileName`, `NumberOfKeys`, `Cycles`, `Microseconds`.
+
+With the default `--HashAllKeysFirst`, each attempt writes `GraphHashKeysEvent` and then `GraphAddHashedKeysEvent`. With `--DoNotHashAllKeysFirst`, each attempt writes one `GraphAddKeysEvent`.
+
+### Acyclic and assign templates {#sec-etw-template-acyclic}
+
+`GraphIsAcyclicTemplate` (event `11`, 8 fields):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `KeysFileName` | Unicode string | Key set file name. |
+| `Attempt` | `Int64` | The graph's attempt number. |
+| `FunctionVersion` | `UInt32` | `Graph->Impl`. Always `3` for this event. |
+| `Cycles`, `Microseconds` | `Int64` | Duration of the peel. |
+| `NumberOfKeys`, `NumberOfVertices` | `UInt32` | Graph dimensions. |
+| `IsAcyclic` | Boolean | `true` when every edge peeled. |
+
+`GraphAssignStartTemplate` (event `6`): `KeysFileName`, `Attempt`, `NumberOfKeys`, `NumberOfVertices`.
+
+`GraphAssignStopTemplate` (event `7`) adds `NumberOfEmptyVertices`, `MaxTraversalDepth` and `TotalTraversals`. The traversal fields are meaningful for the recursive walk in implementation 1. Implementation 3 assigns in reverse peel order without recursion.
+
+`GraphAssignResultTemplate` (event `10`): `KeysFileName`, `Attempt`, `FunctionVersion`, `Cycles`, `Microseconds`, `NumberOfKeys`, `NumberOfVertices`.
+
+### `GraphFoundTemplate` {#sec-etw-template-found}
+
+Events `3`, `4` and `5` share one 63-field template. The values come from the graph's `ASSIGNED_MEMORY_COVERAGE` structure (or the 16-bit variant) at registration time.
+
+| Group | Fields | Meaning |
+|---|---|---|
+| Identity | `KeysFileName`, `Attempt`, `SolutionNumber`, `ElapsedMilliseconds` | `SolutionNumber` counts solved graphs. `ElapsedMilliseconds` is measured from the start of the solve by `GetTickCount64`. |
+| Objective | `CoverageType`, `CoverageValue`, `CoverageValueAsDouble`, `IsCoverageValueDouble` | `CoverageType` is the numeric `--BestCoverageType` ID. `CoverageValue` saturates at `0xFFFFFFFF`. When the real value is a double or exceeds 32 bits, `IsCoverageValueDouble` is `true` and `CoverageValueAsDouble` holds it. |
+| Decision | `StopGraphSolving`, `IsBest`, `IsEqual`, `EqualCount` | Whether this graph ended the search, became the best, or tied it. `EqualCount` is the running count of ties with the current best. |
+| Totals | `TotalNumberOfPages`, `TotalNumberOfLargePages`, `TotalNumberOfCacheLines`, `TotalNumberOfAssigned` | Size of the assigned array in 4 KiB pages, 2 MiB pages and 64-byte lines, and the count of nonzero entries. |
+| Used and empty | `NumberOfUsedPages`, `NumberOfUsedLargePages`, `NumberOfUsedCacheLines`, `NumberOfEmptyPages`, `NumberOfEmptyLargePages`, `NumberOfEmptyCacheLines` | Units that hold at least one nonzero entry, and units that hold none. |
+| Extent | `FirstPageUsed`, `FirstLargePageUsed`, `FirstCacheLineUsed`, `LastPageUsed`, `LastLargePageUsed`, `LastCacheLineUsed` | Index of the first and last used unit. |
+| Same-unit keys | `NumberOfKeysWithVerticesMappingToSamePage`, `...SameLargePage`, `...SameCacheLine` | Keys whose two vertices share a page, large page or cache line. |
+| Traversal | `MaxGraphTraversalDepth`, `TotalGraphTraversals` | Assignment walk statistics. |
+| Seeds | `Seed1` to `Seed8` | The seeds that produced this graph. Feed them to `--Seeds` to replay it. |
+| Line histogram | `NumberOfAssignedPerCacheLineCounts_0` to `_16` | Bucket `k` counts cache lines holding exactly `k` nonzero entries. A line of 32-bit entries holds 16, so the 17 buckets are complete. A line of 16-bit entries holds 32, and buckets 17 to 32 are not in the event. |
+| Regression | `Slope`, `Intercept`, `CorrelationCoefficient` | Linear fit across the line histogram. |
+| Score | `Score`, `Rank` | The legacy nonzero-occupancy score and its normalized rank. |
+
+The page, line and histogram fields describe nonzero `Assigned` entries. They do not describe which addresses a lookup reads. The [cache-locality chapter](../../user-guide/cache-locality/index.qmd#sec-legacy-score-blind-spots) explains why that distinction matters. For endpoint objectives, read `CoverageValue` together with `CoverageType`.
+
+### `GraphMemoryCoverageCacheLineCountsTemplate` {#sec-etw-template-lines}
+
+Event `12` has 68 fields: `KeysFileName`, `Attempt`, `PageIndex`, `TotalNumberOfPages`, then `CacheLine_01` to `CacheLine_64` as `UInt8`.
+
+When a graph becomes the best or ties it, `GraphCalculateMemoryCoverageCacheLineCounts` walks the assigned array one 64-byte line at a time. It fills the 64-entry `CacheLineCountsPerPage` array with the count of nonzero entries in each line and writes one event per 4 KiB page. `PageIndex` is one-based. The final event can describe a partial page, with trailing lines zero.
+
+A 10-million-key table with 32-bit entries spans about 20,500 pages, so each improvement writes that many events. The routine returns immediately when the keyword is off. On CUDA graphs it first copies the assigned array back from the device.
+
+### Random, function-entry and index templates {#sec-etw-template-other}
+
+| Template | Fields |
+|---|---|
+| `GenerateRandomBytesStartTemplate` | `BytesRequested` (`UInt32`) |
+| `GenerateRandomBytesStopTemplate` | `BytesRequested`, `Result` (HRESULT as `UInt32`) |
+| `FunctionEntryTemplate_x64` | `ReturnAddress`, `FunctionAddress` (pointers), `Rcx`, `Rdx`, `R8`, `R9` (`UInt64`) |
+| `PerfectHashIndex32Template` | `Key`, `Index` (`UInt32`) |
+
+## Recipe 1: light `logman` capture of a best-graph search {#sec-etw-recipe-logman}
+
+This records every improvement in a `--FindBestGraph` search, each solved graph, and the per-page occupancy of each winner. Mask `0x8E` is `GRAPH_FOUND_BEST | GRAPH_FOUND_EQUAL_BEST | GRAPH_FOUND | GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS`. Drop to `0x6` if you want the search to run at full speed.
+
+Run from an elevated prompt:
+
+```bat
+logman start PerfectHashTrace ^
+    -p "{D0B3028E-70A7-410F-AF7E-4D495B4A3C8B}" 0x8E 0x4 ^
+    -o C:\Traces\PerfectHashBest.etl ^
+    -bs 1024 -nb 64 256 -ets
+
+PerfectHashCreate.exe C:\Keys\HologramWorld-31016.keys C:\Out ^
+    Chm01 MultiplyShiftR And 0 ^
+    --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore ^
+    --BestCoverageAttempts=20000
+
+logman stop PerfectHashTrace -ets
+```
+
+`-p` takes the provider, the keyword mask and the level. `-bs` is the buffer size in KiB and `-nb` the minimum and maximum buffer counts. `-ets` talks to the trace session directly without creating a saved data collector set.
+
+In PowerShell, quote the GUID as shown. Unquoted braces start a script block.
+
+Check a running session with `logman query PerfectHashTrace -ets`.
+
+### Decode to XML or CSV {#sec-etw-tracerpt}
+
+```bat
+tracerpt C:\Traces\PerfectHashBest.etl ^
+    -o C:\Traces\PerfectHashBest.xml -of XML ^
+    -summary C:\Traces\PerfectHashBest.summary.txt -y
+
+tracerpt C:\Traces\PerfectHashBest.etl ^
+    -o C:\Traces\PerfectHashBest.csv -of CSV -y
+```
+
+The summary lists event counts by ID, which is a quick check that the mask did what you expected. Each XML `<Event>` has a `<System>` block with the event ID, timestamp, thread and `Correlation ActivityID`, and an `<EventData>` block with one named `<Data>` element per template field.
+
+A convergence table comes straight from the XML. This PowerShell prints one row per new best:
+
+```powershell
+[xml]$Trace = Get-Content C:\Traces\PerfectHashBest.xml
+$Trace.Events.Event |
+    Where-Object { $_.System.EventID.'#text' -eq '3' -or $_.System.EventID -eq '3' } |
+    ForEach-Object {
+        $Row = [ordered]@{}
+        foreach ($Field in $_.EventData.Data) { $Row[$Field.Name] = $Field.'#text' }
+        [pscustomobject]$Row
+    } |
+    Select-Object Attempt, SolutionNumber, ElapsedMilliseconds, CoverageValue,
+                  CoverageValueAsDouble, NumberOfUsedCacheLines, Seed1, Seed2, Seed3 |
+    Format-Table -AutoSize
+```
+
+If `tracerpt` prints field names such as `Data` with no `Name` attribute, the manifest is not registered on this machine. See [registration](#sec-etw-register).
+
+## Recipe 2: combined `xperf` kernel and PerfectHash trace {#sec-etw-recipe-xperf}
+
+This answers questions that need both sides at once. Which solver threads were descheduled during a slow attempt? Did a table allocation fault in small pages? Where did CPU samples land between two `GraphFound` events?
+
+It runs two sessions: the NT Kernel Logger for system events, and a user session named `PerfectHashSession` for the provider. Stopping both with `-d` merges them into one file and adds the image and symbol identity records that WPA needs.
+
+`xperf` ships with the Windows Performance Toolkit in the Windows ADK. Run from an elevated prompt.
+
+### Start both sessions {#sec-etw-xperf-start}
+
+```bat
+set _NT_SYMBOL_PATH=C:\src\perfecthash\build\bin\Release;srv*C:\Symbols*https://msdl.microsoft.com/download/symbols
+
+xperf -on PROC_THREAD+LOADER+PROFILE+CSWITCH+DISPATCHER+HARD_FAULTS+MEMINFO+VAMAP+VIRT_ALLOC ^
+      -stackwalk Profile+CSwitch+ReadyThread+VirtualAlloc ^
+      -BufferSize 1024 -MinBuffers 256 -MaxBuffers 1024
+
+xperf -start PerfectHashSession ^
+      -on D0B3028E-70A7-410F-AF7E-4D495B4A3C8B:0x5F:4 ^
+      -BufferSize 1024 -MinBuffers 64 -MaxBuffers 256
+```
+
+| Kernel flag | What it adds |
+|---|---|
+| `PROC_THREAD`, `LOADER` | Process, thread and image load events. Required for any symbol resolution. |
+| `PROFILE` | The sampling profiler, 1 kHz by default. |
+| `CSWITCH`, `DISPATCHER` | Context switches and ready-thread events. |
+| `HARD_FAULTS` | Page faults that needed disk I/O. |
+| `MEMINFO`, `VAMAP` | System memory lists and section map and unmap events. |
+| `VIRT_ALLOC` | `VirtualAlloc` and `VirtualFree` events. Needed for WPA's VirtualAlloc graphs. Omit it if you do not need them. |
+
+The user-session provider is written without braces as `GUID:Keywords:Level`. `0x5F` selects every graph keyword except `RTL_RANDOM` and the per-page counts. Level `4` matches the provider's events. Because the manifest is registered you can also write `-on PerfectHash:0x5F:4`.
+
+`_NT_SYMBOL_PATH` must include the directory that holds `PerfectHash.pdb`. Set it before capture so the merge step can record matching symbol identities, and set it again in the environment that launches WPA.
+
+### Run the workload {#sec-etw-xperf-run}
+
+```bat
+PerfectHashCreate.exe C:\Keys\HologramWorld-31016.keys C:\Out ^
+    Chm01 MultiplyShiftR And 0 ^
+    --FindBestGraph --BestCoverageType=LowestWindowedEndpointCacheLines ^
+    --BestCoverageAttempts=20000 --TryLargePagesForTableData
+```
+
+`PerfectHashBulkCreate.exe` works the same way with a key directory. Each table's events carry its own `KeysFileName`.
+
+Keep the run short. With `0x5F` and stack walking on, a minute of solving on 16 cores produces a trace of several gigabytes.
+
+### Stop and merge {#sec-etw-xperf-stop}
+
+```bat
+xperf -stop PerfectHashSession -stop -d C:\Traces\PerfectHashCombined.etl
+```
+
+The first `-stop` names the user session. The second, with no name, stops the NT Kernel Logger. `-d` merges both into one file and runs the kernel rundown that records loaded images and their PDB signatures.
+
+If a session is left running after a failed command, clear it with `xperf -stop PerfectHashSession` and `xperf -stop`.
+
+### Quick checks from the command line {#sec-etw-xperf-check}
+
+```bat
+xperf -i C:\Traces\PerfectHashCombined.etl -a tracestats
+xperf -i C:\Traces\PerfectHashCombined.etl -o C:\Traces\dump.txt -a dumper
+```
+
+`tracestats` reports event counts per provider and any lost events or buffers. `dumper` writes a text line per event. Search it for `PerfectHash/` to see decoded payloads.
+
+## Recipe 3: analysis in Windows Performance Analyzer {#sec-etw-recipe-wpa}
+
+Open the merged trace with `wpa C:\Traces\PerfectHashCombined.etl`, then choose `Trace > Load Symbols`.
+
+### Build the PerfectHash timeline {#sec-etw-wpa-timeline}
+
+1. In Graph Explorer expand `System Activity` and drag `Generic Events` into the analysis view.
+2. Open the view editor. Put `Provider Name`, `ActivityId`, `Task Name` and `Opcode Name` to the left of the gold bar, in that order.
+3. Filter `Provider Name` to `PerfectHash`.
+
+Each activity ID is now one row: one solver graph. Expanding a row shows its tasks as marks on the timeline. `FoundNewBestGraph` marks are the improvements.
+
+To read payloads, add the `Field 1`, `Field 2` and later columns to the table. WPA names them by position. Field order matches the template tables above, so on a `GraphFoundTemplate` event `Field 2` is `Attempt` and `Field 6` is `CoverageValue`. Save the arrangement with `Profiles > Export` so you only build it once.
+
+### Overlay kernel data {#sec-etw-wpa-overlay}
+
+Add these graphs under the Generic Events graph. Selecting a time range in one highlights the same range in all of them.
+
+| Graph | Question it answers |
+|---|---|
+| `CPU Usage (Sampled)`, grouped by Process, Thread ID, Stack | Where solver threads spend cycles. Expect `GraphPeel`, the hash routines and the scoring kernels at the top for `PerfectHash.dll`. |
+| `CPU Usage (Precise)`, grouped by New Process, New Thread ID | Context switches. Long `Waits (us)` or `Ready (us)` on a solver thread means it was blocked or starved. Compare against the gap between `Assign` start and stop marks. |
+| `Hard Faults` | Disk-backed page faults. A cluster at the start of each table is the memory-mapped key file being read. |
+| `VirtualAlloc Commit Lifetimes`, grouped by Process, Commit Stack | Table and graph allocations. With `--TryLargePagesForTableData` a successful large-page allocation appears as one 2 MiB-aligned commit from `RtlLargePages.c`. A fallback appears as an ordinary 4 KiB-granular commit of the same size. |
+
+A common workflow: select the span between two consecutive `FoundNewBestGraph` marks on one activity row, then read the CPU Usage (Sampled) table for that selection. The sampled stacks show which scoring routine dominated the candidates between those two improvements.
+
+To measure one phase, select from an `Assign` start mark to its stop mark on a single activity row and read `CPU Usage (Precise)` for the thread. The difference between the selection width and the thread's CPU time is time the thread spent off-core.
+
+### A reusable `wpr` profile {#sec-etw-wprp}
+
+Windows Performance Recorder runs the same two collectors from one XML file. Save this as `PerfectHash.wprp`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<WindowsPerformanceRecorder Version="1.0" Author="PerfectHash"
+                            Comments="PerfectHash solver events with kernel CPU and memory">
+  <Profiles>
+    <SystemCollector Id="PhSystemCollector" Name="NT Kernel Logger">
+      <BufferSize Value="1024"/>
+      <Buffers Value="256"/>
+    </SystemCollector>
+
+    <EventCollector Id="PhEventCollector" Name="PerfectHash Event Collector">
+      <BufferSize Value="1024"/>
+      <Buffers Value="256"/>
+    </EventCollector>
+
+    <SystemProvider Id="PhSystemProvider">
+      <Keywords>
+        <Keyword Value="ProcessThread"/>
+        <Keyword Value="Loader"/>
+        <Keyword Value="SampledProfile"/>
+        <Keyword Value="CSwitch"/>
+        <Keyword Value="ReadyThread"/>
+        <Keyword Value="HardFaults"/>
+        <Keyword Value="MemoryInfo"/>
+        <Keyword Value="VAMap"/>
+        <Keyword Value="VirtualAllocation"/>
+      </Keywords>
+      <Stacks>
+        <Stack Value="SampledProfile"/>
+        <Stack Value="CSwitch"/>
+        <Stack Value="ReadyThread"/>
+        <Stack Value="VirtualAllocation"/>
+      </Stacks>
+    </SystemProvider>
+
+    <EventProvider Id="PhEventProvider"
+                   Name="D0B3028E-70A7-410F-AF7E-4D495B4A3C8B" Level="4">
+      <Keywords>
+        <Keyword Value="0x5F"/>
+      </Keywords>
+    </EventProvider>
+
+    <Profile Id="PerfectHash.Verbose.File" Name="PerfectHash"
+             Description="PerfectHash solver timeline with kernel CPU and memory"
+             LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <SystemCollectorId Value="PhSystemCollector">
+          <SystemProviderId Value="PhSystemProvider"/>
+        </SystemCollectorId>
+        <EventCollectorId Value="PhEventCollector">
+          <EventProviders>
+            <EventProviderId Value="PhEventProvider"/>
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+
+    <Profile Id="PerfectHash.Verbose.Memory" Name="PerfectHash"
+             Description="PerfectHash solver timeline with kernel CPU and memory"
+             Base="PerfectHash.Verbose.File"
+             LoggingMode="Memory" DetailLevel="Verbose"/>
+  </Profiles>
+</WindowsPerformanceRecorder>
+```
+
+A profile's `Id` must be `Name.DetailLevel.LoggingMode`. Change the keyword mask in `PhEventProvider` to any value from the [mask table](#sec-etw-volume).
+
+```bat
+wpr -profiles PerfectHash.wprp
+wpr -start PerfectHash.wprp!PerfectHash -filemode
+PerfectHashCreate.exe ...
+wpr -stop C:\Traces\PerfectHashWpr.etl
+```
+
+`wpr -profiles` lists the profiles in the file and reports schema errors before you start. `-filemode` writes to disk as the trace runs. Without it `wpr` uses the `Memory` profile, a circular buffer that keeps only the most recent events. `wpr -stop` merges and adds symbol identities, as `xperf -d` does. `wpr -cancel` discards a running trace.
+
+## Troubleshooting {#sec-etw-troubleshooting}
+
+| Symptom | Cause and fix |
+|---|---|
+| No PerfectHash events in the trace | The session level is below `4`, the keyword mask is `0`, or the process loaded a static online build. The provider registers in `DllMain`, which static-library builds (`PH_WINDOWS_STATIC_ONLINE`) do not compile. |
+| Events appear with numeric IDs and no field names | The manifest is not registered on the decoding machine, or it points at a DLL that moved. Re-run `wevtutil im` with `/rf` and `/mf`. |
+| `wevtutil im` reports the provider already exists | Run `wevtutil um PerfectHashEvents.man` first. |
+| `GraphFound*` events are missing | The run used first-graph-wins mode. Add `--FindBestGraph`, or a fixed attempt or solution budget. |
+| `GraphIsAcyclicEvent` is missing | The table used `--GraphImpl=1` or `2`. |
+| A search runs much slower while tracing | `GRAPH_FOUND` (`0x8`) is on. Use `0x6`. |
+| `tracestats` reports lost events | Raise `-BufferSize` and `-MaxBuffers`, narrow the mask, or shorten the run. |
+| WPA shows addresses in place of function names | `_NT_SYMBOL_PATH` did not include the PDB directory at capture or at analysis time, or the trace was not merged with `-d`. |
+| `xperf -on` fails with "already exists" | A previous kernel session is still running. Run `xperf -stop`. |
+
+## Adding or changing an event {#sec-etw-adding}
+
+1. Edit `src/PerfectHash/PerfectHashEvents.man`. Add a `<template>` for a new payload, a `<task>`, and an `<event>` with the next free `value`. Add a `<keyword>` with the next free bit when the event's volume differs from existing keywords. Add its message under `<stringTable>`.
+2. Changing the fields of an existing event changes its binary layout. Increment that event's `version`. Decoders match on ID and version.
+3. Add a wrapper macro to `PerfectHashEventsPrivate.h` in both branches: the `PH_WINDOWS` branch that calls the generated `EventWrite*` macro, and the fallback branch that expands to nothing. A missing fallback breaks the Linux and macOS builds.
+4. If code should run only when a session is listening, guard it with the generated `EventEnabled<Symbol>()` macro and add a `0` fallback for other platforms, as `Graph.c` does for `EventEnabledGraphFoundEvent`.
+5. Rebuild on Windows. `mc.exe` regenerates `PerfectHashEvents.h` and the `WEVT_TEMPLATE`. Then [re-register](#sec-etw-register) the manifest.
+After the rebuild, refresh the documentation inventory and this chapter:
+
+```sh
+uv run ph docs inventory --surface etw --out etw.json
+```
+
+The inventory reader parses the manifest and the wrapper header, so its event, keyword, task, template and wrapper counts are a quick check that both files agree.

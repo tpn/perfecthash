@@ -24,7 +24,7 @@ format:
         <li><a href="data.json"><code>benchmarks/data.json</code></a> provides the full machine-readable benchmark dataset.</li>
         <li><a href="../llms-full.txt"><code>llms-full.txt</code></a> includes a plain-text summary of the CPU leaderboard and competitor matchups.</li>
         <li><a href="https://tpn.github.io/perfecthash-benchmarks/"><code>perfecthash-benchmarks</code></a> hosts the raw community submissions and reproducible benchmark harness.</li>
-        <li><a href="../when-to-use.html">When &amp; When Not to Use PerfectHash</a> documents SOTA wins and candid boundaries in prose.</li>
+        <li><a href="../user-guide/when-to-use/">When &amp; When Not to Use PerfectHash</a> documents SOTA wins and candid boundaries in prose.</li>
       </ul>
     </div>
   </noscript>

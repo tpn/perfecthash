@@ -1,0 +1,185 @@
+# When & When Not to Use PerfectHash
+
+Start with two questions. **Can the set of keys stay fixed between builds?**
+And **how many times will you query it?** A price can change in an array
+without changing the index. Adding a product to the catalog requires a
+new index.
+
+Use the [configuration advisor](../../advisor/index.qmd) or run the same fit check
+in a terminal.
+
+```bash
+ph advise --workload-fit static-reused --format json
+```
+
+Look at `fit_verdict` first. For `caution` or `prefer-alternative`, compare the
+suggestions in `better_alternatives` with your current implementation.
+
+## When to use PerfectHash {#sec-when-to-use}
+
+For a fixed set of distinct keys, decide what the result must mean.
+A **slot** identifies a position in an array. An **exact lookup** must
+also reject a key outside the set. A perfect hash alone guarantees unique
+slots only for keys it was built with.
+
+| Requirement | Starting point | Cost to consider |
+|---|---|---|
+| Keep existing row numbers | [`Chm01` on CPU or `Chm02` on CUDA](../algorithms/index.qmd). Use `preserve_order=True` for input positions in Python. | Two independent vertex loads. No separate permutation array. |
+| Assign any unique slot in `[0, N)` | [CompactPilot](../algorithms/index.qmd#minimal-bucket-pilot-hashing-compactpilot-pilotmphf). Arrange payloads after construction. | About 2.65–2.68 bits/key for a large index, plus payloads and any verification data. |
+| Accept arbitrary queries | [Exact lookup](../checked-lookups/index.qmd), such as `lookup_exact_many()` in Python. | Keep enough information to check the original key. A projected 128-bit key can alias a member. |
+| Ship a fixed table with a binary | [Generate code](../offline-codegen/index.qmd) with `ph create`. | Rebuild the generated source when the set changes. |
+| Construct tables inside a process | [RawDog JIT](../online-jit/index.qmd) on x86-64 or ARM64. | Allow executable memory. [Warm compilation](../../faqs/index.qmd#faq-what-is-rawdog-jit) took 18–58 µs in the SQLite study, separate from solving. |
+| Match byte strings or prefixes | [`PhString` or `PhPrefix`](../strings-and-prefixes/index.qmd) for exact names, URL paths or tokens. | Compare hit-heavy and miss-heavy traffic, and include any tokenization work. |
+| Reopen an immutable dictionary | [`PhDict`](../../api/c-dict-and-string/index.qmd) or a [memory-mapped sidecar](../../examples/hpc-systems/index.qmd). | The writer can pay the construction cost once. Readers still pay for mapping and page faults. |
+
+### Choosing a CHM layout
+
+For general 32-bit CHM tables, start with **`XorShiftMultiplyRX` and
+`FastRange`**. These are the 1.0 defaults for `ph create`, Python
+`build_table()` and Rust's CHM builder. The low-level C interface keeps
+zero flags as the classic power-of-two layout on a fresh context.
+
+FastRange puts each endpoint in a different bank, which lets key zero
+participate. It also reduces rounding overhead. With 65,537 keys, the
+[generated C index](../algorithms/index.qmd) takes about 538 KiB with FastRange
+and 1,024 KiB with classic sizing.
+
+A smaller graph can take more attempts to solve. In the
+[`msedge` study](../hash-functions/index.qmd) of 283,263 keys, `XorShiftMultiplyRX`
+solved 58.10% of attempts with classic sizing and 25.25% with symmetric
+FastRange. These percentages measure construction success per attempt.
+Time your lookups separately.
+
+For a small, latency-sensitive table of nonzero keys, compare
+`--no-fast-range` (`fast_range=False` in Python). Use `--bipartite` for
+power-of-two banks when zero can occur. LLVM JIT requires classic CHM.
+[Native 64-bit offline CHM](../key-widths/index.qmd#sec-native-offline) requires
+`MultiplyShiftR` or `MultiplyShiftRX`. CompactPilot uses its own mapping
+and accepts full-width 64-bit keys.
+
+### Independent queries and dependent queries
+
+Suppose a query returns the ID of the next record to look up. Each
+step waits for the preceding result. A batch of unrelated queries can
+overlap those loads, giving a different answer to the same performance
+question.
+
+The [benchmark explorer](../../benchmarks/index.qmd) reports seven-pass medians
+for 100,000 distinct 32-bit keys on one pinned core. These are RawDog SIMD
+`Chm01` results for caller-chosen IDs, with known members.
+
+| Processor | Batch (ns/key) | Dependent chain (ns/step) |
+|---|---:|---:|
+| AMD Threadripper PRO 7975WX | 0.993 | 17.865 |
+| Intel Xeon Platinum 8570 | 0.988 | 14.557 |
+| Arm Cortex-X925 | 0.871 | 12.395 |
+
+At 50 million 32-bit keys on Zen 4, PtrHash plus a permutation array
+took 9.45 ns/key in a batch, ahead of `Chm01` at 10.04. A dependent
+chain reversed that result. PtrHash had to read each row number after
+computing the slot, taking 230.27 ns/step. CHM issued both vertex reads
+together and returned the row directly in 149.85 ns/step.
+
+For exact matches on 50 million 64-bit keys, the same study reports
+10.2 ns/key for batched CompactPilot D32 on Zen 4 and 28.4 ns/key for
+`absl::flat_hash_map`. D32 overlaps pilot and verification reads across
+a stream of keys. It needs a batch long enough to look 32 keys ahead.
+
+### Building and probing on the GPU
+
+In the [CUDA construction study](https://github.com/tpn/perfecthash/pull/149),
+CompactPilot built an index for 50 million keys in **81.72–100.22 ms on
+RTX 5080** and **52.45–68.52 ms on B300**. These are warm medians for
+32-bit and 64-bit keys in host and device buffers. They include temporary
+workspace and transfers. The index used about 2.67 bits/key. Adding the
+optional slot-to-row array costs another four bytes per key. See the
+[release article](../../blog/perfecthash-1-0/index.qmd#cuda) for the timing
+boundaries and the [benchmark browser](../../benchmarks/index.qmd) for separate
+comparisons with PHOBIC-GPU and GpuRecSplit.
+
+For a [GPU join](../../examples/databases/index.qmd), include the cost of moving
+columns and preparing verification keys. A [device view](../cuda-gpu/index.qmd)
+lets a kernel consume the table in place. If you stage pilots in shared
+memory, count those bytes against the rest of the kernel's per-block
+budget. In the columnar join study, the crossover with `cuco::static_map`
+ranged from about 24 to 800 passes as the workload changed.
+
+## When to use something else {#sec-when-not-to-use}
+
+| Workload | Try first | Why |
+|---|---|---|
+| Frequent insertions or deletions | A mutable map such as `absl::flat_hash_map` or `hashbrown` | Changing the key set requires a new perfect hash. |
+| Dense integer IDs | An array indexed by `key - min`, with bounds checks and a presence bitmap if needed | When the range is small, arithmetic already gives an index. |
+| One-shot joins | A stock database join or `cuco::static_map` on a GPU | Lower setup cost can outweigh slower probing. |
+| Mostly misses | A map with SIMD control bytes | A nonmatching tag can reject a probe before reading its full key. |
+| Approximate yes/no queries | An Xor or Ribbon filter | A filter can answer membership questions with a small false-positive rate and no row array. |
+| Range scans, predecessors or repeated keys | A sorted array, B-tree or multimap | A hash loses range structure. Duplicates need a separate grouping step. |
+| Nested IP prefixes | An IPv4 or IPv6 multibit trie | Shared ancestors make hierarchical longest-prefix matching efficient. |
+| Spatially adjacent cells | A Morton radix tree or sparse brick grid | Preserving locality helps neighboring GPU threads read the same memory sectors. |
+| Overlapping sequence keys | A domain index such as SSHash | A general integer dictionary cannot exploit overlap between adjacent sequences. |
+| Smallest possible archival index | A compact MPHF such as PHastR | When any slot order works, compare space per key as well as lookup and build time. |
+
+Three comparisons illustrate how much the workload matters.
+
+- **Networking.** On five million exact IPv6 `/128` hits, CompactPilot
+  reached 54.4 million queries/s against 38.3 million for
+  `absl::flat_hash_map` with XXH3. On [hierarchical IPv6 routes](../../examples/net-hft/index.qmd),
+  the 8-4-4 trie reached 39.3 million queries/s against 5.94 million for
+  `PhPrefix`.
+- **Strings.** In the 95%-miss static prefix study, `PhPrefix` was
+  2.78–3.20× faster than ZeroTrie. For [full BPE tokenization](../../examples/ai-llm/index.qmd),
+  splitting text and merging pairs dominated. Multithreaded Rust
+  `tiktoken` finished sooner.
+- **Persistent data.** In the [columnar sidecar example](../../examples/hpc-systems/index.qmd),
+  a warm-cache CPU lookup over one million keys took 9.99 ms with a
+  prebuilt index against 40.15 ms rebuilding a hash map on open. For
+  [ELF symbols](https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/examples/persistent-columnar-and-elf/README.md#where-repeated-searches-pay-off),
+  the position of the owning library mattered. With the owner last among
+  150 resident libraries, median lookup took 433 ns per name for `.ph.hash`
+  and 591 ns for `.gnu.hash`. With the owner first, `.gnu.hash` won all
+  eight seed and order pairs. The experiment excluded application startup.
+
+## How many passes pay for a build? {#sec-when-to-use-breakeven}
+
+Measure build time $B$ and the time $P$ for one full pass over your
+queries. Include the same membership checks and payload reads on both
+sides. For $K$ passes, the total is $B + K P$. If PerfectHash costs more
+to build and less per pass, the [break-even pass count](../../glossary/index.qmd#sec-glossary-k-star)
+is
+
+$$
+K^* = \left\lceil \frac{B_{\mathrm{PH}} - B_{\mathrm{base}}}
+                         {P_{\mathrm{base}} - P_{\mathrm{PH}}} \right\rceil.
+$$
+
+For example, the [100,000-key exact ID benchmark](../../benchmarks/index.qmd)
+on Zen 4 measured `Chm01` with slot-ordered keys at 9.03 million keys/s
+to build and 2.928 ns/key to probe. The corresponding rates for
+`absl::flat_hash_map` were 137.79 million keys/s and 3.402 ns/key.
+
+For a pass of 100,000 probes, those rates imply about **10.35 ms extra
+to build** and **47.4 µs saved per pass**. The estimated crossover is
+**219 passes**. This estimate uses the two rates in the benchmark, so
+measure your own end-to-end times before choosing. If building costs
+more and each pass also takes at least as long, repetition cannot recover
+the setup cost.
+
+## When to enable CPU hardware AES {#sec-when-to-use-cpu-aes}
+
+The default CompactPilot mapping uses `SplitMix64`. For CPU-only tables
+you can opt into [two-round hardware AES]{.ph-term-tip data-ph-tip="pilot-aes"}
+with `pilot_aes=True` in Python or `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` in C.
+Changing the mapping changes the slot order, so rebuild any slot-ordered
+keys and payloads too.
+
+| Workload | What the comparisons show |
+|---|---|
+| 128-bit CompactPilot | [D32 probes](../key-widths/index.qmd) improved in 47 of 48 cases across 100,000 to 50 million keys on Broadwell Xeon, Cortex-X925 and Zen 4. On Cortex-X925, slot calculation improved by 2.80× and checked hits by 1.55×. |
+| 64-bit CompactPilot | On Cortex-X925, AES improved a compiled dependent chain by 1.83× and D32 slots by 1.05×. On Zen 4 with AVX-512, the default mapping was 1.05–1.17× faster on D32 and chain probes. |
+| Long shared-prefix strings | In the [LLVM symbol study](../strings-and-prefixes/index.qmd#sec-phstring-aes), `PH_STRING_CREATE_FLAG_AES` sped up 95%-miss `PhStringFindBatch` queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell. |
+
+: CPU-specific comparisons with each mode's default mapping. {#tbl-when-to-use-cpu-aes}
+
+Keep the default mapping for CUDA, WebAssembly or `PhDict`.
+[The online runtime guide](../online-jit/index.qmd#sec-online-pilot-aes) covers the
+hardware requirements and unsupported combinations.

@@ -1,0 +1,543 @@
+# CUDA Solver (Chm02) and Device Runtime Internals {#sec-dev-cuda}
+
+PerfectHash uses GPUs in four separate ways:
+
+| Use | Code | Purpose |
+|---|---|---|
+| Chm02 solving | `src/PerfectHashCuda/Graph.cu`, `Chm02*.c`, `GraphCu.c` | Build and assign CHM graphs on the device. |
+| CompactPilot solving | `src/PerfectHashCuda/PilotMphfCuda.cu` | Place pilot buckets on the device. |
+| Device lookups | `PerfectHashCudaDeviceView.cuh`, `PerfectHashOnlineJitCudaRuntime.cuh`, PTX | Query a solved table from a kernel. |
+| Section decompression | `src/PerfectHashCuda/Decompression.cu` | Upload compressed table sections and decode them in device memory. |
+
+This chapter describes how each is built. For usage, see [CUDA GPU Solving and Device Lookups](../../user-guide/cuda-gpu/index.qmd). Build with the `ninja-multi-cuda` preset, which sets `PERFECTHASH_USE_CUDA=ON` and builds into `build-cuda/`.
+
+## Chm02 architecture {#sec-cuda-chm02}
+
+[Chm02]{.ph-term-tip data-ph-tip="chm02"} solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. Chm02 hashes keys, tests for cycles, assigns values and verifies ordinals on the device.
+
+### Host side {#sec-cuda-host}
+
+| Piece | Location | Role |
+|---|---|---|
+| `CreatePerfectHashTableImplChm02` | `Chm02.c` (Windows), `Chm02Compat.c` (Linux) | Entry from `CreationRoutines[]`. |
+| `InitializeCudaAndGraphsChm02`, `SolveChm02Graph`, `MaterializeChm02Winner`, `FinishChm02Solve` | `Chm02Shared.c` | Device setup, the solve loop, copying the winner back, and handoff to file work. |
+| `GraphCuInterface` | `GraphCu.c` | A `GRAPH` vtbl whose methods launch kernels: `GraphCuAddKeys`, `GraphCuIsAcyclic`, `GraphCuAssign`, `GraphCuVerify`, `GraphCuLoadInfo`, `GraphCuReset`, `GraphCuLoadNewSeeds`. |
+| `CU` component | `Cu.c`, `Cu.h` | Driver handles, device list, module loading. |
+| `PH_CU_DEVICE`, `PH_CU_RUNTIME_CONTEXT`, `PH_CU_SOLVE_CONTEXT` | `PerfectHashCu.h` | Per-device state, per-context state, and one solve context per GPU solver thread. |
+
+A CUDA graph is a `GRAPH` with `Flags.IsCuGraph` set. Because it shares the struct and the vtbl layout, `GraphEnterSolvingLoop`, `RegisterSolved` and the file work pipeline run unchanged.
+
+`--CuConcurrency=N` is mandatory for Chm02. Omitting it returns `PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM`. `--CuDevices` selects device ordinals.
+
+### Link64 and the choice of root {#sec-cuda-link64}
+
+The default Chm02 solver uses a lock-free weighted union-find. Each 64-bit word holds a parent plus one in the low half and a potential difference in the high half. Zero denotes a free root. In a two-bank graph the equation for key $i$ is $P(a)-P(b)=i$, with $P(a)=G[a]$ and $P(b)=-G[b]$. A single-space graph uses a sign bit to represent both orientations.
+
+`Link64Unite` links the larger root under the smaller one. A failed compare-and-swap retries both walks. Relaxed device-scope atomic loads and updates keep each parent and difference together, including during path shortening. Every earlier word still represents a valid relation. The first resolve kernel writes bank A and shortens its paths. The second reads completed A values to resolve B. The stream orders these launches without a grid barrier.
+
+Unprofiled files and ranked Link64 searches use the same zero per tree as Chm01 graph implementation 3. This keeps coverage scores independent of file output. Chm01 visits vertices in ascending order and immediately follows newly exposed leaves. The greatest original leaf therefore survives until the last edge. Chm02 records degrees of zero, one or many with two bitmaps, picks that leaf and shifts the tree's potentials to set it to zero. For a hot key subset the smallest requested first-bank vertex takes precedence. The opposite bank receives the opposite shift, preserving every sum.
+
+### Reusing bank A {#sec-cuda-retry}
+
+After two unsuccessful worker draws on at least four million keys, an eligible two-bank first-winner search sorts keys by their first endpoint. In a group of $d$ keys the common first-bank value cancels from $d-1$ consecutive differences. Retries hash those pairs into bank B. A passing draw rebuilds the full forest once for canonical assignment. The worker refreshes the first bank after 16 draws, or sooner if the sum of $d(d-1)$ reaches 95% of the second bank size. A declined preparation leaves the current draw eligible for direct solving. Explicit raw-seed requests and the periodic raw fallback use independent draws. A direct or contracted rejection removes no edges, so it contributes zero to the partial peel count.
+
+The classic `UseFixedSeed1Contraction` search in `FixedSeed1Contraction.cu` remains separate. See the [C solver choices](../../api/c-core/index.qmd#sec-api-c-core-banks) for replay constraints and the [Link64 C interface](../../api/c-cuda/index.qmd#sec-api-link64) for explicit control.
+
+### Placing worker memory {#sec-cuda-worker-memory}
+
+On a coherent host the worker can use local pages directly through 16,384 keys. Larger inputs use device storage. Linux staging checks that the PCI node has CPUs, uses `mbind` with `MPOL_PREFERRED` where available and faults pages in before transfer. The kernel can allocate on another node under memory pressure. Memory placement matters even when the submitting thread runs elsewhere.
+
+Independent workers can divide a device by locality domain when the driver exposes the split. Each green context uses a stream and virtual memory mappings in the same domain. If placement fails, the worker returns to its ordinary stream. The persisting window helper limits a full-device request to half of L2 on multi-domain devices.
+
+### Peeling and diagnostic kernels {#sec-cuda-kernels}
+
+`PH_CUDA_LINK64=0` selects the original solver. Explicit CPU comparison, debug graph tracing and batch validation also retain peeling so they can inspect the order or count of removed edges. The following kernels live in `Graph.cu`.
+
+| Phase | Kernels |
+|---|---|
+| Hash and add | `GraphCuHashKeysKernel`, `GraphCuAddHashedKeysKernel` |
+| Peel | `GraphCuIsAcyclicPhase1Kernel`, `GraphCuIsAcyclicCoopKernel`, `GraphCuIsAcyclicSingleBlockKernel`, and the multi-launch set `GraphCuPeelInitKernel`, `GraphCuPeelScanAllKernel`, `GraphCuPeelScanFrontierKernel`, `GraphCuPeelApplyKernel` |
+| Assign | `GraphCuAssignCoopKernel`, `GraphCuAssignSingleBlockKernel`, `GraphCuAssignLevelKernel`, `GraphCuAssignWaveDeviceKernel` |
+| Verify | `GraphCuVerifyKernel` |
+| Batched screening | `GraphCuBatchKernel`, launched by `GraphCuLaunchBatch` |
+
+The single-block peel handles graphs of up to 262,144 vertices (`PH_CU_SINGLE_BLOCK_MAX_VERTICES`) with one 512-thread block. Larger graphs use a [cooperative grid]{.ph-term-tip data-ph-tip="cooperative-grid"} kernel when the device supports it, and the multi-launch set otherwise.
+
+There is no separate kernel that orders peeled edges. `GraphCuClaimOrderSlot` reserves positions with `atomicSub(OrderIndexAddress, Group.size())` as each group of threads peels, so the order array fills from the tail during the peel itself.
+
+### Vertex state on the device {#sec-cuda-vertex}
+
+The CPU solver keeps a degree and an XOR of incident edges per vertex. The device peeling path packs both into one word and uses a [modular sum]{.ph-term-tip data-ph-tip="modular-sum-incidence"} in place of XOR:
+
+- `GraphCuIncidence` forms `(Edge << bits) | 1`: the edge number in the high field and a count of one in the low field.
+- `GraphCuAddEdge` applies it with one `atomicAdd`.
+- `GraphCuRemoveIncidentEdge` adds `0 - Delta`.
+
+A sum lets one atomic add update both fields, and no carry or borrow crosses the boundary between them. With XOR, the degree and the edge field would need two operations and could be observed half-updated. When the count field is one, the high field is the remaining edge, as on the CPU.
+
+The packed word limits the key count. Assigned16 graphs take at most `UINT16_MAX` keys and wider graphs at most `INT32_MAX`. Beyond that the solver returns `PH_E_TOO_MANY_KEYS`.
+
+### Random numbers {#sec-cuda-philox}
+
+The device generates its own seeds with [Philox]{.ph-term-tip data-ph-tip="philox"} from `curand_kernel.h`. `GraphCuGenerateCandidate` calls `curand_init(Batch.Seed, Subsequence, Batch.Offset, &State)` on a `curandStatePhilox4_32_10_t`. Chm02 does not load the host cuRAND library.
+
+Sharded solves derive their subsequence from the global attempt number and never reuse the first bank across draws. This keeps each shard on its assigned seed sequence.
+
+### Batched screening {#sec-cuda-batch}
+
+Launching one graph per attempt wastes the device on small graphs. For deterministic GPU-only solves, eligible batches screen many candidates in one launch and send only a winner on to assignment and verification.
+
+The screen peels with `GraphCuWalkLeaves`, using `cuda::atomic_ref` with device scope. A thread claims a leaf by compare-and-swap to zero and then subtracts the leaf from its neighbor with `fetch_sub`. Subtracting keeps concurrent removals at a high-degree vertex from retrying the same compare-and-swap loop.
+
+| Constant | Value | Meaning |
+|---|---:|---|
+| `PH_CU_MAX_CANDIDATES` | 32 | Candidates per batch before widening. |
+| `PH_CU_WIDEN_AFTER_ATTEMPTS` | 1,024 | Failed attempts before a FastRange first-winner solve widens. |
+| `PH_CU_MAX_WIDE_VERTICES` | 32,768 | Largest graph that can widen. |
+| `PH_CU_MAX_WIDE_CANDIDATES` | 128 | Candidates per device per wave after widening. |
+| `PH_CU_MAX_WIDE_ROWS` | 64 | Resident rows per device, which is 16 MiB of vertex scratch. |
+| `PH_CU_MAX_WIDE_DEVICES` | 8 | Devices one process can drive at full width. |
+
+Widening applies to FastRange first-winner solves that skip memory coverage. When the solver grows its scratch, it keeps the original allocation until the new one succeeds, and continues with the smaller one if memory is short. The original allocation is 32 rows of 32,768 eight-byte vertices, or 8 MiB. That figure follows from the constants. The source has no named constant for it.
+
+The host consumes results in attempt order and caps each wave at the remaining attempt budget. A screened row counts as an attempt only when the solver admits it, so `Attempts` in the CSV means the same thing as for a serial solve.
+
+### Checking the GPU against the CPU {#sec-cuda-compare}
+
+Winning graphs are verified on the GPU unless the caller disables verification. CPU replay runs only in debug, paranoid and explicit comparison modes.
+
+| Control | Effect |
+|---|---|
+| `--CompareGpuAndCpuGraphs` | Validates the GPU peel order and runs the CPU acyclicity check for each accepted graph. Different valid peel orders are allowed. A CPU-only collision, a CPU cycle or an invalid GPU order stops the solve with `PH_E_INVARIANT_CHECK_FAILED`. |
+| `PH_VERIFY_CUDA_BATCH=1` | Replays committed screening decisions with the scalar CUDA solver. |
+| `PH_DEBUG_CUDA_CHM02` | Logs to stderr and makes order validation diagnostic. On Linux, any value enables it, including `0`. |
+| `PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK`, `PH_FORCE_CUDA_HOST_WAVE_LOOP`, `PH_FORCE_CUDA_TAIL_LAUNCH_PEEL` | Force a specific kernel path, to test the fallbacks on hardware that would not choose them. |
+
+With `PH_DEBUG_CUDA_CHM02` set, the solver prints three tokens that the regression tests match: `PH_CHM02_CUDA_ORDER_OK`, `PH_CHM02_CUDA_ASSIGN_OK` and `PH_CHM02_CUDA_VERIFY_OK`. They are a test contract and not a stable user interface.
+
+The CSV records comparison counters per table: `GpuAndCpuAddKeysSuccess`, `GpuAndCpuIsAcyclicSuccess` and `GpuIsAcyclicButCpuIsCyclicFailures`. The last two stay zero unless the CPU acyclicity check runs. If comparison scratch cannot be allocated, the solve returns `PH_I_OUT_OF_MEMORY` and saves no table.
+
+Four timing columns cover the device phases: `CuAddKeysMicroseconds`, `CuIsAcyclicMicroseconds`, `CuAssignMicroseconds` and `CuVerifyMicroseconds`. Each is a synchronized wall time around the host wrapper for that phase. They are not kernel-only device times.
+
+A cyclic graph is a normal non-success result and is not an internal error. A build without CUDA compiles none of these paths.
+
+## Splitting one search across processes {#sec-cuda-shard}
+
+One deterministic GPU-only solve already divides each batch among its devices. To use separate processes, give each one a disjoint slice of the attempt sequence with `--CuAttemptShard=R,W`. `W` is the shard count and `R` is this process's rank, from 0 to `W - 1`.
+
+Local attempt `L` starts at 1 and maps to a global attempt:
+
+```c
+GlobalAttempt = 1 + R + (L - 1) * W;
+```
+
+`GetSeedAttempt` computes this. Both Philox and seed normalization use the global attempt, so every process draws exactly what a single process would have drawn at that position. Changing only the starting subsequence would restart the normalization schedule in each worker and change the results.
+
+Rank 3 of 8 visits attempts 4, 12, 20 and so on:
+
+```sh
+CUDA_VISIBLE_DEVICES=3 PerfectHashCreate "$PWD/keys.keys" "$PWD/out3" Chm02 Mulshrolate2RX And 1 \
+    --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+    --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=3,8 \
+    --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000
+```
+
+Rules:
+
+- All ranks use identical keys, graph settings, Philox seed and base subsequence. Each rank has its own output directory.
+- Sharding requires a deterministic GPU-only Chm02 search in first-winner mode with memory coverage skipped.
+- The positional maximum concurrency and `--CuConcurrency` must be the same positive value.
+- `--MaxSolveAttempts` is local to the rank, from 1 to 4,294,967,295. To cover a global prefix of length `N`, give each rank `floor(N / W)` attempts plus one for ranks below `N % W`.
+- RNG offsets and `--CuRngSubsequence` must be zero. `--CuRngSeed`, if given, must equal `--RngSeed`. Random or pinned seeds, deadlines and alternate stopping rules are rejected.
+- Each shard uses the 4 KiB page rule for FastRange sizing, so all shards compute the same dimensions.
+
+The CSV reports local `Attempts` and `AttemptThatFoundBestGraph`. On success, `RngWinningSubsequence` is the common `--RngSubsequence` plus the global attempt.
+
+Throughput differs by rank. With eight shards and default normalization, ranks 3 and 7 own every fourth global position and so use only raw draws after attempt 64. This preserves the single-process sequence.
+
+A winner is the earliest in the global sequence only once every earlier position has been checked. Each process stops at its own first winner or limit.
+
+When a shard cannot batch, one solver checks the same positions in order with scalar CUDA. This covers older CUDA libraries and runs with `--CompareGpuAndCpuGraphs`.
+
+### Bulk creation with a shared winning bound {#sec-cuda-bulk-shard}
+
+On Linux, `scripts/bulk_create_sharded.py` starts one `PerfectHashBulkCreate` process per GPU. Every process handles every input file, so CUDA setup is paid once per rank. Each file has its own winning bound in shared memory (`PH_BULK_BOUND { Winner; Wave; Stop; Width; }`). When a rank verifies a solution it lowers the bound. Peers finish work in flight and stop once their next position cannot beat it.
+
+```sh
+mkdir sample-keys
+head -c 49152 keys/HologramWorld-31016.keys > sample-keys/Long.keys
+head -c 4096 keys/HologramWorld-31016.keys > sample-keys/Short.keys
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 --seed 12345 --attempts 2409991 sample-keys results/shared
+python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
+    --gpus 0,1 --seed 12345 --attempts 2409991 --no-cancel sample-keys results/independent
+```
+
+For `Long.keys`, both commands report winner 2,409,991 on rank 0.
+
+- Use one to eight whole GPUs. Ordinals index the inherited `CUDA_VISIBLE_DEVICES` list when set. Full `GPU-` UUIDs are accepted. Use one naming scheme for all devices, because the launcher does not resolve aliases.
+- The output directory must be new. Input names must be ASCII, end in `.keys`, and start with a letter or underscore.
+- The search is `Chm02 Mulshrolate2RX And` with fixed FastRange sizing and `--NoFileIo`. GPU verification stays on. The Philox seed defaults to 12345 and the global cap per file to 1,000,000.
+- `--no-cancel` runs each rank to its own first hit or limit.
+- `--timeout N` requires all workers to exit within `N` seconds.
+- The launcher needs Python 3.10 or later, `scripts/benchmark_chm02.py` beside it, and a build with embedded error strings. Pass `--lib-dir` when `libPerfectHash.so` and `libPerfectHashCuda.so` are outside `lib` or `lib64`.
+
+Read the tabular output or `summary.json` after a successful exit. `winner` is the earliest global position, and `attempts` sums committed work across ranks. A fully exhausted file has a null winner. Each numbered directory keeps that rank's command, stdout, stderr and CSV.
+
+To search several directories with one CUDA initialization per rank, list them all before the output directory. `inputs.json` then maps the short names in the CSVs to a directory index and file name.
+
+The launcher sets `PH_BULK_BOUND_FD` for its shared-memory descriptor. Leave that variable unset when you call `PerfectHashBulkCreate` yourself.
+
+## Fixed-size benchmarks {#sec-cuda-benchmark}
+
+`scripts/benchmark_chm02.py` times a fresh `PerfectHashCreate` process per trial on Linux and checks the graph size and result of every process. Each trial holds the vertex count fixed. It passes `--NoFileIo` and `--SkipTestAfterCreate` to exclude project generation and the CPU post-create test. GPU verification runs for every winning graph.
+
+```sh
+python3 scripts/benchmark_chm02.py --exe build/bin/PerfectHashCreate \
+    --modes fastrange,bipartite --devices 0 --repeats 5 --output runs/sizes
+
+python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreate \
+    --long-solve --devices 0 --output runs/first-winner
+```
+
+### Before you time anything {#sec-cuda-benchmark-setup}
+
+- Use a fresh install prefix per build with `bin/PerfectHashCreate` and one matching pair of `libPerfectHash.so` and `libPerfectHashCuda.so`. The runner checks `lib` before `lib64`, so a stale library under `lib` overrides a newer one under `lib64`. Check the paths and hashes in `plan.json`.
+- Build with embedded error strings, so the CSV names the negative-control statuses.
+- Unset `LD_PRELOAD`, `LD_AUDIT`, `LD_DEBUG`, `PH_DEBUG_CUDA_CHM02`, `PH_VERIFY_CUDA_BATCH`, `CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` overrides.
+- Use Python 3.10 or later. Generating uniform inputs needs NumPy. A staged run on a prepared directory needs only the standard library.
+- Keep commas, line breaks and double quotes out of paths. The CLI does not quote them in its CSV.
+
+### Workloads {#sec-cuda-benchmark-workloads}
+
+| Workload | Keys | Configuration | What must happen |
+|---|---|---|---|
+| Uniform (default) | 1,000,000 and 10,000,000 sorted 32-bit keys including zero | `MultiplyXorShiftMultiplyRX`, FastRange. At 10M: 21,000,032 vertices, or 33,554,432 for the optional `bipartite` control. | First winner within 4,096 attempts. |
+| Rejection control | The 31,016 Hologram keys repeated with offsets of 2^20^ to 1,048,576 keys | FastRange, `Mulshrolate2RX`, seed 12345 | All 1,024 attempts fail with cycles. Measure attempted graphs per second. |
+| `--long-solve` | The first 12,288 Hologram keys, 25,824 vertices | FastRange, `Mulshrolate2RX`, seed 12345 | With a limit of 2,409,990: `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` after 1,863 collisions and 2,408,127 cycles. With 2,409,991: one verified solution with seeds 1826357255, 1890374585 and 286396928. |
+
+The default seeds are 0 and 2315137215790911525. The second is the decimal value of `0x2021050819811025`. An older command passed the hex literal to the CLI's decimal parser and timed seed 0. Running both keeps that control.
+
+### Paired comparisons and sharded runs {#sec-cuda-benchmark-paired}
+
+```sh
+python3 scripts/benchmark_chm02.py --prepare-only --output inputs
+
+python3 benchmark_chm02.py --keys-dir inputs --devices 0,1,2,3 \
+    --exe candidate/bin/PerfectHashCreate \
+    --baseline-exe baseline/bin/PerfectHashCreate \
+    --repeats 6 --output paired
+```
+
+The runner alternates build order across repetitions, so use an even repeat count. It tries device-list prefixes of length 1, 2, 4 and so on, plus the full list. Above 1,048,576 keys the solver cannot use ordered screening, and only the first ordinal is requested.
+
+`--long-solve --shard` launches one process per GPU with `--CuAttemptShard` at widths 1, 2 and 4. At width 8, rank 6 finds attempt 2,409,991 at local attempt 301,249, and rank 7 stops at 301,248. The runner checks each rank's rejection counts and deletion maximum against a serial peel. If the first trial exits with code 94 (`PH_E_INVALID_COMMANDLINE_ARG`), the build does not recognize the option.
+
+### Reading results {#sec-cuda-benchmark-results}
+
+| Field | Covers |
+|---|---|
+| `wall_us` | The whole process, including startup and teardown. For a sharded trial, from the first launch to the last child exit. |
+| `solve_us` | The CLI solve timer. For a winner it ends after assignment and before verification. An exhausted prefix reports zero. |
+| `verify_us` | GPU verification. |
+
+A successful run exits zero and writes `summary.json`. The runner writes that file only after every planned cell and the final artifact checks pass. A complete-looking `trials.jsonl` can belong to a failed run.
+
+Report verified tables per second separately from failed attempts per second. Compare at the same mode, size, seed and device count. Record the machine, driver versions and source revisions with the results, and run on idle devices.
+
+## Locality search on the device {#sec-cuda-locality}
+
+Chm02 supports `--FindBestGraph` with the endpoint objectives from [the solver chapter](../solvers-and-locality/index.qmd#sec-solvers-endpoint) and adds GPU-specific ones.
+
+### Sectors {#sec-cuda-sectors}
+
+GPU memory traffic is counted in 32-byte [sectors]{.ph-term-tip data-ph-tip="gpu-sectors"} (`GPU_SECTOR_SHIFT` 5, `GPU_SECTOR_SIZE` 32). Two lookups that read the same sector cost one sector of DRAM traffic. The sector objectives minimize distinct sectors or maximize the sum of squared per-sector counts. `LowestGpuSectorsThenCacheLines` requires `--KeysSubset` and breaks sector ties with distinct 64-byte lines.
+
+### What runs where {#sec-cuda-score-kernels}
+
+`GraphCuScoreEndpoints` in `Cu.c` scores candidates from device vertex pairs after peeling:
+
+| Metric | Kernel | Method |
+|---|---|---|
+| Windowed lines and pages | `GraphCuEndpointWindowsKernel` | One block per window runs `cub::BlockRadixSort` with 256 threads and two items per thread, sorting up to 512 line indices. The sorted run gives distinct line and page counts. |
+| Simulated DTLB | `GraphCuEndpointDtlbKernel` | One warp holds the most-recently-used list in stripes of 32 registers and replays the key stream. |
+| Hardware locality score | `GraphCuScoreHardwareLocality` | The device fills at most 2,048 set counters (`PH_ENDPOINT_L2_NUM_SETS`). The host evaluates the floating-point penalty in set order. |
+| Subset sectors | `GraphCuRecordSector`, `GraphCuScoreSubset` | Maps probes to device edges once per graph load and keeps their order and multiplicity. |
+
+The solver transfers summaries during ranking and runs assignment and full coverage only on promotions. A DTLB search runs the replay during ranking. Other endpoint searches defer it to the selected winner unless tracing needs every metric.
+
+With `--KeysSubset`, if any probe is not in the key set, the host hashes the probe stream with each candidate's seeds and uploads the pairs.
+
+### A reproducible placement win {#sec-cuda-attempt12}
+
+The test `perfecthash.cuda.chm02.best-graph` shows a search improving on the first solution:
+
+```sh
+python3 tests/check_cuda_chm02_best_graph.py \
+    --exe build-cuda/bin/Release/PerfectHashCreate --output /tmp/ph-coverage
+```
+
+On Linux, if another build is on `LD_LIBRARY_PATH`, add `--library-dir build-cuda/lib/Release`.
+
+The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. Both solvers find seven solutions in 11 attempts, eight in 12 and 122 in 256. They choose different zero vertices, so the same seeds can give different scores.
+
+Link64 ranks attempt 3 first at both short budgets. At 256 attempts it selects attempt 112 with a line score of 414,459 and a sector score of 208,837. Replaying its seeds 2766001564, 877235322 and 5123 with Chm01 graph implementation 3 reproduces the same occupancy histogram.
+
+The table shows the peeling run (`PH_CUDA_LINK64=0`). Its eighth solution wins at attempt 12 with seeds 37031609, 1296881941 and 1310. It remains the winner at 256 attempts.
+
+| Attempt | `HighestScore`, 64 B | `HighestGpuSectorScore`, 32 B | Used 64 B lines |
+|---:|---:|---:|---:|
+| 1 | 247,061 | 131,759 | 4,072 |
+| 2 | 324,488 | 166,716 | 4,061 |
+| 3 | 404,303 | 203,619 | 3,555 |
+| 10 | 409,785 | 207,599 | 3,568 |
+| 12 | 461,728 | 232,004 | 2,343 |
+
+Each score sums the squares of nonzero assignment counts per line or sector. Concentrating assignments raises the score. It can also raise the number of used lines, as on attempt 10. The winning layout leaves 1,729 of 4,072 lines empty, but a lookup can still read a zero entry, so measure cache misses and throughput separately.
+
+Seed 11 was chosen by screening seeds from zero for a clear early improvement. The fixture is a deterministic demonstration and does not estimate the usual time to a good graph. `BestGraph5_ElapsedMilliseconds` gives the time to the winning record and `BestGraph1_ElapsedMilliseconds` the time to the first solution. CUDA startup can dominate a process this small.
+
+To bound a ranked search by attempts and solutions, replace `--FixedAttempts=4096` with `--MaxAttempts=4096 --TargetNumberOfSolutions=128 --BestCoverageAttempts=4096`. Without `--FixedAttempts`, supply `--BestCoverageAttempts` or `--BestCoverageTargetValue`.
+
+When you compare FastRange layouts, rank candidates within each layout and compare the winners on identical lookup streams. Bank sizing changes the addresses a seed pair produces. See [bank sizing](../solvers-and-locality/index.qmd#sec-solvers-fastrange).
+
+## Algebraic tables {#sec-cuda-algebraic}
+
+The [algebraic builders](../../api/c-cuda/index.qmd#sec-api-algebraic-cuda) store the input ordinal in two bank reads. They work modulo $P = 2^{31}-1$. The table alone determines the ordinal for a member, so a caller that needs input order can omit a separate slot-to-row array.
+
+### Rot31 {#sec-cuda-rot31}
+
+`PhAlgebraicHashKey` returns a `PH_ALGEBRAIC_EDGE` with two vertices and a third hash word. `PhRot31ShiftFromThird` selects a rotation $k$ from 1 through 30. Each key at position $i$ requires
+
+$$
+2^k T[a] - T[b] = i \pmod P.
+$$
+
+A 31-bit rotate implements the multiplication. The insertion kernel joins components with affine links. Closing a cycle gives an equation for the component root. A nonzero net rotation fixes that root. With zero net rotation the offset must also vanish. Incompatible constraints reject the seed. The resolve kernel follows the final links and writes a 32-bit residue for each vertex.
+
+### TwoEq64 {#sec-cuda-twoeq64}
+
+`PhTwoEq64PackBucket` stores the two residues of a `PH_TWOEQ64_BUCKET` in one aligned word with $A$ in the low half. `PhTwoEq64UnpackBucket` reverses the layout. `PhTwoEq64Combine` uses a slope $s$ from the high bits of the third hash word to evaluate
+
+$$
+(A_a + A_b) + s(B_a + B_b) = i \pmod P.
+$$
+
+Each bucket accumulates the count, sum and sum of squares of incident ordinals. For degree one or two these identify the edges. Peeling removes a bucket when it can solve the remaining equations. Two equations need distinct slopes. The 16-bit default reduces ties. A stalled peel can still require a new seed. Assignment visits the waves in reverse so that each opposite bucket is ready.
+
+The 1.25 layout uses the same solver and lookup. Its smaller banks reduce storage and leave less room to peel. For a fixed seed and input order, verify both the ordinal of every member and the table bytes against the host build. The CPU and GPU can encounter the same constraints in different orders.
+
+## CompactPilot on the GPU {#sec-cuda-pilot}
+
+`PilotMphfCuda.cu` builds CompactPilot tables on the device. Set `PERFECT_HASH_PILOT_CUDA=1` to enable it in the online path. `PhCudaBuildPilotMphf` is the entry point and reports a `PH_PILOT_CUDA_STATUS`.
+
+| Kernel | Work |
+|---|---|
+| `HashKeys`, `FindRanges`, `CheckLoads`, `GroupBuckets` | Hash, sort keys into buckets, reject overfull buckets, group buckets by size. |
+| `StartGroups`, `Propose`, `Commit` | The placement loop. |
+| `CountSlots`, `CompactSlots`, `MapOrdinals` | Build the remap for slots at or above `N`. |
+| `ReportControl` | Return status. |
+
+### Two atomic minimums per proposal {#sec-cuda-dual-atomicmin}
+
+Placement is parallel across buckets, one warp per bucket. Every proposal in a round sees the same occupancy snapshot. A bucket that finds a pilot must claim every slot its keys land on. A bucket that finds no free pilot searches again with eviction allowed, and the buckets that own its target slots become its victims. Two buckets may propose overlapping sets in the same round, and the kernel must pick winners without locks.
+
+`Propose` encodes a priority and the bucket identity in one word and takes a [minimum twice]{.ph-term-tip data-ph-tip="dual-atomicmin"}:
+
+```cpp
+Claim = ((RoundLimit - Round) << 18) | (Bucket - First);
+atomicMin(Solver.Claims + Slot, Claim);
+atomicMin(Solver.Claims + Solver.TotalSlots + Victim, Claim);
+```
+
+The first minimum claims a target slot. The second, taken only when evicting, claims the bucket that owns that slot. The claim table has one entry per slot followed by one per bucket. `Commit` then lets a bucket proceed only if its claim is still the value stored on every slot it needs and on every victim. A victim can hold several slots, so claiming the victim bucket as well as the slots makes complete victim sets disjoint across winners. No other winner can target a slot that an eviction frees. Losers and displaced buckets go back on the queue for the next round.
+
+Later rounds get smaller claim values, so a new claim supersedes an old one and the kernel never clears the claim table device-wide. Conflicts can occur only within one part.
+
+`PhCudaBuildR11PilotMphf` compiles the same body under `PH_R11_EXPORT` for the R11 exporter described in [the codegen chapter](../codegen-and-rawdog/index.qmd#sec-codegen-sv-r11).
+
+### Streaming keys and retaining pilots {#sec-cuda-pilot-persist}
+
+`LaunchPilot` probes four keys per thread. The `persist_keys` policy issues streaming loads for the one-use keys and sets the stream's persisting access window over the **pilots**. Remap and optional row reads use the ordinary lookup path. The final partial tile substitutes the first key for inactive lanes and suppresses their stores.
+
+The host saves the current stream window and context reservation before changing either. It bounds the requested window by the available cache, reads back the actual reservation and limits the window to that size. It restores both settings after the batch without a context-wide cache flush. Other users of the same context must coordinate changes to the reservation. See [the lookup contract](../../api/c-cuda/index.qmd#sec-api-pilot-policy).
+
+## Device lookup runtime {#sec-cuda-device-runtime}
+
+A solved table can be queried from a kernel in three ways. They differ in when the lookup code is compiled.
+
+| Path | Header or API | Compiled |
+|---|---|---|
+| Header-only view | `PerfectHashCudaDeviceView.cuh` | With your kernel, by `nvcc`. |
+| Precompiled runtime plan | `PerfectHashOnlineJitCudaRuntime.cuh` | With your kernel. The table is a run-time descriptor. |
+| Per-table PTX or source | `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitGetCudaSourceEx` | At run time, by the driver or NVRTC. |
+
+### The device view {#sec-cuda-device-view}
+
+`PerfectHashCudaDeviceView.cuh` defines, in namespace `perfecthash::cuda`:
+
+| Type | Purpose |
+|---|---|
+| [`device_view`]{.ph-term-tip data-ph-tip="device-view"} | A trivially copyable view of a CompactPilot table in device memory. Methods: `make`, `shared_bytes`, `load_to_smem`, `make_smem_view`, `lookup_tile`, `lookup`, `find`. |
+| [`static_mphf_ref<Key, staging, SinglePart>`]{.ph-term-tip data-ph-tip="static-mphf-ref"} | A reference type with the staging policy fixed at compile time. |
+| `enum class staging { none, pilots, table }` | What `load_to_smem` copies into shared memory: nothing, the pilot bytes, or the whole table. |
+| `fast_range_device_view<Key, Element, Hash>` | A view of a CHM FastRange table. |
+| `device_view128`, `projection128` | 128-bit keys through a projection. |
+| `static_perfect_map_ref` | A key-to-value map built on the index. |
+
+[Shared-memory staging]{.ph-term-tip data-ph-tip="smem-staging"} copies the pilots or the table into each block's shared memory once, and lookups then read shared memory. It pays off when a block performs many lookups against a table small enough to fit.
+
+### Descriptors {#sec-cuda-descriptors}
+
+The host fills a plain struct that a kernel takes by value:
+
+| API | Returns |
+|---|---|
+| `PhOnlineJitGetCudaTableData` | The table bytes to copy to the device. |
+| `PhOnlineJitGetCudaTableDescriptor` | `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`: seeds, shifts, masks and sizes. |
+| `PhOnlineJitGetCudaDeviceTable` | `PH_ONLINE_JIT_CUDA_DEVICE_TABLE`: the descriptor paired with a device pointer. |
+
+For FastRange tables, `SecondOffset` holds the Bank 1 element count and `Info.HashMask` holds the Bank 2 element count. A kernel compiled before asymmetric banks existed reads one range for both legs. Rebuild consumers of the runtime header and regenerate cached PTX before using unequal banks.
+
+### Runtime plans {#sec-cuda-runtime-plan}
+
+`PerfectHashOnlineJitCudaRuntime.cuh` provides `PLAN`, `Prepare` and `Launch` for detached online tables. Call `Prepare` in a CUDA translation unit to build a `PLAN` for a table. Call `Launch` from that unit or from any host C++17 caller linked to the same CUDA runtime. No source generation or driver module management is needed, which makes this the path with the least run-time machinery. It gives up the constant folding that per-table PTX gets. Rebuild the CUDA and host translation units together when the header changes.
+
+The PTX emitter is described in [the codegen chapter](../codegen-and-rawdog/index.qmd#sec-rawdog-ptx).
+
+## Loading compressed sections {#sec-cuda-decompression}
+
+A CUDA consumer can upload a compressed array and reconstruct it in device memory. Candidates are the assigned values of a CHM table, a key column, or the ordered keys of a PhDict. The caller selects one section and its codec. Existing loaders and file formats are unchanged.
+
+::: {.callout-warning}
+## Trusted, prevalidated blocks only
+
+CUDA treats the expected output size as a scheduling hint. A corrupt, truncated or misidentified block can overwrite adjacent memory or lose the context before any length check reports an error. Before you accept an artifact, verify the compressor, format, metadata, exact input bytes and exact decoded length of every block. Round-tripping each block at production time and comparing it with the original is one way. An untrusted file needs a separate safe reader.
+:::
+
+The library defines no container or checkpoint format for compressed sections. The API takes caller-described chunks. `examples/cpp-cuda-section-checkpoint/` has a file layout, and its header states that the layout is local to the example.
+
+### Backends {#sec-cuda-decompression-backends}
+
+Build with `-DPERFECTHASH_USE_CUDA=ON`, include `<PerfectHash/PerfectHashCudaDecompression.h>`, and link `PerfectHash::PerfectHashCuda`.
+
+| Backend | Block formats | Size limits |
+|---|---|---|
+| `PhCudaHardware` | `PhCudaDeflate` (raw RFC 1951), `PhCudaLz4` (block), `PhCudaSnappy` (raw block with the length prefix) | Both lengths at most the driver limit and 4 MiB (`PH_MAX_DE_CHUNK`). |
+| `PhCudaNvcomp` | `PhCudaAns`, `PhCudaBitcomp`, `PhCudaCascaded` | At most 64 KiB decoded (`PH_MAX_SM_CHUNK`) and 4 MiB compressed. |
+
+The hardware backend needs CUDA 12.8 or later driver support and headers that expose the API. It resolves the functions at run time, checks the algorithm bit and maximum length, and checks eligibility of the source, destination and result allocations. A nonzero limit alone does not imply support.
+
+- For Deflate, do not include zlib or gzip headers.
+- For LZ4, do not include a frame header.
+- For Snappy, save up to the first four verified bytes of each block in `SnappyPrefix` and count the prefix in the compressed size. The plan checks the length varint against the expected output size and submits only the tag stream.
+
+The nvCOMP backend needs `-DPERFECTHASH_USE_NVCOMP=ON` on Linux, matching headers, and `libnvcomp.so.5` at version 5.3 or later. The runtime version must match the headers and use the same CUDA major version. The first request checks the runtime and caches the result, including an unavailable library. Record the codec version, encoding options and integer widths with the blocks.
+
+### Uploading a section {#sec-cuda-decompression-upload}
+
+Use distinct caller-owned `cudaMalloc` allocations and a dedicated non-default stream. Each `PH_CUDA_DECOMPRESSION_CHUNK` records the offset, the compressed size without padding, and the exact decoded size. Every input and output chunk starts at a 256-byte boundary. Output is contiguous, so only the last decoded block may end between boundaries.
+
+These two Deflate blocks occupy 320 and 100 bytes and decode to 65,536 and 128 bytes:
+
+```cpp
+PH_CUDA_DECOMPRESSION_CHUNK Chunks[] = {
+    { 0,   320, 65536, {} },
+    { 512, 100,   128, {} }
+};
+PPH_CUDA_DECOMPRESSION_PLAN Plan = nullptr;
+auto Status = PhCudaCreateDecompressionPlan(
+    PhCudaHardware, PhCudaDeflate, Chunks, 2,
+    DeviceSource, 612, DeviceDestination, 65664, Stream, &Plan);
+
+if (Status == PhCudaDecompressionUnsupported) {
+    return UploadRawSection();
+}
+if (Status != PhCudaDecompressionSuccess) {
+    return false;
+}
+if (cudaMemcpyAsync(DeviceSource, PinnedBlocks, 612,
+                    cudaMemcpyHostToDevice, Stream) != cudaSuccess) {
+    PhCudaDestroyDecompressionPlan(&Plan);
+    return false;
+}
+Status = PhCudaSubmitDecompression(Plan);
+if (Status == PhCudaDecompressionSuccess) {
+    // Independent work may run on another stream here.
+    Status = PhCudaFinishDecompression(Plan);
+}
+auto Cleanup = PhCudaDestroyDecompressionPlan(&Plan);
+if (Plan) {
+    return RetainForCleanup(Plan, Stream, PinnedBlocks,
+                            DeviceSource, DeviceDestination);
+}
+return Status == PhCudaDecompressionSuccess &&
+       Cleanup == PhCudaDecompressionSuccess;
+```
+
+`UploadRawSection` and `RetainForCleanup` are the caller's. The second keeps the plan, stream, pinned source and both device buffers alive.
+
+- Keep the pinned source unchanged until the upload completes, even if submission fails.
+- A non-null handle after destruction means the stream may still use those addresses. Retry destruction only. Never retry the decode.
+- Keep a plan to repeat uploads of the same verified bytes and layout.
+- Serialize access to each plan. Stream capture is unsupported.
+- `PhCudaFinishDecompression` waits for the stream and checks every reported length and codec status. Use the result only after it succeeds.
+- `PhCudaDecompressionExecutionError` can mean the context is lost. Do not retry on that context.
+
+### When it helps {#sec-cuda-decompression-when}
+
+Measure the padded transfer, decode and completion against a pinned raw copy. Charge setup, cold library loading and teardown for a one-time load. A second device buffer and decoder workspace cost memory, and a hardware decode still competes with lookups for memory bandwidth.
+
+In the measurements for issue 260, a 128 MiB batch of repeated sparse assignments benefited on a B200. The original 512 KiB table lost with a fresh plan. High-entropy pilot bytes and random keys are poor candidates. Faster host links and systems that read mapped host memory directly favor raw input.
+
+## Tests {#sec-cuda-tests}
+
+CUDA tests carry the `cuda` label, hold the `cuda_gpu` resource lock so they do not run concurrently, and exit with code 77 to report a skip when no device is present.
+
+```sh
+cmake --preset ninja-multi-cuda
+cmake --build build-cuda --config Release
+ctest --test-dir build-cuda -C Release -L cuda --output-on-failure
+```
+
+| Test | Covers |
+|---|---|
+| `perfecthash.cuda.chm02.hologram.nofileio`, `.fileio`, `.nondebug` | Known-seed solves with and without file output, and without the debug tokens. |
+| `perfecthash.cuda.chm02.generated33000.nofileio` | A graph too large for Assigned16. |
+| `perfecthash.cuda.chm02.best-graph` | The attempt-12 fixture. |
+| `perfecthash.cuda.chm02.bulk-sharded`, `.device-selection` | Sharded bulk creation and device masks. |
+| `perfecthash.cuda.chm02.bipartite-fastrange-fixed`, `.retained-graph.*`, `.perf-surface` | Layouts, graph reuse and timing fields. |
+| `perfecthash.cuda.chm02.load-index-roundtrip`, `.key-subset-fallback`, `.subset-refill` | Loading a GPU-solved table on the CPU, and subset scoring paths. |
+| `perfecthash.cuda.algebraic`, `.algebraic_large`, `.algebraic_recovery`, `.algebraic_bench` | Ordinal and byte parity, invalid requests, recovery from earlier CUDA errors, both TwoEq64 layouts and a comparison with CompactPilot plus row IDs. |
+| `perfecthash.algebraic.cpu`, `.cpu_large`, `.rot31_stress`, `.rot31_stress_inject` | CPU-only construction and lookup, concurrent unions and injected conflicts. |
+| `perfecthash.cuda.pilot_persistence` | Slot and row lookups with both policies and restoration of the stream window and context limit. |
+| `perfecthash.cuda.pilot_mphf`, `.pilot_device`, `.device_view`, `.online_jit_runtime`, `.ptx`, `.ptx_cubin`, `.coverage`, `.endpoint-coverage`, `.r11`, `.decompression.*` | The other device components. |
+
+Use one GPU and a small number of concurrent CUDA processes when you run these by hand. The resource lock handles this inside CTest.
+
+## The standalone batched-peeling prototype {#sec-cuda-poc}
+
+Chm02 on `main` was merged as a correctness-first path and has since gained batched screening. A separate, older prototype of a batched GPU constructor lives on the branch `gpu-batched-peeling-poc`, with its benchmark scaffolding and experiment history. It is not on `main`.
+
+Its best recorded configuration was:
+
+| Setting | Value |
+|---|---|
+| `solve-mode` | `device-serial` |
+| `device-serial-peel-geometry` | `block-shared-vertex` |
+| `assignment-backend` | `cpu` |
+| `allocation-mode` | `explicit-device` |
+| `hash-function` | `Mulshrolate4RX` |
+| `batch`, `threads`, `build-threads` | 16, 1024, 1024 |
+
+On a 24,810,562-key set it took 7,343.363 ms of GPU wall time for 32 attempts, about 9.34 ns per attempted key. A pinned 10-core CPU baseline on the same budget measured 12.6 to 12.9 ns.
+
+What worked: storing only the frontier vertex and recomputing the edge in the processing phase (`block-shared-vertex`), and a 2D graph-tiled build kernel with shared staging of per-graph seeds.
+
+What was rejected:
+
+- A fully parallel worklist peel. It was fast and did not preserve the peel semantics the solver depends on.
+- Sequential worklist baselines. They were correct and too serial to beat `block-shared`.
+- Several CUB and warp-aggregation changes in the peel path. Each was slower or riskier than its gain justified.
+
+If you resume that work, start from the branch and merge current `main` first, reconfirm the baseline above, and move to the next key-count tier (about 43.9 million) one job at a time. Prefer changes that keep the round semantics.

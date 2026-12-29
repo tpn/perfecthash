@@ -32,19 +32,19 @@ website:
     pinned: true
     left:
       - text: "Get Started"
-        href: install.qmd
+        href: install/index.qmd
       - text: "User Guide"
-        href: when-to-use.qmd
+        href: user-guide/when-to-use/index.qmd
       - text: "Examples"
-        href: playbooks.qmd
+        href: examples/index.qmd
       - text: "API"
         href: api/index.qmd
       - text: "Developer Guide"
-        href: dev/index.qmd
+        href: developer-guide/index.qmd
       - text: "FAQs"
-        href: faqs.qmd
+        href: faqs/index.qmd
       - text: "Advisor"
-        href: advisor.qmd
+        href: advisor/index.qmd
       - text: "Benchmarks"
         href: benchmarks/index.qmd
       - text: "Research"
@@ -52,7 +52,7 @@ website:
       - text: "Blog"
         href: blog/index.qmd
       - text: "Glossary"
-        href: glossary.qmd
+        href: glossary/index.qmd
     right:
       - text: "Live Demo"
         href: demo/index.qmd
@@ -70,9 +70,9 @@ website:
       style: floating
       contents:
         - text: "Install & Build Profiles"
-          href: install.qmd
+          href: install/index.qmd
         - text: "Five-Minute Quickstart"
-          href: quickstart.qmd
+          href: quickstart/index.qmd
 
     - id: user-guide
       title: "User Guide"
@@ -82,46 +82,46 @@ website:
         - section: "Core Concepts"
           contents:
             - text: "When & When Not to Use"
-              href: when-to-use.qmd
+              href: user-guide/when-to-use/index.qmd
             - text: "Algorithms & Table Layouts"
-              href: algorithms.qmd
+              href: user-guide/algorithms/index.qmd
             - text: "Hash Functions & Seeds"
-              href: hash-functions.qmd
+              href: user-guide/hash-functions/index.qmd
             - text: "Key Widths & Downsizing"
-              href: key-widths.qmd
+              href: user-guide/key-widths/index.qmd
             - text: "Exact Membership"
-              href: checked-lookups.qmd
+              href: user-guide/checked-lookups/index.qmd
             - text: "Cache-Locality Search"
-              href: cache-locality.qmd
+              href: user-guide/cache-locality/index.qmd
         - section: "Interfaces & Runtimes"
           contents:
             - text: "Offline CLI & Codegen"
-              href: offline-codegen.qmd
+              href: user-guide/offline-codegen/index.qmd
             - text: "Online Runtime & JIT (C/C++)"
-              href: online-jit.qmd
+              href: user-guide/online-jit/index.qmd
             - text: "Python CLI & API"
-              href: python-guide.qmd
+              href: user-guide/python-guide/index.qmd
             - text: "CUDA GPU Solving & Lookup"
-              href: cuda-gpu.qmd
+              href: user-guide/cuda-gpu/index.qmd
             - text: "Strings & Prefixes"
-              href: strings-and-prefixes.qmd
+              href: user-guide/strings-and-prefixes/index.qmd
             - text: "Scope & BOLT Code Layout"
-              href: scope-and-bolt.qmd
+              href: user-guide/scope-and-bolt/index.qmd
 
     - id: examples
       title: "Examples"
       style: floating
       contents:
         - text: "Overview & Matrix"
-          href: playbooks.qmd
+          href: examples/index.qmd
         - text: "Databases & GPU Joins"
-          href: examples-databases.qmd
+          href: examples/databases/index.qmd
         - text: "LLM Tokenizers & Inference"
-          href: examples-ai-llm.qmd
+          href: examples/ai-llm/index.qmd
         - text: "Networking, HFT & FPGA RTL"
-          href: examples-net-hft.qmd
+          href: examples/net-hft/index.qmd
         - text: "HPC, Game Engines & Mmap"
-          href: examples-hpc-systems.qmd
+          href: examples/hpc-systems/index.qmd
 
     - id: api
       title: "API"
@@ -133,41 +133,41 @@ website:
         - section: "C & Native Runtime"
           contents:
             - text: "Online RawDog (C)"
-              href: api/c-online-rawdog.qmd
+              href: api/c-online-rawdog/index.qmd
             - text: "Online Runtime & JIT (C)"
-              href: api/c-online-jit.qmd
+              href: api/c-online-jit/index.qmd
             - text: "PhDict & PhString (C)"
-              href: api/c-dict-and-string.qmd
+              href: api/c-dict-and-string/index.qmd
             - text: "PhTelemetry & .phscope (C)"
-              href: api/c-telemetry.qmd
+              href: api/c-telemetry/index.qmd
             - text: "Choosing a Graph Solver (C)"
-              href: api/c-core.qmd
+              href: api/c-core/index.qmd
             - text: "Compiled Tables & Core COM"
-              href: api/c-compiled-and-com.qmd
+              href: api/c-compiled-and-com/index.qmd
         - section: "C++17 & CUDA"
           contents:
             - text: "CUDA Construction (C)"
-              href: api/c-cuda.qmd
+              href: api/c-cuda/index.qmd
             - text: "C++17 Wrappers & CUDA Views"
-              href: api/cpp-and-cuda.qmd
+              href: api/cpp-and-cuda/index.qmd
         - section: "Language SDKs"
           contents:
             - text: "Python API & ph CLI"
-              href: api/python.qmd
+              href: api/python/index.qmd
             - text: "WebAssembly & JS SDK"
-              href: api/wasm.qmd
+              href: api/wasm/index.qmd
             - text: "Rust Crates"
-              href: api/rust.qmd
+              href: api/rust/index.qmd
         - section: "Flags, Automation & Errors"
           contents:
             - text: "CLI & Create Flags Guide"
-              href: api/cli-flags.qmd
+              href: api/cli-flags/index.qmd
             - text: "PH_(E|S|I)_* Error Codes"
-              href: api/errors.qmd
+              href: api/errors/index.qmd
             - text: "Quick Reference Summary"
-              href: reference.qmd
+              href: api/reference/index.qmd
             - text: "Agent & JSON Automation"
-              href: agent-guide.qmd
+              href: api/agent-guide/index.qmd
             - text: "CLI Flag Builder"
               href: https://perfecthash.trent.me/create/
 
@@ -177,25 +177,25 @@ website:
       collapse-level: 2
       contents:
         - text: "Architecture & End-to-End Trace"
-          href: dev/index.qmd
+          href: developer-guide/index.qmd
         - section: "Core Internals"
           contents:
             - text: "Cutler Normal Form & NT Runtime"
-              href: dev/nt-runtime-and-cnf.qmd
+              href: developer-guide/nt-runtime-and-cnf/index.qmd
             - text: "Solvers, Seeds & Locality"
-              href: dev/solvers-and-locality.qmd
+              href: developer-guide/solvers-and-locality/index.qmd
             - text: "FileWork Codegen & RawDog JIT"
-              href: dev/codegen-and-rawdog.qmd
+              href: developer-guide/codegen-and-rawdog/index.qmd
             - text: "CUDA (Chm02) & Device Runtime"
-              href: dev/cuda-internals.qmd
+              href: developer-guide/cuda-internals/index.qmd
         - section: "Diagnostics & Release Workflow"
           contents:
             - text: "Windows ETW (xperf, logman & WPA)"
-              href: dev/windows-etw.qmd
+              href: developer-guide/windows-etw/index.qmd
             - text: "Debugger & Profiling Walkthrough"
-              href: dev/debugger-walkthrough.qmd
+              href: developer-guide/debugger-walkthrough/index.qmd
             - text: "Devtools (ph dev/docs), Testing & Releases"
-              href: dev/testing-and-release.qmd
+              href: developer-guide/testing-and-release/index.qmd
 
   page-footer:
     left: "Copyright (c) 2018-2026 Trent Nelson · Apache-2.0"
@@ -203,13 +203,13 @@ website:
       - text: "API"
         href: api/index.qmd
       - text: "Developer Guide"
-        href: dev/index.qmd
+        href: developer-guide/index.qmd
       - text: "FAQs"
-        href: faqs.qmd
+        href: faqs/index.qmd
       - text: "Glossary"
-        href: glossary.qmd
+        href: glossary/index.qmd
       - text: "Configuration Advisor"
-        href: advisor.qmd
+        href: advisor/index.qmd
       - text: "Benchmarks & SOTA"
         href: benchmarks/index.qmd
       - text: "Live Demo"
