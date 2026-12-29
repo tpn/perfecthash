@@ -65,6 +65,11 @@
       "mime": "video/mp4",
       "sha256": "e035b950ea6b517792c2c0d3a11b8d797855f659cf6f9e724d195596990ac387"
     },
+    "blog/live-hooking-falcon-bms/scope-studio-ui-annotated.png": {
+      "bytes": 1693935,
+      "mime": "image/png",
+      "sha256": "8787e6d837ff493f6a713e323216c272ea3a19e5d6151ae758e78f474142698c"
+    },
     "blog/live-hooking-falcon-bms/video-poster.jpg": {
       "bytes": 690893,
       "mime": "image/jpeg",

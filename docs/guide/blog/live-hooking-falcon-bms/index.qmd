@@ -8,7 +8,7 @@ image: blog-hero.png
 description: "Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm *Render* attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing."
 ---
 
-![Live function telemetry across 42,443 hooked x64 routines inside a flying F-16C simulator streaming into a 60 FPS temporal execution waterfall.](blog-hero.png)
+![Live function telemetry across 42,443 hooked x64 routines inside a flying F-16C simulator streaming into a 60 FPS temporal execution waterfall.](blog-hero.png){data-ph-lightbox="true"}
 
 [Our inaugural post](../the-632kb-csv-x-macro/index.qmd) audited a `632,731`-byte C preprocessor macro from February 2020 that burned `3,632` ELF `@plt` calls to assemble a constant CSV header. Next we went after a different corner of the repository's backlog: a January 2023 Windows x64 prototype called [`FunctionHook`](https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/include/PerfectHash/FunctionHook.h) ([`2804d199`](https://github.com/tpn/perfecthash/commit/2804d199)) that had been waiting for a real-world proving ground.
 
@@ -66,7 +66,7 @@ Below is the continuous `36`-second `60 FPS` GPU desktop capture (`ddagrab` into
 3. Hot-switching counter and timing backends mid-flight (`Ring + SIMD`, `TEB-Striped`, `Interlocked`, and `Entry + Exit RDTSC`) without pausing or detaching the simulator (`21,063` cumulative ring drops accumulated across two `Ring + SIMD` intervals during the interactive recording before switching to `TEB-Striped`).
 4. Inspecting inclusive `RDTSC` call durations across `785` calls (`executeFrameDrawList` `3.10 ms` mean / `28.11 ms` max, `presentFrameDrawList` `13.34 ms`, `DoRenderFrame` `3.54 ms`, `VCock_RenderDisplaysToTexture` `745.7 µs` across `786` calls), clicking `Unhook & Detach` to unload `PerfectHashHookAgent.dll` cleanly, and downloading `269` phase-ordered candidate symbols for `MSVC /ORDER` while the aircraft keeps flying.
 
-*(Jump ahead to the [Windows 11 ARM64 / `ARM64EC` section](#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking) for the companion `1440p60` clip captured on the 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell.)*
+*(Use `⤢ Theater / Zoom UI` or `⛶ Fullscreen` above any video, screenshot, or diagram to fill your display, press `Z` or `Ctrl`+wheel to inspect `1:1` and `2×` pixels, and drag to pan across `Scope Studio` panels. Jump ahead to the [Windows 11 ARM64 / `ARM64EC` section](#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking) for the companion `1440p60` clip captured on the 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell.)*
 
 ```{=html}
 <figure class="ph-video-frame">
@@ -78,6 +78,49 @@ Below is the continuous `36`-second `60 FPS` GPU desktop capture (`ddagrab` into
     <strong>Live 3D Flight + Zero-Recompile x64 Detours</strong> (<code>Falcon BMS 4.38.2.4003</code> · <code>Intel Core i9-14900K</code> + <code>GeForce RTX 5090</code> · <code>60 FPS</code> <code>ddagrab</code> + <code>h264_nvenc</code> · <code>36.0s</code>): Attaching <code>ph scope studio</code> on free-threaded <code>CPython 3.14.11t</code> (<code>-X gil=0</code>), hot-switching counter and <code>RDTSC</code> modes in <code>1.3</code> to <code>26.4 ms</code> across scripted windows, and detaching with zero residual hook DLLs in the simulator process.
   </figcaption>
 </figure>
+```
+
+### Anatomy of `Scope Studio`: Reading the Live Waterfall and Hitch Inspector
+
+Side-by-side 4K desktop recordings pack dense telemetry into compact toolbar pills and sparklines. The annotated `1:1` UI guide below maps the eight panels of [`ph scope studio`](../../scope-and-bolt.qmd#sec-scope-controls) and shows how a live capture moves from zero-recompile `.pdb` discovery to single-frame stall diagnosis and linker symbol ordering:
+
+![Annotated 1:1 walkthrough of PerfectHash Scope Studio showing the free-threaded runtime and Target/PDB picker, one-click LLD/MSVC/BOLT profile exports, zero-pause live counter and timing mode toggles, row grouping and Log1p exposure controls, 60 FPS WebGL2 temporal execution waterfall, Event rate and Hitch delta sparklines, 4 KiB iTLB code-page scatter strip, and Hitch Inspector catching a 28.11 ms executeFrameDrawList outlier.](scope-studio-ui-annotated.png){data-ph-lightbox="true"}
+
+```{=html}
+<div class="ph-ui-callout-grid">
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">1</span>
+    <div><strong>Runtime &amp; Target / <code>.pdb</code> Picker:</strong> Confirms GIL-disabled worker threads (<code>CPython 3.14t NOGIL · 16T</code>) and matches loaded PE <code>RSDS</code> GUID+Age or ELF Build-IDs against symbol files without recompiling the target.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">2</span>
+    <div><strong>One-Click Linker &amp; BOLT Exports:</strong> Clusters captured epochs by temporal phase similarity and downloads ready-to-link <code>ld.lld</code>, <code>MSVC /ORDER</code> (preserving raw C++ and <code>$$h</code> ARM64EC names), or <code>BOLT .fdata</code> profiles.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">3</span>
+    <div><strong>Zero-Pause Counter &amp; Timing Toggles:</strong> Flips one atomic config word to switch <code>Interlocked</code>, <code>TEB-Striped</code>, or <code>Ring + SIMD</code> and arm <code>Entry + Exit</code> durations live in <code>1</code> to <code>34 ms</code>, then unloads cleanly on <code>Unhook &amp; Detach</code>.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">4</span>
+    <div><strong>Row Grouping (<code>Hot</code> vs. <code>Module / VA</code>) &amp; <code>Log1p</code> Contrast:</strong> Orders function rows by cumulative heat (<code>Top hot functions</code>) or <code>(module, cluster, entry VA)</code> layout and adjusts <code>Turbo</code> / <code>Log1p</code> exposure so background bursts stand out beside hot render loops.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">5</span>
+    <div><strong>60 FPS WebGL2 Execution Waterfall:</strong> Streams <code>256</code> to <code>1,024</code> function rows across <code>10 ms</code> epoch columns over WebSockets (<code>4 B/row/epoch</code> plus JSON metadata, while saved sparse <code>.phscope</code> traces store <code>~0.03</code> to <code>0.05</code> B/call); drag across columns to zoom into single frames.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">6</span>
+    <div><strong>Event Rate &amp; Hitch <code>&Delta;</code> Sparklines:</strong> Pairs total call throughput (<code>5M/s</code>) with positive <code>Count - PriorEma</code> surges above a 60-epoch moving average so transient stalls are clickable at a glance.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">7</span>
+    <div><strong><code>4 KiB</code> <code>iTLB</code> Code-Page Scatter Strip:</strong> Tracks active virtual code pages against ideal contiguous packing (<code>3.29&times;</code>: <code>161</code> active vs. <code>49</code> ideal pages), quantifying instruction-fetch fragmentation per epoch.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">8</span>
+    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch positive <code>Count - PriorEma</code> surges (with <code>&sigma;</code> shown alongside) and shadow-stack <code>Mean / Max</code> timings, isolating the single <code>28.11 ms</code> <code>executeFrameDrawList</code> stall (<code>9&times;</code> its <code>3.12 ms</code> mean).</div>
+  </div>
+</div>
 ```
 
 ## Separating Address Indexing From Temporal Epochs
@@ -244,6 +287,8 @@ Hot-counter microbenchmarks and `42,000+`-function full-engine captures stress C
 - `Immediate Interlocked`: Executes `InterlockedIncrement` on `Bank->Counts[Ordinal]` (carrying 32-bit wraps into `Bank->Wraps[Ordinal]`). No ring buffer to overflow. On x64 full-EXE captures, `PhCount = 62,129` allocates `242.7 KiB` for the shared counter bank (`165.8 KiB` across the `42,443` live hooked ordinals), paying shared cache-line coherence traffic whenever multiple threads touch the same cache line (whether updating the same ordinal or adjacent 32-bit counters on that line).
 - `Per-Thread SPSC Ring + Async SIMD`: Enqueues `Ordinal | (Epoch << 31)` into a `16,384`-slot per-thread ring (`Thread->Ring`) with zero atomic read-modify-write on the shared counter bank, drained asynchronously into four partial histograms and reduced 8 lanes wide with AVX2 on x64 or 4 lanes wide with Arm NEON on ARM64.
 - `TEB-Striped`: Hashes the page-aligned Windows Thread Environment Block pointer `((ULONG_PTR)Thread->Tib >> 12) & 63` once during thread registration (`Thread->Stripe`) and looks up the thread record per call via `__declspec(thread) PPH_WIN_THREAD PhCurrent` (zero `TlsGetValue` call), isolating exclusive owners across `64` private counter rows (`PhStride = 62,144` allocates `15.17 MiB` per bank; `42,443` live ordinals span `10.36 MiB`).
+
+{{< include ../../assets/diagrams/_winhook-counter-engines.qmd >}}
 
 ::: {.panel-tabset .ph-code-tabset}
 #### Heap-Safe Registration & TEB Striping (`WinHookAgent.c`)

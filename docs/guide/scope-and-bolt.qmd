@@ -361,6 +361,51 @@ In the WebGL2 (`#version 300 es`, automatic RGBA8 and Canvas2D fallbacks) browse
 - Clicking any column or event-strip spike queries `/api/epoch/<id>/spikes` and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive `Count - PriorEma` delta, moving standard deviation multiple (`sigma`), and spanned `4 KiB` pages. While a live controller server remains open (including after detaching in `ph scope studio` / `ph scope attach --web`) and `Entry + Exit (RDTSC)` timing has recorded returned calls, the Hitch Inspector exposes a `Count Spikes` / `Call Durations` tab toggle ranking per-function `Mean / Max`, `Total ms`, and `Calls` across the capture (fixed-target CLI sessions exit after detach, and saved `.phscope` v1 files store per-epoch counts rather than cumulative duration tables).
 - The `iTLB 4 KiB` gauge tracks `ActivePages4K / IdealPackedPages4K` (`ScatterRatio`), and the export menu downloads per-module `ld.lld` (`symbols.order`), MSVC (`symbols.txt`), or `no_lbr` BOLT (`scope.fdata`) profiles.
 
+The annotated `Scope Studio` walkthrough below maps all eight controls and diagnostic panels during a live capture (click the figure or use `⛶ Fullscreen` / `Z` to inspect `1:1` native UI pixels):
+
+```{=html}
+<figure class="ph-blind-figure">
+  <img src="blog/live-hooking-falcon-bms/scope-studio-ui-annotated.png" data-ph-lightbox="true" alt="Annotated 1:1 walkthrough of PerfectHash Scope Studio showing the free-threaded runtime and Target/PDB picker, one-click LLD/MSVC/BOLT profile exports, zero-pause live counter and timing mode toggles, row grouping and Log1p exposure controls, 60 FPS WebGL2 temporal execution waterfall, Event rate and Hitch delta sparklines, 4 KiB iTLB code-page scatter strip, and Hitch Inspector catching a 28.11 ms executeFrameDrawList outlier." />
+  <figcaption class="ph-blind-caption">
+    <strong>Annotated <code>Scope Studio</code> UI Guide</strong> (<code>3840 &times; 2160</code>, <code>1:1</code> native panel capture): Connecting live process / <code>.pdb</code> attachment, runtime-toggleable detour counter and shadow-stack timing modes, <code>10 ms</code> WebGL2 waterfall epochs, <code>4 KiB</code> code-page scatter, and single-frame hitch attribution to one-click linker ordering exports.
+  </figcaption>
+</figure>
+<div class="ph-ui-callout-grid">
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">1</span>
+    <div><strong>Runtime &amp; Target / <code>.pdb</code> Picker:</strong> Displays active free-threaded worker status (<code>CPython 3.14t NOGIL · 16T</code>) and opens process discovery to match PE <code>RSDS</code> GUID+Age or ELF Build-IDs without recompiling the target.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">2</span>
+    <div><strong>One-Click Linker &amp; BOLT Exports:</strong> Clusters captured epochs by temporal phase similarity and downloads <code>ld.lld</code>, <code>MSVC /ORDER</code> (including raw C++ and <code>$$h</code> ARM64EC names), or <code>no_lbr</code> <code>BOLT .fdata</code> profiles.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">3</span>
+    <div><strong>Zero-Pause Counter &amp; Timing Toggles:</strong> Updates one shared atomic word to switch <code>Interlocked</code>, <code>TEB-Striped</code>, or <code>Ring + SIMD</code> and arm <code>Entry + Exit</code> durations live without pausing threads, plus clean <code>Unhook &amp; Detach</code> unload.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">4</span>
+    <div><strong>Row Grouping (<code>Hot</code> vs. <code>Module / VA</code>) &amp; <code>Log1p</code> Contrast:</strong> Orders horizontal rows by cumulative heat (<code>Top hot functions</code>) or <code>(module_index, cluster_id, entry_va)</code> layout and tunes <code>Turbo</code> / <code>Log1p</code> exposure and floor thresholds.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">5</span>
+    <div><strong>60 FPS WebGL2 Execution Waterfall:</strong> Streams <code>256</code> to <code>1,024</code> function rows across <code>10 ms</code> epoch columns over WebSockets; vertical ticks mark cosine phase changes and click-drag zooms into individual frames.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">6</span>
+    <div><strong>Event Rate &amp; Hitch <code>&Delta;</code> Sparklines:</strong> Overlays total call rate against positive <code>Count - PriorEma</code> surges above a 60-epoch moving average so transient bursts remain clickable even when average load is steady.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">7</span>
+    <div><strong><code>4 KiB</code> <code>iTLB</code> Code-Page Scatter Strip:</strong> Compares distinct active <code>4 KiB</code> virtual pages per epoch against ideal contiguous packing (<code>ScatterRatio</code>) to predict instruction-fetch layout gains.</div>
+  </div>
+  <div class="ph-ui-callout-item">
+    <span class="ph-ui-callout-num">8</span>
+    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch positive <code>Count - PriorEma</code> surges (with <code>&sigma;</code> shown alongside) and lock-free shadow-stack <code>Mean / Max</code> timings (<code>RDTSC</code> on x64, <code>CNTFRQ_EL0</code>-scaled <code>CNTVCT_EL0</code> on ARM64) to isolate single-frame outliers.</div>
+  </div>
+</div>
+```
+
 In interactive terminal sessions (`ph scope attach --pid ...` and `ph scope view --tui`), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (`▀`) above Braille sparklines (`total`, `spike`, `scatter`), controlled by `[p]` pause/live, `[h]`/`[l]` (or Left/Right arrows) single-epoch scrub, `[s]` sort (`spike`, `total`, `scatter`), `[c]` palette (`turbo`, `inferno`, `viridis`, `plasma`), `[e]` export order file for the busiest named module, and `[q]` quit.
 
 ::: {.callout-important}
@@ -433,17 +478,19 @@ When `Entry + Exit (RDTSC)` granularity is active on a normal thread stack (not 
 
 ### Live mid-capture counter and granularity toggling {#sec-scope-winhook-modes}
 
-While a Windows hook session is active, the Studio `Live capture` control strip (or `PhTelemetrySetWinLiveHookConfig` / `LiveScopeTargetController.update_live_config`) switches modes in one atomic write to `PhControl->Config` without suspending threads or reinstalling patches:
+While a Windows hook session is active (x64 `PE32+` or Windows 11 ARM64 / CHPEv2 `ARM64EC` via universal `/MACHINE:ARM64X` `PerfectHashHookAgent.dll`), the Studio `Live capture` control strip (or `PhTelemetrySetWinLiveHookConfig` / `LiveScopeTargetController.update_live_config`) switches modes in one atomic write to `PhControl->Config` without suspending threads or reinstalling patches. Use `⤢ Pop Out Diagram` or `⛶ Fullscreen` on the architecture diagram below to inspect the three pre-allocated counter paths, 1-bit bank parity rotation, and 256-deep shadow return stack at full vector resolution:
+
+{{< include assets/diagrams/_winhook-counter-engines.qmd >}}
 
 | Control group | Option (`CLI` / UI) | C constant | In-process mechanism & trade-off |
 |:---|:---|:---|:---|
-| Counter mode | `interlocked` (`Interlocked`) | `PH_WIN_COUNTER_INTERLOCKED` (`0u`) | Executes `InterlockedIncrement` directly on the active shared epoch bank (`Wraps` records 32-bit rollovers; all bank storage is pre-provisioned at attach so live mode switches never allocate). Zero ring drops, at the cost of cache-line coherence traffic when many cores call the same hot function simultaneously. |
-| Counter mode | `striped` (`TEB-Striped`) | `PH_WIN_COUNTER_TEB_STRIPED` (`1u`) | Hashes `NtCurrentTeb() >> 12` into 64 cache-line-padded private stripes; the exclusive owner thread uses a plain non-atomic `++Stripes[...]` store, while any second thread colliding on the same stripe falls back to the shared `Interlocked` bank. On poll rotation, `PhFoldCounters` sums all 64 stripes with AVX2 `vpaddd` (`_mm256_add_epi32`) and sign-biased wrap carry tracking. Zero drops and highest sustained multi-core call rate. |
-| Counter mode | `ring_simd` (`Ring + SIMD`) | `PH_WIN_COUNTER_RING_SIMD` (`2u`) | Appends <code>Ordinal &#124; (Epoch &lt;&lt; 31)</code> into a 64-byte-aligned `16,384`-slot per-thread SPSC ring (`Thread->Drops[Epoch]++` if full). The agent worker drains rings into 4 unrolled partial histogram banks and merges batches with AVX2 `vpaddd`, exposing event rate, `RingDrops`, and `LastDrainDurationNs` (`Drain us`) in the Studio HUD (plus `EventsDrained` in `PH_WIN_HOOK_STATUS` / `WinHookStatus`). |
-| Granularity | `entry` (`Entry Counts`) | `PH_WIN_GRANULARITY_ENTRY_ONLY` (`0u`) | Records function entry only and returns straight to the relocated prologue without touching `[rsp]`. Required for Win32 fibers and processes with hardware-enforced shadow stacks. |
-| Granularity | `entry_exit` (`Entry + Exit (RDTSC)`) | `PH_WIN_GRANULARITY_ENTRY_EXIT` (`1u`) | Redirects normal returns through `PhWinHookExitThunk` using the VEH-protected 256-entry TLS shadow stack, accumulating `(CallCount, TotalTsc, MaxTsc)` per ordinal with `lfence`-serialized `RDTSC` calibrated against `QueryPerformanceFrequency` (`25 ms` startup calibration) and populating the Hitch Inspector's `Call Durations` view. |
+| Counter mode | `interlocked` (`Interlocked`) | `PH_WIN_COUNTER_INTERLOCKED` (`0u`) | Executes `InterlockedIncrement` directly on the active shared epoch bank (`Wraps` records 32-bit rollovers; all bank storage is pre-provisioned at attach so live mode switches never allocate). Zero ring drops and smallest producer cache footprint, at the cost of cache-line coherence traffic when many cores update the same shared cache line simultaneously. |
+| Counter mode | `striped` (`TEB-Striped`) | `PH_WIN_COUNTER_TEB_STRIPED` (`1u`) | Hashes `NtCurrentTeb() >> 12` into 64 cache-line-padded private stripes; the exclusive owner thread uses a plain non-atomic `++Stripes[...]` store, while any second thread colliding on the same stripe falls back to the shared `Interlocked` bank. On poll rotation, `PhFoldCounters` sums all 64 stripes with 8-lane AVX2 (`_mm256_add_epi32` + sign-biased carry) on x64 or 4-lane Arm NEON (`vaddq_u32` + unsigned `vcgtq_u32` carry) on ARM64. Zero drops and highest multi-core contended call rate. |
+| Counter mode | `ring_simd` (`Ring + SIMD`) | `PH_WIN_COUNTER_RING_SIMD` (`2u`) | Appends <code>Ordinal &#124; (Epoch &lt;&lt; 31)</code> into a 64-byte-aligned `16,384`-slot per-thread SPSC ring (`Thread->Drops[Epoch]++` if full). The agent worker drains rings 4 events/iter unrolled into 4 partial histogram banks and merges batches with AVX2 or Arm NEON, exposing event rate, `RingDrops`, and `LastDrainDurationNs` (`Drain us`) in the Studio HUD (plus `EventsDrained` in `PH_WIN_HOOK_STATUS` / `WinHookStatus`). |
+| Granularity | `entry` (`Entry Counts`) | `PH_WIN_GRANULARITY_ENTRY_ONLY` (`0u`) | Records function entry only and returns straight to the relocated prologue without touching `[rsp]` or `LR`. Required for Win32 fibers and processes with hardware-enforced shadow stacks. |
+| Granularity | `entry_exit` (`Entry + Exit (RDTSC)`) | `PH_WIN_GRANULARITY_ENTRY_EXIT` (`1u`) | Redirects normal returns through `PhWinHookExitThunk` (via `[rsp]` + VEH slot retraction on x64, or `256` distinct per-depth `BTI c; B` exit pads on ARM64) using the 256-entry TLS shadow stack, accumulating `(CallCount, TotalTsc, MaxTsc)` per ordinal with `lfence`-serialized `RDTSC` (`25 ms` `QueryPerformanceFrequency` calibration) on x64 or `ISB`-fenced `CNTVCT_EL0` scaled by runtime `CNTFRQ_EL0` (with QPC calibration fallback; `1.000 GHz` = `1.0 ns/tick` on Neoverse V2) on ARM64 to populate the Hitch Inspector's `Call Durations` view. Rejected on processes with CET hardware shadow stacks (`PH_TELEMETRY_NOT_IMPLEMENTED`); Win32 fibers automatically fall back to entry counting per thread. |
 
-: Runtime-toggleable Windows x64 hook counter modes and granularities. {#tbl-scope-winhook-modes}
+: Runtime-toggleable Windows x64 and ARM64 / `ARM64EC` hook counter modes and granularities. {#tbl-scope-winhook-modes}
 
 ## Code layout and indirect-call optimization with `ph bolt` {#sec-bolt-workflows}
 
