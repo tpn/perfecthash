@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import pickle
 from pathlib import Path
 
 import pytest
@@ -175,6 +177,31 @@ runner = CliRunner()
             "f",
             "f(void (**)(int))",
         ),
+        (
+            "?_Execute_once@std@@YAHAEAUonce_flag@1@P6AHPEAX1PEAPEAX@Z1@Z",
+            "std::_Execute_once",
+            "std::_Execute_once(std::once_flag&, int (*)(void*, void*, void**), void*)",
+        ),
+        (
+            "?h2@@YAXP6AXPAX@Z0@Z",
+            "h2",
+            "h2(void (*)(void*), void*)",
+        ),
+        (
+            "?f@@YAXAEBQEAH@Z",
+            "f",
+            "f(int* const&)",
+        ),
+        (
+            "?f@@YAXP6AHH@_E@Z",
+            "f",
+            "f(int (*)(int) noexcept)",
+        ),
+        (
+            "??$templ@$$BY02H@@YAXAEAY02H@Z",
+            "templ<int[3]>",
+            "templ<int[3]>(int (&)[3])",
+        ),
         # Itanium C++ ABI (_Z / __Z) + ELF @plt, version tags and compiler clones
         (
             "_ZN2bp13RendererD3D1120executeFrameDrawListEPNS_13FrameDrawListE",
@@ -302,6 +329,26 @@ runner = CliRunner()
             "D::B(int)",
         ),
         (
+            "_Z1fRK3BoxIPFviEE",
+            "f",
+            "f(Box<void (*)(int)> const&)",
+        ),
+        (
+            "_Z1fIRA3_KcEvOT_",
+            "f<char const (&)[3]>",
+            "f<char const (&)[3]>(char const (&)[3])",
+        ),
+        (
+            "_Z1fIJidEEvDpT_DpPS0_",
+            "f<int, double>",
+            "f<int, double>(int, double, int*, double*)",
+        ),
+        (
+            "_Z1fM1AKFviES1_",
+            "f",
+            "f(void (A::*)(int) const, void (A::*)(int) const)",
+        ),
+        (
             "__ZNK11DrawableBSP18RandomGeometryDrawER9RenderOTW",
             "DrawableBSP::RandomGeometryDraw",
             "DrawableBSP::RandomGeometryDraw(RenderOTW&) const",
@@ -370,6 +417,9 @@ def test_demangle_modes(raw: str, qualified: str, signature: str) -> None:
         "_ZN999truncated",
         "_ZN" + "1a" * 5000 + "E",
         "?" + "?$Wrap@" * 80 + "H" + "@" * 80 + "@YAXXZ",
+        "?x@" + "?1??1??a@" * 40,
+        "_ZN1Acv" + "N1Bcv" * 28 + "i" + "IiEE" * 28 + "IiEEv",
+        "_Z1f" + "N1Acv1AIL_Z1f" * 14 + "i" + "EEIiEE" * 14,
     ],
 )
 def test_malformed_and_deep_inputs_fall_back_to_raw(malformed: str) -> None:
@@ -471,28 +521,34 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
                 "?run@<lambda_1>@?1??outer@@YAXXZ@QEBAXXZ",
             ),
             FunctionRecord(0x140000400, 16, 0, "zip_source_read"),
+            FunctionRecord(0x140000500, 16, 0, "_Z1fPFviES0_"),
         ],
     )
-    tmpl_trace.append_epoch({0: 100, 1: 80, 2: 60, 3: 40})
-    md_code_cells = report.summary(tmpl_trace, top=4, symbols="signature")
+    tmpl_trace.append_epoch({0: 100, 1: 80, 2: 60, 3: 40, 4: 20})
+    md_code_cells = report.summary(tmpl_trace, top=5, symbols="signature")
     assert "| my_app.exe | `f<int>(int)` |" in md_code_cells
     assert "| my_app.exe | `A::operator[](int)` |" in md_code_cells
     assert (
         "| my_app.exe | `` `outer'::`2'::<lambda_1>::run() const `` |" in md_code_cells
     )
     assert "| my_app.exe | zip_source_read |" in md_code_cells
+    assert "| my_app.exe | `f(void (*)(int), void (*)(int))` |" in md_code_cells
 
-    # CLI ph scope summary --symbols
+    # JSON keeps `symbol` raw for overload identity and adds display fields.
     cli_qual = runner.invoke(
         app, ["scope", "summary", str(path), "--format", "json", "--top", "2"]
     )
     assert cli_qual.exit_code == 0, cli_qual.output
     qual_spikes = json.loads(cli_qual.stdout)["spikes"]
-    assert [s["symbol"] for s in qual_spikes] == [
+    assert [s["symbol"] for s in qual_spikes] == [raw_ec, raw_x64]
+    assert [s["qualified_symbol"] for s in qual_spikes] == [
         "bp::RendererD3D11::GetMaterialManager",
         "bp::RendererD3D11::executeFrameDrawList",
     ]
-    assert [s["raw_symbol"] for s in qual_spikes] == [raw_ec, raw_x64]
+    assert [s["display_symbol"] for s in qual_spikes] == [
+        "bp::RendererD3D11::GetMaterialManager",
+        "bp::RendererD3D11::executeFrameDrawList",
+    ]
     cli_raw = runner.invoke(
         app,
         [
@@ -508,7 +564,7 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
         ],
     )
     assert cli_raw.exit_code == 0, cli_raw.output
-    assert [s["symbol"] for s in json.loads(cli_raw.stdout)["spikes"]] == [
+    assert [s["display_symbol"] for s in json.loads(cli_raw.stdout)["spikes"]] == [
         raw_ec,
         raw_x64,
     ]
@@ -537,6 +593,12 @@ def test_reports_tui_server_and_exports_preserve_raw_linker_names(
 
     # Diff and HTTP server endpoints
     diff_rep = diff_phscope(trace, trace, rows=3, grouping="hot")
+    assert dataclasses.asdict(diff_rep)["matched_functions"] == 3
+    assert pickle.loads(pickle.dumps(diff_rep)).row_labels == (
+        raw_ec,
+        raw_x64,
+        raw_elf,
+    )
     assert diff_rep.row_labels == (raw_ec, raw_x64, raw_elf)
     assert diff_rep.row_labels_by_mode["qualified"] == (
         "bp::RendererD3D11::GetMaterialManager",

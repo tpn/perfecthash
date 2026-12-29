@@ -12,6 +12,7 @@ from bisect import bisect_right
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
+from itertools import islice
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
 from threading import Lock
@@ -515,16 +516,20 @@ def _assemble(
     ):
         image = item.summary
         selected = item.functions
+        remaining = None if max_functions is None else max_functions - len(functions)
         if pattern:
-            selected = tuple(
+            matches = (
                 f
                 for f in selected
                 if _matches_symbol_filter(
                     f[2], pattern=pattern, literal=literal, substring=substring
                 )
             )
-        if max_functions is not None:
-            selected = selected[: max_functions - len(functions)]
+            selected = tuple(
+                matches if remaining is None else islice(matches, remaining)
+            )
+        elif remaining is not None:
+            selected = selected[:remaining]
         if not selected:
             continue
         i = len(modules)

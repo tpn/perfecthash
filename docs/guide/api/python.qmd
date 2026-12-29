@@ -864,9 +864,12 @@ Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](
 | `phscope_io.compute_epoch_metrics`, `diff_phscope`, `generate_synthetic_phscope` | Standalone epoch metric calculator, two-trace `(module, symbol)` aligner returning `ScopeDiffReport`, and deterministic 5-phase synthetic compiler trace generator. |
 | `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None, controller=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.reset_artifact(artifact, *, mode="live")` (swaps active trace, mints a fresh `X-Scope-Session` token, updates `cluster`/`hot` layouts, and broadcasts a WebSocket `reset` control frame), `.broadcast_control(payload)`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None, session=None)` (`"lld"`, `"msvc"`, `"fdata"`). When `controller` is provided, serves `/api/processes`, `/api/process/<pid>/modules`, `POST /api/process/<pid>/pdb`, `/api/capture/{start,config,stop,status}`, and `top_durations` in `/api/epoch/<idx>/spikes`. Stop viewers before closing `artifact` traces. |
 | `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`; `[n]` cycles `qualified`, `signature` and `raw` C++ symbol modes). `tui.render_tui_frame(snapshot: ScopeArtifact, *, ..., symbols="qualified")` renders a single deterministic ANSI frame string. |
-| `perfecthash.scope.demangle` (`demangle_symbol`, `describe_symbol`, `SymbolDisplay`) | Zero-dependency MSVC, CHPEv2 `ARM64EC` (`$$h`, `#`) and Itanium (`_Z`, `__Z`) C++ demangler formatting `qualified` (default), `signature` or `raw` display names while leaving `.phscope` v1 symbols and linker exports untouched. |
 
 : `perfecthash.ui` classes and functions. {#tbl-python-ui}
+
+### `perfecthash.scope.demangle` {#sec-python-scope-demangle}
+
+Zero-dependency MSVC, CHPEv2 `ARM64EC` (`$$h`, `#`) and Itanium (`_Z`, `__Z`) C++ demangler (`describe_symbol(symbol) -> SymbolDisplay`, `demangle_symbol(symbol, mode="qualified")`, `SYMBOL_MODES = ("qualified", "signature", "raw")`) used by Scope Studio, the TUI, `ph scope summary`, and `--symbol-filter` while leaving `.phscope` v1 records and linker exports untouched.
 
 ```python
 from collections.abc import Sequence

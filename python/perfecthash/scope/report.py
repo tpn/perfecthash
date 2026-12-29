@@ -11,7 +11,11 @@ from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from itertools import groupby, pairwise
 
-from perfecthash.scope.demangle import SYMBOL_MODES, SymbolMode, demangle_symbol
+from perfecthash.scope.demangle import (
+    SYMBOL_MODES,
+    SymbolMode,
+    describe_symbol,
+)
 from perfecthash.ui.phscope_io import EpochMeta, ScopeArtifact, summarize
 
 
@@ -40,7 +44,9 @@ class _Spike:
     ordinal: int
     module: str
     symbol: str
-    raw_symbol: str
+    qualified_symbol: str
+    signature_symbol: str
+    display_symbol: str
     entry_va: str
     count: int
     prior_ema: float
@@ -70,6 +76,7 @@ def _spikes(
     for delta, neg_i, neg_o, count, prior in heapq.nlargest(top, candidates()):
         i, o = -neg_i, -neg_o
         fn = trace.functions[o]
+        info = describe_symbol(fn.symbol)
         result.append(
             _Spike(
                 i,
@@ -77,8 +84,10 @@ def _spikes(
                 epochs[i].phase_id,
                 o,
                 trace.modules[fn.module_index].name,
-                demangle_symbol(fn.symbol, symbols),
-                fn.symbol,
+                info.raw,
+                info.qualified,
+                info.signature,
+                info.get(symbols),
                 hex(fn.entry_va),
                 count,
                 prior,
@@ -88,7 +97,7 @@ def _spikes(
     return result
 
 
-_MD_CODE_META = frozenset("<>[]`")
+_MD_CODE_META = frozenset("<>[]`*")
 
 
 def _cell(name: str) -> str:
@@ -210,7 +219,7 @@ def summary(
             "|---:|---:|---|---|---:|---:|---:|",
             *(
                 f"| {s.epoch} | {s.start_ns/1e6:.3f} | {_cell(s.module)} | "
-                f"{_symbol_cell(s.symbol) or s.entry_va} | {s.count:,} | "
+                f"{_symbol_cell(s.display_symbol) or s.entry_va} | {s.count:,} | "
                 f"{s.prior_ema:.2f} | {s.delta:.2f} |"
                 for s in spikes
             ),

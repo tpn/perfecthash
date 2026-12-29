@@ -10,7 +10,7 @@ import mmap
 import struct
 import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import astuple, dataclass, replace
+from dataclasses import astuple, dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import MappingProxyType, TracebackType
@@ -961,7 +961,7 @@ class ScopeDiffReport:
     row_labels: tuple[str, ...]
     before_matrix: Matrix
     after_matrix: Matrix
-    row_labels_by_mode: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+    row_labels_by_mode: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def diff_phscope(
@@ -1035,7 +1035,7 @@ def diff_phscope(
         a.row_labels,
         before.waterfall(rows, end=len(left), executor=executor, layout=a),
         after.waterfall(rows, end=len(right), executor=executor, layout=b),
-        MappingProxyType(a.labels_by_mode()),
+        a.labels_by_mode(),
     )
 
 

@@ -17,7 +17,9 @@ from typing import Literal
 type SymbolMode = Literal["qualified", "signature", "raw"]
 SYMBOL_MODES: tuple[SymbolMode, ...] = ("qualified", "signature", "raw")
 
+_MAX_INPUT = 4096
 _MAX_DEPTH = 64
+_MAX_STEPS = 4096
 _MAX_OUTPUT = 8192
 _MAX_SUBS = 512
 _ARM64EC_C_IDENT = re.compile(r"^#([A-Za-z_$][A-Za-z0-9_$]*)$")
@@ -54,15 +56,42 @@ def _guard(text: str) -> str:
     return text
 
 
-_DECLARATOR_GROUP = re.compile(
-    r"^(.*?\((?:[^()]+::)?[*&][*&A-Za-z_ ]*)(\)(?:\(|\[).*)$"
-)
-
-
 def _wrap_declarator(target: str, sigil: str) -> str:
-    """Insert outer pointer/reference sigils inside an existing (*)/(A::*) group."""
-    if match := _DECLARATOR_GROUP.match(target):
-        return _guard(f"{match.group(1)}{sigil}{match.group(2)}")
+    """Apply outer pointer/reference sigils to the top-level declarator only."""
+    angle_depth = 0
+    in_quote = False
+    open_idx = -1
+    close_idx = -1
+    for i, ch in enumerate(target):
+        if ch == "`":
+            in_quote = True
+        elif ch == "'" and in_quote:
+            in_quote = False
+        elif not in_quote:
+            if ch == "<":
+                angle_depth += 1
+            elif ch == ">" and angle_depth > 0:
+                angle_depth -= 1
+            elif angle_depth == 0 and ch == "(" and open_idx < 0:
+                rest = target[i + 1 :]
+                # Match `(*...)` / `(&...)` / `(Scope::*...)` before `(` or `[`.
+                m = re.match(r"^(?:[^()<>]+::)?([*&][*&A-Za-z_ ]*)\)(?=\(|\[)", rest)
+                if m:
+                    open_idx = i
+                    close_idx = i + 1 + len(m.group(0)) - 1
+                    break
+    if open_idx >= 0 and close_idx > open_idx:
+        prefix = target[:close_idx]
+        suffix = target[close_idx:]
+        if sigil.startswith("&"):
+            is_lref = not sigil.startswith("&&")
+            tail = sigil.lstrip("&")
+            if prefix.endswith("&&"):
+                collapsed = prefix[:-1] if is_lref else prefix
+                return _guard(f"{collapsed}{tail}{suffix}")
+            if prefix.endswith("&"):
+                return _guard(f"{prefix}{tail}{suffix}")
+        return _guard(f"{prefix}{sigil}{suffix}")
     if sigil.startswith("&"):
         return _apply_ref(target, sigil)
     return _guard(f"{target}{sigil}")
@@ -262,15 +291,22 @@ class _MsvcContext:
 
 
 class _MsvcParser:
-    __slots__ = ("ctx", "depth", "pos", "text")
+    __slots__ = ("budget", "ctx", "depth", "pos", "text")
 
     def __init__(self, text: str) -> None:
         self.text = text
         self.pos = 0
         self.depth = 0
+        self.budget = [_MAX_STEPS]
         self.ctx = _MsvcContext()
 
+    def _step(self) -> None:
+        self.budget[0] -= 1
+        if self.budget[0] <= 0:
+            raise _DemangleError("MSVC step budget exceeded")
+
     def _enter(self) -> None:
+        self._step()
         self.depth += 1
         if self.depth > _MAX_DEPTH:
             raise _DemangleError("recursion limit")
@@ -425,7 +461,11 @@ class _MsvcParser:
             if ext == "_":
                 dext = self.get()
                 if dext in ("E", "F"):
-                    inner = self._read_name_piece()
+                    self._enter()
+                    try:
+                        inner = self._read_name_piece()
+                    finally:
+                        self._leave()
                     label = (
                         "dynamic initializer"
                         if dext == "E"
@@ -462,6 +502,7 @@ class _MsvcParser:
         raise _DemangleError("unknown RTTI code")
 
     def _read_name_piece(self) -> str:
+        self._step()
         ch = self.peek()
         if not ch:
             raise _DemangleError("missing name piece")
@@ -693,9 +734,12 @@ class _MsvcParser:
             params.append(arg)
         return params
 
-    def _require_exception_spec(self) -> None:
-        if not (self.consume("Z") or self.consume("_E")):
-            raise _DemangleError("missing MSVC exception specification")
+    def _require_exception_spec(self) -> str:
+        if self.consume("Z"):
+            return ""
+        if self.consume("_E"):
+            return " noexcept"
+        raise _DemangleError("missing MSVC exception specification")
 
     def read_type(self, *, allow_backref: bool, record_backref: bool) -> str:
         self._enter()
@@ -730,6 +774,7 @@ class _MsvcParser:
             inner = self.read_type(allow_backref=False, record_backref=False)
             return f"{inner} {cv}".strip() if cv else inner
         if self.consume("$$B"):
+            self.consume("Y")
             return self._read_array_type("")
         if self.consume("$$T"):
             return "std::nullptr_t"
@@ -792,8 +837,9 @@ class _MsvcParser:
         pointee_cv = self.read_cv()
         if self.consume("Y"):
             return self._read_array_type(sigil, elem_cv=pointee_cv)
+        pointee_is_ptr = self.peek() in ("P", "Q", "R", "S")
         target = self.read_type(allow_backref=False, record_backref=False)
-        if pointee_cv:
+        if pointee_cv and not pointee_is_ptr:
             target = f"{target} {pointee_cv}"
         return _wrap_declarator(target, sigil)
 
@@ -810,20 +856,15 @@ class _MsvcParser:
         return f"{elem}{dims}"
 
     def _read_func_type(self, ptr_sigil: str) -> str:
-        saved_types = self.ctx.types
-        self.ctx.types = []
-        try:
-            self._read_calling_convention()
-            ret_cv = self.read_cv() if self.consume("?") else ""
-            ret = self.read_type(allow_backref=True, record_backref=False)
-            if ret_cv:
-                ret = f"{ret} {ret_cv}"
-            params = self._read_param_list()
-            self._require_exception_spec()
-        finally:
-            self.ctx.types = saved_types
+        self._read_calling_convention()
+        ret_cv = self.read_cv() if self.consume("?") else ""
+        ret = self.read_type(allow_backref=True, record_backref=False)
+        if ret_cv:
+            ret = f"{ret} {ret_cv}"
+        params = self._read_param_list()
+        exc = self._require_exception_spec()
         declarator = f"({ptr_sigil})" if ptr_sigil else ""
-        return f"{ret} {declarator}({', '.join(params)})".replace("  ", " ")
+        return f"{ret} {declarator}({', '.join(params)}){exc}".replace("  ", " ")
 
     def _read_member_func_ptr(self, ptr_sigil: str) -> str:
         cls = self.read_qualified_type_name()
@@ -832,20 +873,15 @@ class _MsvcParser:
             self.pos += 1
         ref_qual = "&" if self.consume("G") else ("&&" if self.consume("H") else "")
         this_cv = self.read_cv()
-        saved_types = self.ctx.types
-        self.ctx.types = []
-        try:
-            self._read_calling_convention()
-            ret_cv = self.read_cv() if self.consume("?") else ""
-            ret = self.read_type(allow_backref=True, record_backref=False)
-            if ret_cv:
-                ret = f"{ret} {ret_cv}"
-            params = self._read_param_list()
-            self._require_exception_spec()
-        finally:
-            self.ctx.types = saved_types
+        self._read_calling_convention()
+        ret_cv = self.read_cv() if self.consume("?") else ""
+        ret = self.read_type(allow_backref=True, record_backref=False)
+        if ret_cv:
+            ret = f"{ret} {ret_cv}"
+        params = self._read_param_list()
+        exc = self._require_exception_spec()
         quals = " ".join(q for q in (this_cv, ref_qual) if q)
-        suffix = f" {quals}" if quals else ""
+        suffix = f" {quals}{exc}" if quals else exc
         sigil = ptr_sigil or "*"
         return f"{ret} ({cls}::{sigil})({', '.join(params)}){suffix}"
 
@@ -967,6 +1003,7 @@ type _TemplateEntry = str | tuple[str, ...]
 class _ItaniumParser:
     __slots__ = (
         "allow_unbound_tparam",
+        "budget",
         "data",
         "depth",
         "observed_pack_len",
@@ -977,18 +1014,32 @@ class _ItaniumParser:
         "templates",
     )
 
-    def __init__(self, data: bytes, pos: int = 0) -> None:
+    def __init__(
+        self,
+        data: bytes,
+        pos: int = 0,
+        *,
+        depth: int = 0,
+        budget: list[int] | None = None,
+    ) -> None:
         self.data = data
         self.pos = pos
-        self.depth = 0
-        self.subs: list[str] = []
+        self.depth = depth
+        self.budget = budget if budget is not None else [_MAX_STEPS]
+        self.subs: list[_TemplateEntry] = []
         self.templates: list[_TemplateEntry] | None = None
         self.pack_index: int | None = None
         self.observed_pack_len: int | None = None
         self.allow_unbound_tparam = False
         self.stop_tparam_targs = False
 
+    def _step(self) -> None:
+        self.budget[0] -= 1
+        if self.budget[0] <= 0:
+            raise _DemangleError("Itanium step budget exceeded")
+
     def _enter(self) -> None:
+        self._step()
         self.depth += 1
         if self.depth > _MAX_DEPTH:
             raise _DemangleError("Itanium recursion limit")
@@ -1029,11 +1080,14 @@ class _ItaniumParser:
         if not self.consume(prefix):
             raise _DemangleError(f"expected {prefix!r}")
 
-    def remember(self, entity: str) -> None:
-        if entity:
+    def remember(self, entity: _TemplateEntry) -> None:
+        if entity or isinstance(entity, tuple):
             if len(self.subs) >= _MAX_SUBS:
                 raise _DemangleError("Itanium substitution table limit")
-            self.subs.append(_guard(entity))
+            if isinstance(entity, tuple):
+                self.subs.append(entity)
+            else:
+                self.subs.append(_guard(entity))
 
     def read_length(self) -> int:
         start = self.pos
@@ -1065,6 +1119,18 @@ class _ItaniumParser:
             base = _guard(f"{base}[abi:{tag}]")
         return base
 
+    def _resolve_pack_or_str(self, entry: _TemplateEntry) -> str:
+        if isinstance(entry, tuple):
+            self.observed_pack_len = len(entry)
+            if self.pack_index is not None:
+                if len(entry) == 0 and self.pack_index == 0:
+                    return "void"
+                if self.pack_index >= len(entry):
+                    raise _DemangleError("pack expansion index out of range")
+                return entry[self.pack_index]
+            return ", ".join(entry)
+        return entry
+
     def read_substitution(self) -> str:
         self.expect("S")
         ch = self.peek()
@@ -1074,7 +1140,7 @@ class _ItaniumParser:
         if self.consume("_"):
             if not self.subs:
                 raise _DemangleError("empty Itanium substitution table")
-            return self.subs[0]
+            return self._resolve_pack_or_str(self.subs[0])
         start = self.pos
         while self.pos < len(self.data) and self.data[self.pos] != 95:  # '_'
             b = self.data[self.pos]
@@ -1089,7 +1155,7 @@ class _ItaniumParser:
         )
         if idx >= len(self.subs):
             raise _DemangleError("Itanium substitution out of range")
-        return self.subs[idx]
+        return self._resolve_pack_or_str(self.subs[idx])
 
     def _template_entry(self, idx: int) -> _TemplateEntry:
         if self.templates is None:
@@ -1100,7 +1166,7 @@ class _ItaniumParser:
             raise _DemangleError("Itanium template parameter out of range")
         return self.templates[idx]
 
-    def read_template_param(self) -> str:
+    def read_template_param(self) -> tuple[str, _TemplateEntry]:
         self.expect("T")
         if self.consume("_"):
             idx = 0
@@ -1108,16 +1174,7 @@ class _ItaniumParser:
             idx = self.read_length() + 1
             self.expect("_")
         entry = self._template_entry(idx)
-        if isinstance(entry, tuple):
-            self.observed_pack_len = len(entry)
-            if self.pack_index is not None:
-                if len(entry) == 0 and self.pack_index == 0:
-                    return "void"
-                if self.pack_index >= len(entry):
-                    raise _DemangleError("pack expansion index out of range")
-                return entry[self.pack_index]
-            return ", ".join(entry)
-        return entry
+        return self._resolve_pack_or_str(entry), entry
 
     def read_cv_ref(self) -> tuple[str, str]:
         cv: list[str] = []
@@ -1260,7 +1317,7 @@ class _ItaniumParser:
                 end_pos = self.pos
             self.pos = end_pos
             self.subs = subs_after_first
-            self.remember(_guard(", ".join(result)))
+            self.remember(tuple(result))
             return result
         finally:
             self.pack_index = saved_pack
@@ -1338,10 +1395,10 @@ class _ItaniumParser:
             total_len += len(sub)
             parts.append(sub)
         elif self.peek() == "T":
-            tp = self.read_template_param()
+            tp, tp_entry = self.read_template_param()
             total_len += len(tp)
             parts.append(tp)
-            self.remember(tp)
+            self.remember(tp_entry)
         elif self.consume("Dt") or self.consume("DT"):
             self._skip_until_e()
             parts.append("decltype(...)")
@@ -1548,7 +1605,9 @@ class _ItaniumParser:
 
     def _read_expr_primary(self) -> str:
         if self.consume("_Z"):
-            sub = _ItaniumParser(self.data, self.pos)
+            sub = _ItaniumParser(
+                self.data, self.pos, depth=self.depth, budget=self.budget
+            )
             q, _ = sub.parse_encoding()
             self.pos = sub.pos
             self.expect("E")
@@ -1698,8 +1757,8 @@ class _ItaniumParser:
                 self.remember(res)
                 return res
             if ch == "T":
-                tp = self.read_template_param()
-                self.remember(tp)
+                tp, tp_entry = self.read_template_param()
+                self.remember(tp_entry)
                 if not self.stop_tparam_targs and self.peek() == "I":
                     saved_stop = self.stop_tparam_targs
                     self.stop_tparam_targs = False
@@ -1760,11 +1819,7 @@ class _ItaniumParser:
         quals = " ".join(q for q in (fn_cv, ref) if q)
         suffix = f" {quals}" if quals else ""
         if remember_bare:
-            unqual_suffix = f" {ref}" if ref else ""
-            bare = _guard(f"{ret} ({', '.join(params)}){unqual_suffix}")
-            self.remember(bare)
-            if fn_cv and ptr_sigil:
-                self.remember(_guard(f"{ret} ({', '.join(params)}){suffix}"))
+            self.remember(_guard(f"{ret} ({', '.join(params)}){suffix}"))
         decl = f"({ptr_sigil})" if ptr_sigil else ""
         return _guard(f"{ret} {decl}({', '.join(params)}){suffix}".replace("  ", " "))
 
@@ -1808,6 +1863,8 @@ def describe_symbol(symbol: str) -> SymbolDisplay:
     """Return raw, concise qualified and signature spellings for one symbol."""
     if not symbol:
         return SymbolDisplay("", "", "")
+    if len(symbol) > _MAX_INPUT:
+        return SymbolDisplay(raw=symbol, qualified=symbol, signature=symbol)
     try:
         if symbol.startswith("?") or symbol.startswith("#?"):
             return _demangle_msvc(symbol)
