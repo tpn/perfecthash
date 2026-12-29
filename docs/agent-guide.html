@@ -133,6 +133,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/agent-guide.qmd" />
 <link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
 <link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="assets/ph-code-viewer.css" />
+<script src="assets/ph-code-viewer.js" data-ph-code-root="assets/code-viewer" defer></script>
 </head>
 
 <body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
@@ -606,12 +608,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tr class="odd">
 <td><strong>Local shell / coding agent</strong> (Claude Code, Codex, Antigravity, Cursor)</td>
 <td><code>ph advise ... --format json</code></td>
-<td>Validated JSON (<code>AdvisorRecommendation</code> or <code>AdvisorCatalog</code>)</td>
+<td>Validated JSON (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/advisor.py#L195-L238" data-ph-code-blob="f208ab567866909e" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="e8c24949" data-ph-code-lines="195-238" data-ph-code-symbol="AdvisorRecommendation" data-ph-code-kind="class" title="AdvisorRecommendation · python/perfecthash/advisor.py:L195-L238 (@e8c24949) · Click to inspect in Code Viewer"><code>AdvisorRecommendation</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/advisor.py#L137-L149" data-ph-code-blob="f208ab567866909e" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="e8c24949" data-ph-code-lines="137-149" data-ph-code-symbol="AdvisorCatalog" data-ph-code-kind="class" title="AdvisorCatalog · python/perfecthash/advisor.py:L137-L149 (@e8c24949) · Click to inspect in Code Viewer"><code>AdvisorCatalog</code></a>)</td>
 </tr>
 <tr class="even">
 <td><strong>In-process Python agent / tool</strong></td>
-<td><code>perfecthash.advise_configuration()</code></td>
-<td>Strongly-typed frozen Pydantic v2 <code>AdvisorRecommendation</code></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/advisor.py#L428-L1340" data-ph-code-blob="f208ab567866909e" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="e8c24949" data-ph-code-lines="428-1340" data-ph-code-symbol="advise_configuration" data-ph-code-kind="function" title="advise_configuration · python/perfecthash/advisor.py:L428-L1340 (@e8c24949) · Click to inspect in Code Viewer"><code>perfecthash.advise_configuration()</code></a></td>
+<td>Strongly-typed frozen Pydantic v2 <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/advisor.py#L195-L238" data-ph-code-blob="f208ab567866909e" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="e8c24949" data-ph-code-lines="195-238" data-ph-code-symbol="AdvisorRecommendation" data-ph-code-kind="class" title="AdvisorRecommendation · python/perfecthash/advisor.py:L195-L238 (@e8c24949) · Click to inspect in Code Viewer"><code>AdvisorRecommendation</code></a></td>
 </tr>
 <tr class="odd">
 <td><strong>Remote web / doc-fetching agent</strong> (no local repo)</td>
@@ -657,7 +659,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A successful recommendation returns a JSON object with these top-level fields.</p>
 <ul>
 <li><code>fit_verdict</code> (<code>"recommended"</code> | <code>"caution"</code> | <code>"prefer-alternative"</code>) &amp; <code>better_alternatives</code> (<code>[{name, when_to_prefer, reason}]</code>) — check this first so your agent recommends SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB, or Binary Fuse filters whenever PerfectHash is not the best tool!</li>
-<li><code>headline</code>, <code>summary</code>, <code>schema_version</code>, <code>preset_id</code></li>
+<li><code>headline</code>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/scope/cli.py#L380-L387" data-ph-code-blob="eaf9aedf7716211d" data-ph-code-path="python/perfecthash/scope/cli.py" data-ph-code-rev="e8c24949" data-ph-code-lines="380-387" data-ph-code-symbol="summary" data-ph-code-kind="function" title="summary · python/perfecthash/scope/cli.py:L380-L387 (@e8c24949) · Click to inspect in Code Viewer"><code>summary</code></a>, <code>schema_version</code>, <code>preset_id</code></li>
 <li><code>answers</code>: resolved map of all 9 axes (<code>workload_fit</code>, <code>lifecycle</code>, <code>membership</code>, <code>key_domain</code>, <code>key_count_band</code>, <code>priority</code>, <code>platform</code>, <code>probe_pattern</code>, <code>host_language</code>)</li>
 <li><code>answered_questions</code> &amp; <code>next_questions</code>: explicitly supplied axes vs.&nbsp;defaulted axes (ideal for multi-turn agent clarification loops)</li>
 <li><code>algorithm</code>, <code>layout</code>, <code>hash_function</code>, <code>mask_function</code>, <code>bipartite</code>, <code>fast_range</code>, <code>compact_pilot</code>, <code>checked_membership</code>, <code>find_best_graph</code>, <code>best_coverage_type</code></li>
@@ -666,7 +668,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>footprints</code> &amp; <code>selected_footprint</code>: exact <code>index_bytes</code>, <code>verify_bytes</code>, <code>total_bytes</code>, <code>index_bits_per_key</code>, <code>total_bits_per_key</code>, and <code>cache_tier</code></li>
 <li><code>rationale</code> &amp; <code>notes</code> (<code>severity</code>: <code>"info"</code> | <code>"warning"</code>, <code>code</code>, <code>message</code>)</li>
 <li><code>relevant_docs</code> &amp; <code>relevant_examples</code></li>
-<li><code>snippets</code>: ready-to-use <code>python_cli</code>, <code>c_cli</code>, <code>cmake</code>, <code>c_cpp</code>, <code>python_api</code>, and <code>cuda_cpp</code> strings</li>
+<li><code>snippets</code>: ready-to-use <code>python_cli</code>, <code>c_cli</code>, <code>cmake</code>, <code>c_cpp</code>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/docs/bindings.py#L99-L112" data-ph-code-blob="f142189975ddc8cc" data-ph-code-path="python/perfecthash/docs/bindings.py" data-ph-code-rev="e8c24949" data-ph-code-lines="99-112" data-ph-code-symbol="python_api" data-ph-code-kind="function" title="python_api · python/perfecthash/docs/bindings.py:L99-L112 (@e8c24949) · Click to inspect in Code Viewer"><code>python_api</code></a>, and <code>cuda_cpp</code> strings</li>
 </ul>
 </section>
 </section>
@@ -712,7 +714,7 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
 <span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> current <span class="op">=</span> <span class="bu">window</span><span class="op">.</span><span class="at">PerfectHashAdvisor</span><span class="op">.</span><span class="fu">getState</span>()<span class="op">.</span><span class="at">recommendation</span><span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
 <li><p><strong>DOM JSON sink &amp; semantic attributes</strong>:</p>
 <ul>
-<li><code>#ph-advisor-output</code> (<code>&lt;script type="application/json" id="ph-advisor-output"&gt;</code>) holds the serialized <code>AdvisorRecommendation</code> JSON. When the key count exceeds the selected CHM layout’s limit, <code>recommend()</code> throws a <code>RangeError</code> and the live UI shows an error. The DOM JSON and <code>getState().recommendation</code> both return <code>null</code> until the selection is valid.</li>
+<li><code>#ph-advisor-output</code> (<code>&lt;script type="application/json" id="ph-advisor-output"&gt;</code>) holds the serialized <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/advisor.py#L195-L238" data-ph-code-blob="f208ab567866909e" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="e8c24949" data-ph-code-lines="195-238" data-ph-code-symbol="AdvisorRecommendation" data-ph-code-kind="class" title="AdvisorRecommendation · python/perfecthash/advisor.py:L195-L238 (@e8c24949) · Click to inspect in Code Viewer"><code>AdvisorRecommendation</code></a> JSON. When the key count exceeds the selected CHM layout’s limit, <code>recommend()</code> throws a <code>RangeError</code> and the live UI shows an error. The DOM JSON and <code>getState().recommendation</code> both return <code>null</code> until the selection is valid.</li>
 <li>Interactive choice buttons expose <code>data-advisor-question="&lt;axis&gt;"</code> and <code>data-advisor-option="&lt;value&gt;"</code> with <code>aria-pressed="true|false"</code>.</li>
 </ul></li>
 </ol>
@@ -724,7 +726,7 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
 <li><a href="llms.txt"><code>/llms.txt</code></a>: Concise index of guide chapters, presets, and JSON endpoints.</li>
 <li><a href="llms-full.txt"><code>/llms-full.txt</code></a>: Complete single-file Markdown corpus of all guide chapters.</li>
 <li><a href="advisor-schema.json"><code>/advisor-schema.json</code></a>: Canonical decision-tree catalog (<code>python/perfecthash/advisor_data.json</code>).</li>
-<li><a href="advisor-presets.json"><code>/advisor-presets.json</code></a>: Precomputed <code>AdvisorRecommendation</code> payloads for all 12 workload presets.</li>
+<li><a href="advisor-presets.json"><code>/advisor-presets.json</code></a>: Precomputed <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/e8c24949de9662b8169fbfddb45b6139ec4f64b1/python/perfecthash/advisor.py#L195-L238" data-ph-code-blob="f208ab567866909e" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="e8c24949" data-ph-code-lines="195-238" data-ph-code-symbol="AdvisorRecommendation" data-ph-code-kind="class" title="AdvisorRecommendation · python/perfecthash/advisor.py:L195-L238 (@e8c24949) · Click to inspect in Code Viewer"><code>AdvisorRecommendation</code></a> payloads for all 12 workload presets.</li>
 </ul>
 
 

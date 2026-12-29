@@ -134,9 +134,10 @@ ul.task-list li input[type="checkbox"] {
 <link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/blog/index.qmd" />
 <link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
 <link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../assets/ph-code-viewer.css" />
 </head>
 
-<body class="nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+<body class="floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
     const toggleBodyColorMode = (bsSheetEl) => {
       const mode = bsSheetEl.getAttribute("data-mode");
       const bodyEl = window.document.querySelector("body");
@@ -389,7 +390,7 @@ ul.task-list li input[type="checkbox"] {
     </nav>
 </header>
 <!-- content -->
-<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+<header id="title-block-header" class="quarto-title-block default toc-left page-columns page-full">
   <div class="quarto-title-banner page-columns page-full">
     <div class="quarto-title column-page-left">
       <h1 class="title">PerfectHash Blog</h1>
@@ -408,6 +409,8 @@ ul.task-list li input[type="checkbox"] {
   
   </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-full page-navbar">
 <!-- sidebar -->
+  
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
     <h5 class="quarto-listing-category-title">Categories</h5><div class="quarto-listing-category category-default"><div class="category" data-category="">All <span class="quarto-category-count">(3)</span></div><div class="category" data-category="QVJNNjRFQw==">ARM64EC <span class="quarto-category-count">(1)</span></div><div class="category" data-category="QyUyMFByZXByb2Nlc3Nvcg==">C Preprocessor <span class="quarto-category-count">(1)</span></div><div class="category" data-category="Q1VEQQ==">CUDA <span class="quarto-category-count">(1)</span></div><div class="category" data-category="RGlzYXNzZW1ibHk=">Disassembly <span class="quarto-category-count">(1)</span></div><div class="category" data-category="RlBHQQ==">FPGA <span class="quarto-category-count">(1)</span></div><div class="category" data-category="RnJlZS1UaHJlYWRlZCUyMFB5dGhvbg==">Free-Threaded Python <span class="quarto-category-count">(1)</span></div><div class="category" data-category="R2FtZSUyMEVuZ2luZXM=">Game Engines <span class="quarto-category-count">(1)</span></div><div class="category" data-category="SHVtb3I=">Humor <span class="quarto-category-count">(1)</span></div><div class="category" data-category="TGl2ZSUyMFByb2ZpbGluZw==">Live Profiling <span class="quarto-category-count">(1)</span></div><div class="category" data-category="TWluaW1hbCUyMFBlcmZlY3QlMjBIYXNoaW5n">Minimal Perfect Hashing <span class="quarto-category-count">(1)</span></div><div class="category" data-category="TXVsdGktQWdlbnQlMjBFbmdpbmVlcmluZw==">Multi-Agent Engineering <span class="quarto-category-count">(1)</span></div><div class="category" data-category="UGVyZmVjdCUyMEhhc2hpbmc=">Perfect Hashing <span class="quarto-category-count">(1)</span></div><div class="category" data-category="UmVsZWFzZXM=">Releases <span class="quarto-category-count">(1)</span></div><div class="category" data-category="U0lNRA==">SIMD <span class="quarto-category-count">(1)</span></div><div class="category" data-category="V2luZG93cyUyMEFSTTY0">Windows ARM64 <span class="quarto-category-count">(1)</span></div><div class="category" data-category="V2luZG93cyUyMHg2NA==">Windows x64 <span class="quarto-category-count">(1)</span></div><div class="category" data-category="WC1NYWNyb3M=">X-Macros <span class="quarto-category-count">(1)</span></div></div></div>
@@ -447,7 +450,7 @@ ul.task-list li input[type="checkbox"] {
     </div>
 </div>
 <div class="list grid quarto-listing-cols-2">
-<div class="g-col-1" data-index="0" data-categories="TGl2ZSUyMFByb2ZpbGluZyUyQ1dpbmRvd3MlMjB4NjQlMkNXaW5kb3dzJTIwQVJNNjQlMkNBUk02NEVDJTJDTWluaW1hbCUyMFBlcmZlY3QlMjBIYXNoaW5nJTJDRnJlZS1UaHJlYWRlZCUyMFB5dGhvbiUyQ0dhbWUlMjBFbmdpbmVz" data-listing-date-sort="1798502400000" data-listing-file-modified-sort="1798573643219" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="56" data-listing-word-count-sort="11115">
+<div class="g-col-1" data-index="0" data-categories="TGl2ZSUyMFByb2ZpbGluZyUyQ1dpbmRvd3MlMjB4NjQlMkNXaW5kb3dzJTIwQVJNNjQlMkNBUk02NEVDJTJDTWluaW1hbCUyMFBlcmZlY3QlMjBIYXNoaW5nJTJDRnJlZS1UaHJlYWRlZCUyMFB5dGhvbiUyQ0dhbWUlMjBFbmdpbmVz" data-listing-date-sort="1798502400000" data-listing-file-modified-sort="1798574413152" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="56" data-listing-word-count-sort="11115">
 <a href="../blog/live-hooking-falcon-bms/index.html" class="quarto-grid-link">
 <div class="quarto-grid-item card h-100 card-left">
 <p class="card-img-top">
@@ -492,7 +495,7 @@ December 29, 2026
 </div>
 </div></a>
 </div>
-<div class="g-col-1" data-index="1" data-categories="UmVsZWFzZXMlMkNQZXJmZWN0JTIwSGFzaGluZyUyQ1NJTUQlMkNDVURBJTJDRlBHQQ==" data-listing-date-sort="1798502400000" data-listing-file-modified-sort="1798573643219" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="19" data-listing-word-count-sort="3700">
+<div class="g-col-1" data-index="1" data-categories="UmVsZWFzZXMlMkNQZXJmZWN0JTIwSGFzaGluZyUyQ1NJTUQlMkNDVURBJTJDRlBHQQ==" data-listing-date-sort="1798502400000" data-listing-file-modified-sort="1798574413152" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="19" data-listing-word-count-sort="3700">
 <a href="../blog/perfecthash-1-0/index.html" class="quarto-grid-link">
 <div class="quarto-grid-item card h-100 card-left">
 <p class="card-img-top">
@@ -533,7 +536,7 @@ December 29, 2026
 </div>
 </div></a>
 </div>
-<div class="g-col-1" data-index="2" data-categories="QyUyMFByZXByb2Nlc3NvciUyQ1gtTWFjcm9zJTJDRGlzYXNzZW1ibHklMkNNdWx0aS1BZ2VudCUyMEVuZ2luZWVyaW5nJTJDSHVtb3I=" data-listing-date-sort="1798329600000" data-listing-file-modified-sort="1798573643220" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="191" data-listing-word-count-sort="38162">
+<div class="g-col-1" data-index="2" data-categories="QyUyMFByZXByb2Nlc3NvciUyQ1gtTWFjcm9zJTJDRGlzYXNzZW1ibHklMkNNdWx0aS1BZ2VudCUyMEVuZ2luZWVyaW5nJTJDSHVtb3I=" data-listing-date-sort="1798329600000" data-listing-file-modified-sort="1798574413152" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="191" data-listing-word-count-sort="38162">
 <a href="../blog/the-632kb-csv-x-macro/index.html" class="quarto-grid-link">
 <div class="quarto-grid-item card h-100 card-left">
 <p class="card-img-top">

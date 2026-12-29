@@ -137,9 +137,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/blog/perfecthash-1-0/index.qmd" />
 <link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
 <link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../../assets/ph-code-viewer.css" />
+<script src="../../assets/ph-code-viewer.js" data-ph-code-root="../../assets/code-viewer" defer></script>
 </head>
 
-<body class="nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+<body class="floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
     const toggleBodyColorMode = (bsSheetEl) => {
       const mode = bsSheetEl.getAttribute("data-mode");
       const bodyEl = window.document.querySelector("body");
@@ -392,7 +394,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     </nav>
 </header>
 <!-- content -->
-<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+<header id="title-block-header" class="quarto-title-block default toc-left page-columns page-full">
   <div class="quarto-title-banner page-columns page-full">
     <div class="quarto-title column-body">
       <h1 class="title">PerfectHash 1.0</h1>
@@ -435,9 +437,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   
   </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
-<!-- margin-sidebar -->
-    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
-        <nav id="TOC" role="doc-toc" class="toc-active">
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <nav id="TOC" role="doc-toc" class="toc-active">
     <h2 id="toc-title">On this page</h2>
    
   <ul>
@@ -472,6 +473,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar zindex-bottom">
     </div>
 <!-- main -->
 <main class="content quarto-banner-title-block" id="quarto-document-content">
@@ -741,7 +746,7 @@ v = \left\lfloor \frac{u \cdot B}{2^{32}} \right\rfloor .
 <section id="when-the-input-is-wider-than-the-index" class="level3">
 <h3 class="anchored" data-anchor-id="when-the-input-is-wider-than-the-index">When the input is wider than the index</h3>
 <p><a href="../../key-widths.html">Offline C generation</a> widens 8- and 16-bit integers to 32 bits for solving and keeps the original input type in the lookup. For 64-bit addresses, the solver can often extract just the bits needed to distinguish the members. For full-width 64-bit IDs, <code>CompactPilot</code> can use the entire word.</p>
-<p>A UUID or IPv6 address needs two 64-bit words. The 128-bit planner can select bits from both words or try a seeded fold and check for collisions across the build set. The fifth-query problem still applies. Two distinct addresses can agree in every bit the planner chose. <code>PhOnlineJitFind128</code> compares <strong>both original words</strong> before reporting a hit.</p>
+<p>A UUID or IPv6 address needs two 64-bit words. The 128-bit planner can select bits from both words or try a seeded fold and check for collisions across the build set. The fifth-query problem still applies. Two distinct addresses can agree in every bit the planner chose. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/Downsize128.c#L753-L783" data-ph-code-blob="ee4b0c85d8772cb5" data-ph-code-path="src/PerfectHash/Downsize128.c" data-ph-code-rev="045bdaf6" data-ph-code-lines="753-783" data-ph-code-symbol="PhOnlineJitFind128" data-ph-code-kind="function" title="PhOnlineJitFind128 · src/PerfectHash/Downsize128.c:L753-L783 (@045bdaf6) · Click to inspect in Code Viewer"><code>PhOnlineJitFind128</code></a> compares <strong>both original words</strong> before reporting a hit.</p>
 <p>For persistent 32- or 64-bit integer dictionaries, <a href="../../api/c-dict-and-string.html#sec-phdict"><code>PhDict</code></a> stores the index, verification keys and row numbers in a single relocatable image. A reader can memory-map the image and start querying without repeating the solve. With many misses the optional one-byte tags can reject candidates before fetching full keys.</p>
 <p><a href="../../strings-and-prefixes.html"><code>PhString</code> and <code>PhPrefix</code></a> work on byte spans, including embedded zero bytes. Store <code>/</code> and <code>/docs/</code>, then query <code>/docs/api</code>. Exact matching misses, shortest-prefix matching gives <code>/</code> and longest-prefix matching gives <code>/docs/</code>. Sampling discriminating bytes helps narrow the candidates. Comparing the actual bytes settles the result.</p>
 </section>
@@ -837,7 +842,7 @@ v = \left\lfloor \frac{u \cdot B}{2^{32}} \right\rfloor .
 <p>For a column already in GPU memory, <a href="../../cuda-gpu.html">CUDA <code>CompactPilot</code></a> can build directly from device keys. In the <a href="https://github.com/tpn/perfecthash/pull/149">construction study</a>, the GPU sorted hashes, proposed pilot placements in parallel, resolved competing claims and compacted the remap. At <strong>50 million keys</strong>, the warm median times ranged from <strong>81.72 to 100.22 ms on RTX 5080</strong> and <strong>52.45 to 68.52 ms on B300</strong> across 32- and 64-bit inputs and host and device buffers. Each median used five builds after one warmup. The timed inputs solved on the first attempt. Timings included temporary workspace and any host transfers, excluding caller allocation, validation and the optional slot-to-row array.</p>
 <section id="put-the-lookup-inside-the-kernel" class="level3">
 <h3 class="anchored" data-anchor-id="put-the-lookup-inside-the-kernel">Put the lookup inside the kernel</h3>
-<p>A join kernel often needs one payload immediately after finding the slot. <a href="../../api/cpp-and-cuda.html#sec-api-cuda-device-view"><code>PerfectHashCudaDeviceView.cuh</code></a> lets it do both in one pass. For a validated foreign key, <code>static_mphf_ref</code> provides the unchecked slot. For arbitrary keys, <code>device_view::find</code> compares the original key and returns <code>UINT32_MAX</code> on a miss. Small pilot and remap arrays can move to shared memory while the keys and payloads stay in global memory.</p>
+<p>A join kernel often needs one payload immediately after finding the slot. <a href="../../api/cpp-and-cuda.html#sec-api-cuda-device-view"><code>PerfectHashCudaDeviceView.cuh</code></a> lets it do both in one pass. For a validated foreign key, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/include/PerfectHash/PerfectHashCudaDeviceView.cuh#L50-L295" data-ph-code-blob="4de8c6fca0ec6332" data-ph-code-path="include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-rev="045bdaf6" data-ph-code-lines="50-295" data-ph-code-symbol="static_mphf_ref" data-ph-code-kind="struct" title="static_mphf_ref · include/PerfectHash/PerfectHashCudaDeviceView.cuh:L50-L295 (@045bdaf6) · Click to inspect in Code Viewer"><code>static_mphf_ref</code></a> provides the unchecked slot. For arbitrary keys, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/include/PerfectHash/PerfectHashCudaDeviceView.cuh#L638-L643" data-ph-code-blob="4de8c6fca0ec6332" data-ph-code-path="include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-rev="045bdaf6" data-ph-code-lines="638-643" data-ph-code-symbol="device_view::find" data-ph-code-kind="function" title="device_view::find · include/PerfectHash/PerfectHashCudaDeviceView.cuh:L638-L643 (@045bdaf6) · Click to inspect in Code Viewer"><code>device_view::find</code></a> compares the original key and returns <code>UINT32_MAX</code> on a miss. Small pilot and remap arrays can move to shared memory while the keys and payloads stay in global memory.</p>
 <p>When the table arrives at run time, <a href="../../dev/codegen-and-rawdog.html#sec-rawdog-ptx"><code>PhOnlineJitGetCudaPtxEx</code></a> can emit specialized PTX text directly, even on a machine without a GPU. The CUDA driver compiles it for the target when you load the module. For a fixed table you can also <a href="../../offline-codegen.html">generate CUDA source</a> and compile it with the application.</p>
 </section>
 <section id="how-long-does-the-table-have-to-live" class="level3">
@@ -903,7 +908,7 @@ v = \left\lfloor \frac{u \cdot B}{2^{32}} \right\rfloor .
 </ul>
 <section id="upgrading" class="level3">
 <h3 class="anchored" data-anchor-id="upgrading">Upgrading from 0.74.0</h3>
-<p>Keep the original keys. Rebuild old <code>.pht1</code> files, regenerate source, and recompile clients with matching headers and libraries. The <a href="../../hash-functions.html">six-hash roster</a> changed numeric IDs. The <a href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/PerfectHashTableLoad.c#L383-L405">V2 header check</a> rejects the earlier layout to prevent an old ID from selecting a different function. OnlineJit uses Hash ABI <strong>3</strong>.</p>
+<p>Keep the original keys. Rebuild old <code>.pht1</code> files, regenerate source, and recompile clients with matching headers and libraries. The <a href="../../hash-functions.html">six-hash roster</a> changed numeric IDs. The <a href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/PerfectHashTableLoad.c#L383-L405" class="ph-code-link" data-ph-code-blob="b413d6151e083ab2" data-ph-code-path="src/PerfectHash/PerfectHashTableLoad.c" data-ph-code-rev="045bdaf6" data-ph-code-lines="383-405" title="src/PerfectHash/PerfectHashTableLoad.c:L383-L405 (@045bdaf6) · Click to inspect in Code Viewer">V2 header check</a> rejects the earlier layout to prevent an old ID from selecting a different function. OnlineJit uses Hash ABI <strong>3</strong>.</p>
 <p>Remove the old resize controls and replace <code>Modulus</code> masking with <code>And</code>. For general CHM tables the 1.0 front ends start with <code>XorShiftMultiplyRX</code> and <code>FastRange</code>. Choose the classic layout explicitly for LLVM JIT or when reproducing an earlier configuration. The low-level C API still interprets zero flags as classic power-of-two sizing. <code>CompactPilot</code> has its own hash and layout. The <a href="https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md">release notes</a> cover the remaining migration details and API stability tiers.</p>
 <p>Before replacing a table, run every build key through the new lookup and check the payload it returns. Then try the misses. A test that checks only for collisions would happily accept our four-key table even if a sample at offset <code>64</code> still charged the wrong counter.</p>
 

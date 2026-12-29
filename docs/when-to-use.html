@@ -133,6 +133,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/when-to-use.qmd" />
 <link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
 <link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="assets/ph-code-viewer.css" />
+<script src="assets/ph-code-viewer.js" data-ph-code-root="assets/code-viewer" defer></script>
 </head>
 
 <body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
@@ -590,7 +592,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 <section id="choosing-a-chm-layout" class="level3">
 <h3 class="anchored" data-anchor-id="choosing-a-chm-layout">Choosing a CHM layout</h3>
-<p>For general 32-bit CHM tables, start with <strong><code>XorShiftMultiplyRX</code> and <code>FastRange</code></strong>. These are the 1.0 defaults for <code>ph create</code>, Python <code>build_table()</code> and Rust’s CHM builder. The low-level C interface keeps zero flags as the classic power-of-two layout on a fresh context.</p>
+<p>For general 32-bit CHM tables, start with <strong><code>XorShiftMultiplyRX</code> and <code>FastRange</code></strong>. These are the 1.0 defaults for <code>ph create</code>, Python <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/python/perfecthash/table.py#L302-L477" data-ph-code-blob="fe177dda4651456f" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="045bdaf6" data-ph-code-lines="302-477" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L302-L477 (@045bdaf6) · Click to inspect in Code Viewer"><code>build_table()</code></a> and Rust’s CHM builder. The low-level C interface keeps zero flags as the classic power-of-two layout on a fresh context.</p>
 <p>FastRange puts each endpoint in a different bank, which lets key zero participate. It also reduces rounding overhead. With 65,537 keys, the <a href="./algorithms.html">generated C index</a> takes about 538 KiB with FastRange and 1,024 KiB with classic sizing.</p>
 <p>A smaller graph can take more attempts to solve. In the <a href="./hash-functions.html"><code>msedge</code> study</a> of 283,263 keys, <code>XorShiftMultiplyRX</code> solved 58.10% of attempts with classic sizing and 25.25% with symmetric FastRange. These percentages measure construction success per attempt. Time your lookups separately.</p>
 <p>For a small, latency-sensitive table of nonzero keys, compare <code>--no-fast-range</code> (<code>fast_range=False</code> in Python). Use <code>--bipartite</code> for power-of-two banks when zero can occur. LLVM JIT requires classic CHM. <a href="./key-widths.html#sec-native-offline">Native 64-bit offline CHM</a> requires <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code>. CompactPilot uses its own mapping and accepts full-width 64-bit keys.</p>
@@ -721,7 +723,7 @@ K^* = \left\lceil \frac{B_{\mathrm{PH}} - B_{\mathrm{base}}}
 </section>
 <section id="sec-when-to-use-cpu-aes" class="level2">
 <h2 class="anchored" data-anchor-id="sec-when-to-use-cpu-aes">When to enable CPU hardware AES</h2>
-<p>The default CompactPilot mapping uses <code>SplitMix64</code>. For CPU-only tables you can opt into <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round hardware AES</span> with <code>pilot_aes=True</code> in Python or <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> in C. Changing the mapping changes the slot order, so rebuild any slot-ordered keys and payloads too.</p>
+<p>The default CompactPilot mapping uses <code>SplitMix64</code>. For CPU-only tables you can opt into <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round hardware AES</span> with <code>pilot_aes=True</code> in Python or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/include/PerfectHash/PerfectHashOnlineJit.h#L169" data-ph-code-blob="2725655bc5aa5efa" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="045bdaf6" data-ph-code-lines="169-169" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES · include/PerfectHash/PerfectHashOnlineJit.h:L169 (@045bdaf6) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></a> in C. Changing the mapping changes the slot order, so rebuild any slot-ordered keys and payloads too.</p>
 <div id="tbl-when-to-use-cpu-aes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -746,14 +748,14 @@ Table&nbsp;1: CPU-specific comparisons with each mode’s default mapping.
 </tr>
 <tr class="odd">
 <td>Long shared-prefix strings</td>
-<td>In the <a href="./strings-and-prefixes.html#sec-phstring-aes">LLVM symbol study</a>, <code>PH_STRING_CREATE_FLAG_AES</code> sped up 95%-miss <code>PhStringFindBatch</code> queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell.</td>
+<td>In the <a href="./strings-and-prefixes.html#sec-phstring-aes">LLVM symbol study</a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/include/PerfectHash/PhString.h#L40" data-ph-code-blob="31e505c774b655b5" data-ph-code-path="include/PerfectHash/PhString.h" data-ph-code-rev="045bdaf6" data-ph-code-lines="40-40" data-ph-code-symbol="PH_STRING_CREATE_FLAG_AES" data-ph-code-kind="macro" title="PH_STRING_CREATE_FLAG_AES · include/PerfectHash/PhString.h:L40 (@045bdaf6) · Click to inspect in Code Viewer"><code>PH_STRING_CREATE_FLAG_AES</code></a> sped up 95%-miss <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PhString/PhString.cpp#L1078-L1089" data-ph-code-blob="1566d2574cc811a7" data-ph-code-path="src/PhString/PhString.cpp" data-ph-code-rev="045bdaf6" data-ph-code-lines="1078-1089" data-ph-code-symbol="PhStringFindBatch" data-ph-code-kind="function" title="PhStringFindBatch · src/PhString/PhString.cpp:L1078-L1089 (@045bdaf6) · Click to inspect in Code Viewer"><code>PhStringFindBatch</code></a> queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell.</td>
 </tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
-<p>Keep the default mapping for CUDA, WebAssembly or <code>PhDict</code>. <a href="./online-jit.html#sec-online-pilot-aes">The online runtime guide</a> covers the hardware requirements and unsupported combinations.</p>
+<p>Keep the default mapping for CUDA, WebAssembly or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/include/PerfectHash/PhDict.hpp#L25-L115" data-ph-code-blob="63f0f9c9d1bba0d7" data-ph-code-path="include/PerfectHash/PhDict.hpp" data-ph-code-rev="045bdaf6" data-ph-code-lines="25-115" data-ph-code-symbol="PhDict" data-ph-code-kind="class" title="PhDict · include/PerfectHash/PhDict.hpp:L25-L115 (@045bdaf6) · Click to inspect in Code Viewer"><code>PhDict</code></a>. <a href="./online-jit.html#sec-online-pilot-aes">The online runtime guide</a> covers the hardware requirements and unsupported combinations.</p>
 
 
 </section>
