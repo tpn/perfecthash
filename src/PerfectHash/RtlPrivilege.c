@@ -9,8 +9,8 @@ Module Name:
 Abstract:
 
     This module implements functionality related to system security components.
-    Routines are provided for setting or revoking generic token privileges,
-    and enabling and disabling the volume management privilege.
+    Routines are provided for setting or revoking generic token privileges
+    and enabling the lock memory privilege for large pages.
 
 --*/
 
@@ -162,44 +162,6 @@ EnablePrivilege(
     return SetPrivilege(Rtl, PrivilegeName, TRUE);
 }
 
-DISABLE_PRIVILEGE DisablePrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisablePrivilege(
-    PRTL Rtl,
-    PWSTR PrivilegeName
-    )
-{
-    return SetPrivilege(Rtl, PrivilegeName, FALSE);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// SE_MANAGE_VOLUME/SeManageVolume
-////////////////////////////////////////////////////////////////////////////////
-
-ENABLE_MANAGE_VOLUME_PRIVILEGE EnableManageVolumePrivilege;
-
-_Use_decl_annotations_
-HRESULT
-EnableManageVolumePrivilege(
-    PRTL Rtl
-    )
-{
-    return EnablePrivilege(Rtl, SE_MANAGE_VOLUME_NAME);
-}
-
-DISABLE_MANAGE_VOLUME_PRIVILEGE DisableManageVolumePrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableManageVolumePrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_MANAGE_VOLUME_NAME);
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 // SE_LOCK_MEMORY/SeLockMemory
 ////////////////////////////////////////////////////////////////////////////////
@@ -213,148 +175,6 @@ EnableLockMemoryPrivilege(
     )
 {
     return EnablePrivilege(Rtl, SE_LOCK_MEMORY_NAME);
-}
-
-DISABLE_LOCK_MEMORY_PRIVILEGE DisableLockMemoryPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableLockMemoryPrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_LOCK_MEMORY_NAME);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// SE_DEBUG/SeDebug
-////////////////////////////////////////////////////////////////////////////////
-
-ENABLE_DEBUG_PRIVILEGE EnableDebugPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-EnableDebugPrivilege(
-    PRTL Rtl
-    )
-{
-    return EnablePrivilege(Rtl, SE_DEBUG_NAME);
-}
-
-DISABLE_DEBUG_PRIVILEGE DisableDebugPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableDebugPrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_DEBUG_NAME);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// SE_SYSTEM_PROFILE/SeSystemProfile
-////////////////////////////////////////////////////////////////////////////////
-
-
-ENABLE_SYSTEM_PROFILE_PRIVILEGE EnableSystemProfilePrivilege;
-
-_Use_decl_annotations_
-HRESULT
-EnableSystemProfilePrivilege(
-    PRTL Rtl
-    )
-{
-    return EnablePrivilege(Rtl, SE_SYSTEM_PROFILE_NAME);
-}
-
-DISABLE_SYSTEM_PROFILE_PRIVILEGE DisableSystemProfilePrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableSystemProfilePrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_SYSTEM_PROFILE_NAME);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// PROF_SINGLE_PROCESS/SeProfileSingleProcess
-////////////////////////////////////////////////////////////////////////////////
-
-ENABLE_PROFILE_SINGLE_PROCESS_PRIVILEGE EnableProfileSingleProcessPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-EnableProfileSingleProcessPrivilege(
-    PRTL Rtl
-    )
-{
-    return EnablePrivilege(Rtl, SE_PROF_SINGLE_PROCESS_NAME);
-}
-
-DISABLE_PROFILE_SINGLE_PROCESS_PRIVILEGE DisableProfileSingleProcessPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableProfileSingleProcessPrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_PROF_SINGLE_PROCESS_NAME);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// SE_INC_WORKING_SET/SeIncreaseWorkingSet
-////////////////////////////////////////////////////////////////////////////////
-
-ENABLE_INCREASE_WORKING_SET_PRIVILEGE EnableIncreaseWorkingSetPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-EnableIncreaseWorkingSetPrivilege(
-    PRTL Rtl
-    )
-{
-    return EnablePrivilege(Rtl, SE_INC_WORKING_SET_NAME);
-}
-
-DISABLE_INCREASE_WORKING_SET_PRIVILEGE DisableIncreaseWorkingSetPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableIncreaseWorkingSetPrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_INC_WORKING_SET_NAME);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// SE_CREATE_SYMBOLIC_LINK/SeCreateSymbolicLink
-////////////////////////////////////////////////////////////////////////////////
-
-ENABLE_CREATE_SYMBOLIC_LINK_PRIVILEGE EnableCreateSymbolicLinkPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-EnableCreateSymbolicLinkPrivilege(
-    PRTL Rtl
-    )
-{
-    return EnablePrivilege(Rtl, SE_CREATE_SYMBOLIC_LINK_NAME);
-}
-
-DISABLE_CREATE_SYMBOLIC_LINK_PRIVILEGE DisableCreateSymbolicLinkPrivilege;
-
-_Use_decl_annotations_
-HRESULT
-DisableCreateSymbolicLinkPrivilege(
-    PRTL Rtl
-    )
-{
-    return DisablePrivilege(Rtl, SE_CREATE_SYMBOLIC_LINK_NAME);
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

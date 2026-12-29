@@ -196,26 +196,6 @@ typedef APPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
 
 typedef
 VOID
-(NTAPI APPEND_INTEGER_TO_CHAR_BUFFER_EX)(
-    _Inout_ PCHAR *BufferPointer,
-    _In_ ULONGLONG Integer,
-    _In_ BYTE NumberOfDigits,
-    _In_ CHAR Pad,
-    _In_ CHAR Trailer
-    );
-typedef APPEND_INTEGER_TO_CHAR_BUFFER_EX *PAPPEND_INTEGER_TO_CHAR_BUFFER_EX;
-
-typedef
-VOID
-(NTAPI APPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW)(
-    _Inout_ PCHAR *BufferPointer,
-    _In_ ULONGLONG Integer
-    );
-typedef APPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
-      *PAPPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW;
-
-typedef
-VOID
 (NTAPI APPEND_STRING_TO_CHAR_BUFFER)(
     _Inout_ PCHAR *BufferPointer,
     _In_ PCSTRING String
@@ -317,18 +297,6 @@ typedef APPEND_INTEGER_TO_WIDE_CHAR_BUFFER *PAPPEND_INTEGER_TO_WIDE_CHAR_BUFFER;
 
 typedef
 VOID
-(NTAPI APPEND_INTEGER_TO_WIDE_CHAR_BUFFER_EX)(
-    _Inout_ PWCHAR *BufferPointer,
-    _In_ ULONGLONG Integer,
-    _In_ BYTE NumberOfDigits,
-    _In_ WCHAR Pad,
-    _In_ WCHAR Trailer
-    );
-typedef APPEND_INTEGER_TO_WIDE_CHAR_BUFFER_EX
-      *PAPPEND_INTEGER_TO_WIDE_CHAR_BUFFER_EX;
-
-typedef
-VOID
 (NTAPI APPEND_UNICODE_STRING_TO_WIDE_CHAR_BUFFER)(
     _Inout_ PWCHAR *BufferPointer,
     _In_ PCUNICODE_STRING UnicodeString
@@ -407,7 +375,6 @@ extern APPEND_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
     AppendIntegerToCharBufferAsHexRaw;
 extern APPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
     AppendLongLongIntegerToCharBufferAsHexRaw;
-extern APPEND_INTEGER_TO_CHAR_BUFFER_EX AppendIntegerToCharBufferEx;
 VOID
 AppendCsvFieldToCharBuffer(
     _Inout_ PCHAR *BufferPointer,

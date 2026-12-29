@@ -668,16 +668,6 @@ Return Value:
         }
     }
 
-#if 0
-    if (!TableCreateFlags.Quiet) {
-        Result = PrintCurrentContextStatsChm01(Context);
-        if (FAILED(Result)) {
-            PH_ERROR(PrintCurrentContextStatsChm01, Result);
-            goto Error;
-        }
-    }
-#endif
-
     if (FirstSolvedGraphWins(Context)) {
 
         //

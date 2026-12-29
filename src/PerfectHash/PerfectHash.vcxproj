@@ -203,8 +203,6 @@
     <ClCompile Include="Chm01FileWorkCSourceTestExeFile.c" />
     <ClCompile Include="Chm01FileWorkCSourceTestFile.c" />
     <ClCompile Include="Chm01FileWorkCudaSourceFile.c" />
-    <ClCompile Include="Chm01FileWorkGraphVertexPairsFile.c" />
-    <ClCompile Include="Chm01FileWorkGraphVertices3File.c" />
     <ClCompile Include="Chm01FileWorkMakefileBenchmarkFullMkFile.c" />
     <ClCompile Include="Chm01FileWorkMakefileBenchmarkIndexMkFile.c" />
     <ClCompile Include="Chm01FileWorkMakefileSoMkFile.c" />

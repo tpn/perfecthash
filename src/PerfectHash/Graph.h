@@ -43,8 +43,6 @@ Abstract:
 
 #include "stdafx.h"
 
-#define PH_CUDA_LOCK_SIZE sizeof(ULONG)
-
 #include "GraphCounters.h"
 
 //

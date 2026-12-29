@@ -77,9 +77,6 @@ typedef DEBUGGER_CONTEXT *PDEBUGGER_CONTEXT;
 
 #define InitializeDebuggerContext(Context, Flags) (S_FALSE)
 #define MaybeWaitForDebuggerAttach(Context) (S_FALSE)
-#define MaybeSwitchToCudaGdb(Context) (S_FALSE)
-#define MaybeSwitchBackToCudaGdb(Context) (S_FALSE)
-#define MaybeSwitchBackToGdb(Context) (S_FALSE)
 
 #else
 
@@ -91,21 +88,6 @@ InitializeDebuggerContext (
 
 HRESULT
 MaybeWaitForDebuggerAttach (
-    _Inout_ PDEBUGGER_CONTEXT Context
-    );
-
-HRESULT
-MaybeSwitchToCudaGdb (
-    _Inout_ PDEBUGGER_CONTEXT Context
-    );
-
-HRESULT
-MaybeSwitchBackToCudaGdb (
-    _Inout_ PDEBUGGER_CONTEXT Context
-    );
-
-HRESULT
-MaybeSwitchBackToGdb (
     _Inout_ PDEBUGGER_CONTEXT Context
     );
 

@@ -1684,7 +1684,6 @@ GRAPH_RUNDOWN GraphCuRundown;
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 GRAPH_RESET GraphCuReset;
 GRAPH_LOAD_NEW_SEEDS GraphCuLoadNewSeeds;
-GRAPH_REGISTER_SOLVED GraphCuRegisterSolved;
 GRAPH_ADD_KEYS GraphCuAddKeys;
 GRAPH_IS_ACYCLIC GraphCuIsAcyclic;
 GRAPH_ASSIGN GraphCuAssign;

@@ -208,9 +208,8 @@ Arguments:
     PageSize - Indicates the page size indicated by the NumberOfPagesPerBuffer
         parameter.  This should be either 4096 or 2MB.  If 2MB, the caller
         should also ensure a) MEM_LARGE_PAGES is also provided as the value in
-        the parameter AdditionalAllocationTypeFlags, and b) relevant privileges
-        have been obtained (e.g. Rtl->EnableManageVolumePrivilege() and
-        Rtl->EnableLockMemoryPrivilege()).
+        the parameter AdditionalAllocationTypeFlags, and b) the lock memory
+        privilege has been enabled.
 
     NumberOfBuffers - Supplies the number of individual buffers being serviced
         by this request.  This will also reflect the number of implicit guard

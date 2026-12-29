@@ -361,11 +361,4 @@ typedef struct _TP_POOL {
     LIST_ENTRY PoolLinks;
 } TP_POOL, *PTP_POOL;
 
-typedef struct _TPP_WORKER {
-    pthread_t ThreadId;
-    ULONG Padding;
-    LIST_ENTRY ListEntry;
-    TP_CALLBACK_INSTANCE CallbackInstance;
-} TPP_WORKER, *PTPP_WORKER;
-
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

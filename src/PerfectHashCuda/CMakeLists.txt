@@ -1,5 +1,4 @@
 set(target PerfectHashCuda)
-#find_package(stdgpu REQUIRED)
 
 ################################################################################
 # Source groups
@@ -23,9 +22,6 @@ set(Source_Files
     "Coverage.cu"
     "Decompression.cu"
     "Graph.cu"
-    #"Graph3.cu"
-    #"Graph4.cu"
-    #"GraphThrust.cu"
 )
 source_group("Source Files" FILES ${Source_Files})
 
@@ -316,28 +312,11 @@ if(CMAKE_CUDA_COMPILER_ID MATCHES NVIDIA)
         $<$<CONFIG:Debug>:_DEBUG>
         $<$<NOT:$<CONFIG:Debug>>:NDEBUG>
     )
-
-    #if (IS_WINDOWS)
-    #    target_link_options(
-    #        ${PROJECT_NAME}
-    #        PRIVATE
-    #        -Xlinker "/FdPerfectHashCuda.pdb"
-    #    )
-    #endif()
-
 endif()
-
 
 ################################################################################
 # Dependencies
 ################################################################################
-#add_dependencies(${target}
-#    PerfectHash
-#)
-
-#target_link_libraries(${target} PerfectHash)
-#target_link_libraries(${PROJECT_NAME} PUBLIC stdgpu::stdgpu)
-
 if(CUDAToolkit_FOUND)
     target_link_libraries(${target} PRIVATE CUDA::cudart)
     if(TARGET CUDA::cudadevrt)

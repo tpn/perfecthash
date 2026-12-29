@@ -1104,19 +1104,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     volatile LONG Chm02WorkerError;
 
-#if 0
-    //
-    // CUDA RNG details.
-    //
-
-    PCUNICODE_STRING CuRngName;
-    PERFECT_HASH_CU_RNG_ID CuRngId;
-    ULONG Padding8;
-    ULONGLONG CuRngSeed;
-    ULONGLONG CuRngSubsequence;
-    ULONGLONG CuRngOffset;
-#endif
-
     //
     // RNG details.
     //

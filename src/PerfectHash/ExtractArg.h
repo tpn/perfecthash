@@ -90,18 +90,6 @@ typedef
 _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
-(NTAPI TRY_EXTRACT_ARG_TABLE_LOAD_FLAGS)(
-    _In_ PRTL Rtl,
-    _In_ PALLOCATOR Allocator,
-    _In_ PCUNICODE_STRING Argument,
-    _Inout_ PPERFECT_HASH_TABLE_LOAD_FLAGS Flags
-    );
-typedef TRY_EXTRACT_ARG_TABLE_LOAD_FLAGS *PTRY_EXTRACT_ARG_TABLE_LOAD_FLAGS;
-
-typedef
-_Must_inspect_result_
-_Success_(return >= 0)
-HRESULT
 (NTAPI TRY_EXTRACT_ARG_TABLE_COMPILE_FLAGS)(
     _In_ PRTL Rtl,
     _In_ PALLOCATOR Allocator,

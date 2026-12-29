@@ -101,8 +101,6 @@ SystemVerilogFileSize(
 #define PrepareRustTestFileChm01 NULL
 #define PrepareRustBenchFileChm01 NULL
 #define PrepareSystemVerilogTestFileChm01 NULL
-#define PrepareGraphVertexPairsFileChm01 NULL
-#define PrepareGraphVertices3FileChm01 NULL
 
 //
 // Add defines for files that don't have a save callback.  Corresponds to

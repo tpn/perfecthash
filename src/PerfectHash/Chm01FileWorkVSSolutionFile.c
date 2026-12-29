@@ -37,18 +37,6 @@ const STRING Configurations[] = {
     RCS("PGInstrument|Win32"),
     RCS("PGUpdate|Win32"),
     RCS("PGOptimize|Win32"),
-#if 0
-    RCS("Release|ARM"),
-    RCS("Debug|ARM"),
-    RCS("PGInstrument|ARM"),
-    RCS("PGUpdate|ARM"),
-    RCS("PGOptimize|ARM"),
-    RCS("Release|ARM64"),
-    RCS("Debug|ARM64"),
-    RCS("PGInstrument|ARM64"),
-    RCS("PGUpdate|ARM64"),
-    RCS("PGOptimize|ARM64"),
-#endif
 };
 
 const BYTE NumberOfConfigurations = ARRAYSIZE(Configurations);

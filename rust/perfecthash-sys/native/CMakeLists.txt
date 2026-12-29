@@ -179,7 +179,7 @@ if(UNIX)
     file(CONFIGURE OUTPUT "${compat_copy}" CONTENT "@compat@" @ONLY)
     set_property(SOURCE "${compat_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
                  APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
-    list(REMOVE_ITEM sources PerfectHashCompat.c thpool.c bsthreadpool.cpp)
+    list(REMOVE_ITEM sources PerfectHashCompat.c bsthreadpool.cpp)
     list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
 
     # Older vendor trees omitted the Unix runtime helpers.
