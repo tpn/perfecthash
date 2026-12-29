@@ -627,7 +627,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Systems & Compilers",
       "summary": "Zero-overhead static keyword/opcode index compiled directly into C, C++17, or Rust.",
       "example_path": "examples/cmake-fetchcontent-consumer",
-      "doc_path": "offline-codegen.html",
+      "doc_path": "user-guide/offline-codegen/",
       "key_count": 512,
       "answers": {
         "workload_fit": "static-reused",
@@ -647,7 +647,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Databases & Analytics",
       "summary": "Build an in-memory RawDog JIT table on the fly from a dimension scan and probe batches.",
       "example_path": "examples/sqlite-online-jit",
-      "doc_path": "online-jit.html",
+      "doc_path": "user-guide/online-jit/",
       "key_count": 31016,
       "answers": {
         "workload_fit": "static-reused",
@@ -667,7 +667,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Databases & Analytics",
       "summary": "Zero-copy device CompactPilot build from uint64 GPU columns with single-kernel exact row remap.",
       "example_path": "examples/cpp-cuda-device-view-join-remap",
-      "doc_path": "cuda-gpu.html",
+      "doc_path": "user-guide/cuda-gpu/",
       "key_count": 2000000,
       "answers": {
         "workload_fit": "static-reused",
@@ -687,7 +687,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "AI & LLM Systems",
       "summary": "Static vocabulary longest-prefix scanner using PhPrefix with root bloom filtering.",
       "example_path": "examples/llm-tokenizer-perfecthash",
-      "doc_path": "strings-and-prefixes.html",
+      "doc_path": "user-guide/strings-and-prefixes/",
       "key_count": 200000,
       "answers": {
         "workload_fit": "static-reused",
@@ -707,7 +707,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "AI & LLM Systems",
       "summary": "Shared-memory staged GPU CompactPilot view for ultra-fast block-table and LoRA routing inside CUDA kernels.",
       "example_path": "examples/llm-inference-kernels",
-      "doc_path": "cuda-gpu.html",
+      "doc_path": "user-guide/cuda-gpu/",
       "key_count": 32768,
       "answers": {
         "workload_fit": "static-reused",
@@ -727,7 +727,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Networking & Security",
       "summary": "Injective 128->32 key downsizing with exact 128-bit verification for static RIB/XDP packet classification.",
       "example_path": "examples/networking-ipv6-xdp",
-      "doc_path": "playbooks.html#sec-playbook-ipv6-xdp",
+      "doc_path": "examples/#sec-playbook-ipv6-xdp",
       "key_count": 250000,
       "answers": {
         "workload_fit": "static-reused",
@@ -747,7 +747,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Networking & Security",
       "summary": "Sub-10ns checked symbol/instrument routing with RawDog JIT over packed 64-bit ticker codes.",
       "example_path": "examples/hft-ticker-routing",
-      "doc_path": "playbooks.html#sec-playbook-hft-rtl",
+      "doc_path": "examples/#sec-playbook-hft-rtl",
       "key_count": 16384,
       "answers": {
         "workload_fit": "static-reused",
@@ -767,7 +767,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Hardware & RTL",
       "summary": "Deterministic fixed-clock-cycle hardware lookup synthesized from offline PerfectHash parameters.",
       "example_path": "examples/hft-ticker-routing",
-      "doc_path": "playbooks.html#sec-playbook-hft-rtl",
+      "doc_path": "examples/#sec-playbook-hft-rtl",
       "key_count": 4096,
       "answers": {
         "workload_fit": "static-reused",
@@ -787,7 +787,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "HPC & Scientific Computing",
       "summary": "10M+ 64-bit keys using CompactPilot (~2.68 bits/key) with 32-key RawDog software prefetch ring.",
       "example_path": "examples/hpc-sparse-and-kmer",
-      "doc_path": "playbooks.html#sec-playbook-hpc-kmer",
+      "doc_path": "examples/#sec-playbook-hpc-kmer",
       "key_count": 10000000,
       "answers": {
         "workload_fit": "static-reused",
@@ -807,7 +807,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Games & Real-Time Engines",
       "summary": "Cook 128-bit asset GUIDs offline with exact membership checks for CPU streaming and GPU shaders.",
       "example_path": "examples/game-engine-lookups",
-      "doc_path": "playbooks.html#sec-playbook-game-engine",
+      "doc_path": "examples/#sec-playbook-game-engine",
       "key_count": 500000,
       "answers": {
         "workload_fit": "static-reused",
@@ -827,7 +827,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Systems & Compilers",
       "summary": "Write an immutable CompactPilot + OrderedKeys companion section; readers mmap with zero runtime build.",
       "example_path": "examples/persistent-columnar-and-elf",
-      "doc_path": "playbooks.html#sec-playbook-persistent",
+      "doc_path": "examples/#sec-playbook-persistent",
       "key_count": 250000,
       "answers": {
         "workload_fit": "static-reused",
@@ -847,7 +847,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "category": "Systems & Compilers",
       "summary": "Offline --FindBestGraph search with endpoint-true cache-line & L2 set-balance scoring on ARM64 or x64.",
       "example_path": "examples/cmake-fetchcontent-consumer",
-      "doc_path": "cache-locality.html",
+      "doc_path": "user-guide/cache-locality/",
       "key_count": 31016,
       "answers": {
         "workload_fit": "static-reused",

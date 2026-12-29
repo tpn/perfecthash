@@ -107,8 +107,8 @@
         "selected": true
       },
       "relevant_docs": [
-        "advisor.html",
-        "offline-codegen.html"
+        "advisor/",
+        "user-guide/offline-codegen/"
       ],
       "relevant_examples": [
         "examples/cmake-fetchcontent-consumer"
@@ -228,8 +228,8 @@
         "selected": true
       },
       "relevant_docs": [
-        "advisor.html",
-        "online-jit.html"
+        "advisor/",
+        "user-guide/online-jit/"
       ],
       "relevant_examples": [
         "examples/sqlite-online-jit"
@@ -354,11 +354,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "advisor.html",
-        "cuda-gpu.html",
-        "checked-lookups.html",
-        "key-widths.html",
-        "when-to-use.html"
+        "advisor/",
+        "user-guide/cuda-gpu/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/",
+        "user-guide/when-to-use/"
       ],
       "relevant_examples": [
         "examples/cpp-cuda-device-view-join-remap",
@@ -496,10 +496,10 @@
         "selected": true
       },
       "relevant_docs": [
-        "advisor.html",
-        "strings-and-prefixes.html",
-        "playbooks.html",
-        "checked-lookups.html"
+        "advisor/",
+        "user-guide/strings-and-prefixes/",
+        "examples/",
+        "user-guide/checked-lookups/"
       ],
       "relevant_examples": [
         "examples/llm-tokenizer-perfecthash"
@@ -624,11 +624,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "advisor.html",
-        "cuda-gpu.html",
-        "checked-lookups.html",
-        "key-widths.html",
-        "when-to-use.html"
+        "advisor/",
+        "user-guide/cuda-gpu/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/",
+        "user-guide/when-to-use/"
       ],
       "relevant_examples": [
         "examples/cpp-cuda-device-view-join-remap",
@@ -749,11 +749,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "playbooks.html#sec-playbook-ipv6-xdp",
-        "advisor.html",
-        "offline-codegen.html",
-        "checked-lookups.html",
-        "key-widths.html"
+        "examples/#sec-playbook-ipv6-xdp",
+        "advisor/",
+        "user-guide/offline-codegen/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/"
       ],
       "relevant_examples": [
         "examples/networking-ipv6-xdp"
@@ -873,11 +873,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "playbooks.html#sec-playbook-hft-rtl",
-        "advisor.html",
-        "online-jit.html",
-        "checked-lookups.html",
-        "key-widths.html"
+        "examples/#sec-playbook-hft-rtl",
+        "advisor/",
+        "user-guide/online-jit/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/"
       ],
       "relevant_examples": [
         "examples/hft-ticker-routing",
@@ -997,11 +997,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "playbooks.html#sec-playbook-hft-rtl",
-        "advisor.html",
-        "offline-codegen.html",
-        "playbooks.html",
-        "checked-lookups.html"
+        "examples/#sec-playbook-hft-rtl",
+        "advisor/",
+        "user-guide/offline-codegen/",
+        "examples/",
+        "user-guide/checked-lookups/"
       ],
       "relevant_examples": [
         "examples/hft-ticker-routing"
@@ -1133,13 +1133,13 @@
         "selected": true
       },
       "relevant_docs": [
-        "playbooks.html#sec-playbook-hpc-kmer",
-        "advisor.html",
-        "online-jit.html",
-        "algorithms.html",
-        "checked-lookups.html",
-        "key-widths.html",
-        "when-to-use.html"
+        "examples/#sec-playbook-hpc-kmer",
+        "advisor/",
+        "user-guide/online-jit/",
+        "user-guide/algorithms/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/",
+        "user-guide/when-to-use/"
       ],
       "relevant_examples": [
         "examples/hpc-sparse-and-kmer"
@@ -1265,11 +1265,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "playbooks.html#sec-playbook-game-engine",
-        "advisor.html",
-        "offline-codegen.html",
-        "checked-lookups.html",
-        "key-widths.html"
+        "examples/#sec-playbook-game-engine",
+        "advisor/",
+        "user-guide/offline-codegen/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/"
       ],
       "relevant_examples": [
         "examples/game-engine-lookups",
@@ -1390,11 +1390,11 @@
         "selected": true
       },
       "relevant_docs": [
-        "playbooks.html#sec-playbook-persistent",
-        "advisor.html",
-        "playbooks.html",
-        "checked-lookups.html",
-        "key-widths.html"
+        "examples/#sec-playbook-persistent",
+        "advisor/",
+        "examples/",
+        "user-guide/checked-lookups/",
+        "user-guide/key-widths/"
       ],
       "relevant_examples": [
         "examples/persistent-columnar-and-elf"
@@ -1515,9 +1515,9 @@
         "selected": true
       },
       "relevant_docs": [
-        "advisor.html",
-        "offline-codegen.html",
-        "cache-locality.html"
+        "advisor/",
+        "user-guide/offline-codegen/",
+        "user-guide/cache-locality/"
       ],
       "relevant_examples": [
         "examples/cmake-fetchcontent-consumer"

@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>index – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../user-guide/offline-codegen/" rel="next">
+<link href="../../user-guide/checked-lookups/" rel="prev">
+<link href="../../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-db911c8684c219468c0cdcfa5446285e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-3c47f7504a3d13ba495af140925b3cbf.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": true,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "Search docs…",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<link rel="icon" href="../../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../assets/icon-512.png">
+<script src="../../assets/bitplane.js"></script>
+<script src="../../assets/aurora.js" defer=""></script>
+<script src="../../assets/site-analytics.js" defer=""></script>
+<script src="../../assets/ph-tooltips.js" defer=""></script>
+<script src="../../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../../assets/ph-url-state.js" defer=""></script>
+<script src="../../assets/ph-image-lightbox.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../../assets/comic-mono.css">
+<link rel="stylesheet" href="../../assets/bitplane-fonts.css">
+<link rel="stylesheet" href="../../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../../assets/aurora.css">
+<meta property="og:title" content="PerfectHash">
+<meta property="og:description" content="">
+<meta property="og:site_name" content="PerfectHash">
+<meta name="twitter:title" content="PerfectHash">
+<meta name="twitter:description" content="">
+<meta name="twitter:card" content="summary">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/user-guide/cache-locality/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../../assets/ph-code-viewer.css" />
+<script src="../../assets/ph-code-viewer.js" data-ph-code-root="../../assets/code-viewer" defer></script>
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../install/"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../../user-guide/when-to-use/" aria-current="page"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../examples/"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../api/"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../faqs/"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../advisor/"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/"> 
+<span class="menu-text">Benchmarks</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../research/"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../blog/"> 
+<span class="menu-text">Blog</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../glossary/"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../../demo/"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../user-guide/when-to-use/">Core Concepts</a></li><li class="breadcrumb-item"><a href="../../user-guide/cache-locality/">Cache-Locality Search</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Concepts</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/when-to-use/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">When &amp; When Not to Use</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/algorithms/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Algorithms &amp; Table Layouts</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/hash-functions/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hash Functions &amp; Seeds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/key-widths/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Key Widths &amp; Downsizing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/checked-lookups/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Exact Membership</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/cache-locality/" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Cache-Locality Search</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Interfaces &amp; Runtimes</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/offline-codegen/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Offline CLI &amp; Codegen</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/online-jit/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Online Runtime &amp; JIT (C/C++)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/python-guide/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Python CLI &amp; API</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/cuda-gpu/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA GPU Solving &amp; Lookup</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/strings-and-prefixes/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Strings &amp; Prefixes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/scope-and-bolt/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scope &amp; BOLT Code Layout</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-cache-locality" id="toc-sec-cache-locality" class="nav-link active" data-scroll-target="#sec-cache-locality">Cache-Locality Search (<code>--FindBestGraph</code>)</a>
+  <ul class="collapse">
+  <li><a href="#sec-legacy-score-blind-spots" id="toc-sec-legacy-score-blind-spots" class="nav-link" data-scroll-target="#sec-legacy-score-blind-spots">Why legacy nonzero-<code>Assigned[]</code> scores fail as causal predictors</a></li>
+  <li><a href="#endpoint-true-locality-objectives-chm01-and-chm02" id="toc-endpoint-true-locality-objectives-chm01-and-chm02" class="nav-link" data-scroll-target="#endpoint-true-locality-objectives-chm01-and-chm02">Endpoint-true locality objectives (<code>Chm01</code> and <code>Chm02</code>)</a>
+  <ul class="collapse">
+  <li><a href="#sec-phase-subsets" id="toc-sec-phase-subsets" class="nav-link" data-scroll-target="#sec-phase-subsets">Load a subset for each phase</a></li>
+  <li><a href="#sec-windowed-locality" id="toc-sec-windowed-locality" class="nav-link" data-scroll-target="#sec-windowed-locality">How sliding-window locality works (<code>W256</code>, <code>P256</code>, and why <code>256</code> keys beats <code>W8..W128</code>)</a></li>
+  <li><a href="#sec-hardware-locality-score" id="toc-sec-hardware-locality-score" class="nav-link" data-scroll-target="#sec-hardware-locality-score">Composite set-balanced hardware score (<code>HighestHardwareLocalityScore</code>)</a></li>
+  </ul></li>
+  <li><a href="#sec-workload-crossover" id="toc-sec-workload-crossover" class="nav-link" data-scroll-target="#sec-workload-crossover">Workload-genre crossover: why no single static predicate wins everywhere</a></li>
+  <li><a href="#sec-quarter-table-vs-asymmetric" id="toc-sec-quarter-table-vs-asymmetric" class="nav-link" data-scroll-target="#sec-quarter-table-vs-asymmetric">Quarter-table shift tricks (<code>Seed3Byte1</code>) vs.&nbsp;asymmetric FastRange</a></li>
+  <li><a href="#timing-finalists-on-the-target-cpu" id="toc-timing-finalists-on-the-target-cpu" class="nav-link" data-scroll-target="#timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</a>
+  <ul class="collapse">
+  <li><a href="#include-the-assigned-array-score" id="toc-include-the-assigned-array-score" class="nav-link" data-scroll-target="#include-the-assigned-array-score">Include the assigned-array score</a></li>
+  </ul></li>
+  <li><a href="#sec-asymmetric-l3-ccd" id="toc-sec-asymmetric-l3-ccd" class="nav-link" data-scroll-target="#sec-asymmetric-l3-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) CCD crossover and working-set steering</a>
+  <ul class="collapse">
+  <li><a href="#automatic-slice-selection-and---ccdautovcachefreq" id="toc-automatic-slice-selection-and---ccdautovcachefreq" class="nav-link" data-scroll-target="#automatic-slice-selection-and---ccdautovcachefreq">Automatic slice selection and <code>--ccd=auto|vcache|freq</code></a></li>
+  </ul></li>
+  <li><a href="#gpu-sector-and-bulk-create-objectives" id="toc-gpu-sector-and-bulk-create-objectives" class="nav-link" data-scroll-target="#gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</a>
+  <ul class="collapse">
+  <li><a href="#breaking-sector-ties-with-64-byte-lines" id="toc-breaking-sector-ties-with-64-byte-lines" class="nav-link" data-scroll-target="#breaking-sector-ties-with-64-byte-lines">Breaking sector ties with 64-byte lines</a></li>
+  </ul></li>
+  <li><a href="#example-commands" id="toc-example-commands" class="nav-link" data-scroll-target="#example-commands">Example commands</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../user-guide/when-to-use/">Core Concepts</a></li><li class="breadcrumb-item"><a href="../../user-guide/cache-locality/">Cache-Locality Search</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/user-guide/cache-locality/index.qmd">raw Quarto source</a> or read <a href="../../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-cache-locality" class="level1">
+<h1>Cache-Locality Search (<code>--FindBestGraph</code>)</h1>
+<p>Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in <code>--FirstGraphWins</code> mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.</p>
+<p>When you build a static table offline and query it millions or billions of times, <code>--FindBestGraph</code> continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (<code>--BestCoverageType</code>). Alternatively, <code>--TuneBestGraph</code> micro-times a shortlist of complementary finalists on the build processor before writing the table.</p>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Minimum key-count threshold
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Tables with fewer than 512 keys occupy at most a few dozen 64-byte cache lines, so cache-packing variance is negligible. <code>--FindBestGraph</code> automatically falls back to <code>--FirstGraphWins</code> below <code>--MinNumberOfKeysForFindBestGraph=512</code> unless you lower that threshold explicitly (or pass <code>--TuneBestGraph</code>, which lowers the default minimum to <code>1</code>).</p>
+</div>
+</div>
+<section id="sec-legacy-score-blind-spots" class="level2">
+<h2 class="anchored" data-anchor-id="sec-legacy-score-blind-spots">Why legacy nonzero-<code>Assigned[]</code> scores fail as causal predictors</h2>
+<p>A 64-byte cache line holds <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><mn>512</mn><mi>/</mi><mi>w</mi></mrow><annotation encoding="application/x-tex">C = 512 / w</annotation></semantics></math> table words (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">C = 16</annotation></semantics></math> for 32-bit entries, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">C = 32</annotation></semantics></math> for 16-bit entries). Early PerfectHash versions ranked solved tables by histogramming how many nonzero <code>Assigned[]</code> values (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>∈</mo><mo stretchy="false" form="prefix">{</mo><mn>1</mn><mo>,</mo><mi>…</mi><mo>,</mo><mi>C</mi><mo stretchy="false" form="postfix">}</mo></mrow><annotation encoding="application/x-tex">k \in \{1, \dots, C\}</annotation></semantics></math>) landed on each cache line (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Y</mi><mi>k</mi></msub><annotation encoding="application/x-tex">Y_k</annotation></semantics></math> lines with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> nonzeros, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mrow><mo>≠</mo><mn>0</mn></mrow></msub><mo>=</mo><msubsup><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>C</mi></msubsup><mi>k</mi><msub><mi>Y</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">A_{\ne 0} = \sum_{k=1}^{C} k Y_k</annotation></semantics></math>):</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Score</mtext><mo>=</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>C</mi></munderover><msup><mi>k</mi><mn>2</mn></msup><msub><mi>Y</mi><mi>k</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mtext mathvariant="normal">Rank</mtext><mo>=</mo><mfrac><mtext mathvariant="normal">Score</mtext><mrow><mi>C</mi><mo>⋅</mo><msub><mi>A</mi><mrow><mo>≠</mo><mn>0</mn></mrow></msub></mrow></mfrac><mo>∈</mo><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">
+\text{Score} = \sum_{k=1}^{C} k^2 Y_k, \qquad \text{Rank} = \frac{\text{Score}}{C \cdot A_{\ne 0}} \in (0, 1]
+</annotation></semantics></math></p>
+<p>Hardware counter audits and controlled graph replays established two structural blind spots in nonzero-assignment histograms.</p>
+<p>First, nonzero histograms suffer from zero-read blindness. Every CHM lookup <code>(Assigned[v1(x)] + Assigned[v2(x)]) mod M</code> dereferences both vertex endpoints in memory, including every connected tree root assigned <code>0</code> during breadth-first traversal. Across <code>HologramWorld-31016</code> (<code>31,016</code> keys, <code>62,032</code> endpoint loads at <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>131</mn><mo>,</mo><mn>072</mn></mrow><annotation encoding="application/x-tex">V = 131,072</annotation></semantics></math>), <code>22.2%–31.0%</code> of all query loads read zero-valued words. On the top historical <code>HighestScore</code> solutions (<code>Snapshot 6</code> and <code>Snapshot 12</code>), <code>91.9%–100%</code> of the cache lines classified as “empty” by nonzero <code>Coverage</code> are actively read during a full query pass (<code>1,503 / 1,636</code> lines at 32 bits; <code>306 / 306</code> lines at 16 bits).</p>
+<p>Second, <code>Score</code> and <code>Rank</code> are not invariant under BFS tree rerooting or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> bipartite color shifts. Every acyclic component is a tree and therefore two-colorable. Adding <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mrow><mspace width="0.222em"></mspace><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>M</mi><mo stretchy="false" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">+t \pmod M</annotation></semantics></math> to one color of a tree and subtracting <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mrow><mspace width="0.222em"></mspace><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>M</mi><mo stretchy="false" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">t \pmod M</annotation></semantics></math> from the other leaves every edge sum <code>Assigned[v1] + Assigned[v2]</code> and every memory address <code>(v1(x), v2(x))</code> unchanged. Yet on <code>Snapshot 12</code>’s fixed seeds at 16 bits, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> color shifts swing <code>Rank</code> by <code>2.18×</code> (<code>0.2638</code> to <code>0.5748</code>), and merely picking the lowest-numbered vertex instead of the highest-numbered vertex as each tree’s <code>0</code> root drops <code>Rank</code> from <code>0.5463</code> to <code>0.2827</code> (below unoptimized <code>First</code> at <code>0.2906</code>). Across 18 x86-64 and ARM64 systems (<code>324</code> multi-placement paired runs across six probe streams), inflating <code>First</code>’s <code>Rank</code> to <code>0.42–0.66</code> purely via <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> shifts changed median lookup time by <code>0.0%</code> (<code>-0.01%</code> to <code>-0.07%</code>).</p>
+<p>Whenever legacy <code>HighestScore</code> did produce a faster table, the speedup came indirectly from a seed or shift draw that happened to cluster the endpoint addresses <code>(v1(x), v2(x))</code>, not from where <code>0</code> roots were placed.</p>
+</section>
+<section id="endpoint-true-locality-objectives-chm01-and-chm02" class="level2">
+<h2 class="anchored" data-anchor-id="endpoint-true-locality-objectives-chm01-and-chm02">Endpoint-true locality objectives (<code>Chm01</code> and <code>Chm02</code>)</h2>
+<p>Endpoint-true predicates (<code>IDs 63..78</code>, plus subset sector+line <code>LowestGpuSectorsThenCacheLines</code> <code>ID 79</code>) score candidate graphs directly from the <code>(v1(x), v2(x))</code> load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit <code>Assigned16</code> array). Every predicate is therefore invariant to <code>Assigned[v] == 0</code> root choice and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> tree color shifts. Both <code>Chm01</code> (CPU) and <code>Chm02</code> (CUDA GPU) evaluate these endpoint predicates before running <code>Assign()</code>, rejecting <code>&gt;99.8%</code> of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching <code>Assigned[]</code>.</p>
+<p>Use <a href="#sec-phase-subsets">a probe subset</a> to score selected keys while constructing and verifying the full table. The CLI and online JIT setters require distinct probes in ascending order. They can include nonmembers to model unsuccessful queries. <code>Chm01</code> <code>GraphImpl</code> 1 and 2 require <code>--HashAllKeysFirst</code>.</p>
+<div id="tbl-endpoint-objectives" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-endpoint-objectives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Endpoint-true cache-locality objectives supported on <code>Chm01</code> and <code>Chm02</code>.
+</figcaption>
+<div aria-describedby="tbl-endpoint-objectives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th><code>--BestCoverageType</code></th>
+<th>Shorthand</th>
+<th>Target probe genre</th>
+<th>What it optimizes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HighestHardwareLocalityScore</code></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>J</mi><mtext mathvariant="normal">hw</mtext></msub><annotation encoding="application/x-tex">J_{\text{hw}}</annotation></semantics></math></td>
+<td>General &amp; skewed / Zipfian CPU probes <em>(recommended static default)</em></td>
+<td>Composite score combining same-line coalescing, <code>W256</code> window reuse, and unused lines minus an L2 cache-set <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>χ</mi><mn>2</mn></msup><annotation encoding="application/x-tex">\chi^2</annotation></semantics></math> imbalance penalty</td>
+</tr>
+<tr class="even">
+<td><code>LowestWindowedEndpointCacheLines</code></td>
+<td><code>W256</code></td>
+<td>Sequential / sorted / clustered streams</td>
+<td>Minimizes mean distinct 64-byte cache lines touched per 256-key sliding window (stride 128); stops early if the theoretical per-window floor is hit</td>
+</tr>
+<tr class="odd">
+<td><code>LowestWindowedEndpointPages</code></td>
+<td><code>P256</code></td>
+<td>Ordered streams crossing DTLB reach (<code>4 KiB</code> pages)</td>
+<td>Minimizes mean distinct OS table pages per 256-key sliding window (tie-broken by <code>W256</code>)</td>
+</tr>
+<tr class="even">
+<td><code>HighestEndpointReadConcentration</code></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>∑</mo><msup><mtext mathvariant="normal">Hits</mtext><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\sum \text{Hits}^2</annotation></semantics></math></td>
+<td>Uniform random &amp; cache-thrashing probes</td>
+<td>Maximizes <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∑</mo><mi>ℓ</mi></msub><mtext mathvariant="normal">LineHits</mtext><mo stretchy="false" form="prefix">[</mo><mi>ℓ</mi><msup><mo stretchy="false" form="postfix">]</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\sum_{\ell} \text{LineHits}[\ell]^2</annotation></semantics></math> across 64-byte lines (counting both reads on same-line pairs, with zero root-assignment blindness)</td>
+</tr>
+<tr class="odd">
+<td><code>LowestSimulatedDtlbMisses</code></td>
+<td><code>DTLB</code></td>
+<td>Repeated ordered passes exceeding TLB capacity</td>
+<td>Minimizes second-pass page misses in a warm fully associative LRU model (<code>--BestCoverageDtlbEntries=16..256</code>, default <code>64</code>, tie-broken by <code>W256</code>)</td>
+</tr>
+<tr class="even">
+<td><code>LowestNumberOfEndpointUsedCacheLines</code></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>U</mi><mtext mathvariant="normal">ep</mtext></msub><annotation encoding="application/x-tex">U_{\text{ep}}</annotation></semantics></math></td>
+<td>Global working-set footprint pressure</td>
+<td>Minimizes total distinct 64-byte cache lines touched across all <code>{v1(x), v2(x)}</code> endpoints</td>
+</tr>
+<tr class="odd">
+<td><code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>S</mi><mtext mathvariant="normal">same</mtext></msub><annotation encoding="application/x-tex">S_{\text{same}}</annotation></semantics></math></td>
+<td>Non-bipartite Classic <code>And</code> point lookups</td>
+<td>Maximizes keys where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>C</mi><mo stretchy="false" form="postfix">⌋</mo><mo>=</mo><mo stretchy="false" form="prefix">⌊</mo><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>C</mi><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor v_1(x)/C \rfloor = \lfloor v_2(x)/C \rfloor</annotation></semantics></math> (coalescing 2 loads into 1 cache-line fetch on cold probes)</td>
+</tr>
+<tr class="even">
+<td><code>LowestGpuSectorsThenCacheLines</code></td>
+<td><code>Sector+CL</code></td>
+<td>Hot-subset GPU / CPU probes (<code>--KeysSubset</code>)</td>
+<td>Minimizes distinct 32-byte GPU sectors touched by <code>--KeysSubset</code>, breaking ties by fewer 64-byte cache lines</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The equivalent empty-line formulation (<code>HighestNumberOfEndpointEmptyCacheLines</code>) and the eight opposite-direction counterparts (<code>HighestNumberOfEndpointUsedCacheLines</code>, <code>LowestNumberOfEndpointEmptyCacheLines</code>, <code>LowestNumberOfKeysWithVerticesMappingToSameCacheLine</code>, <code>HighestWindowedEndpointCacheLines</code>, <code>LowestHardwareLocalityScore</code>, <code>HighestWindowedEndpointPages</code>, <code>LowestEndpointReadConcentration</code>, <code>HighestSimulatedDtlbMisses</code>) complete the 16-predicate <code>IDs 63..78</code> family (<code>LowestGpuSectorsThenCacheLines</code> is <code>ID 79</code> for <code>--KeysSubset</code> sector+line tie-breaking).</p>
+<section id="sec-phase-subsets" class="level3">
+<h3 class="anchored" data-anchor-id="sec-phase-subsets">Load a subset for each phase</h3>
+<p>A Python script may spend startup importing modules, then run a tight loop in a few functions. The <a href="https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer" class="ph-code-link" data-ph-code-blob="aabeb3e8995d6e18" data-ph-code-path="examples/adaptive-phase-tracer/main.cpp" data-ph-code-rev="1c72f7ed" title="examples/adaptive-phase-tracer/main.cpp (@1c72f7ed) · Click to inspect in Code Viewer">adaptive phase tracer</a> counts hits per relative virtual address (RVA) in windows of 8,192 calls. It groups similar windows into two to six phases with cosine k-means. Each phase gets a list of its busiest RVAs, up to 2% of the image’s functions, sorted by address. Replay retains the original event order.</p>
+<p><code>PerfectHashCreate</code> accepts one of <code>--KeysSubset=k1,k2,...</code>, <code>--KeysSubset=@&lt;path&gt;</code> or <code>--KeysSubsetFile=&lt;path&gt;</code>. Files must be nonempty and smaller than 4 GiB. The <code>.keys</code> extension (case-insensitive) selects little-endian unsigned 32-bit integers. For other extensions, write unsigned 32-bit decimal or hexadecimal (<code>0x</code> or <code>0X</code>) values separated by commas or whitespace. A <code>#</code> starts a comment that runs to the end of the line.</p>
+<p>Try the file syntax with three keys from the sample DLL. Run this command from the repository root with <code>PerfectHashCreate</code> on your path.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'%s\n'</span> <span class="st">'0x98000101, 0x980002b7, 0x980002bb # first three keys'</span> <span class="op">&gt;</span> hot.txt</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-hot"</span> <span class="dt">\</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FastRangeAsymmetryPreset</span><span class="op">=</span>L1 <span class="at">--FindBestGraph</span> <span class="at">--FixedAttempts</span><span class="op">=</span>128 <span class="dt">\</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>LowestNumberOfEndpointUsedCacheLines <span class="dt">\</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--KeysSubset</span><span class="op">=</span>@hot.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The CSV should report <code>NumberOfKeysInSubset=3</code> and <code>NumberOfKeys=31016</code>. Replace the last argument with <code>--KeysSubsetFile=hot.txt</code> for the same search. Omit <code>--NoFileIo</code> to generate the table. Use a separate output directory for each phase and the same full input file for every run.</p>
+<p>In a running tracer, <a href="../../user-guide/online-jit/#sec-online-best-graph">build each table online</a> and <a href="../../user-guide/online-jit/#sec-online-scalar-swap">switch the scalar entry</a> when the hot set changes. Compare time saved over the remaining calls in the phase with the cost of solving, compiling and switching. Reusing the seeds from a <code>.phphase</code> file skips the graph search on a later run. Reconstructing the table and compiling its native code still take time.</p>
+<section id="how-did-the-replay-methods-compare" class="level4">
+<h4 class="anchored" data-anchor-id="how-did-the-replay-methods-compare">How did the replay methods compare?</h4>
+<p>The <a href="https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer#measurements">adaptive phase tracer measurements</a> include a counter update on every call. The replay resolves the address of the thread-local counters once. Static tables use a local function pointer. The other methods load an atomic pointer on each call. The first graph uses default FastRange geometry. Subset and phase tables use the L1 preset. The comparison includes these differences.</p>
+<p>The table shows median nanoseconds per call over three replays on AMD Ryzen Threadripper PRO 7975WX processors. Both builds used Release settings, MSVC on Windows and GCC on Linux. Best-graph searches used 128 draws. The <a href="https://github.com/tpn/perfecthash/tree/ca1bc354bb558bded5d22fe0bac9b6156f308c58/examples/adaptive-phase-tracer" class="ph-code-link" data-ph-code-blob="35311a0b536ebbe5" data-ph-code-path="examples/adaptive-phase-tracer/main.cpp" data-ph-code-rev="ca1bc354" title="examples/adaptive-phase-tracer/main.cpp (@ca1bc354) · Click to inspect in Code Viewer">measured revision</a> learned four phases. Int8 used a warm cache.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 13%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Entry stream</th>
+<th style="text-align: right;">First graph</th>
+<th style="text-align: right;">One L1 subset</th>
+<th style="text-align: right;">Known phase schedule</th>
+<th style="text-align: right;">Drift</th>
+<th style="text-align: right;">Int8</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Windows, CPython 3.12.15 imports</td>
+<td style="text-align: right;">2.06</td>
+<td style="text-align: right;">2.05</td>
+<td style="text-align: right;">2.06</td>
+<td style="text-align: right;">2.27</td>
+<td style="text-align: right;">2.27</td>
+</tr>
+<tr class="even">
+<td>Windows, SQLite</td>
+<td style="text-align: right;">2.26</td>
+<td style="text-align: right;">2.23</td>
+<td style="text-align: right;">2.11</td>
+<td style="text-align: right;">2.32</td>
+<td style="text-align: right;">2.36</td>
+</tr>
+<tr class="odd">
+<td>Windows, 31,016-function DLL</td>
+<td style="text-align: right;">2.26</td>
+<td style="text-align: right;">2.19</td>
+<td style="text-align: right;">2.10</td>
+<td style="text-align: right;">2.37</td>
+<td style="text-align: right;">2.35</td>
+</tr>
+<tr class="even">
+<td>Linux, CPython 3.12.15 imports</td>
+<td style="text-align: right;">2.06</td>
+<td style="text-align: right;">2.07</td>
+<td style="text-align: right;">2.21</td>
+<td style="text-align: right;">2.31</td>
+<td style="text-align: right;">2.32</td>
+</tr>
+<tr class="odd">
+<td>Linux, SQLite</td>
+<td style="text-align: right;">2.05</td>
+<td style="text-align: right;">2.03</td>
+<td style="text-align: right;">2.05</td>
+<td style="text-align: right;">2.50</td>
+<td style="text-align: right;">2.53</td>
+</tr>
+<tr class="even">
+<td>Linux, 31,016-function DLL</td>
+<td style="text-align: right;">2.21</td>
+<td style="text-align: right;">2.11</td>
+<td style="text-align: right;">2.13</td>
+<td style="text-align: right;">2.52</td>
+<td style="text-align: right;">2.53</td>
+</tr>
+</tbody>
+</table>
+<p>The DLL ran four generated function banks with disjoint hot sets. For the known schedule, replay switched tables at the boundaries found while profiling that same stream. The two live controllers saw one sample per 1,024 calls. Neither recovered the cost of sampling on these runs. A stable hot set may need only one table.</p>
+<p>These lookup times exclude startup. For Windows imports, loading a warm <code>.phphase</code> cache and reconstructing four tables took 14.3 ms. Profiling, training and building from scratch took 337 ms. Include these costs when choosing a strategy for a short batch job.</p>
+</section>
+</section>
+<section id="sec-windowed-locality" class="level3">
+<h3 class="anchored" data-anchor-id="sec-windowed-locality">How sliding-window locality works (<code>W256</code>, <code>P256</code>, and why <code>256</code> keys beats <code>W8..W128</code>)</h3>
+<p>In <code>LowestWindowedEndpointCacheLines</code> (<code>W256</code>) and <code>LowestWindowedEndpointPages</code> (<code>P256</code>), the scorer slides a window of up to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>=</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">W = 256</annotation></semantics></math> consecutive keys across the sorted build keys (or <code>--KeysSubset</code> sequence), advancing by <code>128</code> keys (<code>floor(W / 2)</code>) with a final full window anchored at <code>Count - W</code>.</p>
+<p>A 256-key window performs <code>2 × 256 = 512</code> logical loads. When multipliers scatter adjacent keys across the table, those 512 loads touch <code>~492–503</code> distinct 64-byte lines (<code>~31.5 KiB</code>, churning nearly an entire <code>32 KiB</code> L1d cache every 256 queries). When a multiplier maps frequent adjacent key differences (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>k</mi></mrow><annotation encoding="application/x-tex">\Delta k</annotation></semantics></math>, such as <code>+4</code> or <code>+18</code> bytes in compiled symbol RVAs or <code>+1</code> in dense IDs) to small word strides in <code>Assigned[]</code>, neighboring keys reuse cache lines while they remain L1d-resident. On <code>HologramWorld-31016</code>, <code>W256</code> drops mean lines per window from <code>502.5</code> (<code>First</code>) and <code>493.8</code> (<code>Snapshot 12</code>) down to <code>312.3</code>, cutting median sorted lookup time by <code>-15.04%</code> across eight x86-64 and ARM64 CPUs.</p>
+<p>To verify the window width itself, an ablation swept every width <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>8</mn><mo>,</mo><mn>256</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">k \in [8, 256]</annotation></semantics></math> (<code>W8</code>, <code>W16</code>, <code>W32</code>, <code>W64</code>, <code>W128</code>, <code>W256</code>) across all <code>28,403</code> valid <code>HologramWorld</code> graphs on eight processors. <code>W256</code> achieved the strongest population rank correlation and beat <code>W8</code> (<code>+4.97%</code> slower) and <code>W32</code> (<code>+2.46%</code> slower) head-to-head on all eight CPUs. Narrow windows (<code>W8</code> = 16 loads, <code>W32</code> = 64 loads) only measure immediate out-of-order instruction-window reuse while missing 16–200-key L1d cache residency.</p>
+<p>Two graphs with low line counts can still differ sharply in page dispersion (<code>P256</code>). On <code>HologramWorld-31016</code> (<code>512 KiB</code> 32-bit table = <code>128</code> 4 KiB pages, twice a typical 64-entry L1 DTLB), candidate <code>81,327</code> touched more cache lines per window than <code>W256</code> (<code>435.0</code> vs.&nbsp;<code>312.3</code>) but ranked <code>#1 / 28,403</code> on distinct 4 KiB pages per 256 keys (<code>82.59</code> vs.&nbsp;<code>104.68</code> pages). That reduced AMD Zen 4 hardware L1 DTLB misses from <code>709.1</code> to <code>191.6</code> per 1,000 sorted queries and beat <code>W256</code> by <code>-7.43%</code> (<code>48/48</code> placements) on <code>4 KiB</code> pages—an advantage that collapsed to <code>0.96%</code> when backed by a single <code>2 MiB</code> huge page (<code>0.99</code> L1 DTLB misses/1K). Across <code>184</code> cross-corpus cases (<code>17</code> key sets, <code>32 KiB</code>–<code>4 MiB</code>), standalone <code>P256</code> was polarizing (<code>62</code> wins / <code>45</code> losses beyond <code>2%</code>), making <code>P256</code> most effective as a shortlist finalist alongside <code>W256</code> rather than a standalone replacement.</p>
+<p>The page and simulated-DTLB predicates assume a page-aligned table and use the host base page size (<code>4 KiB</code>, <code>16 KiB</code>, or <code>64 KiB</code>), or <code>2 MiB</code> when large pages are requested for table data. Set <code>--BestCoverageDtlbEntries=N</code> (<code>16..256</code>, default <code>64</code>). When the entire table or probe footprint fits within <code>N</code> pages, <code>SimulatedDtlbMisses</code> reaches <code>0</code> on the first solution; pass <code>--FixedAttempts</code> to continue tie-breaking via <code>W256</code>.</p>
+<p>For sorted 32-bit input, <code>--UseKeyDeltaPreFilter</code> can accelerate <code>Chm01</code> <code>W256</code> and <code>P256</code> searches with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code>. Once a first winner exists, it estimates each multiplier’s stride across up to four frequent adjacent key differences and skips draws where both estimated strides exceed four lines or pages (retaining draws <code>12..15 mod 16</code> unconditionally so every seed phase stays reachable). Skipped draws count against the attempt budget and can omit good graphs; the filter is off by default.</p>
+</section>
+<section id="sec-hardware-locality-score" class="level3">
+<h3 class="anchored" data-anchor-id="sec-hardware-locality-score">Composite set-balanced hardware score (<code>HighestHardwareLocalityScore</code>)</h3>
+<p><code>HighestHardwareLocalityScore</code> combines coalescing, sliding-window reuse, and unused line count while penalizing cache-set crowding across <code>2,048</code> modeled L2 sets (<code>LineIndex mod 2048</code>):</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mtext mathvariant="normal">hw</mtext></msub><mo>=</mo><mn>4</mn><mo>⋅</mo><msub><mi>S</mi><mtext mathvariant="normal">same</mtext></msub><mo>+</mo><mn>20</mn><mo>⋅</mo><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>W</mi><mo>−</mo><msub><mi>W</mi><mn>256</mn></msub><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>0.5</mn><mo>⋅</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>L</mi><mtext mathvariant="normal">total</mtext></msub><mo>−</mo><msub><mi>U</mi><mtext mathvariant="normal">ep</mtext></msub><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mn>150</mn><mo>⋅</mo><mrow><mi mathvariant="normal">max</mi><mo>⁡</mo></mrow><mspace width="-0.167em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mn>0</mn><mo>,</mo><mspace width="0.167em"></mspace><msubsup><mi>χ</mi><mtext mathvariant="normal">L2</mtext><mn>2</mn></msubsup><mo>−</mo><mn>2.2</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">
+J_{\text{hw}} = 4 \cdot S_{\text{same}} + 20 \cdot (2W - W_{256}) + 0.5 \cdot (L_{\text{total}} - U_{\text{ep}}) - 150 \cdot \max\!\left(0,\, \chi^2_{\text{L2}} - 2.2\right)
+</annotation></semantics></math></p>
+<p>where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>=</mo><mrow><mi mathvariant="normal">min</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>N</mi><mo>,</mo><mn>256</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">W = \min(N, 256)</annotation></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>L</mi><mtext mathvariant="normal">total</mtext></msub><annotation encoding="application/x-tex">L_{\text{total}}</annotation></semantics></math> is total allocated table lines, and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>χ</mi><mtext mathvariant="normal">L2</mtext><mn>2</mn></msubsup><mo>=</mo><mfrac><mn>1</mn><msub><mi>S</mi><mtext mathvariant="normal">L2</mtext></msub></mfrac><msubsup><mo>∑</mo><mrow><mi>s</mi><mo>=</mo><mn>0</mn></mrow><mrow><msub><mi>S</mi><mtext mathvariant="normal">L2</mtext></msub><mo>−</mo><mn>1</mn></mrow></msubsup><mfrac><mrow><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">Acc</mtext><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msub><mi>μ</mi><mi>s</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><msub><mi>μ</mi><mi>s</mi></msub></mfrac></mrow><annotation encoding="application/x-tex">\chi^2_{\text{L2}} = \frac{1}{S_{\text{L2}}} \sum_{s=0}^{S_{\text{L2}}-1} \frac{(\text{Acc}(s) - \mu_s)^2}{\mu_s}</annotation></semantics></math> measures L2 set-access variance against each active set’s capacity-weighted expectation <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>μ</mi><mi>s</mi></msub><annotation encoding="application/x-tex">\mu_s</annotation></semantics></math>. Across 19 CPU systems, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>J</mi><mtext mathvariant="normal">hw</mtext></msub><annotation encoding="application/x-tex">J_{\text{hw}}</annotation></semantics></math> matched <code>W256</code> on sorted scans (<code>-12.60%</code> vs.&nbsp;<code>First</code>, <code>19/19</code> hosts) while doubling legacy <code>HighestScore</code>’s speedup on skewed <code>Zipf(1.2)</code> traffic (<code>-3.24%</code> vs.&nbsp;<code>-1.39%</code>, <code>16/19</code> hosts) by rejecting half-cache set pile-ups.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Same-cache-line objective vs.&nbsp;Bipartite / FastRange
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>On <code>--UseBipartiteGraph</code> and <code>--UseFastRange</code> tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>1</mn></msub><annotation encoding="application/x-tex">v_1</annotation></semantics></math>) and Bank 2 (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>2</mn></msub><annotation encoding="application/x-tex">v_2</annotation></semantics></math>) occupy disjoint cache lines by construction, so <code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>S</mi><mtext mathvariant="normal">same</mtext></msub><annotation encoding="application/x-tex">S_{\text{same}}</annotation></semantics></math>) is provably <code>0</code> and terminates immediately after the first solved graph unless <code>--FixedAttempts</code> is set. Use <code>HighestHardwareLocalityScore</code>, <code>HighestEndpointReadConcentration</code>, <code>LowestWindowedEndpointCacheLines</code>, or <code>--TuneBestGraph</code> for bipartite and FastRange tables.</p>
+</div>
+</div>
+</section>
+</section>
+<section id="sec-workload-crossover" class="level2">
+<h2 class="anchored" data-anchor-id="sec-workload-crossover">Workload-genre crossover: why no single static predicate wins everywhere</h2>
+<p>Multi-architecture fleet sweeps (<code>18–23</code> CPU profiles spanning x86-64 Intel Broadwell through Granite Rapids, AMD Zen 2 through Zen 5, and ARM64 Cortex-A76/A78AE/A725/X925, Apple M1, and NVIDIA Grace Neoverse-V2) demonstrated two fundamental crossovers.</p>
+<p>The first crossover separates ordered scans from uniform random probes. Optimizing <code>W256</code> clusters adjacent sorted keys into nearby cache lines (<code>-15.04%</code> 8-CPU median sorted speedup on <code>HologramWorld</code>), yet on uniform random probes <code>W256</code> (<code>-2.15%</code>) lost on <code>8/8</code> CPUs to global read-concentration winners (<code>HighestScore</code> <code>-8.49%</code>, <code>LowestNumberOfEndpointUsedCacheLines</code> <code>-4.83%</code>). Endpoint-true <code>HighestEndpointReadConcentration</code> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∑</mo><mi>ℓ</mi></msub><mtext mathvariant="normal">LineHits</mtext><mo stretchy="false" form="prefix">[</mo><mi>ℓ</mi><msup><mo stretchy="false" form="postfix">]</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\sum_\ell \text{LineHits}[\ell]^2</annotation></semantics></math>) outperformed legacy <code>Score</code>/<code>Rank</code> correlation on <code>7/8</code> CPUs without zero-root blind spots.</p>
+<p>The second crossover appears on large tables (<code>128–512 MiB</code>). On a <code>512 MiB</code> table (<code>50.3M</code> keys, <code>134.2M</code> entries), every 256-key window touches <code>512</code> distinct lines and <code>512</code> distinct 4 KiB pages, leaving <code>W256</code> and <code>P256</code> without headroom. When replaying the exact same two solved 512 MiB tables (<code>Candidate #6</code> vs.&nbsp;<code>Candidate #1</code>) across seven processors on identical sorted probe streams, <code>#6</code> ran <code>-16.04%</code> faster on Intel Tiger Lake and <code>-14.21%</code> faster on Intel Xeon Cascade Lake-W, yet ran <code>+8.91%</code> slower on AMD Zen 4 and <code>+21.11%</code> slower on ARM Cortex-X925 due to processor-specific L2/L3 prefetcher and DTLB hierarchy interactions.</p>
+<div id="tbl-workload-genre-routing" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-workload-genre-routing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Workload-to-predicate selection matrix.
+</figcaption>
+<div aria-describedby="tbl-workload-genre-routing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Workload genre</th>
+<th>Recommended CLI flags</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Sequential / clustered streams (<code>&lt;= 1 MiB</code>)</td>
+<td><code>--FindBestGraph --BestCoverageType=LowestWindowedEndpointCacheLines --FixedAttempts=128</code></td>
+<td>Or <code>--BestCoverageAttempts=8 --MaxAttempts=4096</code></td>
+</tr>
+<tr class="even">
+<td>Skewed / Zipfian or general CPU traffic (<code>&lt;= 1 MiB</code>)</td>
+<td><code>--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128</code></td>
+<td>L2 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>χ</mi><mn>2</mn></msup><annotation encoding="application/x-tex">\chi^2</annotation></semantics></math> penalty prevents cold-tail set crowding</td>
+</tr>
+<tr class="odd">
+<td>Uniform random probes (Classic <code>And</code>)</td>
+<td><code>--FindBestGraph --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine --FixedAttempts=128</code></td>
+<td>Coalesces <code>(v1, v2)</code> onto one 64-byte line</td>
+</tr>
+<tr class="even">
+<td>Uniform random probes (Bipartite / FastRange)</td>
+<td><code>--FindBestGraph --BestCoverageType=HighestEndpointReadConcentration --FixedAttempts=128</code></td>
+<td>Or <code>LowestNumberOfEndpointUsedCacheLines</code></td>
+</tr>
+<tr class="odd">
+<td>Large LLC/DRAM-spanning random probes (<code>&gt;= 4–10M</code> keys)</td>
+<td><code>--FastRangeAsymmetryPreset=Auto --FindBestGraph --BestCoverageType=HighestEndpointReadConcentration --FixedAttempts=64</code></td>
+<td>Pins Bank 1 in L2/L3 with <code>+33</code> CL skew and cold-leg-first loads</td>
+</tr>
+<tr class="even">
+<td>Long-lived CPU tables built on deployment host (<code>&gt;= 2 MiB</code>)</td>
+<td><code>--TuneBestGraph --TuneBestGraphOrder=Auto --MaxAttempts=256</code></td>
+<td>Times <code>{W256, ReadConcentration, P256}</code> finalists via <code>AB/BA</code> trials</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-quarter-table-vs-asymmetric" class="level2">
+<h2 class="anchored" data-anchor-id="sec-quarter-table-vs-asymmetric">Quarter-table shift tricks (<code>Seed3Byte1</code>) vs.&nbsp;asymmetric FastRange</h2>
+<p>In classic power-of-two <code>MultiplyShiftR</code> (<code>((Key * Seed_i) &gt;&gt; Seed3_Byte_i) &amp; HashMask</code> with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><msup><mn>2</mn><mi>k</mi></msup></mrow><annotation encoding="application/x-tex">V = 2^k</annotation></semantics></math> and <code>HashShift = 32 - k</code>), right-shifting Leg 1 by <code>HashShift + 1</code> or <code>HashShift + 2</code> bits shifts leading zeros into the masked bits, restricting <code>v1(x)</code> to the first half <code>[0, V/2)</code> or first quarter <code>[0, V/4)</code> of <code>Assigned[]</code> while <code>v2(x)</code> still spans <code>[0, V)</code>. Historically, users sometimes forced or weighted this effect manually via <code>--Seeds=0,0,0x11</code> or <code>--Seed3Byte1MaskCounts=...</code> (and in 2022 <code>HologramWorld</code> Experiment 4, <code>Snapshot 12</code> emerged naturally at attempt <code>1,648,720</code> with shifts <code>[17, 7]</code> on <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><msup><mn>2</mn><mn>17</mn></msup></mrow><annotation encoding="application/x-tex">V = 2^{17}</annotation></semantics></math>).</p>
+<p>Hardware PMU counters, deterministic cache-set/DTLB simulators, and 20-system benchmarks established that forcing Leg 1 into Quarter 1 is not universally optimal and degrades three common regimes:</p>
+<ol type="1">
+<li>Under <code>Zipf(1.2)</code> traffic, <code>Snapshot 12</code> ran <code>+1.23%</code> slower at 16-bit and <code>+4.14%</code> slower at 32-bit than <code>First</code>. Hot head keys’ <code>(v1, v2)</code> lines naturally stay resident in L1d/L2 on an unskewed table; forcing every cold Zipf-tail query’s <code>v1</code> load into Quarter 1 evicts hot head lines from those cache sets (<code>654.2 -&gt; 685.9</code> L1d misses per 1,000 probes on AMD Zen 4 PMU).</li>
+<li>On sorted scans, <code>Snapshot 12</code> ran <code>+5.13%</code> slower than <code>W256</code> at 32-bit across <code>7/8</code> CPUs. Putting <code>62.6%</code> of reads in Quarter 1 still leaves <code>493.8</code> distinct lines per 256 sorted keys (vs.&nbsp;<code>312.3</code> for <code>W256</code>) while triggering dense-region L1 stream-prefetcher Miss Address Buffer (MAB) pollution (<code>817.8</code> vs.&nbsp;<code>460.9</code> hardware-prefetch MAB allocations/1K, most evicted before demand use).</li>
+<li>On <code>256 KiB</code> 16-bit tables (<code>64</code> 4 KiB pages, already fitting a 64-entry L1 DTLB at <code>6.7</code> misses/1K), Quarter-1 compression saves zero DTLB misses while directing <code>75.02%</code> of all memory accesses into the lower half of a <code>1 MiB</code> 8-way L2 (<code>Sets 0..1023</code>). Under cache-thrashing bursts, L2 misses rise <code>+13.5%</code> and effective Memory-Level Parallelism (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">MLP</mtext><mo>=</mo><mtext mathvariant="normal">MAB-cycles</mtext><mi>/</mi><mtext mathvariant="normal">cycles</mtext></mrow><annotation encoding="application/x-tex">\text{MLP} = \text{MAB-cycles} / \text{cycles}</annotation></semantics></math>) drops <code>-8.34%</code> (<code>7.93 -&gt; 7.26</code> concurrent misses) because fast L1-hitting <code>v1</code> loads retire immediately instead of overlapping long-latency <code>v2</code> misses (<code>+0.42%</code> to <code>+1.97%</code> net slowdown despite <code>-164/1K</code> fewer L1d misses). At native 32-bit (<code>512 KiB</code>, <code>128</code> pages), Quarter 1 cuts L1 DTLB misses <code>-39.5%</code> (<code>881.8 -&gt; 534.0/1K</code>) and flips into a <code>-3.82%</code> to <code>-7.63%</code> random/thrash speedup.</li>
+</ol>
+<p>By default, PerfectHash’s seed normalizer keeps <code>ClassicPow2</code> <code>MultiplyShiftR</code> shifts inside <code>0..HashShift</code> for the first 64 attempts (preserving full hash entropy and solve probability) instead of silently over-shifting. When your workload is a large random or working-set-bound table that benefits from pinning one leg in cache, use <code>--FastRangeAsymmetryPreset=Auto</code> (or <code>L1</code> / <code>L2</code> / <code>L3</code>, or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L2738-L2762" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2738-2762" data-ph-code-symbol="PhOnlineJitSetFastRangeOptions" data-ph-code-kind="function" title="PhOnlineJitSetFastRangeOptions · src/PerfectHash/PerfectHashOnlineJit.c:L2738-L2762 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitSetFastRangeOptions</code></a> online; see <a href="../../user-guide/algorithms/#sec-asymmetric-fastrange">Algorithms &amp; Table Layouts</a> and <a href="https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md"><code>docs/asymmetric-bipartite-sizing.md</code></a>). Asymmetric FastRange allocates no unused dark slots in Bank 1, enforces both subcritical graph solvability (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><mo>≥</mo><mn>1.10</mn></mrow><annotation encoding="application/x-tex">\alpha_1 \alpha_2 \ge 1.10</annotation></semantics></math>) and a <code>4 KiB</code>-page Bank-2 DTLB reach cap (<code>8 MiB</code>), offsets Bank 2 by <code>+33</code> cache lines (<code>2,112 B mod 4,096</code>) to defeat power-of-two L1d set and linear-address micro-tag (<code>uTag</code>) collisions at zero ALU cost, and issues the colder Bank 2 load first (using a dedicated <code>Assigned2Base</code> base register in RawDog JIT and compile-time <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/CompiledPerfectHashMacroGlue.h#L619" data-ph-code-blob="d68bd0ec16078b0d" data-ph-code-path="include/PerfectHash/CompiledPerfectHashMacroGlue.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="619-619" data-ph-code-symbol="BANK1_ELEMENTS" data-ph-code-kind="macro" title="BANK1_ELEMENTS · include/PerfectHash/CompiledPerfectHashMacroGlue.h:L619 (@1c72f7ed) · Click to inspect in Code Viewer"><code>BANK1_ELEMENTS</code></a> / <code>bank2_base</code> offsets in generated C, C++17, and Rust) to preserve MLP.</p>
+</section>
+<section id="timing-finalists-on-the-target-cpu" class="level2">
+<h2 class="anchored" data-anchor-id="timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</h2>
+<p>Use <code>--TuneBestGraph</code> when you build a <code>Chm01</code> table on the processor architecture that will serve lookups. It enables <code>--FindBestGraph</code>, lowers <code>--MinNumberOfKeysForFindBestGraph</code> to <code>1</code>, and defaults to <code>--MaxAttempts=256</code> when no explicit attempt budget is supplied.</p>
+<p>During solving, a fused pre-<code>Assign()</code> pass tracks the distinct leaders of three orthogonal locality rules without assigning losing graphs: <code>LowestWindowedEndpointCacheLines</code> (<code>W256</code>, default primary), <code>HighestEndpointReadConcentration</code> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∑</mo><mi>ℓ</mi></msub><mtext mathvariant="normal">Hits</mtext><mo stretchy="false" form="prefix">[</mo><mi>ℓ</mi><msup><mo stretchy="false" form="postfix">]</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\sum_\ell \text{Hits}[\ell]^2</annotation></semantics></math>), and <code>LowestWindowedEndpointPages</code> (<code>P256</code>). Pass <code>--BestGraphShortlistCount=5</code> to add <code>LowestNumberOfEndpointUsedCacheLines</code> and <code>LowestSimulatedDtlbMisses</code>.</p>
+<p>After solver threads drain, a single unique finalist across all shortlist slots skips timing altogether (<code>0 ms</code> overhead). When <code>2..5</code> distinct finalists exist, the tuner materializes them one at a time into a single page-aligned scratch buffer (eliminating virtual-address and <code>uTag</code> set-placement bias between candidates) and times 4 balanced <code>AB/BA</code> trial rounds using RawDog scalar JIT (or vtable <code>Index</code> when JIT is compiled out). A challenger replaces the primary winner only if it wins both forward (<code>{1, 3}</code>) and reverse (<code>{2, 4}</code>) round pairs and reduces median lookup time by at least <code>1.5%</code> (<code>&lt;= 0.985×</code>).</p>
+<p>With <code>--TuneBestGraphOrder=Auto</code> (default), timing replays <code>--KeysSubset</code> when supplied; otherwise <code>Auto</code> uses sorted probes for explicit windowed/TLB primaries, random probes for <code>HighestScore</code>, <code>HighestRank</code>, <code>HighestEndpointReadConcentration</code>, or <code>LowestNumberOfEndpointUsedCacheLines</code>, and a 50/50 sorted+random split for other or unspecified primaries. Override with <code>Sorted</code> or <code>Random</code> to match production queries.</p>
+<div class="callout callout-style-default callout-tip callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>When to use <code>--TuneBestGraph</code> vs.&nbsp;a single static predicate
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Under PerfectHash’s default odd-multiplier and shift normalization, <code>&lt;= 1 MiB</code> tables already cluster tightly in quality across <code>256–600</code> attempts, so a single static predicate (<code>W256</code> for ordered scans, <code>HighestHardwareLocalityScore</code> for general/skewed traffic) captures nearly the full gain with zero tournament overhead. <code>--TuneBestGraph</code> delivers its largest payoffs on <code>&gt;= 2 MiB</code> long-lived tables (<code>-3.71%</code> median sorted gain at <code>2–4 MiB</code> amortizing in <code>~15M–40M</code> lookups; up to <code>-14.3%</code> at <code>512 MiB</code> amortizing in <code>~1.9B</code> lookups / ~38 full passes).</p>
+</div>
+</div>
+<section id="include-the-assigned-array-score" class="level3">
+<h3 class="anchored" data-anchor-id="include-the-assigned-array-score">Include the assigned-array score</h3>
+<p>Use <code>--TuneBestGraphWithScore</code> to time the distinct winners of <code>LowestWindowedEndpointCacheLines</code>, <code>HighestScore</code> and <code>LowestWindowedEndpointPages</code>. This enables <code>--TuneBestGraph</code> and <code>--FindBestGraph</code>. Keep the default primary and three slots. The ordinary tuner still uses endpoint read concentration. With <code>Auto</code> and no subset, omitting the primary mixes sorted and random probes. Explicitly naming the windowed primary selects sorted probes.</p>
+<p><code>HighestScore</code> rewards packing nonzero assigned values into fewer cache lines at the solver’s assignment width. If FastRange narrows a 32-bit solution to 16 bits, the score still uses 32-bit entries and the lookup trials use the 16-bit table. The solver must assign every successful graph to score it, even when its endpoints lose on both window metrics. Allow for that extra creation cost when choosing a search budget. To tune for random lookups with two workers, run</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 2 <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--TableElements</span><span class="op">=</span>131072 <span class="dt">\</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphWithScore</span> <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Random <span class="at">--FixedAttempts</span><span class="op">=</span>512</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="sec-asymmetric-l3-ccd" class="level2">
+<h2 class="anchored" data-anchor-id="sec-asymmetric-l3-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) CCD crossover and working-set steering</h2>
+<p>Dual-CCD AMD 3D V-Cache processors such as the Ryzen 9 7950X3D combine two chiplets with unequal shared L3 slices: one 3D V-Cache CCD (<code>96 MiB</code> L3 slice, lower boost clock) and one Frequency CCD (<code>32 MiB</code> L3 slice, higher boost clock), while keeping identical per-core <code>32 KiB</code> L1d and <code>1 MiB</code> L2 caches. Summing the two slices into a single <code>128 MiB</code> L3 figure hides which logical processors can address the <code>96 MiB</code> cache and obscures a sharp working-set crossover at the <code>1 MiB</code> L2 boundary.</p>
+<p>When table data fits in per-core L1d or L2 (<code>&lt;= 1 MiB</code>), lookups rarely touch L3, so the higher-clocked <code>32 MiB</code> Frequency CCD executes compiled C AOT and AVX-512 RawDog probes <code>6%–13%</code> faster (<code>0.721 vs 0.795 ns/key</code> on <code>RawDog ×8</code>, <code>0.751 vs 0.848 ns/key</code> on compiled C AOT, <code>1.266 ns/key</code> on <code>CompactPilot</code> AVX-512; CPU SIMD <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L847-L858" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="847-858" data-ph-code-symbol="GraphHashKeys" data-ph-code-kind="function" title="GraphHashKeys · src/PerfectHash/GraphImpl3.cpp:L847-L858 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphHashKeys</code></a> during solving also runs <code>1.6×–1.8×</code> faster on the Frequency CCD). Once <code>Assigned[]</code> or <code>Pilots[] + Remap[]</code> spills past <code>1 MiB</code> L2, the <code>96 MiB</code> 3D V-Cache CCD absorbs <code>16–80 MiB</code> working sets that miss into DRAM on a <code>32 MiB</code> slice, delivering <code>1.22×–2.50×</code> faster random lookups (<code>1.489 vs 3.137 ns/key</code> at <code>16.80 MiB</code> <code>×16</code>, <code>1.524 vs 3.816 ns/key</code> at <code>16.80 MiB</code> <code>×8</code>, and <code>3.904 vs 5.178–7.276 ns/key</code> at <code>80.11 MiB</code>).</p>
+<div id="tbl-x3d-ccd-crossover" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-x3d-ccd-crossover-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Dual-CCD crossover on AMD Ryzen 9 7950X3D (<code>Chm01</code> 32-bit <code>--UseFastRange</code> RawDog JIT random lookups on <code>4 KiB</code> pages).
+</figcaption>
+<div aria-describedby="tbl-x3d-ccd-crossover-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Keys (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>)</th>
+<th>32-bit FastRange <code>Assigned[]</code></th>
+<th><code>96 MiB</code> V-Cache CCD (<code>ns/key</code>, <code>×8</code> / <code>×16</code>)</th>
+<th><code>32 MiB</code> Frequency CCD (<code>ns/key</code>, <code>×8</code> / <code>×16</code>)</th>
+<th>Faster CCD</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>31,016</code></td>
+<td><code>0.25 MiB</code></td>
+<td><code>0.795</code> / <code>0.799</code></td>
+<td><code>0.721</code> / <code>0.727</code></td>
+<td>Frequency CCD (<code>1.10×</code>)</td>
+</tr>
+<tr class="even">
+<td><code>100,000</code></td>
+<td><code>0.80 MiB</code></td>
+<td><code>0.858</code> / <code>0.861</code></td>
+<td><code>0.779</code> / <code>0.783</code></td>
+<td>Frequency CCD (<code>1.10×</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>262,144</code></td>
+<td><code>2.11 MiB</code></td>
+<td><code>1.015</code> / <code>1.007</code></td>
+<td><code>1.242</code> / <code>1.229</code></td>
+<td>3D V-Cache CCD (<code>1.22×</code>)</td>
+</tr>
+<tr class="even">
+<td><code>2,097,152</code></td>
+<td><code>16.80 MiB</code></td>
+<td><code>1.524</code> / <code>1.489</code></td>
+<td><code>3.816</code> / <code>3.137</code></td>
+<td>3D V-Cache CCD (<code>2.50×</code> / <code>2.11×</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>6,000,000</code></td>
+<td><code>48.06 MiB</code></td>
+<td><code>3.899</code> / <code>3.882</code></td>
+<td><code>5.041</code> / <code>4.812</code></td>
+<td>3D V-Cache CCD (<code>1.29×</code> / <code>1.24×</code>)</td>
+</tr>
+<tr class="even">
+<td><code>10,000,000</code></td>
+<td><code>80.11 MiB</code></td>
+<td><code>3.996</code> / <code>3.904</code></td>
+<td><code>7.276</code> / <code>5.178</code></td>
+<td>3D V-Cache CCD (<code>1.82×</code> / <code>1.33×</code>)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Notice why the <code>96 MiB</code> 3D V-Cache slice plateaus near <code>~3.90 ns/key</code> from <code>48 MiB</code> to <code>80 MiB</code> on <code>4 KiB</code> base pages: both tables fit inside the <code>96 MiB</code> L3 cache, so the remaining latency is dominated by <code>4 KiB</code>-page L2-DTLB misses (<code>3,072</code> entries = <code>12 MiB</code> reach). Backing <code>&gt;= 2 MiB</code> online tables with <code>2 MiB</code> large pages or Linux Transparent Huge Pages removes that translation bottleneck; see <a href="../../user-guide/online-jit/#sec-online-large-pages">Large-Page and Linux THP Lookup Table Backing</a>.</p>
+<section id="automatic-slice-selection-and---ccdautovcachefreq" class="level3">
+<h3 class="anchored" data-anchor-id="automatic-slice-selection-and---ccdautovcachefreq">Automatic slice selection and <code>--ccd=auto|vcache|freq</code></h3>
+<p>PerfectHash discovers per-processor cache capacities and shared L3 slice sizes on Windows (<code>GetLogicalProcessorInformationEx</code> + <code>GetSystemCpuSetInformation</code>) and Linux (sysfs cache-sharing maps, hybrid PMU core lists, and AMD extended topology <code>CPUID 0x80000026</code>). Permitted CPUs in the highest performance core class always outrank lower-tier efficiency cores, so hybrid Intel P/E-core or ARM big.LITTLE processors never mistake an efficiency cluster for a Frequency CCD. Within that top efficiency class on asymmetric-L3 hosts, automatic placement selects the smaller L3 slice when solved index bytes (<code>Assigned[]</code> or <code>Pilots[] + Remap[]</code>, excluding separate caller payload arrays) satisfy <code>TableDataBytes &lt;= MaxL2Bytes</code>, and switches to the larger L3 slice once index bytes exceed <code>MaxL2Bytes</code>. Symmetric hosts retain their existing core-selection order.</p>
+<p>In <code>PerfectHashBenchmarks</code>, single-table runs automatically enable CCD steering on asymmetric-L3 hosts unless <code>--pin-cpu=N</code> overrides the processor; pair <code>--pin-pcore</code> with <code>--ccd=auto</code> (default), <code>--ccd=vcache</code>, or <code>--ccd=freq</code> to control placement explicitly. <code>--pin-cpu=N</code> pins an explicit logical processor instead and is mutually exclusive with <code>--pin-pcore</code>. Multi-size Google Benchmark runs execute on a single worker thread across sizes; pass <code>--ccd=vcache</code> or <code>--ccd=freq</code> to pin one slice per run (which automatically enables top-class core pinning on asymmetric hosts, whereas explicit <code>--ccd=auto</code> without <code>--pin-cpu=N</code> is rejected). Output headers identify the selected logical CPU, local cache hierarchy, asymmetric L3 range, and system RAM (<code>Pinned CPU 0:0, L1d 32 KiB, L2 1 MiB, L3 slice 96 MiB [asymmetric L3: 32..96 MiB]</code>). <code>--TuneBestGraph</code> finalist timing (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphTune.h" data-ph-code-blob="3f821c11fc46c098" data-ph-code-path="src/PerfectHash/GraphTune.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/GraphTune.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphTune.h</code></a>) and standalone generated Windows and Linux <code>*BenchmarkIndex</code>, <code>*BenchmarkFull</code>, and C++ <code>Unity_*</code> binaries (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/CompiledPerfectHashTable/CompiledPerfectHashTableSupport.h" data-ph-code-blob="74715216b92b80a3" data-ph-code-path="src/CompiledPerfectHashTable/CompiledPerfectHashTableSupport.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/CompiledPerfectHashTable/CompiledPerfectHashTableSupport.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>CompiledPerfectHashTableSupport.h</code></a>) apply the same <code>TableDataBytes &lt;= MaxL2Bytes</code> rule automatically when permitted CPUs span unequal L3 slices without permanently altering caller thread affinity. Applications managing their own worker pools can query the same read-only recommendation via <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L4336-L4362" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="4336-4362" data-ph-code-symbol="PhOnlineJitGetTableRecommendedCpuAffinity" data-ph-code-kind="function" title="PhOnlineJitGetTableRecommendedCpuAffinity · src/PerfectHash/PerfectHashOnlineJit.c:L4336-L4362 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetTableRecommendedCpuAffinity</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L4281-L4334" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="4281-4334" data-ph-code-symbol="PhOnlineJitQueryRecommendedCpuAffinityForSize" data-ph-code-kind="function" title="PhOnlineJitQueryRecommendedCpuAffinityForSize · src/PerfectHash/PerfectHashOnlineJit.c:L4281-L4334 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code></a> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L207-L215" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="207-215" data-ph-code-symbol="Table.recommended_cpu_affinity" data-ph-code-kind="function" title="Table.recommended_cpu_affinity · python/perfecthash/table.py:L207-L215 (@1c72f7ed) · Click to inspect in Code Viewer"><code>Table.recommended_cpu_affinity()</code></a> in Python).</p>
+</section>
+</section>
+<section id="gpu-sector-and-bulk-create-objectives" class="level2">
+<h2 class="anchored" data-anchor-id="gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</h2>
+<p>For GPU 32-byte sector packing (<code>Chm02</code> or GPU lookup tables), use <code>--BestCoverageType=HighestGpuSectorScore</code> (or <code>LowestNumberOfUsedGpuSectors</code>) to concentrate assignments into 32-byte GPU memory sectors, or evaluate any of the 16 endpoint predicates (<code>IDs 63..78</code>) directly on GPU in <code>Chm02</code> (<a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>).</p>
+<p>When a small profiled subset of keys dominates traffic (<code>PerfectHashCreate</code> only), supply <code>--KeysSubset=k1,k2,...</code> (ascending integers on the CLI) with <code>LowestNumberOfEndpointUsedCacheLines</code>, <code>LowestGpuSectorsThenCacheLines</code>, <code>LowestNumberOfCacheLinesUsedByKeysSubset</code>, or <code>LowestNumberOfGpuSectorsUsedByKeysSubset</code>.</p>
+<p>For bulk creation across varying table sizes (<code>PerfectHashBulkCreate</code>), raw line counts and sum-of-squares scores scale with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>. Use normalized rank (<code>--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5</code>) together with <code>--MaxNumberOfEqualBestGraphs=10</code> and <code>--MaxAttempts=4096</code> so every table across a heterogeneous directory stops once tightly packed.</p>
+<section id="breaking-sector-ties-with-64-byte-lines" class="level3">
+<h3 class="anchored" data-anchor-id="breaking-sector-ties-with-64-byte-lines">Breaking sector ties with 64-byte lines</h3>
+<p>Use <code>--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines</code> with <code>--KeysSubset</code> to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.</p>
+<p>An ordered single-worker <code>Chm02</code> search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, <code>Attempts</code> counts scored draws, only the winning graph runs assignment and registration, and CSV <code>SolutionsFoundRatio</code> / <code>PredictedAttempts</code> report <code>0</code> because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same <code>(Sectors, CacheLines, Attempt)</code> comparison rule.</p>
+</section>
+</section>
+<section id="example-commands" class="level2">
+<h2 class="anchored" data-anchor-id="example-commands">Example commands</h2>
+<p>These commands write CSV results only (<code>keys="$PWD/keys/HologramWorld-31016.keys"</code>). Omit <code>--NoFileIo</code> to generate tables and use a fresh output directory for each layout.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Skewed / General CPU Hot Table</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Target-CPU Shortlist Auto-Tuner</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Non-Bipartite Same-Line Coalescing</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href="">Deterministic GPU <code>Chm02</code> Endpoint / Sector Search</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-hw"</span> <span class="dt">\</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestHardwareLocalityScore <span class="dt">\</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-tune"</span> <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 4 <span class="dt">\</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraph</span> <span class="dt">\</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Auto <span class="dt">\</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--MaxAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-sameline"</span> <span class="dt">\</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftRX And 1 <span class="dt">\</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestNumberOfKeysWithVerticesMappingToSameCacheLine <span class="dt">\</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-gpu"</span> <span class="dt">\</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  Chm02 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>11 <span class="dt">\</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestGpuSectorScore <span class="dt">\</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../../user-guide/checked-lookups/" class="pagination-link" aria-label="Exact Membership">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Exact Membership</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../../user-guide/offline-codegen/" class="pagination-link" aria-label="Offline CLI &amp; Codegen">
+        <span class="nav-page-text">Offline CLI &amp; Codegen</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../../api/">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../faqs/">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../glossary/">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../advisor/">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/">
+<p>Benchmarks &amp; SOTA</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../demo/">
+<p>Live Demo</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../research/">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../blog/">
+<p>Blog</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>index – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../developer-guide/testing-and-release/" rel="next">
+<link href="../../developer-guide/windows-etw/" rel="prev">
+<link href="../../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-db911c8684c219468c0cdcfa5446285e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-3c47f7504a3d13ba495af140925b3cbf.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": true,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "Search docs…",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<link rel="icon" href="../../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../assets/icon-512.png">
+<script src="../../assets/bitplane.js"></script>
+<script src="../../assets/aurora.js" defer=""></script>
+<script src="../../assets/site-analytics.js" defer=""></script>
+<script src="../../assets/ph-tooltips.js" defer=""></script>
+<script src="../../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../../assets/ph-url-state.js" defer=""></script>
+<script src="../../assets/ph-image-lightbox.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../../assets/comic-mono.css">
+<link rel="stylesheet" href="../../assets/bitplane-fonts.css">
+<link rel="stylesheet" href="../../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../../assets/aurora.css">
+<meta property="og:title" content="PerfectHash">
+<meta property="og:description" content="">
+<meta property="og:site_name" content="PerfectHash">
+<meta name="twitter:title" content="PerfectHash">
+<meta name="twitter:description" content="">
+<meta name="twitter:card" content="summary">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/developer-guide/debugger-walkthrough/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../../assets/ph-code-viewer.css" />
+<script src="../../assets/ph-code-viewer.js" data-ph-code-root="../../assets/code-viewer" defer></script>
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../install/"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../user-guide/when-to-use/"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../examples/"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../api/"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../../developer-guide/" aria-current="page"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../faqs/"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../advisor/"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/"> 
+<span class="menu-text">Benchmarks</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../research/"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../blog/"> 
+<span class="menu-text">Blog</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../glossary/"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../../demo/"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../developer-guide/windows-etw/">Diagnostics &amp; Release Workflow</a></li><li class="breadcrumb-item"><a href="../../developer-guide/debugger-walkthrough/">Debugger &amp; Profiling Walkthrough</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Architecture &amp; End-to-End Trace</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Internals</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/nt-runtime-and-cnf/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cutler Normal Form &amp; NT Runtime</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/solvers-and-locality/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers, Seeds &amp; Locality</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/codegen-and-rawdog/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FileWork Codegen &amp; RawDog JIT</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/cuda-internals/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA (Chm02) &amp; Device Runtime</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Diagnostics &amp; Release Workflow</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/windows-etw/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Windows ETW (xperf, logman &amp; WPA)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/debugger-walkthrough/" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Debugger &amp; Profiling Walkthrough</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../developer-guide/testing-and-release/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Devtools (ph dev/docs), Testing &amp; Releases</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-dev-debugger" id="toc-sec-dev-debugger" class="nav-link active" data-scroll-target="#sec-dev-debugger">Debugger and Profiling Walkthrough</a>
+  <ul class="collapse">
+  <li><a href="#sec-dbg-build" id="toc-sec-dbg-build" class="nav-link" data-scroll-target="#sec-dbg-build">Build a debug binary</a></li>
+  <li><a href="#sec-dbg-start" id="toc-sec-dbg-start" class="nav-link" data-scroll-target="#sec-dbg-start">Start a session and set breakpoints</a></li>
+  <li><a href="#sec-dbg-keys" id="toc-sec-dbg-keys" class="nav-link" data-scroll-target="#sec-dbg-keys">Stop 1: keys loaded</a>
+  <ul class="collapse">
+  <li><a href="#sec-dbg-downsize" id="toc-sec-dbg-downsize" class="nav-link" data-scroll-target="#sec-dbg-downsize">64-bit keys and the downsize bitmap</a></li>
+  </ul></li>
+  <li><a href="#sec-dbg-chm01" id="toc-sec-dbg-chm01" class="nav-link" data-scroll-target="#sec-dbg-chm01">Stop 2: the Chm01 driver</a></li>
+  <li><a href="#sec-dbg-peel" id="toc-sec-dbg-peel" class="nav-link" data-scroll-target="#sec-dbg-peel">Stop 3: peeling</a></li>
+  <li><a href="#sec-dbg-assign" id="toc-sec-dbg-assign" class="nav-link" data-scroll-target="#sec-dbg-assign">Stop 4: assignment</a></li>
+  <li><a href="#sec-dbg-table-info" id="toc-sec-dbg-table-info" class="nav-link" data-scroll-target="#sec-dbg-table-info">Stop 5: the solved table</a></li>
+  <li><a href="#sec-dbg-rawdog" id="toc-sec-dbg-rawdog" class="nav-link" data-scroll-target="#sec-dbg-rawdog">Watching a RawDog compile</a>
+  <ul class="collapse">
+  <li><a href="#sec-dbg-rawdog-read" id="toc-sec-dbg-rawdog-read" class="nav-link" data-scroll-target="#sec-dbg-rawdog-read">Reading the code</a></li>
+  <li><a href="#sec-dbg-rawdog-step" id="toc-sec-dbg-rawdog-step" class="nav-link" data-scroll-target="#sec-dbg-rawdog-step">Stepping into JIT code</a></li>
+  </ul></li>
+  <li><a href="#sec-dbg-troubleshoot" id="toc-sec-dbg-troubleshoot" class="nav-link" data-scroll-target="#sec-dbg-troubleshoot">If a breakpoint does not stop</a></li>
+  <li><a href="#sec-dbg-profiling" id="toc-sec-dbg-profiling" class="nav-link" data-scroll-target="#sec-dbg-profiling">Profiling lookups</a>
+  <ul class="collapse">
+  <li><a href="#sec-dbg-bench" id="toc-sec-dbg-bench" class="nav-link" data-scroll-target="#sec-dbg-bench"><code>perfecthash_benchmarks</code></a></li>
+  <li><a href="#sec-dbg-perf" id="toc-sec-dbg-perf" class="nav-link" data-scroll-target="#sec-dbg-perf">Hardware counters with <code>perf stat</code></a></li>
+  <li><a href="#sec-dbg-mca" id="toc-sec-dbg-mca" class="nav-link" data-scroll-target="#sec-dbg-mca">Static analysis with <code>llvm-mca</code></a></li>
+  <li><a href="#sec-dbg-ncu" id="toc-sec-dbg-ncu" class="nav-link" data-scroll-target="#sec-dbg-ncu">GPU memory traffic with <code>ncu</code></a></li>
+  <li><a href="#sec-dbg-record" id="toc-sec-dbg-record" class="nav-link" data-scroll-target="#sec-dbg-record">What to record with a measurement</a></li>
+  </ul></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../developer-guide/windows-etw/">Diagnostics &amp; Release Workflow</a></li><li class="breadcrumb-item"><a href="../../developer-guide/debugger-walkthrough/">Debugger &amp; Profiling Walkthrough</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/developer-guide/debugger-walkthrough/index.qmd">raw Quarto source</a> or read <a href="../../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-dev-debugger" class="level1">
+<h1>Debugger and Profiling Walkthrough</h1>
+<p>This chapter steps through one table build and one JIT compile in a debugger. It then lists the profiling recipes the project uses to measure lookups.</p>
+<p>The breakpoints follow the order of <a href="../../developer-guide/#sec-dev-trace">the end-to-end trace</a>. Read that section first if the routine names are new.</p>
+<section id="sec-dbg-build" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-build">Build a debug binary</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--preset</span> ninja-multi</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> <span class="at">--preset</span> ninja-debug</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The <code>ninja-multi</code> preset uses the Ninja Multi-Config generator. Debug binaries go to <code>build/bin/Debug/</code> and libraries to <code>build/lib/Debug/</code>. On Windows, open an x64 Native Tools prompt first, or open the folder in Visual Studio and select the same presets.</p>
+<p>The session below uses the fixture <code>keys/HologramWorld-31016.keys</code> and one solver thread. One thread makes the order of breakpoint hits repeatable.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> /tmp/ph-out</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="va">exe</span><span class="op">=</span>build/bin/Debug/PerfectHashCreate</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="va">args</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys /tmp/ph-out Chm01 MultiplyXorShiftMultiplyRX And 1"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The CLI takes absolute paths. The trailing <code>1</code> is the maximum solver concurrency.</p>
+<p>The default random generator is Philox with a fixed seed, so the run is repeatable. With this command, attempt 1 fails with a cycle and attempt 2 solves. The outputs shown below are from a Linux x86-64 Debug build. Addresses differ on your machine. Seeds and counts should not.</p>
+<p>The hash function matters for a debugging session. The same command with <code>MultiplyShiftRX</code> needs 31,913 attempts on this fixture, because the keys are clustered addresses. See <a href="../../developer-guide/solvers-and-locality/#sec-solvers-4cycles">equal-sum 4-cycles</a>.</p>
+</section>
+<section id="sec-dbg-start" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-start">Start a session and set breakpoints</h2>
+<p>Most of the code is in the shared library (<code>libPerfectHash.so</code>, <code>libPerfectHash.dylib</code> or <code>PerfectHash.dll</code>), which loads after the debugger starts the process. Set breakpoints by function name and let the debugger resolve them when the library loads.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">LLDB / GDB (Linux &amp; macOS)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">WinDbg / Visual Studio (Windows)</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<p>GDB:</p>
+<pre><code>$ gdb --args $exe $args
+(gdb) set breakpoint pending on
+(gdb) break PerfectHashKeysLoad
+(gdb) break CreatePerfectHashTableImplChm01
+(gdb) break GraphIsAcyclic16
+(gdb) break GraphIsAcyclic3
+(gdb) break GraphAssign16
+(gdb) break GraphAssign3
+(gdb) run</code></pre>
+<p>LLDB:</p>
+<pre><code>$ lldb -- $exe $args
+(lldb) breakpoint set --name PerfectHashKeysLoad
+(lldb) breakpoint set --name CreatePerfectHashTableImplChm01
+(lldb) breakpoint set --func-regex '^GraphIsAcyclic(3|16)$'
+(lldb) breakpoint set --func-regex '^GraphAssign(3|16)$'
+(lldb) run</code></pre>
+<p>LLDB keeps unresolved breakpoints pending without a setting. <code>breakpoint list</code> shows how many locations each one resolved to after the library loads.</p>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<p>WinDbg:</p>
+<pre><code>&gt; windbgx build\bin\Debug\PerfectHashCreate.exe ^
+    C:\src\perfecthash\keys\HologramWorld-31016.keys C:\Temp\ph-out ^
+    Chm01 MultiplyXorShiftMultiplyRX And 1
+0:000&gt; bu PerfectHash!PerfectHashKeysLoad
+0:000&gt; bu PerfectHash!CreatePerfectHashTableImplChm01
+0:000&gt; bu PerfectHash!GraphIsAcyclic16
+0:000&gt; bu PerfectHash!GraphIsAcyclic3
+0:000&gt; bu PerfectHash!GraphAssign16
+0:000&gt; bu PerfectHash!GraphAssign3
+0:000&gt; g</code></pre>
+<p><code>bu</code> sets a deferred breakpoint that resolves when <code>PerfectHash.dll</code> loads. Symbols come from <code>PerfectHash.pdb</code> beside the DLL.</p>
+<p>Visual Studio:</p>
+<ol type="1">
+<li>Open the repository folder and select the <code>ninja-multi</code> configure preset and the <code>ninja-debug</code> build preset.</li>
+<li>Choose <code>PerfectHashCreate.exe</code> as the startup item. Open <code>Debug &gt; Debug and Launch Settings</code> and add the command-line arguments to <code>args</code> in <code>launch.vs.json</code>.</li>
+<li>Open <code>Debug &gt; New Breakpoint &gt; Function Breakpoint</code> and enter each function name from the WinDbg list, without the module prefix.</li>
+<li>Press F5.</li>
+</ol>
+</div>
+</div>
+</div>
+<p>This key set has 31,016 keys. It qualifies for 16-bit assignments (at most 32,767 keys and 65,536 vertices), so the <code>16</code> variants are the ones that stop. Add <code>--DoNotTryUseHash16Impl</code> to the command line to run the <code>3</code> variants.</p>
+</section>
+<section id="sec-dbg-keys" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-keys">Stop 1: keys loaded</h2>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashKeysLoad.c#L65-L80" data-ph-code-blob="6f60b1c9a9f4944b" data-ph-code-path="src/PerfectHash/PerfectHashKeysLoad.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="65-80" data-ph-code-symbol="PerfectHashKeysLoad" data-ph-code-kind="function" title="PerfectHashKeysLoad · src/PerfectHash/PerfectHashKeysLoad.c:L65-L80 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashKeysLoad</code></a> is the <code>Load</code> method of the <code>Keys</code> component. Run to its return, then look at the object.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">LLDB / GDB (Linux &amp; macOS)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">WinDbg / Visual Studio (Windows)</a></li></ul>
+<div class="tab-content">
+<div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
+<pre><code>(gdb) finish
+Run till exit from #0  PerfectHashKeysLoad (Keys=0x55555558aa10, ...)
+Value returned is $1 = 0
+(gdb) print Keys-&gt;NumberOfKeys.QuadPart
+$2 = 31016
+(gdb) print Keys-&gt;KeySizeInBytes
+$3 = 4
+(gdb) x/4xw Keys-&gt;KeyArrayBaseAddress
+0x7ffff7f45000: 0x98000101      0x980002b7      0x980002bb      0x980002bf</code></pre>
+<pre><code>(lldb) thread step-out
+(lldb) frame variable Keys-&gt;NumberOfKeys.QuadPart Keys-&gt;KeySizeInBytes
+(lldb) memory read --size 4 --format x --count 8 Keys-&gt;KeyArrayBaseAddress</code></pre>
+</div>
+<div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
+<pre><code>0:000&gt; gu
+0:000&gt; ?? Keys-&gt;NumberOfKeys.QuadPart
+0:000&gt; ?? Keys-&gt;KeySizeInBytes
+0:000&gt; dd @@c++(Keys-&gt;KeyArrayBaseAddress) L8</code></pre>
+<p>In Visual Studio, press Shift+F11 to step out, then add <code>Keys</code> to a Watch window and expand it. Open <code>Debug &gt; Windows &gt; Memory</code> and enter <code>Keys-&gt;KeyArrayBaseAddress</code>.</p>
+</div>
+</div>
+</div>
+<p>After the step out you are in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashContextCreateStub.c#L22-L51" data-ph-code-blob="6e406dd81714ce01" data-ph-code-path="src/PerfectHash/PerfectHashContextCreateStub.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="22-51" data-ph-code-symbol="PerfectHashContextTableCreate" data-ph-code-kind="function" title="PerfectHashContextTableCreate · src/PerfectHash/PerfectHashContextCreateStub.c:L22-L51 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashContextTableCreate</code></a>, which has its own <code>Keys</code> local. The key array is a read-only mapping of the input file, and the keys are sorted.</p>
+<section id="sec-dbg-downsize" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-downsize">64-bit keys and the downsize bitmap</h3>
+<p>For 64-bit keys the loader looks for at most 32 bit positions that distinguish every key and extracts them. The mask of those positions is the <span class="ph-term-tip" data-ph-tip="downsize-bitmap">downsize bitmap</span>.</p>
+<p>Make a 64-bit key file whose keys differ only in scattered bits, and run with a key size of 8:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-</span> <span class="op">&lt;&lt;'PY'</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="st">import random, struct</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="st">r = random.Random(7)</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="st">mask = 0x00F0_0FF0_0000_FF00</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="st">keys = set()</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="st">while len(keys) &lt; 4096:</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="st">    v = r.getrandbits(64) &amp; mask</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="st">    keys.add(v | 0x4000_0000_0000_0001)</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="st">with open("/tmp/sparse64.keys", "wb") as f:</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="st">    f.write(struct.pack("&lt;4096Q", *sorted(keys)))</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="op">PY</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<pre><code>$ gdb --args $exe /tmp/sparse64.keys /tmp/ph-out Chm01 MultiplyShiftRX And 1 --KeySizeInBytes=8
+(gdb) set breakpoint pending on
+(gdb) break PerfectHashKeysLoadStats64
+(gdb) run
+(gdb) finish
+Value returned is $1 = 0
+(gdb) print/x Keys-&gt;DownsizeBitmap
+$2 = 0x40f00ff00000ff01
+(gdb) print Keys-&gt;Flags.DownsizingOccurred
+$3 = 1
+(gdb) x/4xg Keys-&gt;OriginalKeyArrayBaseAddress
+0x7ffff7f98000: 0x400000000000b601      0x4000002000000801
+0x7ffff7f98010: 0x4000002000006201      0x4000003000000b01
+(gdb) x/4xw Keys-&gt;KeyArrayBaseAddress
+0x55555558bb50: 0x0020016d      0x00200411      0x002004c5      0x00200617</code></pre>
+<p>After <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashKeysLoad.c#L1113-L1572" data-ph-code-blob="6f60b1c9a9f4944b" data-ph-code-path="src/PerfectHash/PerfectHashKeysLoad.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1113-1572" data-ph-code-symbol="PerfectHashKeysLoadStats64" data-ph-code-kind="function" title="PerfectHashKeysLoadStats64 · src/PerfectHash/PerfectHashKeysLoad.c:L1113-L1572 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashKeysLoadStats64</code></a> returns, <code>DownsizeBitmap</code> has at most 32 bits set. Here it has 22: the 20 varying bits plus the two constant bits that the script set in every key. The OR of all keys already fit in 32 bits, so the loader kept it as the mask. <code>OriginalKeyArrayBaseAddress</code> points at the 64-bit input and <code>KeyArrayBaseAddress</code> at the new 32-bit array. Each 32-bit key is the selected bits of its 64-bit key packed toward bit zero. The first key, <code>0x400000000000b601</code>, becomes <code>0x0020016d</code>.</p>
+<p>The extraction call is <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Downsize64.h#L273-L305" data-ph-code-blob="2516a3657c3cb24a" data-ph-code-path="src/PerfectHash/Downsize64.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="273-305" data-ph-code-symbol="PhDownsizeKeys64To32" data-ph-code-kind="function" title="PhDownsizeKeys64To32 · src/PerfectHash/Downsize64.h:L273-L305 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhDownsizeKeys64To32</code></a> in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Downsize64.h" data-ph-code-blob="2516a3657c3cb24a" data-ph-code-path="src/PerfectHash/Downsize64.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/Downsize64.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>Downsize64.h</code></a>. It can be inlined, so break on <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashKeysLoad.c#L1113-L1572" data-ph-code-blob="6f60b1c9a9f4944b" data-ph-code-path="src/PerfectHash/PerfectHashKeysLoad.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1113-1572" data-ph-code-symbol="PerfectHashKeysLoadStats64" data-ph-code-kind="function" title="PerfectHashKeysLoadStats64 · src/PerfectHash/PerfectHashKeysLoad.c:L1113-L1572 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashKeysLoadStats64</code></a> and step to the call. The table keeps its own copy of the mask in <code>Table-&gt;DownsizeBitmap</code>, which the generated code and the JIT read.</p>
+<p>In WinDbg use <code>?? Keys-&gt;DownsizeBitmap</code> and <code>dq @@c++(Keys-&gt;OriginalKeyArrayBaseAddress) L4</code>.</p>
+</section>
+</section>
+<section id="sec-dbg-chm01" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-chm01">Stop 2: the Chm01 driver</h2>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Chm01.c#L26-L1336" data-ph-code-blob="12f4503dab5728ae" data-ph-code-path="src/PerfectHash/Chm01.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="26-1336" data-ph-code-symbol="CreatePerfectHashTableImplChm01" data-ph-code-kind="function" title="CreatePerfectHashTableImplChm01 · src/PerfectHash/Chm01.c:L26-L1336 (@1c72f7ed) · Click to inspect in Code Viewer"><code>CreatePerfectHashTableImplChm01</code></a> runs on the main thread. It sizes the graph, creates the graph instances, submits them to the solver pool and waits.</p>
+<pre><code>(gdb) print Table-&gt;HashFunctionId
+(gdb) print Table-&gt;MaskFunctionId
+(gdb) next                           # repeat until PrepareGraphInfoChm01 has returned
+(gdb) print/x Table-&gt;IndexMask
+(gdb) print Table-&gt;HashShift</code></pre>
+<p>On Linux and macOS this is the version in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Chm01Compat.c" data-ph-code-blob="592387734cf3b9bf" data-ph-code-path="src/PerfectHash/Chm01Compat.c" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/Chm01Compat.c (@1c72f7ed) · Click to inspect in Code Viewer"><code>Chm01Compat.c</code></a>. On Windows it is <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Chm01.c" data-ph-code-blob="12f4503dab5728ae" data-ph-code-path="src/PerfectHash/Chm01.c" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/Chm01.c (@1c72f7ed) · Click to inspect in Code Viewer"><code>Chm01.c</code></a>. The body differs in how it creates thread pools and is otherwise the same sequence.</p>
+<p>When you continue from here, the next stop is on a different thread: a solver pool worker. <code>info threads</code> lists several dozen threads even at a concurrency of 1. Most are file work pool threads waiting for work. Only one runs the solver.</p>
+</section>
+<section id="sec-dbg-peel" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-peel">Stop 3: peeling</h2>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L928-L936" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="928-936" data-ph-code-symbol="GraphIsAcyclic16" data-ph-code-kind="function" title="GraphIsAcyclic16 · src/PerfectHash/GraphImpl3.cpp:L928-L936 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphIsAcyclic16</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L904-L912" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="904-912" data-ph-code-symbol="GraphIsAcyclic3" data-ph-code-kind="function" title="GraphIsAcyclic3 · src/PerfectHash/GraphImpl3.cpp:L904-L912 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphIsAcyclic3</code></a> runs once per attempt, after the keys have been hashed and added. Its single argument is the graph.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-3-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-1" role="tab" aria-controls="tabset-3-1" aria-selected="true" href="">LLDB / GDB (Linux &amp; macOS)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-3-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-2" role="tab" aria-controls="tabset-3-2" aria-selected="false" href="">WinDbg / Visual Studio (Windows)</a></li></ul>
+<div class="tab-content">
+<div id="tabset-3-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-3-1-tab">
+<pre><code>(gdb) print Graph-&gt;Attempt
+$1 = 1
+(gdb) print Graph-&gt;NumberOfKeys
+$2 = 31016
+(gdb) print Graph-&gt;NumberOfVertices
+$3 = 65536
+(gdb) print/x Graph-&gt;Seeds
+$4 = {0x4fb8349b, 0x64e0e8dd, 0x17060110, 0xf7f80ad9, 0x1e2ffc6b, 0x0, 0x0, 0x0}
+(gdb) print Graph-&gt;Vtbl-&gt;IsAcyclic
+$5 = (PGRAPH_IS_ACYCLIC) 0x7ffff7cafb9e &lt;GraphIsAcyclic16(PGRAPH)&gt;
+(gdb) finish
+Run till exit ...
+Value returned is $6 = -536607856
+(gdb) print/x $6
+$7 = 0xe0040390
+(gdb) print Graph-&gt;DeletedEdgeCount
+$8 = 31008
+(gdb) print Graph-&gt;OrderIndex
+$9 = 8</code></pre>
+<p><code>0xE0040390</code> is <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L4097" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="4097-4097" data-ph-code-symbol="PH_E_GRAPH_CYCLIC_FAILURE" data-ph-code-kind="macro" title="PH_E_GRAPH_CYCLIC_FAILURE · include/PerfectHash/PerfectHashErrors.h:L4097 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_GRAPH_CYCLIC_FAILURE</code></a>. Attempt 1 peeled 31,008 of 31,016 edges and left 8 on a cycle. Continue, and the breakpoint stops again with <code>Graph-&gt;Attempt</code> equal to 2.</p>
+<pre><code>(lldb) frame variable Graph-&gt;Attempt Graph-&gt;NumberOfKeys Graph-&gt;NumberOfVertices
+(lldb) frame variable --format x Graph-&gt;Seeds
+(lldb) thread step-out
+(lldb) thread info</code></pre>
+<p>LLDB prints the return value in the stop description after <code>thread step-out</code>.</p>
+</div>
+<div id="tabset-3-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-3-2-tab">
+<pre><code>0:005&gt; ?? Graph-&gt;Attempt
+0:005&gt; ?? Graph-&gt;NumberOfKeys
+0:005&gt; dx -r1 Graph-&gt;Seeds
+0:005&gt; gu
+0:005&gt; r eax
+0:005&gt; ?? Graph-&gt;DeletedEdgeCount</code></pre>
+<p>In Visual Studio, expand <code>Graph</code> in the Locals window. After Shift+F11 the Autos window shows the returned <code>HRESULT</code>.</p>
+</div>
+</div>
+</div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Return <code>S_OK</code> (0)</td>
+<td>The graph is acyclic. Assignment runs next.</td>
+</tr>
+<tr class="even">
+<td>Return <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L4097" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="4097-4097" data-ph-code-symbol="PH_E_GRAPH_CYCLIC_FAILURE" data-ph-code-kind="macro" title="PH_E_GRAPH_CYCLIC_FAILURE · include/PerfectHash/PerfectHashErrors.h:L4097 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_GRAPH_CYCLIC_FAILURE</code></a></td>
+<td>Edges remain. The loop draws new seeds and tries again. This is the usual outcome of an attempt and is not an error.</td>
+</tr>
+<tr class="odd">
+<td><code>Graph-&gt;DeletedEdgeCount</code></td>
+<td>Edges peeled. It equals <code>NumberOfKeys</code> on success.</td>
+</tr>
+<tr class="even">
+<td><code>Graph-&gt;OrderIndex</code></td>
+<td>Starts at <code>NumberOfKeys</code> and counts down as edges are peeled. Zero on success. On failure it is the number of edges left.</td>
+</tr>
+<tr class="odd">
+<td><code>Graph-&gt;Seeds</code></td>
+<td>The seeds for this attempt. <code>Seeds[0]</code> and <code>Seeds[1]</code> are odd unless normalization is off.</td>
+</tr>
+</tbody>
+</table>
+<p><code>Seeds</code>, <code>FirstSeed</code> and <code>Seed3Bytes</code> are views of the same storage. <code>Seed3Bytes</code> shows the four shift and rotation bytes of the third seed.</p>
+<p>To watch the peel itself, step into <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L456-L517" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="456-517" data-ph-code-symbol="GraphPeel" data-ph-code-kind="function" title="GraphPeel · src/PerfectHash/GraphImpl3.cpp:L456-L517 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphPeel</code></a> in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/GraphImpl3.cpp (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphImpl3.cpp</code></a>. The loop body is short: test for degree one, record the edge at <code>Order[--OrderIndex]</code>, clear the vertex, XOR the edge out of the neighbor.</p>
+<p>To skip failed attempts, disable the peel breakpoints and rely on the assignment breakpoints. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L964-L972" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="964-972" data-ph-code-symbol="GraphAssign16" data-ph-code-kind="function" title="GraphAssign16 · src/PerfectHash/GraphImpl3.cpp:L964-L972 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign16</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L940-L948" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="940-948" data-ph-code-symbol="GraphAssign3" data-ph-code-kind="function" title="GraphAssign3 · src/PerfectHash/GraphImpl3.cpp:L940-L948 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign3</code></a> run only for a graph that peeled completely.</p>
+</section>
+<section id="sec-dbg-assign" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-assign">Stop 4: assignment</h2>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L964-L972" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="964-972" data-ph-code-symbol="GraphAssign16" data-ph-code-kind="function" title="GraphAssign16 · src/PerfectHash/GraphImpl3.cpp:L964-L972 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign16</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L940-L948" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="940-948" data-ph-code-symbol="GraphAssign3" data-ph-code-kind="function" title="GraphAssign3 · src/PerfectHash/GraphImpl3.cpp:L940-L948 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign3</code></a> runs only after a successful peel. It fills <code>Assigned[]</code> so that each key’s two entries sum to its index.</p>
+<pre><code>(gdb) print Graph-&gt;Attempt
+$10 = 2
+(gdb) finish
+Value returned is $11 = 0
+(gdb) print Graph-&gt;Flags.IsAcyclic
+$12 = 1
+(gdb) x/8xh Graph-&gt;Assigned16         # 16-bit tables
+(gdb) x/8xw Graph-&gt;Assigned           # 32-bit tables</code></pre>
+<p>Check a key by hand. Take the key’s two vertices from the pairs array, add their entries, and mask. The result is the key’s position in the sorted key array:</p>
+<pre><code>(gdb) print (Graph-&gt;Assigned16[Graph-&gt;Vertex16Pairs[5].Vertex1] + \
+             Graph-&gt;Assigned16[Graph-&gt;Vertex16Pairs[5].Vertex2]) &amp; \
+             Graph-&gt;Context-&gt;Table-&gt;IndexMask
+$13 = 5</code></pre>
+<p>Run the expression before <code>finish</code> and it prints 0, because <code>Assigned16</code> has just been cleared.</p>
+<p><code>Assigned16</code> and <code>Vertex16Pairs</code> are the 16-bit members. The 32-bit members are <code>Assigned</code> and <code>VertexPairs</code>. Use <code>ptype Graph</code> (GDB), <code>image lookup -t _GRAPH</code> (LLDB) or <code>dt PerfectHash!_GRAPH</code> (WinDbg) to list every member for your build.</p>
+</section>
+<section id="sec-dbg-table-info" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-table-info">Stop 5: the solved table</h2>
+<p>The context holds the metadata that will be written to the <code>:Info</code> stream. It is filled in two steps. The shape fields are set before solving starts. The seeds and attempt counts are copied from the winning graph when the info stream is saved. Stay in the frame from Stop 4 and print it:</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-4-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-1" role="tab" aria-controls="tabset-4-1" aria-selected="true" href="">LLDB / GDB (Linux &amp; macOS)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-4-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-2" role="tab" aria-controls="tabset-4-2" aria-selected="false" href="">WinDbg / Visual Studio (Windows)</a></li></ul>
+<div class="tab-content">
+<div id="tabset-4-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-4-1-tab">
+<pre><code>(gdb) set print pretty on
+(gdb) print *Graph-&gt;Context-&gt;TableInfoOnDisk
+$14 = {
+  ...
+  SizeOfStruct = 248,
+  Flags = {{UsingAssigned16 = 1, UsingBipartite = 0, UsingFastRange = 0, ...}},
+  AlgorithmId = PerfectHashChm01AlgorithmId,
+  HashFunctionId = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
+  MaskFunctionId = PerfectHashAndMaskFunctionId,
+  KeySizeInBytes = 4,
+  OriginalKeySizeInBytes = 4,
+  NumberOfKeys = {QuadPart = 31016},
+  NumberOfTableElements = {QuadPart = 65536},
+  HashShift = 16,
+  IndexMask = 32767,
+  NumberOfSeeds = 5,
+  Seed1 = 0,
+  ...
+  AssignedElementSizeInBytes = 2,
+  NumberOfAttempts = 0,
+  ...
+}
+(gdb) break SaveTableInfoStreamChm01
+(gdb) continue
+(gdb) finish
+(gdb) print/x Context-&gt;Table-&gt;TableInfoOnDisk-&gt;Seed1
+$15 = 0x7efea947
+(gdb) print/x Context-&gt;Table-&gt;TableInfoOnDisk-&gt;Seed2
+$16 = 0xc649cf69
+(gdb) print Context-&gt;Table-&gt;TableInfoOnDisk-&gt;NumberOfAttempts
+$17 = 2</code></pre>
+<pre><code>(lldb) frame variable *Graph-&gt;Context-&gt;TableInfoOnDisk</code></pre>
+</div>
+<div id="tabset-4-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-4-2-tab">
+<pre><code>0:005&gt; dt PerfectHash!_TABLE_INFO_ON_DISK @@c++(Graph-&gt;Context-&gt;TableInfoOnDisk)
+0:005&gt; dx -r2 Graph-&gt;Context-&gt;TableInfoOnDisk</code></pre>
+<p>In Visual Studio, add <code>*Graph-&gt;Context-&gt;TableInfoOnDisk</code> to a Watch window.</p>
+</div>
+</div>
+</div>
+<p>Fields to check:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Expect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>NumberOfKeys</code>, <code>NumberOfTableElements</code></td>
+<td>The key count and the vertex count.</td>
+</tr>
+<tr class="even">
+<td><code>KeySizeInBytes</code>, <code>OriginalKeySizeInBytes</code></td>
+<td>4 and 8 for a downsized 64-bit table.</td>
+</tr>
+<tr class="odd">
+<td><code>HashFunctionId</code>, <code>MaskFunctionId</code>, <code>AlgorithmId</code></td>
+<td>The command-line choices.</td>
+</tr>
+<tr class="even">
+<td><code>HashShift</code>, <code>HashMask</code>, <code>IndexMask</code></td>
+<td>The reduction constants every lookup path uses.</td>
+</tr>
+<tr class="odd">
+<td><code>AssignedElementSizeInBytes</code></td>
+<td>2 or 4.</td>
+</tr>
+<tr class="even">
+<td><code>NumberOfSeeds</code>, <code>Seed1</code> to <code>Seed8</code></td>
+<td>The count is set before solving. The values are zero until the info stream is saved, and then equal the winning graph’s <code>Seeds</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Chm01FileWorkTableInfoStream.c#L28-L176" data-ph-code-blob="601c060094f4fe9f" data-ph-code-path="src/PerfectHash/Chm01FileWorkTableInfoStream.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="28-176" data-ph-code-symbol="SaveTableInfoStreamChm01" data-ph-code-kind="function" title="SaveTableInfoStreamChm01 · src/PerfectHash/Chm01FileWorkTableInfoStream.c:L28-L176 (@1c72f7ed) · Click to inspect in Code Viewer"><code>SaveTableInfoStreamChm01</code></a> runs on a file work thread. After it returns, <code>Context-&gt;Table-&gt;TableInfoOnDisk</code> points at a heap copy that the table owns from then on.</p>
+<p>The same values appear in the CSV row that <code>PerfectHashCreate</code> appends in the output directory, and in the header of every generated source file.</p>
+</section>
+<section id="sec-dbg-rawdog" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-rawdog">Watching a RawDog compile</h2>
+<p>The CLI does not JIT by default. Use the unit tests as the driver for an online table:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="va">exe</span><span class="op">=</span>build/bin/Debug/perfecthash_unit_tests</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="va">filter</span><span class="op">=</span>--gtest_filter=PerfectHashOnlineJitTests.CreateTable32AndIndex32</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Break where the public call enters and where RawDog starts emitting.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-5-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-5-1" role="tab" aria-controls="tabset-5-1" aria-selected="true" href="">LLDB / GDB (Linux &amp; macOS)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-5-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-5-2" role="tab" aria-controls="tabset-5-2" aria-selected="false" href="">WinDbg / Visual Studio (Windows)</a></li></ul>
+<div class="tab-content">
+<div id="tabset-5-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-5-1-tab">
+<pre><code>$ gdb --args $exe $filter
+(gdb) set breakpoint pending on
+(gdb) break PhOnlineJitCompileTableEx
+(gdb) break PerfectHashTableCompileJitRawDog
+(gdb) set disassembly-flavor intel
+(gdb) run
+(gdb) continue                       # now in PerfectHashTableCompileJitRawDog
+(gdb) finish
+Value returned is $1 = 0
+(gdb) print Table-&gt;Jit-&gt;Flags
+$2 = {{Valid = 1, BackendLlvm = 0, BackendRawDog = 1, Index32Compiled = 1, ...
+       Index32BatchCompiled = 1, ...}}
+(gdb) print Table-&gt;Jit-&gt;Index32Function
+$3 = (PVOID) 0x7ffff33ef000
+(gdb) x/13i Table-&gt;Jit-&gt;Index32Function</code></pre>
+<pre><code>$ lldb -- $exe $filter
+(lldb) breakpoint set --name PerfectHashTableCompileJitRawDog
+(lldb) run
+(lldb) thread step-out
+(lldb) frame variable Table-&gt;Jit-&gt;Index32Function
+(lldb) disassemble --start-address `Table-&gt;Jit-&gt;Index32Function` --count 24</code></pre>
+<p>The backticks make LLDB evaluate the expression and substitute the address.</p>
+</div>
+<div id="tabset-5-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-5-2-tab">
+<pre><code>0:000&gt; bu PerfectHash!PerfectHashTableCompileJitRawDog
+0:000&gt; g
+0:000&gt; gu
+0:000&gt; ?? Table-&gt;Jit-&gt;Index32Function
+0:000&gt; u @@c++(Table-&gt;Jit-&gt;Index32Function) L18</code></pre>
+<p>In Visual Studio, step out with Shift+F11, open <code>Debug &gt; Windows &gt; Disassembly</code>, and type <code>Table-&gt;Jit-&gt;Index32Function</code> in the Address box.</p>
+</div>
+</div>
+</div>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a> is a wrapper over <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L3328-L3595" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="3328-3595" data-ph-code-symbol="PhOnlineJitCompileTableEx" data-ph-code-kind="function" title="PhOnlineJitCompileTableEx · src/PerfectHash/PerfectHashOnlineJit.c:L3328-L3595 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTableEx</code></a>, so the second name catches both. The test compiles two hash functions, so each breakpoint stops twice.</p>
+<p>If you stop in a frame that has the public <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/rust/perfecthash-sys/src/lib.rs#L49-L52" data-ph-code-blob="671418d63f2ae7f3" data-ph-code-path="rust/perfecthash-sys/src/lib.rs" data-ph-code-rev="1c72f7ed" data-ph-code-lines="49-52" data-ph-code-symbol="PH_ONLINE_JIT_TABLE" data-ph-code-kind="struct" title="PH_ONLINE_JIT_TABLE · rust/perfecthash-sys/src/lib.rs:L49-L52 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_TABLE</code></a> and not the inner table, go through the wrapper: <code>Table-&gt;Table-&gt;Jit-&gt;Index32Function</code>.</p>
+<section id="sec-dbg-rawdog-read" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-rawdog-read">Reading the code</h3>
+<p>This is the scalar kernel from that session: <code>Mulshrolate2RX</code> with the <code>And</code> mask, eight keys, 16-bit assignments, System V calling convention. The key arrives in <code>edi</code> and the index returns in <code>eax</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode asm code-with-copy"><code class="sourceCode fasm"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef000:  endbr64</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef004:  movabs <span class="kw">r10</span><span class="op">,</span><span class="bn">0x5555558722b0</span>       <span class="co">; base of the assigned array</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef00e:  <span class="bu">imul</span>   <span class="kw">edx</span><span class="op">,</span><span class="kw">edi</span><span class="op">,</span><span class="bn">0xf2b0255b</span>       <span class="co">; Key * Seed2</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef014:  <span class="bu">imul</span>   <span class="kw">eax</span><span class="op">,</span><span class="kw">edi</span><span class="op">,</span><span class="bn">0x68fb7919</span>       <span class="co">; Key * Seed1</span></span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef01a:  <span class="bu">ror</span>    <span class="kw">edx</span><span class="op">,</span><span class="bn">0x19</span>                 <span class="co">; Seed3 byte 3</span></span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef01d:  <span class="bu">ror</span>    <span class="kw">eax</span><span class="op">,</span><span class="bn">0x1f</span>                 <span class="co">; Seed3 byte 2</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef020:  <span class="bu">shr</span>    <span class="kw">edx</span><span class="op">,</span><span class="bn">0x1c</span>                 <span class="co">; Seed3 byte 1</span></span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef023:  <span class="bu">shr</span>    <span class="kw">eax</span><span class="op">,</span><span class="bn">0x1c</span></span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef026:  <span class="bu">movzx</span>  <span class="kw">edx</span><span class="op">,</span><span class="dt">WORD</span> <span class="dt">PTR</span> <span class="op">[</span><span class="kw">r10</span><span class="op">+</span><span class="kw">rdx</span><span class="op">*</span><span class="dv">2</span><span class="op">]</span> <span class="co">; Assigned[Vertex2]</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef02b:  <span class="bu">movzx</span>  <span class="kw">eax</span><span class="op">,</span><span class="dt">WORD</span> <span class="dt">PTR</span> <span class="op">[</span><span class="kw">r10</span><span class="op">+</span><span class="kw">rax</span><span class="op">*</span><span class="dv">2</span><span class="op">]</span> <span class="co">; Assigned[Vertex1]</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef030:  <span class="bu">add</span>    <span class="kw">eax</span><span class="op">,</span><span class="kw">edx</span></span>
+<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef032:  <span class="bu">and</span>    <span class="kw">eax</span><span class="op">,</span><span class="bn">0x7</span>                  <span class="co">; IndexMask</span></span>
+<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a>0x7ffff33ef037:  <span class="cf">ret</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Compare the immediates with the table:</p>
+<pre><code>(gdb) print/x Table-&gt;TableInfoOnDisk-&gt;Seed1
+$4 = 0x68fb7919
+(gdb) print/x Table-&gt;TableInfoOnDisk-&gt;Seed2
+$5 = 0xf2b0255b
+(gdb) print/x Table-&gt;TableInfoOnDisk-&gt;Seed3
+$6 = 0x14191f1c
+(gdb) print/x Table-&gt;IndexMask
+$7 = 0x7</code></pre>
+<ul>
+<li>The two <code>imul</code> immediates are <code>Seed1</code> and <code>Seed2</code>.</li>
+<li><code>Seed3</code> is <code>0x14191f1c</code>. Its low byte, <code>0x1c</code>, is the final right shift. The next two bytes, <code>0x1f</code> and <code>0x19</code>, are the two rotation counts.</li>
+<li>The final <code>and</code> immediate is <code>IndexMask</code>.</li>
+<li>The <code>movabs</code> immediate is the base of the array the kernel reads. In this session it is not <code>Table-&gt;Assigned16</code> (<code>0x7ffff7fa6000</code>). The online path compiled against its own copy of the table data. <code>x/8xh</code> on both addresses shows the same contents.</li>
+</ul>
+<p>The online tests use the system random generator, so your seeds will differ from these. The relationships hold.</p>
+<p>If the immediates do not match the table, you are looking at code for a different table or at stale code after a recompile.</p>
+<p>The other kernels are in the same structure: <code>Index32x4Function</code>, <code>Index32x8Function</code>, <code>Index32x16Function</code>, the <code>Ptr</code> variants and <code>Index32BatchFunction</code>. A null pointer means that width was not compiled. <code>Flags.BackendRawDog</code> tells RawDog code from LLVM code.</p>
+<p>The table does not store the code’s byte length. Disassemble a fixed count and stop at the <code>ret</code>. The rest of the page is zero bytes, which x86-64 disassembles as <code>add BYTE PTR [rax],al</code>. Vector and batch kernels have several exits, so read until that padding starts.</p>
+<p>To see how one instruction is produced, break on the emitter: <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/ChmOnline01RawDogEmit.c#L2981-L3037" data-ph-code-blob="b652d4a6c3e72c69" data-ph-code-path="src/PerfectHash/ChmOnline01RawDogEmit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2981-3037" data-ph-code-symbol="RawDogEmitScalarIndex32" data-ph-code-kind="function" title="RawDogEmitScalarIndex32 · src/PerfectHash/ChmOnline01RawDogEmit.c:L2981-L3037 (@1c72f7ed) · Click to inspect in Code Viewer"><code>RawDogEmitScalarIndex32</code></a> in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/ChmOnline01RawDogEmit.c" data-ph-code-blob="b652d4a6c3e72c69" data-ph-code-path="src/PerfectHash/ChmOnline01RawDogEmit.c" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/ChmOnline01RawDogEmit.c (@1c72f7ed) · Click to inspect in Code Viewer"><code>ChmOnline01RawDogEmit.c</code></a>. There is one definition per architecture. Step through and watch <code>Buf.Length</code> grow as each <code>X64Emit*</code> or <code>A64Emit*</code> helper appends bytes.</p>
+</section>
+<section id="sec-dbg-rawdog-step" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-rawdog-step">Stepping into JIT code</h3>
+<p>JIT code has no symbols or line tables. Step by instruction:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Debugger</th>
+<th>Enter the call</th>
+<th>Step one instruction</th>
+<th>Show the next instruction</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>GDB</td>
+<td><code>stepi</code> at the <code>call</code></td>
+<td><code>stepi</code></td>
+<td><code>display/i $pc</code></td>
+</tr>
+<tr class="even">
+<td>LLDB</td>
+<td><code>thread step-inst</code></td>
+<td><code>si</code></td>
+<td><code>disassemble --pc --count 4</code></td>
+</tr>
+<tr class="odd">
+<td>WinDbg</td>
+<td><code>t</code></td>
+<td><code>t</code></td>
+<td><code>r</code></td>
+</tr>
+<tr class="even">
+<td>Visual Studio</td>
+<td>F11 in the Disassembly window</td>
+<td>F11</td>
+<td>The Disassembly window follows the instruction pointer.</td>
+</tr>
+</tbody>
+</table>
+<p>Set a breakpoint on the address directly to stop inside a kernel: <code>break *Table-&gt;Jit-&gt;Index32Function</code> in GDB, <code>breakpoint set --address</code> in LLDB, <code>bp @@c++(Table-&gt;Jit-&gt;Index32Function)</code> in WinDbg.</p>
+<p>For LLVM-compiled tables, set <code>PH_JIT_DUMP=/tmp/ph-jit</code> before running. Each compile writes <code>/tmp/ph-jit.ll</code> and <code>/tmp/ph-jit.s</code>.</p>
+</section>
+</section>
+<section id="sec-dbg-troubleshoot" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-troubleshoot">If a breakpoint does not stop</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Symptom</th>
+<th>Cause and fix</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>GDB says the function is not defined and does not ask to make it pending</td>
+<td>Run <code>set breakpoint pending on</code> first, or start the program with <code>starti</code> and set breakpoints after the library is mapped.</td>
+</tr>
+<tr class="even">
+<td>The breakpoint resolves and never hits</td>
+<td>The other width ran. Break on both <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L904-L912" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="904-912" data-ph-code-symbol="GraphIsAcyclic3" data-ph-code-kind="function" title="GraphIsAcyclic3 · src/PerfectHash/GraphImpl3.cpp:L904-L912 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphIsAcyclic3</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L928-L936" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="928-936" data-ph-code-symbol="GraphIsAcyclic16" data-ph-code-kind="function" title="GraphIsAcyclic16 · src/PerfectHash/GraphImpl3.cpp:L928-L936 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphIsAcyclic16</code></a>, or pass <code>--DoNotTryUseHash16Impl</code>. With <code>--GraphImpl=1</code> or <code>2</code> the routines are <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl1.c#L318-L328" data-ph-code-blob="b850c2af0141221c" data-ph-code-path="src/PerfectHash/GraphImpl1.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="318-328" data-ph-code-symbol="GraphIsAcyclic" data-ph-code-kind="function" title="GraphIsAcyclic · src/PerfectHash/GraphImpl1.c:L318-L328 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphIsAcyclic</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl1.c#L332-L414" data-ph-code-blob="b850c2af0141221c" data-ph-code-path="src/PerfectHash/GraphImpl1.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="332-414" data-ph-code-symbol="GraphAssign" data-ph-code-kind="function" title="GraphAssign · src/PerfectHash/GraphImpl1.c:L332-L414 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl2.c#L62-L184" data-ph-code-blob="3afd17c97e2f4fa9" data-ph-code-path="src/PerfectHash/GraphImpl2.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="62-184" data-ph-code-symbol="GraphAssign2" data-ph-code-kind="function" title="GraphAssign2 · src/PerfectHash/GraphImpl2.c:L62-L184 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign2</code></a>.</td>
+</tr>
+<tr class="odd">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphCoverage.cpp#L4619-L4627" data-ph-code-blob="7ae6eefc1abb4b48" data-ph-code-path="src/PerfectHash/GraphCoverage.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="4619-4627" data-ph-code-symbol="GraphRegisterSolved" data-ph-code-kind="function" title="GraphRegisterSolved · src/PerfectHash/GraphCoverage.cpp:L4619-L4627 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphRegisterSolved</code></a> never hits</td>
+<td>That routine runs only in a best-graph search. When the first solved graph wins, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Graph.c#L757-L1192" data-ph-code-blob="e3670c76980ffb2c" data-ph-code-path="src/PerfectHash/Graph.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="757-1192" data-ph-code-symbol="GraphSolve" data-ph-code-kind="function" title="GraphSolve · src/PerfectHash/Graph.c:L757-L1192 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphSolve</code></a> itself stops the search and queues the graph on the finished work list. Break on <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L964-L972" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="964-972" data-ph-code-symbol="GraphAssign16" data-ph-code-kind="function" title="GraphAssign16 · src/PerfectHash/GraphImpl3.cpp:L964-L972 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign16</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphImpl3.cpp#L940-L948" data-ph-code-blob="7688078e28c1dab0" data-ph-code-path="src/PerfectHash/GraphImpl3.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="940-948" data-ph-code-symbol="GraphAssign3" data-ph-code-kind="function" title="GraphAssign3 · src/PerfectHash/GraphImpl3.cpp:L940-L948 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphAssign3</code></a>.</td>
+</tr>
+<tr class="even">
+<td>GDB’s <code>rbreak</code> finds nothing</td>
+<td><code>rbreak</code> searches only the symbols already loaded. Run to <code>main</code> first, or use <code>break</code> with pending breakpoints.</td>
+</tr>
+<tr class="odd">
+<td><code>GraphIsAcyclic*</code> never hits on a CUDA build</td>
+<td>Chm02 uses <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/GraphCu.c#L3099-L3425" data-ph-code-blob="f305b4a2fb90228d" data-ph-code-path="src/PerfectHash/GraphCu.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="3099-3425" data-ph-code-symbol="GraphCuIsAcyclic" data-ph-code-kind="function" title="GraphCuIsAcyclic · src/PerfectHash/GraphCu.c:L3099-L3425 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GraphCuIsAcyclic</code></a>. The peel runs in a kernel and cannot be stepped from the host debugger.</td>
+</tr>
+<tr class="even">
+<td>The solve finishes before you can look</td>
+<td>Add <code>--MaxSolveAttempts=1</code>, or pass known seeds with <code>--Seeds</code>.</td>
+</tr>
+<tr class="odd">
+<td>Stops arrive on many threads in mixed order</td>
+<td>Use a concurrency of 1. In GDB, <code>set scheduler-locking step</code> keeps other threads from running while you step.</td>
+</tr>
+<tr class="even">
+<td>The process stops with <code>SIGTRAP</code> or a breakpoint exception you did not set</td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHash.h#L6127-L6133" data-ph-code-blob="6cb73316ec8027da" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="6127-6133" data-ph-code-symbol="PH_RAISE" data-ph-code-kind="macro" title="PH_RAISE · include/PerfectHash/PerfectHash.h:L6127-L6133 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_RAISE</code></a> executes a debug break before raising. Look at the backtrace: an invariant failed.</td>
+</tr>
+<tr class="odd">
+<td>Locals show <code>&lt;optimized out&gt;</code></td>
+<td>You are debugging a Release binary. Use <code>build/bin/Debug/</code>.</td>
+</tr>
+<tr class="even">
+<td>WinDbg resolves no symbols</td>
+<td>Run <code>.sympath+ C:\src\perfecthash\build\bin\Debug</code> and <code>.reload /f PerfectHash.dll</code>.</td>
+</tr>
+<tr class="odd">
+<td>A JIT breakpoint address is never reached</td>
+<td>The table was recompiled and the code moved. Read <code>Table-&gt;Jit-&gt;Index32Function</code> again after the compile returns.</td>
+</tr>
+<tr class="even">
+<td><code>RawDogEmit*</code> never hits on x86-64 for a vector width</td>
+<td>That kernel came from a prebuilt blob. Break on <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/ChmOnline01RawDog.c#L663-L696" data-ph-code-blob="6713a609db710778" data-ph-code-path="src/PerfectHash/ChmOnline01RawDog.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="663-696" data-ph-code-symbol="PatchRawDogSentinel" data-ph-code-kind="function" title="PatchRawDogSentinel · src/PerfectHash/ChmOnline01RawDog.c:L663-L696 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PatchRawDogSentinel</code></a>, or build with <code>-DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>To find the method a vtbl slot points at for one object, print the slot:</p>
+<pre><code>(gdb) print Graph-&gt;Vtbl-&gt;IsAcyclic
+$5 = (PGRAPH_IS_ACYCLIC) 0x7ffff7cafb9e &lt;GraphIsAcyclic16(PGRAPH)&gt;</code></pre>
+<p>In WinDbg, <code>dps @@c++(Graph-&gt;Vtbl) L14</code> lists every slot with its symbol. This is the fastest way to learn which implementation a graph selected. See <a href="../../developer-guide/nt-runtime-and-cnf/#sec-cnf-vtbl-patching">per-instance method tables</a>.</p>
+<p>On Windows, <a href="../../developer-guide/windows-etw/">ETW tracing</a> answers many of the same questions without stopping the process.</p>
+</section>
+<section id="sec-dbg-profiling" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dbg-profiling">Profiling lookups</h2>
+<p>A lookup takes a few nanoseconds. Measuring it takes care with core placement, counters and what the loop under test contains.</p>
+<section id="sec-dbg-bench" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-bench"><code>perfecthash_benchmarks</code></h3>
+<p>The target <code>perfecthash_benchmarks</code> (source <code>tests/PerfectHashBenchmarks.cpp</code>) builds a table online, compiles it, and times scalar, vector and batch lookups against <code>std::unordered_map</code> and <code>std::map</code> baselines.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> <span class="at">--preset</span> ninja-release <span class="at">--target</span> perfecthash_benchmarks</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="ex">build/bin/Release/perfecthash_benchmarks</span> <span class="at">--keys</span><span class="op">=</span>1000000 <span class="dt">\</span></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash</span><span class="op">=</span>MultiplyXorShiftMultiplyRX <span class="at">--fast-range</span> <span class="at">--pin-pcore</span> <span class="at">--ccd</span><span class="op">=</span>vcache</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Option</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--keys=N</code>, <code>--keys-file=PATH</code></td>
+<td>Random keys, or a key file.</td>
+</tr>
+<tr class="even">
+<td><code>--hash=&lt;name&gt;</code></td>
+<td>One of the six curated functions.</td>
+</tr>
+<tr class="odd">
+<td><code>--bipartite</code>, <code>--fast-range</code>, <code>--compact-pilot</code></td>
+<td>Table layout.</td>
+</tr>
+<tr class="even">
+<td><code>--jit-backend=</code> with <code>auto</code>, <code>llvm</code> or <code>rawdog</code>, <code>--jit-max-isa=...</code>, <code>--no-jit</code></td>
+<td>Backend and instruction-set cap.</td>
+</tr>
+<tr class="odd">
+<td><code>--compare-isa</code>, <code>--compare-backends</code></td>
+<td>Run every available width or backend on one table.</td>
+</tr>
+<tr class="even">
+<td><code>--index32x4</code>, <code>--index32x8</code>, <code>--index32x16</code>, <code>--index-batch</code>, <code>--prefetch-batch</code></td>
+<td>Which kernels to time.</td>
+</tr>
+<tr class="odd">
+<td><code>--pin-pcore</code></td>
+<td>Run lookups, JIT compilation and baselines on a dedicated worker pinned to a performance core. Hard affinity on Linux and Windows, a scheduling preference on macOS.</td>
+</tr>
+<tr class="even">
+<td><code>--pin-cpu=N</code></td>
+<td>Pin to a specific logical CPU. Mutually exclusive with <code>--pin-pcore</code>. Not supported on macOS.</td>
+</tr>
+<tr class="odd">
+<td><code>--ccd=</code> with <code>auto</code>, <code>vcache</code> or <code>freq</code></td>
+<td>On processors with asymmetric L3, choose the cache slice.</td>
+</tr>
+<tr class="even">
+<td><code>--keep-os-qos</code></td>
+<td>Leave the operating system’s scheduling class alone.</td>
+</tr>
+</tbody>
+</table>
+<p>Multi-worker table solves stay unpinned. Only the measured work moves to the pinned thread.</p>
+<p><code>--ccd</code> matters on AMD parts where one <span class="ph-term-tip" data-ph-tip="ccd-steering">core complex has stacked cache</span> and the other reaches a higher frequency. <code>auto</code> prefers the larger L3 slice for tables that exceed L2 and the faster slice otherwise. Run <code>vcache</code> and <code>freq</code> explicitly and report both when you publish numbers. See <a href="../../user-guide/cache-locality/#sec-asymmetric-l3-ccd">the crossover analysis</a>.</p>
+<p>Configure with <code>-DPERFECTHASH_ENABLE_GBENCH=ON</code> for Google Benchmark output. Pass <code>--gbench</code> and the usual <code>--benchmark_*</code> flags.</p>
+<p>The benchmark has no hardware-counter options. Use <code>perf</code> around it.</p>
+</section>
+<section id="sec-dbg-perf" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-perf">Hardware counters with <code>perf stat</code></h3>
+<p>Count only the measured interval. <code>perf stat</code> can start disabled and be enabled by the program through a control descriptor, which excludes table construction and warmup:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">taskset</span> <span class="at">-c</span> 12 perf stat <span class="at">-D</span> <span class="at">-1</span> <span class="at">--control</span><span class="op">=</span>fd:3,4 <span class="dt">\</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-e</span> cycles,instructions,branches,branch-misses <span class="dt">\</span></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-e</span> L1-dcache-loads,L1-dcache-load-misses,dTLB-load-misses <span class="dt">\</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--</span> bench/trace-bench <span class="at">--perf</span> <span class="at">--keys</span><span class="op">=</span>run/image.keys <span class="at">--trace</span><span class="op">=</span>run/trace.bin</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>examples/function-trace-bench/</code> implements the program side of that protocol and documents the full command. <code>-D -1</code> starts with counters off. The program writes <code>enable</code> and <code>disable</code> to descriptor 3 around the timed loop.</p>
+<p>Without program support, measure a long steady-state run and subtract a run with zero lookups.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Counter</th>
+<th>What it tells you</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>instructions</code> per lookup</td>
+<td>Should match the kernel’s instruction count. If it is higher, the loop overhead or a baseline is being measured.</td>
+</tr>
+<tr class="even">
+<td><code>cycles</code> per lookup</td>
+<td>Throughput. Compare with the <code>llvm-mca</code> estimate below to separate core cost from memory cost.</td>
+</tr>
+<tr class="odd">
+<td><code>L1-dcache-load-misses</code> per lookup</td>
+<td>Up to two for a CHM table. A locality search aims to lower it for your key order.</td>
+</tr>
+<tr class="even">
+<td><code>dTLB-load-misses</code> per lookup</td>
+<td>Rises sharply when a bank exceeds <span class="ph-term-tip" data-ph-tip="dtlb">DTLB</span> reach. See <a href="../../developer-guide/solvers-and-locality/#sec-solvers-page-cap">the page cap</a>.</td>
+</tr>
+<tr class="odd">
+<td><code>branch-misses</code></td>
+<td>Near zero for index-only lookups. A checked lookup adds one data-dependent branch.</td>
+</tr>
+</tbody>
+</table>
+<p>Pin the process (<code>taskset -c</code>), disable frequency scaling if you can, and alternate the order of the configurations you compare. On Linux, add <code>--no-inherit</code> when helper threads would pollute the counts.</p>
+</section>
+<section id="sec-dbg-mca" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-mca">Static analysis with <code>llvm-mca</code></h3>
+<p><code>llvm-mca</code> estimates the throughput and dependency-chain latency of a straight-line kernel from its assembly, with memory assumed to hit L1. The difference between its cycles and measured cycles is memory and front-end cost.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="va">PH_JIT_DUMP</span><span class="op">=</span>/tmp/msr <span class="ex">build/bin/Release/perfecthash_benchmarks</span> <span class="at">--jit-backend</span><span class="op">=</span>llvm <span class="at">--keys</span><span class="op">=</span>100000</span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="ex">llvm-mca</span> <span class="at">-mcpu</span><span class="op">=</span>znver4 <span class="at">-iterations</span><span class="op">=</span>1000 <span class="at">-timeline</span> /tmp/msr.s</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For RawDog code, dump the disassembly from the debugger (<code>x/24i</code> with GDB’s <code>set disassembly-flavor intel</code>, or <code>disassemble</code> in LLDB), save it to a <code>.s</code> file, and wrap the kernel in <code># LLVM-MCA-BEGIN</code> and <code># LLVM-MCA-END</code> comments.</p>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/scripts/llvm_mca_driver.py" data-ph-code-blob="ede11adfb9b95541" data-ph-code-path="scripts/llvm_mca_driver.py" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="scripts/llvm_mca_driver.py (@1c72f7ed) · Click to inspect in Code Viewer"><code>scripts/llvm_mca_driver.py</code></a> automates the marker insertion and output capture for saved dumps:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> scripts/llvm_mca_driver.py <span class="at">--input</span> dump.intel.s <span class="at">--function</span> Index32 <span class="dt">\</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--mcpu</span> znver4 <span class="at">--iterations</span> 1000 <span class="at">--output-dir</span> mca-out</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The driver was written for Windows. It looks for <code>llvm-mca.exe</code>, and its default triple is <code>x86_64-pc-windows-msvc</code>. On Linux, pass <code>--llvm-bin</code> and <code>--mtriple x86_64-unknown-linux-gnu</code>, or call <code>llvm-mca</code> directly as above. Its <code>--preset</code> names refer to dump files that are not all present in the repository.</p>
+<p>Read two numbers from the report: <code>Block RThroughput</code>, the <span class="ph-term-tip" data-ph-tip="reciprocal-throughput">reciprocal throughput</span> in cycles per iteration when iterations are independent, and the length of the <span class="ph-term-tip" data-ph-tip="dependent-chain">dependent chain</span> in the timeline, which bounds latency when each lookup’s key depends on the previous result.</p>
+</section>
+<section id="sec-dbg-ncu" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-ncu">GPU memory traffic with <code>ncu</code></h3>
+<p>On a GPU, lookup cost is dominated by DRAM sectors read. Nsight Compute reports bytes, and bytes divided by 32 is sectors:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ncu</span> <span class="at">--profile-from-start</span> off <span class="at">--cache-control</span> none <span class="at">--clock-control</span> none <span class="dt">\</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--metrics</span> dram__bytes_op_read.sum,dram__bytes_op_write.sum <span class="dt">\</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>    ./bench <span class="at">--keys</span><span class="op">=</span>10000000</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>examples/cpp-cuda-rawdog-ptx-star-join/</code> has the full command and a benchmark that starts profiling around the timed kernel. <code>--profile-from-start off</code> leaves the program in control of the profiled range. <code>--cache-control none</code> keeps <code>ncu</code> from flushing caches between kernels, which would hide the effect you are measuring.</p>
+<p>Divide <code>dram__bytes_op_read.sum</code> by the number of lookups. For random keys on a table larger than L2, expect about two <span class="ph-term-tip" data-ph-tip="32b-sector">32-byte sectors</span> per CHM lookup. A sector-locality search or an asymmetric layout that keeps Bank 1 in L2 lowers it. A value far above two means something else in the kernel reads memory, such as a key verification load.</p>
+<p>When you run GPU profiles on a shared workstation, pin the process to one compute device with <code>CUDA_VISIBLE_DEVICES</code> and run one profile at a time. <code>ncu</code> serializes kernels and holds driver locks while it collects.</p>
+</section>
+<section id="sec-dbg-record" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dbg-record">What to record with a measurement</h3>
+<ul>
+<li>CPU or GPU model, core pinning, <code>--ccd</code> choice, page size and whether huge pages backed the table.</li>
+<li>Table size in bytes, element width, layout and hash function.</li>
+<li>Key order of the probe stream: sorted, shuffled, or a trace.</li>
+<li>Whether the timed loop was scalar, vector or batch, and whether batch prefetch was on.</li>
+<li>The winning seeds, so the exact table can be rebuilt.</li>
+</ul>
+
+
+</section>
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../../developer-guide/windows-etw/" class="pagination-link" aria-label="Windows ETW (xperf, logman &amp; WPA)">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Windows ETW (xperf, logman &amp; WPA)</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../../developer-guide/testing-and-release/" class="pagination-link" aria-label="Devtools (ph dev/docs), Testing &amp; Releases">
+        <span class="nav-page-text">Devtools (ph dev/docs), Testing &amp; Releases</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../../api/">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../faqs/">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../glossary/">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../advisor/">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/">
+<p>Benchmarks &amp; SOTA</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../demo/">
+<p>Live Demo</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../research/">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../blog/">
+<p>Blog</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

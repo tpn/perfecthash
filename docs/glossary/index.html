@@ -1,0 +1,1682 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Glossary &amp; Notation – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-db911c8684c219468c0cdcfa5446285e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-3c47f7504a3d13ba495af140925b3cbf.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": true,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "Search docs…",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<link rel="icon" href="../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../assets/icon-512.png">
+<script src="../assets/bitplane.js"></script>
+<script src="../assets/aurora.js" defer=""></script>
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+<script src="../assets/ph-image-lightbox.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/bitplane-fonts.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../assets/aurora.css">
+<meta property="og:title" content="Glossary &amp; Notation">
+<meta property="og:description" content="">
+<meta property="og:site_name" content="PerfectHash">
+<meta name="twitter:title" content="Glossary &amp; Notation">
+<meta name="twitter:description" content="">
+<meta name="twitter:card" content="summary">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/glossary/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../assets/ph-code-viewer.css" />
+<script src="../assets/ph-code-viewer.js" data-ph-code-root="../assets/code-viewer" defer></script>
+</head>
+
+<body class="floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../" class="navbar-brand navbar-brand-logo">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install/"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../user-guide/when-to-use/"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../examples/"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../developer-guide/"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs/"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor/"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmarks/"> 
+<span class="menu-text">Benchmarks</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../blog/"> 
+<span class="menu-text">Blog</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../glossary/" aria-current="page"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../demo/"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#glossary-notation" id="toc-glossary-notation" class="nav-link active" data-scroll-target="#glossary-notation">Glossary &amp; Notation</a>
+  <ul class="collapse">
+  <li><a href="#benchmarking-amortization-metrics" id="toc-benchmarking-amortization-metrics" class="nav-link" data-scroll-target="#benchmarking-amortization-metrics">Benchmarking &amp; Lookup Contracts</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-contracts" id="toc-sec-glossary-contracts" class="nav-link" data-scroll-target="#sec-glossary-contracts">Lookup Contracts <code>C0</code> to <code>C3</code></a></li>
+  <li><a href="#sec-glossary-k-star" id="toc-sec-glossary-k-star" class="nav-link" data-scroll-target="#sec-glossary-k-star"><code>K</code> and <code>K*</code> (Break-Even Pass Count)</a></li>
+  <li><a href="#sec-glossary-bpk" id="toc-sec-glossary-bpk" class="nav-link" data-scroll-target="#sec-glossary-bpk"><code>bpk</code> (Bits Per Key)</a></li>
+  <li><a href="#sec-glossary-throughput-latency" id="toc-sec-glossary-throughput-latency" class="nav-link" data-scroll-target="#sec-glossary-throughput-latency">Batch Throughput vs.&nbsp;Dependent-Chain Latency</a></li>
+  <li><a href="#sec-glossary-ii" id="toc-sec-glossary-ii" class="nav-link" data-scroll-target="#sec-glossary-ii"><code>II</code> (Initiation Interval)</a></li>
+  <li><a href="#sec-glossary-mlp" id="toc-sec-glossary-mlp" class="nav-link" data-scroll-target="#sec-glossary-mlp">MLP &amp; Software Prefetch Ring (<code>D16</code> / <code>D32</code>)</a></li>
+  <li><a href="#sec-glossary-aos-soa" id="toc-sec-glossary-aos-soa" class="nav-link" data-scroll-target="#sec-glossary-aos-soa"><code>AoS</code> vs.&nbsp;<code>SoA</code> (Array of Structures vs.&nbsp;Structure of Arrays)</a></li>
+  </ul></li>
+  <li><a href="#perfect-hashing-graph-layouts" id="toc-perfect-hashing-graph-layouts" class="nav-link" data-scroll-target="#perfect-hashing-graph-layouts">Graph &amp; MPHF Algorithms</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-mphf" id="toc-sec-glossary-mphf" class="nav-link" data-scroll-target="#sec-glossary-mphf">PHF vs.&nbsp;MPHF (Perfect vs.&nbsp;Minimal Perfect Hash Function)</a></li>
+  <li><a href="#sec-glossary-order-preserving" id="toc-sec-glossary-order-preserving" class="nav-link" data-scroll-target="#sec-glossary-order-preserving">Order-Preserving MPHF vs.&nbsp;Arbitrary-Order MPHF (<code>Perm[]</code>)</a></li>
+  <li><a href="#sec-glossary-chm" id="toc-sec-glossary-chm" class="nav-link" data-scroll-target="#sec-glossary-chm">CHM (<code>Chm01</code> and <code>Chm02</code>) &amp; Graph Peeling</a></li>
+  <li><a href="#sec-glossary-peeling" id="toc-sec-glossary-peeling" class="nav-link" data-scroll-target="#sec-glossary-peeling">Peeling &amp; the 2-Core</a></li>
+  <li><a href="#sec-glossary-graphimpl" id="toc-sec-glossary-graphimpl" class="nav-link" data-scroll-target="#sec-glossary-graphimpl"><code>GraphImpl1</code>, <code>GraphImpl2</code> &amp; <code>GraphImpl3</code></a></li>
+  <li><a href="#sec-glossary-xor-peeling" id="toc-sec-glossary-xor-peeling" class="nav-link" data-scroll-target="#sec-glossary-xor-peeling">Packed XOR-Edge Peeling</a></li>
+  <li><a href="#sec-glossary-classic-pow2" id="toc-sec-glossary-classic-pow2" class="nav-link" data-scroll-target="#sec-glossary-classic-pow2">Classic Power-of-Two (<code>And</code>) Layout</a></li>
+  <li><a href="#sec-glossary-bipartite" id="toc-sec-glossary-bipartite" class="nav-link" data-scroll-target="#sec-glossary-bipartite">Bipartite 2-Graph (<code>--UseBipartiteGraph</code>)</a></li>
+  <li><a href="#sec-glossary-fastrange" id="toc-sec-glossary-fastrange" class="nav-link" data-scroll-target="#sec-glossary-fastrange">FastRange (<code>--UseFastRange</code>)</a></li>
+  <li><a href="#sec-glossary-asymmetric-fastrange" id="toc-sec-glossary-asymmetric-fastrange" class="nav-link" data-scroll-target="#sec-glossary-asymmetric-fastrange">Asymmetric Bipartite FastRange &amp; Cold-Leg-First (<code>Assigned2Base</code>)</a></li>
+  <li><a href="#sec-glossary-assigned16" id="toc-sec-glossary-assigned16" class="nav-link" data-scroll-target="#sec-glossary-assigned16"><code>Assigned16</code> (<code>Hash16</code>) vs.&nbsp;<code>Assigned32</code></a></li>
+  <li><a href="#sec-glossary-compact-pilot" id="toc-sec-glossary-compact-pilot" class="nav-link" data-scroll-target="#sec-glossary-compact-pilot"><code>CompactPilot</code> (<code>PilotMphf</code>)</a></li>
+  </ul></li>
+  <li><a href="#sec-glossary-key-algebra" id="toc-sec-glossary-key-algebra" class="nav-link" data-scroll-target="#sec-glossary-key-algebra">Key Projection &amp; Seed Algebra</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-downsizing" id="toc-sec-glossary-downsizing" class="nav-link" data-scroll-target="#sec-glossary-downsizing">Injective Downsizing &amp; Projection Alias (<code>PEXT</code>, <code>PhDownsizeKeys128</code>)</a></li>
+  <li><a href="#sec-glossary-downsize-bitmap" id="toc-sec-glossary-downsize-bitmap" class="nav-link" data-scroll-target="#sec-glossary-downsize-bitmap"><code>DownsizeBitmap</code></a></li>
+  <li><a href="#sec-glossary-pext" id="toc-sec-glossary-pext" class="nav-link" data-scroll-target="#sec-glossary-pext"><code>PEXT</code> (Parallel Bit Extract)</a></li>
+  <li><a href="#sec-glossary-fold128" id="toc-sec-glossary-fold128" class="nav-link" data-scroll-target="#sec-glossary-fold128"><code>PhFoldKey128</code> (Seeded 128-Bit Fold)</a></li>
+  <li><a href="#sec-glossary-odd-seeds" id="toc-sec-glossary-odd-seeds" class="nav-link" data-scroll-target="#sec-glossary-odd-seeds">Odd-Seed Rule</a></li>
+  <li><a href="#sec-glossary-equal-sum" id="toc-sec-glossary-equal-sum" class="nav-link" data-scroll-target="#sec-glossary-equal-sum">Equal-Sum <code>1/B^2</code> Collision</a></li>
+  <li><a href="#sec-glossary-curated-hashes" id="toc-sec-glossary-curated-hashes" class="nav-link" data-scroll-target="#sec-glossary-curated-hashes">Curated Hash Functions</a></li>
+  <li><a href="#sec-glossary-philox" id="toc-sec-glossary-philox" class="nav-link" data-scroll-target="#sec-glossary-philox"><code>Philox43210</code></a></li>
+  <li><a href="#sec-glossary-pilot-aes" id="toc-sec-glossary-pilot-aes" class="nav-link" data-scroll-target="#sec-glossary-pilot-aes">Pre-Whitened 2-Round Hardware AES (<code>PILOT_AES</code>, <code>PH_STRING_CREATE_FLAG_AES</code>)</a></li>
+  </ul></li>
+  <li><a href="#sec-glossary-cache-locality" id="toc-sec-glossary-cache-locality" class="nav-link" data-scroll-target="#sec-glossary-cache-locality">Cache, TLB &amp; Processor Locality</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-locality" id="toc-sec-glossary-locality" class="nav-link" data-scroll-target="#sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</a></li>
+  <li><a href="#sec-glossary-w256-p256" id="toc-sec-glossary-w256-p256" class="nav-link" data-scroll-target="#sec-glossary-w256-p256"><code>W256</code> &amp; <code>P256</code> (Sliding-Window Endpoint Lines &amp; Pages)</a></li>
+  <li><a href="#sec-glossary-color-shift" id="toc-sec-glossary-color-shift" class="nav-link" data-scroll-target="#sec-glossary-color-shift">Zero-Read Blindness &amp; <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> Color-Shift Invariance</a></li>
+  <li><a href="#sec-glossary-utag" id="toc-sec-glossary-utag" class="nav-link" data-scroll-target="#sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</a></li>
+  <li><a href="#sec-glossary-va-ring" id="toc-sec-glossary-va-ring" class="nav-link" data-scroll-target="#sec-glossary-va-ring">17-Page Co-Prime JIT Virtual-Address Ring</a></li>
+  <li><a href="#sec-glossary-tune-best-graph" id="toc-sec-glossary-tune-best-graph" class="nav-link" data-scroll-target="#sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</a></li>
+  <li><a href="#sec-glossary-x3d-ccd" id="toc-sec-glossary-x3d-ccd" class="nav-link" data-scroll-target="#sec-glossary-x3d-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) Dual-CCD Steering (<code>--ccd=auto|vcache|freq</code>)</a></li>
+  <li><a href="#sec-glossary-dtlb-reach" id="toc-sec-glossary-dtlb-reach" class="nav-link" data-scroll-target="#sec-glossary-dtlb-reach">DTLB Reach</a></li>
+  <li><a href="#sec-glossary-large-pages" id="toc-sec-glossary-large-pages" class="nav-link" data-scroll-target="#sec-glossary-large-pages">Large-Page &amp; Linux THP Lookup Table Backing (<code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code>)</a></li>
+  </ul></li>
+  <li><a href="#membership-projection-runtimes" id="toc-membership-projection-runtimes" class="nav-link" data-scroll-target="#membership-projection-runtimes">Runtimes, Codegen &amp; Containers</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-membership" id="toc-sec-glossary-membership" class="nav-link" data-scroll-target="#sec-glossary-membership">Unchecked (Pure) Lookup vs.&nbsp;Checked (Exact Membership)</a></li>
+  <li><a href="#sec-glossary-tag8" id="toc-sec-glossary-tag8" class="nav-link" data-scroll-target="#sec-glossary-tag8"><code>Tag8</code> (<code>PH_ONLINE_JIT_TAG8</code>)</a></li>
+  <li><a href="#sec-glossary-rawdog" id="toc-sec-glossary-rawdog" class="nav-link" data-scroll-target="#sec-glossary-rawdog"><code>RawDog</code> JIT vs.&nbsp;LLVM JIT vs.&nbsp;AOT</a></li>
+  <li><a href="#sec-glossary-device-view" id="toc-sec-glossary-device-view" class="nav-link" data-scroll-target="#sec-glossary-device-view"><code>DeviceView</code> (<code>static_mphf_ref</code>) &amp; Shared-Memory Staging (<code>SMEM</code>)</a></li>
+  <li><a href="#sec-glossary-pht1" id="toc-sec-glossary-pht1" class="nav-link" data-scroll-target="#sec-glossary-pht1"><code>.pht1</code> &amp; <code>:Info</code></a></li>
+  <li><a href="#sec-glossary-phwasm1" id="toc-sec-glossary-phwasm1" class="nav-link" data-scroll-target="#sec-glossary-phwasm1"><code>.phwasm1</code></a></li>
+  <li><a href="#sec-glossary-phdict" id="toc-sec-glossary-phdict" class="nav-link" data-scroll-target="#sec-glossary-phdict"><code>PhDict</code></a></li>
+  <li><a href="#sec-glossary-phstring" id="toc-sec-glossary-phstring" class="nav-link" data-scroll-target="#sec-glossary-phstring"><code>PhString</code> &amp; <code>PhPrefix</code></a></li>
+  <li><a href="#sec-glossary-guardcf" id="toc-sec-glossary-guardcf" class="nav-link" data-scroll-target="#sec-glossary-guardcf"><code>GuardCF</code> RVA</a></li>
+  </ul></li>
+  <li><a href="#sec-glossary-nt" id="toc-sec-glossary-nt" class="nav-link" data-scroll-target="#sec-glossary-nt">NT, Cutler &amp; Windows Diagnostics</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-cutler-normal-form" id="toc-sec-glossary-cutler-normal-form" class="nav-link" data-scroll-target="#sec-glossary-cutler-normal-form">Cutler Normal Form</a></li>
+  <li><a href="#sec-glossary-hresult" id="toc-sec-glossary-hresult" class="nav-link" data-scroll-target="#sec-glossary-hresult"><code>HRESULT</code> &amp; <code>FACILITY_ITF</code></a></li>
+  <li><a href="#sec-glossary-sal" id="toc-sec-glossary-sal" class="nav-link" data-scroll-target="#sec-glossary-sal">SAL (Source Annotation Language)</a></li>
+  <li><a href="#sec-glossary-vtbl" id="toc-sec-glossary-vtbl" class="nav-link" data-scroll-target="#sec-glossary-vtbl">COM-Style <code>Vtbl</code></a></li>
+  <li><a href="#sec-glossary-compat" id="toc-sec-glossary-compat" class="nav-link" data-scroll-target="#sec-glossary-compat"><code>PerfectHashCompat</code></a></li>
+  <li><a href="#sec-glossary-etw" id="toc-sec-glossary-etw" class="nav-link" data-scroll-target="#sec-glossary-etw"><code>ETW</code> &amp; <code>ActivityId</code></a></li>
+  <li><a href="#sec-glossary-xperf-wpa" id="toc-sec-glossary-xperf-wpa" class="nav-link" data-scroll-target="#sec-glossary-xperf-wpa"><code>xperf</code> &amp; WPA</a></li>
+  </ul></li>
+  <li><a href="#networking-ebpf-linux-kernel-data-plane-terms" id="toc-networking-ebpf-linux-kernel-data-plane-terms" class="nav-link" data-scroll-target="#networking-ebpf-linux-kernel-data-plane-terms">Networking, eBPF &amp; Linux Kernel Data-Plane Terms</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-xdp" id="toc-sec-glossary-xdp" class="nav-link" data-scroll-target="#sec-glossary-xdp"><code>XDP</code> (eXpress Data Path) &amp; Verdicts</a></li>
+  <li><a href="#sec-glossary-ebpf" id="toc-sec-glossary-ebpf" class="nav-link" data-scroll-target="#sec-glossary-ebpf"><code>BPF</code> / <code>eBPF</code> (Extended Berkeley Packet Filter) &amp; the Kernel Verifier</a></li>
+  <li><a href="#sec-glossary-ubpf" id="toc-sec-glossary-ubpf" class="nav-link" data-scroll-target="#sec-glossary-ubpf"><code>uBPF</code> &amp; <code>BPF_PROG_TEST_RUN</code></a></li>
+  <li><a href="#sec-glossary-bpf-maps" id="toc-sec-glossary-bpf-maps" class="nav-link" data-scroll-target="#sec-glossary-bpf-maps">BPF Maps (<code>ARRAY</code>, <code>PERCPU_ARRAY</code>, <code>HASH</code>, <code>LRU_HASH</code>, <code>LPM_TRIE</code>)</a></li>
+  <li><a href="#sec-glossary-rcu-swap" id="toc-sec-glossary-rcu-swap" class="nav-link" data-scroll-target="#sec-glossary-rcu-swap"><code>ARRAY_OF_MAPS</code>, <code>BPF_MAP_FREEZE</code>, &amp; <code>RCU</code> (Read-Copy-Update) Hot-Swap</a></li>
+  <li><a href="#sec-glossary-vlan-5tuple" id="toc-sec-glossary-vlan-5tuple" class="nav-link" data-scroll-target="#sec-glossary-vlan-5tuple"><code>VLAN</code> &amp; Double-VLAN (<code>802.1Q</code> / <code>802.1ad</code> QinQ), <code>5-Tuple</code>, &amp; <code>veth</code></a></li>
+  <li><a href="#sec-glossary-cidr-lpm" id="toc-sec-glossary-cidr-lpm" class="nav-link" data-scroll-target="#sec-glossary-cidr-lpm"><code>CIDR</code>, <code>LPM</code>, <code>RIB</code>, <code>FIB</code>, <code>TCAM</code>, <code>RSS</code>, &amp; <code>Mpps</code></a></li>
+  </ul></li>
+  <li><a href="#sota-alternative-data-structures-referenced-in-guides" id="toc-sota-alternative-data-structures-referenced-in-guides" class="nav-link" data-scroll-target="#sota-alternative-data-structures-referenced-in-guides">Alternative Data Structures Referenced in Guides</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-swisstable" id="toc-sec-glossary-swisstable" class="nav-link" data-scroll-target="#sec-glossary-swisstable">SwissTable</a></li>
+  <li><a href="#sec-glossary-robin-hood" id="toc-sec-glossary-robin-hood" class="nav-link" data-scroll-target="#sec-glossary-robin-hood">Robin Hood Hashing</a></li>
+  <li><a href="#sec-glossary-cuco" id="toc-sec-glossary-cuco" class="nav-link" data-scroll-target="#sec-glossary-cuco"><code>cuCollections</code> (<code>cuco</code>)</a></li>
+  <li><a href="#sec-glossary-multibit-tries" id="toc-sec-glossary-multibit-tries" class="nav-link" data-scroll-target="#sec-glossary-multibit-tries">Multibit Tries</a></li>
+  <li><a href="#sec-glossary-morton-trees" id="toc-sec-glossary-morton-trees" class="nav-link" data-scroll-target="#sec-glossary-morton-trees">Sparse Morton Brick Trees</a></li>
+  <li><a href="#sec-glossary-spss" id="toc-sec-glossary-spss" class="nav-link" data-scroll-target="#sec-glossary-spss">Spectrum-Preserving String Sets (SPSS)</a></li>
+  <li><a href="#sec-glossary-peer-mphfs" id="toc-sec-glossary-peer-mphfs" class="nav-link" data-scroll-target="#sec-glossary-peer-mphfs">Peer CPU MPHFs</a></li>
+  <li><a href="#sec-glossary-static-filters" id="toc-sec-glossary-static-filters" class="nav-link" data-scroll-target="#sec-glossary-static-filters">Binary Fuse, Xor &amp; Ribbon Filters</a></li>
+  </ul></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar zindex-bottom">
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/glossary/index.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="glossary-notation" class="level1" data-ph-filter-root="glossary">
+<h1>Glossary &amp; Notation</h1>
+<p>Definitions for the terms, symbols and acronyms used across the PerfectHash documentation and the <a href="../advisor/">Configuration Advisor</a>. Every entry has a permanent anchor. Type in the box to filter, then share the URL: <code>/glossary/?q=fastrange</code> opens with the same filter. For the reasons behind the design, see the <a href="../faqs/">FAQs</a>.</p>
+<div class="ph-filter-bar" role="search" aria-label="Filter glossary">
+  <input type="search" data-ph-filter-query="" placeholder="Filter terms, for example: fastrange, uTag, HRESULT, XDP" aria-label="Filter terms by text" autocomplete="off" spellcheck="false">
+  <select data-ph-filter-field="group" aria-label="Filter by topic">
+    <option value="">All topics</option>
+    <option value="bench">Benchmarking &amp; contracts</option>
+    <option value="graph">Graphs &amp; MPHFs</option>
+    <option value="keys">Keys &amp; seeds</option>
+    <option value="cache">Cache &amp; TLB</option>
+    <option value="runtime">Runtimes &amp; containers</option>
+    <option value="windows">NT &amp; Windows</option>
+    <option value="net">Networking &amp; eBPF</option>
+    <option value="alt">Alternatives</option>
+  </select>
+  <span data-ph-filter-count="" aria-live="polite"></span>
+</div>
+<section id="benchmarking-amortization-metrics" class="level2">
+<h2 class="anchored" data-anchor-id="benchmarking-amortization-metrics">Benchmarking &amp; Lookup Contracts</h2>
+<section id="sec-glossary-contracts" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-contracts">Lookup Contracts <code>C0</code> to <code>C3</code></h3>
+<p>Four labels that keep benchmark comparisons honest. A faster number under a weaker contract is a different measurement.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Contract</th>
+<th>What is timed</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>C0</code></td>
+<td>Mixing the key into a hash word. No table is read</td>
+<td>A multiply-shift alone</td>
+</tr>
+<tr class="even">
+<td><code>C1</code></td>
+<td>A distinct slot in <code>[0, N)</code> for each build key, in any order</td>
+<td><code>CompactPilot</code></td>
+</tr>
+<tr class="odd">
+<td><code>C2</code></td>
+<td>The exact ID the caller prescribed for each build key</td>
+<td><code>Chm01</code>, or an MPHF plus <code>Perm[]</code></td>
+</tr>
+<tr class="even">
+<td><code>C3</code></td>
+<td>A full key comparison that tells hits from misses</td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L6626-L6642" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="6626-6642" data-ph-code-symbol="PhOnlineJitLookupExact32" data-ph-code-kind="function" title="PhOnlineJitLookupExact32 · src/PerfectHash/PerfectHashOnlineJit.c:L6626-L6642 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitLookupExact32</code></a></td>
+</tr>
+</tbody>
+</table>
+<p><code>C1</code> and <code>C2</code> are <a href="#sec-glossary-membership">unchecked</a>. They give no useful answer for a key outside the build set. See <a href="../user-guide/checked-lookups/">Exact Membership</a>.</p>
+</section>
+<section id="sec-glossary-k-star" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-k-star"><code>K</code> and <code>K*</code> (Break-Even Pass Count)</h3>
+<dl>
+<dt><code>K</code></dt>
+<dd>
+The number of lookup passes (or query batches) run against a table after building it once.
+</dd>
+<dt><code>K*</code> (“K-star”)</dt>
+<dd>
+The break-even pass count: the fewest passes for faster PerfectHash lookups to repay a slower build, compared with a fast-building baseline such as <code>absl::flat_hash_map</code> or <code>cuco::static_map</code>.
+</dd>
+</dl>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌈</mo><mfrac><mrow><msub><mi>T</mi><mtext mathvariant="normal">build, PH</mtext></msub><mo>−</mo><msub><mi>T</mi><mtext mathvariant="normal">build, base</mtext></msub></mrow><mrow><msub><mi>T</mi><mtext mathvariant="normal">probe, base</mtext></msub><mo>−</mo><msub><mi>T</mi><mtext mathvariant="normal">probe, PH</mtext></msub></mrow></mfrac><mo stretchy="true" form="postfix">⌉</mo></mrow></mrow><annotation encoding="application/x-tex">
+K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
+</annotation></semantics></math></p>
+<dl>
+<dt><code>K* = 1</code></dt>
+<dd>
+PerfectHash wins on the first pass. Either the table was built ahead of time (generated code or an <code>mmap</code> <span class="ph-term-tip" data-ph-tip="mmap-sidecar">sidecar</span>, so the reader’s build time is 0), or build plus one pass already beats one baseline pass.
+</dd>
+<dt><code>K* = ∞</code></dt>
+<dd>
+The baseline lookup is as fast or faster, so more passes never repay the build. A flat array <code>arr[key - min]</code> on dense integer IDs is the usual example.
+</dd>
+</dl>
+<p>The star follows the ski-rental literature, which writes critical thresholds as <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>k</mi><mo>*</mo></msup><annotation encoding="application/x-tex">k^*</annotation></semantics></math> or <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>n</mi><mo>*</mo></msup><annotation encoding="application/x-tex">n^*</annotation></semantics></math>. Here it always counts full passes over the probe stream, never single queries.</p>
+</section>
+<section id="sec-glossary-bpk" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-bpk"><code>bpk</code> (Bits Per Key)</h3>
+<p>Memory footprint divided by the number of distinct build keys <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">bpk</mtext><mo>=</mo><mfrac><mrow><mtext mathvariant="normal">Bytes</mtext><mo>×</mo><mn>8</mn></mrow><mi>N</mi></mfrac></mrow><annotation encoding="application/x-tex">
+\text{bpk} = \frac{\text{Bytes} \times 8}{N}
+</annotation></semantics></math></p>
+<p>The <a href="../advisor/">Configuration Advisor</a> reports two figures:</p>
+<dl>
+<dt>Index <code>bpk</code></dt>
+<dd>
+The lookup structure alone. About 2.65 to 2.68 for <code>CompactPilot</code>, or about 33.6 for 16-bit <code>Chm01 --UseFastRange</code>.
+</dd>
+<dt>Total <code>bpk</code></dt>
+<dd>
+The index plus any slot-ordered <code>OrderedKeys[]</code> array for exact membership (32, 64 or 128 more), <code>SlotToRowId[]</code> (32 more) and <code>Tag8[]</code> (8 more).
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-throughput-latency" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-throughput-latency">Batch Throughput vs.&nbsp;Dependent-Chain Latency</h3>
+<p>Two different questions that share the unit <code>ns/key</code>.</p>
+<dl>
+<dt>Batch throughput (<span class="ph-term-tip" data-ph-tip="reciprocal-throughput">reciprocal throughput</span>)</dt>
+<dd>
+Total time divided by query count when the queries are independent. The CPU overlaps many lookups, so 0.9 ns per key does not mean any one lookup finished in 0.9 ns.
+</dd>
+<dt>Dependent chain (<span class="ph-term-tip" data-ph-tip="dependent-chain">pointer chasing</span>)</dt>
+<dd>
+Each result selects the next key, so lookups cannot overlap. This measures the wait for one answer.
+</dd>
+</dl>
+<p>At 100,000 <code>uint32_t</code> keys on a Zen 4 core, <code>Chm01</code> measured 0.993 ns in a batch and 17.87 ns in a chain. Choose the figure that matches your loop.</p>
+</section>
+<section id="sec-glossary-ii" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-ii"><code>II</code> (Initiation Interval)</h3>
+<p>In an FPGA or ASIC pipeline, the number of clock cycles between accepting consecutive inputs. <code>II = 1</code> means one new key every clock. Latency is separate: the <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/examples/hft-ticker-routing/router.sv" data-ph-code-blob="952638fd60f77cd0" data-ph-code-path="examples/hft-ticker-routing/router.sv" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="examples/hft-ticker-routing/router.sv (@1c72f7ed) · Click to inspect in Code Viewer"><code>router.sv</code></a> example has <code>II = 1</code> with a 5-cycle pipeline, so each verified result emerges 5 cycles after its key entered, and one emerges every cycle with no stalls. See the <a href="../faqs/#faq-systemverilog-asymmetric-lutram-bram">FPGA answer</a>.</p>
+</section>
+<section id="sec-glossary-mlp" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-mlp">MLP &amp; Software Prefetch Ring (<code>D16</code> / <code>D32</code>)</h3>
+<p>Memory-Level Parallelism (MLP) is the number of cache or DRAM line fills in flight at once. Each core has a fixed set of <span class="ph-term-tip" data-ph-tip="mlp-mshr">miss buffers</span>. A lookup loop that keeps them busy hides most of its memory latency.</p>
+<p><code>D32</code> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L194" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="194-194" data-ph-code-symbol="PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH" data-ph-code-kind="macro" title="PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH · include/PerfectHash/PerfectHashOnlineJit.h:L194 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code></a>) does that for checked <code>CompactPilot</code> batches with a 32-key circular buffer:</p>
+<ol type="1">
+<li>Hash key <code>i + 32</code> and prefetch <code>Pilots[bucket]</code>.</li>
+<li>Resolve the slot for key <code>i + 16</code> and prefetch <code>OrderedKeys[slot]</code>.</li>
+<li>Verify key <code>i</code>, whose lines have now arrived.</li>
+</ol>
+<p><code>D16</code> is the same idea at half the distance.</p>
+</section>
+<section id="sec-glossary-aos-soa" class="level3" data-ph-filter-item="" data-group="bench">
+<h3 class="anchored" data-anchor-id="sec-glossary-aos-soa"><code>AoS</code> vs.&nbsp;<code>SoA</code> (Array of Structures vs.&nbsp;Structure of Arrays)</h3>
+<p>Two layouts for slot-ordered verification keys and payloads:</p>
+<dl>
+<dt><code>AoS</code></dt>
+<dd>
+One record per slot, such as <code>struct { uint64_t Key; uint32_t Row; uint32_t Pad; }</code>. The comparison and the payload come from one cache line. The cost is alignment padding.
+</dd>
+<dt><code>SoA</code></dt>
+<dd>
+Separate dense <code>OrderedKeys[N]</code> and <code>Payloads[N]</code> arrays. No padding, but a hit touches a second cache line for its payload.
+</dd>
+</dl>
+</section>
+</section>
+<section id="perfect-hashing-graph-layouts" class="level2">
+<h2 class="anchored" data-anchor-id="perfect-hashing-graph-layouts">Graph &amp; MPHF Algorithms</h2>
+<section id="sec-glossary-mphf" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-mphf">PHF vs.&nbsp;MPHF (Perfect vs.&nbsp;Minimal Perfect Hash Function)</h3>
+<dl>
+<dt>Perfect Hash Function (PHF)</dt>
+<dd>
+Maps a fixed set <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math> of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> distinct keys into <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>M</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, M)</annotation></semantics></math>, with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>≥</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">M \ge N</annotation></semantics></math> and no collisions.
+</dd>
+<dt>Minimal Perfect Hash Function (MPHF)</dt>
+<dd>
+A PHF with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">M = N</annotation></semantics></math>. Every slot in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, N)</annotation></semantics></math> is used exactly once. <code>CompactPilot</code>, <code>Chm01</code> and <code>Chm02</code> are all minimal.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-order-preserving" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-order-preserving">Order-Preserving MPHF vs.&nbsp;Arbitrary-Order MPHF (<code>Perm[]</code>)</h3>
+<dl>
+<dt>Order-preserving (<code>Chm01</code>, <code>Chm02</code>)</dt>
+<dd>
+Returns the ordinal prescribed for the key, <code>0..N-1</code>, directly from two table entries. The default is the key’s sorted position.
+</dd>
+<dt>Arbitrary-order (<code>CompactPilot</code>, <code>PtrHash</code>, <code>PTHash</code>, <code>RecSplit</code>)</dt>
+<dd>
+Each key gets some unique slot that the solver picked. Payloads stored in slot order need nothing more. Recovering the original row ID takes a <code>uint32_t SlotToRowId[slot]</code> array, also written <code>Perm[]</code>: 32 more bits per key and one more load.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-chm" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-chm">CHM (<code>Chm01</code> and <code>Chm02</code>) &amp; Graph Peeling</h3>
+<p>Named after <strong>Czech, Havas and Majewski (1992)</strong>. Each key becomes an edge between two hashed vertices, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>1</mn></msub><annotation encoding="application/x-tex">v_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>v</mi><mn>2</mn></msub><annotation encoding="application/x-tex">v_2</annotation></semantics></math>. Edges are placed for all <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> keys. If the graph has <span class="ph-term-tip" data-ph-tip="acyclic">no cycles</span>, the solver can fill <code>Assigned[]</code> so that every key’s two entries add up to its target ID:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Index</mtext><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">Assigned</mtext><mo stretchy="false" form="prefix">[</mo><msub><mi>v</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">]</mo><mo>+</mo><mtext mathvariant="normal">Assigned</mtext><mo stretchy="false" form="prefix">[</mo><msub><mi>v</mi><mn>2</mn></msub><mo stretchy="false" form="postfix">]</mo><mo stretchy="false" form="postfix">)</mo><mrow><mspace width="0.222em"></mspace><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><mi>M</mi></mrow></mrow><annotation encoding="application/x-tex">
+\text{Index}(x) = (\text{Assigned}[v_1] + \text{Assigned}[v_2]) \bmod M
+</annotation></semantics></math></p>
+<dl>
+<dt><code>Chm01</code></dt>
+<dd>
+The CPU solver, <code>--GraphImpl=3</code> by default, with AVX2, AVX-512 or NEON key hashing.
+</dd>
+<dt><code>Chm02</code></dt>
+<dd>
+The CUDA solver. It screens waves of up to 128 candidate graphs per GPU.
+</dd>
+</dl>
+<p>Both produce the same table format and use the same lookup.</p>
+</section>
+<section id="sec-glossary-peeling" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-peeling">Peeling &amp; the 2-Core</h3>
+<p>The test for cycles. Repeatedly remove any edge that has an endpoint of degree 1. If every edge goes, the graph is acyclic, and visiting the edges in reverse order gives a valid assignment order. If some remain, they form the <span class="ph-term-tip" data-ph-tip="2-core">2-core</span>, which contains a cycle. The solver then discards the graph and draws new seeds.</p>
+<p>Random two-vertex graphs start to <span class="ph-term-tip" data-ph-tip="peeling-threshold">keep a large core</span> near one edge per two vertices. That is why FastRange sizes tables at about 2.10 vertices per key.</p>
+</section>
+<section id="sec-glossary-graphimpl" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-graphimpl"><code>GraphImpl1</code>, <code>GraphImpl2</code> &amp; <code>GraphImpl3</code></h3>
+<p>The three CPU solver implementations, selected with <code>--GraphImpl=N</code>:</p>
+<dl>
+<dt>1 (2018)</dt>
+<dd>
+Linked adjacency lists, close to the original CHM code.
+</dd>
+<dt>2 (2020)</dt>
+<dd>
+The same acyclic test, with a loop in place of recursive assignment.
+</dd>
+<dt>3 (2021, reworked 2026, default)</dt>
+<dd>
+Flat arrays and XOR-edge peeling. Required for bipartite, FastRange, 16-bit solver state and native 64-bit keys.
+</dd>
+</dl>
+<p>See <a href="../faqs/#faq-why-graphimpl-3">Why <code>--GraphImpl=3</code>?</a></p>
+</section>
+<section id="sec-glossary-xor-peeling" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-xor-peeling">Packed XOR-Edge Peeling</h3>
+<p>A way to peel a graph with no edge lists. Each vertex keeps its degree and the XOR of its incident edge IDs. At degree 1, the XOR is the ID of the one edge left. <code>GraphImpl3</code> packs both into 32 bits, <code>(Degree8 &lt;&lt; 24) | XorEdge24</code>, for sets with fewer than 2<sup>24</sup> keys. The CUDA solver <span class="ph-term-tip" data-ph-tip="modular-sum-incidence">uses a sum in place of the XOR</span> so one atomic add can update both fields.</p>
+</section>
+<section id="sec-glossary-classic-pow2" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-classic-pow2">Classic Power-of-Two (<code>And</code>) Layout</h3>
+<p>The original CHM layout. Both vertices come from one array whose size is a power of two, and each hash is reduced with a bit mask. It has the cheapest reduction step. Its costs are a memory jump at every power of two and no support for the <a href="../faqs/#faq-literal-zero-key">literal key <code>0</code></a>.</p>
+</section>
+<section id="sec-glossary-bipartite" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-bipartite">Bipartite 2-Graph (<code>--UseBipartiteGraph</code>)</h3>
+<p>Splits the vertex array into two banks, so <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>1</mn></msub><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">v_1 \in [0, V/2)</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mn>2</mn></msub><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mi>V</mi><mi>/</mi><mn>2</mn><mo>,</mo><mi>V</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">v_2 \in [V/2, V)</annotation></semantics></math>. An edge can no longer <span class="ph-term-tip" data-ph-tip="self-loop">join a vertex to itself</span>, and odd-length cycles cannot occur. Use it whenever key <code>0</code> can appear, directly or after downsizing. The six curated hashes send <code>0</code> to <code>(0, 0)</code> in a classic graph and to <code>(0, V/2)</code> here.</p>
+</section>
+<section id="sec-glossary-fastrange" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-fastrange">FastRange (<code>--UseFastRange</code>)</h3>
+<p>Daniel Lemire’s division-free <span class="ph-term-tip" data-ph-tip="mulhi">range reduction</span>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mo>⋅</mo><mi>R</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><msup><mn>2</mn><mn>32</mn></msup><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor (h \cdot R) / 2^{32} \rfloor</annotation></semantics></math>, in place of a power-of-two mask. In PerfectHash the flag:</p>
+<ul>
+<li>implies the bipartite layout;</li>
+<li>sizes the table at about <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">2.10N</annotation></semantics></math> vertices with no power-of-two jump;</li>
+<li>keeps 2-byte entries up to 65,536 keys.</li>
+</ul>
+<p>It uses the high bits of the hash, which is <a href="../faqs/#faq-multiplyshiftr-fastrange-rotr">why <code>&gt;&gt; R</code> becomes a rotate</a>.</p>
+</section>
+<section id="sec-glossary-asymmetric-fastrange" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-asymmetric-fastrange">Asymmetric Bipartite FastRange &amp; Cold-Leg-First (<code>Assigned2Base</code>)</h3>
+<p>FastRange with banks of unequal size. Bank 1 (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>1</mn></msub><mo>=</mo><msub><mi>α</mi><mn>1</mn></msub><mi>N</mi></mrow><annotation encoding="application/x-tex">M_1 = \alpha_1 N</annotation></semantics></math>) is small enough to stay in a chosen cache level. Bank 2 (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>2</mn></msub><mo>=</mo><msub><mi>α</mi><mn>2</mn></msub><mi>N</mi></mrow><annotation encoding="application/x-tex">M_2 = \alpha_2 N</annotation></semantics></math>) grows so that <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mn>2</mn></msub><mo>≥</mo><mn>1.10</mn></mrow><annotation encoding="application/x-tex">\alpha_1 \alpha_2 \ge 1.10</annotation></semantics></math> and the graph stays solvable. On 4 KiB pages the presets <a href="../faqs/#faq-bank2-8mib-dtlb-cap">cap Bank 2 at 8 MiB</a> when equal banks would fit in that.</p>
+<p>Select it with <code>--FastRangeAsymmetryPreset=Auto|L1|L2|L3</code>, <code>--FastRangeBank1Ratio</code> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L2738-L2762" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2738-2762" data-ph-code-symbol="PhOnlineJitSetFastRangeOptions" data-ph-code-kind="function" title="PhOnlineJitSetFastRangeOptions · src/PerfectHash/PerfectHashOnlineJit.c:L2738-L2762 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitSetFastRangeOptions</code></a>.</p>
+<p>Cold-leg-first means issuing the Bank 2 load, the likelier miss, before the Bank 1 load. RawDog keeps <code>Assigned2Base = Assigned + M1</code> in its own register. Generated C, C++17 and Rust read Bank 2 first in source order. SystemVerilog gives each bank its own ROM. See <a href="../user-guide/algorithms/#sec-asymmetric-fastrange">Asymmetric FastRange</a>.</p>
+</section>
+<section id="sec-glossary-assigned16" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-assigned16"><code>Assigned16</code> (<code>Hash16</code>) vs.&nbsp;<code>Assigned32</code></h3>
+<p>The width of one <code>Assigned[]</code> entry: 2 bytes or 4. PerfectHash chooses automatically, and the smaller width halves the table.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Output</th>
+<th style="text-align: right;">16-bit entries up to</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>And</code> or bipartite, in-memory table</td>
+<td style="text-align: right;">32,767 keys</td>
+</tr>
+<tr class="even">
+<td><code>And</code> or bipartite, generated C</td>
+<td style="text-align: right;">65,536 keys</td>
+</tr>
+<tr class="odd">
+<td>FastRange, both</td>
+<td style="text-align: right;">65,536 keys</td>
+</tr>
+</tbody>
+</table>
+<p><code>Hash16</code> is the related solver mode, in which the peeler’s own state is 16 bits wide. Generated C also uses 1-byte entries through 128 keys with <code>And</code>.</p>
+</section>
+<section id="sec-glossary-compact-pilot" class="level3" data-ph-filter-item="" data-group="graph">
+<h3 class="anchored" data-anchor-id="sec-glossary-compact-pilot"><code>CompactPilot</code> (<code>PilotMphf</code>)</h3>
+<p>PerfectHash’s small-index MPHF, about 2.65 to 2.68 bits per key at scale. Keys are split into parts and buckets, and buckets are <span class="ph-term-tip" data-ph-tip="skew-bucketing">placed from largest to smallest</span>. Each bucket stores one 8-bit pilot, a number that steers all of its keys onto free slots. The builder uses about 1% more slots than keys, and a short <code>uint32_t Remap[]</code> array folds the overflow back into <code>[0, N)</code>.</p>
+<p>It accepts any distinct 32-bit or 64-bit keys. Names by interface: <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L110" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="110-110" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT · include/PerfectHash/PerfectHashOnlineJit.h:L110 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code></a> in C and C++, <code>algorithm="pilot_mphf"</code> in Python, and <code>PhOnlineJitCreateTableFromDeviceKeys*Ex</code> on CUDA. See <a href="../faqs/#faq-chm01-vs-compact-pilot">when to prefer <code>Chm01</code></a>.</p>
+</section>
+</section>
+<section id="sec-glossary-key-algebra" class="level2">
+<h2 class="anchored" data-anchor-id="sec-glossary-key-algebra">Key Projection &amp; Seed Algebra</h2>
+<section id="sec-glossary-downsizing" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-downsizing">Injective Downsizing &amp; Projection Alias (<code>PEXT</code>, <code>PhDownsizeKeys128</code>)</h3>
+<p>Shrinking 64-bit or 128-bit keys to at most 32 or 64 bits while keeping every build key distinct. The result is a cheaper hash.</p>
+<p>A projection alias is a key outside the set whose projected bits match a member’s. Comparing the full original key in <code>OrderedKeys[slot]</code> rejects it. See <a href="../user-guide/key-widths/">Key Widths &amp; Downsizing</a>.</p>
+</section>
+<section id="sec-glossary-downsize-bitmap" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-downsize-bitmap"><code>DownsizeBitmap</code></h3>
+<p>A mask of the key bits that projection keeps. A set bit means “this position helps tell two build keys apart”. The solver <span class="ph-term-tip" data-ph-tip="crit-bit">derives it</span> from the data, stores it with the table, and every lookup applies the same mask.</p>
+</section>
+<section id="sec-glossary-pext" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-pext"><code>PEXT</code> (Parallel Bit Extract)</h3>
+<p>The x86 BMI2 instruction that gathers the bits selected by a mask into consecutive low positions. It applies a <code>DownsizeBitmap</code> in one step. ARMv9 cores with the optional SVE2 bit-permute extension have <code>BEXT</code>. Elsewhere PerfectHash combines shifts and masks over each run of adjacent set bits.</p>
+</section>
+<section id="sec-glossary-fold128" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-fold128"><code>PhFoldKey128</code> (Seeded 128-Bit Fold)</h3>
+<p>Mixes both halves of a <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L445-L448" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="445-448" data-ph-code-symbol="PH_KEY128" data-ph-code-kind="struct" title="PH_KEY128 · include/PerfectHash/PerfectHashOnlineJit.h:L445-L448 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_KEY128</code></a> with a seed into 64 bits. The planner uses it when separating the keys by bit extraction would take too many bits. A fold can collide in principle, so the builder accepts a seed only after checking that every build key projects to a distinct value.</p>
+</section>
+<section id="sec-glossary-odd-seeds" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-odd-seeds">Odd-Seed Rule</h3>
+<p>The solver sets the low bit of every multiplier seed. An odd multiplier is a bijection modulo 2<sup>32</sup>. An even one discards the key’s top bit. <code>0x80000000</code> maps to itself under every odd multiplier, so in classic mode some attempts use one singly-even seed. <code>--DisableOddSeeds</code> restores raw draws for A/B tests. See <a href="../faqs/#faq-odd-seeds-and-clustered-keys">the full answer</a>.</p>
+</section>
+<section id="sec-glossary-equal-sum" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-equal-sum">Equal-Sum <code>1/B^2</code> Collision</h3>
+<p>Four keys with <code>a + d == b + c</code> keep that relation under any multiplier. If two of the four endpoint collisions needed for a four-cycle happen by chance, the other two tend to follow. The probability is on the order of <code>1/B^2</code>, where four unrelated keys would need about <code>1/B^4</code> (<code>B</code> is the bank size). Clustered addresses contain <span class="ph-term-tip" data-ph-tip="additive-energy">vast numbers of such quadruples</span>. <span class="ph-term-tip" data-ph-tip="xorshift-multiply-rx">XOR-folding</span> the key before multiplying breaks the relation.</p>
+</section>
+<section id="sec-glossary-curated-hashes" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-curated-hashes">Curated Hash Functions</h3>
+<p>The six two-vertex hashes that PerfectHash recommends and tests on every backend: <code>MultiplyShiftR</code>, <code>MultiplyShiftRX</code>, <code>Mulshrolate2RX</code>, <code>Mulshrolate4RX</code>, <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code>. Each uses a few multiplies, shifts, rotates or XORs. See <a href="../user-guide/hash-functions/">Hash Functions</a>.</p>
+</section>
+<section id="sec-glossary-philox" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-philox"><code>Philox43210</code></h3>
+<p>The counter-based random number generator Philox 4x32 with 10 rounds. The name packs the parameters together. A block of four 32-bit words depends only on a seed and a counter, so any CPU thread or GPU can compute attempt number <code>n</code> without generating the ones before it. That property makes <code>--CuAttemptShard</code> <a href="../faqs/#faq-cuda-attempt-sharding">deterministic</a>.</p>
+</section>
+<section id="sec-glossary-pilot-aes" class="level3" data-ph-filter-item="" data-group="keys">
+<h3 class="anchored" data-anchor-id="sec-glossary-pilot-aes">Pre-Whitened 2-Round Hardware AES (<code>PILOT_AES</code>, <code>PH_STRING_CREATE_FLAG_AES</code>)</h3>
+<p>An opt-in CPU-only non-cryptographic mapping used by <code>CompactPilot</code> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L169" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="169-169" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES · include/PerfectHash/PerfectHashOnlineJit.h:L169 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></a>, <code>pilot_aes=True</code> in Python) and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PhString.hpp#L25-L54" data-ph-code-blob="ed65a794ddf4167f" data-ph-code-path="include/PerfectHash/PhString.hpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="25-54" data-ph-code-symbol="PhString" data-ph-code-kind="class" title="PhString · include/PerfectHash/PhString.hpp:L25-L54 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhString</code></a> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PhString/PhString.cpp#L1013-L1038" data-ph-code-blob="84a8282498d16778" data-ph-code-path="src/PhString/PhString.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1013-1038" data-ph-code-symbol="PhStringCreateEx" data-ph-code-kind="function" title="PhStringCreateEx · src/PhString/PhString.cpp:L1013-L1038 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhStringCreateEx</code></a> with <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PhString.h#L40" data-ph-code-blob="eaa0693098dcc6f6" data-ph-code-path="include/PerfectHash/PhString.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="40-40" data-ph-code-symbol="PH_STRING_CREATE_FLAG_AES" data-ph-code-kind="macro" title="PH_STRING_CREATE_FLAG_AES · include/PerfectHash/PhString.h:L40 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_STRING_CREATE_FLAG_AES</code></a> for length groups of 16 bytes or longer).</p>
+<dl>
+<dt>Block layout</dt>
+<dd>
+A 128-bit <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L445-L448" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="445-448" data-ph-code-symbol="PH_KEY128" data-ph-code-kind="struct" title="PH_KEY128 · include/PerfectHash/PerfectHashOnlineJit.h:L445-L448 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_KEY128</code></a> fills the state directly. A 32-bit or 64-bit integer key <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> places <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> in the low 64 bits and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi mathvariant="normal">rotr</mi><mo>⁡</mo></mrow><mn>64</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>K</mi><mo>,</mo><mn>32</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{rotr}_{64}(K, 32)</annotation></semantics></math> in the high 64 bits.
+</dd>
+<dt>Round schedule</dt>
+<dd>
+Six <code>SplitMix64</code> words derived from the attempt seed form three 128-bit round keys <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>K</mi><mn>0</mn></msub><mo>,</mo><msub><mi>K</mi><mn>1</mn></msub><mo>,</mo><msub><mi>K</mi><mn>2</mn></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(K_0, K_1, K_2)</annotation></semantics></math>: pre-whiten with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mn>0</mn></msub><annotation encoding="application/x-tex">K_0</annotation></semantics></math>, run two AES rounds with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mn>1</mn></msub><annotation encoding="application/x-tex">K_1</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mn>2</mn></msub><annotation encoding="application/x-tex">K_2</annotation></semantics></math>, and XOR the resulting 64-bit halves. x86 <code>AESENC</code> / <code>VAESENC</code>, ARM64 <code>AESE + AESMC</code> plus final <code>EOR</code>, and the portable C fallback <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PhAes.h#L145-L208" data-ph-code-blob="72a21d6b61ab434c" data-ph-code-path="src/PerfectHash/PhAes.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="145-208" data-ph-code-symbol="PhAesHashSoftware" data-ph-code-kind="function" title="PhAesHashSoftware · src/PerfectHash/PhAes.h:L145-L208 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhAesHashSoftware</code></a> produce identical bits.
+</dd>
+<dt>Arithmetic pilot mixing</dt>
+<dd>
+<code>PILOT_AES</code> replaces the 256-entry <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PilotMphfHash.h#L54-L87" data-ph-code-blob="7607039ee1fc6293" data-ph-code-path="src/PerfectHash/PilotMphfHash.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="54-87" data-ph-code-symbol="PhPilotCoeff64" data-ph-code-kind="function" title="PhPilotCoeff64 · src/PerfectHash/PilotMphfHash.h:L54-L87 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhPilotCoeff64</code></a> lookup table with <code>((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL</code>. Keep the default <code>SplitMix64</code> mapping when exporting to CUDA, <code>.phwasm1</code>, or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PhDict.hpp#L25-L115" data-ph-code-blob="f361d3fa5862bc5f" data-ph-code-path="include/PerfectHash/PhDict.hpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="25-115" data-ph-code-symbol="PhDict" data-ph-code-kind="class" title="PhDict · include/PerfectHash/PhDict.hpp:L25-L115 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhDict</code></a>. See <a href="../faqs/#faq-why-prewhitened-aes-works">why pre-whitening and two rounds matter</a>.
+</dd>
+</dl>
+</section>
+</section>
+<section id="sec-glossary-cache-locality" class="level2">
+<h2 class="anchored" data-anchor-id="sec-glossary-cache-locality">Cache, TLB &amp; Processor Locality</h2>
+<section id="sec-glossary-locality" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</h3>
+<p>Endpoint-true locality scores a graph by the addresses its lookups will read, <code>v1(x)</code> and <code>v2(x)</code>. Older scores counted nonzero <code>Assigned[]</code> entries and missed reads of entries that hold zero. <code>--FindBestGraph</code> tries many graphs on <code>Chm01</code> or <code>Chm02</code> and keeps the best score.</p>
+<p><code>+33CL</code> skew pads Bank 1 so that Bank 2 begins 33 cache lines (2,112 bytes) into a 4,096-byte ring. Matching offsets in the two banks then use <span class="ph-term-tip" data-ph-tip="l1d-set-conflict">different L1 sets</span>. See <a href="../faqs/#faq-plus-33-cache-line-skew">why 33</a>.</p>
+</section>
+<section id="sec-glossary-w256-p256" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-w256-p256"><code>W256</code> &amp; <code>P256</code> (Sliding-Window Endpoint Lines &amp; Pages)</h3>
+<p>Two <a href="../user-guide/cache-locality/#sec-windowed-locality">locality predicates</a> that slide a 256-key window along the keys in order:</p>
+<dl>
+<dt><code>W256</code> (<code>LowestWindowedEndpointCacheLines</code>)</dt>
+<dd>
+Mean number of distinct 64-byte lines touched per window. Windows overlap by half (stride 128), and the last is anchored to the end of the stream. A window makes 512 reads, about the reach of a 32 KiB L1d. It beat narrower windows (<code>W8</code> to <code>W128</code>) on ordered streams on every x86-64 and ARM64 CPU tested.
+</dd>
+<dt><code>P256</code> (<code>LowestWindowedEndpointPages</code>)</dt>
+<dd>
+Mean distinct pages per window, with <code>W256</code> as the tie-breaker. It targets DTLB pressure at 4, 16 or 64 KiB, or 2 MiB, page sizes.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-color-shift" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-color-shift">Zero-Read Blindness &amp; <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mi>t</mi><mi>/</mi><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">+t/-t</annotation></semantics></math> Color-Shift Invariance</h3>
+<p>Two flaws in scores based on nonzero <code>Assigned[]</code> values (<code>HighestScore</code>, <code>HighestRank</code>, <code>HighestNumberOfEmptyCacheLines</code>):</p>
+<dl>
+<dt>Zero-read blindness</dt>
+<dd>
+22% to 31% of lookup loads read an entry that holds zero. Those scores ignore them.
+</dd>
+<dt>Color shift</dt>
+<dd>
+Add <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> to every vertex on one side of a tree and subtract it on the other. Every sum, address and returned ID stays the same, yet <code>Rank</code> can move by more than 2x with no effect on speed.
+</dd>
+</dl>
+<p>The 16 endpoint predicates (IDs 63 to 78) do not change under either transformation.</p>
+</section>
+<section id="sec-glossary-utag" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</h3>
+<p>Some CPUs guess the L1d way from a small hash of the linear address, called a micro-tag. Two lines with the same set and the same <code>uTag</code> evict each other on every access, even while other ways are empty. Zen 4 uses an 8-bit fold:</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">uTag</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">VA</mtext><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mtext mathvariant="normal">VA</mtext><mo stretchy="false" form="prefix">[</mo><mn>19</mn><mo>:</mo><mn>12</mn><mo stretchy="false" form="postfix">]</mo><mo>⊕</mo><mo stretchy="false" form="prefix">(</mo><mtext mathvariant="normal">VA</mtext><mo stretchy="false" form="prefix">[</mo><mn>24</mn><mo>:</mo><mn>20</mn><mo stretchy="false" form="postfix">]</mo><mo>≪</mo><mn>3</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">
+\operatorname{uTag}(\text{VA}) = \text{VA}[19{:}12] \oplus (\text{VA}[24{:}20] \ll 3)
+</annotation></semantics></math></p>
+<p>The <code>+33</code> line skew (<code>--UseCacheSkew</code>) avoids the aligned case with no extra instructions.</p>
+</section>
+<section id="sec-glossary-va-ring" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-va-ring">17-Page Co-Prime JIT Virtual-Address Ring</h3>
+<p>RawDog’s POSIX executable-memory hint ring for CHM emitters, sentinel-patched blobs, and <code>CompactPilot</code> kernels under 17 OS pages. Stepping non-fixed <code>mmap</code> hints by 17 runtime pages across up to 2,048 slots (clamped to 64 slots under tight <code>RLIMIT_AS</code> limits) visits all 16 page colors of a 16-page branch-target-buffer and instruction-cache window (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">gcd</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>17</mn><mo>,</mo><mn>16</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\gcd(17, 16) = 1</annotation></semantics></math>). See <a href="../faqs/#faq-rawdog-17-page-va-ring">why 17 pages</a>.</p>
+</section>
+<section id="sec-glossary-tune-best-graph" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</h3>
+<p>A <code>Chm01</code> mode that lets the build machine break ties by measurement. The search keeps the leaders of 3 locality objectives (<code>W256</code>, <code>HighestEndpointReadConcentration</code> or <code>HighestScore</code>, and <code>P256</code>). <code>--BestGraphShortlistCount=5</code> adds <code>EndpointUsedLines</code> and <code>SimulatedDtlbMisses</code>. It then runs 4 balanced AB/BA lookup trials at identical page alignment. A challenger must win in both orders and cut the time by at least 1.5% to replace the primary winner.</p>
+</section>
+<section id="sec-glossary-x3d-ccd" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-x3d-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) Dual-CCD Steering (<code>--ccd=auto|vcache|freq</code>)</h3>
+<p>Core placement for processors whose chiplets have unequal L3. A Ryzen 9 7950X3D pairs a 96 MiB 3D V-Cache CCD with a higher-clocked 32 MiB Frequency CCD. Automatic <a href="../user-guide/cache-locality/#sec-asymmetric-l3-ccd">steering</a> uses the Frequency CCD when <code>TableDataBytes &lt;= MaxL2Bytes</code> and the V-Cache CCD above that. <code>PerfectHashBenchmarks</code> and generated Windows <code>*BenchmarkIndex</code> and <code>*BenchmarkFull</code> programs apply it. See <a href="../faqs/#faq-x3d-ccd-crossover">which CCD to use</a>.</p>
+</section>
+<section id="sec-glossary-dtlb-reach" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-dtlb-reach">DTLB Reach</h3>
+<p>The memory a core can address without a <span class="ph-term-tip" data-ph-tip="dtlb">page walk</span>: translation entries times page size. With 4 KiB pages, 64 first-level entries reach 256 KiB and 2,048 second-level entries reach 8 MiB. With 2 MiB pages the same 64 entries reach 128 MiB.</p>
+</section>
+<section id="sec-glossary-large-pages" class="level3" data-ph-filter-item="" data-group="cache">
+<h3 class="anchored" data-anchor-id="sec-glossary-large-pages">Large-Page &amp; Linux THP Lookup Table Backing (<code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code>)</h3>
+<p>2 MiB pages for online <code>Chm01</code> and <code>CompactPilot</code> lookup buffers (<a href="../user-guide/online-jit/#sec-online-large-pages">Online Runtime</a>).</p>
+<dl>
+<dt>Default</dt>
+<dd>
+Tables of at least <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashCompat.c#L2699-L2711" data-ph-code-blob="36e088ace0928090" data-ph-code-path="src/PerfectHash/PerfectHashCompat.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2699-2711" data-ph-code-symbol="GetLargePageMinimum" data-ph-code-kind="function" title="GetLargePageMinimum · src/PerfectHash/PerfectHashCompat.c:L2699-L2711 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GetLargePageMinimum()</code></a> (2 MiB on x86-64) try <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashCompat.h#L2051" data-ph-code-blob="16ca84cca7d8f4f2" data-ph-code-path="include/PerfectHash/PerfectHashCompat.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2051-2051" data-ph-code-symbol="MEM_LARGE_PAGES" data-ph-code-kind="macro" title="MEM_LARGE_PAGES · include/PerfectHash/PerfectHashCompat.h:L2051 (@1c72f7ed) · Click to inspect in Code Viewer"><code>MEM_LARGE_PAGES</code></a> on Windows. On Linux they try <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashCompatPrivate.h#L143" data-ph-code-blob="7c168ec876e3980a" data-ph-code-path="src/PerfectHash/PerfectHashCompatPrivate.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="143-143" data-ph-code-symbol="MAP_HUGETLB" data-ph-code-kind="macro" title="MAP_HUGETLB · src/PerfectHash/PerfectHashCompatPrivate.h:L143 (@1c72f7ed) · Click to inspect in Code Viewer"><code>MAP_HUGETLB</code></a>, then a 2 MiB-aligned Transparent Huge Page mapping with <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHashCuda/CuLocality.c#L512" data-ph-code-blob="7db60520c25b0778" data-ph-code-path="src/PerfectHashCuda/CuLocality.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="512-512" data-ph-code-symbol="MADV_HUGEPAGE" data-ph-code-kind="macro" title="MADV_HUGEPAGE · src/PerfectHashCuda/CuLocality.c:L512 (@1c72f7ed) · Click to inspect in Code Viewer"><code>MADV_HUGEPAGE</code></a>. FastRange bank sizes stay the same as on 4 KiB pages.
+</dd>
+<dt><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L148" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="148-148" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L148 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code></a></dt>
+<dd>
+Also tries for smaller tables, and lifts the 8 MiB Bank 2 cap when the probe succeeds.
+</dd>
+<dt><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L149" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="149-149" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L149 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></a></dt>
+<dd>
+Uses ordinary pages, with <code>MADV_NOHUGEPAGE</code> on Linux.
+</dd>
+</dl>
+</section>
+</section>
+<section id="membership-projection-runtimes" class="level2">
+<h2 class="anchored" data-anchor-id="membership-projection-runtimes">Runtimes, Codegen &amp; Containers</h2>
+<section id="sec-glossary-membership" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-membership">Unchecked (Pure) Lookup vs.&nbsp;Checked (Exact Membership)</h3>
+<dl>
+<dt>Unchecked</dt>
+<dd>
+<code>Index(q)</code> computes a number for any input. It is meaningful only if <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math> is a build key. For a stranger, <code>Chm01</code> can return a value of <code>N</code> or more, so <a href="../faqs/#faq-non-member-unchecked-index">never use it as a subscript unchecked</a>.
+</dd>
+<dt>Checked</dt>
+<dd>
+Compares <code>OrderedKeys[slot] == q</code> at the full original width and returns <code>UINT32_MAX</code> on a miss. Entry points include <code>PhOnlineJitLookupExact32/64</code>, <code>PhOnlineJitFind64/128</code> and <code>static_mphf_ref::find</code>.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-tag8" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-tag8"><code>Tag8</code> (<code>PH_ONLINE_JIT_TAG8</code>)</h3>
+<p>An optional 1-byte fingerprint per slot (<code>Verify.Tags</code>). A checked batch compares the tag first. For independent uniform tags, 255 of 256 non-members stop there and never touch the wider key and row arrays. A tag match still needs the full comparison.</p>
+</section>
+<section id="sec-glossary-rawdog" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-rawdog"><code>RawDog</code> JIT vs.&nbsp;LLVM JIT vs.&nbsp;AOT</h3>
+<dl>
+<dt>AOT (ahead of time)</dt>
+<dd>
+<code>PerfectHashCreate</code> writes C, header-only C++17, Rust, CUDA, Python or SystemVerilog source, and you compile it into your program.
+</dd>
+<dt><code>RawDog</code> JIT</dt>
+<dd>
+PerfectHash’s own machine-code generator for x86-64 (scalar, AVX2, AVX-512) and ARM64 (scalar, NEON, SVE2). Warm compiles take 18 to 58 µs, with the table address and seeds stored in the code. No compiler is needed.
+</dd>
+<dt>LLVM JIT</dt>
+<dd>
+An optional backend that compiles LLVM IR in about 1 to 6 ms. It needs the <code>online-rawdog-and-llvm-jit</code> build profile.
+</dd>
+</dl>
+<p>RawDog also emits PTX and, in the browser, WebAssembly. See <a href="../faqs/#faq-what-is-rawdog-jit">What is RawDog?</a></p>
+</section>
+<section id="sec-glossary-device-view" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-device-view"><code>DeviceView</code> (<code>static_mphf_ref</code>) &amp; Shared-Memory Staging (<code>SMEM</code>)</h3>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-blob="b0a6fc9f1b76a886" data-ph-code-path="include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashCudaDeviceView.cuh (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashCudaDeviceView.cuh</code></a> wraps a <code>CompactPilot</code> table in GPU memory as a small C++17 value, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashCudaDeviceView.cuh#L50-L295" data-ph-code-blob="b0a6fc9f1b76a886" data-ph-code-path="include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-rev="1c72f7ed" data-ph-code-lines="50-295" data-ph-code-symbol="perfecthash::cuda::static_mphf_ref" data-ph-code-kind="struct" title="perfecthash::cuda::static_mphf_ref · include/PerfectHash/PerfectHashCudaDeviceView.cuh:L50-L295 (@1c72f7ed) · Click to inspect in Code Viewer"><code>perfecthash::cuda::static_mphf_ref&lt;Key, Stage&gt;</code></a>. Pass it to your kernel by value. It owns nothing, so the table must outlive the kernel.</p>
+<p>Staging copies the index into each block’s shared memory first. <code>staging::table</code> copies pilots and remaps, for tables up to about 160 KiB (about 450K keys). <code>staging::pilots</code> copies pilots only, up to about 900K keys.</p>
+</section>
+<section id="sec-glossary-pht1" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-pht1"><code>.pht1</code> &amp; <code>:Info</code></h3>
+<p>The binary form of a saved CHM table. <code>&lt;Table&gt;.pht1</code> holds the <code>Assigned[]</code> array. <code>&lt;Table&gt;.pht1:Info</code> holds the seeds, masks and sizes. On NTFS the second is an alternate data stream (ADS) attached to the first. On Linux and macOS it is a separate file with a colon in its name. <a href="../faqs/#faq-ntfs-ads-vs-posix-streams">Copy both</a>.</p>
+</section>
+<section id="sec-glossary-phwasm1" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-phwasm1"><code>.phwasm1</code></h3>
+<p>The portable table bundle for the WebAssembly runtime: a 136-byte little-endian header that begins with the bytes <code>PHW1</code>, then the table, then optionally the keys. <code>ph wasm pack</code> writes one, conventionally with a <code>.phwasm</code> extension. See the <a href="../api/wasm/">WebAssembly API</a>.</p>
+</section>
+<section id="sec-glossary-phdict" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-phdict"><code>PhDict</code></h3>
+<p>An immutable exact dictionary from <code>uint32_t</code> or <code>uint64_t</code> keys to 32-bit rows, built on <code>CompactPilot</code>. Its image has no pointers. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PhDict/File.c#L214-L367" data-ph-code-blob="de6f5d482715e5eb" data-ph-code-path="src/PhDict/File.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="214-367" data-ph-code-symbol="PhDictWriteFile" data-ph-code-kind="function" title="PhDictWriteFile · src/PhDict/File.c:L214-L367 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhDictWriteFile</code></a> saves it, and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PhDict/File.c#L126-L212" data-ph-code-blob="de6f5d482715e5eb" data-ph-code-path="src/PhDict/File.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="126-212" data-ph-code-symbol="PhDictOpenFile" data-ph-code-kind="function" title="PhDictOpenFile · src/PhDict/File.c:L126-L212 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhDictOpenFile</code></a> maps it back with no rebuild. A miss returns <code>UINT32_MAX</code>. See the <a href="../api/c-dict-and-string/">dictionary and string API</a>.</p>
+</section>
+<section id="sec-glossary-phstring" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-phstring"><code>PhString</code> &amp; <code>PhPrefix</code></h3>
+<p>Static indexes for byte strings. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PhString.hpp#L25-L54" data-ph-code-blob="ed65a794ddf4167f" data-ph-code-path="include/PerfectHash/PhString.hpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="25-54" data-ph-code-symbol="PhString" data-ph-code-kind="class" title="PhString · include/PerfectHash/PhString.hpp:L25-L54 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhString</code></a> finds exact matches. <code>PhPrefix</code> finds the longest or shortest stored key that is a prefix of the query. Both hash a short projection and verify every byte before reporting a hit. See <a href="../user-guide/strings-and-prefixes/">Strings &amp; Prefixes</a>.</p>
+</section>
+<section id="sec-glossary-guardcf" class="level3" data-ph-filter-item="" data-group="runtime">
+<h3 class="anchored" data-anchor-id="sec-glossary-guardcf"><code>GuardCF</code> RVA</h3>
+<p>A relative virtual address (RVA) is a function’s offset from the base of its module. Control Flow Guard (<code>GuardCF</code>) makes the Windows linker store a sorted table of the RVAs of valid indirect-call targets in each image. That table is a ready-made static key set, used to index functions for <span class="ph-term-tip" data-ph-tip="function-hook">hooking</span> and profiling. <code>ph dev cfg-rvas scan</code> converts a directory of images into <code>.keys</code> files. The bundled sample sets have the same clustered character, and are a hard test for <a href="../faqs/#faq-odd-seeds-and-clustered-keys">linear hashes</a>.</p>
+</section>
+</section>
+<section id="sec-glossary-nt" class="level2">
+<h2 class="anchored" data-anchor-id="sec-glossary-nt">NT, Cutler &amp; Windows Diagnostics</h2>
+<section id="sec-glossary-cutler-normal-form" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-cutler-normal-form">Cutler Normal Form</h3>
+<p>The project’s C style, named in homage to Windows NT architect Dave Cutler. <code>PascalCase</code> names, declarations at the top of the block, one <code>Error:</code>/<code>End:</code> exit path, “Supplies…” function headers and SAL annotations. See <a href="../faqs/#faq-why-cutler-normal-form">the full answer</a> and <a href="../developer-guide/nt-runtime-and-cnf/">NT Runtime &amp; Cutler Normal Form</a>.</p>
+</section>
+<section id="sec-glossary-hresult" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-hresult"><code>HRESULT</code> &amp; <code>FACILITY_ITF</code></h3>
+<p>A 32-bit status code. The sign bit marks failure, so <code>SUCCEEDED(hr)</code> means <code>hr &gt;= 0</code>. The facility field names the owner. PerfectHash uses facility 4, <code>FACILITY_ITF</code>, whose codes are defined by the interface that returns them.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>First digit</th>
+<th>Prefix</th>
+<th>Meaning</th>
+<th><code>SUCCEEDED()</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0xE...</code></td>
+<td><code>PH_E_</code></td>
+<td>Failure</td>
+<td>False</td>
+</tr>
+<tr class="even">
+<td><code>0x6...</code></td>
+<td><code>PH_I_</code></td>
+<td>Informational: ran, but <a href="../faqs/#faq-informational-is-not-solved">may not have solved</a></td>
+<td>True</td>
+</tr>
+<tr class="odd">
+<td><code>0x2...</code></td>
+<td><code>PH_S_</code></td>
+<td>Success with detail</td>
+<td>True</td>
+</tr>
+</tbody>
+</table>
+<p>See the <a href="../api/errors/"><code>PH_(E|S|I)_*</code> Status &amp; Error Code Reference</a>.</p>
+</section>
+<section id="sec-glossary-sal" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-sal">SAL (Source Annotation Language)</h3>
+<p>Microsoft’s parameter annotations, such as <code>_In_</code>, <code>_Out_writes_(Count)</code> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/no_sal2.h#L41" data-ph-code-blob="7f9214e4c2bc5890" data-ph-code-path="include/PerfectHash/no_sal2.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="41-41" data-ph-code-symbol="_Must_inspect_result_" data-ph-code-kind="macro" title="_Must_inspect_result_ · include/PerfectHash/no_sal2.h:L41 (@1c72f7ed) · Click to inspect in Code Viewer"><code>_Must_inspect_result_</code></a>. They document a contract, and MSVC’s <code>/analyze</code> checks it. On other compilers they expand to nothing.</p>
+</section>
+<section id="sec-glossary-vtbl" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-vtbl">COM-Style <code>Vtbl</code></h3>
+<p>A structure of function pointers, reached through an object’s first field: <code>Table-&gt;Vtbl-&gt;Index(Table, Key, &amp;Index)</code>. The core library exposes its objects this way (<code>QueryInterface</code>, <code>AddRef</code>, <code>Release</code> and the methods). The layout is plain C, so it does not depend on any C++ compiler’s ABI.</p>
+</section>
+<section id="sec-glossary-compat" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-compat"><code>PerfectHashCompat</code></h3>
+<p>The layer that lets NT-style source build on Linux and macOS. It supplies Windows types, SAL macros, events, critical sections, file mapping and a threadpool over POSIX calls. The solver itself has one source tree.</p>
+</section>
+<section id="sec-glossary-etw" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-etw"><code>ETW</code> &amp; <code>ActivityId</code></h3>
+<p>Event Tracing for Windows is a low-overhead kernel logging facility. The <code>PerfectHash</code> provider emits events for hashing, acyclic tests, assignment and best-graph decisions, each behind a keyword such as <code>GRAPH_FOUND</code> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/Graph.h#L1554-L1557" data-ph-code-blob="3e2a631e4bb7a316" data-ph-code-path="src/PerfectHash/Graph.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1554-1557" data-ph-code-symbol="GRAPH_ASSIGN" data-ph-code-kind="function" title="GRAPH_ASSIGN · src/PerfectHash/Graph.h:L1554-L1557 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GRAPH_ASSIGN</code></a>. An <code>ActivityId</code> is a GUID attached to related events. PerfectHash gives each graph its own, so one attempt can be followed through a trace of many concurrent workers.</p>
+</section>
+<section id="sec-glossary-xperf-wpa" class="level3" data-ph-filter-item="" data-group="windows">
+<h3 class="anchored" data-anchor-id="sec-glossary-xperf-wpa"><code>xperf</code> &amp; WPA</h3>
+<p>Two tools from the Windows Performance Toolkit. <code>xperf</code> records and processes ETW traces from the command line. Windows Performance Analyzer (WPA) opens the resulting <code>.etl</code> file and lines up PerfectHash events with CPU samples and context switches. See <a href="../developer-guide/windows-etw/">Windows &amp; ETW</a>.</p>
+</section>
+</section>
+<section id="networking-ebpf-linux-kernel-data-plane-terms" class="level2">
+<h2 class="anchored" data-anchor-id="networking-ebpf-linux-kernel-data-plane-terms">Networking, eBPF &amp; Linux Kernel Data-Plane Terms</h2>
+<section id="sec-glossary-xdp" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-xdp"><code>XDP</code> (eXpress Data Path) &amp; Verdicts</h3>
+<p>Linux’s earliest programmable packet hook. In native mode (<code>XDP_FLAGS_DRV_MODE</code>), an eBPF program runs in the NIC driver’s receive loop on the raw packet buffer, <em>before</em> the kernel allocates an <code>sk_buff</code>. Generic mode (<code>XDP_FLAGS_SKB_MODE</code>) runs after that allocation. Offload mode (<code>XDP_FLAGS_HW_MODE</code>) runs on the NIC. Each packet gets one verdict:</p>
+<dl>
+<dt><code>XDP_DROP</code></dt>
+<dd>
+Discard the frame at the driver. The fastest path for DDoS and ACL filtering.
+</dd>
+<dt><code>XDP_PASS</code></dt>
+<dd>
+Hand the frame to the normal network stack.
+</dd>
+<dt><code>XDP_TX</code></dt>
+<dd>
+Send the frame back out of the same interface, often after rewriting it. Common in L4 load balancers.
+</dd>
+<dt><code>XDP_REDIRECT</code></dt>
+<dd>
+Forward to another interface, another CPU (<code>cpumap</code>) or a user-space <code>AF_XDP</code> socket.
+</dd>
+<dt><code>XDP_ABORTED</code></dt>
+<dd>
+Drop the frame and raise the <code>xdp:xdp_exception</code> tracepoint. It signals a program error.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-ebpf" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-ebpf"><code>BPF</code> / <code>eBPF</code> (Extended Berkeley Packet Filter) &amp; the Kernel Verifier</h3>
+<dl>
+<dt><code>eBPF</code></dt>
+<dd>
+A 64-bit register virtual machine in the Linux kernel, with 11 registers (<code>R0</code> to <code>R10</code>) and a 512-byte stack. A JIT compiles programs to native code. They run at hooks such as XDP, TC, kprobes, tracepoints and LSM. The name descends from the classic Berkeley Packet Filter (<code>cBPF</code>).
+</dd>
+<dt>Verifier</dt>
+<dd>
+Checks every program at load time (<code>BPF_PROG_LOAD</code>). It rejects any program it cannot prove safe: termination, stack use, packet bounds (<code>Frame + Offset &lt;= End</code>) and map-value bounds.
+</dd>
+<dt>Verified instructions vs.&nbsp;program size</dt>
+<dd>
+The verifier walks every reachable path, so its count exceeds the size of the program. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/examples/networking-ipv6-xdp/classifier.bpf.c" data-ph-code-blob="2e2561a5caab8e1f" data-ph-code-path="examples/networking-ipv6-xdp/classifier.bpf.c" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="examples/networking-ipv6-xdp/classifier.bpf.c (@1c72f7ed) · Click to inspect in Code Viewer"><code>examples/networking-ipv6-xdp/classifier.bpf.c</code></a> has 615 instructions and reports 2,786 processed instructions and 127 states, against a budget of 1,000,000. Compiler barriers such as <code>asm volatile("" : "+r"(Index))</code> stop Clang from removing a mask that the verifier needs to see.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-ubpf" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-ubpf"><code>uBPF</code> &amp; <code>BPF_PROG_TEST_RUN</code></h3>
+<dl>
+<dt><code>uBPF</code></dt>
+<dd>
+A user-space eBPF virtual machine. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/examples/networking-ipv6-xdp/emit.cpp" data-ph-code-blob="7d70864612ba87ab" data-ph-code-path="examples/networking-ipv6-xdp/emit.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="examples/networking-ipv6-xdp/emit.cpp (@1c72f7ed) · Click to inspect in Code Viewer"><code>examples/networking-ipv6-xdp</code></a> uses it to replay the compiled <code>classifier.o</code> against synthetic and truncated frames in CI, without root or <code>CAP_BPF</code>.
+</dd>
+<dt><code>BPF_PROG_TEST_RUN</code></dt>
+<dd>
+A <code>bpf()</code> command that runs a verified program inside the kernel <code>repeat</code> times on a frame you supply. It returns the verdict and the average <code>ns/packet</code>. No NIC is involved.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-bpf-maps" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-bpf-maps">BPF Maps (<code>ARRAY</code>, <code>PERCPU_ARRAY</code>, <code>HASH</code>, <code>LRU_HASH</code>, <code>LPM_TRIE</code>)</h3>
+<p>Kernel data structures shared between user space and eBPF programs:</p>
+<dl>
+<dt><code>BPF_MAP_TYPE_ARRAY</code></dt>
+<dd>
+A fixed, contiguous buffer indexed by <code>0..max_entries-1</code>. Constant-index lookups compile to a direct address. <code>BPF_MAP_TYPE_PERCPU_ARRAY</code> gives each CPU its own copy, so packet counters avoid contended atomics.
+</dd>
+<dt><code>BPF_MAP_TYPE_HASH</code></dt>
+<dd>
+A mutable hash table with per-bucket linked lists and roughly 48 to 64 bytes of kernel metadata per entry. <code>BPF_MAP_TYPE_LRU_HASH</code> adds eviction of old entries, which suits connection tracking.
+</dd>
+<dt><code>BPF_MAP_TYPE_LPM_TRIE</code></dt>
+<dd>
+A prefix trie for longest-prefix match.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-rcu-swap" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-rcu-swap"><code>ARRAY_OF_MAPS</code>, <code>BPF_MAP_FREEZE</code>, &amp; <code>RCU</code> (Read-Copy-Update) Hot-Swap</h3>
+<dl>
+<dt><code>RCU</code></dt>
+<dd>
+Readers load a shared pointer with no lock and no atomic read-modify-write. A writer prepares a new copy, publishes it with one pointer store, and frees the old copy only after every CPU has left its read-side section (the grace period).
+</dd>
+<dt><code>BPF_MAP_TYPE_ARRAY_OF_MAPS</code> + <code>BPF_MAP_FREEZE</code></dt>
+<dd>
+The same idea for a PerfectHash rule set in XDP. User space solves a table and writes the whole image into a one-entry inner map: seeds, index words, verification keys and actions. It freezes that map against further writes, then swaps slot <code>0</code> of the outer map. Every packet sees the complete old rules or the complete new rules. The program is never reloaded.
+</dd>
+</dl>
+<p>The same swap in user space is covered by the <a href="../faqs/#faq-concurrent-lookup-vs-compile">concurrency answer</a>.</p>
+</section>
+<section id="sec-glossary-vlan-5tuple" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-vlan-5tuple"><code>VLAN</code> &amp; Double-VLAN (<code>802.1Q</code> / <code>802.1ad</code> QinQ), <code>5-Tuple</code>, &amp; <code>veth</code></h3>
+<dl>
+<dt><code>VLAN</code></dt>
+<dd>
+A 4-byte Ethernet tag that carries several logical networks over one link. A single customer tag uses EtherType <code>0x8100</code> (802.1Q). Double tagging, called <code>QinQ</code> (802.1ad), puts a provider tag (<code>0x88A8</code>) in front of it. An XDP parser must step over 0 to 2 tags and prove its bounds at each step.
+</dd>
+<dt><code>5-Tuple</code></dt>
+<dd>
+The usual flow key <code>(src_ip, dst_ip, src_port, dst_port, protocol)</code>. 104 bits (13 bytes) for IPv4 and 296 bits (37 bytes) for IPv6.
+</dd>
+<dt><code>veth</code></dt>
+<dd>
+A pair of linked virtual network devices. A frame sent into one arrives at the other’s native XDP hook, so live hot-swap tests can run in a VM or network namespace.
+</dd>
+</dl>
+</section>
+<section id="sec-glossary-cidr-lpm" class="level3" data-ph-filter-item="" data-group="net">
+<h3 class="anchored" data-anchor-id="sec-glossary-cidr-lpm"><code>CIDR</code>, <code>LPM</code>, <code>RIB</code>, <code>FIB</code>, <code>TCAM</code>, <code>RSS</code>, &amp; <code>Mpps</code></h3>
+<dl>
+<dt><code>CIDR</code> (Classless Inter-Domain Routing)</dt>
+<dd>
+Prefix notation such as <code>198.51.100.0/24</code> or <code>2001:db8::/48</code>.
+</dd>
+<dt><code>LPM</code> (Longest-Prefix Match)</dt>
+<dd>
+Forwarding picks the most specific route that matches. Multibit tries do this well in software. Use PerfectHash for exact <code>/32</code> and <code>/128</code> hosts and for 5-tuples.
+</dd>
+<dt><code>TCAM</code> (Ternary Content-Addressable Memory)</dt>
+<dd>
+Switch hardware that compares a key with every stored pattern at once. Each stored bit is 0, 1 or “don’t care”.
+</dd>
+<dt><code>RIB</code> (Routing Information Base) and <code>FIB</code> (Forwarding Information Base)</dt>
+<dd>
+The routes learned from protocols such as BGP, and the compiled table that forwards packets.
+</dd>
+<dt><code>RSS</code> (Receive-Side Scaling)</dt>
+<dd>
+The NIC hashes each flow to one of several receive queues, so each CPU handles its own flows.
+</dd>
+<dt><code>Mpps</code></dt>
+<dd>
+Million packets per second.
+</dd>
+</dl>
+</section>
+</section>
+<section id="sota-alternative-data-structures-referenced-in-guides" class="level2">
+<h2 class="anchored" data-anchor-id="sota-alternative-data-structures-referenced-in-guides">Alternative Data Structures Referenced in Guides</h2>
+<p>The state-of-the-art (SOTA) structures used as baselines, and the job each does better than a perfect hash. <a href="../user-guide/when-to-use/#sec-when-not-to-use">When &amp; When Not to Use</a> has the measurements.</p>
+<section id="sec-glossary-swisstable" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-swisstable">SwissTable</h3>
+<p>SIMD open-addressed hash table (<code>absl::flat_hash_map</code>, Rust <code>hashbrown</code>). One control byte per slot lets a single load check 16 slots, so most misses finish in one cache line. Prefer it for mutable key sets and for unbatched CPU lookups that mostly miss.</p>
+</section>
+<section id="sec-glossary-robin-hood" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-robin-hood">Robin Hood Hashing</h3>
+<p>Open addressing that evens out probe distances (<code>ankerl::unordered_dense</code> and others). At low load factors with plenty of L3, one dependent lookup usually takes one memory access.</p>
+</section>
+<section id="sec-glossary-cuco" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-cuco"><code>cuCollections</code> (<code>cuco</code>)</h3>
+<p>NVIDIA’s header-only CUDA hash tables. <code>cuco::static_map</code> builds 1.5M keys in under 1 ms, which wins for joins used fewer than <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mo>*</mo></msup><annotation encoding="application/x-tex">K^*</annotation></semantics></math> times. <code>static_multiset</code> handles duplicate keys. <code>dynamic_map</code> handles growth.</p>
+</section>
+<section id="sec-glossary-multibit-tries" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-multibit-tries">Multibit Tries</h3>
+<p>Prefix trees that consume 4 to 24 bits per step (<code>DIR-24-8</code>, <code>8-4-4</code>, Poptrie, ART). Prefer them for IPv4 and IPv6 longest-prefix match.</p>
+</section>
+<section id="sec-glossary-morton-trees" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-morton-trees">Sparse Morton Brick Trees</h3>
+<p>Hierarchical 3D grids (NanoVDB, OpenVDB) that keep neighboring <code>(x, y, z)</code> cells close in memory. Prefer them for voxel grids and GPU ray marching.</p>
+</section>
+<section id="sec-glossary-spss" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-spss">Spectrum-Preserving String Sets (SPSS)</h3>
+<p>Bioinformatics indexes (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>) that exploit the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(k-1)</annotation></semantics></math>-base overlap of adjacent <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mers and need 4 to 12 bits per <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer. Prefer them for contiguous genomic spectra. PerfectHash suits arbitrary, unrelated 64-bit keys.</p>
+</section>
+<section id="sec-glossary-peer-mphfs" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-peer-mphfs">Peer CPU MPHFs</h3>
+<p><code>PtrHash</code> targets fast streamed lookups in Rust at about 2.1 to 3.0 bits per key. <code>SIMDRecSplit</code>, <code>PHOBIC</code> and <code>PTHash</code> go smaller, about 1.56 to 2.10, close to the 1.44-bit lower bound. <code>LeMonHash</code> keeps keys in order and supports rank queries.</p>
+</section>
+<section id="sec-glossary-static-filters" class="level3" data-ph-filter-item="" data-group="alt">
+<h3 class="anchored" data-anchor-id="sec-glossary-static-filters">Binary Fuse, Xor &amp; Ribbon Filters</h3>
+<p>Static filters that answer “probably present” or “definitely absent” in about 9 to 10 bits per key, with a false-positive rate <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϵ</mi><annotation encoding="application/x-tex">\epsilon</annotation></semantics></math>. They return no slot number. Prefer them when that yes-or-no answer is all you need.</p>
+</section>
+</section>
+</section>
+
+
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../developer-guide/">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs/">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary/">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor/">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmarks/">
+<p>Benchmarks &amp; SOTA</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../demo/">
+<p>Live Demo</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../blog/">
+<p>Blog</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

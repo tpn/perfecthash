@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>index – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../user-guide/python-guide/" rel="next">
+<link href="../../user-guide/offline-codegen/" rel="prev">
+<link href="../../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-db911c8684c219468c0cdcfa5446285e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-3c47f7504a3d13ba495af140925b3cbf.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": true,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "Search docs…",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<link rel="icon" href="../../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../assets/icon-512.png">
+<script src="../../assets/bitplane.js"></script>
+<script src="../../assets/aurora.js" defer=""></script>
+<script src="../../assets/site-analytics.js" defer=""></script>
+<script src="../../assets/ph-tooltips.js" defer=""></script>
+<script src="../../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../../assets/ph-url-state.js" defer=""></script>
+<script src="../../assets/ph-image-lightbox.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../../assets/comic-mono.css">
+<link rel="stylesheet" href="../../assets/bitplane-fonts.css">
+<link rel="stylesheet" href="../../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../../assets/aurora.css">
+<meta property="og:title" content="PerfectHash">
+<meta property="og:description" content="">
+<meta property="og:site_name" content="PerfectHash">
+<meta name="twitter:title" content="PerfectHash">
+<meta name="twitter:description" content="">
+<meta name="twitter:card" content="summary">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/user-guide/online-jit/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../../assets/ph-code-viewer.css" />
+<script src="../../assets/ph-code-viewer.js" data-ph-code-root="../../assets/code-viewer" defer></script>
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../install/"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../../user-guide/when-to-use/" aria-current="page"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../examples/"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../api/"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../faqs/"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../advisor/"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/"> 
+<span class="menu-text">Benchmarks</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../research/"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../blog/"> 
+<span class="menu-text">Blog</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../glossary/"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../../demo/"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../user-guide/offline-codegen/">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="../../user-guide/online-jit/">Online Runtime &amp; JIT (C/C++)</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Concepts</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/when-to-use/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">When &amp; When Not to Use</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/algorithms/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Algorithms &amp; Table Layouts</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/hash-functions/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hash Functions &amp; Seeds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/key-widths/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Key Widths &amp; Downsizing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/checked-lookups/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Exact Membership</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/cache-locality/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cache-Locality Search</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Interfaces &amp; Runtimes</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/offline-codegen/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Offline CLI &amp; Codegen</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/online-jit/" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Online Runtime &amp; JIT (C/C++)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/python-guide/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Python CLI &amp; API</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/cuda-gpu/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA GPU Solving &amp; Lookup</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/strings-and-prefixes/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Strings &amp; Prefixes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/scope-and-bolt/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scope &amp; BOLT Code Layout</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-online-jit" id="toc-sec-online-jit" class="nav-link active" data-scroll-target="#sec-online-jit">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</a>
+  <ul class="collapse">
+  <li><a href="#choosing-a-public-header" id="toc-choosing-a-public-header" class="nav-link" data-scroll-target="#choosing-a-public-header">Choosing a public header</a></li>
+  <li><a href="#fixed-size-chm-searches" id="toc-fixed-size-chm-searches" class="nav-link" data-scroll-target="#fixed-size-chm-searches">Fixed-size CHM searches</a></li>
+  <li><a href="#sec-online-best-graph" id="toc-sec-online-best-graph" class="nav-link" data-scroll-target="#sec-online-best-graph">Score a hot subset online</a></li>
+  <li><a href="#rawdog-jit-vs.-llvm-mcjit" id="toc-rawdog-jit-vs.-llvm-mcjit" class="nav-link" data-scroll-target="#rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</a></li>
+  <li><a href="#vector-widths-isa-caps-and-software-prefetching" id="toc-vector-widths-isa-caps-and-software-prefetching" class="nav-link" data-scroll-target="#vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</a>
+  <ul class="collapse">
+  <li><a href="#chm-batch-prefetch" id="toc-chm-batch-prefetch" class="nav-link" data-scroll-target="#chm-batch-prefetch">CHM batch prefetch</a></li>
+  <li><a href="#compactpilot-prefetch" id="toc-compactpilot-prefetch" class="nav-link" data-scroll-target="#compactpilot-prefetch">CompactPilot prefetch</a></li>
+  <li><a href="#exact-lookup-with-a-compiled-table" id="toc-exact-lookup-with-a-compiled-table" class="nav-link" data-scroll-target="#exact-lookup-with-a-compiled-table">Exact lookup with a compiled table</a></li>
+  </ul></li>
+  <li><a href="#sec-online-pilot-aes" id="toc-sec-online-pilot-aes" class="nav-link" data-scroll-target="#sec-online-pilot-aes">CPU-only CompactPilot AES hashing (<code>PILOT_AES</code>)</a></li>
+  <li><a href="#sec-online-large-pages" id="toc-sec-online-large-pages" class="nav-link" data-scroll-target="#sec-online-large-pages">Large-page and Linux THP lookup table backing</a>
+  <ul class="collapse">
+  <li><a href="#platform-allocation-and-flag-constraints" id="toc-platform-allocation-and-flag-constraints" class="nav-link" data-scroll-target="#platform-allocation-and-flag-constraints">Platform allocation and flag constraints</a></li>
+  <li><a href="#measured-linux-thp-impact-zero-reserved-hugetlb-pages" id="toc-measured-linux-thp-impact-zero-reserved-hugetlb-pages" class="nav-link" data-scroll-target="#measured-linux-thp-impact-zero-reserved-hugetlb-pages">Measured Linux THP impact (zero reserved <code>HugeTLB</code> pages)</a></li>
+  </ul></li>
+  <li><a href="#sec-online-scalar-swap" id="toc-sec-online-scalar-swap" class="nav-link" data-scroll-target="#sec-online-scalar-swap">Switch the active scalar function</a></li>
+  <li><a href="#concurrency-and-lifecycle-rules" id="toc-concurrency-and-lifecycle-rules" class="nav-link" data-scroll-target="#concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../user-guide/offline-codegen/">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="../../user-guide/online-jit/">Online Runtime &amp; JIT (C/C++)</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/user-guide/online-jit/index.qmd">raw Quarto source</a> or read <a href="../../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-online-jit" class="level1">
+<h1>Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</h1>
+<p>Use the online runtime when you discover keys at startup, for example by scanning a symbol table. You can build and compile a table in memory without invoking an external compiler.</p>
+<section id="choosing-a-public-header" class="level2">
+<h2 class="anchored" data-anchor-id="choosing-a-public-header">Choosing a public header</h2>
+<p>PerfectHash exposes two clean, zero-Windows-macro <code>&lt;stdint.h&gt;</code> headers under <code>include/PerfectHash/</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Header</th>
+<th>Scope</th>
+<th>Link target</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineRawdog.h" data-ph-code-blob="f403063cc83fa5fc" data-ph-code-path="include/PerfectHash/PerfectHashOnlineRawdog.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashOnlineRawdog.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHash/PerfectHashOnlineRawdog.h</code></a></td>
+<td>Ultra-minimal 32-bit CHM01 + RawDog JIT API (<code>Open</code>, <code>CreateTable32Ex</code>, <code>CompileTable</code>, <code>Index32</code>, <code>Index32Batch</code>, <code>ReleaseTable</code>, <code>Close</code>)</td>
+<td><code>PerfectHash::PerfectHashOnlineCore</code> (<code>online-rawdog-jit</code> profile)</td>
+</tr>
+<tr class="even">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashOnlineJit.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHash/PerfectHashOnlineJit.h</code></a> <em>(umbrella: <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnline.h" data-ph-code-blob="3814585451ca1ba7" data-ph-code-path="src/PerfectHash/PerfectHashOnline.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PerfectHash/PerfectHashOnline.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashOnline.h</code></a>)</em></td>
+<td>Full online surface: 32/64/128-bit keys, <code>Chm01</code>, GPU <code>Chm02</code> (<code>CUDA_SOLVE</code>), <code>CompactPilot</code>, RawDog &amp; LLVM backends, <code>PREFETCH_BATCH</code> / <code>DEEP_PREFETCH_BATCH</code>, <code>LookupExact32/64</code>, and CUDA descriptor/NVRTC export</td>
+<td><code>PerfectHash::PerfectHashOnlineCore</code> (or <code>PerfectHashOnline</code> + <code>PerfectHashLLVM</code> / <code>PerfectHashCuda</code>)</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="fixed-size-chm-searches" class="level2">
+<h2 class="anchored" data-anchor-id="fixed-size-chm-searches">Fixed-size CHM searches</h2>
+<p>Use matching ABI v3 headers and libraries. After <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L2592-L2659" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2592-2659" data-ph-code-symbol="PhOnlineJitOpen" data-ph-code-kind="function" title="PhOnlineJitOpen · src/PerfectHash/PerfectHashOnlineJit.c:L2592-L2659 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitOpen</code></a>, set a positive first-winner CPU attempt limit with <code>PhOnlineJitSetMaxSolveAttempts(Context, MaxSolveAttempts)</code> (default 4,096). To supply seed overrides, use <code>PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)</code>. For GPU searches set the limit via <a href="../../user-guide/cuda-gpu/">the CUDA options</a>. Check each return value before proceeding. Exhaustion returns <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L234" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="234-234" data-ph-code-symbol="PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED" data-ph-code-kind="macro" title="PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED · include/PerfectHash/PerfectHashOnlineJit.h:L234 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code></a> and a null table. Try another hash or raise the budget and create the table again.</p>
+</section>
+<section id="sec-online-best-graph" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-best-graph">Score a hot subset online</h2>
+<p>A tracer needs one table covering every function in the image. To pick a graph, count the cache lines touched by the busiest functions in <a href="../../user-guide/cache-locality/#sec-phase-subsets">one phase</a>.</p>
+<p>Here <code>Ctx</code> is an open context, <code>Keys</code> holds all distinct 32-bit relative virtual addresses (RVAs) in ascending order and <code>Hot</code> holds the sorted, distinct probes for one phase. Build a new table while readers keep using the previous one.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Next <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_INDEX32_FN Fn <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> <span class="fu">PhOnlineJitSetFastRangeOptions</span><span class="op">(</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> PhOnlineJitFastRangePresetL1</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitSetBestGraphOptions32</span><span class="op">(</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> PhOnlineJitBestCoverageLowestEndpointUsedCacheLines<span class="op">,</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="dv">128</span><span class="op">,</span> PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS<span class="op">,</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    Hot<span class="op">,</span> HotCount</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span> Keys<span class="op">,</span> KeyCount<span class="op">,</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS<span class="op">,</span> <span class="op">&amp;</span>Next</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitCompileTable</span><span class="op">(</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> Next<span class="op">,</span> PhOnlineJitBackendRawDogJit<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> PhOnlineJitMaxIsaAuto</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>    Hr <span class="op">=</span> <span class="fu">PhOnlineJitGetScalarIndex32Function</span><span class="op">(</span>Next<span class="op">,</span> <span class="op">&amp;</span>Fn<span class="op">);</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitReleaseTable</span><span class="op">(</span>Next<span class="op">);</span></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The L1 preset enables FastRange. The search budget replaces the first-winner limit, even below 512 keys. Here the solver draws 128 candidates. With flags set to zero it may stop early. Exhaustion without a solution returns <code>0xE0040081</code> and a null table. To score all keys with this predicate, replace <code>Hot, HotCount</code> with <code>NULL, 0</code>.</p>
+<p>For 64-bit input use <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L2908-L2926" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2908-2926" data-ph-code-symbol="PhOnlineJitSetBestGraphOptions64" data-ph-code-kind="function" title="PhOnlineJitSetBestGraphOptions64 · src/PerfectHash/PerfectHashOnlineJit.c:L2908-L2926 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitSetBestGraphOptions64</code></a> with the original 64-bit values. Both graph setters copy the probes. Each 64-bit creation projects the probes with that table’s downsizing bitmap. A nonmember can map to a member. Duplicate projections fail with <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L3521" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="3521-3521" data-ph-code-symbol="PH_E_INVALID_KEYS_SUBSET" data-ph-code-kind="macro" title="PH_E_INVALID_KEYS_SUBSET · include/PerfectHash/PerfectHashErrors.h:L3521 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_INVALID_KEYS_SUBSET</code></a>. A table that cannot downsize returns <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L1836" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1836-1836" data-ph-code-symbol="PH_E_NOT_IMPLEMENTED" data-ph-code-kind="macro" title="PH_E_NOT_IMPLEMENTED · include/PerfectHash/PerfectHashErrors.h:L1836 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_NOT_IMPLEMENTED</code></a>.</p>
+<p>Serialize option changes and table creation on each context. Invalid settings leave the old options intact. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L2764-L2780" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2764-2780" data-ph-code-symbol="PhOnlineJitClearBestGraphOptions" data-ph-code-kind="function" title="PhOnlineJitClearBestGraphOptions · src/PerfectHash/PerfectHashOnlineJit.c:L2764-L2780 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitClearBestGraphOptions</code></a> frees the probe copy and restores first-winner search for future tables. Existing tables and the FastRange settings stay intact. Use CHM for graph search. CompactPilot rejects these options and CUDA solves support search without CPU finalist timing.</p>
+</section>
+<section id="rawdog-jit-vs.-llvm-mcjit" class="level2">
+<h2 class="anchored" data-anchor-id="rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Backend</th>
+<th>Dependencies</th>
+<th>Supported tables</th>
+<th>Architecture highlights</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L90" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="90-90" data-ph-code-symbol="PhOnlineJitBackendRawDogJit" data-ph-code-kind="enum" title="PhOnlineJitBackendRawDogJit · include/PerfectHash/PerfectHashOnlineJit.h:L90 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendRawDogJit</code></a> <em>(recommended)</em></td>
+<td>No external dependencies</td>
+<td><code>Chm01</code>/<code>Chm02</code> (<code>And</code>, <code>Bipartite</code>, <code>FastRange</code>), <code>CompactPilot</code>, 32-bit, downsized &amp; full-width 64-bit, projected &amp; direct-AES 128-bit</td>
+<td>Direct native machine-code emitter: x86-64 AVX2/AVX-512 + AES-NI/VAES in-register vector gather, ARM64 NEON + AdvSIMD AES + <code>UBFX</code>/FastRange + opt-in SVE2, 17-page-stride rotating executable pages, 32-key software prefetch ring</td>
+</tr>
+<tr class="even">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L91" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="91-91" data-ph-code-symbol="PhOnlineJitBackendLlvmJit" data-ph-code-kind="enum" title="PhOnlineJitBackendLlvmJit · include/PerfectHash/PerfectHashOnlineJit.h:L91 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendLlvmJit</code></a></td>
+<td><code>PerfectHashLLVM</code> (LLVM libraries)</td>
+<td>Conventional non-bipartite CHM (<code>And</code>) with 32-bit or downsized 64-bit keys</td>
+<td>Full LLVM IR optimization pipeline and <code>--JitMaxIsa</code> target lowering</td>
+</tr>
+<tr class="odd">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L89" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="89-89" data-ph-code-symbol="PhOnlineJitBackendAuto" data-ph-code-kind="enum" title="PhOnlineJitBackendAuto · include/PerfectHash/PerfectHashOnlineJit.h:L89 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendAuto</code></a></td>
+<td>Automatic</td>
+<td>All <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashOnlineJit.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashOnlineJit.h</code></a> tables</td>
+<td>Prefers native RawDog JIT on x64/ARM64. CompactPilot can use portable lookup if executable pages are unavailable and the request allows fallback.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="vector-widths-isa-caps-and-software-prefetching" class="level2">
+<h2 class="anchored" data-anchor-id="vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</h2>
+<p>Call <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L649-L660" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="649-660" data-ph-code-symbol="PhOnlineJitCompileTableEx" data-ph-code-kind="function" title="PhOnlineJitCompileTableEx · include/PerfectHash/PerfectHashOnlineJit.h:L649-L660 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTableEx</code></a> after creating a table to install specialized scalar and batch entry points:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_BACKEND EffectiveBackend <span class="op">=</span> PhOnlineJitBackendAuto<span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> EffectiveWidth <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> <span class="fu">PhOnlineJitCompileTableEx</span><span class="op">(</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    Table<span class="op">,</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitBackendRawDogJit<span class="op">,</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="dv">16</span><span class="op">,</span> <span class="co">// Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitMaxIsaAuto<span class="op">,</span> <span class="co">// Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH<span class="op">,</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>EffectiveBackend<span class="op">,</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>EffectiveWidth</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/rust/perfecthash/src/lib.rs#L241-L249" data-ph-code-blob="c15a7981a40bb336" data-ph-code-path="rust/perfecthash/src/lib.rs" data-ph-code-rev="1c72f7ed" data-ph-code-lines="241-249" data-ph-code-symbol="VectorWidth" data-ph-code-kind="enum" title="VectorWidth · rust/perfecthash/src/lib.rs:L241-L249 (@1c72f7ed) · Click to inspect in Code Viewer"><code>VectorWidth</code></a> sets the logical batch width. A batch can span multiple hardware vectors. Use <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L184" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="184-184" data-ph-code-symbol="PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH" data-ph-code-kind="macro" title="PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH · include/PerfectHash/PerfectHashOnlineJit.h:L184 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH</code></a> to reject a width downgrade. <code>JitMaxIsa</code> limits which instructions RawDog may use.</p>
+<section id="chm-batch-prefetch" class="level3">
+<h3 class="anchored" data-anchor-id="chm-batch-prefetch">CHM batch prefetch</h3>
+<p>For 32-bit CHM keys, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1295-L1302" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1295-1302" data-ph-code-symbol="PhOnlineJitIndex32BatchPrefetch" data-ph-code-kind="function" title="PhOnlineJitIndex32BatchPrefetch · include/PerfectHash/PerfectHashOnlineJit.h:L1295-L1302 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitIndex32BatchPrefetch</code></a> normally prefetches both vertices 32 keys ahead. On asymmetric FastRange tables, try <a href="../../api/c-online-jit/#sec-jit-lookup-streaming"><code>PhOnlineJitIndex32BatchStreaming</code></a> for mostly distinct probes. It prefetches only Bank 2, 64 keys ahead, for one call. Both calls use direct loads below 64 keys.</p>
+</section>
+<section id="compactpilot-prefetch" class="level3">
+<h3 class="anchored" data-anchor-id="compactpilot-prefetch">CompactPilot prefetch</h3>
+<p>To prefetch pilot bytes 32 keys ahead (<code>D32</code>), set the flags argument in the call above to <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L194" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="194-194" data-ph-code-symbol="PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH" data-ph-code-kind="macro" title="PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH · include/PerfectHash/PerfectHashOnlineJit.h:L194 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code></a>. D32 implies <code>PREFETCH_BATCH</code> and requires <code>CompactPilot</code>, RawDog and width <code>16</code> or <code>0</code> (automatic). It supports AVX2, AVX-512, NEON and SVE2. If RawDog cannot install D32, compilation fails and leaves the previous implementation in place.</p>
+<p>On ARM64, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L95" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="95-95" data-ph-code-symbol="PhOnlineJitMaxIsaAuto" data-ph-code-kind="enum" title="PhOnlineJitMaxIsaAuto · include/PerfectHash/PerfectHashOnlineJit.h:L95 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitMaxIsaAuto</code></a> selects NEON for CompactPilot. Request <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L101" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="101-101" data-ph-code-symbol="PhOnlineJitMaxIsaSve2" data-ph-code-kind="enum" title="PhOnlineJitMaxIsaSve2 · include/PerfectHash/PerfectHashOnlineJit.h:L101 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitMaxIsaSve2</code></a> to enable SVE2 gathers when the CPU and OS support them. The same cap permits NEON when SVE2 is unavailable.</p>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L185" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="185-185" data-ph-code-symbol="PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH" data-ph-code-kind="macro" title="PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH · include/PerfectHash/PerfectHashOnlineJit.h:L185 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH</code></a> requests prefetch for <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1277-L1284" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1277-1284" data-ph-code-symbol="PhOnlineJitIndex32Batch" data-ph-code-kind="function" title="PhOnlineJitIndex32Batch · include/PerfectHash/PerfectHashOnlineJit.h:L1277-L1284 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitIndex32Batch</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1286-L1293" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1286-1293" data-ph-code-symbol="PhOnlineJitIndex64Batch" data-ph-code-kind="function" title="PhOnlineJitIndex64Batch · include/PerfectHash/PerfectHashOnlineJit.h:L1286-L1293 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitIndex64Batch</code></a>. These calls also request it automatically when the pilot and remap arrays together occupy at least 256 KiB. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1295-L1302" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1295-1302" data-ph-code-symbol="PhOnlineJitIndex32BatchPrefetch" data-ph-code-kind="function" title="PhOnlineJitIndex32BatchPrefetch · include/PerfectHash/PerfectHashOnlineJit.h:L1295-L1302 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitIndex32BatchPrefetch</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1323-L1330" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1323-1330" data-ph-code-symbol="PhOnlineJitIndex64BatchPrefetch" data-ph-code-kind="function" title="PhOnlineJitIndex64BatchPrefetch · include/PerfectHash/PerfectHashOnlineJit.h:L1323-L1330 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitIndex64BatchPrefetch</code></a> always request it.</p>
+<p>For 32-bit and 64-bit index calls that request prefetch, the SDK switches to the portable loop at 64 keys per call if the installed producer lacks prefetch instructions. When an SVE2 producer prefetches just one vector ahead, <code>SplitMix64</code> also switches to the portable loop at 64 keys, while <a href="#sec-online-pilot-aes"><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></a> keeps its native SVE2 probe. Direct 128-bit <code>PILOT_AES</code> tables always use their installed native probe when present. Without a prefetch request, indexing keeps the installed producer.</p>
+<p>For a compiled <code>SplitMix64</code> SVE2 table, a <code>BatchPrefetch</code> call requests prefetch without changing the installed code. A short call can therefore run without hints if the table was compiled without them.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Operation (<code>SplitMix64</code> SVE2)</th>
+<th>1–63 keys</th>
+<th>64 or more keys</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Index with ordinary prefetch compiled in</td>
+<td>SVE2, up to one vector ahead</td>
+<td>Portable prefetch loop, 32 keys ahead</td>
+</tr>
+<tr class="even">
+<td><code>BatchPrefetch</code> without compiled hints</td>
+<td>SVE2 without hints</td>
+<td>Portable prefetch loop, 32 keys ahead</td>
+</tr>
+<tr class="odd">
+<td>Index with D32</td>
+<td>SVE2 D32</td>
+<td>SVE2 D32</td>
+</tr>
+<tr class="even">
+<td>Exact lookup</td>
+<td>Installed SVE2 producer</td>
+<td>Installed SVE2 producer</td>
+</tr>
+</tbody>
+</table>
+<p>SVE2 D32 uses a short vector loop for up to 32 keys and the 32-key ring for longer batches. Both paths stay native.</p>
+</section>
+<section id="exact-lookup-with-a-compiled-table" class="level3">
+<h3 class="anchored" data-anchor-id="exact-lookup-with-a-compiled-table">Exact lookup with a compiled table</h3>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1429-L1437" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1429-1437" data-ph-code-symbol="PhOnlineJitLookupExact32" data-ph-code-kind="function" title="PhOnlineJitLookupExact32 · include/PerfectHash/PerfectHashOnlineJit.h:L1429-L1437 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitLookupExact32</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1439-L1447" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1439-1447" data-ph-code-symbol="PhOnlineJitLookupExact64" data-ph-code-kind="function" title="PhOnlineJitLookupExact64 · include/PerfectHash/PerfectHashOnlineJit.h:L1439-L1447 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitLookupExact64</code></a> use the compiled CompactPilot or CHM batch producer whenever available. They generate up to 512 candidate slots at a time whether <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1372-L1380" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1372-1380" data-ph-code-symbol="PH_ONLINE_JIT_VERIFY" data-ph-code-kind="struct" title="PH_ONLINE_JIT_VERIFY · include/PerfectHash/PerfectHashOnlineJit.h:L1372-L1380 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_VERIFY</code></a> supplies packed <code>Entries</code>, split <code>Keys</code> and <code>Rows</code>, or <code>Keys</code> alone. Optional <code>Tags</code> can reject misses before loading records. A tag match still requires a <a href="../../user-guide/checked-lookups/">full key comparison</a>. Tables without a compiled batch producer use the portable pipeline.</p>
+<p>After <a href="../../examples/hpc-systems/">building the sparse matrix and k-mer example</a>, run its <code>pipeline</code> command from the repository root to compare four D32 configurations on a supported CPU.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">PERFECT_HASH_PILOT_CUDA</span><span class="op">=</span>0 <span class="ex">./build/sparse/sparse-bench</span> pipeline 262145 8193 50</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Only <code>pilot-packed-2</code> calls <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1439-L1447" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1439-1447" data-ph-code-symbol="PhOnlineJitLookupExact64" data-ph-code-kind="function" title="PhOnlineJitLookupExact64 · include/PerfectHash/PerfectHashOnlineJit.h:L1439-L1447 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitLookupExact64</code></a>. The other three controls call <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1286-L1293" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1286-1293" data-ph-code-symbol="PhOnlineJitIndex64Batch" data-ph-code-kind="function" title="PhOnlineJitIndex64Batch · include/PerfectHash/PerfectHashOnlineJit.h:L1286-L1293 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitIndex64Batch</code></a> and verify slots themselves.</p>
+</section>
+</section>
+<section id="sec-online-pilot-aes" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-pilot-aes">CPU-only CompactPilot AES hashing (<code>PILOT_AES</code>)</h2>
+<p>By default, <code>CompactPilot</code> hashes keys with <code>SplitMix64</code> and looks up pilot multipliers from a 256-entry table so the same solved image runs across CPU, CUDA, WebAssembly, and <a href="../../api/c-dict-and-string/#sec-phdict"><code>PhDict</code></a>. For tables that stay on the CPU, combine <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L110" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="110-110" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT · include/PerfectHash/PerfectHashOnlineJit.h:L110 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code></a> with <span class="ph-term-tip" data-ph-tip="pilot-aes"><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></span> (<code>1u &lt;&lt; 16</code>).</p>
+<p><code>PILOT_AES</code> replaces <code>SplitMix64</code> with two pre-whitened AES rounds per key (<code>AESENC</code> / <code>VAESENC</code> on x86-64, <code>AESE</code> + <code>AESMC</code> on ARM64, or a bit-identical portable C fallback when uncompiled) and computes odd pilot multipliers arithmetically as <code>((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL</code>. On 128-bit keys (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L539-L548" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="539-548" data-ph-code-symbol="PhOnlineJitCreateTable128Ex" data-ph-code-kind="function" title="PhOnlineJitCreateTable128Ex · include/PerfectHash/PerfectHashOnlineJit.h:L539-L548 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitCreateTable128Ex</code></a>), it loads both 64-bit limbs directly into one 128-bit AES state, skipping the initial <code>O(N log N)</code> sort and <a href="../../user-guide/key-widths/#sec-pilot-aes-128"><code>PhDownsizeKeys128</code></a> projection search unless two distinct build keys collide in their 64-bit folded hash.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Python</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_BACKEND Backend <span class="op">=</span> PhOnlineJitBackendAuto<span class="op">;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> Width <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable128Ex</span><span class="op">(</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitHashMultiplyShiftR<span class="op">,</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    Keys128<span class="op">,</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    KeyCount<span class="op">,</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT <span class="op">|</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES<span class="op">,</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Table</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> <span class="fu">PhOnlineJitCompileTableEx</span><span class="op">(</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>    Table<span class="op">,</span></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitBackendRawDogJit<span class="op">,</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>    <span class="dv">16</span><span class="op">,</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitMaxIsaAuto<span class="op">,</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH<span class="op">,</span></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Backend<span class="op">,</span></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Width</span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Unchecked slots for known members (C1 contract):</span></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>    Hr <span class="op">=</span> <span class="fu">PhOnlineJitIndex128Batch</span><span class="op">(</span>Table<span class="op">,</span> Keys128<span class="op">,</span> KeyCount<span class="op">,</span> MemberSlots<span class="op">);</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Exact verification against both 64-bit limbs (UINT32_MAX on miss):</span></span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>    Hr <span class="op">=</span> <span class="fu">PhOnlineJitFind128Batch</span><span class="op">(</span>Table<span class="op">,</span> Queries128<span class="op">,</span> QueryCount<span class="op">,</span> ExactSlots<span class="op">);</span></span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>keys64 <span class="op">=</span> np.arange(<span class="bn">0x7E00_0000_0000</span>, <span class="bn">0x7E00_0000_0000</span> <span class="op">+</span> <span class="dv">4096</span> <span class="op">*</span> <span class="dv">100_000</span>, <span class="dv">4096</span>, dtype<span class="op">=</span>np.uint64)</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    keys64,</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span>,</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    key_size_bytes<span class="op">=</span><span class="dv">8</span>,</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    pilot_aes<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> table:</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    slots <span class="op">=</span> np.empty(<span class="bu">len</span>(keys64), dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    table.index_many(keys64, out<span class="op">=</span>slots)</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>    table.lookup_exact_many(keys64[:<span class="dv">64</span>], out<span class="op">=</span>slots[:<span class="dv">64</span>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+<p>Keep four boundaries in mind when enabling <code>PILOT_AES</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Constraint</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Slot order</td>
+<td>Changing between <code>SplitMix64</code> and <code>PILOT_AES</code> changes the solved <code>[0, N)</code> slot permutation. Rebuild any slot-ordered <code>OrderedKeys</code> or <code>SlotToRowId</code> arrays with the table.</td>
+</tr>
+<tr class="even">
+<td>Create flags</td>
+<td>Requires <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L110" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="110-110" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT · include/PerfectHash/PerfectHashOnlineJit.h:L110 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code></a> (<code>algorithm="pilot_mphf"</code> in Python) and returns <code>E_INVALIDARG</code> if combined with <code>PILOT_TRY_LOW64</code> or <code>PILOT_TRY_FOLD</code>. On a direct 128-bit <code>PILOT_AES</code> table, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L550-L555" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="550-555" data-ph-code-symbol="PhOnlineJitGetDownsizePlan128" data-ph-code-kind="function" title="PhOnlineJitGetDownsizePlan128 · include/PerfectHash/PerfectHashOnlineJit.h:L550-L555 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetDownsizePlan128</code></a> returns <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L1836" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1836-1836" data-ph-code-symbol="PH_E_NOT_IMPLEMENTED" data-ph-code-kind="macro" title="PH_E_NOT_IMPLEMENTED · include/PerfectHash/PerfectHashErrors.h:L1836 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_NOT_IMPLEMENTED</code></a> unless a hash collision required a lossless projection.</td>
+</tr>
+<tr class="odd">
+<td>Target scope</td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L885-L890" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="885-890" data-ph-code-symbol="PhOnlineJitGetCudaTableDescriptor" data-ph-code-kind="function" title="PhOnlineJitGetCudaTableDescriptor · include/PerfectHash/PerfectHashOnlineJit.h:L885-L890 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetCudaTableDescriptor</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L831-L839" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="831-839" data-ph-code-symbol="PhOnlineJitGetCudaTableData" data-ph-code-kind="function" title="PhOnlineJitGetCudaTableData · include/PerfectHash/PerfectHashOnlineJit.h:L831-L839 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetCudaTableData</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L702-L708" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="702-708" data-ph-code-symbol="PhOnlineJitGetCudaSource" data-ph-code-kind="function" title="PhOnlineJitGetCudaSource · include/PerfectHash/PerfectHashOnlineJit.h:L702-L708 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetCudaSource</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L710-L717" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="710-717" data-ph-code-symbol="PhOnlineJitGetCudaSourceEx" data-ph-code-kind="function" title="PhOnlineJitGetCudaSourceEx · include/PerfectHash/PerfectHashOnlineJit.h:L710-L717 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetCudaSourceEx</code></a>, and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L806-L813" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="806-813" data-ph-code-symbol="PhOnlineJitGetCudaPtxEx" data-ph-code-kind="function" title="PhOnlineJitGetCudaPtxEx · include/PerfectHash/PerfectHashOnlineJit.h:L806-L813 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetCudaPtxEx</code></a> return <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L1836" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1836-1836" data-ph-code-symbol="PH_E_NOT_IMPLEMENTED" data-ph-code-kind="macro" title="PH_E_NOT_IMPLEMENTED · include/PerfectHash/PerfectHashErrors.h:L1836 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_NOT_IMPLEMENTED</code></a>. Omit <code>PILOT_AES</code> when exporting to CUDA, <code>.phwasm1</code>, or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PhDict.hpp#L25-L115" data-ph-code-blob="f361d3fa5862bc5f" data-ph-code-path="include/PerfectHash/PhDict.hpp" data-ph-code-rev="1c72f7ed" data-ph-code-lines="25-115" data-ph-code-symbol="PhDict" data-ph-code-kind="class" title="PhDict · include/PerfectHash/PhDict.hpp:L25-L115 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhDict</code></a>.</td>
+</tr>
+<tr class="even">
+<td>Hardware AES</td>
+<td>Compiling a RawDog JIT kernel for <code>PILOT_AES</code> requires host hardware AES (<code>AES-NI</code> on x86-64 or <code>FEAT_AES</code> on ARM64). Without hardware AES, uncompiled lookups and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L89" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="89-89" data-ph-code-symbol="PhOnlineJitBackendAuto" data-ph-code-kind="enum" title="PhOnlineJitBackendAuto · include/PerfectHash/PerfectHashOnlineJit.h:L89 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendAuto</code></a> (without <code>STRICT_VECTOR_WIDTH</code> above <code>1</code> or <code>DEEP_PREFETCH_BATCH</code>) execute the bit-identical software reference.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../../user-guide/when-to-use/#sec-when-to-use-cpu-aes">When &amp; When Not to Use</a> for cross-CPU crossover measurements.</p>
+</section>
+<section id="sec-online-large-pages" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-large-pages">Large-page and Linux THP lookup table backing</h2>
+<p>Random lookups across multi-MiB tables can spend a large fraction of query latency walking 4-level page tables. On <code>4 KiB</code> base pages, a <code>3,072</code>-entry L2 DTLB covers <code>12 MiB</code> of virtual address space (<code>64</code> L1 DTLB entries cover <code>256 KiB</code>), so uniform probes across <code>16–80 MiB</code> tables incur regular L2 DTLB misses. Backing the retained lookup array with <code>2 MiB</code> pages expands a <code>64</code>-entry <code>2 MiB</code> L1 DTLB to <code>128 MiB</code> of reach.</p>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashOnlineJit.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashOnlineJit.h</code></a> supports three page-backing policies on Linux and Windows:</p>
+<div id="tbl-online-large-pages" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-online-large-pages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Online lookup table large-page policies in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashOnlineJit.h (@1c72f7ed) · Click to inspect in Code Viewer"><code>PerfectHashOnlineJit.h</code></a>.
+</figcaption>
+<div aria-describedby="tbl-online-large-pages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Create-flag policy</th>
+<th>Retained lookup buffer behavior</th>
+<th>FastRange bank geometry</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><em>(default: neither flag set)</em></td>
+<td>Automatically tries <code>2 MiB</code> large-page or Linux THP backing once the final lookup buffer (<code>Assigned[]</code> or packed <code>Remap[] + Pilots[]</code>, including <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L900-L907" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="900-907" data-ph-code-symbol="PhOnlineJitImportCompactPilot" data-ph-code-kind="function" title="PhOnlineJitImportCompactPilot · include/PerfectHash/PerfectHashOnlineJit.h:L900-L907 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitImportCompactPilot</code></a>) reaches the OS large-page minimum</td>
+<td>Unchanged (preserves the <code>4 KiB</code>-DTLB <code>8 MiB</code> Bank-2 cap and serialized table bytes)</td>
+</tr>
+<tr class="even">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L148" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="148-148" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L148 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code></a> (<code>1u &lt;&lt; 12</code>)</td>
+<td>Also requests large-page backing on tables smaller than the OS large-page minimum</td>
+<td>Permits FastRange’s sizing probe to lift the <code>8 MiB</code> Bank-2 cap when a large-page probe succeeds (can change bank sizes)</td>
+</tr>
+<tr class="odd">
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L149" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="149-149" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L149 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></a> (<code>1u &lt;&lt; 13</code>)</td>
+<td>Allocates ordinary base pages and advises <code>MADV_NOHUGEPAGE</code> on Linux</td>
+<td>Unchanged (<code>4 KiB</code> base-page sizing)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="co">// Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="co">// (Windows) when the retained table payload is &gt;= GetLargePageMinimum(),</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="co">// while keeping default FastRange bank counts deterministic.</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    Keys<span class="op">,</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    KeyCount<span class="op">,</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Table</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For <code>Chm01</code> finalist timing and the <code>LowestWindowedEndpointPages</code> and <code>LowestSimulatedDtlbMisses</code> searches, the default policy uses the system page size for scoring and skips the automatic large-page request. Linux may still promote the mapping.</p>
+<section id="platform-allocation-and-flag-constraints" class="level3">
+<h3 class="anchored" data-anchor-id="platform-allocation-and-flag-constraints">Platform allocation and flag constraints</h3>
+<p>On Linux, the allocator tries explicit <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashCompatPrivate.h#L143" data-ph-code-blob="7c168ec876e3980a" data-ph-code-path="src/PerfectHash/PerfectHashCompatPrivate.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="143-143" data-ph-code-symbol="MAP_HUGETLB" data-ph-code-kind="macro" title="MAP_HUGETLB · src/PerfectHash/PerfectHashCompatPrivate.h:L143 (@1c72f7ed) · Click to inspect in Code Viewer"><code>MAP_HUGETLB</code></a> pages first. When no <code>HugeTLB</code> pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing <code>2 MiB</code> alignment slop, and calls <code>madvise(..., MADV_HUGEPAGE)</code> so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect <code>AnonHugePages</code> in <code>/proc/self/smaps</code> to confirm physical <code>2 MiB</code> residency. Hosts with restrictive <code>HugeTLB</code> quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks <code>SeLockMemoryPrivilege</code> (<code>Lock pages in memory</code>) for <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashCompat.h#L2051" data-ph-code-blob="16ca84cca7d8f4f2" data-ph-code-path="include/PerfectHash/PerfectHashCompat.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="2051-2051" data-ph-code-symbol="MEM_LARGE_PAGES" data-ph-code-kind="macro" title="MEM_LARGE_PAGES · include/PerfectHash/PerfectHashCompat.h:L2051 (@1c72f7ed) · Click to inspect in Code Viewer"><code>MEM_LARGE_PAGES</code></a> and falls back to standard <code>VirtualAlloc</code> pages when that privilege or contiguous physical memory is unavailable.</p>
+<p>Passing both <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L148" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="148-148" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L148 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L149" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="149-149" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L149 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></a> returns <code>E_INVALIDARG</code> across all key widths. 128-bit <code>CompactPilot</code> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L539-L548" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="539-548" data-ph-code-symbol="PhOnlineJitCreateTable128Ex" data-ph-code-kind="function" title="PhOnlineJitCreateTable128Ex · include/PerfectHash/PerfectHashOnlineJit.h:L539-L548 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitCreateTable128Ex</code></a> with <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L110" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="110-110" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT · include/PerfectHash/PerfectHashOnlineJit.h:L110 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code></a>) uses automatic mode and rejects explicit page-flag overrides with <code>E_INVALIDARG</code>. <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L120" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="120-120" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE · include/PerfectHash/PerfectHashOnlineJit.h:L120 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code></a> manages its own retained <code>Chm02</code> buffer and rejects <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L149" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="149-149" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L149 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></a> with <code>E_INVALIDARG</code>. On 16-bit <code>Chm01</code> tables (<code>Assigned16</code>), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above <code>2 MiB</code>.</p>
+</section>
+<section id="measured-linux-thp-impact-zero-reserved-hugetlb-pages" class="level3">
+<h3 class="anchored" data-anchor-id="measured-linux-thp-impact-zero-reserved-hugetlb-pages">Measured Linux THP impact (zero reserved <code>HugeTLB</code> pages)</h3>
+<p>On a Linux AMD Ryzen Threadripper PRO 7975WX (<code>32 MiB</code> L3 per CCD, no pre-allocated <code>HugeTLB</code> pool, <code>AnonHugePages</code> verified in <code>/proc/self/smaps</code>, 12 alternating <code>AB/BA</code> pairs on one pinned core over <code>6,291,456</code> random member probes per arm), automatic THP backing eliminated over <code>99.97%</code> of dTLB misses across all measured 32-bit <code>Chm01</code> FastRange rows (over <code>99.999%</code> at <code>6M</code> and <code>10M</code> keys). Latency and dTLB miss figures below are arm medians, and speedups are the medians of the 12 paired <code>AB/BA</code> ratios against each policy’s own disabled control:</p>
+<div id="tbl-thp-dtlb-results" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-thp-dtlb-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Linux Transparent Huge Page (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHashCuda/CuLocality.c#L512" data-ph-code-blob="7db60520c25b0778" data-ph-code-path="src/PerfectHashCuda/CuLocality.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="512-512" data-ph-code-symbol="MADV_HUGEPAGE" data-ph-code-kind="macro" title="MADV_HUGEPAGE · src/PerfectHashCuda/CuLocality.c:L512 (@1c72f7ed) · Click to inspect in Code Viewer"><code>MADV_HUGEPAGE</code></a>) lookup latency and dTLB miss reduction vs.&nbsp;<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L149" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="149-149" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES · include/PerfectHash/PerfectHashOnlineJit.h:L149 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></a>.
+</figcaption>
+<div aria-describedby="tbl-thp-dtlb-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Table &amp; key count</th>
+<th>RawDog batch</th>
+<th>Disabled -&gt; auto (<code>ns/key</code>)</th>
+<th>Auto speedup</th>
+<th>Explicit speedup</th>
+<th>dTLB misses/key (disabled -&gt; auto)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Chm01</code> <code>2,097,152</code> (<code>16.8 MiB</code>)</td>
+<td><code>×8</code></td>
+<td><code>1.909 -&gt; 1.459</code></td>
+<td><code>1.31×</code></td>
+<td><code>1.28×</code></td>
+<td><code>0.584220 -&gt; 0.000003</code></td>
+</tr>
+<tr class="even">
+<td><code>Chm01</code> <code>2,097,152</code> (<code>16.8 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>1.903 -&gt; 1.464</code></td>
+<td><code>1.30×</code></td>
+<td><code>1.25×</code></td>
+<td><code>0.588943 -&gt; 0.000155</code></td>
+</tr>
+<tr class="odd">
+<td><code>Chm01</code> <code>6,000,000</code> (<code>48.1 MiB</code>)</td>
+<td><code>×8</code></td>
+<td><code>4.517 -&gt; 2.852</code></td>
+<td><code>1.59×</code></td>
+<td><code>1.56×</code></td>
+<td><code>1.511448 -&gt; 0.000004</code></td>
+</tr>
+<tr class="even">
+<td><code>Chm01</code> <code>6,000,000</code> (<code>48.1 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>3.964 -&gt; 2.552</code></td>
+<td><code>1.56×</code></td>
+<td><code>1.54×</code></td>
+<td><code>1.511405 -&gt; 0.000003</code></td>
+</tr>
+<tr class="odd">
+<td><code>Chm01</code> <code>10,000,000</code> (<code>80.1 MiB</code>)</td>
+<td><code>×8</code></td>
+<td><code>5.688 -&gt; 4.305</code></td>
+<td><code>1.30×</code></td>
+<td><code>1.32×</code></td>
+<td><code>1.707802 -&gt; 0.000007</code></td>
+</tr>
+<tr class="even">
+<td><code>Chm01</code> <code>10,000,000</code> (<code>80.1 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>4.657 -&gt; 3.698</code></td>
+<td><code>1.32×</code></td>
+<td><code>1.37×</code></td>
+<td><code>1.707365 -&gt; 0.000006</code></td>
+</tr>
+<tr class="odd">
+<td><code>CompactPilot</code> <code>8,000,000</code> (<code>~2.6 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>2.541 -&gt; 2.421</code></td>
+<td><code>1.05×</code></td>
+<td><code>1.05×</code></td>
+<td><code>0.000241 -&gt; 0.000221</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+</section>
+<section id="sec-online-scalar-swap" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-scalar-swap">Switch the active scalar function</h2>
+<p><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L1206-L1211" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1206-1211" data-ph-code-symbol="PhOnlineJitGetScalarIndex32Function" data-ph-code-kind="function" title="PhOnlineJitGetScalarIndex32Function · include/PerfectHash/PerfectHashOnlineJit.h:L1206-L1211 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitGetScalarIndex32Function</code></a> borrows a native <code>uint32_t (*)(uint32_t)</code> from a compiled 32-bit CHM table. RawDog and LLVM support this call. Uncompiled tables, CompactPilot and other input widths return <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashErrors.h#L1836" data-ph-code-blob="301bb5126d37a6ef" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1836-1836" data-ph-code-symbol="PH_E_NOT_IMPLEMENTED" data-ph-code-kind="macro" title="PH_E_NOT_IMPLEMENTED · include/PerfectHash/PerfectHashErrors.h:L1836 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_E_NOT_IMPLEMENTED</code></a> and a null function pointer.</p>
+<p>Before publishing <code>Fn</code>, check <code>Fn(Keys[i]) == i</code> for every key. With the same sorted keys in every phase, an import function called during teardown still increments its usual counter. The function skips membership checks. If calls can come from outside the image’s key set, use <a href="../../user-guide/checked-lookups/">exact lookup</a>.</p>
+<p>The following C++17 operations share one atomic pointer. Initialize it with a verified entry before starting the readers. Keep all corresponding table handles alive until readers have stopped, or use the epoch protocol below.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Entry <span class="op">=</span> <span class="bu">std::</span>atomic<span class="op">&lt;</span>PH_ONLINE_JIT_INDEX32_FN<span class="op">&gt;;</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="kw">static_assert</span><span class="op">(</span>Entry<span class="op">::</span>is_always_lock_free<span class="op">);</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>Entry ActiveFn<span class="op">{</span>FirstFn<span class="op">};</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co">// Manager, after building another table</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>ActiveFn<span class="op">.</span>store<span class="op">(</span>Fn<span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co">// Reader, within a read-side critical section</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> Index <span class="op">=</span> ActiveFn<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="op">++</span>TlsCounters<span class="op">[</span>Index<span class="op">(</span>Rva<span class="op">)];</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The <a href="https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer" class="ph-code-link" data-ph-code-blob="aabeb3e8995d6e18" data-ph-code-path="examples/adaptive-phase-tracer/main.cpp" data-ph-code-rev="1c72f7ed" title="examples/adaptive-phase-tracer/main.cpp (@1c72f7ed) · Click to inspect in Code Viewer">adaptive phase tracer</a> keeps cached tables alive until all readers stop. Switching between two cached tables takes one 8-byte store on a 64-bit target. Each thread keeps its counters across switches.</p>
+<p>A reader can still be executing the old code after the store. The tracer uses read-copy-update (RCU) to retire temporary tables safely.</p>
+<ol type="1">
+<li>Register each reader before it starts. After replacing a temporary table, the manager publishes a new epoch with a release store.</li>
+<li>After every 1,024 calls each reader loads the epoch with acquire ordering and acknowledges it with a release store. At that point the reader holds no old pointers. It reports progress even if its sample ring is full. A reader exiting permanently marks itself finished.</li>
+<li>The manager checks acknowledgments with acquire loads. It can release the old table once every reader has acknowledged the new epoch or finished. A stalled reader can block this manager, delaying reclamation, draining and further switches.</li>
+</ol>
+</section>
+<section id="concurrency-and-lifecycle-rules" class="level2">
+<h2 class="anchored" data-anchor-id="concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</h2>
+<div class="callout callout-style-default callout-important callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>Safe concurrent probing
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ol type="1">
+<li><strong>Concurrent lookups</strong>: Once compiled (or immediately after creation for portable <code>CompactPilot</code>), any number of threads may call <code>PhOnlineJitIndex*</code>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L4733-L4766" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="4733-4766" data-ph-code-symbol="PhOnlineJitFind64" data-ph-code-kind="function" title="PhOnlineJitFind64 · src/PerfectHash/PerfectHashOnlineJit.c:L4733-L4766 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitFind64</code></a>, and <code>PhOnlineJitLookupExact*</code> concurrently on the same <code>PH_ONLINE_JIT_TABLE *</code>.</li>
+<li><strong>Recompilation &amp; teardown</strong>: Finish all active lookups before calling <code>PhOnlineJitCompileTable*</code> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PerfectHash/PerfectHashOnlineJit.c#L6662-L6694" data-ph-code-blob="d14da079489cd5c4" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="1c72f7ed" data-ph-code-lines="6662-6694" data-ph-code-symbol="PhOnlineJitReleaseTable" data-ph-code-kind="function" title="PhOnlineJitReleaseTable · src/PerfectHash/PerfectHashOnlineJit.c:L6662-L6694 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PhOnlineJitReleaseTable</code></a> on that table—recompilation swaps and frees the previous executable page. If a recompile fails, the previous entry point remains safely installed.</li>
+</ol>
+</div>
+</div>
+<p>See <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/examples/cpp-console-online-rawdog-jit/src/main.cpp" data-ph-code-blob="0a03deb942f81b00" data-ph-code-path="examples/cpp-console-online-rawdog-jit/src/main.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="examples/cpp-console-online-rawdog-jit/src/main.cpp (@1c72f7ed) · Click to inspect in Code Viewer"><code>examples/cpp-console-online-rawdog-jit</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/examples/cpp-console-online-jit/src/main.cpp" data-ph-code-blob="e499bc3e835541ef" data-ph-code-path="examples/cpp-console-online-jit/src/main.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="examples/cpp-console-online-jit/src/main.cpp (@1c72f7ed) · Click to inspect in Code Viewer"><code>examples/cpp-console-online-jit</code></a>, and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/examples/sqlite-online-jit/src/main.cpp" data-ph-code-blob="024bda591d531002" data-ph-code-path="examples/sqlite-online-jit/src/main.cpp" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="examples/sqlite-online-jit/src/main.cpp (@1c72f7ed) · Click to inspect in Code Viewer"><code>examples/sqlite-online-jit</code></a> for standalone CMake consumers.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../../user-guide/offline-codegen/" class="pagination-link" aria-label="Offline CLI &amp; Codegen">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Offline CLI &amp; Codegen</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../../user-guide/python-guide/" class="pagination-link" aria-label="Python CLI &amp; API">
+        <span class="nav-page-text">Python CLI &amp; API</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../../api/">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../faqs/">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../glossary/">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../advisor/">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/">
+<p>Benchmarks &amp; SOTA</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../demo/">
+<p>Live Demo</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../research/">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../blog/">
+<p>Blog</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>index – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../user-guide/cuda-gpu/" rel="next">
+<link href="../../user-guide/online-jit/" rel="prev">
+<link href="../../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-db911c8684c219468c0cdcfa5446285e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-3c47f7504a3d13ba495af140925b3cbf.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": true,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "Search docs…",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<link rel="icon" href="../../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../assets/icon-512.png">
+<script src="../../assets/bitplane.js"></script>
+<script src="../../assets/aurora.js" defer=""></script>
+<script src="../../assets/site-analytics.js" defer=""></script>
+<script src="../../assets/ph-tooltips.js" defer=""></script>
+<script src="../../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../../assets/ph-url-state.js" defer=""></script>
+<script src="../../assets/ph-image-lightbox.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../../assets/comic-mono.css">
+<link rel="stylesheet" href="../../assets/bitplane-fonts.css">
+<link rel="stylesheet" href="../../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../../assets/aurora.css">
+<meta property="og:title" content="PerfectHash">
+<meta property="og:description" content="">
+<meta property="og:site_name" content="PerfectHash">
+<meta name="twitter:title" content="PerfectHash">
+<meta name="twitter:description" content="">
+<meta name="twitter:card" content="summary">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/user-guide/python-guide/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+<link rel="stylesheet" href="../../assets/ph-code-viewer.css" />
+<script src="../../assets/ph-code-viewer.js" data-ph-code-root="../../assets/code-viewer" defer></script>
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../install/"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../../user-guide/when-to-use/" aria-current="page"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../examples/"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../api/"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../faqs/"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../advisor/"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/"> 
+<span class="menu-text">Benchmarks</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../research/"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../blog/"> 
+<span class="menu-text">Blog</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../glossary/"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../../demo/"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../user-guide/offline-codegen/">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="../../user-guide/python-guide/">Python CLI &amp; API</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Concepts</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/when-to-use/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">When &amp; When Not to Use</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/algorithms/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Algorithms &amp; Table Layouts</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/hash-functions/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hash Functions &amp; Seeds</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/key-widths/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Key Widths &amp; Downsizing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/checked-lookups/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Exact Membership</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/cache-locality/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cache-Locality Search</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Interfaces &amp; Runtimes</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/offline-codegen/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Offline CLI &amp; Codegen</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/online-jit/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Online Runtime &amp; JIT (C/C++)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/python-guide/" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Python CLI &amp; API</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/cuda-gpu/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA GPU Solving &amp; Lookup</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/strings-and-prefixes/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Strings &amp; Prefixes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../user-guide/scope-and-bolt/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Scope &amp; BOLT Code Layout</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-python-guide" id="toc-sec-python-guide" class="nav-link active" data-scroll-target="#sec-python-guide">Python CLI and Programmatic API</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-guide-api" id="toc-sec-python-guide-api" class="nav-link" data-scroll-target="#sec-python-guide-api">Programmatic API (<code>perfecthash.build_table</code>)</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-guide-choose" id="toc-sec-python-guide-choose" class="nav-link" data-scroll-target="#sec-python-guide-choose">Choosing <code>chm01</code> vs.&nbsp;<code>pilot_mphf</code> in Python</a></li>
+  <li><a href="#sec-python-guide-metadata" id="toc-sec-python-guide-metadata" class="nav-link" data-scroll-target="#sec-python-guide-metadata">Table metadata properties</a></li>
+  </ul></li>
+  <li><a href="#sec-python-guide-scope-bolt" id="toc-sec-python-guide-scope-bolt" class="nav-link" data-scroll-target="#sec-python-guide-scope-bolt">Free-threaded waterfalls, <code>perfecthash.ui</code> and <code>ph bolt</code></a></li>
+  <li><a href="#sec-python-guide-cli" id="toc-sec-python-guide-cli" class="nav-link" data-scroll-target="#sec-python-guide-cli">Python CLI (<code>ph</code>)</a></li>
+  <li><a href="#sec-python-guide-discovery" id="toc-sec-python-guide-discovery" class="nav-link" data-scroll-target="#sec-python-guide-discovery">Native binary and library discovery order</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../../user-guide/offline-codegen/">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="../../user-guide/python-guide/">Python CLI &amp; API</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/user-guide/python-guide/index.qmd">raw Quarto source</a> or read <a href="../../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-python-guide" class="level1">
+<h1>Python CLI and Programmatic API</h1>
+<p>Install <code>tpn-perfecthash</code> on Python 3.12 or later and import it as <code>perfecthash</code>. Platform wheels include the native libraries, offline executables and WebAssembly core. Add the <code>buffers</code> extra for NumPy and PyArrow.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Standard install</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install tpn-perfecthash</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Or include NumPy and PyArrow</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install <span class="st">'tpn-perfecthash[buffers]'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For the CLI alone, use <code>uv tool install tpn-perfecthash</code>. The scripts <code>ph</code>, <code>perfecthash</code> and <code>tpn-perfecthash</code> all run the same commands as <code>python -m perfecthash</code>. Try a one-off recommendation without installing a tool.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uvx</span> tpn-perfecthash advise <span class="at">--preset</span> sqlite-dimension-join</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tbl-python-guide-tracks" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-guide-tracks-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Four tracks in the <code>perfecthash</code> Python package. Full symbol reference: <a href="../../api/python/#sec-api-python">Python API Reference</a>.
+</figcaption>
+<div aria-describedby="tbl-python-guide-tracks-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Track</th>
+<th style="text-align: left;">Entry points</th>
+<th style="text-align: left;">What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">In-process native tables</td>
+<td style="text-align: left;"><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L326-L490" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="326-490" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L326-L490 (@1c72f7ed) · Click to inspect in Code Viewer"><code>perfecthash.build_table</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L93-L145" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="93-145" data-ph-code-symbol="BuildTableOptions" data-ph-code-kind="class" title="BuildTableOptions · python/perfecthash/table.py:L93-L145 (@1c72f7ed) · Click to inspect in Code Viewer"><code>BuildTableOptions</code></a>, <code>ph build-online</code></td>
+<td style="text-align: left;">Solves <code>chm01</code> or <code>pilot_mphf</code> (<span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span>) tables in memory and runs scalar or zero-copy batch queries.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Configuration advisor &amp; WASM</td>
+<td style="text-align: left;"><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/advisor.py#L428-L1340" data-ph-code-blob="37a32415a0887cf5" data-ph-code-path="python/perfecthash/advisor.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="428-1340" data-ph-code-symbol="advise_configuration" data-ph-code-kind="function" title="advise_configuration · python/perfecthash/advisor.py:L428-L1340 (@1c72f7ed) · Click to inspect in Code Viewer"><code>advise_configuration</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/wasm.py#L1077-L1200" data-ph-code-blob="09f4b75274acaa7f" data-ph-code-path="python/perfecthash/wasm.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="1077-1200" data-ph-code-symbol="pack_wasm_bundle" data-ph-code-kind="function" title="pack_wasm_bundle · python/perfecthash/wasm.py:L1077-L1200 (@1c72f7ed) · Click to inspect in Code Viewer"><code>pack_wasm_bundle</code></a>, <code>ph advise</code>, <code>ph wasm</code></td>
+<td style="text-align: left;">Recommends algorithms and layouts from workload descriptions and packs <code>.phwasm1</code> bundles.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Offline codegen wrappers</td>
+<td style="text-align: left;"><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/models.py#L475-L494" data-ph-code-blob="4f51b2f113fc68fe" data-ph-code-path="python/perfecthash/models.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="475-494" data-ph-code-symbol="CreateRequest" data-ph-code-kind="class" title="CreateRequest · python/perfecthash/models.py:L475-L494 (@1c72f7ed) · Click to inspect in Code Viewer"><code>CreateRequest</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/models.py#L497-L502" data-ph-code-blob="4f51b2f113fc68fe" data-ph-code-path="python/perfecthash/models.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="497-502" data-ph-code-symbol="BulkCreateRequest" data-ph-code-kind="class" title="BulkCreateRequest · python/perfecthash/models.py:L497-L502 (@1c72f7ed) · Click to inspect in Code Viewer"><code>BulkCreateRequest</code></a>, <code>ph create</code>, <code>ph bulk-create</code></td>
+<td style="text-align: left;">Validates native solver options and drives <code>PerfectHashCreate</code> and <code>PerfectHashBulkCreate</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Live execution waterfalls &amp; code layout</td>
+<td style="text-align: left;"><code>ph scope</code>, <code>perfecthash.ui</code>, <code>perfecthash._telemetry</code>, <code>ph bolt</code></td>
+<td style="text-align: left;">Streams <code>10 ms</code> <code>.phscope</code> v1 epochs to WebGL2 (<code>ph scope studio</code> process/<code>.pdb</code> picker + live Windows x64 function hook toggles) and a 60 Hz TUI, converts LBR profiles for <code>llvm-bolt</code>, emits temporal linker orders, and folds Clang indirect-call PGO counters.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<section id="sec-python-guide-api" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-guide-api">Programmatic API (<code>perfecthash.build_table</code>)</h2>
+<p>Start with a fixed set of distinct unsigned integers. The default <code>Chm01</code> solver uses <code>XorShiftMultiplyRX</code> and <span class="ph-term-tip" data-ph-tip="fastrange">FastRange</span>, which splits the graph into two banks and accepts zero. Slots are sorted ranks. Set <code>preserve_order=True</code> to return original row numbers instead.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> array <span class="im">import</span> array</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> array(<span class="st">"I"</span>, [<span class="dv">35</span>, <span class="dv">0</span>, <span class="dv">10</span>, <span class="dv">20</span>, <span class="dv">99</span>, <span class="dv">1024</span>, <span class="dv">65535</span>])</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(keys) <span class="im">as</span> table:</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.hash_function <span class="op">==</span> <span class="st">"XorShiftMultiplyRX"</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.fast_range <span class="kw">and</span> table.bipartite</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.index(<span class="dv">35</span>) <span class="op">==</span> <span class="dv">3</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.index_many(keys) <span class="op">==</span> [<span class="dv">3</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">4</span>, <span class="dv">5</span>, <span class="dv">6</span>]</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    probes <span class="op">=</span> <span class="bu">memoryview</span>(array(<span class="st">"I"</span>, [<span class="dv">35</span>, <span class="dv">36</span>]))</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    out <span class="op">=</span> array(<span class="st">"I"</span>, [<span class="dv">0</span>]) <span class="op">*</span> <span class="bu">len</span>(probes)</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    table.lookup_exact_many(probes, out<span class="op">=</span>out)</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> out.tolist() <span class="op">==</span> [<span class="dv">3</span>, <span class="bn">0xFFFFFFFF</span>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Use <code>index</code>, <code>index_many</code> and <code>index_into</code> only when every probe belongs to the build set. An unknown key can map to a member’s slot. Use <code>lookup_exact_many</code> when probes can miss. It checks the stored key and returns <code>0xFFFFFFFF</code> on a miss.</p>
+<p>For zero-copy batches, pass aligned, one-dimensional contiguous buffers in native byte order. Match the table’s key width with <code>uint32</code> or <code>uint64</code> and supply a separate writable <code>uint32</code> buffer as <code>out=</code> with at least one element per probe. NumPy arrays, <code>memoryview</code> objects and raw PyArrow CPU buffers all work. See <a href="../../api/python/#sec-python-buffers">batch buffer details</a>.</p>
+<p>Use <code>fast_range=False</code> for a classic power-of-two table over nonzero 32- or 64-bit keys. Use <code>bipartite=True</code> alone for two power-of-two banks that accept zero. The LLVM backend (<code>backend="llvm_jit"</code>) selects classic sizing automatically. CompactPilot omits both CHM layout flags. Explicitly forcing FastRange in either case raises <code>ValueError</code>.</p>
+<p>The same choices apply to <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L93-L145" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="93-145" data-ph-code-symbol="BuildTableOptions" data-ph-code-kind="class" title="BuildTableOptions · python/perfecthash/table.py:L93-L145 (@1c72f7ed) · Click to inspect in Code Viewer"><code>BuildTableOptions</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/online/jit.py#L929-L1205" data-ph-code-blob="d47ef1510c3a032c" data-ph-code-path="python/perfecthash/online/jit.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="929-1205" data-ph-code-symbol="build_jit_table" data-ph-code-kind="function" title="build_jit_table · python/perfecthash/online/jit.py:L929-L1205 (@1c72f7ed) · Click to inspect in Code Viewer"><code>perfecthash.online.jit.build_jit_table</code></a>. To change the CHM limit of 4,096 attempts, call <code>build_jit_table(keys, max_solve_attempts=8192)</code> and close the returned table after use.</p>
+<section id="sec-python-guide-choose" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-guide-choose">Choosing <code>chm01</code> vs.&nbsp;<code>pilot_mphf</code> in Python</h3>
+<div id="tbl-python-guide-algorithms" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-guide-algorithms-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Comparing <code>chm01</code> and <code>pilot_mphf</code> in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L326-L490" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="326-490" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L326-L490 (@1c72f7ed) · Click to inspect in Code Viewer"><code>build_table</code></a>.
+</figcaption>
+<div aria-describedby="tbl-python-guide-algorithms-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;"><code>algorithm="chm01"</code></th>
+<th style="text-align: left;"><code>algorithm="pilot_mphf"</code> (<code>CompactPilot</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Typical index memory</td>
+<td style="text-align: left;">~33-68 bits/key (<code>fast_range=True</code>)</td>
+<td style="text-align: left;">~2.65-2.68 bits/key</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">64-bit keys (<code>key_size_bytes=8</code>)</td>
+<td style="text-align: left;">Requires <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">\le 32</annotation></semantics></math> separating bits (auto-downsized)</td>
+<td style="text-align: left;">Full 64-bit entropy supported</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">128-bit integers (<code>key_size_bytes=16</code>)</td>
+<td style="text-align: left;">Projects to 32 bits</td>
+<td style="text-align: left;">Projects to 64 bits or hashes both words with AES</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Slot ordering</td>
+<td style="text-align: left;">Preserves sorted key rank (<code>preserve_order=True</code> optional)</td>
+<td style="text-align: left;">Dense <code>[0, key_count)</code> permutation</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Best fit</td>
+<td style="text-align: left;">Lowest scalar point-lookup latency on small or medium sets</td>
+<td style="text-align: left;">Large tables (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>250</mn><mtext mathvariant="normal">K</mtext></mrow><annotation encoding="application/x-tex">\ge 250\text{K}</annotation></semantics></math> keys) and arbitrary 64-bit hashes</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The figures in <a href="#tbl-python-guide-algorithms" class="quarto-xref">Table&nbsp;2</a> and the <code>table_size_bytes</code> and <code>bits_per_key</code> properties measure the index alone. By default Python also stores packed verification entries for <code>lookup_exact_many</code>: budget an extra 8 bytes per <code>uint32</code> key or 16 bytes per <code>uint64</code> key, or pass <code>exact=False</code> when all queries are guaranteed members.</p>
+<p>For CPU-only <code>pilot_mphf</code> tables on ARM64 or AVX2-only x86-64 hosts, pass <code>pilot_aes=True</code> to <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L326-L490" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="326-490" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L326-L490 (@1c72f7ed) · Click to inspect in Code Viewer"><code>build_table</code></a> (or <code>compact_pilot=True, pilot_aes=True</code> to <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/online/jit.py#L929-L1205" data-ph-code-blob="d47ef1510c3a032c" data-ph-code-path="python/perfecthash/online/jit.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="929-1205" data-ph-code-symbol="build_jit_table" data-ph-code-kind="function" title="build_jit_table · python/perfecthash/online/jit.py:L929-L1205 (@1c72f7ed) · Click to inspect in Code Viewer"><code>perfecthash.online.jit.build_jit_table</code></a>) to enable <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round AES hashing</span> and arithmetic pilot coefficients (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/include/PerfectHash/PerfectHashOnlineJit.h#L169" data-ph-code-blob="67fde1ba139fcff5" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="1c72f7ed" data-ph-code-lines="169-169" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES · include/PerfectHash/PerfectHashOnlineJit.h:L169 (@1c72f7ed) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></a>):</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>keys64 <span class="op">=</span> np.arange(<span class="dv">1</span>, <span class="dv">200_001</span>, dtype<span class="op">=</span>np.uint64) <span class="op">*</span> np.uint64(<span class="bn">0x9E3779B97F4A7C15</span>)</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    keys64,</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span>,</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    key_size_bytes<span class="op">=</span><span class="dv">8</span>,</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    pilot_aes<span class="op">=</span><span class="va">True</span>,</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> table:</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    out <span class="op">=</span> np.empty(<span class="bu">len</span>(keys64), dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    table.index_many(keys64, out<span class="op">=</span>out)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>pilot_aes=True</code> raises <code>ValueError</code> unless <code>algorithm="pilot_mphf"</code>, changes the <code>[0, key_count)</code> slot permutation relative to the default <code>SplitMix64</code> mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback.</p>
+<p>For UUIDs, pass the integer values to <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L326-L490" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="326-490" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L326-L490 (@1c72f7ed) · Click to inspect in Code Viewer"><code>build_table</code></a> with <code>key_size_bytes=16</code>. With CompactPilot you can also try <code>pilot_try_low64=True</code> or <code>pilot_try_fold=True</code> in place of AES. The native table retains both words even with <code>exact=False</code>. See the <a href="../../api/python/#sec-python-wide">128-bit lookup example</a> for a miss that shares a projected value with a member.</p>
+</section>
+<section id="sec-python-guide-metadata" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-guide-metadata">Table metadata properties</h3>
+<div id="tbl-python-guide-props" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-guide-props-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Metadata properties on an open <code>Table</code>.
+</figcaption>
+<div aria-describedby="tbl-python-guide-props-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Property</th>
+<th style="text-align: left;">Type</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>table.algorithm</code></td>
+<td style="text-align: left;"><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L40-L49" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="40-49" data-ph-code-symbol="TableAlgorithm" data-ph-code-kind="class" title="TableAlgorithm · python/perfecthash/table.py:L40-L49 (@1c72f7ed) · Click to inspect in Code Viewer"><code>TableAlgorithm</code></a></td>
+<td style="text-align: left;"><code>TableAlgorithm.Chm01</code> or <code>TableAlgorithm.PilotMphf</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>table.backend</code></td>
+<td style="text-align: left;"><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L26-L37" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="26-37" data-ph-code-symbol="TableBackend" data-ph-code-kind="class" title="TableBackend · python/perfecthash/table.py:L26-L37 (@1c72f7ed) · Click to inspect in Code Viewer"><code>TableBackend</code></a></td>
+<td style="text-align: left;">Active lookup backend (<code>Auto</code> indicates portable fallback)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>table.hash_function</code></td>
+<td style="text-align: left;"><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/hash_functions.py#L6-L19" data-ph-code-blob="4da325fdb20577a3" data-ph-code-path="python/perfecthash/hash_functions.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="6-19" data-ph-code-symbol="GoodHashFunction" data-ph-code-kind="class" title="GoodHashFunction · python/perfecthash/hash_functions.py:L6-L19 (@1c72f7ed) · Click to inspect in Code Viewer"><code>GoodHashFunction</code></a></td>
+<td style="text-align: left;">Selected <code>Chm01</code> hash function. CompactPilot uses its own mixer.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>table.fast_range</code>, <code>table.bipartite</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;">Effective CHM layout flags</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>table.key_count</code></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;">Number of distinct build keys</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>table.table_size_bytes</code>, <code>table.bits_per_key</code></td>
+<td style="text-align: left;"><code>int</code>, <code>float</code></td>
+<td style="text-align: left;">Solved index byte footprint and bits per key</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>table.vector_width</code>, <code>table.library_path</code></td>
+<td style="text-align: left;"><code>int</code>, <code>Path</code></td>
+<td style="text-align: left;">Effective logical batch width and loaded native library path</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+</section>
+<section id="sec-python-guide-scope-bolt" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-guide-scope-bolt">Free-threaded waterfalls, <code>perfecthash.ui</code> and <code>ph bolt</code></h2>
+<p>Threads can share one immutable table for lock-free native lookups. Keep input buffers stable, write to separate outputs and join all workers before leaving the table context. See the <a href="../../api/python/#sec-python-threads">parallel lookup example</a>.</p>
+<p>On free-threaded CPython <code>3.14t</code> and <code>3.15t</code> (<code>-X gil=0</code>), <code>perfecthash._freethreading</code> scales parallel epoch reductions, WebGL2 + RFC 6455 WebSocket streaming (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/ui/server.py#L143-L514" data-ph-code-blob="8f28a7d0d0fcd0a2" data-ph-code-path="python/perfecthash/ui/server.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="143-514" data-ph-code-symbol="ScopeLiveServer" data-ph-code-kind="class" title="ScopeLiveServer · python/perfecthash/ui/server.py:L143-L514 (@1c72f7ed) · Click to inspect in Code Viewer"><code>ScopeLiveServer</code></a>), 60 Hz ANSI/Braille rendering (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/ui/tui.py#L244-L394" data-ph-code-blob="78c63dda8d924e34" data-ph-code-path="python/perfecthash/ui/tui.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="244-394" data-ph-code-symbol="ScopeTuiRunner" data-ph-code-kind="class" title="ScopeTuiRunner · python/perfecthash/ui/tui.py:L244-L394 (@1c72f7ed) · Click to inspect in Code Viewer"><code>ScopeTuiRunner</code></a>), <code>perf.data</code> LBR ingestion (<code>perfecthash._telemetry</code>), and linker ordering across up to 16 worker threads by default (and up to 64 explicit <code>--workers</code> in <code>ph bolt</code>). Pass <code>--require-nogil</code> to assert at startup that the GIL is disabled.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.phscope_io <span class="im">import</span> diff_phscope, generate_synthetic_phscope</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> (</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">False</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> before,</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">True</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> after,</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>):</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    report <span class="op">=</span> diff_phscope(before, after, rows<span class="op">=</span><span class="dv">32</span>)</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    top <span class="op">=</span> before.spikes(<span class="dv">36</span>, top<span class="op">=</span><span class="dv">1</span>)[<span class="dv">0</span>]</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>top<span class="sc">.</span>symbol<span class="sc">}</span><span class="ss">: delta=</span><span class="sc">{</span>top<span class="sc">.</span>delta<span class="sc">:.1f}</span><span class="ss">, scatter </span><span class="sc">{</span>report<span class="sc">.</span>before<span class="sc">.</span>mean_scatter_ratio<span class="sc">:.2f}</span><span class="ss">x -&gt; </span><span class="sc">{</span>report<span class="sc">.</span>after<span class="sc">.</span>mean_scatter_ratio<span class="sc">:.2f}</span><span class="ss">x"</span>)</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Hitch_0077: delta=50000.0, scatter 26.17x -&gt; 1.50x</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>See <a href="../../user-guide/scope-and-bolt/#sec-scope-and-bolt">Live Execution Waterfalls &amp; Temporal Code Layout</a> for end-to-end architecture diagrams, <code>ph scope</code> and <code>ph bolt</code> workflows, and benchmark caveats, and <a href="../../api/c-telemetry/#sec-api-c-telemetry"><code>PhTelemetry.h</code></a> for the underlying C ABI and <code>.phscope</code> v1 binary format.</p>
+</section>
+<section id="sec-python-guide-cli" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-guide-cli">Python CLI (<code>ph</code>)</h2>
+<p>For 32-bit binary files or text with <code>--key-size-bytes 4</code>, <code>ph create</code> and <code>ph bulk-create</code> use the same <code>Chm01</code>, <code>XorShiftMultiplyRX</code> and FastRange defaults as <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/table.py#L326-L490" data-ph-code-blob="ffb14ee7819333f0" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="326-490" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L326-L490 (@1c72f7ed) · Click to inspect in Code Viewer"><code>build_table</code></a>. <code>ph build-online</code> chooses CompactPilot unless you select CHM or pass a CHM option. Use <code>--algorithm chm01</code> to compare the layouts.</p>
+<p>To disable FastRange, use <code>--no-fast-range</code> or its alias <code>--disable-fast-range</code>. Either leaves CompactPilot unchanged. See <a href="../../api/cli-flags/#sec-flags-python-defaults">Python CLI defaults</a> for the automatic choices with native 64-bit keys, key-delta filtering and fixed-seed contraction.</p>
+<p>If native offline executables live outside the active installation or standard build directories, point <code>PERFECTHASH_CREATE_BINARY</code> and <code>PERFECTHASH_BULK_CREATE_BINARY</code> at their paths (<code>--dry-run</code> also resolves the binary path).</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>ph advise</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>ph build-online</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>ph create</code> &amp; <code>ph bulk-create</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href=""><code>ph wasm</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-5-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-5" role="tab" aria-controls="tabset-1-5" aria-selected="false" href=""><code>ph scope</code> &amp; <code>ph bolt</code></a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># List all 12 workload presets</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--list-presets</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Get Markdown or JSON configuration advice</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--preset</span> hpc-kmer-sparse <span class="at">--key-count</span> 10000000</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--lifecycle</span> online-jit <span class="at">--key-domain</span> u64-dense <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Write four sorted unsigned 32-bit keys in little-endian order.</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-</span> <span class="op">&lt;&lt;'PYTHON'</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="st">import struct</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="st">from pathlib import Path</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="st">Path("Items.keys").write_bytes(struct.pack("&lt;4I", 17, 77, 420, 9001))</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="op">PYTHON</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Compare CompactPilot, FastRange and classic CHM.</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online Items.keys</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online Items.keys <span class="at">--algorithm</span> chm01</span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online Items.keys <span class="at">--algorithm</span> chm01 <span class="at">--no-fast-range</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Preview the translated native command, then generate a table.</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> inputs</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'%s\n'</span> 17 77 420 9001 <span class="op">&gt;</span> inputs/Items.txt</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/inputs/Items.txt"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/tables"</span> <span class="at">--key-size-bytes</span> 4 <span class="at">--emit-c-argv</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/inputs/Items.txt"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/tables"</span> <span class="at">--key-size-bytes</span> 4</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate a classic table for each text file in the same directory.</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bulk-create <span class="st">"</span><span class="va">$PWD</span><span class="st">/inputs"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/classic"</span> <span class="at">--text-keys</span> <span class="at">--disable-fast-range</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'%s\n'</span> 17 77 420 9001 <span class="op">&gt;</span> Items.txt</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> wasm pack Items.txt <span class="at">-o</span> Items.phwasm <span class="at">--emit-mjs</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> wasm inspect Items.phwasm <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Node.js runs the bundled <code>perfecthash-core.wasm</code> to pack raw keys. The default is <code>Chm01</code> with <code>XorShiftMultiplyRX</code> and FastRange. Without Node.js, a Python fallback supports 32-bit <code>Chm01</code> input. See <a href="../../api/python/#sec-python-wasm">WebAssembly bundles</a>.</p>
+</div>
+<div id="tabset-1-5" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-5-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Open Scope Studio in the browser to pick a process, associate .pdb files,</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="co"># and toggle Windows x64 live function hook counter/RDTSC modes at run time</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> scope studio <span class="at">--port</span> 8765 <span class="at">--require-nogil</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--both</span> <span class="at">--require-nogil</span> <span class="at">--save</span> run.phscope <span class="at">--</span> ./my_app</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order run.phscope <span class="dt">\</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> symbols.order <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> lld</span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run <span class="at">--python</span> 3.14t python <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash bolt fdata perf.data <span class="dt">\</span></span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> my_app.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+</section>
+<section id="sec-python-guide-discovery" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-guide-discovery">Native binary and library discovery order</h2>
+<p>When resolving <code>PerfectHashOnlineCore</code>, <code>PerfectHashCreate</code>, or <code>PerfectHashBulkCreate</code>, <code>perfecthash.discovery</code> searches five locations in deterministic installation-first order:</p>
+<ol type="1">
+<li>Explicit environment overrides (<code>PERFECTHASH_LIBRARY_PATH</code>, <code>PERFECTHASH_LIB_PATH</code>, <code>PERFECTHASH_CREATE_BINARY</code>, <code>PERFECTHASH_BULK_CREATE_BINARY</code>).</li>
+<li>Wheel-bundled native directories under <code>perfecthash/_native/</code>.</li>
+<li>Explicit prefix overrides <code>PERFECTHASH_PREFIX</code> and <code>PERFECTHASH_INSTALL_PREFIX</code>.</li>
+<li>Active Python or Conda environment prefixes (<code>sys.prefix</code>, <code>CONDA_PREFIX</code>).</li>
+<li>Source-checkout build trees (<code>build*/lib</code>, <code>build*/bin</code>, <code>build/</code>; Windows also checks <code>src/x64/Release</code>).</li>
+</ol>
+<p><code>perfecthash._telemetry</code> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/_telemetry.py#L95-L100" data-ph-code-blob="a6950f3100f3bc94" data-ph-code-path="python/perfecthash/_telemetry.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="95-100" data-ph-code-symbol="find_telemetry_library_path" data-ph-code-kind="function" title="find_telemetry_library_path · python/perfecthash/_telemetry.py:L95-L100 (@1c72f7ed) · Click to inspect in Code Viewer"><code>find_telemetry_library_path</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/_telemetry.py#L103-L104" data-ph-code-blob="a6950f3100f3bc94" data-ph-code-path="python/perfecthash/_telemetry.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="103-104" data-ph-code-symbol="find_win_hook_agent_path" data-ph-code-kind="function" title="find_win_hook_agent_path · python/perfecthash/_telemetry.py:L103-L104 (@1c72f7ed) · Click to inspect in Code Viewer"><code>find_win_hook_agent_path</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/_telemetry.py#L107-L108" data-ph-code-blob="a6950f3100f3bc94" data-ph-code-path="python/perfecthash/_telemetry.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="107-108" data-ph-code-symbol="find_hook_shim_path" data-ph-code-kind="function" title="find_hook_shim_path · python/perfecthash/_telemetry.py:L107-L108 (@1c72f7ed) · Click to inspect in Code Viewer"><code>find_hook_shim_path</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/_telemetry.py#L111-L112" data-ph-code-blob="a6950f3100f3bc94" data-ph-code-path="python/perfecthash/_telemetry.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="111-112" data-ph-code-symbol="find_icall_pgo_library_path" data-ph-code-kind="function" title="find_icall_pgo_library_path · python/perfecthash/_telemetry.py:L111-L112 (@1c72f7ed) · Click to inspect in Code Viewer"><code>find_icall_pgo_library_path</code></a>, and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/_telemetry.py#L115-L127" data-ph-code-blob="a6950f3100f3bc94" data-ph-code-path="python/perfecthash/_telemetry.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="115-127" data-ph-code-symbol="find_icall_pgo_adapter_path" data-ph-code-kind="function" title="find_icall_pgo_adapter_path · python/perfecthash/_telemetry.py:L115-L127 (@1c72f7ed) · Click to inspect in Code Viewer"><code>find_icall_pgo_adapter_path</code></a>) resolves <code>PerfectHashTelemetry</code>, <code>PerfectHashHookAgent.dll</code> (Windows x64), the Linux ELF shims, and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PhTelemetry/IcallPgoAdapter.c" data-ph-code-blob="b9a6cc114a6a2bab" data-ph-code-path="src/PhTelemetry/IcallPgoAdapter.c" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PhTelemetry/IcallPgoAdapter.c (@1c72f7ed) · Click to inspect in Code Viewer"><code>IcallPgoAdapter.c</code></a> through steps 2 through 4 (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/discovery.py#L59-L74" data-ph-code-blob="3ec452fd5da00bd0" data-ph-code-path="python/perfecthash/discovery.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="59-74" data-ph-code-symbol="installed_binary_dirs" data-ph-code-kind="function" title="installed_binary_dirs · python/perfecthash/discovery.py:L59-L74 (@1c72f7ed) · Click to inspect in Code Viewer"><code>installed_binary_dirs()</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/discovery.py#L77-L96" data-ph-code-blob="3ec452fd5da00bd0" data-ph-code-path="python/perfecthash/discovery.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="77-96" data-ph-code-symbol="installed_library_dirs" data-ph-code-kind="function" title="installed_library_dirs · python/perfecthash/discovery.py:L77-L96 (@1c72f7ed) · Click to inspect in Code Viewer"><code>installed_library_dirs()</code></a>, and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/python/perfecthash/discovery.py#L38-L56" data-ph-code-blob="3ec452fd5da00bd0" data-ph-code-path="python/perfecthash/discovery.py" data-ph-code-rev="1c72f7ed" data-ph-code-lines="38-56" data-ph-code-symbol="install_prefixes" data-ph-code-kind="function" title="install_prefixes · python/perfecthash/discovery.py:L38-L56 (@1c72f7ed) · Click to inspect in Code Viewer"><code>install_prefixes()</code></a>) followed by <code>build*/lib</code> or <code>build*/bin</code> (and <code>src/PhTelemetry</code> for <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1c72f7ed5e18acd3812746cff73851ecc8546e4d/src/PhTelemetry/IcallPgoAdapter.c" data-ph-code-blob="b9a6cc114a6a2bab" data-ph-code-path="src/PhTelemetry/IcallPgoAdapter.c" data-ph-code-rev="1c72f7ed" data-ph-code-kind="file" title="src/PhTelemetry/IcallPgoAdapter.c (@1c72f7ed) · Click to inspect in Code Viewer"><code>IcallPgoAdapter.c</code></a>); <code>PERFECTHASH_LIBRARY_PATH</code> applies to <code>PerfectHashOnlineCore</code> rather than <code>PerfectHashTelemetry</code>.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../../user-guide/online-jit/" class="pagination-link" aria-label="Online Runtime &amp; JIT (C/C++)">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Online Runtime &amp; JIT (C/C++)</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../../user-guide/cuda-gpu/" class="pagination-link" aria-label="CUDA GPU Solving &amp; Lookup">
+        <span class="nav-page-text">CUDA GPU Solving &amp; Lookup</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../../api/">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../developer-guide/">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../faqs/">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../glossary/">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../advisor/">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/">
+<p>Benchmarks &amp; SOTA</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../demo/">
+<p>Live Demo</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../research/">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../blog/">
+<p>Blog</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

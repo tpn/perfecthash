@@ -1,10 +1,10 @@
 [
   {
-    "listing": "/blog/index.html",
+    "listing": "/blog/",
     "items": [
-      "/blog/live-hooking-falcon-bms/index.html",
-      "/blog/perfecthash-1-0/index.html",
-      "/blog/the-632kb-csv-x-macro/index.html"
+      "/blog/live-hooking-falcon-bms/",
+      "/blog/perfecthash-1-0/",
+      "/blog/the-632kb-csv-x-macro/"
     ]
   }
 ]
