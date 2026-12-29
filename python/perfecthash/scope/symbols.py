@@ -169,7 +169,8 @@ def pdb_overrides(
 
 
 type _Functions = tuple[tuple[int, int, str], ...]
-type _Stat = tuple[int, int]
+type _Stat = tuple[int, int, int, int]
+type _PdbFiles = tuple[tuple[str, _Stat | None], ...]
 type _Key = tuple[str, _Stat, tuple[object, ...]]
 
 
@@ -188,6 +189,7 @@ class _Table:
     layout: ElfLayout | None
     sampling_functions: _Functions
     hook_functions: _Functions
+    local_pdbs: _PdbFiles = ()
     resolved_pdb_stat: _Stat | None = None
     hook_records: tuple[FunctionRecord, ...] = ()
 
@@ -197,7 +199,19 @@ def _stat_or_none(path: Path | str) -> _Stat | None:
         stat = os.stat(path)
     except (OSError, ValueError):
         return None
-    return stat.st_mtime_ns, stat.st_size
+    # A replacement can preserve both timestamp and size.
+    return stat.st_mtime_ns, stat.st_size, stat.st_dev, stat.st_ino
+
+
+def _local_pdbs(summary: ModuleSummary) -> _PdbFiles:
+    # PhFindPdb tries these two locations before the configured symbol
+    # paths. Snapshot them before resolution to also notice a rebuild
+    # during a slow load. Leave symbol-server syntax to the native reader.
+    embedded = summary.embedded_pdb_path
+    if not embedded:
+        return ()
+    adjacent = os.path.join(os.path.dirname(summary.path), ntpath.basename(embedded))
+    return tuple((path, _stat_or_none(path)) for path in (embedded, adjacent))
 
 
 def _cache_key(path: Path, pdb: tuple[str, bool] | None) -> _Key | None:
@@ -239,6 +253,7 @@ class SymbolCache:
             self._entries.move_to_end(key)
         if table.layout is None and (
             _stat_or_none(table.summary.resolved_pdb_path) != table.resolved_pdb_stat
+            or any(_stat_or_none(path) != stamp for path, stamp in table.local_pdbs)
         ):
             # Another loader may already have replaced this stale entry.
             with self._lock:
@@ -257,20 +272,18 @@ class SymbolCache:
         if table is not None:
             return table
 
-        table = _read_table(path, mappings, pdb)
+        table = _read_table(path, mappings, pdb, cacheable=True)
         if table.layout is None:
             # Leave failures uncached so dropping a PDB into place works
             # on the next refresh, including after a failed association.
             if table.summary.pdb_status not in ("matched", "forced"):
                 return table
-            stamp = _stat_or_none(table.summary.resolved_pdb_path)
-            if stamp is None:
+            if table.resolved_pdb_stat is None:
                 return table
             # The common single-image hook can reuse frozen records as
             # well as RVAs, avoiding tens of thousands of allocations.
             table = replace(
                 table,
-                resolved_pdb_stat=stamp,
                 hook_records=tuple(
                     FunctionRecord(table.summary.base_va + rva, size, 0, name)
                     for rva, size, name in table.hook_functions
@@ -293,23 +306,25 @@ _PDB_STATUS = {
 }
 
 
-def _enrich(
-    summary: ModuleSummary, pdb: tuple[str, bool] | None
-) -> tuple[ModuleSummary, tuple[native.ResolvedSymbol, ...]]:
+def _inspect(summary: ModuleSummary) -> ModuleSummary:
     try:
         info = native.inspect_pe_debug_info(summary.path)
     except (OSError, ValueError, RuntimeError, OverflowError):
         # Inspection is optional, including with older telemetry libraries.
-        pass
-    else:
-        summary = replace(
-            summary,
-            build_id=info.build_id or summary.build_id,
-            codeview_guid=info.codeview_guid,
-            codeview_age=info.codeview_age,
-            embedded_pdb_path=info.embedded_pdb_path,
-            pdb_status="missing" if info.codeview_guid else "none",
-        )
+        return summary
+    return replace(
+        summary,
+        build_id=info.build_id or summary.build_id,
+        codeview_guid=info.codeview_guid,
+        codeview_age=info.codeview_age,
+        embedded_pdb_path=info.embedded_pdb_path,
+        pdb_status="missing" if info.codeview_guid else "none",
+    )
+
+
+def _enrich(
+    summary: ModuleSummary, pdb: tuple[str, bool] | None
+) -> tuple[ModuleSummary, tuple[native.ResolvedSymbol, ...]]:
     try:
         resolution = native.resolve_module_symbols_win(
             summary.path,
@@ -331,7 +346,11 @@ def _enrich(
 
 
 def _read_table(
-    path: Path, mappings: list[Mapping], pdb: tuple[str, bool] | None
+    path: Path,
+    mappings: list[Mapping],
+    pdb: tuple[str, bool] | None,
+    *,
+    cacheable: bool = False,
 ) -> _Table:
     with path.open("rb") as file, mmap(file.fileno(), 0, access=ACCESS_READ) as data:
         try:
@@ -344,8 +363,15 @@ def _read_table(
         base = min(image.load_base(m.start, m.offset) for m in mappings)
     summary = ModuleSummary(0, path.name, str(path), base, image.size, image.build_id)
     pe_ranges = None
+    local_pdbs: _PdbFiles = ()
+    resolved_pdb_stat = None
     if isinstance(image, PeImage) and sys.platform == "win32":
+        summary = _inspect(summary)
+        if cacheable and pdb is None:
+            local_pdbs = _local_pdbs(summary)
         summary, resolved = _enrich(summary, pdb)
+        if cacheable and summary.resolved_pdb_path:
+            resolved_pdb_stat = _stat_or_none(summary.resolved_pdb_path)
         if summary.pdb_status == "forced":
             # Keep the original patch bounds before merging sampling sizes.
             pe_ranges = image.functions.copy()
@@ -380,6 +406,8 @@ def _read_table(
         image.layout if isinstance(image, ElfImage) else None,
         tuple(sampling),
         tuple(hooks),
+        local_pdbs,
+        resolved_pdb_stat,
     )
 
 

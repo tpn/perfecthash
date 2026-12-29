@@ -278,7 +278,7 @@ def test_studio_reuses_symbols_across_captures(
     target.snapshot.return_value = (app.start + 0x1000,)
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
     index = Mock()
-    index.lookup_batch.return_value = (0,)
+    index.lookup_batch.side_effect = lambda pcs: (0,) * len(pcs)
     monkeypatch.setattr(
         symbols.Symbols, "normalized_index", lambda self: nullcontext(index)
     )
@@ -371,6 +371,54 @@ def test_symbol_cache_freshness(
     refresh("missing", 10)
 
 
+def test_symbol_cache_automatic_pdb_search(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = symbols.SymbolCache()
+    adjacent = images[0].path.with_suffix(".pdb")
+    fallback = adjacent.parent / "symbols" / adjacent.name
+    fallback.parent.mkdir()
+    fallback.touch()
+    monkeypatch.setenv("PERFECTHASH_SYMBOL_PATH", str(fallback.parent))
+    lookup = Mock(
+        return_value=native.ModuleSymbolResolution(
+            native.PDB_STATUS_MATCHED, str(fallback), ()
+        )
+    )
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+
+    def refresh() -> str:
+        return symbols.list_modules(images[:1], cache=cache)[0].resolved_pdb_path
+
+    assert refresh() == str(fallback)
+    adjacent.touch()
+    lookup.return_value = replace(lookup.return_value, resolved_pdb_path=str(adjacent))
+    assert refresh() == str(adjacent)
+    assert refresh() == str(adjacent)
+    assert lookup.call_count == 2
+    # A same-size replacement may preserve the original timestamp.
+    replacement = adjacent.with_suffix(".new")
+    shutil.copy2(adjacent, replacement)
+    replacement.replace(adjacent)
+    assert refresh() == str(adjacent)
+    assert lookup.call_count == 3
+
+    # If the file changes during resolution, the next refresh must retry.
+    adjacent.write_bytes(b"before")
+
+    def rebuild(*args: object, **kwargs: object) -> native.ModuleSymbolResolution:
+        adjacent.write_bytes(b"after")
+        return native.ModuleSymbolResolution(
+            native.PDB_STATUS_MATCHED, str(adjacent), ()
+        )
+
+    lookup.side_effect = rebuild
+    assert refresh() == str(adjacent)
+    lookup.side_effect = None
+    assert refresh() == str(adjacent)
+    assert lookup.call_count == 5
+
+
 def test_symbol_cache_pdb_keys(
     images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -444,6 +492,7 @@ def test_symbol_cache_parallel_resolution(
 
     def lookup(*args: object, **kwargs: object) -> native.ModuleSymbolResolution:
         # Both module workers must enter the resolver without the cache lock.
+        assert not barrier.broken, "unexpected native reload"
         barrier.wait()
         return resolution
 
