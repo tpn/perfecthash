@@ -7,7 +7,9 @@ page-layout: full
 include-in-header:
   - text: |
       <link rel="stylesheet" href="../assets/ph-benchmark.css" />
-      <script src="../assets/ph-benchmark.js" defer></script>
+      <!-- Consume the OAuth fragment before deferred analytics scripts run. -->
+      <script src="../assets/ph-demo-submit-config.js"></script>
+      <script src="../assets/ph-benchmark.js"></script>
 ---
 
 ::: {.column-screen-inset .ph-bench-wide-col}

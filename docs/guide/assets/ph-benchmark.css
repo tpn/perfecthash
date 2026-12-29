@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Trent Nelson <trent@trent.me>
+/* Copyright (c) 2026 Trent Nelson
  * SPDX-License-Identifier: Apache-2.0
  *
  * Mobile-first PerfectHash WebAssembly Benchmark UI (/benchmark/).
@@ -311,6 +311,11 @@ html[data-bs-theme="dark"] .ph-bench-suite-tab[aria-pressed="true"] {
 }
 
 @media (max-width: 768px) {
+  /* Override the site theme's forced table display so the tier comparison
+     scrolls within the page on small screens. */
+  .ph-bench-wide-col table.table {
+    display: block !important;
+  }
   .ph-bench-host {
     padding: 0.9rem;
     border-radius: 11px;
@@ -1623,4 +1628,113 @@ html[data-bs-theme="dark"] .ph-bench-code-subpill[aria-pressed="true"] {
 
 .ph-bench-code-pre code span.ph-tok-op {
   color: var(--quarto-hl-op-color);
+}
+
+/* Community submission and the exact public file preview. */
+.ph-bench-export-bar .ph-bench-run-btn {
+  flex: 0 1 auto;
+}
+
+.ph-bench-submit {
+  box-sizing: border-box;
+  width: min(35rem, 96vw);
+  max-width: 96vw;
+  max-height: 92vh;
+  max-height: 92dvh;
+  padding: clamp(0.8rem, 3vw, 1.4rem);
+  border: 1px solid var(--phb-border);
+  border-radius: 14px;
+  background: var(--phb-bg);
+  color: var(--phb-text);
+  font: 0.9rem/1.45 var(--phb-heading-font);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.ph-bench-submit::backdrop {
+  background: rgba(12, 22, 35, 0.65);
+}
+
+.ph-bench-submit header,
+.ph-bench-submit footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ph-bench-submit section:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  margin-top: 0.85rem;
+}
+
+.ph-bench-submit p {
+  margin: 0;
+}
+
+.ph-bench-submit small,
+.ph-bench-submit #phb-notice,
+.ph-bench-submit #phb-identity {
+  color: var(--phb-muted);
+  font-size: 0.81rem;
+}
+
+.ph-bench-submit #phb-run-summary,
+.ph-bench-submit [role="status"],
+.ph-bench-submit a {
+  color: var(--phb-accent-strong);
+  font-weight: 650;
+}
+
+.ph-bench-submit [role="alert"] {
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  border-radius: 8px;
+  color: var(--phb-err);
+  background: var(--phb-err-bg);
+}
+
+.ph-bench-submit :is([role="status"], #phb-human):empty {
+  display: none;
+}
+
+.ph-bench-submit a {
+  padding-block: 0.7rem;
+}
+
+.ph-bench-preview {
+  background: var(--phb-panel);
+  border: 1px solid var(--phb-border);
+  border-radius: 10px;
+  padding: 0.8rem 0.85rem 0;
+}
+
+.ph-bench-preview p {
+  margin: 0.2rem 0 0.6rem;
+}
+
+.ph-bench-preview details {
+  margin: 0;
+  border-top: 1px solid var(--phb-border);
+}
+
+.ph-bench-preview summary {
+  cursor: pointer;
+  color: var(--phb-accent-strong);
+  font: 600 0.83rem/1.4 var(--phb-mono-font);
+  padding-block: 0.75rem;
+}
+
+.ph-bench-preview pre {
+  background: var(--phb-code-bg);
+  color: var(--phb-code-fg);
+  font: 0.78rem/1.45 var(--phb-mono-font);
+  white-space: pre;
+  max-height: 34vh;
+  padding: 0.75rem;
+  overflow: auto;
+  border-radius: 6px;
 }
