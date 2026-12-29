@@ -493,6 +493,8 @@ CompactPilot lookup works without compilation. `Auto` can select portable lookup
 
 At logical width 16, RawDog selects D32 automatically for direct 128-bit AES tables when the pilot and remap arrays together occupy at least 256 KiB and the selected ISA supports VAES with AVX-512. This applies with no compile flags or with `PREFETCH_BATCH`. An AVX2 cap keeps the ordinary schedule unless you request D32 explicitly.
 
+On AVX2 with AES-NI and no VAES, the four-lane probe for direct 128-bit keys computes each shard's slot base while preparing the prefetch block. Resolving a slot then needs only an addition for the shard offset.
+
 #### Compile failures {#sec-jit-compile-failures}
 
 | Result | Cause |

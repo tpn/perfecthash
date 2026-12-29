@@ -35,4 +35,8 @@ fn dependency_diagnostics() {
     assert!(!unsupported_dependency_flag(
         "= note: cc -L/lib/rustlib/x86_64-unknown-linux-gnu/lib -Xlinker --dependency-file=inputs.d\nld: undefined symbol: RtlCopyPages_AVX2"
     ));
+    // A newer header with a batch-only library must fail the link probe.
+    assert!(!unsupported_dependency_flag(
+        "rust-lld: error: undefined symbol: PhOnlineJitIndex128\n>>> did you mean: PhOnlineJitIndex128Batch"
+    ));
 }

@@ -884,6 +884,14 @@ fn main() {
     // the same header decisions for the sys crate, link probe and safe API.
     let capabilities = [
         (
+            "perfecthash_index128",
+            declarations.contains("PhOnlineJitIndex128("),
+        ),
+        (
+            "perfecthash_index128_batch",
+            declarations.contains("PhOnlineJitIndex128Batch("),
+        ),
+        (
             "perfecthash_pilot_import",
             declarations.contains("PhOnlineJitImportCompactPilot("),
         ),

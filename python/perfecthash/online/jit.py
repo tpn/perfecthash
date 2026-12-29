@@ -421,6 +421,14 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         ]
         library.PhOnlineJitGetDownsizePlan128.restype = ctypes.c_int32
 
+    if hasattr(library, "PhOnlineJitIndex128"):
+        library.PhOnlineJitIndex128.argtypes = [
+            _TablePointer,
+            _PhKey128,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        library.PhOnlineJitIndex128.restype = ctypes.c_int32
+
     if hasattr(library, "PhOnlineJitFind128"):
         library.PhOnlineJitFind128.argtypes = [
             _TablePointer,
@@ -691,10 +699,18 @@ class OnlineJitTable(IndexBatch):
 
     def index(self, key: int) -> int:
         self._ensure_open()
-        if self.key_size_bytes == 16:
-            return self.index_many([key])[0]
         result_index = ctypes.c_uint32()
-        if self.key_size_bytes == 4:
+        if self.key_size_bytes == 16:
+            index128 = getattr(self._library, "PhOnlineJitIndex128", None)
+            if index128 is None:
+                return self.index_many([key])[0]
+            validated = _validate_int_key(
+                key, max_value=(1 << 128) - 1, range_name="uint128"
+            )
+            pair = _PhKey128(validated & 0xFFFFFFFFFFFFFFFF, validated >> 64)
+            result = index128(self._table, pair, ctypes.byref(result_index))
+            _check_hresult("PhOnlineJitIndex128", result)
+        elif self.key_size_bytes == 4:
             validated = _validate_int_key(
                 key, max_value=0xFFFFFFFF, range_name="uint32"
             )

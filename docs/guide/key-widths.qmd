@@ -96,4 +96,6 @@ If two distinct build keys produce the same 64-bit folded AES word, the builder 
 
 For a known member, pass both limbs by value to [`PhOnlineJitIndex128`](api/c-online-jit.qmd#sec-jit-index128). Use [`PhOnlineJitIndex128Batch`](api/c-online-jit.qmd#sec-jit-lookup-batch) for several members. Both calls return unchecked slots (`C1`) on direct and projected tables. For probes that might miss, `PhOnlineJitFind128` and `PhOnlineJitFind128Batch` verify both limbs (`C3`) and write `UINT32_MAX` for a miss.
 
+Batch prefetch follows the projected width for projected keys. With direct AES, the AVX2 and AES-NI path computes shard offsets in advance. At width 16, RawDog automatically uses [32-key lookahead](api/c-online-jit.qmd#sec-jit-compile-pilot) with AVX-512 and VAES when pilots and remaps total at least 256 KiB. Scalar calls use the same lookup before and after batch compilation.
+
 `PILOT_AES` cannot be combined with `PILOT_TRY_LOW64` or `PILOT_TRY_FOLD` (`E_INVALIDARG`), and CUDA exports return `PH_E_NOT_IMPLEMENTED`. Across 100K to 50M 128-bit keys on Broadwell Xeon (AVX2), Arm Cortex-X925 (SVE2), and AMD Zen 4 (Linux and Windows), direct `PILOT_AES` reduced `D32` lookup time in 47 of 48 cases (`1.18×` to `2.80×`; see [Online Runtime & JIT](online-jit.qmd#sec-online-pilot-aes)).

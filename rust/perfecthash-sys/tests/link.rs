@@ -67,6 +67,10 @@ fn link_all_host_symbols() {
         PhOnlineJitLookupExact64 as *const (),
         PhOnlineJitReleaseTable as *const (),
     ]);
+    #[cfg(perfecthash_index128)]
+    std::hint::black_box(PhOnlineJitIndex128 as *const ());
+    #[cfg(perfecthash_index128_batch)]
+    std::hint::black_box(PhOnlineJitIndex128Batch as *const ());
     #[cfg(perfecthash_fast_range_options)]
     std::hint::black_box(PhOnlineJitSetFastRangeOptions as *const ());
     #[cfg(perfecthash_streaming)]

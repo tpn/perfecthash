@@ -404,6 +404,21 @@ unsafe extern "C" {
         Table: *mut PH_ONLINE_JIT_TABLE,
         Plan: *mut PH_DOWNSIZE_PLAN128,
     ) -> i32;
+    /// Index a known member. Use [`PhOnlineJitFind128`] to check membership.
+    #[cfg(perfecthash_index128)]
+    pub fn PhOnlineJitIndex128(
+        Table: *mut PH_ONLINE_JIT_TABLE,
+        Key: PH_KEY128,
+        Index: *mut u32,
+    ) -> i32;
+    /// Index known members using disjoint input and output buffers.
+    #[cfg(perfecthash_index128_batch)]
+    pub fn PhOnlineJitIndex128Batch(
+        Table: *mut PH_ONLINE_JIT_TABLE,
+        Keys: *const PH_KEY128,
+        NumberOfKeys: usize,
+        Indexes: *mut u32,
+    ) -> i32;
     pub fn PhOnlineJitFind128(
         Table: *mut PH_ONLINE_JIT_TABLE,
         Key: PH_KEY128,
