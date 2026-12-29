@@ -285,7 +285,7 @@ def test_check_api_enforces_complete_identifiers(tmp_path: Path) -> None:
         ("dev/tools/index.html", "../../", "<p>body</p>"),
         ("advisor.html", "", '<div class="ph-landing"><p>body</p></div>'),
         ("research/index.html", "../", "<div data-ph-research></div><p>body</p>"),
-        ("benchmark/index.html", "../", "<p>body</p>"),
+        ("demo/index.html", "../", "<p>body</p>"),
     ],
 )
 def test_html_depth_source_and_idempotence(
@@ -563,3 +563,73 @@ def test_quarto_navbar_search_configuration_and_site_validator(
     )
     with pytest.raises(RuntimeError, match="empty search-text-placeholder"):
         site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+
+
+def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
+    tmp_path: Path,
+) -> None:
+    guide_dir = ROOT / "docs" / "guide"
+    assert (guide_dir / "demo" / "index.qmd").is_file()
+    assert not (guide_dir / "benchmark").exists()
+    assert not (guide_dir / "benchmarks").exists()
+
+    quarto_text = (guide_dir / "_quarto.yml").read_text(encoding="utf-8")
+    left_match = re.search(
+        r"^    left:\n((?:      .+\n|        .+\n)+)",
+        quarto_text,
+        flags=re.MULTILINE,
+    )
+    right_match = re.search(
+        r"^    right:\n((?:      .+\n|        .+\n)+)",
+        quarto_text,
+        flags=re.MULTILINE,
+    )
+    footer_match = re.search(
+        r"^  page-footer:\n(?:    .+\n)+    right:\n((?:      .+\n|        .+\n)+)",
+        quarto_text,
+        flags=re.MULTILINE,
+    )
+    assert (
+        left_match is not None and right_match is not None and footer_match is not None
+    )
+    assert "benchmark/index.qmd" not in left_match[1]
+    assert 'text: "Benchmark"' not in left_match[1]
+    assert 'text: "Live Demo"' in right_match[1]
+    assert "href: demo/index.qmd" in right_match[1]
+    assert right_match[1].index('text: "Live Demo"') < right_match[1].index(
+        'text: "CLI Builder"'
+    )
+    assert 'text: "Live Demo"' in footer_match[1]
+    assert "href: demo/index.qmd" in footer_match[1]
+
+    for rel_path, target in [
+        ("demo.html", "demo/"),
+        ("benchmark.html", "demo/"),
+        ("benchmark/index.html", "../demo/"),
+    ]:
+        stub_path = tmp_path / rel_path
+        site._write_redirect_stub(stub_path, target, "Live Demo")
+        stub_text = stub_path.read_text(encoding="utf-8")
+        assert "site-analytics.js" not in stub_text
+        assert f'url={target}"' in stub_text
+        assert (
+            site._prepare_guide_html(stub_text, Path(rel_path), "https://example.org")
+            == stub_text
+        )
+        site._check_guide_html(stub_text, Path(rel_path))
+
+    sample_page = (
+        '<head></head><header id="quarto-header"><nav class="navbar">'
+        '<a class="nav-link" href="./demo/index.html">Live Demo</a>'
+        '</nav></header><main><div class="ph-landing"><p>body</p></div></main>'
+        '<footer><a class="nav-link" href="./demo/index.html">Live Demo</a></footer>'
+    )
+    prepared = site._prepare_guide_html(
+        sample_page, Path("index.html"), "https://example.org"
+    )
+    assert (
+        site._prepare_guide_html(prepared, Path("index.html"), "https://example.org")
+        == prepared
+    )
+    assert 'class="nav-link ph-nav-live-demo"' in prepared
+    assert prepared.count("ph-nav-live-demo") == 1

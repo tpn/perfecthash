@@ -253,7 +253,7 @@ Timings span one Zen 4, one Xeon Platinum 8570 and one Cortex-X925 core. On the 
 
 Reach for `Chm01` when the table fits in L2, or when callers need prescribed IDs. `CompactPilot` can supply those through a `SlotToRowId` array, at 32 more bits per key and one more load. Reach for `CompactPilot` when the set is large, when keys carry full 64-bit entropy, or when the index must fit in [CUDA shared memory]{.ph-term-tip data-ph-tip="smem-staging"}. A million keys take about 327 KiB, where a `Chm01` table takes 8 MiB or more.
 
-The [Advisor](advisor.qmd) applies these rules to your key count and target. The [Benchmark Lab](benchmark/index.qmd) measures both on your own machine.
+The [Advisor](advisor.qmd) applies these rules to your key count and target. The [Live Demo](demo/index.qmd) measures both on your own machine.
 
 ::::
 
@@ -773,7 +773,7 @@ The solver itself is freestanding C11, built by Clang for `wasm32-unknown-unknow
 
 ::::
 
-:::: {data-ph-filter-item="" data-group="targets" data-search="Benchmark Lab browser timer resolution AB BA thermal Safari performance.now noise"}
+:::: {data-ph-filter-item="" data-group="targets" data-search="Live Demo Benchmark Lab browser timer resolution AB BA thermal Safari performance.now noise"}
 
 ### Can a browser benchmark measure a sub-nanosecond lookup? {#faq-wasm-interleaved-abba-timers}
 
@@ -781,8 +781,8 @@ Yes, by timing millions of lookups at once and by alternating the order of the c
 
 Two things corrupt a naive browser benchmark:
 
-1. Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The [Benchmark Lab](benchmark/index.qmd) sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.
-2. Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The Lab reverses the running order on every other pass, so slow drift falls on both sides about equally.
+1. Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The [Live Demo](demo/index.qmd) sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.
+2. Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The demo reverses the running order on every other pass, so slow drift falls on both sides about equally.
 
 | Preset | Passes | Time per trial | Warm-up |
 |---|---:|---:|---:|

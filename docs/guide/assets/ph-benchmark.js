@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
 // SPDX-License-Identifier: Apache-2.0
 //
-// Interactive Mobile & WebAssembly Benchmark UI controller for
-// https://perfecthash.trent.me/benchmark/
+// Interactive WebAssembly Live Demo UI controller for
+// https://perfecthash.trent.me/demo/
 
 (function () {
   "use strict";
@@ -4292,9 +4292,9 @@
             <div>
               <p class="ph-bench-eyebrow">${tipHeadingHtml(
                 "lab-overview",
-                "On-Device WebAssembly Benchmark Lab"
+                "Live Demo · On-Device WebAssembly Playground"
               )}</p>
-              <h2 class="ph-bench-title">Mobile, Tablet &amp; Browser PerfectHash Eval</h2>
+              <h2 class="ph-bench-title">In-Browser Solver, RawDog-WASM JIT &amp; Device Benchmark</h2>
             </div>
             <div class="ph-bench-badges">
               <span class="ph-bench-badge ph-bench-badge-accent">${escapeHtml(
@@ -4785,8 +4785,8 @@
       `,
     },
     "lab-overview": {
-      eyebrow: "Benchmark Architecture · 100% Local Execution",
-      title: "On-Device WebAssembly Benchmark Lab",
+      eyebrow: "Live Demo Architecture · 100% Local Execution",
+      title: "Interactive WebAssembly Live Demo",
       html: `
         <p>Everything in this lab runs locally inside a dedicated browser <strong>Web Worker</strong> on your phone, tablet, or desktop CPU—zero keys or results are sent to a server:</p>
         <ul>

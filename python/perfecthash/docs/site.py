@@ -98,7 +98,9 @@ _CURATED_TITLES = {
     "install.qmd": "Install and Build Profiles",
     "quickstart.qmd": "Five-Minute Quickstart",
     "advisor.qmd": "Interactive Configuration Advisor",
-    "benchmark/index.qmd": "Interactive Mobile & WebAssembly Benchmark Lab",
+    "demo/index.qmd": (
+        "Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)"
+    ),
     "research/index.qmd": "Research, Lineage & Novel Contributions Hub (1960-2026)",
     "blog/index.qmd": "PerfectHash Engineering Blog",
     "when-to-use.qmd": "When & When Not to Use PerfectHash (SOTA Wins & Alternatives)",
@@ -312,6 +314,15 @@ _SEARCH_OPTIONS_RE = re.compile(
     r"""<script\b[^>]*\bid=["']quarto-search-options["'][^>]*>(.*?)</script>""",
     re.DOTALL,
 )
+_HEADER_RE = re.compile(
+    r"""<header\b[^>]*\bid=["']quarto-header["'][^>]*>.*?</header>""",
+    re.DOTALL,
+)
+_NAV_DEMO_LINK_RE = re.compile(
+    r'(<a\b[^>]*\bclass=["\'])'
+    r"([^\"']*\bnav-link\b(?![^\"']*\bph-nav-live-demo\b)[^\"']*)"
+    r'(["\'][^>]*\bhref=["\'](?:\./|\.\./)*demo/(?:index\.html)?["\'])'
+)
 _CALLOUT = '<div class="ph-agent-source-callout"'
 
 
@@ -346,10 +357,10 @@ def _agent_callout_html(rel_posix: str, prefix: str, raw: str) -> str:
             f'or <a href="{prefix}llms.txt"><code>llms.txt</code></a> '
             "(or run <code>ph advise --format json</code>).\n"
         )
-    elif rel_posix == "benchmark/index.html":
+    elif rel_posix == "demo/index.html":
         body = (
             "  <strong>Agents:</strong> For a more token-efficient plain-text "
-            f'version of this benchmark guide, fetch the <a href="{raw}">raw '
+            f'version of this Live Demo page, fetch the <a href="{raw}">raw '
             f'Quarto source</a> or read <a href="{prefix}llms.txt">'
             f'<code>llms.txt</code></a> and <a href="{prefix}llms-full.txt">'
             "<code>llms-full.txt</code></a>.\n"
@@ -373,6 +384,12 @@ def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
     prefix = "../" * (len(rel_html.parts) - 1)
     if prefix:
         text = _ASSET_RE.sub(lambda m: f"{m[1]}{prefix}assets/", text)
+
+    text = _HEADER_RE.sub(
+        lambda m: _NAV_DEMO_LINK_RE.sub(r"\1\2 ph-nav-live-demo\3", m[0]),
+        text,
+        count=1,
+    )
 
     raw = _raw_source_url(rel_html)
     base = html.escape(site_url.rstrip("/"), quote=True)
@@ -519,6 +536,7 @@ def _write_redirect_stub(dest: Path, target_rel: str, title: str) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     safe_target = html.escape(target_rel, quote=True)
     safe_title = html.escape(title)
+    target_js = json.dumps(target_rel)
     dest.write_text(
         f"""<!DOCTYPE html>
 <html lang="en">
@@ -527,7 +545,14 @@ def _write_redirect_stub(dest: Path, target_rel: str, title: str) -> None:
   <title>Redirecting to {safe_title}</title>
   <meta http-equiv="refresh" content="0; url={safe_target}" />
   <link rel="canonical" href="{safe_target}" />
-  <script>location.replace({json.dumps(target_rel)});</script>
+  <script>
+    {{
+      const u = new URL({target_js}, location.href);
+      if (location.search && !u.search) u.search = location.search;
+      if (location.hash && !u.hash) u.hash = location.hash;
+      location.replace(u.href);
+    }}
+  </script>
 </head>
 <body>
   <p>Redirecting to <a href="{safe_target}">{safe_title}</a>...</p>
@@ -660,9 +685,19 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         "When & When Not to Use PerfectHash",
     )
     _write_redirect_stub(
+        output_abs / "demo.html",
+        "demo/",
+        "Live Demo",
+    )
+    _write_redirect_stub(
         output_abs / "benchmark.html",
-        "benchmark/",
-        "Mobile & WebAssembly Benchmark",
+        "demo/",
+        "Live Demo",
+    )
+    _write_redirect_stub(
+        output_abs / "benchmark" / "index.html",
+        "../demo/",
+        "Live Demo",
     )
     _write_redirect_stub(
         output_abs / "research.html",
@@ -747,16 +782,14 @@ def check_site(output_dir: Path) -> None:
             "advisor-presets.json has fewer than 12 preset recommendations."
         )
 
-    # Validate advisor and benchmark host mount markers
+    # Validate advisor and Live Demo host mount markers
     advisor_html = (output_abs / "advisor.html").read_text(encoding="utf-8")
     if "data-ph-advisor" not in advisor_html:
         raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
-    bench_page_html = (output_abs / "benchmark" / "index.html").read_text(
-        encoding="utf-8"
-    )
-    if "data-ph-benchmark" not in bench_page_html:
+    demo_page_html = (output_abs / "demo" / "index.html").read_text(encoding="utf-8")
+    if "data-ph-benchmark" not in demo_page_html:
         raise RuntimeError(
-            "benchmark/index.html is missing data-ph-benchmark mount container."
+            "demo/index.html is missing data-ph-benchmark mount container."
         )
     research_page_html = (output_abs / "research" / "index.html").read_text(
         encoding="utf-8"
@@ -812,7 +845,9 @@ def check_site(output_dir: Path) -> None:
 
     redirect_files = {
         (output_abs / "when-not-to-use.html").resolve(),
+        (output_abs / "demo.html").resolve(),
         (output_abs / "benchmark.html").resolve(),
+        (output_abs / "benchmark" / "index.html").resolve(),
         (output_abs / "research.html").resolve(),
         (output_abs / "blog.html").resolve(),
         (output_abs / "documentation" / "index.html").resolve(),
@@ -840,7 +875,7 @@ def check_site(output_dir: Path) -> None:
         rel_html = html_file.relative_to(output_abs)
         registry = (
             _tooltip_keys(benchmark=True)
-            if rel_html.as_posix() == "benchmark/index.html"
+            if rel_html.as_posix() == "demo/index.html"
             else tip_keys
         )
         missing_tips = set(tip_pattern.findall(text)) - registry

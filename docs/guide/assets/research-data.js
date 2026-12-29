@@ -6484,8 +6484,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": false
         },
         {
-          "label": "On-Device WASM Benchmark Lab",
-          "href": "../benchmark/",
+          "label": "Interactive WASM Live Demo",
+          "href": "../demo/",
           "external": false
         }
       ],
