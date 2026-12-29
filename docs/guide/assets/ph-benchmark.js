@@ -98,27 +98,31 @@
     ];
     const gpu = device.webglRendererHint;
     const cores = device.hardwareConcurrency;
-    let match;
-    for (const [label, systems, models] of groups) {
-      if (!systems.includes(device.os) && device.os !== "WebAssembly") continue;
+    // Coarse browser hints can rank choices but cannot identify a model.
+    const placeholder = new Option("Choose your device or chip", "", true, true);
+    placeholder.disabled = true;
+    select.append(placeholder);
+    const rank = (model) => {
+      if (localModel && model.endsWith(localModel)) return 2;
+      if (gpu && model.startsWith(gpu)) return 1;
+      if (gpu === "Adreno" && model.includes("Snapdragon")) return 1;
+      if (model.startsWith("Apple M") && cores >= 10 &&
+          model.endsWith(cores >= 20 ? " Ultra" : " Pro")) return 1;
+      if (model.includes("iPhone") && device.devicePixelRatio >= 3 &&
+          Math.max(screen.height, screen.width) >= 920 && model.includes("Max")) return 1;
+      return 0;
+    };
+    const available = groups.filter(([, systems]) =>
+      systems.includes(device.os) || device.os === "WebAssembly");
+    for (const [, , models] of available) models.sort((a, b) => rank(b) - rank(a));
+    available.sort(([, , a], [, , b]) => rank(b[0]) - rank(a[0]));
+    for (const [label, , models] of available) {
       const group = document.createElement("optgroup");
       group.label = label;
-      for (const model of models) {
-        group.append(new Option(model, model));
-        // These hints only rank suggestions. The user can always correct them.
-        if (!match && (
-          (localModel && model.includes(localModel)) ||
-          (label === "PC" && gpu && model.startsWith(gpu)) ||
-          (label === "Samsung Galaxy" && gpu === "Adreno") ||
-          (label === "Mac" && cores >= 10 && model.endsWith(cores >= 20 ? " Ultra" : " Pro")) ||
-          (label === "iPhone" && device.devicePixelRatio >= 3 &&
-            Math.max(screen.height, screen.width) >= 920 && model.includes("Max"))
-        )) match = model;
-      }
+      for (const model of models) group.append(new Option(model, model));
       select.append(group);
     }
     select.append(new Option("Other (specify model)", "other"));
-    if (match) select.value = match;
   }
 
   let turnstileReady;
@@ -753,6 +757,7 @@
           state.hashFunctionId = state.codeHashId = report.configuration.hashFunctionId;
           state.presetId = report.configuration.presetId;
           state.maxSolveAttempts = report.configuration.maxSolveAttempts;
+          state.solveCapEditedByUser = Boolean(redirectedRun.solveCapEditedByUser);
           syncUrlQuery();
         }
         render();
@@ -1185,6 +1190,7 @@
       const { presetId, layoutId } = report.configuration;
       if (!["hologram-31016", "mshtml-37209"].includes(id) ||
           !["standard", "thorough"].includes(presetId) || !report.chmTable ||
+          !report.results.some((row) => row.throughput && row.family === "perfecthash_chm") ||
           !report.results.some((row) => row.latency && row.id === "baseline_wasm_bsearch") ||
           (report.suiteMode === "hash_sweep" && Object.keys(state.sweepChmTables).length !== 6)) {
         throw new Error("Use HologramWorld or mshtml, Standard or Thorough, and Throughput + Latency. " +
@@ -1195,7 +1201,8 @@
         layoutFlags: LAYOUT_CATALOG[layoutId].flags,
         bank1Elements, bank2Elements, seeds,
       });
-      const sweep = Object.values(state.sweepChmTables).map(compact);
+      const sweep = report.suiteMode === "hash_sweep"
+        ? Object.values(state.sweepChmTables).map(compact) : [];
       // Use the community validator's names for these two SDK tiers.
       const leaderboard = {
         ...report,
@@ -1210,7 +1217,7 @@
       return {
         dataset: { id },
         configuration: { presetId, layoutId },
-        chmTable: compact(best ? state.sweepChmTables[best.sweepHashId] : report.chmTable),
+        chmTable: compact(sweep.length && best ? state.sweepChmTables[best.sweepHashId] : report.chmTable),
         ...(sweep.length ? { sweepTables: sweep } : {}),
         perfecthashCommit: submitConfig.perfecthashCommit,
         benchmarkStartedAfterChallenge: false,
@@ -1234,7 +1241,7 @@
           </div>
           <form method="dialog"><button class="ph-bench-secondary-btn">Close</button></form>
         </header>
-        <div role="alert" hidden></div>
+        <div role="alert" id="phb-submit-error" hidden></div>
         <section hidden>
           <p id="phb-run-summary"></p>
           <div class="ph-bench-field">
@@ -1251,6 +1258,8 @@
           </div>
           <p id="phb-notice"></p>
           <div id="phb-human"></div>
+          <div role="alert" id="phb-verification-error" hidden></div>
+          <button class="ph-bench-secondary-btn" id="phb-retry" hidden>Retry verification</button>
           <p role="status"></p>
           <footer>
             <button class="ph-bench-run-btn" id="phb-publish" disabled></button>
@@ -1260,7 +1269,9 @@
         </section>`;
       host.querySelector(".ph-bench-host").append(dialog);
       const find = (selector) => dialog.querySelector(selector);
-      const alert = find('[role="alert"]');
+      const alert = find("#phb-submit-error");
+      const verificationError = find("#phb-verification-error");
+      const retry = find("#phb-retry");
       const status = find('[role="status"]');
       const model = find("#phb-model");
       const other = find("#phb-other");
@@ -1317,19 +1328,21 @@
       };
       populateModels(model, device, localModel);
       if (saved) {
-        model.value = saved.model;
-        other.value = saved.other;
+        const present = Array.from(model.options).some((option) => option.value === saved.model);
+        model.value = present ? saved.model : "other";
+        other.value = present ? saved.other : saved.model;
       }
       find("section").hidden = false;
       find("#phb-hints").textContent =
-        `Check this suggestion from your browser (${[device.os, device.webglRendererHint,
+        `Suggestions use browser hints (${[device.os, device.webglRendererHint,
           device.hardwareConcurrency && device.hardwareConcurrency + " cores",
           device.devicePixelRatio + "×"].filter(Boolean).join(" · ")}). Omit names and serial numbers.`;
       find("#phb-run-summary").textContent =
         `${base.dataset.id} · ${base.configuration.presetId} · ${base.results.length} measurements`;
       find("#phb-notice").textContent = enabled
         ? "GitHub sign-in checks your public profile only. Submitting opens or updates a public " +
-          "pull request for this device. Accounts must be at least 14 days old."
+          "pull request for this device. Sending the same configuration again today replaces " +
+          "its pending results. Accounts must be at least 14 days old."
         : "Live community endpoint provisioning in progress — download a pre-validated submission " +
           "bundle or open GitHub. Your results stay on this device.";
       find("#phb-repo").href = benchmarksRepoUrl;
@@ -1361,6 +1374,12 @@
           device: { ...device, display },
           submittedUtc: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
         };
+        if (!model.value) {
+          find("#phb-identity").textContent = "Choose a device to preview the files.";
+          find("#phb-files").hidden = true;
+          updateControls();
+          return;
+        }
         find("#phb-identity").textContent = user
           ? `Signed in as ${user.login}. Verification flags apply only if the server accepts this run.`
           : "Draft preview. GitHub identity and verification status are placeholders.";
@@ -1397,19 +1416,25 @@
         const response = await fetch(workerOrigin + "/api/v1/" + endpoint, {
           method: body ? "POST" : "GET",
           credentials: "include", redirect: "error", cache: "no-store",
-          headers, signal, body: body && JSON.stringify(body),
+          headers, signal: endpoint === "submit" ? undefined : signal,
+          body: body && JSON.stringify(body),
         });
-        const result = await response.json();
+        const result = await response.json().catch(() => null);
         if (response.status === 401) {
           sessionToken = "";
           user = null;
           preview();
           throw new Error("Your GitHub session expired. Sign in again.");
         }
-        if (!response.ok) {
+        if (response.status === 409 && result?.error === "run_conflict") {
+          throw new Error("A different run already uses this device, system, browser and revision " +
+            "today. To protect that run, submit a different dataset, layout, hash, preset or " +
+            "set of measurements on another UTC day.");
+        }
+        if (!response.ok || !result) {
           throw new Error(response.status === 429
             ? "Submission limit reached. Try again later."
-            : `Could not complete verification (${result.error || response.status}). Please retry.`);
+            : `Could not complete verification (${result?.error || response.status}). Please retry.`);
         }
         return result;
       }
@@ -1439,6 +1464,7 @@
         try {
           sessionStorage.setItem(pendingKey, JSON.stringify({
             report: state.report, sweep: state.sweepChmTables, model: model.value,
+            solveCapEditedByUser: state.solveCapEditedByUser,
             other: other.hidden ? "" : other.value, origin: workerOrigin, flow,
             commit: submitConfig.perfecthashCommit, until: Date.now() + 900000,
           }));
@@ -1470,6 +1496,28 @@
         location.assign(start);
       }
 
+      async function liveProof(module, keys, datasetId, challenge) {
+        signal.throwIfAborted();
+        const verifier = new Worker(new URL("./ph-demo-submit-config.js", currentScriptUrl));
+        let cancel;
+        try {
+          return await new Promise((resolve, reject) => {
+            cancel = () => reject(signal.reason);
+            signal.addEventListener("abort", cancel, { once: true });
+            const failed = () => reject(new Error("Unable to verify the live WASM proof."));
+            verifier.onerror = verifier.onmessageerror = failed;
+            verifier.onmessage = ({ data: proof }) => proof.error ? failed() : resolve(proof);
+            verifier.postMessage({
+              module, keys, datasetId, challenge,
+              chmTable: data.chmTable, sweepTables: data.sweepTables,
+            }, [keys]);
+          });
+        } finally {
+          signal.removeEventListener("abort", cancel);
+          verifier.terminate();
+        }
+      }
+
       async function submit() {
         status.textContent = "Verifying the solved table and timing live lookups…";
         const datasetId = data.dataset.id;
@@ -1481,8 +1529,7 @@
           [initUrls.coreWasmUrl, new URL(dataset.file, wasmBaseUrl)]
             .map(async (url) => (await fetch(url, { signal })).arrayBuffer())
         );
-        const oracle = window.phDemoOracle(await WebAssembly.compile(wasm), { [datasetId]: keys });
-        const proof = oracle(datasetId, data.chmTable, challenge, data.sweepTables, true);
+        const proof = await liveProof(await WebAssembly.compile(wasm), keys, datasetId, challenge);
         status.textContent = "Sending reviewed files to GitHub…";
         const bytes = new TextEncoder().encode(JSON.stringify(files));
         const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -1544,20 +1591,36 @@
       }, { signal });
       status.textContent = "Checking GitHub session…";
       session(saved?.error).catch(fail);
-      loadTurnstile().then((turnstile) => {
-        if (signal.aborted) return;
-        widget = turnstile.render(find("#phb-human"), {
-          sitekey: turnstileSiteKey,
-          size: "flexible",
-          callback: (value) => { token = value; updateControls(); },
-          "expired-callback": () => { token = ""; updateControls(); },
-          "error-callback": () => {
-            token = "";
-            fail(new Error("Turnstile check failed. Reopen Submit Results to try again."));
-            return true;
-          },
-        });
-      }).catch(fail);
+      // Verification and the session request can finish in either order.
+      // A model edit or a new preview must never erase a Turnstile error.
+      function verification(value, message = "") {
+        token = value;
+        verificationError.textContent = message;
+        verificationError.hidden = retry.hidden = !message;
+        updateControls();
+      }
+      async function verifyBrowser() {
+        verification("");
+        try {
+          const turnstile = await loadTurnstile();
+          if (signal.aborted) return;
+          if (widget != null) turnstile.remove(widget);
+          widget = turnstile.render(find("#phb-human"), {
+            sitekey: turnstileSiteKey,
+            size: "flexible",
+            callback: (value) => verification(value),
+            "expired-callback": () => verification("", "Turnstile verification expired."),
+            "error-callback": () => {
+              verification("", "Turnstile could not verify your browser.");
+              return true;
+            },
+          });
+        } catch {
+          verification("", "Turnstile could not load. Check your connection and try again.");
+        }
+      }
+      retry.addEventListener("click", verifyBrowser);
+      verifyBrowser();
     }
 
     async function handleShare() {
@@ -4753,6 +4816,7 @@
     }
 
     function render() {
+      host.querySelector("dialog.ph-bench-submit")?.close();
       const activeDsInfo = resolveActiveDatasetInfo();
       const needsFile = needsLocalFile();
       const seedNotice = renderFixedSeedNoticeInner();
@@ -5012,7 +5076,7 @@
                         )}</strong> (${state.customUpload.count.toLocaleString()} × ${
                           state.customUpload.keyBits
                         }-bit)`
-                      : "Runs locally. Review your files before sharing results."
+                      : "Runs locally. Standard is the default for submissions. Choose Quick Mobile for a shorter run."
                   }
                 </div>
               </div>

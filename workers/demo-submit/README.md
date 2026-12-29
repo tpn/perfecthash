@@ -33,11 +33,14 @@ Turnstile Free. Keep paid features disabled. Exhausting a free quota should
 stop submissions. This directory performs no provisioning or deployment.
 
 1. Create a D1 database, apply `schema.sql` and bind it as `DB`. Configure
-   a managed Turnstile widget for `perfecthash.trent.me`.
+   a managed Turnstile widget for `perfecthash.trent.me`. The browser reads
+   the public site key from the demo config. The Worker uses the secret
+   key for verification.
 2. Install a GitHub App only on `tpn/perfecthash-benchmarks`. Grant contents
-   and pull requests write access with no user permissions. Register the
-   Worker's `/api/v1/auth/github/callback` URL. Keep the installation
-   credentials separate from the public identity flow.
+   and pull requests write access with no user permissions. For public
+   identity, use a dedicated OAuth App with no scopes and the Worker's
+   `/api/v1/auth/github/callback` URL. Use its client ID and secret for
+   sign-in. Keep the installation credentials separate.
 3. Add the D1 binding, plain text bindings from `wrangler.toml.example`
    and these secret bindings to the staged `metadata.json` **in memory**
    at upload time. Generate independent 32-byte random values encoded as
@@ -74,8 +77,9 @@ All paths start with `/api/v1/`. Responses are private and uncached.
   empty scope. `GET auth/github/callback` verifies signed state and the
   browser's PKCE verifier. Accounts must be at least 14 days old. A secure,
   partitioned cookie lasts seven days. A 15-minute bearer token bridges
-  browsers that block the cookie, via origin-checked popup messaging or the
-  return URL fragment. Only the pending report and picker state need to
+  browsers that block or partition the cookie, via origin-checked popup
+  messaging or the return URL fragment. On a cross-site deployment, expect
+  to sign in again after the bearer expires. Only the pending report and picker state need to
   survive navigation. The demo removes the fragment before analytics.
 * `POST challenge` accepts `datasetId`, `presetId` and `turnstileToken`.
   A successful hostname-bound check issues a signed three-minute nonce,
@@ -107,11 +111,14 @@ All paths start with `/api/v1/`. Responses are private and uncached.
 
 A D1 lease serializes submissions by immutable GitHub ID and device slug.
 Only `wasm-submit/<login>--<device>` refs can change. The bot parents each
-commit on current main and retains other pending runs. It writes only
+commit on current main and retains other pending runs. For an existing
+branch it also parents the commit on the checked tip and permits only
+fast-forward updates. It writes only
 `submission.json`, `wasm_environment.json` and `results.csv` under
 `data-wasm/<device>/<login>/<YYYYMMDD-os-engine-shortsha>/`. Resubmitting
-the same pending run replaces it. A merged run, unrecognized branch tip
+the same pending configuration replaces it. A different configuration at
+the same run path returns `409 run_conflict`. A merged run, unrecognized branch tip
 or unresolved ownership conflict returns a conflict instead of overwriting
-published data. Retry transient failures with a fresh challenge. If a ref
-write succeeded but recording its SHA failed, reconcile the tip and D1
-ownership manually before accepting more writes to that branch.
+published data. D1 records the proposed commit before writing the ref, so
+a retry can recognize either tip if GitHub's response was lost. Retry
+transient failures with a fresh challenge.

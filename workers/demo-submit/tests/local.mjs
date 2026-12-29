@@ -22,14 +22,16 @@ export async function local(t, now = Date.now) {
     GITHUB_CLIENT_ID: "test-client", GITHUB_CLIENT_SECRET: crypto.randomUUID(),
   };
   const user = { id: 12345, login: "octocat", created_at: "2018-01-01T00:00:00Z" };
+  const oauth = { access_token: "oauth-test", scope: "" };
   const turnstile = { success: true, hostname: "perfecthash.trent.me" };
   const worker = service(edge, shared.phDemoFiles, upsert, async (url, init) => {
+    if (init.redirect !== "manual") throw new Error("unexpected upstream redirect policy");
     switch (url) {
       case "https://github.com/login/oauth/access_token":
         if (init.body.get("code") !== "test-code" || init.body.get("client_secret") !== env.GITHUB_CLIENT_SECRET) {
           return Response.json({}, { status: 400 });
         }
-        return Response.json({ access_token: "oauth-test", scope: "" });
+        return Response.json(oauth);
       case "https://api.github.com/user":
         if (init.headers.Authorization === "Bearer oauth-test") return Response.json(user);
         throw new Error("unexpected OAuth credential");
@@ -41,5 +43,5 @@ export async function local(t, now = Date.now) {
         return github.request(url, init);
     }
   }, now);
-  return { github, env, user, turnstile, worker };
+  return { github, env, user, oauth, turnstile, worker };
 }

@@ -30,7 +30,7 @@ export async function mockGitHub(format = "pkcs1") {
   async function request(url, init) {
     const {origin, pathname, searchParams} = new URL(url);
     assert.equal(origin, "https://api.github.com");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     const {method} = init;
     const token = new Headers(init.headers).get("authorization");
     const body = init.body && JSON.parse(init.body);
@@ -72,6 +72,10 @@ export async function mockGitHub(format = "pkcs1") {
         return sha ? Response.json({object: {sha}}) : missing();
       }
       if (path === "/git/commits/" + main) return Response.json({tree: {sha: baseTree}});
+      if (path.startsWith("/git/blobs/")) {
+        const text = blobs.get(path.slice("/git/blobs/".length));
+        return Response.json({encoding: "base64", content: Buffer.from(text).toString("base64")});
+      }
       if (path.startsWith("/contents/data-wasm/")) {
         assert.equal(searchParams.get("ref"), main);
         return merged.length ? Response.json(merged) : missing();
@@ -97,7 +101,9 @@ export async function mockGitHub(format = "pkcs1") {
         }
         trees.set(sha, body.tree);
       } else if (path === "/git/commits") {
-        assert.deepEqual(body.parents, [main]);
+        assert.equal(body.parents[0], main);
+        assert.ok(body.parents.length === 1 ||
+          (body.parents.length === 2 && commits.has(body.parents[1])));
         assert.ok(trees.has(body.tree));
         commits.set(sha, body);
       } else if (path === "/git/refs") {
@@ -119,9 +125,12 @@ export async function mockGitHub(format = "pkcs1") {
     }
     assert.equal(method, "PATCH");
     if (path.startsWith("/git/refs/heads/wasm-submit/")) {
-      assert.equal(body.force, true);
+      assert.equal(body.force, false);
       const name = path.slice("/git/refs/heads/".length);
       assert.ok(refs.has(name) && commits.has(body.sha));
+      if (!commits.get(body.sha).parents.includes(refs.get(name))) {
+        return Response.json({message: "Update is not a fast forward"}, {status: 422});
+      }
       refs.set(name, body.sha);
       for (const p of pulls) if (p.head.ref === name && p.state === "open") p.head.sha = body.sha;
       return Response.json({});

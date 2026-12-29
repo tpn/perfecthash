@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS pull_requests (
     branch TEXT NOT NULL UNIQUE,
     pr_number INTEGER,
     tip_sha TEXT,
+    pending_sha TEXT,
     lease TEXT,
     lease_until_ms INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, device_slug)

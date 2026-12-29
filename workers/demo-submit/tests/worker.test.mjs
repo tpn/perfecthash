@@ -105,7 +105,7 @@ async function setup(t) {
     }
     const n = datasets[id].byteLength / 4;
     add("JSMap", "EngineHash", n, "Baseline_JS_Map");
-    add("LinearProbe50", "Fibonacci", 65536, "Baseline_WASM_FlatHash");
+    add("LinearProbe50", "Fibonacci", n === 31016 ? 65536 : 131072, "Baseline_WASM_FlatHash");
     add("SortedArray", "LowerBound", n, "Baseline_WASM_BinarySearch");
     const body = {
       dataset: { id }, configuration: { presetId: "standard", layoutId: "fastrange" },
@@ -162,6 +162,13 @@ test("OAuth binds the state, cookie and destination and enforces public identity
     "javascript:alert(1)", "https://bad.example/demo/", demo + "#bad"]) {
     assert.equal((await s.start(bad)).status, 400);
   }
+  for (const scope of ["repo", undefined]) {
+    s.oauth.scope = scope;
+    const denied = (await s.login()).reply;
+    assert.equal(denied.status, 400);
+    assert.doesNotMatch(denied.headers.get("set-cookie"), /ph_submit_sess/);
+  }
+  s.oauth.scope = "";
   s.user.created_at = "2026-12-15T18:30:01Z";
   const { reply, finish, state, cookie } = await s.login();
   assert.equal(reply.status, 403);
@@ -205,7 +212,9 @@ test("Turnstile, canonical datasets, presets and rolling IP quotas", async t => 
   assert.equal((await s.challenge()).status, 403);
   s.turnstile.hostname = new URL(origin).hostname;
   for (let i = 0; i < 10; i++) assert.equal((await s.challenge()).status, 200);
+  s.turnstile.success = false;
   assert.equal((await s.challenge()).status, 429);
+  s.turnstile.success = true;
   const event = await s.env.DB.prepare("SELECT subject FROM quota_events LIMIT 1").bind().first();
   assert.match(event.subject, /^ip:[a-f0-9]{64}$/);
   s.advance(60001);
@@ -217,6 +226,15 @@ test("both keysets and all six hashes, exact previews, advisory and atomic paral
   await s.login();
   for (const [i, id] of Object.keys(datasets).entries()) {
     const body = await s.report(id, !!i);
+    if (i) {
+      const collision = await s.submit(body);
+      assert.equal(collision.status, 409);
+      assert.deepEqual(await collision.json(), { error: "run_conflict" });
+      // A different engine has a separate run ID under the same device PR.
+      Object.assign(body, await s.report(id, true));
+      body.device.browserEngine = "Firefox (SpiderMonkey)";
+      s.preview(body);
+    }
     const attempts = await Promise.all([s.submit(body), s.submit(body), s.submit(body)]);
     assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409, 409]);
     const result = await attempts.find(r => r.status === 200).json();
@@ -226,7 +244,11 @@ test("both keysets and all six hashes, exact previews, advisory and atomic paral
     const preview = s.preview(body);
     for (const text of Object.values(preview)) assert.ok([...s.github.blobs.values()].includes(text));
   }
-  assert.equal(s.github.blobs.size, 6);
+  const { trees, commits, pulls } = s.github;
+  const entries = trees.get(commits.get(pulls[0].head.sha).tree);
+  assert.equal(entries.length, 6);
+  assert.deepEqual(entries.filter(e => e.path.endsWith("/submission.json")).map(e =>
+    JSON.parse(s.github.blobs.get(e.sha)).dataset_id).sort(), Object.keys(datasets).sort());
 });
 
 test("closed schema, PII, quartiles, speed and dependent L1d traps reject before publication", async t => {
@@ -237,8 +259,12 @@ test("closed schema, PII, quartiles, speed and dependent L1d traps reject before
     b => { b.dataset.id = "custom"; }, b => { b.configuration.presetId = "quick"; },
     b => { b.perfecthashCommit = "a".repeat(40); }, b => { b.filename = "extra"; }, b => { b.device.ip = "private"; },
     b => { b.device.display = ["name", "example.org"].join("@"); },
+    b => { b.device.display = "test10.1.2.3cpu"; },
+    b => { b.device.display = "ghp_" + "a".repeat(36); },
     b => { b.device.display = "C:\\Users\\test"; }, b => { b.device.display = "Test 10.1.2.3"; },
     b => { b.device.display = "Invalid\nmodel"; }, b => { b.device.display = "../escape"; },
+    b => { b.results[4][3] = "1"; },
+    b => { b.results[2].splice(0, 6, "CompactPilot", "32", "SplitMix64Pilot", "1", "latency", "CompactPilot_WASM"); b.results[2][7] = "wasm32"; },
     b => { b.results[1][10] = "Infinity"; }, b => { b.results[0][8] = "6"; },
     b => { b.results[1][11] = "6"; }, b => { b.results[0][12] = "4"; },
     b => { b.results[1][14] = "0.3"; }, b => { b.results[0][2] = "MultiplyShiftR"; },

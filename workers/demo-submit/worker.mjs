@@ -120,7 +120,7 @@ export function service(verify, filesFor, publish, request = fetch, now = Date.n
       const code = url.searchParams.get("code");
       check(code && code.length <= 256);
       const options = {
-        redirect: "error", signal: AbortSignal.timeout(10000),
+        redirect: "manual", signal: AbortSignal.timeout(10000),
         headers: { Accept: "application/json", "User-Agent": "perfecthash-demo-submit" },
       };
       const exchange = await request("https://github.com/login/oauth/access_token", {
@@ -132,7 +132,7 @@ export function service(verify, filesFor, publish, request = fetch, now = Date.n
       });
       check(exchange.ok);
       const auth = await exchange.json();
-      check(auth.access_token && !auth.scope);
+      check(auth.access_token && auth.scope === "");
       const profile = await request("https://api.github.com/user", {
         ...options, headers: { ...options.headers, Authorization: "Bearer " + auth.access_token },
       });
@@ -191,14 +191,20 @@ export function service(verify, filesFor, publish, request = fetch, now = Date.n
     check(typeof turnstileToken === "string" && /^[\x21-\x7e]{1,2048}$/.test(turnstileToken));
     const ip = req.headers.get("CF-Connecting-IP") || (env.ALLOW_LOCAL_DEV === "1" && "localhost");
     check(ip, "missing_ip", 403);
+    const digest = hex(await sha(env.HMAC_CHALLENGE_SECRET + ":ip:" + ip));
+    // Skip siteverify for an exhausted bucket. The atomic reservation below
+    // handles concurrent requests without charging failed Turnstile checks.
+    const full = await env.DB.prepare(
+      "SELECT 1 FROM quota_events WHERE subject = ? AND at_ms > ? LIMIT 1 OFFSET 9"
+    ).bind("ip:" + digest, now() - 60000).first();
+    check(!full, "rate_limited", 429);
     const response = await request("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
       body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: turnstileToken }),
     });
     check(response.ok, "turnstile_unavailable", 503);
     const outcome = await response.json();
     check(outcome.success === true && outcome.hostname === new URL(origin).hostname, "turnstile_failed", 403);
-    const digest = hex(await sha(env.HMAC_CHALLENGE_SECRET + ":ip:" + ip));
     const issuedAtMs = now();
     await reserve(env.DB, "ip:" + digest, issuedAtMs, true);
     const nonce = random(16);
@@ -223,7 +229,7 @@ export function service(verify, filesFor, publish, request = fetch, now = Date.n
     return { challengeToken, ...proof };
   }
 
-  async function submit(body, env, origin, req, user, received) {
+  async function submit(body, env, origin, req, user, received, ctx) {
     const required = ["dataset", "configuration", "chmTable", "perfecthashCommit", "submittedUtc",
       "device", "results", "benchmarkStartedAfterChallenge", "challengeToken", "queryChecksum",
       "probeSlots", "previewDigest"];
@@ -269,11 +275,14 @@ export function service(verify, filesFor, publish, request = fetch, now = Date.n
     check(answer.queryChecksum === body.queryChecksum &&
       answer.probeSlots.every((slot, i) => body.probeSlots[i] === slot), "invalid_proof");
     await reserve(env.DB, "user:" + user.id, now(), false);
-    return publish(env, files, request);
+    const published = publish(env, files, request);
+    // A disconnect after approval should not interrupt a GitHub ref write.
+    ctx?.waitUntil(published.catch(() => {}));
+    return published;
   }
 
   return {
-    async fetch(req, env) {
+    async fetch(req, env, ctx) {
       const url = new URL(req.url);
       const origin = req.headers.get("Origin");
       const headers = new Headers({
@@ -309,12 +318,14 @@ export function service(verify, filesFor, publish, request = fetch, now = Date.n
           const user = await session(req, env);
           check(user, "sign_in_required", 401);
           return json(await (url.pathname === api + "challenge" ?
-            challenge(body, env, origin, req, user) : submit(body, env, origin, req, user, received)));
+            challenge(body, env, origin, req, user) : submit(body, env, origin, req, user, received, ctx)));
         }
         return json({ error: "not_found" }, 404);
       } catch (err) {
         if (err instanceof Failure) return json({ error: err.message }, err.status);
-        if (err.message === "submission_conflict") return json({ error: err.message }, 409);
+        if (["submission_conflict", "run_conflict"].includes(err.message)) {
+          return json({ error: err.message }, 409);
+        }
         return json({ error: "upstream_error" }, 502);
       }
     },

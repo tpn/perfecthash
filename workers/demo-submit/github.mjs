@@ -61,7 +61,7 @@ async function gitClient(env, request) {
   githubCheck(env.GITHUB_BENCHMARKS_REPO === benchmarksRepo && /^[1-9]\d*$/.test(id));
   async function call(token, path, method = "GET", body, allowMissing = false) {
     const response = await request("https://api.github.com" + path, {
-      method, redirect: "error", signal: AbortSignal.timeout(8000),
+      method, redirect: "manual", signal: AbortSignal.timeout(8000),
       headers: {
         Authorization: "Bearer " + token,
         Accept: "application/vnd.github+json",
@@ -73,6 +73,9 @@ async function gitClient(env, request) {
     if (allowMissing && response.status === 404) {
       await response.body?.cancel();
       return null;
+    }
+    if (path.includes("/git/refs") && [409, 422].includes(response.status)) {
+      throw new Error("submission_conflict");
     }
     githubCheck(response.ok);
     return response.json();
@@ -86,9 +89,13 @@ async function gitClient(env, request) {
   return (path, ...args) => call(auth.token, `/repos/${benchmarksRepo}${path}`, ...args);
 }
 
+// All fields come from the closed submission schema. No CSV field admits commas.
+function resultRows(csv) {
+  return csv.trim().split("\n").slice(1).map(line => line.split(","));
+}
+
 function describeRun(sub, files) {
-  // All fields come from the closed submission schema. No CSV field admits commas.
-  const rows = files["results.csv"].trim().split("\n").slice(1).map(line => line.split(","));
+  const rows = resultRows(files["results.csv"]);
   const ns = (tier, kind) => {
     const row = rows.find(r => r[9] === tier && r[8] === kind &&
       (tier === "CompactPilot_WASM" || r[6] === sub.primary_hash));
@@ -127,9 +134,31 @@ async function openPull(git, branch) {
   return pr;
 }
 
+// The protocol's date/OS/engine/revision path omits the benchmark configuration.
+// A matching path alone does not authorize replacing the original measurements.
+async function checkResubmission(git, prior, sub, files) {
+  async function read(file) {
+    const blob = await git(`/git/blobs/${gitSha(prior.get(file))}`);
+    githubCheck(blob.encoding === "base64");
+    return atob(blob.content);
+  }
+  function hashes(csv) {
+    const rows = resultRows(csv).filter(r => !r[9].startsWith("Baseline_") &&
+      r[9] !== "CompactPilot_WASM");
+    return [...new Set(rows.map(r => r[6]))].sort().join(",");
+  }
+  const [json, csv] = await Promise.all([read("submission.json"), read("results.csv")]);
+  const old = JSON.parse(json);
+  const fields = ["dataset_id", "preset_id", "primary_hash", "layout_id",
+    "perfecthash_commit", "browser_engine"];
+  if (fields.some(k => old[k] !== sub[k]) || hashes(csv) !== hashes(files["results.csv"])) {
+    throw new Error("run_conflict");
+  }
+}
+
 // Rebuild on current main, retaining pending runs only from the same bot-owned
 // PR. A resubmission may replace a pending run, never an already merged one.
-async function pendingEntries(git, pr, base, prefix, run) {
+async function pendingEntries(git, pr, base, prefix, run, sub, files) {
   const dirs = await git(`/contents/${prefix}?ref=${base}`, "GET", undefined, true) || [];
   const merged = new Set(dirs.map(d => d.name));
   requireOwnership(dirs.length < 1000 && !merged.has(run));
@@ -137,14 +166,17 @@ async function pendingEntries(git, pr, base, prefix, run) {
   const changes = await git(`/pulls/${pr.number}/files?per_page=100`);
   requireOwnership(changes.length > 0 && changes.length < 100 && changes.length % 3 === 0);
   const entries = [];
+  const prior = new Map();
   for (const {filename, sha, status} of changes) {
     const [dir, file, extra] = filename.slice(prefix.length + 1).split("/");
     requireOwnership(status === "added" && filename.startsWith(prefix + "/") &&
       !merged.has(dir) && /^[a-z0-9]+(?:-[a-z0-9_]+)*$/.test(dir) &&
       runFiles.includes(file) && extra === undefined);
-    if (dir !== run) entries.push({path: filename, mode: "100644", type: "blob", sha: gitSha(sha)});
+    if (dir === run) prior.set(file, sha);
+    else entries.push({path: filename, mode: "100644", type: "blob", sha: gitSha(sha)});
   }
   requireOwnership(entries.length <= 96 && entries.length % 3 === 0);
+  if (prior.size) await checkResubmission(git, prior, sub, files);
   return entries;
 }
 
@@ -173,10 +205,11 @@ export async function upsert(env, files, request = fetch) {
       lease = excluded.lease, lease_until_ms = excluded.lease_until_ms
     WHERE lease_until_ms <= ?6
     ON CONFLICT(branch) DO NOTHING
-    RETURNING branch, tip_sha, pr_number
+    RETURNING branch, tip_sha, pending_sha, pr_number
   `).bind(uid, slug, branch, lease, now + 180000, now).first();
   requireOwnership(owner);
   let prNumber = null;
+  let written = null;
   try {
     const git = await gitClient(env, request);
     const pr = await openPull(git, branch);
@@ -186,16 +219,17 @@ export async function upsert(env, files, request = fetch) {
     }
     if (owner.branch !== branch) {
       requireOwnership(!await openPull(git, owner.branch));
-      owner.tip_sha = owner.pr_number = null;
+      owner.tip_sha = owner.pending_sha = owner.pr_number = null;
     }
     const ref = await git(`/git/ref/heads/${branch}`, "GET", undefined, true);
-    if (ref) requireOwnership(ref.object.sha === owner.tip_sha);
-    if (pr) requireOwnership(ref && pr.head.sha === owner.tip_sha &&
+    const tip = ref ? gitSha(ref.object.sha) : null;
+    if (tip) requireOwnership(tip === owner.tip_sha || tip === owner.pending_sha);
+    if (pr) requireOwnership(tip && pr.head.sha === tip &&
       (!owner.pr_number || owner.pr_number === pr.number));
 
     const base = gitSha((await git("/git/ref/heads/main")).object.sha);
     const main = await git(`/git/commits/${base}`);
-    const tree = await pendingEntries(git, pr, base, prefix, run);
+    const tree = await pendingEntries(git, pr, base, prefix, run, sub, files);
     const blobs = await Promise.all(runFiles.map(async file => {
       const blob = await git("/git/blobs", "POST", {content: files[file], encoding: "utf-8"});
       return {path: `${prefix}/${run}/${file}`, type: "blob", mode: "100644", sha: gitSha(blob.sha)};
@@ -203,24 +237,28 @@ export async function upsert(env, files, request = fetch) {
     const next = await git("/git/trees", "POST", {
       base_tree: gitSha(main.tree.sha), tree: [...tree, ...blobs],
     });
+    // Include the verified branch tip so the update is a fast-forward. GitHub
+    // rejects a concurrent maintainer commit outside this ancestry.
+    const parents = [base];
+    if (tip && tip !== base) parents.push(tip);
     const commit = await git("/git/commits", "POST", {
-      message: `Submit WASM results for ${slug} from ${login}`, tree: gitSha(next.sha), parents: [base],
+      message: `Submit WASM results for ${slug} from ${login}`, tree: gitSha(next.sha), parents,
     });
     const sha = gitSha(commit.sha);
-    // Reserve enough of the lease for the two remaining bounded GitHub writes.
-    requireOwnership(Date.now() < now + 150000);
+    // If GitHub accepts the write but its response is lost, the next
+    // request can recognize either exact tip. Never adopt an unknown ref.
+    const saved = await env.DB.prepare(`
+      UPDATE pull_requests SET branch = ?, tip_sha = ?, pending_sha = ?, pr_number = ?
+      WHERE user_id = ? AND device_slug = ? AND lease = ?
+    `).bind(branch, tip, sha, pr?.number ?? null, uid, slug, lease).run();
+    requireOwnership(saved.meta.changes === 1 && Date.now() < now + 150000);
     assertSubmitBranch(branch);
     if (ref) {
-      await git(`/git/refs/heads/${branch}`, "PATCH", {sha, force: true});
+      await git(`/git/refs/heads/${branch}`, "PATCH", {sha, force: false});
     } else {
       await git("/git/refs", "POST", {ref: "refs/heads/" + branch, sha});
     }
-    // Save ownership before opening the PR so a failed POST can be retried.
-    const saved = await env.DB.prepare(`
-      UPDATE pull_requests SET branch = ?, tip_sha = ?, pr_number = ?
-      WHERE user_id = ? AND device_slug = ? AND lease = ?
-    `).bind(branch, sha, pr?.number ?? null, uid, slug, lease).run();
-    requireOwnership(saved.meta.changes === 1);
+    written = sha;
     const summary = describeRun(sub, files);
     const pull = pr ? await git(`/pulls/${pr.number}`, "PATCH", summary) :
       await git("/pulls", "POST", {...summary, head: branch, base: "main"});
@@ -230,8 +268,9 @@ export async function upsert(env, files, request = fetch) {
   } finally {
     await env.DB.prepare(`
       UPDATE pull_requests SET lease = NULL, lease_until_ms = 0,
-          pr_number = COALESCE(?, pr_number)
+          pr_number = COALESCE(?, pr_number), tip_sha = COALESCE(?, tip_sha),
+          pending_sha = CASE WHEN ? IS NULL THEN pending_sha END
       WHERE user_id = ? AND device_slug = ? AND lease = ?
-    `).bind(prNumber, uid, slug, lease).run();
+    `).bind(prNumber, written, written, uid, slug, lease).run();
   }
 }

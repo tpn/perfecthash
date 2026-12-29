@@ -27,8 +27,19 @@ if (typeof window !== "undefined") {
     benchmarksRepoUrl: "https://github.com/tpn/perfecthash-benchmarks",
     perfecthashCommit: demoWasmCommit,
   });
-  window.phDemoOracle = createOracle;
   window.phDemoFiles = phDemoFiles;
+} else if (typeof DedicatedWorkerGlobalScope !== "undefined") {
+  // The calibration runs in a disposable same-origin worker so the dialog
+  // stays responsive and closing it can stop the work immediately.
+  self.onmessage = ({ data }) => {
+    const { module, keys, datasetId, chmTable, challenge, sweepTables } = data;
+    try {
+      const verify = createOracle(module, { [datasetId]: keys });
+      self.postMessage(verify(datasetId, chmTable, challenge, sweepTables, true));
+    } catch {
+      self.postMessage({ error: "invalid_proof" });
+    }
+  };
 } else if (typeof module !== "undefined") {
   // The Node bundler includes these same pure functions in the Worker.
   module.exports = { createOracle, phDemoFiles, demoWasmCommit };
@@ -212,11 +223,13 @@ function phDemoFiles(data, user, ua) {
   }
   const primary = hashes[chmTable.hashFunctionId];
   const { elements, bits } = byHash.get(primary);
+  // PhWasmFlatHashCapacity and the single-shard PhWasmPilotComputeDimensions
+  // for the two canonical datasets.
   const baselines = new Map([
-    ["Baseline_WASM_BinarySearch", ["SortedArray", "LowerBound"]],
-    ["Baseline_WASM_FlatHash", ["LinearProbe50", "Fibonacci"]],
-    ["Baseline_JS_Map", ["JSMap", "EngineHash"]],
-    ["CompactPilot_WASM", ["CompactPilot", "SplitMix64Pilot"]],
+    ["Baseline_WASM_BinarySearch", ["SortedArray", "LowerBound", n]],
+    ["Baseline_WASM_FlatHash", ["LinearProbe50", "Fibonacci", 2 ** Math.ceil(Math.log2(n * 2))]],
+    ["Baseline_JS_Map", ["JSMap", "EngineHash", n]],
+    ["CompactPilot_WASM", ["CompactPilot", "SplitMix64Pilot", Math.ceil(n * 10 / 36)]],
   ]);
   const header = "cpu,os,fixture,n,graph,bits,hash,elements,contract,tier,width,isa,samples,queries,ns_per_key,q1_ns_per_key,q3_ns_per_key,min_ns_per_key,gkeys_per_s";
   const csv = [header];
@@ -233,11 +246,10 @@ function phDemoFiles(data, user, ua) {
     const dependent = contract === "latency";
     latency ||= dependent && !tier.startsWith("Baseline_");
     if (baselines.has(tier)) {
-      const [expectedGraph, expectedHash] = baselines.get(tier);
+      const [expectedGraph, expectedHash, capacity] = baselines.get(tier);
       requireValue(g === expectedGraph && hash === expectedHash && b === "32" &&
         width === "1" && isa === (tier === "Baseline_JS_Map" ? "JS" : "wasm32") &&
-        /^[1-9]\d{0,5}$/.test(size) &&
-        (!["Baseline_WASM_BinarySearch", "Baseline_JS_Map"].includes(tier) || +size === n));
+        size === String(capacity));
     } else {
       const t = byHash.get(hash);
       const simd = tier === "RawDog_WASM_SIMD128";
@@ -287,7 +299,10 @@ function phDemoFiles(data, user, ua) {
     }),
     "results.csv": csv.join("\n") + "\n",
   };
-  const pii = /\b(?:[a-f0-9]{2}-){5}[a-f0-9]{2}\b|[@/\\]|\.\.|\b(?:private cpu|preprod|colossus)\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/i;
-  for (const file of Object.values(files)) requireValue(!pii.test(file), "private_data");
+  const pii = /\b(?:[a-f0-9]{2}-){5}[a-f0-9]{2}\b|[@/\\]|\.\.|\b(?:private cpu|preprod|colossus)\b|(?:\d{1,3}\.){3}\d{1,3}/i;
+  const credential = /(?:gh[pousr]_[a-z0-9]{12,}|github_pat_|bearer +|eyJ[\w-]{10,}\.)/i;
+  for (const file of Object.values(files)) {
+    requireValue(!pii.test(file) && !credential.test(file), "private_data");
+  }
   return files;
 }
