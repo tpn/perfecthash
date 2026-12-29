@@ -12,10 +12,11 @@ root_dir="$(
 
 usage() {
   cat <<'EOF'
-Usage: ci/cut-release.sh --version X.Y[.Z[.W]] [options]
+Usage: ci/cut-release.sh --version X.Y[.Z[.W]][rcN] [options]
 
 Options:
   --version <ver>      Release version (required, with or without leading "v")
+  --branch <name>      Require HEAD on main, X.Y.x or release/X.Y.x (default: any of these)
   --push               Push tag to remote after creating it
   --remote <name>      Remote name for push/check (default: origin)
   --allow-dirty        Allow a dirty working tree
@@ -40,6 +41,7 @@ run_cmd() {
   "$@"
 }
 
+branch=""
 version=""
 push_tag=0
 remote_name="origin"
@@ -51,6 +53,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --version)
       version="$2"
+      shift 2
+      ;;
+    --branch)
+      branch="${2:?--branch requires a branch name}"
       shift 2
       ;;
     --push)
@@ -85,14 +91,13 @@ done
 
 [ -n "$version" ] || die "--version is required"
 
-if ! command -v git >/dev/null 2>&1; then
-  die "git is required"
-fi
+command -v git >/dev/null 2>&1 || die "git is required"
 
-version="${version#v}"
-if [[ ! "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$ ]]; then
-  die "invalid version '$version' (expected X.Y, X.Y.Z, or X.Y.Z.W without leading zeros)"
+# A dry run can preview tag commands in an empty, offline repository.
+if [[ ! "$version" =~ ^v?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]]; then
+  die "invalid version '$version' (expected X.Y[.Z[.W]][rcN] without leading zeros)"
 fi
+version="${version#v}"
 tag="v${version}"
 
 if [ "$allow_dirty" != "1" ]; then
@@ -101,43 +106,39 @@ if [ "$allow_dirty" != "1" ]; then
   fi
 fi
 
-if git -C "$root_dir" rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
-  die "tag already exists locally: ${tag}"
+if [ "$dry_run" = 0 ] && ! git -C "$root_dir" remote get-url "$remote_name" >/dev/null 2>&1; then
+  die "remote '$remote_name' does not exist"
 fi
 
-if [ "$push_tag" = "1" ]; then
-  if ! git -C "$root_dir" remote get-url "$remote_name" >/dev/null 2>&1; then
-    die "remote '${remote_name}' does not exist"
-  fi
-  if git -C "$root_dir" ls-remote --exit-code --tags "$remote_name" "refs/tags/${tag}" >/dev/null 2>&1; then
-    die "tag already exists on remote '${remote_name}': ${tag}"
-  fi
+# Refresh even single-branch clones. Prune deleted branches so a stale
+# remote-tracking ref cannot authorize a release.
+fetch_args=(--prune --tags)
+if [ "$(git -C "$root_dir" rev-parse --is-shallow-repository)" = true ]; then
+  fetch_args+=(--unshallow)
+fi
+run_cmd git -C "$root_dir" fetch "${fetch_args[@]}" "$remote_name" \
+  "+refs/heads/*:refs/remotes/$remote_name/*"
+
+if git -C "$root_dir" show-ref --verify --quiet "refs/tags/$tag"; then
+  die "tag already exists: $tag"
+fi
+
+commit=HEAD
+if [ "$dry_run" = 0 ] || [ -n "$branch" ]; then
+  # shellcheck source=ci/release-common.sh
+  source "$script_dir/release-common.sh"
+  commit="$(git -C "$root_dir" rev-parse --verify HEAD)"
+  verify_release_ancestry "$version" "$commit" "$remote_name" "$branch"
 fi
 
 if [ -z "$notes_output" ]; then
   notes_output="${root_dir}/out/release/${version}/release-notes-${tag}.md"
 fi
-notes_dir="$(dirname "$notes_output")"
-if [ "$dry_run" = "1" ]; then
-  printf '+ mkdir -p %q\n' "$notes_dir"
-else
-  mkdir -p "$notes_dir"
-fi
-
-if [ -x "${root_dir}/ci/generate-release-notes.sh" ]; then
-  run_cmd "${root_dir}/ci/generate-release-notes.sh" --version "$version" --output "$notes_output"
-else
-  printf 'warning: ci/generate-release-notes.sh not found/executable; skipping notes generation\n' >&2
-fi
-
-run_cmd git -C "$root_dir" tag -a "$tag" -m "$tag"
-
-if [ "$push_tag" = "1" ]; then
-  run_cmd git -C "$root_dir" push "$remote_name" "refs/tags/${tag}"
-  printf 'release tag pushed: %s (%s)\n' "$tag" "$remote_name"
-else
-  printf 'release tag created locally: %s\n' "$tag"
+run_cmd "$script_dir/generate-release-notes.sh" --version "$version" --output "$notes_output"
+run_cmd git -C "$root_dir" tag -a "$tag" "$commit" -m "$tag"
+if [ "$push_tag" = 1 ]; then
+  run_cmd git -C "$root_dir" push "$remote_name" "refs/tags/$tag"
+elif [ "$dry_run" = 0 ]; then
   printf 'push with: git -C %q push %q refs/tags/%s\n' "$root_dir" "$remote_name" "$tag"
 fi
-
 printf 'release notes: %s\n' "$notes_output"

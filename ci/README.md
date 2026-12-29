@@ -1,123 +1,114 @@
-# Release Guide
+# Release guide
 
-This directory contains helper scripts to build, test, install, package, and
-publish PerfectHash release artifacts.
+## Cut a release from 1.0.x
 
-## Core Principles
+Publish the reviewed release commit on `main`, `1.0.x` or `release/1.0.x` first.
+Pushes to these branches run the applicable Linux, macOS, Windows, Rust,
+lint, UI and guide checks. Only pushes to `main` publish the guide.
+Pull requests into these branches also run macOS CI.
 
-- Release versions come from git tags (`vX.Y.Z`) by default.
-- No post-tag CMake version bump is required.
-- `tag + push` is the default release trigger path.
-- Build profile is explicit (`full`, `online-rawdog-jit`, `online-rawdog-and-llvm-jit`, `online-llvm-jit`).
-
-## Release Scripts
-
-- Cut tag helper: `ci/cut-release.sh`
-- Linux: `ci/release-linux.sh`
-- macOS: `ci/release-macos.sh`
-- Windows: `ci/release-windows.ps1`
-- Shared helpers: `ci/release-common.sh`
-- Notes generation: `ci/generate-release-notes.sh`
-
-## Cutting A Release Tag
-
-Create a local tag plus generated notes:
+Start with a clean checkout of the intended commit. Update `RELEASE-NOTES.md`
+and the citation metadata before tagging. Check the version and local release
+date in `CITATION.cff`. See the [release process](../docs/release-process.md).
 
 ```bash
-ci/cut-release.sh --version 0.63.0
+ci/cut-release.sh --version 1.0.0rc0 --branch 1.0.x --dry-run
+ci/generate-release-notes.sh --tag v1.0.0rc0 --output /tmp/rc0.md
 ```
 
-Create and push in one step:
+A dry run with `--branch` checks cached remote refs. Without it you can
+preview commands offline. A real cut fetches branches and tags,
+checks for tag collisions and verifies that `HEAD` is reachable from the
+specified remote branch. Without `--branch`, any of `main`, `X.Y.x` and
+`release/X.Y.x` qualifies for version `X.Y.Z`. The default remote is `origin`.
+
+Run each command separately when that release is ready. The helper generates
+notes and an annotated tag. Omit `--push` to keep the tag local.
 
 ```bash
-ci/cut-release.sh --version 0.63.0 --push
+ci/cut-release.sh --version 1.0.0rc0 --branch 1.0.x --push
+ci/cut-release.sh --version 1.0.0rc1 --branch 1.0.x --push
+ci/cut-release.sh --version 1.0.0 --branch 1.0.x --push
 ```
 
-This helper performs preflight checks:
+Use `vX.Y.ZrcN` and `vX.Y.Z` for Git tags. The helpers accept an optional
+`v`, two to four numeric components and an optional `rcN` suffix. Leading
+zeros are invalid. For `v1.0.0rc0` the package and archive version is
+`1.0.0rc0`, the numeric CMake version is `1.0.0` and SemVer is `1.0.0-rc.0`.
+The full version goes to the CMake override so native metadata retains the RC.
 
-- Valid version format.
-- Clean working tree (unless `--allow-dirty`).
-- No local/remote tag collisions.
-- Release notes generation via `ci/generate-release-notes.sh`.
+## GitHub Actions
 
-## Version Resolution Order
+[release.yml](../.github/workflows/release.yml) verifies the tag commit
+against the published branches and prepares the notes before publication.
+A tag push builds the `full` profile across Linux, macOS and Windows.
+The [Python wheels](../docs/packaging.md#github-release-wheels) are repaired
+and tested separately. Linux builds manylinux 2.28 wheels and an x86_64
+source distribution. All three platforms extract their full native archives
+and run a small solve with the packaged CLI.
 
-All release scripts resolve version in this order:
+The wheels go to TestPyPI, then PyPI. GitHub Release creation requires
+successful PyPI publication. Candidates are marked as prereleases and
+excluded from Latest. A final release becomes Latest. If only the GitHub
+step fails, rerun the failed job to reuse the published build's artifacts.
+A manual `full` run can publish to TestPyPI. Manual runs never publish to
+production PyPI or create a GitHub Release.
 
-1. explicit `--version` / `-ReleaseVersion` or `RELEASE_VERSION`
-2. exact git tag on `HEAD` matching `v*`
-3. latest git tag matching `v*`
-4. `CMakeLists.txt` fallback
+Use `## v1.0.0rc0`, `## v1.0.0 - YYYY-MM-DD` or `## 1.0.0` headings for
+curated notes. Missing sections fall back to `## Unreleased`. The first RC
+and final compare against the previous stable release. Later candidates
+compare against the previous RC and also link to the cumulative changes.
+The generator keeps the body below 60,000 bytes. It omits the commit list
+above 75 commits or when space runs out. Oversized curated sections get a
+link to the tagged notes.
 
-## Build Profiles
+## Conda
 
-- `full`: full build including CLI executables and online/JIT targets.
-- `online-rawdog-jit`: slim online/rawdog package.
-- `online-rawdog-and-llvm-jit`: online/rawdog + LLVM support.
-- `online-llvm-jit`: LLVM-only online JIT package.
+[conda-package.yml](../.github/workflows/conda-package.yml) builds and tests
+the Linux recipe on relevant pull requests, manual runs and release tags.
+It retains the multi-output packages as workflow artifacts. Tag builds use
+the GitHub archive of the verified commit and its SHA-256. Tag uploads
+to Anaconda.org require `ANACONDA_API_TOKEN` and use `ANACONDA_UPLOAD_USER`
+(default `perfecthash`). This runs independently of PyPI and conda-forge.
 
-Artifacts include profile in the filename, for example:
+Candidates upload to `--label rc` and stable versions to `--label main`.
+The local helper derives the same label and rejects mismatches.
 
-- `perfecthash-0.63.0-full-linux-x86_64.tar.gz`
-- `perfecthash-0.63.0-online-rawdog-jit-macos-arm64.tar.gz`
+```bash
+skills/perfecthash-conda-packaging/scripts/conda-cycle.sh \
+  --version 1.0.0rc0 --label rc --upload --remote-test --dry-run
+conda create -n ph-rc -c perfecthash/label/rc -c conda-forge perfecthash==1.0.0rc0
+```
 
-## GitHub Actions Release
+## Build and verify native archives
 
-`release.yml` behavior:
-
-- Tag pushes (`v*`) build Linux/macOS/Windows artifacts and publish a GitHub release.
-- Manual full-profile builds can publish wheels to TestPyPI.
-- For the `full` profile, release jobs also build bundled standalone Python
-  [repaired wheels](../docs/packaging.md#github-release-wheels). Linux uses
-  separate manylinux 2.28 builds and x86_64 additionally builds an sdist.
-- Release body is generated by `ci/generate-release-notes.sh` and can include
-  curated content from `RELEASE-NOTES.md`.
-
-## GitHub Actions Conda Packaging
-
-`conda-package.yml` behavior:
-
-- Runs on tag pushes (`v*`), workflow dispatch, and packaging-related PR changes.
-- Builds Linux multi-output conda packages from `conda/recipe/`.
-- Outputs include:
-  - `perfecthash` (meta package -> `perfecthash-full` and `perfecthash-python`)
-  - `perfecthash-full`
-  - `perfecthash-python`
-  - `perfecthash-online-rawdog-jit`
-  - `perfecthash-online-rawdog-and-llvm-jit`
-  - `perfecthash-online-llvm-jit`
-- Uploads generated `.conda`/`.tar.bz2` artifacts to workflow artifacts.
-- For tag-triggered runs, resolves GitHub source tarball URL + SHA256 and
-  builds from the archive source.
-- Optional upload to maintainer Anaconda channel is supported via
-  `ANACONDA_API_TOKEN` (this is not conda-forge publication).
-- CI upload defaults to `--user perfecthash --label main --skip-existing`.
-- Override upload user with GitHub Actions variable `ANACONDA_UPLOAD_USER`.
-
-## Local Release Examples
-
-Linux:
+`full` includes the CLI and online/JIT targets. Smaller profiles are
+`online-rawdog-jit`, `online-rawdog-and-llvm-jit` and `online-llvm-jit`.
+Use `--version`, `-ReleaseVersion` or `RELEASE_VERSION` to override Git
+version detection. Use `--dry-run` or `-DryRun` to preview the build.
 
 ```bash
 ci/release-linux.sh --profile full --clean
-```
-
-macOS:
-
-```bash
 ci/release-macos.sh --profile online-rawdog-jit --arch arm64 --clean
 ```
 
-Windows:
-
 ```powershell
-pwsh -File ci/release-windows.ps1 -BuildProfile full -Clean
+pwsh -File ci/release-windows.ps1 -BuildProfile full -Clean -SmokeTest
 ```
 
-## Notes
+Linux and macOS default to `PERFECTHASH_ENABLE_NATIVE_ARCH=OFF`. Linux
+packaging requires `patchelf`. Both platforms remove host runtime search
+paths from the staged copies, keeping the install tree available for wheel
+repair. Dynamic LLVM and optional CUDA builds require compatible runtimes
+on the target system’s library search path.
 
-- Tests require `keys/HologramWorld-31016.keys` and the usual toolchain deps.
-- Linux branch CI now includes a dedicated Python packaging/runtime check on the
-  `linux-x86_64-py313` leg.
-- Use `--dry-run` / `-DryRun` to preview commands.
-- For curated release messaging, keep `RELEASE-NOTES.md` up to date.
+Each archive extracts into one folder matching its filename without
+`.tar.gz` or `.zip`. Download the matching `.sha256` file alongside it.
+
+```bash
+sha256sum --check perfecthash-1.0.0-full-linux-x86_64.tar.gz.sha256
+tar -xzf perfecthash-1.0.0-full-linux-x86_64.tar.gz
+```
+
+Run `ci/test-release.sh` on Linux to test release mechanics using a
+temporary Git repository and local remote.

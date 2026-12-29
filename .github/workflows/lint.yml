@@ -2,7 +2,7 @@ name: lint
 
 on:
   push:
-    branches: [main]
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
   pull_request:
   workflow_dispatch:
 
@@ -26,3 +26,6 @@ jobs:
 
       - name: Run preflight checks
         uses: ./.github/actions/preflight
+
+      - name: Test release scripts against a temporary repository
+        run: ci/test-release.sh

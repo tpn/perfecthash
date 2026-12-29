@@ -8,6 +8,7 @@ Param(
     [string]$StageDir = $env:STAGE_DIR,
     [string]$DistDir = $env:DIST_DIR,
     [switch]$SkipTests,
+    [switch]$SmokeTest,
     [switch]$SkipInstall,
     [switch]$SkipPackage,
     [switch]$Clean,
@@ -29,9 +30,10 @@ Options:
   -Generator <gen>       CMake generator (default: Ninja Multi-Config)
   -BuildDir <dir>        Build directory
   -InstallDir <dir>      Install directory
-  -StageDir <dir>        Staging directory
+  -StageDir <dir>        Staging directory for the package folder
   -DistDir <dir>         Artifact output directory
   -SkipTests             Skip ctest
+  -SmokeTest             Run PerfectHashCreate from the full-profile ZIP
   -SkipInstall           Skip cmake --install
   -SkipPackage           Skip packaging
   -Clean                 Remove the default output base dir before building
@@ -68,29 +70,25 @@ function Get-DefaultGenerator {
 
 function Get-ReleaseVersion {
     param([string]$RootDir)
-    if ($ReleaseVersion) { return $ReleaseVersion.Trim().TrimStart("v") }
-    if ($env:RELEASE_VERSION) { return $env:RELEASE_VERSION.Trim().TrimStart("v") }
+    if ($ReleaseVersion) { return $ReleaseVersion }
+    if ($env:RELEASE_VERSION) { return $env:RELEASE_VERSION }
     if (Get-Command git -ErrorAction SilentlyContinue) {
         $exactTag = & git -C $RootDir describe --tags --exact-match --match "v[0-9]*" 2>$null
         if ($LASTEXITCODE -eq 0 -and $exactTag) {
-            return $exactTag.Trim().TrimStart("v")
+            return $exactTag
         }
 
         $latestTag = & git -C $RootDir describe --tags --abbrev=0 --match "v[0-9]*" 2>$null
         if ($LASTEXITCODE -eq 0 -and $latestTag) {
-            return $latestTag.Trim().TrimStart("v")
+            return $latestTag
         }
     }
 
-    $line = Get-Content (Join-Path $RootDir "CMakeLists.txt") |
-        Select-String -Pattern "^\s*VERSION\s+[0-9]" |
+    $fallback = Select-String -Path (Join-Path $RootDir "CMakeLists.txt") `
+        -Pattern '^set\(PERFECTHASH_FALLBACK_VERSION "([^"]+)"' |
         Select-Object -First 1
-    if ($line) {
-        $parts = $line.Line -split "\s+"
-        $idx = [Array]::IndexOf($parts, "VERSION")
-        if ($idx -ge 0 -and ($idx + 1) -lt $parts.Length) {
-            return $parts[$idx + 1]
-        }
+    if ($fallback) {
+        return $fallback.Matches[0].Groups[1].Value
     }
     throw "Unable to determine release version (set RELEASE_VERSION)."
 }
@@ -129,12 +127,20 @@ switch ($BuildProfile) {
 }
 
 $version = Get-ReleaseVersion -RootDir $rootDir
+if ($version -cnotmatch '^v?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?\z') {
+    throw "Invalid release version: $version"
+}
+$version = $version.TrimStart("v")
 $platform = Get-PlatformLabel
 $baseDir = Join-Path $rootDir "out/release/$version/$BuildProfile/$platform"
+$packageName = "perfecthash-$version-$BuildProfile-$platform"
 
 if (-not $BuildDir) { $BuildDir = Join-Path $baseDir "build" }
 if (-not $InstallDir) { $InstallDir = Join-Path $baseDir "install" }
-if (-not $StageDir) { $StageDir = Join-Path $baseDir "stage\perfecthash-$version-$BuildProfile-$platform" }
+if (-not $StageDir) { $StageDir = Join-Path $baseDir "stage" }
+if ((Split-Path -Leaf $StageDir) -cne $packageName) {
+    $StageDir = Join-Path $StageDir $packageName
+}
 if (-not $DistDir) { $DistDir = Join-Path $baseDir "dist" }
 
 if ($Clean) {
@@ -178,12 +184,11 @@ if (-not $SkipInstall) {
 }
 
 if (-not $SkipPackage) {
-    $stageRoot = Split-Path -Parent $StageDir
-    if (Test-Path $stageRoot) {
+    if (Test-Path $StageDir) {
         if (-not $DryRun) {
-            Remove-Item -Recurse -Force $stageRoot
+            Remove-Item -Recurse -Force $StageDir
         } else {
-            Write-Host "+ Remove-Item -Recurse -Force $stageRoot"
+            Write-Host "+ Remove-Item -Recurse -Force $StageDir"
         }
     }
     if (-not $DryRun) {
@@ -207,17 +212,32 @@ if (-not $SkipPackage) {
         Write-Host "+ New-Item -ItemType Directory -Force -Path $DistDir"
     }
 
-    $packageName = "perfecthash-$version-$BuildProfile-$platform"
     $zipPath = Join-Path $DistDir "$packageName.zip"
     if (-not $DryRun) {
         if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-        Compress-Archive -Path (Join-Path $stageRoot $packageName) -DestinationPath $zipPath
+        Compress-Archive -Path $StageDir -DestinationPath $zipPath
         if (-not (Test-Path $zipPath)) {
             throw "expected package archive not found: $zipPath"
         }
         Write-Sha256 -File $zipPath
     } else {
-        Write-Host "+ Compress-Archive -Path $stageRoot\\$packageName -DestinationPath $zipPath"
+        Write-Host "+ Compress-Archive -Path $StageDir -DestinationPath $zipPath"
         Write-Host "dry-run: would write checksum for $zipPath"
+    }
+
+    if ($SmokeTest -and $BuildProfile -eq "full") {
+        $smoke = Join-Path $BuildDir "archive-smoke"
+        if (-not $DryRun) {
+            if (Test-Path $smoke) { Remove-Item -Recurse -Force $smoke }
+            Expand-Archive -Path $zipPath -DestinationPath $smoke
+        }
+        # Exercise the same solve as perfecthash.fast.cli.create.
+        Invoke-Run @("cmake",
+            "-DTEST_EXE=$smoke/$packageName/bin/PerfectHashCreate.exe",
+            "-DTEST_KEYS=$rootDir/keys/HologramWorld-31016.keys",
+            "-DTEST_OUTPUT=$smoke/output",
+            "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1",
+            "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10",
+            "-P", "$rootDir/tests/run_cli_test.cmake")
     }
 }

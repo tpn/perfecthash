@@ -5,7 +5,35 @@ script_dir="$(
   cd "$(dirname "${BASH_SOURCE[0]}")"
   pwd
 )"
+# shellcheck source=ci/release-common.sh
 source "${script_dir}/release-common.sh"
+
+# LLVM and the compiler can add their own search paths. Only edit staged
+# copies so wheel repair can still resolve dependencies in the install tree.
+prepare_archive_rpaths() {
+  local root="$1" file expected
+  ph_require_cmd patchelf
+  ph_require_cmd file
+  for file in "$root"/bin/* "$root"/lib/*.so*; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    [[ "$(file -b "$file")" == ELF* ]] || continue
+    case "$file" in
+      "$root"/bin/*)
+        [ -x "$file" ] || continue
+        expected="\$ORIGIN/../lib"
+        ;;
+      *) expected="\$ORIGIN" ;;
+    esac
+    if [ "$(patchelf --print-rpath "$file")" != "$expected" ]; then
+      patchelf --set-rpath "$expected" "$file"
+      [ "$(patchelf --print-rpath "$file")" = "$expected" ] ||
+        ph_die "unexpected runtime path in $file"
+    fi
+    # An absolute DT_NEEDED entry bypasses the runtime search path.
+    patchelf --print-needed "$file" | awk '/^\// { print; exit 1 }' ||
+      ph_die "absolute library dependency in $file"
+  done
+}
 
 usage() {
   cat <<'EOF'
@@ -17,9 +45,9 @@ Options:
   --config <cfg>        Build config (default: Release)
   --build-dir <dir>     Build directory
   --install-dir <dir>   Install directory
-  --stage-dir <dir>     Staging directory
+  --stage-dir <dir>     Staging directory for the package folder
   --dist-dir <dir>      Artifact output directory
-  --skip-tests          Skip ctest
+  --skip-tests          Skip ctest and the packaged CLI test
   --skip-install        Skip cmake --install
   --skip-package        Skip packaging
   --clean               Remove the default output base dir before building
@@ -110,6 +138,8 @@ done
 if [ -z "$release_version" ]; then
   release_version="$(ph_guess_version)"
 fi
+parse_release_version "$release_version"
+release_version="$version"
 
 build_profile="$(printf '%s' "$build_profile" | tr '[:upper:]' '[:lower:]')"
 case "$build_profile" in
@@ -129,8 +159,10 @@ fi
 if [ -z "$install_dir" ]; then
   install_dir="${base_dir}/install"
 fi
-if [ -z "$stage_dir" ]; then
-  stage_dir="${base_dir}/stage/perfecthash-${release_version}-${platform}"
+package_name="perfecthash-${release_version}-${build_profile}-${platform}"
+stage_dir="${stage_dir:-${base_dir}/stage}"
+if [ "$(basename "$stage_dir")" != "$package_name" ]; then
+  stage_dir="${stage_dir}/${package_name}"
 fi
 if [ -z "$dist_dir" ]; then
   dist_dir="${base_dir}/dist"
@@ -148,12 +180,12 @@ generator="${CMAKE_GENERATOR:-}"
 if [ -z "$generator" ]; then
   generator="$(ph_default_generator || true)"
 fi
-if [ -n "$generator" ] && printf '%s' "$generator" | grep -qi "ninja"; then
+if grep -qi "ninja" <<< "$generator"; then
   ph_require_cmd ninja
 fi
 
 use_cuda="${USE_CUDA:-${PERFECTHASH_USE_CUDA:-OFF}}"
-native_arch="${PERFECTHASH_ENABLE_NATIVE_ARCH:-ON}"
+native_arch="${PERFECTHASH_ENABLE_NATIVE_ARCH:-OFF}"
 
 ph_info "release version: ${release_version}"
 ph_info "build profile: ${build_profile}"
@@ -166,6 +198,7 @@ cmake_args=(
   -S "$PH_ROOT_DIR"
   -B "$build_dir"
   "-DCMAKE_INSTALL_PREFIX=$install_dir"
+  "-DCMAKE_INSTALL_LIBDIR=lib"
   "-DCMAKE_BUILD_TYPE=$config"
   "-DPERFECTHASH_VERSION_OVERRIDE=$release_version"
   "-DPERFECTHASH_BUILD_PROFILE=$build_profile"
@@ -198,13 +231,16 @@ if [ "$skip_install" != "1" ]; then
 fi
 
 if [ "$skip_package" != "1" ]; then
-  ph_rm_rf "$(dirname "$stage_dir")"
+  ph_rm_rf "$stage_dir"
   ph_run mkdir -p "$stage_dir"
   ph_run cp -a "$install_dir"/. "$stage_dir"/
+  ph_run prepare_archive_rpaths "$stage_dir"
   ph_copy_docs "$stage_dir"
   ph_run mkdir -p "$dist_dir"
-  package_name="perfecthash-${release_version}-${build_profile}-${platform}"
   tarball="${dist_dir}/${package_name}.tar.gz"
-  ph_run tar -C "$(dirname "$stage_dir")" -czf "$tarball" "$(basename "$stage_dir")"
+  ph_run tar -C "$(dirname "$stage_dir")" -czf "$tarball" "$package_name"
   ph_write_sha256 "$tarball"
+  if [ "$build_profile" = full ] && [ "$skip_tests" != 1 ]; then
+    ph_run ph_smoke_test_archive "$tarball"
+  fi
 fi
