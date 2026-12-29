@@ -54,8 +54,8 @@
       <path d="M 99 314 L 180 350" fill="none" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.45"/>
       <line x1="204" y1="314" x2="194" y2="350" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.45"/>
       <path d="M 309 314 L 208 350" fill="none" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.45"/>
-      <rect x="135" y="327" width="138" height="17" rx="4" fill="var(--ph-diag-subcard-bg, #0f1620)"/>
-    <text x="204" y="339.5" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-amber-code, #fde68a)">LOCK INC / LDADDAL</text>
+      <rect x="130" y="327" width="148" height="17" rx="4" fill="var(--ph-diag-subcard-bg, #0f1620)"/>
+    <text x="204" y="339.5" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-amber-code, #fde68a)">InterlockedIncrement</text>
       <rect x="52" y="354" width="304" height="36" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.25"/>
       <line x1="96" y1="354" x2="96" y2="390" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"/>
       <line x1="142" y1="354" x2="142" y2="390" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"/>
@@ -121,18 +121,18 @@
       <rect x="1054" y="230" width="90" height="20" rx="10" fill="var(--ph-diag-blue-badge-bg, #122b42)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="0.95"/>
     <text x="1099" y="243.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Mode 2 · 2u</text>
     <text x="811" y="245" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Per-Thread Ring + Async SIMD</text>
-    <text x="811" y="265" class="ph-ce-mono" font-size="10.9px" fill="var(--ph-diag-blue-code, #7dd3fc)">Ring[Tail &amp; 16383] = Ord | (Epoch&lt;&lt;31)</text>
+    <text x="811" y="265" class="ph-ce-mono" font-size="10.9px" fill="var(--ph-diag-blue-code, #7dd3fc)">Ring[Head &amp; 16383] = Ord | (Epoch&lt;&lt;31)</text>
       <rect x="810" y="278" width="332" height="160" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"/>
       <rect x="822" y="290" width="212" height="32" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.2"/>
       <line x1="864" y1="290" x2="864" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"/>
       <line x1="906" y1="290" x2="906" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"/>
       <line x1="948" y1="290" x2="948" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"/>
       <line x1="990" y1="290" x2="990" y2="322" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1"/>
-    <text x="843" y="310" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-kicker, #8699ae)">Head</text>
+    <text x="843" y="310" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-kicker, #8699ae)">Tail</text>
     <text x="885" y="310" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-blue-code, #7dd3fc)">e0</text>
     <text x="927" y="310" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-blue-code, #7dd3fc)">e1</text>
     <text x="969" y="310" text-anchor="middle" class="ph-ce-mono" font-size="10.0px" fill="var(--ph-diag-blue-code, #7dd3fc)">e2</text>
-    <text x="1012" y="310" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Tail</text>
+    <text x="1012" y="310" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Head</text>
       <rect x="1042" y="290" width="88" height="32" rx="5" fill="var(--ph-diag-amber-lane, #1a1710)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1"/>
     <text x="1086" y="304" text-anchor="middle" font-size="9.6px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #fde047)">Full? -&gt;</text>
     <text x="1086" y="317" text-anchor="middle" class="ph-ce-mono" font-size="9.8px" fill="var(--ph-diag-amber-code, #fde68a)">Drops++</text>
@@ -174,11 +174,11 @@
       <rect x="394" y="686" width="168" height="20" rx="10" fill="var(--ph-diag-violet-badge-bg, #271e3f)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="0.95"/>
     <text x="478" y="699.8" text-anchor="middle" font-size="10.8px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">256-Deep Shadow Stack</text>
     <text x="40" y="701" font-size="14.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3a. Optional Entry + Exit Call Durations</text>
-    <text x="40" y="722" class="ph-ce-mono" font-size="11.0px" fill="var(--ph-diag-violet-code, #d8b4fe)">x64: lfence; rdtsc; lfence  |  ARM64: ISB; MRS CNTVCT_EL0; ISB (1 GHz)</text>
+    <text x="40" y="722" class="ph-ce-mono" font-size="10.9px" fill="var(--ph-diag-violet-code, #d8b4fe)">x64: lfence; rdtsc; lfence | ARM64: ISB; MRS CNTVCT_EL0; ISB (CNTFRQ)</text>
       <rect x="40" y="736" width="520" height="68" rx="6" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"/>
     <text x="54" y="757" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-ink, #f0f6fc)">Enter: Shadow[d++] = {SlotPtr, OrigRet, T0, Ord} -&gt; ExitPad</text>
     <text x="54" y="777" class="ph-ce-mono" font-size="10.8px" fill="var(--ph-diag-violet-code, #d8b4fe)">Exit : dt = Now()-T0 -&gt; TotalTsc += dt, CAS MaxTsc -&gt; OrigRet</text>
-    <text x="54" y="795" font-size="11.2px" fill="var(--ph-diag-prose, #b3c1d1)">Auto-bypassed on Win32 fibers &amp; CET shadow stacks (counts still run).</text>
+    <text x="54" y="795" font-size="11.1px" fill="var(--ph-diag-prose, #b3c1d1)">Fibers auto-bypass to entry counts; CET requires Entry Counts mode.</text>
     <text x="40" y="828" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• x64 Exception Safety: PhWinHookVehRestore retracts redirected [rsp] slots</text>
     <text x="52" y="846" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">on first-chance SEH or C++ throw before RtlVirtualUnwind walks frames.</text>
     <text x="40" y="869" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• ARM64 Per-Depth Pads: 256 distinct BTI c; B exit pads (ExitBase + d*8)</text>
@@ -203,7 +203,7 @@
     <text x="622" y="828" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• Waits only on Thread-&gt;Writing == retiring bank; active hooks keep</text>
     <text x="634" y="846" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">writing to the freshly flipped bank without ever pausing target threads.</text>
     <text x="622" y="869" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">• Retires sparse {Ordinal, Count} pairs + 72B PH_SCOPE_EPOCH_META</text>
-    <text x="634" y="887" font-size="11.9px" fill="var(--ph-diag-prose, #b3c1d1)">(ActivePages4K, ScatterRatio, AdjacentCosine, 60-epoch EMA σ spikes).</text>
+    <text x="634" y="887" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">(Active/IdealPages4K, Cosine, TopSpikeDelta; derives Scatter &amp; EMA σ).</text>
     <text x="622" y="911" font-size="11.7px" font-weight="700" fill="var(--ph-diag-teal-badge-ink, #5eead4)">-&gt; Feeds 60 FPS WebGL2 Waterfall, .phscope (~0.03 B/call) &amp; Linker Orders</text>
     </g>
   </g>
@@ -250,7 +250,7 @@
     <polygon points="185.5,705 194.5,705 190,712" fill="var(--ph-diag-arrow, #93a8be)"/>
     <rect x="14" y="712" width="352" height="156" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border)" stroke-width="1.35"/>
     <text x="28" y="737" font-size="13.0px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3a. Optional Entry + Exit Timing</text>
-    <text x="28" y="758" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-violet-code)">RDTSC (x64) | 1 GHz CNTVCT_EL0 (ARM64)</text>
+    <text x="28" y="758" class="ph-cem-mono" font-size="10.6px" fill="var(--ph-diag-violet-code)">RDTSC (x64) | CNTVCT_EL0 / CNTFRQ (ARM64)</text>
     <text x="28" y="782" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">256-deep shadow stack; x64 VEH slot retract;</text>
     <text x="28" y="802" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">ARM64 256 per-depth BTI c; B exit pads;</text>
     <text x="28" y="822" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">populates Call Durations (Mean / Max ms).</text>

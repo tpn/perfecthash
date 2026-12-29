@@ -1387,8 +1387,7 @@ html.ph-lightbox-open {
     background: transparent;
   }
 
-  &[hidden],
-  &:not([open]) {
+  &[hidden] {
     display: none !important;
   }
 

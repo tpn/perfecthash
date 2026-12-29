@@ -53,11 +53,17 @@
   let fittedHeight = 720;
   let nativeWidth = 1920;
   let nativeHeight = 1080;
-  let maximized = false;
+  let ownsFullscreen = false;
+  let maximizedFallback = false;
   let captionHidden = false;
   let returnFocusEl = null;
   let activeInlineVideo = null;
+  let activeVideoReady = false;
   let pendingVideoMetaHandler = null;
+  let renderSeq = 0;
+  let activeImageSeq = 0;
+  let lastWheelZoomAt = 0;
+  let wheelDeltaAccum = 0;
   let dragState = null;
   let backdropPressed = false;
 
@@ -215,55 +221,79 @@
   }
 
   function isFullscreenActive() {
-    return Boolean(document.fullscreenElement);
+    return Boolean(overlay && document.fullscreenElement === overlay);
+  }
+
+  function isExpandedView() {
+    return isFullscreenActive() || maximizedFallback;
   }
 
   function syncFullscreenClass() {
     if (!overlay) return;
-    const full = maximized || isFullscreenActive();
+    const nativeFull = isFullscreenActive();
+    const full = nativeFull || maximizedFallback;
     overlay.classList.toggle("is-fullscreen", full);
     if (fullBtn) {
       fullBtn.setAttribute("aria-pressed", full ? "true" : "false");
-      fullBtn.textContent = full ? "Exit Fullscreen" : "⛶ Fullscreen";
+      fullBtn.textContent = nativeFull
+        ? "Exit Fullscreen"
+        : maximizedFallback
+        ? "Exit Maximize"
+        : "⛶ Fullscreen";
     }
   }
 
+  function computeZoomSteps(fitW) {
+    const item = items[currentIndex];
+    if (item && item.kind === "svg") {
+      return {
+        step1Width: Math.round(fitW * 1.75),
+        step1Label: "Zoom 1.75×",
+        step2Width: Math.round(fitW * 2.5),
+        step2Label: "Zoom 2.5×",
+      };
+    }
+    if (nativeWidth > Math.round(fitW * 1.05)) {
+      return {
+        step1Width: nativeWidth,
+        step1Label: `1:1 Pixels (${nativeWidth}px)`,
+        step2Width: nativeWidth * 2,
+        step2Label: `2× Pixels (${nativeWidth * 2}px)`,
+      };
+    }
+    return {
+      step1Width: Math.round(fitW * 1.5),
+      step1Label: "Zoom 1.5×",
+      step2Width: Math.round(fitW * 2.25),
+      step2Label: "Zoom 2.25×",
+    };
+  }
+
   function computeTargetPixelWidth(fitW) {
+    const steps = computeZoomSteps(fitW);
     if (zoomMode === "fit") {
       zoomScale = 1;
       return fitW;
     }
     if (zoomMode === "native") {
-      const targetW = Math.max(nativeWidth, Math.round(fitW * 1.65));
-      zoomScale = targetW / Math.max(1, fitW);
-      return targetW;
+      zoomScale = steps.step1Width / Math.max(1, fitW);
+      return steps.step1Width;
     }
     if (zoomMode === "2x") {
-      const base = Math.max(nativeWidth, Math.round(fitW * 1.65));
-      const targetW = Math.round(Math.max(base * 1.45, fitW * 2.35));
-      zoomScale = targetW / Math.max(1, fitW);
-      return targetW;
+      zoomScale = steps.step2Width / Math.max(1, fitW);
+      return steps.step2Width;
     }
     return Math.round(fitW * Math.max(1, zoomScale));
   }
 
   function updateZoomButtons(fitW) {
     if (!zoomBtn) return;
-    const item = items[currentIndex];
-    const isNativeLarger = nativeWidth > fitW * 1.08;
+    const steps = computeZoomSteps(fitW);
     if (zoomMode === "fit") {
-      if (item && item.kind === "svg") {
-        zoomBtn.textContent = "Zoom 1.75×";
-      } else if (item && item.kind === "video") {
-        zoomBtn.textContent = isNativeLarger ? "1:1 Pixels" : "Zoom 1.65×";
-      } else {
-        zoomBtn.textContent = isNativeLarger
-          ? `1:1 Pixels (${nativeWidth}px)`
-          : "Zoom 1.65×";
-      }
+      zoomBtn.textContent = steps.step1Label;
       zoomBtn.setAttribute("aria-pressed", "false");
     } else if (zoomMode === "native") {
-      zoomBtn.textContent = "Zoom 2×+";
+      zoomBtn.textContent = steps.step2Label;
       zoomBtn.setAttribute("aria-pressed", "true");
     } else {
       zoomBtn.textContent = "Fit Screen";
@@ -280,7 +310,7 @@
     if (!item) return;
 
     syncFullscreenClass();
-    const full = maximized || isFullscreenActive();
+    const full = isExpandedView();
 
     const nw = Math.max(160, nativeWidth || 1920);
     const nh = Math.max(120, nativeHeight || 1080);
@@ -309,9 +339,7 @@
       captionBtn.textContent = captionHidden ? "Show Caption" : "Hide Caption";
     }
 
-    if (zoomMode === "fit") {
-      cardEl.style.width = full ? "100vw" : `${maxStageW}px`;
-    }
+    cardEl.style.width = full ? "100vw" : `${maxStageW}px`;
 
     const toolbarH = (toolbarEl && toolbarEl.offsetHeight) || 46;
     const captionH =
@@ -444,30 +472,48 @@
     }
   }
 
+  function requestOverlayFullscreen() {
+    if (!overlay) return;
+    if (typeof overlay.requestFullscreen === "function") {
+      overlay
+        .requestFullscreen()
+        .then(function () {
+          ownsFullscreen = true;
+          maximizedFallback = false;
+          syncCardGeometry();
+        })
+        .catch(function () {
+          ownsFullscreen = false;
+          maximizedFallback = true;
+          syncCardGeometry();
+        });
+    } else {
+      maximizedFallback = true;
+      syncCardGeometry();
+    }
+  }
+
   function toggleFullscreen() {
     if (!overlay) return;
     if (isFullscreenActive()) {
-      maximized = false;
+      ownsFullscreen = false;
+      maximizedFallback = false;
       document.exitFullscreen().catch(function () {});
       syncCardGeometry();
       return;
     }
-    if (maximized) {
-      maximized = false;
+    if (maximizedFallback) {
+      maximizedFallback = false;
       syncCardGeometry();
       return;
     }
-    maximized = true;
-    if (typeof overlay.requestFullscreen === "function") {
-      overlay.requestFullscreen().catch(function () {
-        syncCardGeometry();
-      });
-    }
-    syncCardGeometry();
+    requestOverlayFullscreen();
   }
 
   function updateImageDimensions() {
-    if (!imgEl || !dimsEl) return;
+    if (!imgEl || !dimsEl || !overlay || overlay.hidden) return;
+    const item = items[currentIndex];
+    if (!item || item.kind !== "image" || activeImageSeq !== renderSeq) return;
     if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
       nativeWidth = imgEl.naturalWidth;
       nativeHeight = imgEl.naturalHeight;
@@ -478,8 +524,11 @@
   }
 
   function updateVideoDimensions() {
-    if (!videoEl || !dimsEl) return;
+    if (!videoEl || !dimsEl || !overlay || overlay.hidden) return;
+    const item = items[currentIndex];
+    if (!item || item.kind !== "video") return;
     if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+      activeVideoReady = true;
       nativeWidth = videoEl.videoWidth;
       nativeHeight = videoEl.videoHeight;
       dimsEl.textContent = `${nativeWidth} × ${nativeHeight} px`;
@@ -494,7 +543,9 @@
       videoEl.removeEventListener("loadedmetadata", pendingVideoMetaHandler);
       pendingVideoMetaHandler = null;
     }
+    const wasReady = activeVideoReady;
     const closedTime = videoEl.currentTime;
+    activeVideoReady = false;
     videoEl.pause();
     videoEl.removeAttribute("src");
     videoEl.load();
@@ -502,7 +553,7 @@
 
     if (activeInlineVideo) {
       try {
-        if (Number.isFinite(closedTime) && closedTime > 0) {
+        if (wasReady && Number.isFinite(closedTime) && closedTime >= 0) {
           activeInlineVideo.currentTime = closedTime;
         }
       } catch (_) {
@@ -535,9 +586,16 @@
     if (!overlay || overlay.hidden) return;
     if (ev.key === "Escape") {
       if (isFullscreenActive()) {
-        // Browser exits OS fullscreen first; keep modal open unless pressed again.
-        maximized = false;
+        ownsFullscreen = false;
+        maximizedFallback = false;
+        document.exitFullscreen().catch(function () {});
         setTimeout(syncCardGeometry, 40);
+        return;
+      }
+      if (maximizedFallback) {
+        ev.preventDefault();
+        maximizedFallback = false;
+        syncCardGeometry();
         return;
       }
       ev.preventDefault();
@@ -578,9 +636,12 @@
   function ensureOverlay() {
     if (overlay) return overlay;
 
-    overlay = document.createElement("dialog");
+    overlay = document.createElement("div");
     overlay.className = "ph-lightbox-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", "Full-screen media and diagram viewer");
+    overlay.tabIndex = -1;
     overlay.style.background = "rgba(4, 7, 13, 0.92)";
     overlay.style.border = "0";
     overlay.style.margin = "0";
@@ -688,17 +749,36 @@
       }
     });
 
-    // Ctrl+wheel or Meta+wheel zooms smoothly around the cursor.
+    // Suppress post-drag click on zoomed video, image, or SVG so panning never toggles play/pause.
+    stageEl.addEventListener(
+      "click",
+      function (ev) {
+        if (stageEl && stageEl.dataset.phJustDragged === "1") {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      },
+      true
+    );
+
+    // Ctrl+wheel or Meta+wheel zooms smoothly around the cursor with pinch-burst throttling.
     stageEl.addEventListener(
       "wheel",
       function (ev) {
         if (!ev.ctrlKey && !ev.metaKey) return;
         ev.preventDefault();
-        if (ev.deltaY < 0) {
+        const now = Date.now();
+        if (now - lastWheelZoomAt < 150) return;
+        wheelDeltaAccum += ev.deltaY;
+        if (Math.abs(wheelDeltaAccum) < 20) return;
+        const dir = wheelDeltaAccum;
+        wheelDeltaAccum = 0;
+        lastWheelZoomAt = now;
+        if (dir < 0) {
           if (zoomMode === "fit") setZoomMode("native", ev.clientX, ev.clientY);
           else if (zoomMode === "native")
             setZoomMode("2x", ev.clientX, ev.clientY);
-        } else if (ev.deltaY > 0) {
+        } else if (dir > 0) {
           if (zoomMode === "2x") setZoomMode("native", ev.clientX, ev.clientY);
           else if (zoomMode === "native") setZoomMode("fit");
         }
@@ -746,25 +826,9 @@
       }
     });
 
-    overlay.addEventListener("close", function () {
-      releaseActiveVideo();
-      if (isFullscreenActive()) {
-        document.exitFullscreen().catch(function () {});
-      }
-      maximized = false;
-      overlay.hidden = true;
-      overlay.classList.remove("is-fullscreen", "is-zoomed");
-      document.documentElement.classList.remove("ph-lightbox-open");
-      zoomMode = "fit";
-      if (returnFocusEl && typeof returnFocusEl.focus === "function") {
-        returnFocusEl.focus({ preventScroll: true });
-      }
-      returnFocusEl = null;
-    });
-
     document.addEventListener("fullscreenchange", function () {
       if (!isFullscreenActive()) {
-        maximized = false;
+        ownsFullscreen = false;
       }
       syncCardGeometry();
     });
@@ -780,8 +844,11 @@
     if (!item) return;
     ensureOverlay();
 
+    renderSeq += 1;
+    activeImageSeq = 0;
     releaseActiveVideo();
     imgEl.hidden = true;
+    imgEl.removeAttribute("src");
     videoEl.hidden = true;
     svgWrapEl.hidden = true;
     svgWrapEl.innerHTML = "";
@@ -822,6 +889,7 @@
         target.currentSrc ||
         target.getAttribute("src") ||
         "";
+      activeImageSeq = renderSeq;
       nativeWidth = target.naturalWidth || 1920;
       nativeHeight = target.naturalHeight || 1080;
       if (target.naturalWidth > 0 && target.naturalHeight > 0) {
@@ -866,6 +934,7 @@
 
       pendingVideoMetaHandler = function () {
         pendingVideoMetaHandler = null;
+        activeVideoReady = true;
         if (resumeAt > 0 && resumeAt < (videoEl.duration || Infinity)) {
           try {
             videoEl.currentTime = resumeAt;
@@ -880,14 +949,18 @@
       syncCardGeometry();
     } else if (item.kind === "svg") {
       const dims = parseSvgDimensions(item.svg);
-      nativeWidth = Math.round(dims.w * 1.75);
-      nativeHeight = Math.round(dims.h * 1.75);
+      nativeWidth = dims.w;
+      nativeHeight = dims.h;
       dimsEl.textContent = `Vector SVG (${dims.w} × ${dims.h})`;
       dimsEl.hidden = false;
       rawLink.hidden = true;
 
       const cloned = item.svg.cloneNode(true);
       namespaceSvgIds(cloned);
+      cloned.classList.remove("ph-lightbox-trigger");
+      cloned.removeAttribute("tabindex");
+      cloned.removeAttribute("aria-haspopup");
+      cloned.setAttribute("role", "img");
       cloned.removeAttribute("width");
       cloned.removeAttribute("height");
       cloned.style.width = "100%";
@@ -910,20 +983,14 @@
     if (!items.length) return;
     currentIndex = Math.max(0, Math.min(index, items.length - 1));
     returnFocusEl = triggerEl || items[currentIndex].el;
-    maximized = Boolean(startFullscreen);
+    ownsFullscreen = false;
+    maximizedFallback = false;
 
     const el = ensureOverlay();
     el.hidden = false;
     document.documentElement.classList.add("ph-lightbox-open");
-    if (!el.open) {
-      if (typeof el.showModal === "function") {
-        el.showModal();
-      } else {
-        el.setAttribute("open", "");
-      }
-    }
-    if (startFullscreen && typeof el.requestFullscreen === "function") {
-      el.requestFullscreen().catch(function () {});
+    if (startFullscreen) {
+      requestOverlayFullscreen();
     }
     renderCurrent();
     requestAnimationFrame(function () {
@@ -934,12 +1001,16 @@
 
   function closeLightbox() {
     if (!overlay || overlay.hidden) return;
-    if (overlay.open && typeof overlay.close === "function") {
-      overlay.close();
-      return;
-    }
+    renderSeq += 1;
+    activeImageSeq = 0;
     releaseActiveVideo();
+    if (ownsFullscreen || isFullscreenActive()) {
+      ownsFullscreen = false;
+      document.exitFullscreen().catch(function () {});
+    }
+    maximizedFallback = false;
     overlay.hidden = true;
+    overlay.classList.remove("is-fullscreen", "is-zoomed");
     document.documentElement.classList.remove("ph-lightbox-open");
     zoomMode = "fit";
     if (returnFocusEl && typeof returnFocusEl.focus === "function") {
@@ -986,8 +1057,11 @@
       el.dataset.phLightboxBound = "1";
 
       function activate(trigger, startFull) {
-        const currentIdx = items.indexOf(item);
-        openAt(currentIdx >= 0 ? currentIdx : index, trigger || el, startFull);
+        const currentIdx = items.findIndex(function (candidate) {
+          return candidate.el === el;
+        });
+        if (currentIdx < 0) return;
+        openAt(currentIdx, trigger || el, startFull);
       }
 
       if (item.kind === "image") {

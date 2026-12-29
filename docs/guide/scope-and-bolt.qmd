@@ -385,7 +385,7 @@ The annotated `Scope Studio` walkthrough below maps all eight controls and diagn
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">4</span>
-    <div><strong>Phase Grouping &amp; <code>Log1p</code> Contrast:</strong> Orders horizontal rows by cumulative heat (<code>Top hot functions</code>) or co-active phase clusters and tunes <code>Turbo</code> / <code>Log1p</code> exposure and floor thresholds.</div>
+    <div><strong>Row Grouping (<code>Hot</code> vs. <code>Module / VA</code>) &amp; <code>Log1p</code> Contrast:</strong> Orders horizontal rows by cumulative heat (<code>Top hot functions</code>) or <code>(module_index, cluster_id, entry_va)</code> layout and tunes <code>Turbo</code> / <code>Log1p</code> exposure and floor thresholds.</div>
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">5</span>
@@ -401,7 +401,7 @@ The annotated `Scope Studio` walkthrough below maps all eight controls and diagn
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">8</span>
-    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch <code>&sigma;</code> count spikes alongside lock-free shadow-stack <code>Mean / Max</code> timings (<code>RDTSC</code> on x64, <code>1.000 GHz</code> <code>CNTVCT_EL0</code> on ARM64) to isolate single-frame outliers.</div>
+    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch positive <code>Count - PriorEma</code> surges (with <code>&sigma;</code> shown alongside) and lock-free shadow-stack <code>Mean / Max</code> timings (<code>RDTSC</code> on x64, <code>CNTFRQ_EL0</code>-scaled <code>CNTVCT_EL0</code> on ARM64) to isolate single-frame outliers.</div>
   </div>
 </div>
 ```
@@ -488,7 +488,7 @@ While a Windows hook session is active (x64 `PE32+` or Windows 11 ARM64 / CHPEv2
 | Counter mode | `striped` (`TEB-Striped`) | `PH_WIN_COUNTER_TEB_STRIPED` (`1u`) | Hashes `NtCurrentTeb() >> 12` into 64 cache-line-padded private stripes; the exclusive owner thread uses a plain non-atomic `++Stripes[...]` store, while any second thread colliding on the same stripe falls back to the shared `Interlocked` bank. On poll rotation, `PhFoldCounters` sums all 64 stripes with 8-lane AVX2 (`_mm256_add_epi32` + sign-biased carry) on x64 or 4-lane Arm NEON (`vaddq_u32` + unsigned `vcgtq_u32` carry) on ARM64. Zero drops and highest multi-core contended call rate. |
 | Counter mode | `ring_simd` (`Ring + SIMD`) | `PH_WIN_COUNTER_RING_SIMD` (`2u`) | Appends <code>Ordinal &#124; (Epoch &lt;&lt; 31)</code> into a 64-byte-aligned `16,384`-slot per-thread SPSC ring (`Thread->Drops[Epoch]++` if full). The agent worker drains rings 4 events/iter unrolled into 4 partial histogram banks and merges batches with AVX2 or Arm NEON, exposing event rate, `RingDrops`, and `LastDrainDurationNs` (`Drain us`) in the Studio HUD (plus `EventsDrained` in `PH_WIN_HOOK_STATUS` / `WinHookStatus`). |
 | Granularity | `entry` (`Entry Counts`) | `PH_WIN_GRANULARITY_ENTRY_ONLY` (`0u`) | Records function entry only and returns straight to the relocated prologue without touching `[rsp]` or `LR`. Required for Win32 fibers and processes with hardware-enforced shadow stacks. |
-| Granularity | `entry_exit` (`Entry + Exit (RDTSC)`) | `PH_WIN_GRANULARITY_ENTRY_EXIT` (`1u`) | Redirects normal returns through `PhWinHookExitThunk` (via `[rsp]` + VEH slot retraction on x64, or `256` distinct per-depth `BTI c; B` exit pads on ARM64) using the 256-entry TLS shadow stack, accumulating `(CallCount, TotalTsc, MaxTsc)` per ordinal with `lfence`-serialized `RDTSC` (`25 ms` `QueryPerformanceFrequency` calibration) on x64 or `ISB`-fenced `1.000 GHz` `CNTVCT_EL0` (`1.0 ns/tick`) on ARM64 to populate the Hitch Inspector's `Call Durations` view. |
+| Granularity | `entry_exit` (`Entry + Exit (RDTSC)`) | `PH_WIN_GRANULARITY_ENTRY_EXIT` (`1u`) | Redirects normal returns through `PhWinHookExitThunk` (via `[rsp]` + VEH slot retraction on x64, or `256` distinct per-depth `BTI c; B` exit pads on ARM64) using the 256-entry TLS shadow stack, accumulating `(CallCount, TotalTsc, MaxTsc)` per ordinal with `lfence`-serialized `RDTSC` (`25 ms` `QueryPerformanceFrequency` calibration) on x64 or `ISB`-fenced `CNTVCT_EL0` scaled by runtime `CNTFRQ_EL0` (with QPC calibration fallback; `1.000 GHz` = `1.0 ns/tick` on Neoverse V2) on ARM64 to populate the Hitch Inspector's `Call Durations` view. Rejected on processes with CET hardware shadow stacks (`PH_TELEMETRY_NOT_IMPLEMENTED`); Win32 fibers automatically fall back to entry counting per thread. |
 
 : Runtime-toggleable Windows x64 and ARM64 / `ARM64EC` hook counter modes and granularities. {#tbl-scope-winhook-modes}
 

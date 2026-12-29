@@ -102,11 +102,11 @@ Side-by-side 4K desktop recordings pack dense telemetry into compact toolbar pil
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">4</span>
-    <div><strong>Phase Grouping &amp; <code>Log1p</code> Contrast:</strong> Groups function rows by cumulative heat or co-active temporal phase clusters and adjusts <code>Turbo</code> / <code>Log1p</code> exposure so background bursts stand out beside hot render loops.</div>
+    <div><strong>Row Grouping (<code>Hot</code> vs. <code>Module / VA</code>) &amp; <code>Log1p</code> Contrast:</strong> Orders function rows by cumulative heat (<code>Top hot functions</code>) or <code>(module, cluster, entry VA)</code> layout and adjusts <code>Turbo</code> / <code>Log1p</code> exposure so background bursts stand out beside hot render loops.</div>
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">5</span>
-    <div><strong>60 FPS WebGL2 Execution Waterfall:</strong> Streams <code>256</code> to <code>1,024</code> function rows across <code>10 ms</code> epoch columns at <code>~0.03</code> to <code>0.05</code> bytes/call; drag across columns to zoom into single frames.</div>
+    <div><strong>60 FPS WebGL2 Execution Waterfall:</strong> Streams <code>256</code> to <code>1,024</code> function rows across <code>10 ms</code> epoch columns over WebSockets (<code>4 B/row/epoch</code> plus JSON metadata, while saved sparse <code>.phscope</code> traces store <code>~0.03</code> to <code>0.05</code> B/call); drag across columns to zoom into single frames.</div>
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">6</span>
@@ -118,7 +118,7 @@ Side-by-side 4K desktop recordings pack dense telemetry into compact toolbar pil
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">8</span>
-    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch <code>&sigma;</code> count surges and shadow-stack <code>Mean / Max</code> timings, isolating the single <code>28.11 ms</code> <code>executeFrameDrawList</code> stall (<code>9&times;</code> its <code>3.12 ms</code> mean).</div>
+    <div><strong>Hitch Inspector (<code>Count Spikes</code> &amp; <code>Call Durations</code>):</strong> Ranks per-epoch positive <code>Count - PriorEma</code> surges (with <code>&sigma;</code> shown alongside) and shadow-stack <code>Mean / Max</code> timings, isolating the single <code>28.11 ms</code> <code>executeFrameDrawList</code> stall (<code>9&times;</code> its <code>3.12 ms</code> mean).</div>
   </div>
 </div>
 ```
