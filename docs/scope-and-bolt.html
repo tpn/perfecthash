@@ -79,8 +79,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-b3cd24b135b0d41720260d1cb7748810.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1f7e231ed634c4b2b5f7ff6b80765ffe.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-e4b2dcc5abedcc7e6447277d7d521368.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-8e69771d1c60a994c4681098b2ed10e1.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -946,7 +946,7 @@ Table&nbsp;2: Free-threaded runtime helpers in <code>perfecthash._freethreading<
 </div>
 </div>
 </div>
-<div id="tbl-scope-cli" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="tbl-scope-cli" class="quarto-float quarto-figure quarto-figure-center anchored" data-tbl-colwidths="[24,36,40]">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scope-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
@@ -954,9 +954,9 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 <div aria-describedby="tbl-scope-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
 <colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
+<col style="width: 24%">
+<col style="width: 36%">
+<col style="width: 40%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -967,33 +967,33 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;"><code>ph scope studio [--host 127.0.0.1] [--port 8765] [--no-open-browser]</code></td>
-<td style="text-align: left;"><code>--workers</code>, <code>--require-nogil</code>, <code>--open-browser</code> (opens browser by default)</td>
+<td style="text-align: left;"><code>ph scope studio</code></td>
+<td style="text-align: left;"><code>--host 127.0.0.1</code>, <code>--port 8765</code>, <code>--open-browser</code> (default) / <code>--no-open-browser</code>, <code>--workers</code>, <code>--require-nogil</code></td>
 <td style="text-align: left;">Start the WebGL2 controller UI with an empty trace, browse running processes and loaded modules, associate <code>.pdb</code> files, toggle live Windows hook modes, and keep the last trace on detach.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph scope run [--mode {auto,lbr,hook,pmu,pss}] [HOOK/PDB] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...</code></td>
-<td style="text-align: left;"><code>--pdb [MODULE=]PATH</code>, <code>--force-pdb</code>, <code>--module GLOB</code>, <code>--symbol-filter STR</code>, <code>--max-functions N</code>, <code>--counter-mode {interlocked,striped,ring_simd}</code>, <code>--granularity {entry,entry_exit}</code>, <code>--tui</code>, <code>--web</code>, <code>--both</code>, <code>--ui</code>, <code>--host</code>, <code>--port</code>, <code>--open-browser</code>, <code>--workers</code>, <code>--require-nogil</code></td>
+<td style="text-align: left;"><code>ph scope run [OPTIONS] -- CMD...</code></td>
+<td style="text-align: left;"><code>--mode {auto,lbr,hook,pmu,pss}</code>, <code>--epoch-ms 10</code>, <code>--banks 4</code>, <code>--save PATH</code>, <code>--duration-s SEC</code>, <code>--pdb [MODULE=]PATH</code>, <code>--force-pdb</code>, <code>--module GLOB</code>, <code>--symbol-filter STR</code>, <code>--max-functions N</code>, <code>--counter-mode {interlocked,striped,ring_simd}</code>, <code>--granularity {entry,entry_exit}</code>, <code>--tui</code>, <code>--web</code>, <code>--both</code>, <code>--ui</code>, <code>--host</code>, <code>--port</code>, <code>--open-browser</code>, <code>--workers</code>, <code>--require-nogil</code></td>
 <td style="text-align: left;">Arm Linux <code>perf</code> sampling before <code>exec</code>, preload <code>libPerfectHashHookShim.so</code> on Linux <code>--mode hook</code>, or attach Windows x64 live detours (<code>--mode hook</code>) / thread snapshots (<code>auto</code>, <code>pss</code>) at startup.</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;"><code>ph scope attach [--pid PID] [--mode {auto,lbr,hook,pmu,pss}] [HOOK/PDB] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]</code></td>
-<td style="text-align: left;">Same hook, <code>.pdb</code>, display, and worker flags as <code>run</code>; omitting <code>--pid</code> with <code>--web</code> opens the <code>studio</code> picker</td>
+<td style="text-align: left;"><code>ph scope attach [--pid PID] [OPTIONS]</code></td>
+<td style="text-align: left;">Same capture, hook, <code>.pdb</code>, display, and worker flags as <code>run</code> (capture options require <code>--pid</code>; omitting <code>--pid</code> with <code>--web</code> accepts viewer settings only and opens the <code>studio</code> picker)</td>
 <td style="text-align: left;">Attach Windows x64 live detours (<code>--mode hook</code>), Windows thread snapshots (<code>auto</code>, <code>pss</code>), or Linux <code>perf</code> rings to an existing process. Sampling stops on target exit, <code>Ctrl-C</code>, TUI <code>q</code>, or <code>--duration-s</code> (plus browser <code>Unhook &amp; Detach</code> for Studio captures and Windows <code>--mode hook</code> sessions), leaving the target running.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph scope view PATH [UI] [--headless-check]</code></td>
-<td style="text-align: left;">Defaults to <code>--web</code> on <code>127.0.0.1:8765</code></td>
+<td style="text-align: left;"><code>ph scope view PATH [OPTIONS]</code></td>
+<td style="text-align: left;">UI flags (defaults to <code>--web</code> on <code>127.0.0.1:8765</code>), <code>--headless-check</code></td>
 <td style="text-align: left;">Memory-map a <code>.phscope</code> v1 file for interactive browser/TUI scrubbing, spike inspection, and per-image order/<code>.fdata</code> downloads.</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;"><code>ph scope diff BEFORE AFTER [UI] [--format {markdown,json}] [-o PATH] [--headless-check]</code></td>
-<td style="text-align: left;">Defaults to <code>--ui none</code> (prints report; add <code>--web</code>, <code>--tui</code>, or <code>--both</code> for visual replay)</td>
+<td style="text-align: left;"><code>ph scope diff BEFORE AFTER [OPTIONS]</code></td>
+<td style="text-align: left;"><code>--format {markdown,json}</code>, <code>-o PATH</code>, <code>--ui none</code> (default; add <code>--web</code>, <code>--tui</code>, or <code>--both</code> for visual replay), <code>--headless-check</code> (requires a viewer and defaults to <code>--web</code>)</td>
 <td style="text-align: left;">Align functions across two traces by <code>(module, symbol)</code> identity, print duration/page/scatter deltas, and optionally open split comparison.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph scope summary PATH [--format {markdown,json}] [--top 20]</code></td>
-<td style="text-align: left;"><code>--top &gt;= 1</code></td>
+<td style="text-align: left;"><code>ph scope summary PATH [OPTIONS]</code></td>
+<td style="text-align: left;"><code>--format {markdown,json}</code>, <code>--top 20</code> (<code>--top &gt;= 1</code>)</td>
 <td style="text-align: left;">Emit phase durations, lowest adjacent-cosine transitions, and highest positive <code>Count - PriorEma</code> hitch spikes across all epochs.</td>
 </tr>
 </tbody>
@@ -1632,7 +1632,7 @@ Table&nbsp;6: Runtime-toggleable Windows x64 and ARM64 / <code>ARM64EC</code> ho
 </div>
 </div>
 </div>
-<div id="tbl-bolt-cli" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="tbl-bolt-cli" class="quarto-float quarto-figure quarto-figure-center anchored" data-tbl-colwidths="[24,34,42]">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bolt-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 Table&nbsp;7: <code>ph bolt</code> CLI subcommands and options.
@@ -1640,9 +1640,9 @@ Table&nbsp;7: <code>ph bolt</code> CLI subcommands and options.
 <div aria-describedby="tbl-bolt-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
 <colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
+<col style="width: 24%">
+<col style="width: 34%">
+<col style="width: 42%">
 </colgroup>
 <thead>
 <tr class="header">
@@ -1653,33 +1653,33 @@ Table&nbsp;7: <code>ph bolt</code> CLI subcommands and options.
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;"><code>ph bolt fdata [INPUT] --binary ELF -o OUT [--perf-data PATH] [--workers 1..64] [--require-nogil]</code></td>
-<td style="text-align: left;">Uncompressed <code>PERFILE2</code> <code>perf.data</code> or <code>.phscope</code> + matching unstripped ELF</td>
+<td style="text-align: left;"><code>ph bolt fdata [INPUT] --binary ELF -o OUT</code></td>
+<td style="text-align: left;">Supply exactly one of positional <code>INPUT</code> or <code>--perf-data PATH</code> (uncompressed <code>PERFILE2</code> <code>perf.data</code> or <code>.phscope</code>) + matching unstripped ELF; <code>--workers 1..64</code>, <code>--require-nogil</code></td>
 <td style="text-align: left;">Deterministic LLVM BOLT <code>.fdata</code> text profile. LBR inputs emit observed in-image branch edges; <code>.phscope</code> and IP-only <code>perf.data</code> emit <code>no_lbr</code> entry weights (<code>1 sym 0 count</code>).</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph bolt order SOURCE --binary BIN -o OUT [--format {lld,msvc,gold}] [--strategy {temporal-phase,frequency}] [--strip-leading-underscore] [--workers 1..64] [--require-nogil]</code></td>
-<td style="text-align: left;"><code>.phscope</code> or <code>perf.data</code>; ELF binary or PE64 binary (PE64 requires <code>.phscope</code> with recorded symbols)</td>
+<td style="text-align: left;"><code>ph bolt order SOURCE --binary BIN -o OUT</code></td>
+<td style="text-align: left;"><code>.phscope</code> or <code>perf.data</code>; ELF or PE64 binary (PE64 requires <code>.phscope</code> with recorded symbols); <code>--format {lld,msvc,gold}</code>, <code>--strategy {temporal-phase,frequency}</code>, <code>--strip-leading-underscore</code>, <code>--workers 1..64</code>, <code>--require-nogil</code></td>
 <td style="text-align: left;">Linker ordering list. <code>gold</code> prefixes <code>.text.</code>. <code>--strip-leading-underscore</code> is opt-in for <code>--format msvc</code> x86 C decoration only; x64 PE preserves exact names (<code>C</code>, <code>_C</code>, <code>?Decorated@@...</code>).</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;"><code>ph bolt optimize BINARY -o OUT [--perf-data PATH] [--scope PATH] [--run ARGS] [--verify] [--rounds N] [--llvm-bolt BIN] [--perf-bin BIN] [--no-pmu] [--workers 1..64] [--require-nogil]</code></td>
-<td style="text-align: left;">Unstripped ELF linked with <code>--emit-relocs</code>; LLVM BOLT 19+. Pass one of <code>--perf-data</code>, <code>--scope</code>, or <code>--run</code> (or combine <code>--perf-data</code> / <code>--scope</code> with <code>--run</code> when <code>--verify</code> is set).</td>
+<td style="text-align: left;"><code>ph bolt optimize BINARY -o OUT</code></td>
+<td style="text-align: left;">Unstripped ELF linked with <code>--emit-relocs</code>; LLVM BOLT 19+. Pass one of <code>--perf-data PATH</code>, <code>--scope PATH</code>, or <code>--run ARGS</code> (combine <code>--perf-data</code> / <code>--scope</code> with <code>--run</code> when <code>--verify</code> is set); <code>--rounds N</code>, <code>--llvm-bolt BIN</code>, <code>--perf-bin BIN</code>, <code>--no-pmu</code>, <code>--workers 1..64</code>, <code>--require-nogil</code></td>
 <td style="text-align: left;">Converts profile (or records <code>cycles:u -j any,u</code> when given <code>--run</code> alone), runs <code>llvm-bolt</code> (<code>-reorder-functions=cdsort</code>, plus <code>-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions</code> on LBR profiles), stages atomically beside <code>OUT</code>, and prints JSON.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph bolt verify BEFORE AFTER [--run ARGS] [--rounds 1] [--perf-bin BIN] [--no-pmu]</code></td>
-<td style="text-align: left;">Two executables or two <code>.phscope</code> v1 files</td>
+<td style="text-align: left;"><code>ph bolt verify BEFORE AFTER</code></td>
+<td style="text-align: left;">Two executables or two <code>.phscope</code> v1 files; <code>--run ARGS</code>, <code>--rounds 1</code>, <code>--perf-bin BIN</code>, <code>--no-pmu</code></td>
 <td style="text-align: left;">Executables: runs <code>rounds</code> paired <code>A/B/B/A</code> trials and prints JSON median paired speedup plus <code>duration_time</code>, <code>iTLB-load-misses:u</code>, and <code>L1-icache-load-misses:u</code> deltas. Traces: prints mean and p95 <code>ActivePages4K</code> and <code>ScatterRatio</code> deltas.</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;"><code>ph bolt icall-ldflags [--library PATH] [--adapter PATH]</code></td>
-<td style="text-align: left;">Linux Clang <code>-fprofile-generate</code> build</td>
+<td style="text-align: left;"><code>ph bolt icall-ldflags</code></td>
+<td style="text-align: left;">Linux Clang <code>-fprofile-generate</code> build; <code>--library PATH</code>, <code>--adapter PATH</code></td>
 <td style="text-align: left;">Shell-quoted link inputs: <code>&lt;path&gt;/IcallPgoAdapter.c -Wl,--wrap=__llvm_profile_instrument_target &lt;path&gt;/libPerfectHashIcallPgo.so -Xlinker -rpath -Xlinker &lt;dir&gt;</code>.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph bolt icall-run [--library PATH] [--env KEY=VAL] -- PROGRAM [ARGS...]</code></td>
-<td style="text-align: left;">Linux <code>-fprofile-generate</code> executable (standard static <code>compiler-rt</code> binaries must first be linked with <code>ph bolt icall-ldflags</code>)</td>
+<td style="text-align: left;"><code>ph bolt icall-run -- PROGRAM [ARGS...]</code></td>
+<td style="text-align: left;">Linux <code>-fprofile-generate</code> executable (standard static <code>compiler-rt</code> binaries must first be linked with <code>ph bolt icall-ldflags</code>); <code>--library PATH</code>, <code>--env KEY=VAL</code></td>
 <td style="text-align: left;">Preloads <code>libPerfectHashIcallPgo.so</code>, defaults <code>LLVM_PROFILE_FILE</code> to <code>default_%m.profraw</code> unless set, runs the target, and summarizes updated <code>.profraw</code> sites, site-targets, and indirect-call totals via <code>llvm-profdata</code>.</td>
 </tr>
 </tbody>

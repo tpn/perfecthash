@@ -51,4 +51,12 @@
   }
   new MutationObserver(paint).observe(document.documentElement, {attributeFilter: ["data-ph-calm"]});
   paint();
+
+  for (const tbl of document.querySelectorAll("main table.table")) {
+    if (tbl.closest("figure.quarto-float-tbl > div[aria-describedby], .callout-body, .ph-table-scroll")) continue;
+    const wrap = document.createElement("div");
+    wrap.className = "ph-table-scroll";
+    tbl.parentNode.insertBefore(wrap, tbl);
+    wrap.append(tbl);
+  }
 })();
