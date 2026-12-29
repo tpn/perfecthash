@@ -6,6 +6,11 @@ EXPORTS
     GraphCuVerifyV3
     GraphCuAssignedCoverageV3
     GraphCuSearchFixedSeed1Contraction
+    PhCudaAlgebraicBuild
+    PhCudaAlgebraicCreateWorkspace
+    PhCudaAlgebraicDestroyWorkspace
+    PhCudaRot31Lookup
+    PhCudaTwoEq64Lookup
     PhCudaBuildPilotMphf
     PhCuLink64SubmitBuild
     PhCuLink64SubmitResolve

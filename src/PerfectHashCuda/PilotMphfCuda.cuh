@@ -35,7 +35,9 @@ Abstract:
     The limit is UINT32_MAX keys (INT32_MAX with CUB before 1.17).
     Then supply non-overlapping buffers and the capacity in PackedSize.
     Align device keys to their width and both outputs to four bytes.
-    Host keys are copied as bytes and may be unaligned.
+    Host keys are copied as bytes and may be unaligned. The Linux plugin
+    can bind a private staging copy to the nearest CPU-bearing NUMA node.
+    Small coherent builds may read that copy directly on the GPU.
     The packed result is uint32_t Remap[TotalSlots - N]
     followed immediately by uint8_t Pilots[TotalBuckets]. The optional
     uint32_t SlotToInput[N] maps an MPHF result to the input ordinal.

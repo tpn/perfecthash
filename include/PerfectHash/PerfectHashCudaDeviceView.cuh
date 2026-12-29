@@ -294,6 +294,287 @@ struct static_mphf_ref {
 #endif
 };
 
+#ifdef PH_VIEW_DEVICE
+namespace detail {
+
+template<class Key>
+PH_VIEW_DEVICE Key
+LoadStreaming(const Key *Address)
+{
+#if defined(__clang__) && defined(__CUDA__)
+    Key Value;
+    if constexpr (sizeof(Key) == 4) {
+        asm("ld.global.cs.u32 %0, [%1];"
+            : "=r"(Value) : "l"(Address) : "memory");
+    } else {
+        asm("ld.global.cs.u64 %0, [%1];"
+            : "=l"(Value) : "l"(Address) : "memory");
+    }
+    return Value;
+#else
+    return __ldcs(Address);
+#endif
+}
+
+} // namespace detail
+
+#if CUDART_VERSION >= 11000 && !defined(__CUDACC_RTC__)
+
+enum class pilot_policy { normal, persist_keys };
+
+//
+// A zero fraction requests the maximum allowed window. The property
+// fallback also bounds devices whose driver predates the domain count.
+// An explicit fraction can reduce the window, never enlarge that cap.
+//
+
+inline size_t
+PilotWindowBudget(
+    const cudaDeviceProp &Device,
+    size_t PilotBytes,
+    double Fraction = 0,
+    int LocalityDomains = 0
+    ) noexcept
+{
+    const size_t Window = size_t(Device.accessPolicyMaxWindowSize);
+    const size_t Limit = size_t(Device.persistingL2CacheMaxSize);
+    const size_t Maximum = Limit < Window ? Limit : Window;
+    size_t Capacity;
+    size_t Budget;
+
+    if (!(Fraction >= 0 && Fraction <= 1) || Device.l2CacheSize <= 0 ||
+        Device.persistingL2CacheMaxSize <= 0 ||
+        Device.accessPolicyMaxWindowSize <= 0) {
+        return 0;
+    }
+    if (!Fraction) {
+        Fraction = 1;
+    }
+    if ((LocalityDomains >= 2 || Device.major == 10) && Fraction > 0.5) {
+        Fraction = 0.5;
+    }
+    Capacity = size_t(Fraction * Device.l2CacheSize);
+    Budget = Capacity < Maximum ? Capacity : Maximum;
+    return PilotBytes < Budget ? PilotBytes : Budget;
+}
+
+namespace detail {
+
+//
+// Keep the pilot and optional row gathers cacheable. Only the sequential
+// query column uses streaming loads in the persisting variant.
+//
+
+template<bool StreamKeys, class Key, bool SinglePart>
+__global__
+void
+ProbePilots(
+    static_mphf_ref<Key, staging::none, SinglePart> View,
+    const Key *Keys,
+    uint32_t *Output,
+    uint32_t Count,
+    const uint32_t *SlotToRowId
+    )
+{
+    constexpr uint32_t Items = 4;
+    const uint32_t Base = blockIdx.x * blockDim.x * Items + threadIdx.x;
+    Key Input[Items];
+    uint32_t Slots[Items];
+    uint32_t Item;
+
+#pragma unroll
+    for (Item = 0; Item < Items; Item++) {
+        const uint32_t Index = Base + Item * blockDim.x;
+        const Key *Address = Keys + (Index < Count ? Index : 0);
+
+        Input[Item] = StreamKeys ? LoadStreaming(Address) : __ldg(Address);
+    }
+    View.template lookup_tile<Items>(Input, Slots);
+#pragma unroll
+    for (Item = 0; Item < Items; Item++) {
+        const uint32_t Index = Base + Item * blockDim.x;
+        const uint32_t Slot = Slots[Item];
+
+        if (Index < Count) {
+            Output[Index] = !SlotToRowId ? Slot :
+                            Slot < View.Count ? __ldg(SlotToRowId + Slot) :
+                            UINT32_MAX;
+        }
+    }
+}
+
+} // namespace detail
+
+//
+// Synchronous lookup of known members on a dedicated, non-capturing stream.
+// Construct View with make(). Pass aligned, disjoint device arrays for
+// Count queries, Count outputs and, optionally, View.Count row IDs in slot
+// order. Without the row column this returns the slots themselves.
+//
+// Serialize persist_keys with other context cache users. The policy changes
+// the context set-aside for this batch and restores it and the stream's
+// previous window before returning. It never resets another stream's lines.
+// A device without a usable window reports cudaErrorNotSupported. Call
+// again with normal to use ordinary loads without changing cache policy.
+//
+
+template<class Key, bool SinglePart>
+inline cudaError_t
+LaunchPilot(
+    static_mphf_ref<Key, staging::none, SinglePart> View,
+    const Key *Keys,
+    uint32_t *Output,
+    uint32_t Count,
+    cudaStream_t Stream,
+    pilot_policy Policy,
+    const uint32_t *SlotToRowId = nullptr,
+    double Fraction = 0
+    )
+{
+    constexpr auto Cache = cudaLimitPersistingL2CacheSize;
+    constexpr auto Attribute = cudaStreamAttributeAccessPolicyWindow;
+    constexpr uint32_t Threads = 256;
+    constexpr uint32_t Tile = Threads * 4;
+    const bool Persist = Policy == pilot_policy::persist_keys;
+    const auto Kernel = Persist ? detail::ProbePilots<true, Key, SinglePart> :
+                                  detail::ProbePilots<false, Key, SinglePart>;
+    void *Arguments[] = {&View, &Keys, &Output, &Count, &SlotToRowId};
+    cudaStreamCaptureStatus Capture;
+    cudaStreamAttrValue Previous{};
+    size_t Prior = 0;
+    cudaError_t Status;
+
+    if (!Stream || Stream == cudaStreamLegacy || Stream == cudaStreamPerThread ||
+        !View.Remap || !View.Pilots || !View.Count || !View.NumParts ||
+        !View.BucketsPerPart || !View.SlotsPerPart || !Keys || !Output ||
+        !Count || uintptr_t(Keys) % alignof(Key) ||
+        (uintptr_t(Output) | uintptr_t(SlotToRowId)) % alignof(uint32_t) ||
+        (!Persist && Policy != pilot_policy::normal) ||
+        !(Fraction >= 0 && Fraction <= 1)) {
+        return cudaErrorInvalidValue;
+    }
+    Status = cudaStreamIsCapturing(Stream, &Capture);
+    if (Status != cudaSuccess) {
+        return Status;
+    }
+    if (Capture != cudaStreamCaptureStatusNone) {
+        return cudaErrorStreamCaptureUnsupported;
+    }
+    if (Persist) {
+        cudaDeviceProp Info{};
+        cudaStreamAttrValue Value{};
+        auto &Window = Value.accessPolicyWindow;
+        const size_t Bytes = View.template shared_bytes<staging::pilots>();
+        int Device;
+        int Domains = 0;
+        size_t Budget;
+        size_t Reserved;
+        const auto CacheStatus = [](cudaError_t Result) {
+            if (Result == cudaErrorUnsupportedLimit ||
+                Result == cudaErrorNotSupported) {
+                //
+                // Clear the optional feature error for an ordinary retry.
+                // Preserve an unrelated error from the calling thread.
+                //
+
+                const auto Last = cudaGetLastError();
+
+                if (Last != cudaSuccess && Last != Result) {
+                    return Last;
+                }
+                return cudaErrorNotSupported;
+            }
+            return Result;
+        };
+#if CUDART_VERSION >= 13050
+        int Driver;
+#endif
+
+        Status = cudaGetDevice(&Device);
+        if (Status == cudaSuccess) {
+            Status = cudaGetDeviceProperties(&Info, Device);
+        }
+#if CUDART_VERSION >= 13050
+        if (Status == cudaSuccess) {
+            Status = cudaDriverGetVersion(&Driver);
+        }
+        if (Status == cudaSuccess && Driver >= 13050) {
+            const bool Clear = cudaPeekAtLastError() == cudaSuccess;
+
+            Status = cudaDeviceGetAttribute(
+                &Domains, cudaDevAttrLocalityDomainCount, Device);
+            if (Status == cudaErrorInvalidValue ||
+                Status == cudaErrorNotSupported) {
+                //
+                // Use the property fallback for an unavailable attribute.
+                // Only clear the optional probe error on a clean thread.
+                //
+
+                if (Clear) {
+                    (void)cudaGetLastError();
+                }
+                Domains = 0;
+                Status = cudaSuccess;
+            }
+        }
+#endif
+        if (Status != cudaSuccess) {
+            return Status;
+        }
+        Budget = PilotWindowBudget(Info, Bytes, Fraction, Domains);
+        if (!Budget) {
+            return cudaErrorNotSupported;
+        }
+        Status = cudaStreamGetAttribute(Stream, Attribute, &Previous);
+        if (Status == cudaSuccess) {
+            Status = cudaDeviceGetLimit(&Prior, Cache);
+        }
+        if (Status == cudaSuccess) {
+            Status = cudaDeviceSetLimit(Cache, Budget);
+        }
+        if (Status != cudaSuccess) {
+            return CacheStatus(Status);
+        }
+        Status = cudaDeviceGetLimit(&Reserved, Cache);
+        if (Status == cudaSuccess && !Reserved) {
+            Status = cudaErrorNotSupported;
+        }
+        if (Status == cudaSuccess) {
+            Window.base_ptr = const_cast<uint8_t *>(View.Pilots);
+            Window.num_bytes = Reserved < Budget ? Reserved : Budget;
+            Window.hitRatio = 1.0f;
+            Window.hitProp = cudaAccessPropertyPersisting;
+            Window.missProp = cudaAccessPropertyStreaming;
+            Status = cudaStreamSetAttribute(Stream, Attribute, &Value);
+        }
+        if (Status != cudaSuccess) {
+            const auto Reset = cudaDeviceSetLimit(Cache, Prior);
+
+            return Reset == cudaSuccess ? CacheStatus(Status) : Reset;
+        }
+    }
+
+    Status = cudaLaunchKernel(reinterpret_cast<const void *>(Kernel),
+                              1 + (Count - 1) / Tile, Threads,
+                              Arguments, 0, Stream);
+    if (Status == cudaSuccess) {
+        Status = cudaStreamSynchronize(Stream);
+    }
+    if (Persist) {
+        const auto Restore = cudaStreamSetAttribute(Stream, Attribute, &Previous);
+        const auto Reset = cudaDeviceSetLimit(Cache, Prior);
+
+        if (Status == cudaSuccess) {
+            Status = Restore == cudaSuccess ? Reset : Restore;
+        }
+    }
+    return Status;
+}
+
+#endif // CUDA 11 or newer
+
+#endif // PH_VIEW_DEVICE
+
 //
 // lookup and lookup_tile are unchecked. For membership, find returns the
 // matching slot or UINT32_MAX on a miss. Keep the original-width build

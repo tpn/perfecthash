@@ -133,6 +133,12 @@
     </CudaCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <CudaCompile Include="AlgebraicCuda.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+      <Defines Condition="'$(Configuration)'=='Release'">PERFECT_HASH_BUILD_CONFIG_RELEASE;_PERFECT_HASH_CUDA_INTERNAL_BUILD;%(Defines)</Defines>
+      <Defines Condition="'$(Configuration)'=='Debug'">PERFECT_HASH_BUILD_CONFIG_DEBUG;_PERFECT_HASH_CUDA_INTERNAL_BUILD;%(Defines)</Defines>
+      <AdditionalOptions>-maxrregcount=32 %(AdditionalOptions)</AdditionalOptions>
+    </CudaCompile>
     <CudaCompile Include="Coverage.cu" />
     <CudaCompile Include="Graph.cu">
       <AdditionalOptions Condition="'$(PerfectHashCudaDll)'=='true'">--extended-lambda --restrict %(AdditionalOptions)</AdditionalOptions>
@@ -165,6 +171,10 @@
     </CudaCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\PerfectHashAlgebraic\Algebraic.c" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <AdditionalIncludeDirectories>..\..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+    </ClCompile>
     <ClCompile Include="Random.cpp" Condition="'$(PerfectHashCudaDll)'!='true'" />
     <ClCompile Include="CuLocality.c" Condition="'$(PerfectHashCudaDll)'=='true'" />
   </ItemGroup>
@@ -173,6 +183,10 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHash.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCuda.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashAlgebraic.h" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashAlgebraicCuda.h" />
+    <ClInclude Include="..\PerfectHashAlgebraic\AlgebraicRot31.h" />
+    <ClInclude Include="..\PerfectHashAlgebraic\AlgebraicTwoEq64.h" />
     <ClInclude Include="Coverage.cuh" />
     <ClInclude Include="..\PerfectHash\CuLocality.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLocality.h" />

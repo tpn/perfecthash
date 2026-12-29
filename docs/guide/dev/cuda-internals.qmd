@@ -301,6 +301,32 @@ To bound a ranked search by attempts and solutions, replace `--FixedAttempts=409
 
 When you compare FastRange layouts, rank candidates within each layout and compare the winners on identical lookup streams. Bank sizing changes the addresses a seed pair produces. See [bank sizing](solvers-and-locality.qmd#sec-solvers-fastrange).
 
+## Algebraic tables {#sec-cuda-algebraic}
+
+The [algebraic builders](../api/c-cuda.qmd#sec-api-algebraic-cuda) store the input ordinal in two bank reads. They work modulo $P = 2^{31}-1$. The table alone determines the ordinal for a member, so a caller that needs input order can omit a separate slot-to-row array.
+
+### Rot31 {#sec-cuda-rot31}
+
+`PhAlgebraicHashKey` returns a `PH_ALGEBRAIC_EDGE` with two vertices and a third hash word. `PhRot31ShiftFromThird` selects a rotation $k$ from 1 through 30. Each key at position $i$ requires
+
+$$
+2^k T[a] - T[b] = i \pmod P.
+$$
+
+A 31-bit rotate implements the multiplication. The insertion kernel joins components with affine links. Closing a cycle gives an equation for the component root. A nonzero net rotation fixes that root. With zero net rotation the offset must also vanish. Incompatible constraints reject the seed. The resolve kernel follows the final links and writes a 32-bit residue for each vertex.
+
+### TwoEq64 {#sec-cuda-twoeq64}
+
+`PhTwoEq64PackBucket` stores the two residues of a `PH_TWOEQ64_BUCKET` in one aligned word with $A$ in the low half. `PhTwoEq64UnpackBucket` reverses the layout. `PhTwoEq64Combine` uses a slope $s$ from the high bits of the third hash word to evaluate
+
+$$
+(A_a + A_b) + s(B_a + B_b) = i \pmod P.
+$$
+
+Each bucket accumulates the count, sum and sum of squares of incident ordinals. For degree one or two these identify the edges. Peeling removes a bucket when it can solve the remaining equations. Two equations need distinct slopes. The 16-bit default reduces ties. A stalled peel can still require a new seed. Assignment visits the waves in reverse so that each opposite bucket is ready.
+
+The 1.25 layout uses the same solver and lookup. Its smaller banks reduce storage and leave less room to peel. For a fixed seed and input order, verify both the ordinal of every member and the table bytes against the host build. The CPU and GPU can encounter the same constraints in different orders.
+
 ## CompactPilot on the GPU {#sec-cuda-pilot}
 
 `PilotMphfCuda.cu` builds CompactPilot tables on the device. Set `PERFECT_HASH_PILOT_CUDA=1` to enable it in the online path. `PhCudaBuildPilotMphf` is the entry point and reports a `PH_PILOT_CUDA_STATUS`.
@@ -329,6 +355,12 @@ The first minimum claims a target slot. The second, taken only when evicting, cl
 Later rounds get smaller claim values, so a new claim supersedes an old one and the kernel never clears the claim table device-wide. Conflicts can occur only within one part.
 
 `PhCudaBuildR11PilotMphf` compiles the same body under `PH_R11_EXPORT` for the R11 exporter described in [the codegen chapter](codegen-and-rawdog.qmd#sec-codegen-sv-r11).
+
+### Streaming keys and retaining pilots {#sec-cuda-pilot-persist}
+
+`LaunchPilot` probes four keys per thread. The `persist_keys` policy issues streaming loads for the one-use keys and sets the stream's persisting access window over the **pilots**. Remap and optional row reads use the ordinary lookup path. The final partial tile substitutes the first key for inactive lanes and suppresses their stores.
+
+The host saves the current stream window and context reservation before changing either. It bounds the requested window by the available cache, reads back the actual reservation and limits the window to that size. It restores both settings after the batch without a context-wide cache flush. Other users of the same context must coordinate changes to the reservation. See [the lookup contract](../api/c-cuda.qmd#sec-api-pilot-policy).
 
 ## Device lookup runtime {#sec-cuda-device-runtime}
 
@@ -476,6 +508,9 @@ ctest --test-dir build-cuda -C Release -L cuda --output-on-failure
 | `perfecthash.cuda.chm02.bulk-sharded`, `.device-selection` | Sharded bulk creation and device masks. |
 | `perfecthash.cuda.chm02.bipartite-fastrange-fixed`, `.retained-graph.*`, `.perf-surface` | Layouts, graph reuse and timing fields. |
 | `perfecthash.cuda.chm02.load-index-roundtrip`, `.key-subset-fallback`, `.subset-refill` | Loading a GPU-solved table on the CPU, and subset scoring paths. |
+| `perfecthash.cuda.algebraic`, `.algebraic_large`, `.algebraic_recovery`, `.algebraic_bench` | Ordinal and byte parity, invalid requests, recovery from earlier CUDA errors, both TwoEq64 layouts and a comparison with CompactPilot plus row IDs. |
+| `perfecthash.algebraic.cpu`, `.cpu_large`, `.rot31_stress`, `.rot31_stress_inject` | CPU-only construction and lookup, concurrent unions and injected conflicts. |
+| `perfecthash.cuda.pilot_persistence` | Slot and row lookups with both policies and restoration of the stream window and context limit. |
 | `perfecthash.cuda.pilot_mphf`, `.pilot_device`, `.device_view`, `.online_jit_runtime`, `.ptx`, `.ptx_cubin`, `.coverage`, `.endpoint-coverage`, `.r11`, `.decompression.*` | The other device components. |
 
 Use one GPU and a small number of concurrent CUDA processes when you run these by hand. The resource lock handles this inside CTest.

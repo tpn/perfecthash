@@ -33,6 +33,13 @@ Abstract:
 #undef PERFECT_HASH_CUDA_PILOT_BUILD
 #endif
 
+#ifdef PH_CUDA_PILOT_LOCALITY
+#define PH_CU
+#include <PerfectHash/PerfectHashCudaLocality.h>
+// Use the pilot solver's linear index helper below.
+#undef ThreadIndex
+#endif
+
 #ifdef _WIN32
 #include <sal.h>
 #else
@@ -827,6 +834,8 @@ Blocks(
 //
 
 typedef struct _WORKSPACE {
+    void *LocalKeys = nullptr;
+    bool InPlace = false;
     uint8_t *Base = nullptr;
     size_t Bytes = 0;
 
@@ -853,6 +862,64 @@ typedef struct _WORKSPACE {
                    PhPilotCudaRuntimeError;             \
         }                                               \
     } while (0)
+
+#ifdef PH_CUDA_PILOT_LOCALITY
+
+//
+// Bind a private copy so the caller's pages and CPU affinity stay intact.
+// Existing pinned buffers can already feed the ordinary asynchronous
+// upload directly. The owned copy also aligns unaligned input for direct
+// reads on a coherent host.
+//
+
+int32_t
+PrepareHostKeys(
+    _In_ const PH_PILOT_CUDA_BUILD &Build,
+    _Inout_ WORKSPACE &Workspace,
+    _In_ cudaStream_t Stream
+    )
+{
+    PH_CU_LOCALITY_INFO Info{};
+    size_t Bytes = Build.NumberOfKeys * Build.KeySizeInBytes;
+    void *Address = nullptr;
+    int Device;
+#if CUDART_VERSION >= 11000
+    cudaPointerAttributes Attributes{};
+#endif
+
+    CHECK_CUDA(cudaGetDevice(&Device));
+    if (PhCuLocalityQuery(Device, &Info) != S_OK ||
+        Info.HostNumaNode < 0 ||
+        (!Info.IsCoherentHost &&
+         Info.NumberOfBindableCpus == Info.NumberOfAllowedCpus)) {
+        return PhPilotCudaSuccess;
+    }
+#if CUDART_VERSION >= 11000
+    CHECK_CUDA(cudaPointerGetAttributes(&Attributes, Build.Keys));
+    if (Attributes.type != cudaMemoryTypeUnregistered) {
+        return PhPilotCudaSuccess;
+    }
+#endif
+
+    // Complete any caller-queued writes before reading the source on CPU.
+    CHECK_CUDA(cudaStreamSynchronize(Stream));
+    if (PhCuLocalityAllocateHost(&Info, Bytes, PH_CU_HOST_FLAG_BIND,
+                                 &Address) != S_OK) {
+        PhCuLocalityFreeHost(Address, Bytes);
+        return PhPilotCudaSuccess;
+    }
+    Workspace.InPlace = PhCuLocalityUseHost(&Info, Build.NumberOfKeys);
+    if (!Workspace.InPlace && cudaHostRegister(Address, Bytes, 0) != cudaSuccess) {
+        (void)cudaGetLastError();
+        PhCuLocalityFreeHost(Address, Bytes);
+        return PhPilotCudaSuccess;
+    }
+    memcpy(Address, Build.Keys, Bytes);
+    Workspace.LocalKeys = Address;
+    return PhPilotCudaSuccess;
+}
+
+#endif // PH_CUDA_PILOT_LOCALITY
 
 constexpr size_t AllocationAlignment = 256;
 
@@ -1125,7 +1192,9 @@ Construct(
         Ranks = Workspace.Take<uint64_t>(Words);
         Holes = Workspace.Take<uint32_t>(RemapCount);
         if (!Device) {
-            Input = Workspace.Take<KeyType>(Count);
+            if (!Workspace.InPlace) {
+                Input = Workspace.Take<KeyType>(Count);
+            }
             Packed = Workspace.Take<uint8_t>(Build.PackedSize);
             if (Build.SlotToInput) {
                 Order = Workspace.Take<uint32_t>(Count);
@@ -1144,9 +1213,13 @@ Construct(
 
     if (Device) {
         Keys = static_cast<const KeyType *>(Build.Keys);
+    } else if (Workspace.InPlace) {
+        Keys = static_cast<const KeyType *>(Workspace.LocalKeys);
     } else {
-        // Stage host bytes into the aligned device workspace.
-        CHECK_CUDA(cudaMemcpyAsync(Input, Build.Keys, Count * sizeof(KeyType),
+        const void *Source = Workspace.LocalKeys ? Workspace.LocalKeys :
+                                                  Build.Keys;
+
+        CHECK_CUDA(cudaMemcpyAsync(Input, Source, Count * sizeof(KeyType),
                                    cudaMemcpyHostToDevice, Stream));
         Keys = Input;
     }
@@ -1362,6 +1435,14 @@ PhCudaBuildPilotMphf(
     }
 
     Stream = static_cast<cudaStream_t>(Build->Stream);
+#ifdef PH_CUDA_PILOT_LOCALITY
+    if (!Build->DevicePointers) {
+        Status = PrepareHostKeys(*Build, Workspace, Stream);
+        if (Status != PhPilotCudaSuccess) {
+            return Status;
+        }
+    }
+#endif
     if (Build->KeySizeInBytes == 4) {
         Status = Construct<uint32_t>(*Build, Workspace, nullptr, Stream);
     } else {
@@ -1380,6 +1461,20 @@ PhCudaBuildPilotMphf(
             (void)cudaGetLastError();
         }
     }
+#ifdef PH_CUDA_PILOT_LOCALITY
+    if (Workspace.LocalKeys) {
+        if (!Workspace.InPlace &&
+            cudaHostUnregister(Workspace.LocalKeys) != cudaSuccess) {
+            (void)cudaGetLastError();
+            if (cudaHostUnregister(Workspace.LocalKeys) != cudaSuccess) {
+                (void)cudaGetLastError();
+                return PhPilotCudaRuntimeError;
+            }
+            Status = PhPilotCudaRuntimeError;
+        }
+        PhCuLocalityFreeHost(Workspace.LocalKeys, Count * Build->KeySizeInBytes);
+    }
+#endif
     return Status;
 }
 
