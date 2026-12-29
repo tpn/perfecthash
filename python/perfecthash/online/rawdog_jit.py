@@ -6,7 +6,6 @@ from collections.abc import Buffer, Iterable, Sequence
 from pathlib import Path
 from typing import Literal
 
-from perfecthash.discovery import source_checkout_root
 from perfecthash.hash_functions import GoodHashFunction
 from perfecthash.online._batch import (
     BatchMode,
@@ -17,7 +16,6 @@ from perfecthash.online._batch import (
 )
 from perfecthash.online.jit import (
     OnlineLibraryNotFoundError,
-    _candidate_library_names,
     _check_hresult,
     _register_windows_dll_directories,
     find_default_jit_library_path,
@@ -43,18 +41,6 @@ _RAWDOG_JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.XorShiftMultiplyRX: 4,
     GoodHashFunction.MultiplyXorShiftMultiplyRX: 5,
 }
-
-
-def _candidate_roots() -> tuple[Path, ...]:
-    package_root = source_checkout_root(__file__)
-    if package_root is None:
-        return ()
-
-    sibling_root = package_root.parent / "perfecthash"
-    if sibling_root == package_root:
-        return (package_root,)
-
-    return (package_root, sibling_root)
 
 
 def find_default_rawdog_jit_library_path() -> Path | None:
@@ -346,8 +332,6 @@ def build_rawdog_jit_table(
 __all__ = [
     "OnlineLibraryNotFoundError",
     "RawdogJitTable",
-    "_candidate_library_names",
-    "_candidate_roots",
     "build_rawdog_jit_table",
     "find_default_rawdog_jit_library_path",
 ]
