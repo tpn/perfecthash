@@ -4,6 +4,7 @@ The WebAssembly runtime solves, loads and queries perfect hash tables in browser
 
 | Task | API |
 |:---|:---|
+| Build or load a table with the npm package | [`buildTable`](#sec-wasm-npm), [`loadBundle`](#sec-wasm-npm) |
 | Solve keys in the page and compile a specialized lookup | [`PerfectHashWasmEngine`](#sec-wasm-engine), [`compileRawDogWasmJit`](#sec-wasm-jit) |
 | Load a prebuilt table over `fetch()` | [`PhWasmLoadBundle`](#sec-wasm-abi-bundle), [bundle example](#sec-wasm-example-bundle) |
 | Read a bundle or a key file in JavaScript | [`parseKeysOrBundle`](#sec-wasm-parse), [`inspectBundleHeader`](#sec-wasm-inspect-header) |
@@ -14,6 +15,89 @@ The WebAssembly runtime solves, loads and queries perfect hash tables in browser
 : WebAssembly entry points by task. {#tbl-wasm-tasks}
 
 To pack tables from Python or a shell, use [`pack_wasm_bundle`](python.qmd#sec-python-pack) or `ph wasm pack`.
+
+## Use the npm package {#sec-wasm-npm}
+
+```sh
+npm install perfecthash
+```
+
+The `perfecthash` package ships ES modules, TypeScript declarations and
+the WASM core. Run this example as an `.mjs` file with Node.js 20 or later.
+
+```js
+import { buildTable, loadBundle } from "perfecthash";
+
+const keys = new Uint32Array([0, 4, 7, 13, 21]);
+const table = await buildTable(keys, { exact: true });
+const { simdCompiled } = table.compileJit();
+const slots = table.indexMany(keys);
+console.log(simdCompiled, slots); // slots are [0, 1, 2, 3, 4]
+console.log(table.lookupExact(7), table.lookupExact(8)); // 2 null
+
+const bytes = table.toBundle();
+table.dispose();
+
+const restored = await loadBundle(bytes, { exact: true });
+console.log(restored.size, restored.has(21), restored.has(22)); // 5 true false
+restored.dispose();
+```
+
+`buildTable(keys, options)` and `loadBundle(bytes, options)` each return a
+promise for a `PerfectHashWasmTable`. The table owns its memory. All its
+methods are synchronous.
+
+| Operation | Contract |
+|:---|:---|
+| `size`, `keyBits`, `exact` | Number of keys, key width in bits and whether membership checks are available. |
+| `index(key)` | Unchecked slot for a known member. A nonmember can alias a member or produce an out-of-range slot. |
+| `indexMany(keys, out?)` | Unchecked slots in query order. Returns a new `Uint32Array` or fills and returns the supplied one. Reserve at least one element per query. |
+| `lookupExact(key)`, `has(key)` | Compare the full original key at the candidate slot. Return a slot or `null`, and a boolean, respectively. Both throw when `exact` is false. |
+| `compileJit(options?)` | Compile a specialized CHM lookup and use it for subsequent queries. Returns `simdCompiled`, `byteLength` and `compileMicroseconds`. CompactPilot uses the core and rejects this call. |
+| `toBundle()` | Return a standalone `Uint8Array` in [`.phwasm1` format](#sec-wasm-format). Includes original keys when exact lookup is enabled. |
+| `dispose()` | Release the table's references to the WASM instance and key data. Safe to call twice. |
+
+: `PerfectHashWasmTable` properties and methods. {#tbl-wasm-npm-table}
+
+`buildTable` requires distinct keys and rejects empty input. The ABI caps
+the count at 67,108,864. Solver workspace and the WASM32 address space
+can impose a lower limit, especially for CHM. Pass unsigned 32-bit
+keys as a `Uint32Array` or an array of Numbers. For 64-bit keys use a
+`BigUint64Array` or an array of BigInts.
+Use the same width for queries. `buildTable` defaults to `algorithm: "chm01"`,
+`hashFunctionId: 5` (`XorShiftMultiplyRX`), `layout: "fastrange"` and
+`exact: true`. Other CHM layouts are `"fastrange_skew"`, `"bipartite"` and
+`"classic"`. Choose `algorithm: "compactPilot"` for 64-bit sets without
+a lossless 32-bit projection. For either solver, `maxSolveAttempts` sets a
+positive attempt limit and `rngSeed` takes an unsigned 64-bit BigInt.
+
+On a 32-bit CHM table, `compileJit()` enables [SIMD128](#sec-wasm-jit)
+batches when supported. `indexMany` then processes four keys at a time
+and finishes any remainder with scalar code. Pass `{ enableSimd: false }`
+to compile only scalar code. A bundle stores table data, so call
+`compileJit()` again after loading if you want specialized code.
+
+`loadBundle` accepts an `ArrayBuffer` or `Uint8Array`, including files
+from `ph wasm pack`. It enables exact lookup by default when the bundle
+contains keys. Set `exact: true` to reject bundles without keys. For known
+members only, `exact: false` disables checks and omits the keys from the
+next bundle.
+
+### Locate the WASM core {#sec-wasm-npm-core}
+
+Node.js, Bun and Deno read the packaged core from disk via
+`node:fs/promises`. Browsers and workers fetch it relative to the module.
+For a browser without a bundler, serve the `src/` and `dist/` directories
+under the same URL prefix and import from `./src/index.mjs` relative to
+that prefix. To host the core separately, pass `wasmUrl` to `buildTable`
+or `loadBundle`. To supply the bytes directly, pass `wasmBytes` instead.
+
+For direct access to linear memory, `await createEngine()` loads the
+packaged core with the same overrides. The package also exports
+[`PerfectHashWasmEngine`](#sec-wasm-engine),
+[`readTableDescriptor`](#sec-wasm-read-descriptor) and
+[`compileRawDogWasmJit`](#sec-wasm-jit). See
+`npm/tests/consumer/consumer.test.mjs` for package examples.
 
 ## Architecture {#sec-wasm-architecture}
 
@@ -49,15 +133,14 @@ When memory grows, JavaScript detaches every typed array made from the old `memo
 |:---|:---|:---|:---|
 | `PhWasmLookup32`, `PhWasmLookup64` | [Chm01]{.ph-term-tip data-ph-tip="chm01"} and [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, 32-bit and 64-bit | One slot per call | Core module |
 | JIT `lookup` | `Chm01`, 32-bit and 64-bit | One slot per call | Permission to compile WASM at run time |
+| JIT `indexManySimd128` | `Chm01`, 32-bit | One slot per key | The same permission and SIMD128 |
 | JIT `benchThroughputSimd128` | `Chm01`, 32-bit | One checksum for a whole array | The same permission and SIMD128 |
 
-: Lookup modes. All are unchecked. {#tbl-wasm-modes}
+: Low-level lookup modes. All are unchecked. {#tbl-wasm-modes}
 
-The [RawDog]{.ph-term-tip data-ph-tip="rawdog"} WASM JIT encodes table addresses, seeds, shifts and masks as constants in a new module of roughly 0.5 to 1 KB. That module imports the core's memory and reads the solved table in place.
+The [RawDog]{.ph-term-tip data-ph-tip="rawdog"} WASM JIT encodes table addresses, seeds, shifts and masks as constants in a new module. That module imports the core's memory and reads the solved table in place.
 
-The SIMD128 export returns a checksum for throughput measurement. No export writes one slot per key from vector code. Use `lookup` when you need slots.
-
-Every mode is a perfect hash with [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} membership. An absent key still returns a value. Compare the original key before trusting a slot, as the [bundle example](#sec-wasm-example-bundle) does.
+These [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} calls return a value even for absent keys. Use [`lookupExact`](#sec-wasm-npm) or compare the original key before trusting a slot, as the [bundle example](#sec-wasm-example-bundle) does.
 
 ### Hosts {#sec-wasm-environments}
 
@@ -65,7 +148,7 @@ Every mode is a perfect hash with [unchecked]{.ph-term-tip data-ph-tip="unchecke
 |:---|:---|
 | Browser page | Serve `.mjs` files with a JavaScript MIME type and `.wasm` files as `application/wasm`. Large solves block the page, so prefer a worker. |
 | Web Worker | Use `new Worker(url, { type: "module" })`. The worker script must come from the page's origin. |
-| Node.js | Read files with `node:fs/promises` and pass the bytes. The SDK tests run on Node.js. |
+| Node.js | The npm package reads the core automatically. For standalone modules, read files with `node:fs/promises` and pass the bytes. |
 | Deno, Bun | The Node.js examples on this page also run there. |
 | Other WASM hosts | Instantiate the core with no imports and call the [C ABI](#sec-wasm-abi). |
 
@@ -75,7 +158,7 @@ A page with a Content Security Policy needs `'wasm-unsafe-eval'` in `script-src`
 
 ## Examples {#sec-wasm-examples}
 
-Copy `perfecthash-core.wasm`, `perfecthash-wasm.mjs` and `rawdog-wasm-jit.mjs` into one directory and add the files below.
+These lower-level examples use the runtime files directly. Copy `perfecthash-core.wasm`, `perfecthash-wasm.mjs` and `rawdog-wasm-jit.mjs` into one directory and add the files below.
 
 ### Solve keys and compile a lookup {#sec-wasm-example-solve}
 
@@ -346,9 +429,9 @@ Before timing, the suite requires all `Chm01` tiers to return the same checksum.
 
 : Messages for `benchmark-worker.mjs`. Replies carry the `id` of the request. {#tbl-wasm-worker}
 
-## JavaScript SDK {#sec-wasm-sdk}
+## Low-level JavaScript SDK {#sec-wasm-sdk}
 
-Import everything from `perfecthash-wasm.mjs`. It re-exports the public names of `rawdog-wasm-jit.mjs`.
+The standalone `perfecthash-wasm.mjs` module also re-exports the public names of `rawdog-wasm-jit.mjs`. For the npm entry point and its exports, see [Use the npm package](#sec-wasm-npm).
 
 | Kind | Exports |
 |:---|:---|
@@ -473,7 +556,7 @@ Writes, compiles and instantiates a module for one solved `Chm01` table. It thro
 |:---|:---|
 | `tableDesc` | Object from `readTableDescriptor` |
 | `memory` | Memory that holds the table |
-| `options.enableSimd` | Set to `false` to omit the SIMD128 export |
+| `options.enableSimd` | Set to `false` to omit the SIMD128 exports |
 
 : `compileRawDogWasmJit` parameters. {#tbl-wasm-jit-params}
 
@@ -484,9 +567,12 @@ The result has `bytes`, `byteLength`, `simdCompiled`, `compileMicroseconds` and 
 | `lookup(key)` | Unchecked slot. Pass a Number for 32-bit keys or a BigInt for 64-bit keys. |
 | `benchThroughput(queriesPtr, queryCount, rounds)` | Checksum over all queries |
 | `benchLatency(queriesPtr, queryMask, steps)` | Final state of a dependent chain |
+| `indexManySimd128(queriesPtr, queryCount, outPtr)` | Writes one unchecked `u32` slot per `u32` query and returns `queryCount`. Present only when `simdCompiled` is `true`. |
 | `benchThroughputSimd128(queriesPtr, queryCount, rounds)` | The `benchThroughput` checksum, computed four keys at a time. Present only when `simdCompiled` is `true`, which requires 32-bit keys. |
 
 : Exports of a compiled module. {#tbl-wasm-jit-exports}
+
+For `indexManySimd128`, pass byte offsets in the imported memory. Reserve `4 * queryCount` bytes for each array. Use disjoint arrays or pass the same pointer twice to overwrite the queries in place.
 
 Compilation is synchronous. Keep the table allocated while you use the exports. Do not rewind past it or reset the engine.
 

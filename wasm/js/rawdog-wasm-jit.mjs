@@ -3,7 +3,7 @@
 //
 // Dynamic "RawDog WASM" Bytecode Specializer for PerfectHash Chm01 tables.
 //
-// Synthesizes a minimal (~300-750 byte) self-contained WebAssembly binary
+// Synthesizes a specialized WebAssembly binary
 // module in memory per solved table, baking Seed1..Seed5, shift/rotate counts,
 // HashMask / IndexMask / Bank1Elements / Bank2Elements, DownsizeBitmap, and
 // linear-memory TableData + Bank2 byte base offsets directly as WebAssembly
@@ -56,6 +56,7 @@ const OP_LOCAL_TEE = 0x22;
 const OP_I32_LOAD = 0x28;
 const OP_I64_LOAD = 0x29;
 const OP_I32_LOAD16_U = 0x2f;
+const OP_I32_STORE = 0x36;
 const OP_I32_CONST = 0x41;
 const OP_I64_CONST = 0x42;
 const OP_I32_EQZ = 0x45;
@@ -717,11 +718,14 @@ function encodeFunctionBody(localGroups, instructions) {
  * - `benchLatency(queriesPtr, queryMask, steps)` returns the final chain state.
  * - `benchThroughputSimd128(queriesPtr, queryCount, rounds)` returns the same
  *   checksum using four lanes. It exists only for 32-bit keys with SIMD128.
+ * - `indexManySimd128(queriesPtr, queryCount, outPtr)` writes queryCount u32
+ *   slots and returns queryCount. Use disjoint buffers or the same pointer
+ *   for in-place indexing. It exists only for 32-bit keys with SIMD128.
  *
  * @param {object} tableDesc Descriptor from `readTableDescriptor`.
  * @param {WebAssembly.Memory} memory Memory that contains the table.
  * @param {{enableSimd?: boolean}} [options] Set `enableSimd` to false to omit
- *   the SIMD128 export.
+ *   the SIMD128 exports.
  * @returns {{bytes: Uint8Array, byteLength: number, simdCompiled: boolean,
  *   compileMicroseconds: number, exports: WebAssembly.Exports}}
  * @throws {Error} The descriptor is missing or is not a Chm01 table.
@@ -940,9 +944,10 @@ export function compileRawDogWasmJit(tableDesc, memory, options = {}) {
     encodeFunctionBody(fn2Locals, fn2Code),
   ];
 
-  // Function 3 (optional): benchThroughputSimd128(queriesPtr, queryCount, rounds) -> u32
-  if (enableSimd) {
-    // params: 0=ptr, 1=count, 2=rounds
+  // Emit the same four-lane lookup and scalar tail for both SIMD exports.
+  // Select stores or checksum accumulation at compile time.
+  function encodeSimdBody(writeSlots) {
+    // params: 0=ptr, 1=count, 2=outPtr or rounds
     // i32 locals: 3=acc, 4=round, 5=cursorPtr, 6=vecEndPtr, 7=endPtr, 8=key32, 9=scratch32
     // v128 locals: 10=keysVec, 11=v1BytesVec, 12=v2BytesVec, 13=tmpVec, 14=bank1Vec, 15=bank2Vec
     const fn3Code = [];
@@ -971,9 +976,11 @@ export function compileRawDogWasmJit(tableDesc, memory, options = {}) {
       fn3Code.push(OP_LOCAL_SET, 15);
     }
 
-    // Outer round loop
-    fn3Code.push(OP_BLOCK, 0x40, OP_LOOP, 0x40);
-    fn3Code.push(OP_LOCAL_GET, 4, OP_LOCAL_GET, 2, OP_I32_GE_U, OP_BR_IF, 0x01);
+    if (!writeSlots) {
+      // Outer round loop for throughput measurements.
+      fn3Code.push(OP_BLOCK, 0x40, OP_LOOP, 0x40);
+      fn3Code.push(OP_LOCAL_GET, 4, OP_LOCAL_GET, 2, OP_I32_GE_U, OP_BR_IF, 0x01);
+    }
     fn3Code.push(OP_LOCAL_GET, 0, OP_LOCAL_SET, 5);
 
     // 4-wide SIMD128 vector loop
@@ -988,10 +995,28 @@ export function compileRawDogWasmJit(tableDesc, memory, options = {}) {
     emitSimd128VertexByteOffsets(fn3Code, tableDesc, false, 10, 13, 11, 14);
     emitSimd128VertexByteOffsets(fn3Code, tableDesc, true, 10, 13, 12, 15);
 
+    function emitResult(byteOffset) {
+      if (writeSlots) {
+        fn3Code.push(OP_I32_STORE, 0x02, byteOffset);
+      } else {
+        fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 3);
+      }
+    }
+
+    function advanceBuffers(bytes) {
+      if (writeSlots) {
+        fn3Code.push(OP_LOCAL_GET, 2);
+        emitI32Const(fn3Code, bytes);
+        fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 2);
+      }
+      fn3Code.push(OP_LOCAL_GET, 5);
+      emitI32Const(fn3Code, bytes);
+      fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 5, OP_BR, 0x00, OP_END, OP_END);
+    }
+
     // Gather 4 pairs of vertex values using baked immediate base offsets!
     for (let lane = 0; lane < 4; lane++) {
-      fn3Code.push(OP_LOCAL_GET, 3);
-
+      fn3Code.push(OP_LOCAL_GET, writeSlots ? 2 : 3);
       fn3Code.push(OP_LOCAL_GET, 11);
       emitSimdOp(fn3Code, SIMD_I32X4_EXTRACT_LANE);
       fn3Code.push(lane);
@@ -1007,37 +1032,39 @@ export function compileRawDogWasmJit(tableDesc, memory, options = {}) {
         emitI32Const(fn3Code, tableDesc.indexMask >>> 0);
         fn3Code.push(OP_I32_AND);
       }
-      fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 3);
+      emitResult(4 * lane);
     }
-
-    fn3Code.push(OP_LOCAL_GET, 5);
-    emitI32Const(fn3Code, 16);
-    fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 5, OP_BR, 0x00, OP_END, OP_END);
+    advanceBuffers(16);
 
     // Scalar tail loop for remaining (count & 3) keys
     fn3Code.push(OP_BLOCK, 0x40, OP_LOOP, 0x40);
     fn3Code.push(OP_LOCAL_GET, 5, OP_LOCAL_GET, 7, OP_I32_GE_U, OP_BR_IF, 0x01);
     fn3Code.push(OP_LOCAL_GET, 5, OP_I32_LOAD, 0x02, 0x00, OP_LOCAL_SET, 8);
-    fn3Code.push(OP_LOCAL_GET, 3);
+    fn3Code.push(OP_LOCAL_GET, writeSlots ? 2 : 3);
     emitScalarLookupFromDownsized32(
       fn3Code,
       { ...tableDesc, _scratch32Local: 9 },
       8
     );
-    fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 3);
-    fn3Code.push(OP_LOCAL_GET, 5);
-    emitI32Const(fn3Code, 4);
-    fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 5, OP_BR, 0x00, OP_END, OP_END);
+    emitResult(0);
+    advanceBuffers(4);
 
-    fn3Code.push(OP_LOCAL_GET, 3, OP_LOCAL_GET, 4, OP_I32_XOR, OP_LOCAL_SET, 3);
-    fn3Code.push(OP_LOCAL_GET, 4);
-    emitI32Const(fn3Code, 1);
-    fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 4, OP_BR, 0x00, OP_END, OP_END);
-    fn3Code.push(OP_LOCAL_GET, 3);
+    if (writeSlots) {
+      fn3Code.push(OP_LOCAL_GET, 1);
+    } else {
+      fn3Code.push(OP_LOCAL_GET, 3, OP_LOCAL_GET, 4, OP_I32_XOR, OP_LOCAL_SET, 3);
+      fn3Code.push(OP_LOCAL_GET, 4);
+      emitI32Const(fn3Code, 1);
+      fn3Code.push(OP_I32_ADD, OP_LOCAL_SET, 4, OP_BR, 0x00, OP_END, OP_END);
+      fn3Code.push(OP_LOCAL_GET, 3);
+    }
+    return encodeFunctionBody(fn3Locals, fn3Code);
+  }
 
-    funcTypes.push(1);
-    exportsList.push(["benchThroughputSimd128", 3]);
-    encodedBodies.push(encodeFunctionBody(fn3Locals, fn3Code));
+  if (enableSimd) {
+    funcTypes.push(1, 1);
+    exportsList.push(["benchThroughputSimd128", 3], ["indexManySimd128", 4]);
+    encodedBodies.push(encodeSimdBody(false), encodeSimdBody(true));
   }
 
   const funcPayload = [];

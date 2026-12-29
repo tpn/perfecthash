@@ -65,6 +65,7 @@ test("RawDog-WASM Scalar & SIMD128 parity across all 6 hashes and 4 layouts", as
 
   const qCount = 2053; // non-multiple of 4 exercises SIMD128 scalar tail
   const qPtr = E.PhWasmAlloc(qCount * 4, 16);
+  const slotsPtr = E.PhWasmAlloc(qCount * 4, 16);
   assert.equal(E.PhWasmPrepareQueries32(kPtr, n, qCount, 99n, qPtr), 0);
   const outPtr = E.PhWasmAlloc(8, 8);
 
@@ -94,6 +95,14 @@ test("RawDog-WASM Scalar & SIMD128 parity across all 6 hashes and 4 layouts", as
       const sTp = jit.exports.benchThroughputSimd128(qPtr, qCount, 2) >>> 0;
       assert.equal(jTp, cTp, `Scalar throughput mismatch: ${h.name} ${layout.id}`);
       assert.equal(sTp, cTp, `SIMD128 throughput mismatch: ${h.name} ${layout.id}`);
+
+      assert.equal(jit.exports.indexManySimd128(qPtr, qCount, slotsPtr), qCount);
+      const queries = new Uint32Array(mem.buffer, qPtr, qCount);
+      const slots = new Uint32Array(mem.buffer, slotsPtr, qCount);
+      for (let i = 0; i < qCount; i++) {
+        assert.equal(slots[i], E.PhWasmLookup32(descPtr, queries[i]) >>> 0,
+          `SIMD128 slot mismatch: ${h.name} ${layout.id} query ${i}`);
+      }
 
       const cLat = E.PhWasmBenchLatency32(descPtr, qPtr, 1023, 512) >>> 0;
       const jLat = jit.exports.benchLatency(qPtr, 1023, 512) >>> 0;
@@ -220,6 +229,8 @@ test("Full benchmark suite with AOT fixture, baselines, CSV & Markdown export", 
     mode: "both",
   });
 
+  const generic = report.results.find(row => row.id === "generic_wasm_chm01");
+  assert.ok(Number.isFinite(generic.latency.medianNsPerLookup));
   const tierIds = report.results.map((r) => r.id);
   for (const expected of [
     "aot_c_wasm",

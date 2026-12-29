@@ -8,10 +8,11 @@ For ownership, error handling, and safe concurrent queries, use
 The default build compiles the static `online-rawdog-jit` profile from the
 repository in development or the packaged sources on crates.io. It uses the
 built-in RawDog emitter without LLVM, CUDA or a network source download.
-Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain. Supported targets are x86_64 and
-aarch64 on Linux and macOS, and x86_64 MSVC on Windows. On Windows use an
-x64 Developer Command Prompt with the Windows SDK, MASM and the default
-dynamic MSVC runtime.
+Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain. The build accepts
+x86_64 and aarch64 on Linux, macOS and Windows (MSVC). Rust support for
+Windows ARM64 is experimental. On Windows use the matching Developer
+Command Prompt with the Windows SDK and the default dynamic MSVC runtime.
+The x64 build also needs MASM.
 Use a short Cargo target path to avoid Windows path length limits.
 
 To use an existing compatible SDK, use absolute paths and set either
@@ -30,10 +31,10 @@ cannot verify the SDK's behavior.
 
 On Windows, set `PERFECTHASH_STATIC=1` for a static SDK or
 `PERFECTHASH_STATIC=0` for an import library if automatic detection is
-ambiguous. Static SDKs need `PerfectHashAsm.lib` and must use the CRT's
-`__C_specific_handler` and `memset`. For SDKs defining their own versions,
-use the DLL or the bundled build. The latter includes only the page-copy
-and page-fill assembly helpers.
+ambiguous. Static SDKs need `PerfectHashAsm.lib` on x64. Both architectures
+must use the CRT's `__C_specific_handler` and `memset`. For SDKs defining their own versions,
+use the DLL or the bundled build. The bundled x64 build includes only
+the page-copy and page-fill assembly helpers.
 
 Some external SDKs export `scalbn`, `__ieee754_pow` and `__ieee754_sqrt`.
 These can supersede the host math library or cause a duplicate definition

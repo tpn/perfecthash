@@ -6,6 +6,8 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     for name in [
+        "perfecthash_index128",
+        "perfecthash_index128_batch",
         "perfecthash_pilot_aes",
         "perfecthash_cache_skew",
         "perfecthash_large_pages",

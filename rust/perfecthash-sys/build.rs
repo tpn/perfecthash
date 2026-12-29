@@ -649,7 +649,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, capabilities: &[
     let system = static_libs(os);
     if !external {
         let mut libs = vec!["static=PerfectHashRustBundledCore".to_owned()];
-        if windows {
+        if windows && arch == "x86_64" {
             libs.push("static=PerfectHashRustBundledAsm".into());
         }
         libs.extend(system);
@@ -745,7 +745,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, capabilities: &[
         };
         let core = dir.join(filename);
         let mut companions = Vec::new();
-        if import || !windows {
+        if import || !windows || arch != "x86_64" {
             companions.push(None);
         }
         if !import && arch == "x86_64" {
@@ -840,49 +840,15 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, capabilities: &[
     }
 }
 
-fn main() {
-    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    let target = env::var("TARGET").unwrap();
-    assert!(
-        matches!(
-            (os.as_str(), arch.as_str()),
-            ("linux" | "macos", "x86_64" | "aarch64")
-        ) || target == "x86_64-pc-windows-msvc",
-        "Unsupported PerfectHash target: {target}"
-    );
-    if os == "windows" {
-        assert!(
-            !env::var("CARGO_CFG_TARGET_FEATURE")
-                .unwrap_or_default()
-                .split(',')
-                .any(|feature| feature == "crt-static"),
-            "PerfectHash requires the default dynamic MSVC runtime"
-        );
-    }
-    let sdk = sdk(&os, &arch);
-    let external = sdk.is_some();
-    if external && os != "windows" {
-        println!("cargo:warning=Unix CHM requires an SDK with failure-safe pool initialization. Older C++ pools can abort under thread limits. Use the bundled build if unsure.");
-    }
+fn emit_capabilities(header: Option<&str>, external: bool) -> Vec<(&'static str, bool)> {
     println!("cargo:rustc-check-cfg=cfg(perfecthash_bundled)");
     if !external {
         println!("cargo:rustc-cfg=perfecthash_bundled");
     }
-    let (include, dirs) = sdk.unwrap_or_else(|| bundled(&os));
-    let header = include.join(HEADER);
-    watch(&header);
-    let declarations = std::fs::read_to_string(&header)
-        .unwrap_or_else(|error| panic!("Cannot read {}: {error}", header.display()));
-    assert!(
-        declarations.contains("PhOnlineJitLookupExact32")
-            && declarations.contains("PhOnlineJitLookupExact64")
-            && declarations.contains("PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"),
-        "PerfectHash SDK lacks D32 or exact lookup support"
-    );
     // Optional APIs have appeared without changes to the hash ABI. Use
     // the same header decisions for the sys crate, link probe and safe API.
-    let capabilities = [
+    let declarations = header.unwrap_or_default();
+    let capabilities = vec![
         (
             "perfecthash_index128",
             declarations.contains("PhOnlineJitIndex128("),
@@ -929,13 +895,62 @@ fn main() {
             declarations.contains("PhOnlineJitIndex32BatchStreaming("),
         ),
     ];
-    for (name, enabled) in capabilities {
+    for &(name, enabled) in &capabilities {
         println!("cargo:rustc-check-cfg=cfg({name})");
-        if enabled {
+        if header.is_none() || enabled {
             println!("cargo:rustc-cfg={name}");
             println!("cargo::metadata={name}=1");
         }
     }
+    capabilities
+}
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=DOCS_RS");
+    if env::var_os("DOCS_RS").is_some() {
+        // Document every binding, including those gated by SDK header probes.
+        emit_capabilities(None, false);
+        return;
+    }
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let target = env::var("TARGET").unwrap();
+    assert!(
+        matches!(
+            (os.as_str(), arch.as_str()),
+            ("linux" | "macos", "x86_64" | "aarch64")
+        ) || matches!(
+            target.as_str(),
+            "x86_64-pc-windows-msvc" | "aarch64-pc-windows-msvc"
+        ),
+        "Unsupported PerfectHash target: {target}"
+    );
+    if os == "windows" {
+        assert!(
+            !env::var("CARGO_CFG_TARGET_FEATURE")
+                .unwrap_or_default()
+                .split(',')
+                .any(|feature| feature == "crt-static"),
+            "PerfectHash requires the default dynamic MSVC runtime"
+        );
+    }
+    let sdk = sdk(&os, &arch);
+    let external = sdk.is_some();
+    if external && os != "windows" {
+        println!("cargo:warning=Unix CHM requires an SDK with failure-safe pool initialization. Older C++ pools can abort under thread limits. Use the bundled build if unsure.");
+    }
+    let (include, dirs) = sdk.unwrap_or_else(|| bundled(&os));
+    let header = include.join(HEADER);
+    watch(&header);
+    let declarations = std::fs::read_to_string(&header)
+        .unwrap_or_else(|error| panic!("Cannot read {}: {error}", header.display()));
+    assert!(
+        declarations.contains("PhOnlineJitLookupExact32")
+            && declarations.contains("PhOnlineJitLookupExact64")
+            && declarations.contains("PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"),
+        "PerfectHash SDK lacks D32 or exact lookup support"
+    );
+    let capabilities = emit_capabilities(Some(&declarations), external);
     println!(
         "cargo:rustc-env=PERFECTHASH_HEADER_DIR={}",
         include.display()

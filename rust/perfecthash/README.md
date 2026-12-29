@@ -1,8 +1,10 @@
 # perfecthash
 
 Build an immutable perfect hash table at runtime and query it from multiple
-threads. The default builder compiles a bipartite Chm01 table with RawDog JIT
-and requests a logical batch width of 16.
+threads. Version 0.1.0 targets PerfectHash SDK 1.0.0. The default Chm01
+builder uses XorShiftMultiplyRX, FastRange and RawDog JIT with a requested
+logical batch width of 16. Use `.fast_range(false)` or `.bipartite(true)`
+for power-of-two banks.
 
 ```rust
 use perfecthash::{Context, MISS};
@@ -28,7 +30,9 @@ as indexing. Slots are dense and may differ from input positions.
 
 Chm01 accepts all six curated hash functions and supports `u64` sets that
 can downsize to 32 bits. CompactPilot supports full-width `u64` keys and
-uses its own bucket hash for all six public hash IDs.
+uses its own bucket hash for all six public hash IDs. Both support
+`Table128` for `u128` keys with the bundled SDK. Chm01 projects these keys
+to 32 bits and CompactPilot normally projects them to 64 bits.
 
 ```rust
 use perfecthash::{Context, TableMode};
@@ -49,9 +53,13 @@ Use `vector_width()` and `backend()` on the table to inspect the compiler's
 selection. Logical width can span multiple instructions. The native compiler
 may reduce it unless you set `CompileFlags::STRICT_VECTOR_WIDTH`.
 
-Construction requires distinct keys. It stores packed verification entries
-in slot order (8 bytes per u32 or 16 per u64). The table owns the entries,
-JIT code and a reference to the native context. The input and the original
+Construction requires distinct keys. By default Rust stores verification
+entries in slot order (8 bytes per `u32` or 16 per `u64`). For known members
+only, use `.exact(false)` to skip that allocation. Then `is_exact()` returns
+false and membership checks return `Error::ExactLookupDisabled`. Native
+128-bit tables always keep the full keys, with no extra Rust copy.
+
+The table owns any entries, JIT code and a reference to the native context. The input and the original
 context can go out of scope. Native construction and teardown are serialized.
 Chm01 uses one solver to avoid races on shared graph state. Bundled
 CompactPilot supports parallel builds with a configurable worker cap.
@@ -64,7 +72,7 @@ require no locking or allocation in Rust.
 
 Install Rust 1.85+ and CMake 3.20+ with C/C++ build tools. The bundled build needs neither
 LLVM nor CUDA. Linux and macOS support x86_64 and aarch64. Windows uses
-x64 MSVC and the Windows SDK. See
+MSVC and the Windows SDK. Windows ARM64 support is experimental. See
 [perfecthash-sys](https://crates.io/crates/perfecthash-sys) for SDK overrides.
 For Chm01 an external Unix SDK must handle worker creation failures
 without throwing or aborting. SDKs with the original C++ pool can abort
