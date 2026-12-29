@@ -64,6 +64,7 @@
   let activeImageSeq = 0;
   let lastWheelZoomAt = 0;
   let wheelDeltaAccum = 0;
+  let inertSiblings = [];
   let dragState = null;
   let backdropPressed = false;
 
@@ -563,6 +564,23 @@
     }
   }
 
+  function setBackgroundInert(makeInert) {
+    if (makeInert) {
+      for (const child of Array.from(document.body.children)) {
+        if (child === overlay) continue;
+        if (!child.inert) {
+          child.inert = true;
+          inertSiblings.push(child);
+        }
+      }
+    } else {
+      while (inertSiblings.length) {
+        const el = inertSiblings.pop();
+        if (el) el.inert = false;
+      }
+    }
+  }
+
   function trapFocus(ev) {
     if (ev.key !== "Tab" || !overlay || overlay.hidden) return;
     const focusables = Array.from(
@@ -573,10 +591,14 @@
     if (!focusables.length) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    if (ev.shiftKey && document.activeElement === first) {
+    const active = document.activeElement;
+    if (!overlay.contains(active) || active === overlay || !focusables.includes(active)) {
+      ev.preventDefault();
+      (ev.shiftKey ? last : first).focus();
+    } else if (ev.shiftKey && active === first) {
       ev.preventDefault();
       last.focus();
-    } else if (!ev.shiftKey && document.activeElement === last) {
+    } else if (!ev.shiftKey && active === last) {
       ev.preventDefault();
       first.focus();
     }
@@ -988,6 +1010,7 @@
 
     const el = ensureOverlay();
     el.hidden = false;
+    setBackgroundInert(true);
     document.documentElement.classList.add("ph-lightbox-open");
     if (startFullscreen) {
       requestOverlayFullscreen();
@@ -1010,6 +1033,7 @@
     }
     maximizedFallback = false;
     overlay.hidden = true;
+    setBackgroundInert(false);
     overlay.classList.remove("is-fullscreen", "is-zoomed");
     document.documentElement.classList.remove("ph-lightbox-open");
     zoomMode = "fit";
