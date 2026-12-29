@@ -121,7 +121,7 @@ foreach(perfecthash_export_target ${PERFECTHASH_EXPORT_TARGETS})
         if(ph_type STREQUAL "STATIC_LIBRARY" AND
            NOT perfecthash_export_target STREQUAL "PerfectHashAsm")
             target_link_options("${perfecthash_export_target}" INTERFACE
-                "$<$<LINK_LANGUAGE:C,CXX>:${PERFECTHASH_COVERAGE_FLAGS}>")
+                "${PERFECTHASH_COVERAGE_LINK_FLAGS}")
         endif()
     endif()
 endforeach()

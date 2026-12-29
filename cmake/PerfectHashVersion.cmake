@@ -1,5 +1,9 @@
 include_guard(GLOBAL)
 
+if(POLICY CMP0174)
+    cmake_policy(SET CMP0174 NEW)
+endif()
+
 # Keep project() numeric. The resource and package strings retain the RC.
 function(perfecthash_normalize_version INPUT_VERSION OUT_VERSION)
     cmake_parse_arguments(PARSE_ARGV 2 PH "" "OUT_SEMVER;OUT_RELEASE_VERSION;OUT_IS_PRERELEASE" "")
@@ -48,15 +52,12 @@ function(perfecthash_resolve_version)
         OUT_GIT_SHA
         OUT_GIT_DIRTY
     )
-    if(POLICY CMP0174)
-        cmake_policy(SET CMP0174 NEW)
-    endif()
     cmake_parse_arguments(PARSE_ARGV 0 PH "" "${one_value_args}" "")
 
     if(NOT PH_SOURCE_DIR)
         set(PH_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
-    if(NOT DEFINED PH_FALLBACK_VERSION)
+    if("${PH_FALLBACK_VERSION}" STREQUAL "")
         set(PH_FALLBACK_VERSION "0.0.0")
     endif()
 

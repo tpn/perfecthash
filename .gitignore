@@ -28,6 +28,7 @@ output
 ctags.exe
 /out/
 /.worktrees/
+/src/PerfectHash/PerfectHashErrorsTEMP.BIN
 build
 build-*
 !scripts/build-pgo.py

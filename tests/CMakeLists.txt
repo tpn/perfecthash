@@ -91,6 +91,12 @@ if(TARGET PerfectHashCudaAlgebraic)
     set_target_properties(perfecthash_cuda_algebraic_bench PROPERTIES
         CUDA_RUNTIME_LIBRARY Shared
         CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+    if(PERFECTHASH_ENABLE_COVERAGE)
+        # Link the instrumented C archive with the matching host runtime,
+        # even when the CUDA toolkit defaults to a different host compiler.
+        set_target_properties(perfecthash_cuda_algebraic perfecthash_cuda_algebraic_bench
+            PROPERTIES LINKER_LANGUAGE CXX)
+    endif()
     add_test(NAME perfecthash.cuda.algebraic_bench
              COMMAND perfecthash_cuda_algebraic_bench 20003 2 200007)
     set_tests_properties(perfecthash.cuda.algebraic_bench PROPERTIES

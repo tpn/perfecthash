@@ -77,6 +77,12 @@ if(PERFECTHASH_ARCH_X86_64)
     add_subdirectory(PerfectHashAsm)
 endif()
 add_subdirectory(PerfectHash)
+if(MSVC)
+    # The DLL's SEH trampoline has no destination until RtlInitialize.
+    # A static client must use its own CRT even before opening a context.
+    target_compile_definitions(PerfectHashOnlineCoreStatic PRIVATE
+        __C_specific_handler=PerfectHashCoreSpecificHandler)
+endif()
 perfecthash_add_sdk_subdirectory(PhString)
 perfecthash_add_sdk_subdirectory(PhDict)
 # The bundled Rust core stages only a subset of the SDK sources.
@@ -85,6 +91,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashAlgebraic/CMakeLists.txt")
 endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/PhTelemetry/CMakeLists.txt")
     perfecthash_add_sdk_subdirectory(PhTelemetry)
+    # The indirect-call shim defines the same hooks as Clang's compiler-rt.
+    if(TARGET PerfectHashIcallPgo AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+        set_property(TARGET PerfectHashIcallPgo PROPERTY PERFECTHASH_SKIP_COVERAGE ON)
+    endif()
 endif()
 perfecthash_native_arch_option(ph_sdk_arch)
 if(ph_sdk_arch)

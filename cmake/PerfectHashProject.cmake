@@ -56,19 +56,22 @@ if(PERFECTHASH_ENABLE_COVERAGE)
     endif()
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         set(PERFECTHASH_COVERAGE_FLAGS --coverage)
-        set(_ph_instrument ${PERFECTHASH_COVERAGE_FLAGS})
+        set(PERFECTHASH_COVERAGE_LINK_FLAGS
+            "$<$<LINK_LANGUAGE:CUDA>:$<HOST_LINK:--coverage>>")
     elseif(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
            AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
         set(PERFECTHASH_COVERAGE_FLAGS -fprofile-instr-generate -fcoverage-mapping)
-        # The indirect-call shim defines the very same hooks as compiler-rt.
-        set(_ph_instrument
-            "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,PerfectHashIcallPgo>>:${PERFECTHASH_COVERAGE_FLAGS}>")
+        set(PERFECTHASH_COVERAGE_LINK_FLAGS "")
     else()
         message(FATAL_ERROR
             "PerfectHash coverage requires GCC or non-MSVC Clang/AppleClang for C and C++.")
     endif()
-    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:${_ph_instrument}>")
-    add_link_options("$<$<LINK_LANGUAGE:C,CXX>:${_ph_instrument}>")
+    set(_ph_skip_coverage "$<BOOL:$<TARGET_PROPERTY:PERFECTHASH_SKIP_COVERAGE>>")
+    add_compile_options(
+        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${_ph_skip_coverage}>>:${PERFECTHASH_COVERAGE_FLAGS}>")
+    list(APPEND PERFECTHASH_COVERAGE_LINK_FLAGS
+        "$<$<LINK_LANGUAGE:C,CXX>:${PERFECTHASH_COVERAGE_FLAGS}>")
+    add_link_options("$<$<NOT:${_ph_skip_coverage}>:${PERFECTHASH_COVERAGE_LINK_FLAGS}>")
 endif()
 
 if(PERFECTHASH_ENABLE_PGO_GENERATE AND PERFECTHASH_ENABLE_PGO_USE)
