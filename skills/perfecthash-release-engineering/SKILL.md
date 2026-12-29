@@ -1,6 +1,6 @@
 ---
 name: perfecthash-release-engineering
-description: Cut, validate, publish, or document PerfectHash releases. Use when working on `CITATION.cff`, `scripts/save_software_heritage.py`, `ci/cut-release.sh`, `.github/workflows/release.yml`, `docs/release-process.md`, `ci/README.md`, `RELEASE-NOTES.md`, or `agents/RELEASE-ENGINEERING-*`, or when the user asks to prepare a release tag, dry-run a release, audit release automation, or update release-process documentation.
+description: Cut, validate, publish, or document PerfectHash releases. Use when working on `CITATION.cff`, `scripts/save_software_heritage.py`, `ci/cut-release.sh`, `.github/workflows/release.yml`, `docs/release-process.md`, `ci/README.md`, or `RELEASE-NOTES.md`, or when the user asks to prepare a release tag, dry-run a release, audit release automation, or update release-process documentation.
 ---
 
 # PerfectHash Release Engineering
@@ -20,9 +20,6 @@ Primary repo files:
 - `docs/release-process.md`
 - `ci/README.md`
 - `RELEASE-NOTES.md`
-- `agents/RELEASE-ENGINEERING-NOTES.md`
-- `agents/RELEASE-ENGINEERING-TODO.md`
-- `agents/RELEASE-ENGINEERING-LOG.md`
 
 ## Release Workflow
 
@@ -78,7 +75,6 @@ ci/cut-release.sh --version X.Y.Z --push
      Validate the update with `cffconvert --validate`. Leave the tag intact.
    - The README example is pinned to an archived release. When choosing a
      newer example, update its version, year, link and SWHID together.
-8. Record significant release-engineering changes in `agents/RELEASE-ENGINEERING-LOG.md` and keep `agents/RELEASE-ENGINEERING-TODO.md` synchronized.
 
 ## Guardrails
 
@@ -125,7 +121,6 @@ python scripts/build-python-release.py \
 ## Documentation Rules
 
 - Update `RELEASE-NOTES.md` for any shipped release-behavior, CI/CD, packaging, or artifact-layout changes.
-- Keep `agents/RELEASE-ENGINEERING-NOTES.md`, `agents/RELEASE-ENGINEERING-TODO.md`, and `agents/RELEASE-ENGINEERING-LOG.md` aligned with completed work.
 - Keep examples in docs consistent with current profile names:
   - `full`
   - `online-rawdog-jit`

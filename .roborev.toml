@@ -21,7 +21,7 @@ invariant breaks, missing targeted tests, and docs drift in the touched scope.
 Prefer user-visible issues over style nits.
 
 High-priority areas:
-- `src/PerfectHash/**`, `include/PerfectHash.h`, and CLI behavior in `src/*Exe/**`
+- `src/PerfectHash/**`, `include/PerfectHash/PerfectHash.h`, and CLI behavior in `src/*Exe/**`
 - generated-file pipeline changes in `src/PerfectHash/PerfectHashFileWork.h`,
   `src/PerfectHash/Chm01FileWork*.c`, and `src/PerfectHash/Chm01FileWork.h`
 - Python package/tests in `python/perfecthash/**` and `python/tests/**`
@@ -33,7 +33,7 @@ intact, streams remain adjacent to their owning files, VC project entries stay
 contiguous, and context file entries stay contiguous.
 
 When hash selection changes are touched, verify the curated good-hash set in
-`include/PerfectHash.h` and any downstream outputs remain aligned.
+`include/PerfectHash/PerfectHash.h` and any downstream outputs remain aligned.
 
 Avoid broad repo-wide cleanup asks unless the diff itself requires them.
 """

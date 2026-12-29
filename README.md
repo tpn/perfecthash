@@ -649,9 +649,9 @@ for the sizing rules, page limits and prefetch behavior, and
 
 ### Usage
 
-The usage options are almost identical for both programs.  If you run either one
-without arguments, it will print detailed usage instructions, also available
-[here](https://github.com/tpn/perfecthash/blob/main/USAGE.txt).
+Run either program without arguments to print its usage. The
+[CLI flags guide](https://perfecthash.trent.me/api/cli-flags.html) explains
+which options you can combine.
 
 The main usage follows:
 
@@ -680,11 +680,11 @@ cd c:\src\perfecthash\src
 x64\Release\PerfectHashCreate.exe c:\src\perfecthash\keys\HologramWorld-31016.keys c:\Temp\ph.out Chm01 MultiplyShiftR And 0 --Compile
 ```
 
-On Linux this would look like:
-```
+On Linux, run the installed command from the repository root.
+
+```sh
 mkdir -p ~/tmp/ph.out
-cd ~/src/perfecthash/src
-time ../x64/Release/PerfectHashCreateExe $HOME/src/perfecthash-keys/sys32/HologramWorld-31016.keys ~/tmp/ph.out Chm01 MultiplyShiftR And 0 --DisableCsvOutputFile
+time PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" ~/tmp/ph.out Chm01 MultiplyShiftR And 0 --DisableCsvOutputFile
 ```
 
 The solver chooses the vertex count once. Use `--TableElements=<V>` to
@@ -693,7 +693,7 @@ search. If the CSV reports `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`, try
 `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX` at the same size.
 For a ranked Chm01 search, replace the first-solution limit with
 `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
-See the [CLI reference](USAGE.txt) for layout constraints.
+See the [CLI reference](https://perfecthash.trent.me/api/cli-flags.html#sec-flags-layout) for layout constraints.
 
 Example console output follows.
 ```

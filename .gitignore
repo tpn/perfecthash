@@ -22,7 +22,6 @@ Testing
 *.pgd
 .idea
 .cache
-*.dgml
 output
 *-test.bat
 *.aps

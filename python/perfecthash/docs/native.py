@@ -201,7 +201,6 @@ def flags(root: Path) -> list[Record]:
         if m["SymbolicName"]
         in {"PH_MSG_PERFECT_HASH_USAGE", "PH_MSG_PERFECT_HASH_USAGE_CONTINUED_1"}
     }
-    texts["USAGE.txt"] = (root / "USAGE.txt").read_text(encoding="utf-8")
     for origin, usage in texts.items():
         for name, synopsis, description in _usage(usage):
             item = flag(name, "")

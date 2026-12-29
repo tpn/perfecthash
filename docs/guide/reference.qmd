@@ -5,7 +5,7 @@ This page is a one-screen summary of the flags, online flag bits, progress marke
 | You need | Go to |
 |---|---|
 | When to use each command-line flag, when not to, and which combinations are valid | [CLI and Create Flags Guide](api/cli-flags.qmd) |
-| A searchable table of all 157 flags and parameters | [Flag finder](api/cli-flags.qmd#sec-flags-finder) |
+| A searchable table of flags and parameters | [Flag finder](api/cli-flags.qmd#sec-flags-finder) |
 | The meaning of an `HRESULT` such as `0xE0040211`, with a cause and a fix | [Status and Error Codes](api/errors.qmd) |
 | Every `PH_S_*`, `PH_I_*` and `PH_E_*` symbol with a durable anchor | [Error code catalog](api/errors.qmd#sec-errors-catalog) |
 | C, C++, Python, Rust and WebAssembly interfaces | [API Reference](api/index.qmd) |
@@ -73,7 +73,7 @@ Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts` and `--
 
 The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in `LUTRAM_MAX_ELEMENTS` (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.
 
-For the in-source text of every flag, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt). To assemble a command interactively, use the [CLI Flag Builder](https://perfecthash.trent.me/create/).
+Run `PerfectHashCreate` without arguments to read the built-in help. To assemble a command interactively, use the [CLI Flag Builder](https://perfecthash.trent.me/create/).
 
 ## Online C/C++ flags (`PerfectHashOnlineJit.h`) {#online-cc-flags-perfecthashonlinejit.h}
 
@@ -132,7 +132,7 @@ Without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate` print one st
 | `x` | The first-winner attempt budget was used up with no solution. See `t` for a timeout. |
 | `F` | A fixed or bounded attempt budget ended with no solution. |
 | `t` | `--MaxSolveTimeInSeconds` expired before a solution was found. |
-| `*`, `!`, `L` | Not every worker could allocate its graph (`*`), an allocation failed (`!`), or `--MonitorLowMemory` stopped the table (`L`). |
+| `*`, `!`, `L` | No worker could allocate its graph (`*`), an allocation failed (`!`), or `--MonitorLowMemory` stopped the table (`L`). |
 | `V` | The graph solved, and the values array for the post-create test could not be allocated. Pass `--SkipTestAfterCreate`. |
 | `T` | Reserved for a table element count that is too large. No current code path prints it. |
 | `S` | A shutdown event was received. |
@@ -173,14 +173,16 @@ Link to any code by symbol or by lowercase hexadecimal value: [`api/errors.qmd#P
 
 ## Engineering notes in `docs/` {#deep-dive-engineering-notes-in-docs}
 
-The [Developer Guide](dev/index.qmd) is the maintained description of the internals. The standalone notes below record design decisions and benchmark methodology.
+Start with the [architecture overview](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md) to locate a component, then follow the [Developer Guide](dev/index.qmd) through its implementation. The following notes cover solver design and benchmarks.
 
-- [`ARCHITECTURE.md`](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md): component layout across `src/PerfectHash`, `src/PerfectHashCuda`, `src/CompiledPerfectHashTable` and `python/`.
 - [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md): asymmetric FastRange sizing under the ratio product and DTLB reach constraints, the 33 cache line skew, and cold-leg-first benchmarks.
 - [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs` and `--CuAttemptShard=R,W` semantics.
 - [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): deterministic `--FindBestGraph` GPU sector and device endpoint-locality experiments on `Chm01` and `Chm02`.
 - [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): fixed-attempt throughput benchmarking methodology.
 - [`docs/cuda-decompression.md`](https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md): compressed GPU table container checkpoints and verified device block decompression.
+
+For generated tables, bindings and distribution, see these notes.
+
 - [`docs/phdict.md`](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md): the persistent memory-mapped integer dictionary format and its C and C++ usage.
 - [`docs/systemverilog-synthesis.md`](https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md): synthesizable SystemVerilog tables for `Chm01`, asymmetric banks, LUT6, reloadable block RAM and CompactPilot.
 - [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): design notes on the `ph` CLI and the `perfecthash` Python package.

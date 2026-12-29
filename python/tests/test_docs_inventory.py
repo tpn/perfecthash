@@ -173,7 +173,6 @@ def test_flag_aliases_and_reserved_slots(catalog: dict[str, Any]) -> None:
         "CONTEXT_TABLE_CREATE_FLAGS",
     }
     assert "large pages" in flags["TryLargePagesForKeysData"]["description"]
-    assert "USAGE.txt" in flags["Jit"]["usage_sources"]
     assert "PH_MSG_PERFECT_HASH_USAGE_CONTINUED_1" in flags["Jit"]["usage_sources"]
     assert "PH_MSG_PERFECT_HASH_USAGE" in flags["Bipartite"]["usage_sources"]
     assert not any(name.startswith(("Unused", "Reserved")) for name in flags)

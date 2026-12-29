@@ -8,7 +8,7 @@ inspect the `.so` to compare with RawDog assembly (useful for AVX2/AVX-512).
 1) Run the create exe to generate a project:
 
 ```bash
-./build/bin/Release/PerfectHashCreateExe \
+./build/bin/Release/PerfectHashCreate \
   keys/HologramWorld-31016.keys /tmp/ph-out \
   Chm01 Mulshrolate2RX And 1 --Quiet
 ```
