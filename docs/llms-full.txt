@@ -2505,7 +2505,7 @@ The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scr
 | In-process native tables | `perfecthash.build_table`, `BuildTableOptions`, `ph build-online` | Solves `chm01` or `pilot_mphf` ([CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}) tables in memory and runs scalar or zero-copy batch queries. |
 | Configuration advisor & WASM | `advise_configuration`, `pack_wasm_bundle`, `ph advise`, `ph wasm` | Recommends algorithms and layouts from workload descriptions and packs `.phwasm1` bundles. |
 | Offline codegen wrappers | `CreateRequest`, `BulkCreateRequest`, `ph create`, `ph bulk-create` | Validates native solver options and drives `PerfectHashCreate` and `PerfectHashBulkCreate`. |
-| Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
+| Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 (`ph scope studio` process/`.pdb` picker + live Windows x64 function hook toggles) and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
 
 : Four tracks in the `perfecthash` Python package. Full symbol reference: [Python API Reference](https://perfecthash.trent.me/api/python.html#sec-api-python). {#tbl-python-guide-tracks}
 
@@ -2658,6 +2658,10 @@ ph bulk-create "$PWD/keys" "$PWD/out" \
 ## `ph scope` & `ph bolt`
 
 ```bash
+# Open Scope Studio in the browser to pick a process, associate .pdb files,
+# and toggle Windows x64 live function hook counter/RDTSC modes at run time
+PYTHON_GIL=0 ph scope studio --port 8765 --require-nogil
+
 # Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2
 python3.14t -X gil=0 -m perfecthash scope run \
   --mode auto --both --require-nogil --save run.phscope -- ./my_app
@@ -2679,7 +2683,7 @@ When resolving `PerfectHashOnlineCore`, `PerfectHashCreate`, or `PerfectHashBulk
 4. Active Python or Conda environment prefixes (`sys.prefix`, `CONDA_PREFIX`).
 5. Source-checkout build trees (`build*/lib`, `build*/bin`, `build/`; Windows also checks `src/x64/Release`).
 
-`perfecthash._telemetry` (`find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_library_dirs()` / `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.
+`perfecthash._telemetry` (`find_telemetry_library_path`, `find_win_hook_agent_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, `PerfectHashHookAgent.dll` (Windows x64), the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_binary_dirs()`, `installed_library_dirs()`, and `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.
 
 ---
 
@@ -2990,7 +2994,7 @@ Serializes the `CompactPilot` descriptor, `Remap[] + Pilots[]` byte image, and s
 
 | Workflow | Command entry point | Outcome |
 |:---|:---|:---|
-| Live waterfall & hitch diff | `ph scope {run,attach,view,diff,summary}` | Streams `.phscope` v1 `72`-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (`--both`), isolating 60-epoch EMA hitch spikes and `4 KiB` virtual page scatter. |
+| Live waterfall, Scope Studio & Windows x64 live hooks | `ph scope {studio,run,attach,view,diff,summary}` | Streams `.phscope` v1 `72`-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (`--both`), associates Windows `RSDS` `.pdb` symbols (`MSVC /Gy /ORDER`), toggles `Interlocked` / `TEB-Striped` / `Ring + SIMD` and SEH-safe `Entry + Exit RDTSC` detours live without recompiling, and isolates 60-epoch EMA hitch spikes and `4 KiB` virtual page scatter. |
 | Fast LLVM BOLT conversion | `ph bolt {fdata,optimize,verify}` | Folds in-image Linux `perf.data` LBR edges in parallel (`7.12x-7.16x` faster and `2.05x` lower peak RSS than LLVM 19.1.7 `perf2bolt`) and drives `llvm-bolt -infer-fall-throughs`. |
 | Phase-packed linker ordering | `ph bolt order --strategy temporal-phase` | Clusters co-active `10 ms` phases for `ld.lld --symbol-ordering-file`, GNU `gold`, and MSVC `/Gy /ORDER`, collapsing `65,536`-function Linux `iTLB` load misses from `29.17M` to `4,258`. |
 | Clang indirect-call PGO folding | `ph bolt {icall-ldflags,icall-run}` | Accumulates `-fprofile-generate` virtual call targets per thread via `libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c` (`2.67x` faster 32-thread atomic training with byte-identical `-fprofile-use` promotions). |
@@ -7970,13 +7974,16 @@ With `SORT_KEYS` the same program would need `Names` rearranged into ascending o
 
 # C API: `PhTelemetry.h` and `.phscope` v1 {#sec-api-c-telemetry}
 
-`include/PerfectHash/PhTelemetry.h` indexes function entry addresses with [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, aggregates multi-threaded virtual-address streams into $N$-buffered fixed-period epochs, ingests Linux hardware branch captures, and reads or writes zero-copy `.phscope` v1 [memory-mapped]{.ph-term-tip data-ph-tip="mmap-sidecar"} execution traces. It backs the [`ph scope` and `ph bolt`](https://perfecthash.trent.me/scope-and-bolt.html#sec-scope-and-bolt) workflows and the Python `perfecthash._telemetry` bridge.
+`include/PerfectHash/PhTelemetry.h` indexes function entry addresses with [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, aggregates multi-threaded virtual-address streams into $N$-buffered fixed-period epochs, plans x64 prologue detours and relocates RIP-relative instructions, resolves Windows PE32+ `RSDS` `.pdb` symbols, drives `PerfectHashHookAgent.dll` live x64 function hooks, ingests Linux hardware branch captures, and reads or writes zero-copy `.phscope` v1 [memory-mapped]{.ph-term-tip data-ph-tip="mmap-sidecar"} execution traces. It backs the [`ph scope` and `ph bolt`](https://perfecthash.trent.me/scope-and-bolt.html#sec-scope-and-bolt) workflows and the Python `perfecthash._telemetry` bridge.
 
 | Capability | Primary calls | Target | Supported OSes |
 |:---|:---|:---|:---|
 | Map function entry VAs to ordinals `0..N-1` (with Build-ID `.phtbl` cache) and resolve interior PCs | [`PhTelemetryCreateIndex64`](#sec-telemetry-index-create), [`PhTelemetryOpenOrCreateCachedIndex64`](#sec-telemetry-index-create), [`PhTelemetryLookupBatch64`](#sec-telemetry-index-lookup), [`PhTelemetryResolveContainingFunction64`](#sec-telemetry-index-lookup) | `PerfectHash::PhTelemetry` (`PerfectHashTelemetry`) | Linux, Windows, macOS |
 | Collect concurrent per-thread VA streams into $N$-buffered epochs and rank 60-epoch EMA spikes | [`PhTelemetrySessionCreate`](#sec-telemetry-session-create), [`PhTelemetrySessionPushBatch64`](#sec-telemetry-session-push), [`PhTelemetrySessionRotateEpoch`](#sec-telemetry-session-rotate), [`PhTelemetrySessionPollEpoch`](#sec-telemetry-session-poll), [`PhTelemetryGetEpochTopSpikes`](#sec-telemetry-session-spikes) | `PerfectHash::PhTelemetry` | Cross-platform (POSIX & Win64) |
 | Read and write `.phscope` v1 binary trace files (`DENSE_U32` or `SPARSE_ORD_COUNT_U32`) | [`PhTelemetryWriteScopeFile`](#sec-telemetry-scope-io), [`PhTelemetrySessionWriteScopeFile`](#sec-telemetry-session-write), [`PhTelemetryReadScopeFile`](#sec-telemetry-scope-io), [`PhTelemetryCloseScopeFile`](#sec-telemetry-scope-io) | `PerfectHashTelemetry` | All desktop targets |
+| Decode x64 prologues, check hotpatch pre-pads, and relocate RIP-relative or branch prefixes | [`PhTelemetryPlanX64PrologueHook`](#sec-telemetry-x64-planner) | `PerfectHash::PhTelemetry` | Linux, Windows, macOS |
+| Enumerate Windows processes, inspect PE32+ `RSDS` metadata, and resolve `.pdb` / `.pdata` symbols | [`PhTelemetryEnumProcesses`](#sec-telemetry-win-pdb), [`PhTelemetryInspectPeDebugInfo`](#sec-telemetry-win-pdb), [`PhTelemetryResolveModuleSymbolsWin`](#sec-telemetry-win-pdb) | `PerfectHash::PhTelemetry` | Windows (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
+| Attach in-process Windows x64 live detours, toggle counter/RDTSC modes, poll epochs, and detach | [`PhTelemetryStartWinLiveHookCapture`](#sec-telemetry-win-live-hook), [`PhTelemetrySetWinLiveHookConfig`](#sec-telemetry-win-live-hook), [`PhTelemetryPollWinLiveHookCapture`](#sec-telemetry-win-live-hook), [`PhTelemetryReadWinLiveHookDurations`](#sec-telemetry-win-live-hook), [`PhTelemetryStopWinLiveHookCapture`](#sec-telemetry-win-live-hook) | `PerfectHashTelemetry` + `PerfectHashHookAgent.dll` | Windows x64 (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
 | Sample live Linux `perf_event_open` rings or ingest uncompressed `PERFILE2` `perf.data` in parallel | [`PhTelemetryStartLinuxPerfCapture`](#sec-telemetry-perf-live), [`PhTelemetryPollLinuxPerfCapture`](#sec-telemetry-perf-live), [`PhTelemetryIngestPerfDataFile`](#sec-telemetry-perf-ingest) | `PerfectHash::PhTelemetry` | Linux (`PH_TELEMETRY_NOT_IMPLEMENTED` elsewhere) |
 | Count exact `-finstrument-functions` entries or fold Clang `-fprofile-generate` indirect calls | [`PhHookRecordEntry`](#sec-telemetry-hook-shim), [`PhIcallPgoFlush`](#sec-telemetry-icall-shim), [`PhIcallPgoFoldCount`](#sec-telemetry-icall-shim) | `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c` | Linux ELF64 |
 
@@ -7990,11 +7997,11 @@ Like [`PhDict.h`](https://perfecthash.trent.me/api/c-dict-and-string.html#sec-ph
 |:---|---:|:---|:---|
 | `PH_TELEMETRY_SUCCESS` | `0` | Operation succeeded. | Normal return |
 | `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), `Workers > 64`, or insufficient output capacity. | `ValueError` |
-| `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, or ELF64 image. | `ValueError` |
-| `PH_TELEMETRY_NO_MEMORY` | `-3` | Heap or thread-local storage allocation failed. | `MemoryError` |
-| `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, or `perf_event_open` failed (`errno` preserved on Linux perf startup). | `OSError` |
+| `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, ELF64, or PE32+ image, or missing `PhWinHookAgentAttach` export. | `ValueError` |
+| `PH_TELEMETRY_NO_MEMORY` | `-3` | Heap, `VirtualAlloc`, or thread-local storage allocation failed. | `MemoryError` |
+| `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing host AVX2 or access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
 | `PH_TELEMETRY_BUILD_FAILED` | `-5` | `CompactPilot` solve or ordinal verification failed. | `RuntimeError` |
-| `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | Linux perf routine called on a non-Linux OS, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
+| `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | OS- or architecture-specific routine called on an unsupported build, `ENTRY_EXIT` timing requested at attach or via `PhTelemetrySetWinLiveHookConfig` when user-mode hardware-enforced shadow stacks are enabled, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
 | `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
 | `PH_TELEMETRY_NO_EPOCH` | `-8` | Requested zero-based epoch index has not retired yet. | `None` from `poll_epoch()`, or `IndexError` |
 | `PH_TELEMETRY_INVALID_ORDINAL` | `UINT32_MAX` | Sentinel returned when an address does not match an indexed function. | `INVALID_ORDINAL` (`0xFFFFFFFF`) |
@@ -8006,10 +8013,12 @@ Like [`PhDict.h`](https://perfecthash.trent.me/api/c-dict-and-string.html#sec-ph
 | Macro | Value | Role |
 |:---|---:|:---|
 | `PH_SCOPE_FLAG_LBR_SAMPLED` | `1u` (`1 << 0`) | `PH_SCOPE_HEADER.Flags`: hardware Last Branch Record sampling. |
-| `PH_SCOPE_FLAG_EXACT_HOOK` | `2u` (`1 << 1`) | `PH_SCOPE_HEADER.Flags`: exact compiler entry instrumentation (`libPerfectHashHookShim.so`). |
+| `PH_SCOPE_FLAG_EXACT_HOOK` | `2u` (`1 << 1`) | `PH_SCOPE_HEADER.Flags`: exact function-entry hooks (Linux `libPerfectHashHookShim.so` or Windows `PerfectHashHookAgent.dll` live detours). |
 | `PH_SCOPE_FLAG_PMU_IP_SAMPLED` | `4u` (`1 << 2`) | `PH_SCOPE_HEADER.Flags`: PMU instruction-pointer sampling without branch stacks. |
 | `PH_SCOPE_FLAG_MULTI_MODULE_64` | `8u` (`1 << 3`) | `PH_SCOPE_HEADER.Flags`: function table spans multiple modules (`NumberOfModules > 1`). |
 | `PH_SCOPE_FLAG_SYNTHETIC` | `16u` (`1 << 4`) | `PH_SCOPE_HEADER.Flags`: synthetic or fixture-generated trace. |
+| `PH_SCOPE_FLAG_PSS_SAMPLED` | `32u` (`1 << 5`) | `PH_SCOPE_HEADER.Flags`: Windows native thread-context snapshot sampling. |
+| `PH_SCOPE_FLAG_DURATION_RDTSC` | `64u` (`1 << 6`) | `PH_SCOPE_HEADER.Flags`: `entry_exit` `RDTSC` duration timing was enabled during a Windows live hook capture (cumulative duration tables are queried live via `PhTelemetryReadWinLiveHookDurations` rather than stored in `.phscope` v1). |
 | `PH_SCOPE_ENCODING_DENSE_U32` | `0u` | `EpochEncoding`: each epoch stores `NumberOfFunctions` contiguous `uint32_t` counts (`RecordCount == N`). |
 | `PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32` | `1u` | `EpochEncoding`: each epoch stores `RecordCount` strictly ascending `{uint32_t Ordinal, uint32_t Count}` pairs (`8` bytes/active function). |
 
@@ -8029,7 +8038,7 @@ Finish all concurrent calls on a handle before releasing it, and release handles
 2. `PhTelemetrySessionClose(Session)` before closing its `Index`.
 3. `PhTelemetryCloseIndex(Index)` last.
 
-`PhTelemetryCloseScopeFile(&View)` unmaps a `PH_SCOPE_VIEW` and zeros the struct; keep the underlying `.phscope` file unmodified while mapped. `PhTelemetryFreeEdges(Edges)` releases the edge array allocated by `PhTelemetryIngestPerfDataFile`. The four `_In_opt_` handle release routines accept `NULL` as a no-op, and `PhTelemetryCloseScopeFile` (`_Inout_`) safely treats an already zeroed `PH_SCOPE_VIEW` (or `NULL` in the implementation) as a no-op. In Python, `perfecthash._telemetry` enforces the same dependency chain with reference-counted `_Handle` wrappers so an in-flight GIL-free `ctypes` call cannot outlive its parent native object.
+`PhTelemetryCloseScopeFile(&View)` unmaps a `PH_SCOPE_VIEW` and zeros the struct; keep the underlying `.phscope` file unmodified while mapped. `PhTelemetryFreeEdges(Edges)` releases the edge array allocated by `PhTelemetryIngestPerfDataFile`, `PhTelemetryFreeProcesses(Processes, Count)` frees a Windows process snapshot and its nested UTF-8 strings, and `PhTelemetryFreeModuleSymbolsWin(&Result)` frees resolved Windows symbol names, path strings, and array storage while zeroing `*Result`. `PPH_WIN_HOOK_CAPTURE` is an independent live-hook session handle (not tied to `PPH_TELEMETRY_SESSION`) released by `PhTelemetryStopWinLiveHookCapture(Capture)`; if `Stop` returns `PH_TELEMETRY_IO_ERROR` because a target thread still holds a pending exception or fiber continuation, retain `Capture` exclusively for a subsequent `PhTelemetryStopWinLiveHookCapture` retry. The five `_In_opt_` release routines (`PhTelemetryCloseIndex`, `PhTelemetrySessionClose`, `PhTelemetryStopLinuxPerfCapture`, `PhTelemetryFreeEdges`, and `PhTelemetryFreeProcesses`) accept `NULL` as a no-op, whereas the `_Inout_` routines (`PhTelemetryCloseScopeFile`, `PhTelemetryFreeModuleSymbolsWin`, and `PhTelemetryStopWinLiveHookCapture`) require a valid non-`NULL` pointer or handle (`PhTelemetryCloseScopeFile` also treats an already zeroed `PH_SCOPE_VIEW` as a no-op). In Python, `perfecthash._telemetry` enforces the same dependency chain with reference-counted `_Handle` wrappers and a serialized `WinLiveHookCapture` context manager so an in-flight GIL-free `ctypes` call cannot outlive its parent native object.
 
 ### CMake linkage and dynamic library loading {#sec-telemetry-cmake}
 
@@ -8044,7 +8053,7 @@ add_executable(scope_collector main.c)
 target_link_libraries(scope_collector PRIVATE PerfectHash::PhTelemetry)
 ```
 
-On Linux and macOS, `PerfectHashTelemetry` sets `$ORIGIN` / `@loader_path/.` runtime search paths so loading the shared library through `dlopen` or Python `ctypes` resolves its sibling `PerfectHashOnlineCore` dependency automatically without `LD_LIBRARY_PATH` overrides. On Linux, SDK installation also places `libPerfectHashHookShim.so` and `libPerfectHashIcallPgo.so` in `lib/` and installs `IcallPgoAdapter.c` in both `bin/` and `include/PerfectHash/`.
+On Linux and macOS, `PerfectHashTelemetry` sets `$ORIGIN` / `@loader_path/.` runtime search paths so loading the shared library through `dlopen` or Python `ctypes` resolves its sibling `PerfectHashOnlineCore` dependency automatically without `LD_LIBRARY_PATH` overrides. On Linux, SDK installation also places `libPerfectHashHookShim.so` and `libPerfectHashIcallPgo.so` in `lib/` and installs `IcallPgoAdapter.c` in both `bin/` and `include/PerfectHash/`. On Windows x64, CMake also builds and installs `PerfectHashHookAgent.dll` into `bin/` alongside `PerfectHashTelemetry.dll`, isolating `/arch:AVX2` (or `-mavx2`) exclusively to `WinHookReduce.c` while compiling `WinHookAgent.c`, `WinDisasm64.c`, `WinHookPatch.c`, and MASM `WinHookThunk_x64.asm` without AVX/VEX instructions.
 
 ## `.phscope` v1 binary container specification {#sec-phscope-v1-format}
 
@@ -8091,7 +8100,7 @@ typedef struct _PH_SCOPE_HEADER {
 | `72` | `EpochsDataSize` | `uint64_t` | Unpadded byte length of all epoch payloads. |
 | `80` | `StringsOffset` | `uint64_t` | Aligned byte position of the UTF-8 NUL-terminated string arena. |
 | `88` | `StringsSize` | `uint32_t` | Byte length of the string table (`>= 1`; byte `0` and byte `StringsSize - 1` must be `'\0'`). |
-| `92` | `TargetArch` | `uint32_t` | `0` = unknown, `1` = `x86_64`, `2` = `aarch64`. |
+| `92` | `TargetArch` | `uint32_t` | `0` = unknown, `1` = `x86_64`, `2` = `aarch64` (`PhTelemetry.h` also defines `3` = `x86` for Windows process enumeration; `ScopeArtifact` validates `(0, 1, 2)` on `.phscope` v1 files). |
 | `96` | `Reserved[32]` | `uint8_t[32]` | `32` zero bytes (enforced by Python reader and zeroed by C writer). |
 
 : `PH_SCOPE_HEADER` binary layout (`sizeof(PH_SCOPE_HEADER) == 128`). {#tbl-phscope-header}
@@ -8766,6 +8775,476 @@ def convert_perf_capture(
         return sum(edge.count for edge in edges)
 ```
 
+## Portable x64 prologue hook planner {#sec-telemetry-x64-planner}
+
+`PhTelemetryPlanX64PrologueHook` (`src/PhTelemetry/WinDisasm64.c`) is compiled into `PerfectHashTelemetry` on every supported desktop OS so offline analyzers and sanitizer suites can plan x64 entry detours as pure byte transformations without dereferencing `TargetVa` or `TrampolineBodyVa`. Its decoder was verified against `iced-x86 1.22.0` across `4,040,828` jointly valid x64 instruction cases.
+
+```c
+#define PH_HOOK_SKIP_NONE               0u
+#define PH_HOOK_SKIP_TOO_SMALL          1u
+#define PH_HOOK_SKIP_EARLY_RET_OR_TRAP  2u
+#define PH_HOOK_SKIP_INTERIOR_BRANCH    3u
+#define PH_HOOK_SKIP_RIP_OUT_OF_RANGE   4u
+#define PH_HOOK_SKIP_UNSUPPORTED_INSN   5u
+#define PH_HOOK_SKIP_ACTIVE_THREAD_RIP  6u
+#define PH_HOOK_SKIP_NO_SLAB            7u
+
+typedef struct _PH_X64_PROLOGUE_PLAN {
+    uint32_t StolenBytes;
+    uint32_t RelocatedBytes;
+    uint32_t UsesHotpatchPrePad;
+    uint32_t SkipReason;
+    uint8_t RelocatedCode[96];
+} PH_X64_PROLOGUE_PLAN, *PPH_X64_PROLOGUE_PLAN;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPlanX64PrologueHook(
+    _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
+    _In_ size_t AvailableBytes,
+    _In_ size_t PrePadBytes,
+    _In_reads_bytes_opt_(PrePadBytes) const uint8_t *PrePad,
+    _In_ uint64_t TargetVa,
+    _In_ uint64_t TrampolineBodyVa,
+    _Out_ PPH_X64_PROLOGUE_PLAN Plan
+    );
+```
+
+| Parameter | Direction | Extent | Null | Contract |
+|:---|:---|:---|:---|:---|
+| `Code` | In | `AvailableBytes` bytes | No (`_In_reads_bytes_`) | Readable buffer containing verified contiguous bytes belonging solely to the candidate function starting at `TargetVa` (`AvailableBytes == 0` yields `PH_HOOK_SKIP_TOO_SMALL`). |
+| `AvailableBytes` | In | Scalar | n/a | Function byte extent (`>= 2` when hotpatchable, `>= 5` otherwise). |
+| `PrePadBytes` | In | Scalar | n/a | Count of contiguous bytes supplied in `PrePad` immediately preceding `TargetVa`. |
+| `PrePad` | In | `PrePadBytes` bytes | Allowed when `PrePadBytes == 0` | Optional bytes ending at `TargetVa`. When the trailing 5 bytes are all `0xCC` or `0x90` and `TargetVa >= 5`, only `2` entry bytes (`EB F9`) need patching (`UsesHotpatchPrePad = 1`). |
+| `TargetVa` | In | Scalar | n/a | Original virtual address of `Code[0]`. Arithmetic wraps modulo $2^{64}$. |
+| `TrampolineBodyVa` | In | Scalar | n/a | Destination virtual address where `Plan->RelocatedCode[0]` will execute. |
+| `Plan` | Out | 1 | No | Zeroed on entry and filled with `SkipReason`; only `PH_HOOK_SKIP_NONE` emits executable machine bytes in `RelocatedCode[0 .. RelocatedBytes - 1]`. |
+
+: `PhTelemetryPlanX64PrologueHook` parameters. {#tbl-telemetry-x64-planner-params}
+
+A return status of `PH_TELEMETRY_SUCCESS` (`0`) means arguments were valid; callers must always inspect `Plan->SkipReason` before using `Plan->RelocatedCode`:
+
+| `SkipReason` macro | Value | Condition |
+|:---|---:|:---|
+| `PH_HOOK_SKIP_NONE` | `0u` | Relocation succeeded. `StolenBytes` covers whole stolen instructions (`>= 2` with hotpatch pre-pad, `>= 5` without), and `RelocatedCode[0 .. RelocatedBytes - 1]` ends with a jump to `TargetVa + StolenBytes`. |
+| `PH_HOOK_SKIP_TOO_SMALL` | `1u` | `AvailableBytes` is smaller than the required entry patch (`2` or `5` bytes) or truncates an instruction inside the scanned function body. |
+| `PH_HOOK_SKIP_EARLY_RET_OR_TRAP` | `2u` | The stolen prefix encounters `RET` (`C3`, `C2 imm16`), `INT3` (`CC`), `UD2` (`0F 0B`), or an indirect `JMP r/m64` (`FF /4`) before reaching the patch minimum. |
+| `PH_HOOK_SKIP_INTERIOR_BRANCH` | `3u` | In `PhTelemetryPlanX64PrologueHook`, a decoded relative `JMP`, `Jcc`, or `CALL` (scanned up to the first return, unconditional jump, or 64-byte boundary) targets an interior byte in `(TargetVa, TargetVa + StolenBytes)`. In `PerfectHashHookAgent.dll` (`PhWinPlanX64PrologueHook`), the scan continues across the full function extent and also rejects branches targeting the 5-byte hotpatch pre-pad `[TargetVa - 5, TargetVa)`. |
+| `PH_HOOK_SKIP_RIP_OUT_OF_RANGE` | `4u` | A `ModRM (mod=00, rm=101)` RIP-relative memory operand other than 64-bit `LEA r64, [rip+disp32]` (including 32-bit `LEA r32, [rip+disp32]` without `0x67` address-size override) lies more than signed 32 bits away from its relocated instruction end (`0x67` wraps `EIP + disp32` to 32 bits). |
+| `PH_HOOK_SKIP_UNSUPPORTED_INSN` | `5u` | Unrecognized opcode, invalid VEX/prefix combination (`C7 F8` `XBEGIN`, etc.), or live-agent safety rejection (indirect call in prefix, `CALL` prefix under hardware-enforced shadow stacks, self-overlapping RIP memory read, incompatible or mismatched existing `.pdata` `UNWIND_INFO` record, or system DLL; leaf functions with no `.pdata` record are accepted). |
+| `PH_HOOK_SKIP_ACTIVE_THREAD_RIP` | `6u` | Live-agent install status: a suspended thread's `CONTEXT.Rip` sat inside `[PatchAddress, PatchAddress + Stolen)`. Never returned by the offline planner. |
+| `PH_HOOK_SKIP_NO_SLAB` | `7u` | Live-agent install status: no free `±2 GiB` virtual region could host a trampoline slab near the module. |
+
+: `PH_HOOK_SKIP_*` constants in `PhTelemetry.h`. {#tbl-telemetry-hook-skip}
+
+When `TrampolineBodyVa` lies beyond `±2 GiB` of a target, `PhTelemetryPlanX64PrologueHook` automatically widens 64-bit `LEA r64, [rip + disp32]` into 10-byte `MOV r64, imm64` (`48/49 B8..BF <imm64>`), widens `JMP`/`CALL` to `FF 25` / `FF 15` with an inline 8-byte target, widens short/near `Jcc` to an inverted 2-byte `J!cc +14` around `FF 25 00 00 00 00 <u64>`, and emits a 14-byte indirect return jump when `TargetVa + StolenBytes` exceeds `rel32` reach. Compare with `python/tests/test_telemetry_winhook.py`.
+
+### C
+
+```c
+#include <stdint.h>
+#include <stdio.h>
+#include <PerfectHash/PhTelemetry.h>
+
+int
+main(
+    void
+    )
+{
+    /* lea rax, [rip+0x10]; ret at TargetVa = 0x140001000 */
+    const uint8_t Code[8] = {
+        0x48, 0x8d, 0x05, 0x10, 0x00, 0x00, 0x00, 0xc3
+    };
+    const uint8_t Pad[5] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc };
+    PH_X64_PROLOGUE_PLAN NearPlan = { 0 };
+    PH_X64_PROLOGUE_PLAN HotPlan = { 0 };
+    PH_X64_PROLOGUE_PLAN FarPlan = { 0 };
+
+    if (PhTelemetryPlanX64PrologueHook(Code, sizeof(Code), 0, NULL,
+                                       0x140001000ULL, 0x140021000ULL,
+                                       &NearPlan) != PH_TELEMETRY_SUCCESS ||
+        PhTelemetryPlanX64PrologueHook(Code, sizeof(Code), sizeof(Pad), Pad,
+                                       0x140001000ULL, 0x140021000ULL,
+                                       &HotPlan) != PH_TELEMETRY_SUCCESS ||
+        PhTelemetryPlanX64PrologueHook(Code, sizeof(Code), 0, NULL,
+                                       0x140001000ULL, 0x240001000ULL,
+                                       &FarPlan) != PH_TELEMETRY_SUCCESS) {
+        return 1;
+    }
+
+    printf("Near: skip=%u hot=%u stolen=%u reloc=%u\n",
+           NearPlan.SkipReason, NearPlan.UsesHotpatchPrePad,
+           NearPlan.StolenBytes, NearPlan.RelocatedBytes);
+    // Near: skip=0 hot=0 stolen=7 reloc=12
+
+    printf("Hot:  skip=%u hot=%u stolen=%u reloc=%u\n",
+           HotPlan.SkipReason, HotPlan.UsesHotpatchPrePad,
+           HotPlan.StolenBytes, HotPlan.RelocatedBytes);
+    // Hot:  skip=0 hot=1 stolen=7 reloc=12
+
+    printf("Far:  skip=%u reloc=%u widened=%02x %02x\n",
+           FarPlan.SkipReason, FarPlan.RelocatedBytes,
+           FarPlan.RelocatedCode[0], FarPlan.RelocatedCode[1]);
+    // Far:  skip=0 reloc=24 widened=48 b8 (mov rax, 0x140001017)
+    return 0;
+}
+```
+
+### Python
+
+```python
+from perfecthash._telemetry import HOOK_SKIP_NONE, plan_x64_prologue_hook
+
+# Run on CPython 3.12+ or free-threaded python3.14t -X gil=0
+code = bytes.fromhex("48 8d 05 10 00 00 00 c3")
+pad = b"\xcc" * 5
+
+near = plan_x64_prologue_hook(code, 0x140001000, 0x140021000)
+hot = plan_x64_prologue_hook(code, 0x140001000, 0x140021000, pre_pad=pad)
+far = plan_x64_prologue_hook(code, 0x140001000, 0x240001000)
+
+assert near.skip_reason == HOOK_SKIP_NONE
+print(near.uses_hotpatch_pre_pad, near.stolen_bytes, near.relocated_bytes)
+# False 7 12
+print(hot.uses_hotpatch_pre_pad, hot.stolen_bytes, hot.relocated_bytes)
+# True 7 12
+print(far.relocated_bytes, far.relocated_code[:2].hex(" "))
+# 24 48 b8
+```
+
+## Windows process discovery and `.pdb` symbol resolution {#sec-telemetry-win-pdb}
+
+On non-Windows hosts, `PhTelemetryEnumProcesses`, `PhTelemetryInspectPeDebugInfo`, and `PhTelemetryResolveModuleSymbolsWin` return `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`), while `PhTelemetryFreeProcesses` and `PhTelemetryFreeModuleSymbolsWin` remain safe cleanup helpers across all builds.
+
+```c
+#define PH_PDB_STATUS_NONE              0u
+#define PH_PDB_STATUS_MATCHED           1u
+#define PH_PDB_STATUS_MISSING           2u
+#define PH_PDB_STATUS_MISMATCH          3u
+#define PH_PDB_STATUS_FORCED            4u
+
+typedef struct _PH_WIN_PROCESS_INFO {
+    uint32_t Pid;
+    uint32_t ParentPid;
+    uint32_t SessionId;
+    uint32_t TargetArch;
+    uint32_t IsAttachable;
+    char *ImageName;
+    char *ExecutablePath;
+} PH_WIN_PROCESS_INFO, *PPH_WIN_PROCESS_INFO;
+
+typedef struct _PH_PE_DEBUG_INFO {
+    uint32_t TargetArch;
+    uint32_t SizeOfImage;
+    uint32_t PdataCount;
+    uint32_t ExportCount;
+    uint32_t CodeViewAge;
+    char CodeViewGuid[33];
+    char BuildId[43];
+    char EmbeddedPdbPath[32768];
+} PH_PE_DEBUG_INFO, *PPH_PE_DEBUG_INFO;
+
+typedef struct _PH_WIN_RESOLVED_SYMBOL {
+    uint32_t Rva;
+    uint32_t ByteSize;
+    char *SymbolName;
+} PH_WIN_RESOLVED_SYMBOL, *PPH_WIN_RESOLVED_SYMBOL;
+
+typedef struct _PH_WIN_MODULE_SYMBOLS {
+    uint32_t PdbStatus;
+    uint32_t NumberOfSymbols;
+    char *ResolvedPdbPath;
+    PPH_WIN_RESOLVED_SYMBOL Symbols;
+} PH_WIN_MODULE_SYMBOLS, *PPH_WIN_MODULE_SYMBOLS;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryEnumProcesses(
+    _Out_ PPH_WIN_PROCESS_INFO *Processes,
+    _Out_ uint32_t *Count
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryFreeProcesses(
+    _In_opt_ PPH_WIN_PROCESS_INFO Processes,
+    _In_ uint32_t Count
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryInspectPeDebugInfo(
+    _In_z_ const char *Path,
+    _Out_ PPH_PE_DEBUG_INFO Info
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryResolveModuleSymbolsWin(
+    _In_z_ const char *ModulePath,
+    _In_ uint64_t BaseVa,
+    _In_opt_ const char *ExplicitPdbPath,
+    _In_ uint32_t ForceLoad,
+    _Out_ PPH_WIN_MODULE_SYMBOLS Result
+    );
+
+PH_TELEMETRY_API
+void
+PhTelemetryFreeModuleSymbolsWin(
+    _Inout_ PPH_WIN_MODULE_SYMBOLS Result
+    );
+```
+
+| Routine or struct | Contract details |
+|:---|:---|
+| `PhTelemetryEnumProcesses` / `PhTelemetryFreeProcesses` | Snapshots active processes via Toolhelp (`TH32CS_SNAPPROCESS`). `TargetArch` uses the `PhTelemetry.h` architecture codes (`0` = unknown, `1` = x64, `2` = ARM64, `3` = 32-bit x86). On x64 builds, `IsAttachable` is `1` only when host AVX2 is present, the process is native x64 (excluding WOW64), non-critical, in the same session under the same user SID with `Pid != GetCurrentProcessId()`, and openable with <code>PROCESS_QUERY_INFORMATION &#124; PROCESS_CREATE_THREAD &#124; PROCESS_VM_READ &#124; PROCESS_VM_WRITE &#124; PROCESS_VM_OPERATION &#124; SYNCHRONIZE</code>. `ExecutablePath` may be `NULL` when the process cannot be opened. Release `*Processes` with `PhTelemetryFreeProcesses(*Processes, *Count)` after a successful call (or initialize `Processes = NULL` first). |
+| `PhTelemetryInspectPeDebugInfo` | Maps a 64-bit PE32+ image (`AMD64` or `ARM64`, `TargetArch` `1` or `2`; 32-bit PE32 images return `PH_TELEMETRY_INVALID_IMAGE`) read-only without executing loader code and populates self-contained `PH_PE_DEBUG_INFO`: `PdataCount` (`.pdata` unwind entries), `ExportCount` (`IMAGE_DIRECTORY_ENTRY_EXPORT` functions), `CodeViewGuid` (32 uppercase hex digits + NUL), `CodeViewAge`, `BuildId` (`CodeViewGuid` concatenated with decimal `CodeViewAge`, empty when no `RSDS` entry exists), and UTF-8 `EmbeddedPdbPath`. |
+| `PhTelemetryResolveModuleSymbolsWin` / `PhTelemetryFreeModuleSymbolsWin` | Resolves a 64-bit PE32+ module by merging `.pdata` `[BeginRva, EndRva)` spans, PE exports (including ordinal-only exports), and `dbghelp.dll` `.pdb` symbols at `BaseVa` (`0` uses the PE preferred `ImageBase`), returning ascending unique `Rva` entries. `ExplicitPdbPath == NULL` searches the embedded `RSDS` path, the basename beside `ModulePath`, `PERFECTHASH_SYMBOL_PATH`, and `_NT_SYMBOL_PATH` (`ForceLoad` must be `0` when `ExplicitPdbPath == NULL`). Non-`NULL` `ExplicitPdbPath` tests that file directly (`ForceLoad == 1` sets `SYMOPT_LOAD_ANYTHING` and reports `PH_PDB_STATUS_FORCED` on GUID/Age mismatch, or `PH_PDB_STATUS_MATCHED` on exact match). Missing or mismatched `.pdb` files (or an unavailable `dbghelp.dll`) still succeed with PE-only symbols (`PdbStatus` set to `PH_PDB_STATUS_MISSING`, `PH_PDB_STATUS_MISMATCH`, or `PH_PDB_STATUS_NONE`). Unnamed `.pdata` ranges set `SymbolName = NULL`; exports without a verified function extent set `ByteSize = 0`. Raw C++ decorated link names (`?Func@@...`) are preserved via a second `SYMOPT_PUBLICS_ONLY` pass for `MSVC /ORDER`. Zero-initialize `Result` before calling (or call `PhTelemetryFreeModuleSymbolsWin(&Result)` only after `PH_TELEMETRY_SUCCESS`). |
+
+: Windows process and `.pdb` inspection contracts. {#tbl-telemetry-win-pdb}
+
+### C
+
+```c
+PH_PE_DEBUG_INFO DebugInfo = { 0 };
+PH_WIN_MODULE_SYMBOLS ModuleSymbols = { 0 };
+uint32_t SymIndex;
+
+if (PhTelemetryInspectPeDebugInfo("C:\\app\\engine.exe", &DebugInfo) ==
+    PH_TELEMETRY_SUCCESS) {
+    printf("BuildId=%s pdata=%u exports=%u\n",
+           DebugInfo.BuildId, DebugInfo.PdataCount, DebugInfo.ExportCount);
+}
+
+if (PhTelemetryResolveModuleSymbolsWin("C:\\app\\engine.exe",
+                                       0x140000000ULL,
+                                       "C:\\symbols\\engine.pdb",
+                                       0,
+                                       &ModuleSymbols) == PH_TELEMETRY_SUCCESS) {
+    for (SymIndex = 0; SymIndex < ModuleSymbols.NumberOfSymbols; SymIndex++) {
+        if (ModuleSymbols.Symbols[SymIndex].SymbolName != NULL &&
+            ModuleSymbols.Symbols[SymIndex].ByteSize != 0) {
+            printf("0x%08x (%u B) %s\n",
+                   ModuleSymbols.Symbols[SymIndex].Rva,
+                   ModuleSymbols.Symbols[SymIndex].ByteSize,
+                   ModuleSymbols.Symbols[SymIndex].SymbolName);
+        }
+    }
+    PhTelemetryFreeModuleSymbolsWin(&ModuleSymbols);
+}
+```
+
+### Python
+
+```python
+from perfecthash._telemetry import (
+    PDB_STATUS_MATCHED,
+    inspect_pe_debug_info,
+    resolve_module_symbols_win,
+)
+
+# Requires Windows (raises NotImplementedError on POSIX hosts)
+info = inspect_pe_debug_info(r"C:\app\engine.exe")
+print(info.build_id, info.pdata_count, info.embedded_pdb_path)
+
+resolved = resolve_module_symbols_win(
+    r"C:\app\engine.exe",
+    0x140000000,
+    pdb_path=r"C:\symbols\engine.pdb",
+    force_load=False,
+)
+assert resolved.pdb_status == PDB_STATUS_MATCHED
+named = [s for s in resolved.symbols if s.symbol_name and s.byte_size]
+print(len(named), resolved.resolved_pdb_path)
+```
+
+## Windows x64 live function hooking (`PerfectHashHookAgent.dll`) {#sec-telemetry-win-live-hook}
+
+On Windows x64 with host AVX2 support, `PhTelemetryStartWinLiveHookCapture` injects the matching-build `PerfectHashHookAgent.dll` into another same-user native x64 process, allocates `±2 GiB` executable trampoline slabs with registered `RUNTIME_FUNCTION` unwind tables, patches candidate prologues atomically while threads are suspended, and exposes runtime mode switching, double-buffered epoch polling, calibrated `RDTSC` duration readouts, and non-destructive detach. On non-Windows or non-x64 builds, all five routines return `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`).
+
+```c
+#define PH_WIN_COUNTER_INTERLOCKED      0u
+#define PH_WIN_COUNTER_TEB_STRIPED      1u
+#define PH_WIN_COUNTER_RING_SIMD        2u
+
+#define PH_WIN_GRANULARITY_ENTRY_ONLY   0u
+#define PH_WIN_GRANULARITY_ENTRY_EXIT   1u
+
+typedef struct _PH_WIN_HOOK_FUNCTION {
+    uint64_t EntryVa;
+    uint32_t ByteSize;
+    uint32_t Ordinal;
+} PH_WIN_HOOK_FUNCTION, *PPH_WIN_HOOK_FUNCTION;
+
+typedef struct _PH_WIN_HOOK_STATUS {
+    uint32_t CounterMode;
+    uint32_t Granularity;
+    uint32_t CandidateFunctions;
+    uint32_t HookedFunctions;
+    uint32_t HotpatchedFunctions;
+    uint32_t SkippedCounts[8];
+    uint32_t ActiveThreadsRings;
+    uint64_t TotalEvents;
+    uint64_t RingDrops;
+    uint64_t LastDrainDurationNs;
+    uint64_t EventsDrained;
+    uint64_t QpcFrequency;
+    uint64_t TscFrequency;
+    uint32_t SaturatedFunctions;
+    uint64_t RegistrationDrops;
+} PH_WIN_HOOK_STATUS, *PPH_WIN_HOOK_STATUS;
+
+typedef struct _PH_WIN_FUNCTION_DURATION {
+    uint64_t CallCount;
+    uint64_t TotalNs;
+    uint64_t MaxNs;
+} PH_WIN_FUNCTION_DURATION, *PPH_WIN_FUNCTION_DURATION;
+
+typedef struct _PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryStartWinLiveHookCapture(
+    _In_ uint32_t Pid,
+    _In_z_ const char *AgentPath,
+    _In_reads_(Count) const PH_WIN_HOOK_FUNCTION *Functions,
+    _In_ uint32_t Count,
+    _In_ uint32_t CounterMode,
+    _In_ uint32_t Granularity,
+    _Out_ PPH_WIN_HOOK_CAPTURE *Capture
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetrySetWinLiveHookConfig(
+    _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
+    _In_ uint32_t CounterMode,
+    _In_ uint32_t Granularity
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryPollWinLiveHookCapture(
+    _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
+    _Out_ PPH_WIN_HOOK_STATUS Status,
+    _Out_writes_(Count) uint32_t *Counts,
+    _In_ uint32_t Count
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryReadWinLiveHookDurations(
+    _In_ PPH_WIN_HOOK_CAPTURE Capture,
+    _Out_writes_(Count) PPH_WIN_FUNCTION_DURATION Durations,
+    _In_ uint32_t Count
+    );
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryStopWinLiveHookCapture(
+    _Inout_ PPH_WIN_HOOK_CAPTURE Capture
+    );
+```
+
+| Parameter / field | Contract |
+|:---|:---|
+| `Pid`, `AgentPath` | `Pid` must identify another live same-user native x64 process (`Pid != GetCurrentProcessId()`). Controller eligibility (`PhWinCanAttach`, including host AVX2 presence, same session, non-critical flag, same user SID, and process access rights) returns `PH_TELEMETRY_IO_ERROR` when unsatisfied. `AgentPath` must be a valid UTF-8 local path (`< MAX_PATH` after normalization) to the matching-build `PerfectHashHookAgent.dll` not already loaded in `Pid`. |
+| `Functions`, `Count` | `1 <= Count <= 1,048,576`. Every `Ordinal` in `[0, Count)` must appear once with a non-zero live `EntryVa` and verified executable `ByteSize` inside user modules that stay loaded until `PhTelemetryStopWinLiveHookCapture` succeeds (`ntdll.dll`, `kernel32.dll`, `kernelbase.dll`, and the agent DLL are skipped automatically). |
+| `CounterMode`, `Granularity` | `CounterMode` in `{PH_WIN_COUNTER_INTERLOCKED, PH_WIN_COUNTER_TEB_STRIPED, PH_WIN_COUNTER_RING_SIMD}`; `Granularity` in `{PH_WIN_GRANULARITY_ENTRY_ONLY, PH_WIN_GRANULARITY_ENTRY_EXIT}`. `PhTelemetrySetWinLiveHookConfig` updates both atomically in shared memory without suspending threads or reinstalling hooks. Processes with user-mode hardware-enforced shadow stacks enabled reject `PH_WIN_GRANULARITY_ENTRY_EXIT` with `PH_TELEMETRY_NOT_IMPLEMENTED` both at attach (`PhTelemetryStartWinLiveHookCapture`) and during reconfiguration (`PhTelemetrySetWinLiveHookConfig`, leaving both settings unchanged), and skip prefixes containing `CALL`; Win32 fibers record entry counts only. |
+| `PhTelemetryPollWinLiveHookCapture` | `Count` must equal the initial function `Count`. Rotates the active counter bank, folds all 64 TEB stripes and 4 partial SPSC ring histogram rows via AVX2 `vpaddd`, writes dense per-window counts into `Counts[0 .. Count - 1]` (clamped at `UINT32_MAX`), updates cumulative durations, and populates `*Status`. |
+| `PH_WIN_HOOK_STATUS` | `CandidateFunctions`, `HookedFunctions`, `HotpatchedFunctions`, and `SkippedCounts[0..7]` (indexed by `PH_HOOK_SKIP_*`) report install outcomes. `SaturatedFunctions` counts ordinals exceeding `UINT32_MAX` in the polled window; `ActiveThreadsRings` counts live registered threads that have used `RING_SIMD` mode; `LastDrainDurationNs` reports the duration of the latest non-empty ring drain; `QpcFrequency` and `TscFrequency` hold the target's QPC rate and calibrated TSC frequency; and `TotalEvents` (full 64-bit count excluding ring drops), `RingDrops`, `EventsDrained`, and `RegistrationDrops` (entries skipped if `VirtualAlloc` / `DuplicateHandle` failed during first-entry TLS setup) accumulate across the session. |
+| `PhTelemetryReadWinLiveHookDurations` | `Count` must equal the capture's function `Count`. Copies cumulative `(CallCount, TotalNs, MaxNs)` per ordinal as of the last completed `PhTelemetryPollWinLiveHookCapture` call. First-chance SEH / C++ exceptions restore redirected return slots via `PhWinHookVehRestore` and cancel unreturned timing samples on that thread. |
+| `PhTelemetryStopWinLiveHookCapture` | Synchronously disables hooks, drains rings, restores original prologue bytes and active TLS shadow return slots, unregisters unwind tables, unloads `PerfectHashHookAgent.dll`, and frees `Capture`. If a thread holds a pending exception or mid-call fiber continuation inside hook code, returns `PH_TELEMETRY_IO_ERROR` and retains `Capture` exclusively so the caller can retry `Stop` once that thread resumes on its original stack. |
+
+: Windows x64 live hook capture parameters and status fields. {#tbl-telemetry-win-live-hook}
+
+### C
+
+```c
+PH_WIN_HOOK_FUNCTION Targets[2] = {
+    { 0x140001000ULL, 64, 0 },
+    { 0x140001080ULL, 96, 1 }
+};
+PPH_WIN_HOOK_CAPTURE Capture = NULL;
+PH_WIN_HOOK_STATUS HookStatus = { 0 };
+PH_WIN_FUNCTION_DURATION Durations[2] = { 0 };
+uint32_t WindowCounts[2] = { 0 };
+uint32_t Retry;
+int32_t StopStatus;
+int32_t TimingEnabled;
+
+if (PhTelemetryStartWinLiveHookCapture(
+        TargetPid,
+        "C:\\PerfectHash\\bin\\PerfectHashHookAgent.dll",
+        Targets,
+        2,
+        PH_WIN_COUNTER_TEB_STRIPED,
+        PH_WIN_GRANULARITY_ENTRY_ONLY,
+        &Capture) == PH_TELEMETRY_SUCCESS) {
+    /* Switch live to Entry + Exit RDTSC timing (returns NOT_IMPLEMENTED under shadow stacks) */
+    TimingEnabled = (PhTelemetrySetWinLiveHookConfig(
+        Capture,
+        PH_WIN_COUNTER_TEB_STRIPED,
+        PH_WIN_GRANULARITY_ENTRY_EXIT
+    ) == PH_TELEMETRY_SUCCESS);
+    if (PhTelemetryPollWinLiveHookCapture(
+            Capture, &HookStatus, WindowCounts, 2) == PH_TELEMETRY_SUCCESS &&
+        TimingEnabled) {
+        (void)PhTelemetryReadWinLiveHookDurations(Capture, Durations, 2);
+    }
+    for (Retry = 0; Retry < 50; Retry++) {
+        StopStatus = PhTelemetryStopWinLiveHookCapture(Capture);
+        if (StopStatus == PH_TELEMETRY_SUCCESS) {
+            Capture = NULL;
+            break;
+        }
+        if (StopStatus != PH_TELEMETRY_IO_ERROR) {
+            break;
+        }
+        Sleep(10);
+    }
+    if (Capture != NULL) {
+        /* Retain Capture exclusively for a later Stop retry once paused thread/fiber resumes */
+    }
+}
+```
+
+### Python
+
+```python
+import time
+from perfecthash._telemetry import (
+    WIN_COUNTER_RING_SIMD,
+    WIN_COUNTER_TEB_STRIPED,
+    WIN_GRANULARITY_ENTRY_EXIT,
+    WIN_GRANULARITY_ENTRY_ONLY,
+    start_win_live_hook_capture,
+)
+
+# Attach to a live same-user Windows x64 PID (agent_path auto-discovered)
+targets = [(0x140001000, 64, 0), (0x140001080, 96, 1)]
+
+with start_win_live_hook_capture(
+    target_pid,
+    targets,
+    counter_mode=WIN_COUNTER_TEB_STRIPED,
+    granularity=WIN_GRANULARITY_ENTRY_ONLY,
+) as hook:
+    time.sleep(0.01)
+    first = hook.poll()
+
+    # Toggle live to Ring + SIMD with Entry + Exit RDTSC duration timing
+    hook.set_config(
+        counter_mode=WIN_COUNTER_RING_SIMD,
+        granularity=WIN_GRANULARITY_ENTRY_EXIT,
+    )
+    time.sleep(0.01)
+    second = hook.poll()
+    timings = hook.read_durations()
+    for ordinal, stat in timings.items():
+        print(ordinal, stat.call_count, round(stat.mean_ns, 1), stat.max_ns)
+```
+
 ## Linux ELF instrumentation shims {#sec-telemetry-shims}
 
 On Linux (`#ifdef __linux__`), `PhTelemetry.h` declares the entry points exported by two standalone glibc-only shared libraries built alongside `libPerfectHashTelemetry.so`.
@@ -8816,7 +9295,9 @@ PhIcallPgoFoldCount(
 | `PH_TELEMETRY_SESSION` (`RotateEpoch`, `PollEpoch`, `GetEpochTopSpikes`, `WriteScopeFile`) | Internally serialized by the session lock. | `RotateEpoch` drains every registered ring up to its acquire-loaded `Head`, snapshots sparse `{Ordinal, Count}` pairs and `double` EMA deltas, and rotates the active count bank. `PollEpoch` and `GetEpochTopSpikes` copy metadata under the lock and format outputs outside the lock. |
 | `PH_TELEMETRY_CAPTURE` (`PollLinuxPerfCapture`, `StopLinuxPerfCapture`) | Serialize `Poll` and `Stop` on a single `Capture` handle (`perfecthash._telemetry.LinuxPerfCapture` wraps both in a `threading.Lock`). | Drains per-CPU kernel `perf_event_mmap_page` buffers with `__ATOMIC_ACQUIRE` / `__ATOMIC_RELEASE` barriers and forwards resolved batches into `Session`. |
 | `PhTelemetryIngestPerfDataFile` | Reserve `Session` exclusively for the duration of the call. | Spawns `1 .. 64` internal `pthread` workers with disjoint sample ranges and private open-addressed edge hash tables, merges and sorts edges deterministically after `pthread_join`, and replays ordered windows into `Session` on the calling thread. |
-| Handle destruction (`StopLinuxPerfCapture`, `SessionClose`, `CloseIndex`, `CloseScopeFile`) | Exclusive: no concurrent call may remain in flight on the handle being closed or on any handle that borrows it. | `Close` frees TLS keys, rings, count banks, and memory mappings immediately. |
+| `PhTelemetryResolveModuleSymbolsWin` | Safe across concurrent caller threads. | Acquires an exclusive process-wide `SRWLOCK` (`PhDbgHelpLock`), binds `dbghelp.dll` from `System32`, runs under a unique handle, and restores prior `SymGetOptions()` flags before releasing the lock. |
+| `PPH_WIN_HOOK_CAPTURE` (`SetWinLiveHookConfig`, `PollWinLiveHookCapture`, `ReadWinLiveHookDurations`, `StopWinLiveHookCapture`) | Serialize calls on a single `Capture` handle (`perfecthash._telemetry.WinLiveHookCapture` guards all methods with a `threading.Lock`). | In-process target hooks never block on the controller: threads write to 64 TEB stripes, 16,384-slot TLS SPSC rings, or atomic banks with generation tags while the dedicated agent worker drains, folds with AVX2 `vpaddd`, and publishes `RetiredBank`. |
+| Handle destruction (`StopLinuxPerfCapture`, `StopWinLiveHookCapture`, `SessionClose`, `CloseIndex`, `CloseScopeFile`) | Exclusive: no concurrent call may remain in flight on the handle being closed or on any handle that borrows it. | `Close` / `Stop` frees TLS keys, rings, count banks, remote detour slabs, and memory mappings once retirement completes. |
 
 : Thread-safety and locking rules across `PhTelemetry.h`. {#tbl-telemetry-concurrency}
 
@@ -8873,6 +9354,8 @@ def collect_parallel_batches(
 | `PH_TELEMETRY_NO_EPOCH` (`-8`) from `PollEpoch` or `GetEpochTopSpikes` | The requested zero-based `Epoch` index is greater than or equal to the number of retired epochs (`NumberOfEpochs`). | Call `PhTelemetrySessionRotateEpoch` before polling manual pushes or untimed `perf.data` sessions, and poll sequentially until `PH_TELEMETRY_NO_EPOCH` indicates caught-up state. |
 | `PH_TELEMETRY_NOT_IMPLEMENTED` (`-6`) from `PhTelemetryIngestPerfDataFile` | Input `perf.data` uses Zstandard compression (`PERF_RECORD_COMPRESSED` / `COMPRESSED2`), includes `PERF_SAMPLE_READ`, mixes incompatible `perf_event_attr` layouts, or translates multiple processes without `PERF_SAMPLE_TID`. | Record uncompressed seekable `PERFILE2` files (`perf record` without `-z`) using a uniform event group that retains `PERF_SAMPLE_TID` whenever child processes or kernel mappings appear. |
 | `PH_TELEMETRY_INVALID_IMAGE` (`-2`) from `PhTelemetryReadScopeFile` | Header magic or version mismatch, unaligned section offset (not a multiple of 64), string table missing leading/trailing NUL, unsorted sparse ordinals, or payload sum mismatching `TotalEvents`. | Treat the file as untrusted or incomplete; `PhTelemetryReadScopeFile` unmaps the file and leaves `*View` zeroed on failure. Always publish `.phscope` updates via atomic rename rather than in-place mutation. |
+| `PH_TELEMETRY_IO_ERROR` (`-4`) from `PhTelemetryPollWinLiveHookCapture` | A target producer thread was externally suspended (for example, by a debugger) for more than `250 ms` while mid-write to the retiring counter bank. | The retiring bank remains reserved so no counts are lost. Resume the suspended target thread and retry `PhTelemetryPollWinLiveHookCapture` to complete retirement. |
+| `PH_TELEMETRY_IO_ERROR` (`-4`) from `PhTelemetryStopWinLiveHookCapture` | At least one target thread still holds an active `RIP`, saved exception `CONTEXT`, hotpatch pre-pad hop, or fiber-switched stack continuation referencing hook code after 64 brief retry passes. | Keep target modules loaded, retain the `PPH_WIN_HOOK_CAPTURE` handle (`WinLiveHookCapture` in Python) without freeing or closing it elsewhere, let the paused continuation or fiber resume on its original stack, and call `Stop` again. |
 
 : Diagnostic status conditions and recovery rules for `PhTelemetry.h` callers. {#tbl-telemetry-diagnostics}
 
@@ -11624,8 +12107,8 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Write or read a `.phwasm1` bundle | [`pack_wasm_bundle`](#sec-python-pack), [`inspect_wasm_bundle`](#sec-python-inspect) |
 | Generate C, C++ or Rust source from a key file | [`CreateRequest`, `BulkCreateRequest`](#sec-python-offline) |
 | Inspect free-threaded (`3.14t`/`3.15t`) state and run ordered parallel pools | [`perfecthash._freethreading`](#sec-python-freethreading) |
-| Read, stream or diff `.phscope` v1 traces in WebGL2 or a 60 Hz TUI | [`perfecthash.ui`](#sec-python-ui) |
-| Index function VAs, collect epoch rings or ingest `perf.data` natively | [`perfecthash._telemetry`](#sec-python-telemetry) |
+| Read, stream or diff `.phscope` v1 traces and drive Scope Studio target/`.pdb`/live-hook controls | [`perfecthash.ui`](#sec-python-ui) |
+| Index function VAs, plan x64 detours, resolve Windows `.pdb` symbols, drive live hooks or ingest `perf.data` | [`perfecthash._telemetry`](#sec-python-telemetry) |
 | Work from a shell (`create`, `advise`, `wasm`, `scope`, `bolt`, `dev`, `docs`) | [`ph`](#sec-python-cli) |
 
 : Python entry points by task. {#tbl-python-tasks}
@@ -12457,48 +12940,139 @@ Probes whether the active Python interpreter was built with `Py_GIL_DISABLED=1` 
 
 : `perfecthash._freethreading` exports. {#tbl-python-freethreading}
 
-### `perfecthash.ui` (`phscope_io`, `server`, `tui`) {#sec-python-ui}
+### `perfecthash.ui` (`controller`, `phscope_io`, `server`, `tui`) {#sec-python-ui}
 
-Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](https://perfecthash.trent.me/api/c-telemetry.html#sec-phscope-v1-format) byte-for-byte, with 64-byte section alignment and 72-byte `EpochMeta` records) and serves dependency-free WebGL2 (`#version 300 es`) and 60 Hz ANSI/Braille displays.
+Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](https://perfecthash.trent.me/api/c-telemetry.html#sec-phscope-v1-format) byte-for-byte, with 64-byte section alignment and 72-byte `EpochMeta` records), defines the platform-neutral `ScopeTargetController` protocol re-exported at top level from `perfecthash.ui`, and serves dependency-free WebGL2 (`#version 300 es`) and 60 Hz ANSI/Braille displays.
 
 | Module & symbol | Purpose |
 |:---|:---|
+| `ScopeTargetController` (`perfecthash.ui`) | `@runtime_checkable` `Protocol` decoupling `ScopeLiveServer` from OS-specific discovery and hooking. Methods: `.capabilities() -> dict[str, object]`, `.list_processes(query="") -> Sequence[ProcessSummary]`, `.list_modules(pid) -> Sequence[ModuleSummary]`, `.associate_pdb(pid, module_path, pdb_path, *, force=False) -> ModuleSummary`, `.start_capture(request, server) -> LiveCaptureStatus`, `.update_live_config(*, counter_mode=None, granularity=None) -> LiveCaptureStatus`, `.stop_capture() -> LiveCaptureStatus`, `.capture_status() -> LiveCaptureStatus`, and `.top_durations(limit=25) -> Sequence[DurationSpikeStat]`. |
+| `ProcessSummary`, `ModuleSummary` (`perfecthash.ui`) | Frozen dataclasses for process picker rows (`pid`, `name`, `exe_path`, `arch`, `parent_pid`, `session_id`, `is_self`, `attachable`, `hook_eligible`) and loaded image rows (`module_index`, `name`, `path`, `base_va`, `byte_size`, `build_id`, `codeview_guid`, `codeview_age`, `embedded_pdb_path`, `resolved_pdb_path`, `pdb_status` in `{"none", "matched", "missing", "mismatch", "forced", "dwarf"}`, `function_count`, `named_function_count`). |
+| `CaptureConfigRequest`, `LiveCaptureStatus`, `DurationSpikeStat` (`perfecthash.ui`) | Frozen dataclasses for `POST /api/capture/start` (`pid`, `capture_backend` in `{"hook", "pss", "perf"}`, `counter_mode` in `{"interlocked", "striped", "ring_simd"}`, `granularity` in `{"entry", "entry_exit"}`, `module_paths`, `symbol_filter`, `max_functions=16384`, `epoch_ms=10`), live HUD telemetry (`active`, `pid`, `target_name`, `platform`, `capture_backend`, `supports_live_toggle`, `counter_mode`, `granularity`, `candidate_functions`, `hooked_functions`, `hotpatched_functions`, `skipped_functions`, `skipped_reasons`, `total_events`, `ring_drops`, `last_drain_ns`, `message`, `registration_drops`, `saturated_counts`, `incomplete_tail`), and Hitch Inspector `Call Durations` rows (`ordinal`, `symbol`, `module`, `entry_va`, `call_count`, `total_ns`, `mean_ns`, `max_ns`). |
 | `phscope_io.ScopeArtifact(modules, functions, *, epoch_period_ns=10_000_000, flags=0, target_arch=0)` | Append-only in-memory capture or `ScopeArtifact.open(path)` read-only `mmap` context manager. Methods: `.append_epoch(counts, *, phase_id=0, start_ns=None, duration_ns=None, executor=None)`, `.meta(index) -> EpochMeta`, `.counts(index)`, `.spikes(index, top=25) -> tuple[Spike, ...]`, `.waterfall(rows=256, start=0, end=None, grouping="cluster", executor=None)` (`"cluster"` or `"hot"`), `.write(path, encoding=SPARSE_ORD_COUNT_U32)`, `.close()`. |
 | `phscope_io.ModuleRecord`, `FunctionRecord`, `EpochMeta`, `Spike` | Frozen dataclasses mirroring `PH_SCOPE_MODULE_RECORD` (`32` bytes), `PH_SCOPE_FUNCTION_RECORD` (`24` bytes), `PH_SCOPE_EPOCH_META` (`72` bytes, with `.scatter_ratio`), and 60-epoch EMA spike rankings (`count`, `prior_ema`, `delta`, `sigma`, `pages_4k`). |
 | `phscope_io.compute_epoch_metrics`, `diff_phscope`, `generate_synthetic_phscope` | Standalone epoch metric calculator, two-trace `(module, symbol)` aligner returning `ScopeDiffReport`, and deterministic 5-phase synthetic compiler trace generator. |
-| `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None)` (`"lld"`, `"msvc"`, `"fdata"`). Stop viewers before closing `artifact`. |
+| `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None, controller=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.reset_artifact(artifact, *, mode="live")` (swaps active trace, mints a fresh `X-Scope-Session` token, updates `cluster`/`hot` layouts, and broadcasts a WebSocket `reset` control frame), `.broadcast_control(payload)`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None, session=None)` (`"lld"`, `"msvc"`, `"fdata"`). When `controller` is provided, serves `/api/processes`, `/api/process/<pid>/modules`, `POST /api/process/<pid>/pdb`, `/api/capture/{start,config,stop,status}`, and `top_durations` in `/api/epoch/<idx>/spikes`. Stop viewers before closing `artifact` traces. |
 | `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`). `tui.render_tui_frame(snapshot: ScopeArtifact, ...)` renders a single deterministic ANSI frame string. |
 
 : `perfecthash.ui` classes and functions. {#tbl-python-ui}
 
 ```python
-from perfecthash.ui.phscope_io import diff_phscope, generate_synthetic_phscope
+from collections.abc import Sequence
+from contextlib import ExitStack
+
+from perfecthash.ui import (
+    CaptureConfigRequest,
+    DurationSpikeStat,
+    LiveCaptureStatus,
+    ModuleSummary,
+    ProcessSummary,
+    ScopeTargetController,
+)
+from perfecthash.ui.phscope_io import (
+    FunctionRecord,
+    ModuleRecord,
+    ScopeArtifact,
+    diff_phscope,
+    generate_synthetic_phscope,
+)
+from perfecthash.ui.server import ScopeLiveServer
 from perfecthash.ui.tui import render_tui_frame
 
-before = generate_synthetic_phscope(packed=False, epochs=60, functions=128)
-after = generate_synthetic_phscope(packed=True, epochs=60, functions=128)
+with (
+    generate_synthetic_phscope(packed=False, epochs=60, functions=128) as before,
+    generate_synthetic_phscope(packed=True, epochs=60, functions=128) as after,
+):
+    report = diff_phscope(before, after, rows=32)
+    print(report.matched_functions)                             # 128
+    print(round(report.before.mean_scatter_ratio, 2))           # 26.17
+    print(round(report.after.mean_scatter_ratio, 2))            # 1.5
+    print(before.spikes(36, top=1)[0].symbol)                   # Hitch_0077
+    print(len(render_tui_frame(before, width=80, height=18).splitlines()))  # 18
 
-report = diff_phscope(before, after, rows=32)
-print(report.matched_functions)                             # 128
-print(round(report.before.mean_scatter_ratio, 2))           # 26.17
-print(round(report.after.mean_scatter_ratio, 2))            # 1.5
-print(before.spikes(36, top=1)[0].symbol)                   # Hitch_0077
-print(len(render_tui_frame(before, width=80, height=18).splitlines()))  # 18
-before.close()
-after.close()
+class CustomController:
+    def __init__(self, stack: ExitStack) -> None:
+        self._stack = stack
+        self.status = LiveCaptureStatus(False, platform="win32")
+
+    def capabilities(self) -> dict[str, object]:
+        return {
+            "platform": "win32",
+            "backends": ["hook", "pss"],
+            "counter_modes": ["interlocked", "striped", "ring_simd"],
+            "granularities": ["entry", "entry_exit"],
+            "supports_pdb": True,
+        }
+
+    def list_processes(self, query: str = "") -> Sequence[ProcessSummary]:
+        return (ProcessSummary(4242, "engine.exe", r"C:\app\engine.exe"),)
+
+    def list_modules(self, pid: int) -> Sequence[ModuleSummary]:
+        return (ModuleSummary(0, "engine.exe", r"C:\app\engine.exe", 0x140000000, 65536),)
+
+    def associate_pdb(
+        self, pid: int, module_path: str, pdb_path: str, *, force: bool = False
+    ) -> ModuleSummary:
+        return self.list_modules(pid)[0]
+
+    def start_capture(
+        self, request: CaptureConfigRequest, server: ScopeLiveServer
+    ) -> LiveCaptureStatus:
+        trace = self._stack.enter_context(
+            ScopeArtifact(
+                [ModuleRecord(0x140000000, 65536, "engine.exe")],
+                [FunctionRecord(0x140001000, 64, 0, "?TickFrame@@YAXXZ")],
+                epoch_period_ns=request.epoch_ms * 1_000_000,
+            )
+        )
+        server.reset_artifact(trace, mode="live")
+        server.push_epoch({0: 250}, phase_id=0)
+        self.status = LiveCaptureStatus(
+            True, pid=request.pid, target_name="engine.exe", capture_backend="hook",
+            supports_live_toggle=True, counter_mode=request.counter_mode,
+            granularity=request.granularity, hooked_functions=1, total_events=250,
+        )
+        return self.status
+
+    def update_live_config(
+        self, *, counter_mode: str | None = None, granularity: str | None = None
+    ) -> LiveCaptureStatus:
+        return self.status
+
+    def stop_capture(self) -> LiveCaptureStatus:
+        self.status = LiveCaptureStatus(False, platform="win32", message="Detached")
+        return self.status
+
+    def capture_status(self) -> LiveCaptureStatus:
+        return self.status
+
+    def top_durations(self, limit: int = 25) -> Sequence[DurationSpikeStat]:
+        return ()
+
+with ExitStack() as traces:
+    empty = traces.enter_context(ScopeArtifact([], []))
+    ctrl = CustomController(traces)
+    assert isinstance(ctrl, ScopeTargetController)
+    # Nested server context stops and drains HTTP/WS requests before traces close
+    with ScopeLiveServer(empty, controller=ctrl) as srv:
+        ctrl.start_capture(CaptureConfigRequest(pid=4242, counter_mode="striped"), srv)
+        print(srv.export("msvc").decode().splitlines())         # ['?TickFrame@@YAXXZ']
 ```
 
 ### `perfecthash._telemetry` {#sec-python-telemetry}
 
-GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `.dylib`, or `.dll`). Close dependent handles in `LinuxPerfCapture` $\to$ `TelemetrySession` $\to$ `TelemetryIndex` order.
+GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `.dylib`, or `.dll`) and Windows x64 `PerfectHashHookAgent.dll`. Close dependent session handles in `LinuxPerfCapture` $\to$ `TelemetrySession` $\to$ `TelemetryIndex` order; `WinLiveHookCapture` is standalone and detaches synchronously on context-manager exit or `.stop()`.
 
 | Symbol | Purpose |
 |:---|:---|
 | `TelemetryIndex(entry_vas, *, byte_sizes=None, module_indices=None, symbols=None, module_names=None, build_ids=None, build_id=None, cache_dir=None)` | Builds or loads a Build-ID-cached `.phtbl` `CompactPilot` index over strictly ascending 64-bit VAs (`.function_count`, `.cache_hit`, `.lookup(va)`, `.lookup_batch(vas)`, `.resolve_containing_function(pc)`). Unknown addresses return `INVALID_ORDINAL` (`0xFFFFFFFF`). |
-| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Flag constants: `LBR_SAMPLED`, `EXACT_HOOK`, `PMU_IP_SAMPLED`, `MULTI_MODULE_64`, `SYNTHETIC`, `PSS_SAMPLED`, `DURATION_RDTSC`. Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `plan_x64_prologue_hook(code, target_va, trampoline_body_va, *, pre_pad=b"") -> ProloguePlan` | Portable x64 prologue decoder and RIP-relative / branch relocator (compiled on all desktop hosts). Returns `ProloguePlan(stolen_bytes, uses_hotpatch_pre_pad, skip_reason, relocated_code)` with `.relocated_bytes` and `HOOK_SKIP_NONE` (`0`), `HOOK_SKIP_TOO_SMALL`, `HOOK_SKIP_EARLY_RET_OR_TRAP`, `HOOK_SKIP_INTERIOR_BRANCH`, `HOOK_SKIP_RIP_OUT_OF_RANGE`, `HOOK_SKIP_UNSUPPORTED_INSN`, `HOOK_SKIP_ACTIVE_THREAD_RIP`, `HOOK_SKIP_NO_SLAB`. |
+| `enum_processes() -> tuple[ProcessInfo, ...]`, `inspect_pe_debug_info(path) -> PeDebugInfo`, `resolve_module_symbols_win(module_path, base_va, *, pdb_path=None, force_load=False) -> ModuleSymbolResolution` | Windows process snapshot (`ProcessInfo` with `pid`, `parent_pid`, `session_id`, `target_arch`, `is_attachable`, `image_name`, `executable_path`), file-backed PE32+ `RSDS` reader (`PeDebugInfo` with `target_arch`, `size_of_image`, `pdata_count`, `export_count`, `codeview_age`, `codeview_guid`, `build_id`, `embedded_pdb_path`), and serialized `DbgHelp` symbol resolver (`ModuleSymbolResolution` with `pdb_status` in `PDB_STATUS_NONE`, `PDB_STATUS_MATCHED`, `PDB_STATUS_MISSING`, `PDB_STATUS_MISMATCH`, `PDB_STATUS_FORCED`, `resolved_pdb_path`, and RVA-ordered `ResolvedSymbol(rva, byte_size, symbol_name)` records preserving raw decorated names for `MSVC /ORDER`). Raise `NotImplementedError` on non-Windows hosts. |
+| `WinLiveHookCapture`, `start_win_live_hook_capture(pid, functions, *, agent_path=None, counter_mode=WIN_COUNTER_INTERLOCKED, granularity=WIN_GRANULARITY_ENTRY_ONLY)` | Context-managed Windows x64 live detour session over `(entry_va, byte_size, ordinal)` tuples (`0 .. N - 1`). Methods: `.set_config(*, counter_mode=None, granularity=None)` (`WIN_COUNTER_INTERLOCKED`, `WIN_COUNTER_TEB_STRIPED`, `WIN_COUNTER_RING_SIMD`; `WIN_GRANULARITY_ENTRY_ONLY`, `WIN_GRANULARITY_ENTRY_EXIT`), `.poll() -> WinHookStatus` (install summary `candidate_functions`, `hooked_functions`, `hotpatched_functions`, `skipped_counts`; per-window `counts` and `saturated_functions`; live ring-thread snapshot `active_threads_rings`; latest `last_drain_duration_ns`, `qpc_frequency`, `tsc_frequency`; and cumulative `total_events`, `ring_drops`, `events_drained`, `registration_drops`), `.read_durations() -> dict[int, FunctionDurationStat]` (`.call_count`, `.total_ns`, `.max_ns`, `.mean_ns`), and `.stop()` (retain handle for retry if `OSError` indicates a pending continuation). |
 | `start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)` | Opens Linux `perf_event_open` LBR or PMU cycle rings returning `LinuxPerfCapture` (`.flags`, `.poll() -> int`, `.close()`). |
 | `ingest_perf_data(session, path, *, module_path=None, workers=1)` | Parses seekable uncompressed `PERFILE2` `perf.data` with `1..64` C worker threads and returns a `PerfDataEdgeBatch` yielding `PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)`. |
-| `find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes and `build*` trees. |
+| `find_telemetry_library_path`, `find_win_hook_agent_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `PerfectHashHookAgent.dll` (Windows), `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes, wheels, and `build*` trees. |
 
 : `perfecthash._telemetry` exports. Full C contract: [`PhTelemetry.h`](https://perfecthash.trent.me/api/c-telemetry.html#sec-api-c-telemetry). {#tbl-python-telemetry}
 
@@ -12537,8 +13111,9 @@ ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
 
 | Command | Purpose |
 |:---|:---|
-| `ph scope run [OPTIONS] -- COMMAND [ARG ...]` | Launch a target under Linux LBR/PMU, `-finstrument-functions` `--mode hook`, or Windows x64 thread snapshots, streaming to `--tui`, `--web`, `--both` and `--save`. |
-| `ph scope attach --pid PID [OPTIONS]` | Sample a running process until exit, `Ctrl-C`, TUI `q` or `--duration-s`, leaving the process running. |
+| `ph scope studio [--host 127.0.0.1] [--port 8765] [--no-open-browser]` | Open Scope Studio in the browser (`--open-browser` enabled by default; `--workers`, `--require-nogil`) to pick a running process, inspect loaded modules, associate `.pdb` files (`Force` optional), toggle Windows x64 live hook modes (`interlocked`, `striped`, `ring_simd`; `entry`, `entry_exit`), and retain the recording after `Unhook & Detach`. |
+| `ph scope run [OPTIONS] -- COMMAND [ARG ...]` | Launch a target under Windows x64 live detours (`--mode hook`), Windows thread snapshots (`auto`, `pss`), Linux LBR/PMU, or Linux `-finstrument-functions` `--mode hook`, accepting `--pdb [MODULE=]PATH`, `--force-pdb`, `--module`, `--symbol-filter`, `--max-functions`, `--counter-mode`, `--granularity`, `--tui`, `--web`, `--both`, `--epoch-ms`, `--banks`, `--save` and `--duration-s`. |
+| `ph scope attach [--pid PID] [OPTIONS]` | Attach Windows x64 live detours (`--mode hook`), Windows snapshots (`auto`, `pss`), or Linux `perf` sampling to a running process until exit, `Ctrl-C`, TUI `q`, `--duration-s` (or browser `Unhook & Detach` for Studio captures and Windows `--mode hook` sessions), leaving the target running (omit `--pid` with `--web` to open the Studio picker). |
 | `ph scope view PATH [OPTIONS]` | Replay a `.phscope` v1 capture in the WebGL2 waterfall (`--web`, default) or 60 Hz terminal UI (`--tui`, `--both`). |
 | `ph scope diff BEFORE AFTER [OPTIONS]` | Print Markdown or JSON duration, `4 KiB` page and `ScatterRatio` deltas, and optionally open synchronized comparison (`--web`, `--tui`, `--both`). |
 | `ph scope summary PATH [--format {markdown,json}] [--top 20]` | Report phase spans, lowest adjacent-cosine transitions and top positive 60-epoch EMA hitch spikes. |
@@ -21355,25 +21930,49 @@ PYTHON_GIL=0 ph bolt fdata perf.data \
 
 ## Capturing and inspecting waterfalls with `ph scope` {#sec-scope-workflows}
 
-`ph scope` provides five subcommands for live process launch, live PID attach, offline replay, two-trace comparison, and deterministic Markdown/JSON reporting.
+`ph scope` provides six subcommands for browser-driven target discovery and `.pdb` association (`studio`), live process launch (`run`), live PID attach (`attach`), offline replay (`view`), two-trace comparison (`diff`), and deterministic Markdown/JSON reporting (`summary`).
 
 ### Live capture and replay subcommands {#sec-scope-commands}
+
+### `studio`
+
+```bash
+# Open Scope Studio in the browser: pick a running process, inspect loaded
+# modules, associate relocated .pdb files, and toggle Windows hook modes live
+PYTHON_GIL=0 ph scope studio --port 8765 --require-nogil
+
+# Equivalent entry point via PID-less web attach
+ph scope attach --web --port 8765
+```
 
 ### `run` & `attach`
 
 ```bash
-# Launch an unmodified executable under Linux LBR (or Windows x64 snapshots),
-# stream both the 60 Hz terminal TUI and WebGL2 viewer, and save a .phscope trace
+# Linux: launch an unmodified executable under LBR, stream both the 60 Hz
+# terminal TUI and WebGL2 viewer, and save a .phscope trace
 python3.14t -X gil=0 -m perfecthash scope run \
   --mode auto --epoch-ms 10 --banks 4 --workers 16 --require-nogil \
   --both --port 8765 --save before.phscope -- ./my_engine --bench
 
-# Attach interactively to a running process for 15 seconds (leaves target running)
+# Linux: attach interactively for 15 seconds (leaves target running)
 PYTHON_GIL=0 ph scope attach \
   --pid 42190 --mode lbr --tui --duration-s 15 --save live-attach.phscope
 
-# Exact entry counts for a Linux binary compiled with -finstrument-functions
+# Linux: exact entry counts for an ELF compiled with -finstrument-functions
 ph scope run --mode hook --save exact.phscope -- ./instrumented_app
+```
+
+```powershell
+# Windows PowerShell: attach zero-recompile x64 live function hooks to a PID
+# with an explicit .pdb, TEB-striped counters, and Entry + Exit RDTSC timings
+ph scope attach --pid 42190 --mode hook --pdb "C:\symbols\engine.pdb" `
+  --counter-mode striped --granularity entry_exit --web --save win-live.phscope
+
+# Windows PowerShell: launch a target and hook startup DLLs matching a filter
+# ("Render" substring or "*Render*" glob matches decorated ?RenderFrame@@... names)
+ph scope run --mode hook --module="*.exe" --module=render.dll `
+  --pdb "render.dll=C:\symbols\render_moved.pdb" --symbol-filter "*Render*" `
+  --counter-mode ring_simd --save startup.phscope -- .\engine.exe --scene 4
 ```
 
 ### `view`
@@ -21402,8 +22001,9 @@ ph scope diff before.phscope after.phscope --format json -o layout-delta.json
 
 | Subcommand | Key options | Purpose |
 |:---|:---|:---|
-| `ph scope run [--mode {auto,lbr,hook,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...` | `--tui`, `--web`, `--both`, `--ui`, `--host`, `--port`, `--open-browser`, `--workers`, `--require-nogil` | Arm sampling before `exec` (or preload `libPerfectHashHookShim.so` in `hook` mode), stream ordered epochs, and checkpoint to `--save`. |
-| `ph scope attach --pid PID [--mode {auto,lbr,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]` | Same display and worker flags as `run` (`hook` mode is `run`-only) | Sample an existing process until target exit, `Ctrl-C`, TUI `q`, or `--duration-s`, leaving the target process running. |
+| `ph scope studio [--host 127.0.0.1] [--port 8765] [--no-open-browser]` | `--workers`, `--require-nogil`, `--open-browser` (opens browser by default) | Start the WebGL2 controller UI with an empty trace, browse running processes and loaded modules, associate `.pdb` files, toggle live Windows hook modes, and keep the last trace on detach. |
+| `ph scope run [--mode {auto,lbr,hook,pmu,pss}] [HOOK/PDB] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...` | `--pdb [MODULE=]PATH`, `--force-pdb`, `--module GLOB`, `--symbol-filter STR`, `--max-functions N`, `--counter-mode {interlocked,striped,ring_simd}`, `--granularity {entry,entry_exit}`, `--tui`, `--web`, `--both`, `--ui`, `--host`, `--port`, `--open-browser`, `--workers`, `--require-nogil` | Arm Linux `perf` sampling before `exec`, preload `libPerfectHashHookShim.so` on Linux `--mode hook`, or attach Windows x64 live detours (`--mode hook`) / thread snapshots (`auto`, `pss`) at startup. |
+| `ph scope attach [--pid PID] [--mode {auto,lbr,hook,pmu,pss}] [HOOK/PDB] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]` | Same hook, `.pdb`, display, and worker flags as `run`; omitting `--pid` with `--web` opens the `studio` picker | Attach Windows x64 live detours (`--mode hook`), Windows thread snapshots (`auto`, `pss`), or Linux `perf` rings to an existing process. Sampling stops on target exit, `Ctrl-C`, TUI `q`, or `--duration-s` (plus browser `Unhook & Detach` for Studio captures and Windows `--mode hook` sessions), leaving the target running. |
 | `ph scope view PATH [UI] [--headless-check]` | Defaults to `--web` on `127.0.0.1:8765` | Memory-map a `.phscope` v1 file for interactive browser/TUI scrubbing, spike inspection, and per-image order/`.fdata` downloads. |
 | `ph scope diff BEFORE AFTER [UI] [--format {markdown,json}] [-o PATH] [--headless-check]` | Defaults to `--ui none` (prints report; add `--web`, `--tui`, or `--both` for visual replay) | Align functions across two traces by `(module, symbol)` identity, print duration/page/scatter deltas, and optionally open split comparison. |
 | `ph scope summary PATH [--format {markdown,json}] [--top 20]` | `--top >= 1` | Emit phase durations, lowest adjacent-cosine transitions, and highest positive `Count - PriorEma` hitch spikes across all epochs. |
@@ -21415,21 +22015,87 @@ ph scope diff before.phscope after.phscope --format json -o layout-delta.json
 In the WebGL2 (`#version 300 es`, automatic RGBA8 and Canvas2D fallbacks) browser view:
 
 - Columns advance with retired epochs while 256 (up to 1,024) horizontal rows group functions by `(module_index, cluster_id, entry_va)` (`cluster` mode) or cumulative execution count (`hot` mode).
-- Clicking any column or event-strip spike queries `/api/epoch/<id>/spikes` and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive `Count - PriorEma` delta, moving standard deviation multiple (`sigma`), and spanned `4 KiB` pages.
+- Clicking any column or event-strip spike queries `/api/epoch/<id>/spikes` and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive `Count - PriorEma` delta, moving standard deviation multiple (`sigma`), and spanned `4 KiB` pages. While a live controller server remains open (including after detaching in `ph scope studio` / `ph scope attach --web`) and `Entry + Exit (RDTSC)` timing has recorded returned calls, the Hitch Inspector exposes a `Count Spikes` / `Call Durations` tab toggle ranking per-function `Mean / Max`, `Total ms`, and `Calls` across the capture (fixed-target CLI sessions exit after detach, and saved `.phscope` v1 files store per-epoch counts rather than cumulative duration tables).
 - The `iTLB 4 KiB` gauge tracks `ActivePages4K / IdealPackedPages4K` (`ScatterRatio`), and the export menu downloads per-module `ld.lld` (`symbols.order`), MSVC (`symbols.txt`), or `no_lbr` BOLT (`scope.fdata`) profiles.
 
-In interactive terminal sessions (`ph scope attach` and `ph scope view --tui`), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (`▀`) above Braille sparklines (`total`, `spike`, `scatter`), controlled by `[p]` pause/live, `[h]`/`[l]` (or Left/Right arrows) single-epoch scrub, `[s]` sort (`spike`, `total`, `scatter`), `[c]` palette (`turbo`, `inferno`, `viridis`, `plasma`), `[e]` export order file for the busiest named module, and `[q]` quit.
+In interactive terminal sessions (`ph scope attach --pid ...` and `ph scope view --tui`), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (`▀`) above Braille sparklines (`total`, `spike`, `scatter`), controlled by `[p]` pause/live, `[h]`/`[l]` (or Left/Right arrows) single-epoch scrub, `[s]` sort (`spike`, `total`, `scatter`), `[c]` palette (`turbo`, `inferno`, `viridis`, `plasma`), `[e]` export order file for the busiest named module, and `[q]` quit.
 
 ## Operational boundaries and measurement semantics for `ph scope`
 
 | Constraint | Runtime behavior |
 |:---|:---|
-| Startup image table | Sampling starts ahead of symbol resolution and covers one process plus the images mapped at launch (`run`) or attach (`attach`). Libraries opened later via `dlopen` / `LoadLibrary`, or rapid Windows image replacements at a reused base address, sit outside the v1 function table. |
-| OS sampling backends | Linux `auto`, `lbr` and `pmu` modes require `perf_event_open` access (`kernel.perf_event_paranoid`) and `libatomic.so.1` for acquire/release ring cursor loads and stores (`auto` tries user `ANY_CALL` LBR, all user branches, then PMU cycle IPs). Windows x64 uses `--mode auto` to collect native thread context snapshots, including waiting threads. |
-| Thread polling & LBR weights | Thread discovery polls `/proc/<pid>/task` (or Windows threads) and can miss brief worker lifetimes. Unresolved PCs and kernel `PERF_RECORD_LOST` records print separately on `stderr`. LBR counts represent sampled branch weights after trimming consecutive per-thread stack overlaps while retaining ambiguous periodic loops. |
+| Startup image table | Sampling and live hooking index one process and the images selected at attach (`attach` / `studio`) or startup (`run`: Windows `--mode hook` attaches as soon as the loader publishes the main executable, waiting up to `2 s` for explicit `--module` startup DLLs, whereas Windows `auto`/`pss` snapshots resolve initial mapped images after `~50 ms`). Early Windows startup calls before hook installation can be missed, modules loaded later sit outside the function table, and hooked Windows modules must remain loaded until detach completes. |
+| OS sampling backends | Linux `auto`, `lbr` and `pmu` modes require `perf_event_open` access (`kernel.perf_event_paranoid`) and `libatomic.so.1` (`auto` tries user `ANY_CALL` LBR, all user branches, then PMU cycle IPs). Windows x64 `auto` and `pss` collect zero-patch thread context snapshots (`PH_SCOPE_FLAG_PSS_SAMPLED`), including waiting threads, enriched with the same `DbgHelp` `.pdb` resolver (`--pdb`, embedded path, beside-image, `PERFECTHASH_SYMBOL_PATH`, `_NT_SYMBOL_PATH`) and PE `.pdata`/export fallback. |
+| Thread polling & LBR weights | Sampling thread discovery polls `/proc/<pid>/task` (or Windows threads) and can miss brief worker lifetimes. Unresolved PCs and kernel `PERF_RECORD_LOST` records print separately on `stderr`. LBR counts represent sampled branch weights after trimming consecutive per-thread stack overlaps while retaining ambiguous periodic loops. |
 | Terminal `stdin` ownership | Under `ph scope run`, the child process retains `stdin`, so `--tui` acts as a non-interactive monitor. Use `ph scope attach` or `ph scope view` for keyboard scrubbing. |
-| Exact `--mode hook` rules | Launch a Linux ELF built with `-finstrument-functions` directly without shell wrappers or child processes, keep signal handlers uninstrumented, join every thread, and allow normal process exit before `--duration-s` so `libPerfectHashHookShim.so` writes its single exact epoch via `atexit`. |
+| Windows vs. Linux `--mode hook` | On Windows x64, `--mode hook` injects `PerfectHashHookAgent.dll` into an unmodified same-user x64 target (`run` or `attach`), defaulting to the main executable (`--max-functions 16384` default, up to `1,048,576`). On Linux, `--mode hook` is `run`-only and preloads `libPerfectHashHookShim.so`: launch a `-finstrument-functions` ELF executable directly without shell wrappers or child processes, exclude signal handlers (`__attribute__((no_instrument_function))`), join every instrumented thread, and allow normal process exit before `--duration-s` so `atexit` writes its single exact epoch (without function filters or runtime mode toggles). |
 | Virtual page model | `ActivePages4K` and `ScatterRatio` count distinct `4 KiB` virtual pages (`va >> 12`) touched by active `[EntryVa, EntryVa + max(ByteSize, 1) - 1]` spans. Pair with `ph bolt verify` when measuring hardware `iTLB-load-misses`. |
+
+## Scope Studio and zero-recompile Windows x64 live function hooking {#sec-scope-studio-winhook}
+
+Compiling large Windows C/C++ engines with `/Gh` (`_penter`) requires a dedicated instrumented build, whereas periodic thread-context snapshots (`--mode pss`) trade exact every-call counting and per-call duration timing for zero-patch sampling. Scope Studio (`ph scope studio` / `ph scope attach --web`) adds interactive browser process discovery and `.pdb` association ahead of capture for both Windows `hook` and `pss` backends (as well as Linux `perf`), while Windows `--mode hook` (in Studio or fixed-target `ph scope run` / `ph scope attach --pid`) attaches live x64 prologue detours to unmodified PE32+ binaries, preserves raw decorated linker names for `MSVC /Gy /ORDER`, and switches counter synchronization and `RDTSC` duration timing in place while the application runs.
+
+### Interactive target picker, module inspector and `.pdb` association {#sec-scope-studio-picker}
+
+Launching `ph scope studio` (or `ph scope attach --web` without `--pid`) starts `ScopeLiveServer` with an attached `LiveScopeTargetController` and opens the `Target Process & .pdb Setup` dialog (`Target / PDB` button in the top bar):
+
+1. `Running processes` queries `/api/processes?q=<filter>` (`PhTelemetryEnumProcesses` on Windows, `/proc` on Linux) and lists `PID`, `Process`, `Arch`, and `Executable path`. On Windows x64, the controller checks each handle with `PhWinCanAttach`: hook-eligible targets must run as native x64 (`IsWow64Process2` guest `IMAGE_FILE_MACHINE_UNKNOWN`) under the same user SID and desktop session, must not be marked critical (`IsProcessCritical`) or match the collector PID, and require host AVX2 support. Processes that permit read-only handle access without full injection rights remain selectable for `pss` snapshot sampling (`hook_eligible=False`).
+2. Selecting a process queries `/api/process/<pid>/modules` and lists every mapped PE32+ (or ELF64) image in loader order with its virtual base, byte size, `Named / Total` function count, color-coded symbol badge (`matched`, `missing`, `mismatch`, `forced`, `dwarf`, or `none`), and an inline `Manual .pdb path` form. By default, Windows `hook` mode checks only the main executable so system and third-party runtime DLLs are never patched unintentionally; check additional user DLLs (or pass repeatable `--module=*.dll` on the CLI; use `=` on Windows shells so globs are not split) to include them.
+3. On Windows, `PhTelemetryInspectPeDebugInfo` reads the PE32+ `IMAGE_DIRECTORY_ENTRY_DEBUG` `RSDS` CodeView directory without loading the image, formatting the 128-bit GUID as 32 uppercase hex digits concatenated with decimal `CodeViewAge` as `BuildId` alongside `.pdata` and export counts. `PhTelemetryResolveModuleSymbolsWin` then runs under an exclusive process-wide `SRWLOCK` around `dbghelp.dll`:
+
+| Resolution path | `DbgHelp` behavior and safety rule | Resulting status |
+|:---|:---|:---|
+| Automatic discovery (`--pdb` omitted) | Tests the embedded `RSDS` `.pdb` path, the `.pdb` basename beside the loaded module on disk, `PERFECTHASH_SYMBOL_PATH`, and `_NT_SYMBOL_PATH` (including `srv*` symbol-server syntax via `SymFindFileInPathW` with `SSRVOPT_GUIDPTR`) under `SYMOPT_EXACT_SYMBOLS`. | `matched` (`PH_PDB_STATUS_MATCHED`) when GUID and Age match; `mismatch` (`PH_PDB_STATUS_MISMATCH`) when a candidate exists with a different GUID or Age and no later path matches; `missing` (`PH_PDB_STATUS_MISSING`) when no candidate file exists; `none` when the PE carries no `RSDS` record. |
+| Manual `.pdb` association (`Associate .pdb` or `--pdb [MODULE=]PATH`) | Opens the specified `.pdb` path directly via `SymLoadModuleExW` (preventing `DbgHelp` from reopening a stale embedded path after a rename) and verifies `SymSrvGetFileIndexInfoW` GUID and Age against the PE `RSDS` directory. | `matched` on exact identity match, or `mismatch` (`PH_PDB_STATUS_MISMATCH`, rejected by `associate_pdb` / `--pdb` unless `Force` is enabled). |
+| Forced mismatch override (`Force` checkbox or `--force-pdb`) | Requires an explicit `.pdb` path and enables `SYMOPT_LOAD_ANYTHING` so `DbgHelp` loads the file even when GUID or Age differs. In `hook` mode, forced symbols may label existing `.pdata`/export RVAs for display and `/ORDER` export, while never adding new patch addresses or overriding PE unwind extents. | `forced` (`PH_PDB_STATUS_FORCED`) on mismatch, or `matched` if the explicit file matched. |
+| PE-only fallback | Always merges `.pdata` unwind `[BeginRva, EndRva)` spans and PE exports (including ordinal-only exports) by RVA, including when `dbghelp.dll` is unavailable or no `.pdb` matches. In `hook` mode, exports without a verified `.pdata` or matched-PDB `ByteSize` are excluded from patching so unknown extents never become patch targets. | `none`, `missing`, or `mismatch` (retaining `.pdata` unwind extents and export names until a `.pdb` is associated). |
+
+: Windows PE32+ and `.pdb` symbol resolution rules in `WinPdb.c` and `perfecthash.scope.symbols`. {#tbl-scope-pdb-resolution}
+
+To preserve exact linker inputs for `MSVC /ORDER`, `WinPdb.c` enumerates symbols in two passes: a primary `SymEnumSymbolsW` pass collects `SymTagFunction` (`SYMFLAG_FUNCTION`) entries with their exact code byte sizes, followed by an explicit `SYMOPT_PUBLICS_ONLY` pass with undecoration disabled so C++ decorated link names (`?RenderFrame@@YAXXZ`) annotate matching RVAs instead of staying hidden behind undecorated private symbol records. Unclassified `SymTagPublicSymbol` aliases (`PhPdbPublicAlias`) only annotate existing function, `.pdata`, or export RVAs while standalone public data or end labels with no matching entry are omitted during `PhMergeSymbols`; returned export-only entries without a verified code extent carry `ByteSize == 0` and are excluded from `hook` patching.
+
+When `Start Live Capture` runs on an already open browser tab, `ScopeLiveServer.reset_artifact()` swaps the active `ScopeArtifact` under the publication lock, assigns a fresh `session_id` (`X-Scope-Session`, returning HTTP `409` to stale browser tabs from earlier sessions on the same port), recomputes `cluster` and `hot` band layouts, and broadcasts a WebSocket `{"type": "reset", ...}` control frame so connected browsers switch targets without reloading the page.
+
+## Bind Scope Studio only to trusted network interfaces
+
+`ScopeLiveServer` enforces same-origin `POST` checks and validates the HTTP `Host` header against the configured bind address (`127.0.0.1` by default) to prevent DNS-rebinding attacks from untrusted web pages. Because anyone with direct HTTP access to a controller-enabled server can enumerate processes and install user-mode hooks under the server's OS account, keep `--host` on loopback or an authenticated private management network.
+
+### In-process x64 detour slabs, RIP relocation and SEH-safe unwind {#sec-scope-winhook-architecture}
+
+When `PhTelemetryStartWinLiveHookCapture` attaches to a target PID, `WinInject.c` creates a shared-memory section (`Local\PerfectHashWinHook_<ControllerPid>_<TargetPid>_<Nonce>`) holding `PH_WIN_CONTROL`, `Count` `PH_WIN_HOOK_FUNCTION` records, `Count` cumulative `PH_WIN_FUNCTION_DURATION` accumulators, and two `Count`-element `uint32_t` epoch banks. It resolves `LoadLibraryW` in the remote image list, loads the matching-build `PerfectHashHookAgent.dll`, and launches `PhWinHookAgentAttach` on a dedicated remote worker thread that holds a `SYNCHRONIZE` handle on the controller process so an abrupt controller crash triggers automatic unhook and cleanup.
+
+Inside the target process, `PerfectHashHookAgent.dll` prepares detours across five deterministic stages before resuming execution:
+
+| Stage | Component | Safety and relocation rule |
+|:---|:---|:---|
+| 1. Slab reservation | `PhNearSlab` (`WinHookPatch.c`) | Searches free virtual memory outward from each target module within `±2 GiB` and reserves `PAGE_READWRITE` slabs of `256` slots (`PH_SLAB`), keeping relocated RIP-relative displacements inside signed `rel32` reach. System DLLs (`ntdll.dll`, `kernel32.dll`, `kernelbase.dll`) and the agent DLL itself are skipped unconditionally. |
+| 2. Hotpatch pad check | `PhHotpatchPad` (`WinHookPatch.c`) | Inspects up to 16 bytes preceding `EntryVa` and accepts a 5-byte `0xCC`/`0x90` hotpatch pad only when `RtlLookupFunctionEntry` confirms a neighboring `RUNTIME_FUNCTION` ends immediately before the padding run, avoiding corruption of a preceding routine ending in `0x90` or `0xCC` immediate bytes. |
+| 3. Prologue planning | `PhTelemetryPlanX64PrologueHook` / live `PhWinPlanX64PrologueHook` (`WinDisasm64.c`) | Shared decoder compiled on all supported desktop OSes and differentially verified against `iced-x86 1.22.0` across `4,040,828` jointly valid instruction sequences. Decodes whole instructions covering `>= 2` entry bytes when hotpatchable (`EB F9` jumping to `E9 rel32` in the pad) or `>= 5` entry bytes otherwise (`E9 rel32` at entry). The public planner checks up to the first return, unconditional jump, or 64-byte boundary for branches into `(TargetVa, TargetVa + StolenBytes)`; the live agent planner (`PhWinPlanX64PrologueHook`) scans the entire supplied function extent, additionally rejects branches into the 5-byte hotpatch pad, indirect `CALL` prefixes, `CALL` prefixes under hardware-enforced shadow stacks, out-of-range non-`LEA r64` RIP memory displacements (`PH_HOOK_SKIP_RIP_OUT_OF_RANGE`), and self-overlapping RIP memory reads (`PH_HOOK_SKIP_UNSUPPORTED_INSN`), adjusts `ModRM (mod=00, rm=101)` `disp32` displacements, widens far 64-bit `LEA r64, [rip+disp32]` to 10-byte `MOV r64, imm64`, widens `JMP`/`Jcc`/`CALL` targets (pushing `TargetVa + StolenBytes` ahead of live slab `E8 CALL` jumps so no return address points into a removable slab), and appends the jump back to `TargetVa + StolenBytes`. |
+| 4. Unwind registration | `PhUnwindPrefix` (`WinHookPatch.c`) | Mirrors stolen prologue unwind opcodes into per-slot `UNWIND_INFO` records registered via `RtlAddFunctionTable` (refusing functions whose language-specific exception handler covers stolen body bytes) and transitions slabs to `PAGE_EXECUTE_READ` + `FlushInstructionCache`. |
+| 5. Atomic installation | `PhSuspend` & `PhExchangePatch` (`WinHookPatch.c`) | Iterates threads via `NtGetNextThread` without acquiring heap or loader locks, skips any candidate whose `[PatchAddress, PatchAddress + Stolen)` contains an active `CONTEXT.Rip` (`PH_HOOK_SKIP_ACTIVE_THREAD_RIP`), writes 8- or 16-byte aligned `InterlockedCompareExchange64` detours, flushes instruction caches, sets `PhHooksEnabled`, and resumes all threads. |
+
+: Five-stage in-process detour preparation and installation pipeline in `PerfectHashHookAgent.dll`. {#tbl-scope-winhook-pipeline}
+
+Every hooked call enters `PhWinHookEntryThunk` (`WinHookThunk_x64.asm`), which saves `RFLAGS` (`pushfq`), `rax`, `rcx`, `rdx`, `r8..r11`, and `xmm0..xmm5` via legacy non-VEX `movdqu` instructions (`WinHookReduce.c` is the sole translation unit compiled with `/arch:AVX2`, so neither the assembly thunks nor `WinHookAgent.c` emit VEX instructions that could clobber upper `YMM`/`ZMM` lanes or incur AVX-SSE transition penalties). Per-thread hook state (`PH_WIN_THREAD`) is allocated directly with `VirtualAlloc` on first entry (preserving `GetLastError()`) so instrumentation never re-enters a locked CRT or Win32 process heap, and recursive re-entries on the same thread are suppressed via TLS `PhBusy`.
+
+When `Entry + Exit (RDTSC)` granularity is active on a normal thread stack (not a Win32 fiber and without hardware shadow stacks), `PhWinHookEnter` pushes `{ReturnSlotPtr, OrigReturnAddr, _mm_lfence()-ordered __rdtsc(), Ordinal}` onto a 256-entry per-thread shadow stack and overwrites `*CallerRsp` with `PhWinHookExitThunk`. Two safeguards keep stack unwinding and live detach crash-free:
+
+- `AddVectoredExceptionHandler(1, PhWinHookVehRestore)` runs at first-chance exception dispatch. Whenever an SEH fault or C++ `throw` occurs on a thread with active shadow frames, `PhWinHookVehRestore` immediately restores `*ReturnSlotPtr = OrigReturnAddr` across that thread's stack bounds before `RtlVirtualUnwind` walks the stack, cancelling the unreturned timing sample cleanly (while also recording `InterruptedStack` if `Rip` was inside agent or slab code across a fiber switch).
+- On `Unhook & Detach` (`PhTelemetryStopWinLiveHookCapture`), the agent clears `PhHooksEnabled`, drains rings, suspends threads, checks for any active `Rip` inside the agent, slabs, or 5-byte hotpatch pre-pad as well as saved exception `CONTEXT` continuations on thread stacks (`PhPendingContinuation`) or fiber-hidden continuations (`PhHiddenContinuation`), atomically restores original prologue bytes, rewrites any remaining `*CallerRsp == PhWinHookExitThunk` return slots back to `OrigReturnAddr` in place (`PhRestoreFrames`), removes `RtlAddFunctionTable` entries, and unloads via `FreeLibraryAndExitThread`. If a thread is paused inside an exception handler or mid-call fiber switch that still references a slab continuation, `Stop` safely defers unload and returns a retryable error (`OSError` in Python / `Detach failed, retry stop` in Studio) while keeping the handle valid for a subsequent detach once that continuation resumes.
+
+### Live mid-capture counter and granularity toggling {#sec-scope-winhook-modes}
+
+While a Windows hook session is active, the Studio `Live capture` control strip (or `PhTelemetrySetWinLiveHookConfig` / `LiveScopeTargetController.update_live_config`) switches modes in one atomic write to `PhControl->Config` without suspending threads or reinstalling patches:
+
+| Control group | Option (`CLI` / UI) | C constant | In-process mechanism & trade-off |
+|:---|:---|:---|:---|
+| Counter mode | `interlocked` (`Interlocked`) | `PH_WIN_COUNTER_INTERLOCKED` (`0u`) | Executes `InterlockedIncrement` directly on the active shared epoch bank (`Wraps` records 32-bit rollovers; all bank storage is pre-provisioned at attach so live mode switches never allocate). Zero ring drops, at the cost of cache-line coherence traffic when many cores call the same hot function simultaneously. |
+| Counter mode | `striped` (`TEB-Striped`) | `PH_WIN_COUNTER_TEB_STRIPED` (`1u`) | Hashes `NtCurrentTeb() >> 12` into 64 cache-line-padded private stripes; the exclusive owner thread uses a plain non-atomic `++Stripes[...]` store, while any second thread colliding on the same stripe falls back to the shared `Interlocked` bank. On poll rotation, `PhFoldCounters` sums all 64 stripes with AVX2 `vpaddd` (`_mm256_add_epi32`) and sign-biased wrap carry tracking. Zero drops and highest sustained multi-core call rate. |
+| Counter mode | `ring_simd` (`Ring + SIMD`) | `PH_WIN_COUNTER_RING_SIMD` (`2u`) | Appends <code>Ordinal &#124; (Epoch &lt;&lt; 31)</code> into a 64-byte-aligned `16,384`-slot per-thread SPSC ring (`Thread->Drops[Epoch]++` if full). The agent worker drains rings into 4 unrolled partial histogram banks and merges batches with AVX2 `vpaddd`, exposing event rate, `RingDrops`, and `LastDrainDurationNs` (`Drain us`) in the Studio HUD (plus `EventsDrained` in `PH_WIN_HOOK_STATUS` / `WinHookStatus`). |
+| Granularity | `entry` (`Entry Counts`) | `PH_WIN_GRANULARITY_ENTRY_ONLY` (`0u`) | Records function entry only and returns straight to the relocated prologue without touching `[rsp]`. Required for Win32 fibers and processes with hardware-enforced shadow stacks. |
+| Granularity | `entry_exit` (`Entry + Exit (RDTSC)`) | `PH_WIN_GRANULARITY_ENTRY_EXIT` (`1u`) | Redirects normal returns through `PhWinHookExitThunk` using the VEH-protected 256-entry TLS shadow stack, accumulating `(CallCount, TotalTsc, MaxTsc)` per ordinal with `lfence`-serialized `RDTSC` calibrated against `QueryPerformanceFrequency` (`25 ms` startup calibration) and populating the Hitch Inspector's `Call Durations` view. |
+
+: Runtime-toggleable Windows x64 hook counter modes and granularities. {#tbl-scope-winhook-modes}
 
 ## Code layout and indirect-call optimization with `ph bolt` {#sec-bolt-workflows}
 
@@ -21634,12 +22300,49 @@ Workload: C++17 query batch interpreter compiled with Clang 18 (`-O2 -std=c++17 
 
 That training gain depends on target arrival order and call-site cardinality. In a reverse-order control on the same 32-thread workload where the two hot targets enter `compiler-rt`'s per-site linked list *first* (sit at the list head), stock `compiler-rt` completes in `164.7 ms` (`default`) and `538.1 ms` (`atomic`) compared with `252.2 ms` and `446.5 ms` for the direct shim (`658.9 ms` and `884.5 ms` including the Python CLI driver). Use `icall-ldflags` and `icall-run` for polymorphic dispatch tables where warmup or schema registration populates cold targets ahead of hot payload handlers, rather than monomorphic call sites.
 
+### 4. Windows 11 x64 live function hooking and runtime mode-toggle throughput {#sec-bench-winhook}
+
+Two complementary Windows 11 x64 benchmark suites evaluate `PerfectHashHookAgent.dll` and `ph scope studio` without `/Gh` compiler flags or exported functions:
+
+1. Direct native `PhTelemetry` 8-thread continuous poll sweep (`Windows 11 x64`, `64`-logical-CPU `AMD Ryzen Threadripper PRO 7975WX`, `MSVC 19.52`, free-threaded Python `3.14.7t` and `3.15.0rc1t` with `-X gil=0`): eight worker threads spin continuously across nine order-balanced `1 s` windows, each iteration calling three hooked functions plus one tiny unhooked control while verifying return values (`3.65B` expected calls on `3.14.7t`, `3.37B` on `3.15.0rc1t`, reconciling `expected == recorded + ring_drops` with zero drops):
+
+| Interpreter (`-X gil=0`) | `Interlocked` median (`iter/s`) | `TEB-Striped` median (`iter/s`, speedup) | `Ring + SIMD` median (`iter/s`, speedup) | Non-empty ring drain (`us`) | Total recorded calls / ring drops |
+|:---|---:|---:|---:|---:|---:|
+| CPython `3.14.7t` (8T) | 22,651,264 (`1.00x`) | 247,670,190 (`10.93x`, `~743M` calls/s) | 129,403,350 (`5.71x`, `~388M` calls/s) | 6.7-15.0 | 3,650,651,793 / 0 |
+| CPython `3.15.0rc1t` (8T) | 22,113,382 (`1.00x`) | 219,026,894 (`9.90x`, `~657M` calls/s) | 122,321,276 (`5.53x`, `~367M` calls/s) | 8.3-12.9 | 3,370,069,020 / 0 |
+
+: Native 8-thread continuous hook throughput across runtime-toggled counter modes (3 hooked calls per iteration; median host poll windows retired `750.3M` and `666.6M` `TEB-Striped` events and `393.2M` and `367.6M` `Ring + SIMD` events across `~1.01 s` intervals). {#tbl-bench-winhook-native}
+
+2. End-to-end `ph scope studio` HTTP live-toggle, `.pdb` association, SEH/C++ exception, and `MSVC /ORDER` relink evaluation across `480` timed trials (`256` hooked trials across `4` modes × `4` passes × `4` thread counts × `4` host/interpreter combinations plus `224` paired before/after uninstrumented baseline trials; the `256` hooked runs plus their `16,384`-iteration per-worker warmups generated `12,259,400,832` expected entries = `11,607,837,520` retained + `651,563,312` reported ring drops, with zero registration losses and zero `Interlocked` or `TEB-Striped` drops) on two Windows 11 x64 workstations (`64`-logical-CPU `7975WX` build `26200` and `32`-logical-CPU `Intel Core i9-14900K` build `26300`, Visual Studio 2026 x64 `/O2 /Gy /Z7 /EHsc /jumptablerdata` without `/Gh`, zero exports). Each loop calls a RIP-relative volatile-global load, a 3-byte `xor/ret` leaf, and a 16-way indirect jump-table `switch`, plus two nested C++ throwing/catching frames every `16,384` iterations (`4,194,304` iterations/thread at `1T`; `1,048,576` iterations/thread at `8T`, `16T`, `32T`), toggling `Interlocked` -> `TEB-Striped` -> `Ring + SIMD` -> `Ring + SIMD + Entry/Exit RDTSC` across four Latin-square-balanced passes over HTTP `/api/capture/config` before detaching live during active `Entry + Exit` timing:
+
+| Platform (`3.14.7t -X gil=0`) | Threads | Uninstrumented (`M calls/s`) | `Interlocked` (`M calls/s`, `Wall x`) | `TEB-Striped` (`M calls/s`, `Wall x`) | `Ring + SIMD` (`M calls/s`, `Recorded M/s`, `Drop %`) | `Ring + SIMD + RDTSC` (`M calls/s`, `Drop %`) | Live detach (`ms`) |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| `7975WX` (64 logical CPUs) | 1 | 575.18 | 88.52 (`6.50x`) | 84.22 (`6.83x`) | 66.63 (`64.41`, `3.08%`) | 11.37 (`0.51%`) | 32.13 |
+| `7975WX` (64 logical CPUs) | 8 | 3,721.31 | 55.25 (`67.40x`) | 303.53 (`12.26x`) | 205.58 (`176.29`, `10.48%`) | 27.16 (`0.24%`) | 16.81 |
+| `7975WX` (64 logical CPUs) | 16 | 6,663.49 | 42.14 (`158.12x`) | 483.07 (`13.82x`) | 373.68 (`343.54`, `11.93%`) | 31.98 (`0.21%`) | 49.05 |
+| `7975WX` (64 logical CPUs) | 32 | 11,853.61 | 41.23 (`287.49x`) | 824.19 (`14.38x`) | 638.77 (`606.56`, `6.10%`) | 34.08 (`0.00%`) | 56.87 |
+| `Core i9-14900K` (`32`-CPU) | 1 | 635.06 | 31.22 (`20.36x`) | 35.15 (`18.07x`) | 28.61 (`19.38`, `35.06%`) | 6.16 (`27.32%`) | 24.50 |
+| `Core i9-14900K` (`32`-CPU) | 8 | 5,013.38 | 25.86 (`193.86x`) | 99.99 (`50.14x`) | 98.04 (`94.67`, `3.77%`) | 24.97 (`0.24%`) | 15.43 |
+| `Core i9-14900K` (`32`-CPU) | 16 | 6,995.62 | 25.12 (`276.52x`) | 200.42 (`34.66x`) | 171.81 (`170.63`, `1.50%`) | 32.79 (`0.00%`) | 33.19 |
+| `Core i9-14900K` (`32`-CPU) | 32 | 9,578.37 | 27.13 (`353.01x`) | 328.76 (`29.18x`) | 292.86 (`160.31`, `45.12%`) | 29.25 (`1.44%`) | 123.86 |
+
+: End-to-end `ph scope studio` live-hook call rates, wall-time multipliers against uninstrumented execution, ring retention (`Recorded M/s` excludes dropped ring events), and live detach latencies under CPython `3.14.7t -X gil=0` (`Interlocked` and `TEB-Striped` recorded `0.000%` drops across all `128` hooked trials of those modes; parallel `3.15.0rc1t` runs reached `840.06M` calls/s `TEB-Striped` at `32T` on `7975WX` and `315.42M` calls/s on `Core i9-14900K`). {#tbl-bench-winhook-studio}
+
+Key diagnostics and methodological boundaries from @tbl-bench-winhook-native and @tbl-bench-winhook-studio:
+
+- Without `.pdb` files, PE inspection found `57` `.pdata` unwind ranges and `0` names on this zero-export executable; auto-discovered and relocated `.pdb` association (`POST /api/process/<pid>/pdb`) restored `99` functions and `97` names (`5/5` target hooks installed, including `2` hotpatches), and every post-detach `/api/export` `MSVC /ORDER` download (`?ScopeBenchTiny@@YAKXZ`, `?ScopeBenchRip@@YAKK@Z`, `?ScopeBenchJump@@YAKK@Z`, `?ScopeBenchFrame@@YAKK@Z`, `?ScopeBenchThrow@@YAKK@Z`) linked cleanly under `link.exe /WX /ORDER:@symbols.txt`.
+- Compiling the 16-way C++ `switch` without `/jumptablerdata` embeds raw jump-table address bytes inside the function's `.pdata` code extent; the live agent's full-extent prologue scan (`WinDisasm64.c`) conservatively flags the non-instruction bytes as `PH_HOOK_SKIP_UNSUPPORTED_INSN` and installs `4/5` hooks safely rather than guessing across embedded data, whereas `/jumptablerdata` places the table in `.rdata` and hooks all `5/5` functions.
+- Because worker threads pound the same five tiny leaf/switch functions back-to-back (`575M-635M` uninstrumented calls/s at `1T` and `9.6B-11.9B` calls/s at `32T`), this synthetic stress test maximizes cache-line contention and SPSC ring pressure: `TEB-Striped` scales to `824-840M` lossless recorded events/s (`20x` faster than `Interlocked` at `32T` on `7975WX` and `12x` faster on `Core i9-14900K`), whereas `Ring + SIMD` can drop entries whenever one or more tight producer loops fill their `16,384`-slot rings in sub-millisecond bursts between background drain wakeups or under `32T` CPU oversubscription (on the `32`-logical-CPU `Core i9-14900K` at `32T`, median `10 ms` epoch periods stretched to `15.89-16.22 ms` vs. `10.38-10.64 ms` elsewhere). Prefer `TEB-Striped` for lossless high-frequency call counting, `Ring + SIMD` when monitoring burst drain latency with bounded producer overhead, and `Entry + Exit (RDTSC)` over filtered subsystems (`--symbol-filter`) when diagnosing per-call duration outliers (`RDTSC` counts matched `100%` of normal exits while correctly omitting the two C++ throwing frames, and post-detach byte checks confirmed all five 16-byte entry windows and pre-pads were restored identically).
+
 ## Troubleshooting common capture and layout diagnostics {#sec-scope-troubleshooting}
 
 | Diagnostic or symptom | Root cause | Fix |
 |:---|:---|:---|
 | `perf_event_open (...): Permission denied` | Kernel `perf_event_paranoid` blocks unprivileged user-space PMU/LBR events (commonly `> 2` on hardened Linux distributions). | Grant `CAP_PERFMON` (or `CAP_SYS_ADMIN`) to the collector environment, lower `sysctl kernel.perf_event_paranoid=1` on authorized dev machines, or use `--mode hook` on an instrumented build. |
 | `install libatomic.so.1 for Linux perf capture` | `ph scope` uses 64-bit `__atomic_load_8` / `__atomic_store_8` from `libatomic.so.1` to synchronize `perf_event_mmap_page` cursors with the kernel. | Install the distribution's `libatomic1` runtime package (`apt install libatomic1` or `dnf install libatomic`). |
+| `no hooks installed` or `unsupported_insn` skip count on Windows `--mode hook` | Selected functions are tiny `< 5`-byte stubs without 5-byte hotpatch pre-pads, embed inline `switch` jump tables inside `.text`, or belong to skipped system DLLs. | Broaden `--symbol-filter` / `--module`, compile MSVC x64 targets with `/Gy` and `/jumptablerdata` (plus linker `/FUNCTIONPADMIN` when 5-byte pre-pads for 2-byte hotpatches are desired), and inspect the `Hooked N (M skipped)` tooltip in Scope Studio. |
+| `PDB missing` or `PDB mismatch` in Scope Studio / `--pdb` | The `.pdb` was moved from its build path or comes from a different link (`RSDS` GUID or Age differs). | Associate the relocated `.pdb` in the `Target / PDB` modal or pass `--pdb MODULE=PATH` (or configure `PERFECTHASH_SYMBOL_PATH` / `_NT_SYMBOL_PATH`); add `Force` (`--force-pdb`) only to label existing PE `.pdata` ranges from a mismatched symbol file. |
+| `Detach failed, retry stop` on Windows live hook stop | A target thread is paused inside an exception filter, debugger stop, or fiber switch whose saved continuation still points into a hook slab. | Allow the target thread or fiber to resume onto its original stack and click `Unhook & Detach` (or call `.stop()`) again; keep hooked DLLs loaded until detach succeeds. |
 | `cannot determine a consistent ELF load bias for capture` | The ELF passed to `--binary` was stripped or rebuilt after the capture, or a partial address-only capture has multiple candidate page offsets without a unique symbol anchor. | Pass the exact unstripped ELF binary recorded during capture at its original filesystem path. |
 | `llvm-bolt` refuses function reordering or cold splitting | Target executable was linked without relocation sections, or an entry-only `no_lbr` profile was passed with block-splitting flags. | Link with `-Wl,--emit-relocs` for `llvm-bolt`. Let `ph bolt optimize` pick flags automatically (`-reorder-functions=cdsort` alone for `no_lbr`; `-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions` for LBR). |
 | `No updated profile found` after `ph bolt icall-run` | Target binary linked Clang's static `compiler-rt` without `IcallPgoAdapter.c`, exited via a signal, or wrote to an unexpanded template directory. | Link with the output of `ph bolt icall-ldflags`, join threads before `main` returns, and pass `--env LLVM_PROFILE_FILE=run_%p.profraw`. |
@@ -21650,8 +22353,8 @@ That training gain depends on target arrival order and call-site cardinality. In
 
 To build custom telemetry pipelines in C or Python, or embed `.phscope` v1 streaming inside your own tools:
 
-- [`PhTelemetry.h` C API and `.phscope` v1 binary specification](https://perfecthash.trent.me/api/c-telemetry.html#sec-api-c-telemetry) covers `PhTelemetryOpenOrCreateCachedIndex64`, `PhTelemetrySessionCreate`, `PhTelemetryStartLinuxPerfCapture`, `PhTelemetryIngestPerfDataFile`, the 128/32/24/72-byte wire records, and both Linux ELF shims.
-- [Python API and `ph` CLI Reference](https://perfecthash.trent.me/api/python.html#sec-python-scope-telemetry) covers `ScopeArtifact`, `ScopeLiveServer`, `ScopeTuiRunner`, `diff_phscope`, `perfecthash._freethreading`, and `perfecthash._telemetry`.
+- [`PhTelemetry.h` C API and `.phscope` v1 binary specification](https://perfecthash.trent.me/api/c-telemetry.html#sec-api-c-telemetry) covers `PhTelemetryOpenOrCreateCachedIndex64`, `PhTelemetrySessionCreate`, `PhTelemetryPlanX64PrologueHook`, Windows `.pdb` resolution and `PerfectHashHookAgent.dll` live detours, `PhTelemetryStartLinuxPerfCapture`, `PhTelemetryIngestPerfDataFile`, the 128/32/24/72-byte wire records, and both Linux ELF shims.
+- [Python API and `ph` CLI Reference](https://perfecthash.trent.me/api/python.html#sec-python-scope-telemetry) covers `ScopeArtifact`, `ScopeLiveServer`, `ScopeTargetController`, `ScopeTuiRunner`, `diff_phscope`, `perfecthash._freethreading`, and `perfecthash._telemetry`.
 
 ---
 

@@ -588,7 +588,7 @@ Table&nbsp;1: Four tracks in the <code>perfecthash</code> Python package. Full s
 <tr class="even">
 <td style="text-align: left;">Live execution waterfalls &amp; code layout</td>
 <td style="text-align: left;"><code>ph scope</code>, <code>perfecthash.ui</code>, <code>perfecthash._telemetry</code>, <code>ph bolt</code></td>
-<td style="text-align: left;">Streams <code>10 ms</code> <code>.phscope</code> v1 epochs to WebGL2 and a 60 Hz TUI, converts LBR profiles for <code>llvm-bolt</code>, emits temporal linker orders, and folds Clang indirect-call PGO counters.</td>
+<td style="text-align: left;">Streams <code>10 ms</code> <code>.phscope</code> v1 epochs to WebGL2 (<code>ph scope studio</code> process/<code>.pdb</code> picker + live Windows x64 function hook toggles) and a 60 Hz TUI, converts LBR profiles for <code>llvm-bolt</code>, emits temporal linker orders, and folds Clang indirect-call PGO counters.</td>
 </tr>
 </tbody>
 </table>
@@ -806,15 +806,19 @@ Table&nbsp;3: Metadata properties on an open <code>Table</code>.
 <span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--skip-test-after-create</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--both</span> <span class="at">--require-nogil</span> <span class="at">--save</span> run.phscope <span class="at">--</span> ./my_app</span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Open Scope Studio in the browser to pick a process, associate .pdb files,</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="co"># and toggle Windows x64 live function hook counter/RDTSC modes at run time</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> scope studio <span class="at">--port</span> 8765 <span class="at">--require-nogil</span></span>
 <span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata</span></span>
-<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order run.phscope <span class="dt">\</span></span>
-<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> symbols.order <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> lld</span>
-<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run <span class="at">--python</span> 3.14t python <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash bolt fdata perf.data <span class="dt">\</span></span>
-<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> my_app.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--both</span> <span class="at">--require-nogil</span> <span class="at">--save</span> run.phscope <span class="at">--</span> ./my_app</span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="co"># Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order run.phscope <span class="dt">\</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> symbols.order <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> lld</span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run <span class="at">--python</span> 3.14t python <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash bolt fdata perf.data <span class="dt">\</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./my_app <span class="at">-o</span> my_app.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
@@ -829,7 +833,7 @@ Table&nbsp;3: Metadata properties on an open <code>Table</code>.
 <li>Active Python or Conda environment prefixes (<code>sys.prefix</code>, <code>CONDA_PREFIX</code>).</li>
 <li>Source-checkout build trees (<code>build*/lib</code>, <code>build*/bin</code>, <code>build/</code>; Windows also checks <code>src/x64/Release</code>).</li>
 </ol>
-<p><code>perfecthash._telemetry</code> (<code>find_telemetry_library_path</code>, <code>find_hook_shim_path</code>, <code>find_icall_pgo_library_path</code>, and <code>find_icall_pgo_adapter_path</code>) resolves <code>PerfectHashTelemetry</code>, the Linux ELF shims, and <code>IcallPgoAdapter.c</code> through steps 2 through 4 (<code>installed_library_dirs()</code> / <code>install_prefixes()</code>) followed by <code>build*/lib</code> or <code>build*/bin</code> (and <code>src/PhTelemetry</code> for <code>IcallPgoAdapter.c</code>); <code>PERFECTHASH_LIBRARY_PATH</code> applies to <code>PerfectHashOnlineCore</code> rather than <code>PerfectHashTelemetry</code>.</p>
+<p><code>perfecthash._telemetry</code> (<code>find_telemetry_library_path</code>, <code>find_win_hook_agent_path</code>, <code>find_hook_shim_path</code>, <code>find_icall_pgo_library_path</code>, and <code>find_icall_pgo_adapter_path</code>) resolves <code>PerfectHashTelemetry</code>, <code>PerfectHashHookAgent.dll</code> (Windows x64), the Linux ELF shims, and <code>IcallPgoAdapter.c</code> through steps 2 through 4 (<code>installed_binary_dirs()</code>, <code>installed_library_dirs()</code>, and <code>install_prefixes()</code>) followed by <code>build*/lib</code> or <code>build*/bin</code> (and <code>src/PhTelemetry</code> for <code>IcallPgoAdapter.c</code>); <code>PERFECTHASH_LIBRARY_PATH</code> applies to <code>PerfectHashOnlineCore</code> rather than <code>PerfectHashTelemetry</code>.</p>
 
 
 </section>

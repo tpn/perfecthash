@@ -649,9 +649,9 @@ Table&nbsp;2: <code>ph scope</code> and <code>ph bolt</code> telemetry and binar
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;">Live waterfall &amp; hitch diff</td>
-<td style="text-align: left;"><code>ph scope {run,attach,view,diff,summary}</code></td>
-<td style="text-align: left;">Streams <code>.phscope</code> v1 <code>72</code>-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (<code>--both</code>), isolating 60-epoch EMA hitch spikes and <code>4 KiB</code> virtual page scatter.</td>
+<td style="text-align: left;">Live waterfall, Scope Studio &amp; Windows x64 live hooks</td>
+<td style="text-align: left;"><code>ph scope {studio,run,attach,view,diff,summary}</code></td>
+<td style="text-align: left;">Streams <code>.phscope</code> v1 <code>72</code>-byte epoch metrics to a 60 FPS WebGL2 waterfall and 60 Hz ANSI/Braille TUI (<code>--both</code>), associates Windows <code>RSDS</code> <code>.pdb</code> symbols (<code>MSVC /Gy /ORDER</code>), toggles <code>Interlocked</code> / <code>TEB-Striped</code> / <code>Ring + SIMD</code> and SEH-safe <code>Entry + Exit RDTSC</code> detours live without recompiling, and isolates 60-epoch EMA hitch spikes and <code>4 KiB</code> virtual page scatter.</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Fast LLVM BOLT conversion</td>

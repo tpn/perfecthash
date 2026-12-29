@@ -530,6 +530,12 @@ window.Quarto = {
   <li><a href="#sec-scope-commands" id="toc-sec-scope-commands" class="nav-link" data-scroll-target="#sec-scope-commands">Live capture and replay subcommands</a></li>
   <li><a href="#sec-scope-controls" id="toc-sec-scope-controls" class="nav-link" data-scroll-target="#sec-scope-controls">Browser waterfall and 60 Hz TUI controls</a></li>
   </ul></li>
+  <li><a href="#sec-scope-studio-winhook" id="toc-sec-scope-studio-winhook" class="nav-link" data-scroll-target="#sec-scope-studio-winhook">Scope Studio and zero-recompile Windows x64 live function hooking</a>
+  <ul class="collapse">
+  <li><a href="#sec-scope-studio-picker" id="toc-sec-scope-studio-picker" class="nav-link" data-scroll-target="#sec-scope-studio-picker">Interactive target picker, module inspector and <code>.pdb</code> association</a></li>
+  <li><a href="#sec-scope-winhook-architecture" id="toc-sec-scope-winhook-architecture" class="nav-link" data-scroll-target="#sec-scope-winhook-architecture">In-process x64 detour slabs, RIP relocation and SEH-safe unwind</a></li>
+  <li><a href="#sec-scope-winhook-modes" id="toc-sec-scope-winhook-modes" class="nav-link" data-scroll-target="#sec-scope-winhook-modes">Live mid-capture counter and granularity toggling</a></li>
+  </ul></li>
   <li><a href="#sec-bolt-workflows" id="toc-sec-bolt-workflows" class="nav-link" data-scroll-target="#sec-bolt-workflows">Code layout and indirect-call optimization with <code>ph bolt</code></a>
   <ul class="collapse">
   <li><a href="#sec-bolt-commands" id="toc-sec-bolt-commands" class="nav-link" data-scroll-target="#sec-bolt-commands">CLI workflows</a></li>
@@ -540,6 +546,7 @@ window.Quarto = {
   <li><a href="#sec-bench-fdata" id="toc-sec-bench-fdata" class="nav-link" data-scroll-target="#sec-bench-fdata">1. <code>ph bolt fdata</code> vs.&nbsp;LLVM 19.1.7 <code>perf2bolt</code></a></li>
   <li><a href="#sec-bench-order" id="toc-sec-bench-order" class="nav-link" data-scroll-target="#sec-bench-order">2. Temporal-phase vs.&nbsp;flat-frequency linker ordering</a></li>
   <li><a href="#sec-bench-icall" id="toc-sec-bench-icall" class="nav-link" data-scroll-target="#sec-bench-icall">3. Multi-threaded Clang indirect-call value-profile training (<code>ph bolt icall-run</code>)</a></li>
+  <li><a href="#sec-bench-winhook" id="toc-sec-bench-winhook" class="nav-link" data-scroll-target="#sec-bench-winhook">4. Windows 11 x64 live function hooking and runtime mode-toggle throughput</a></li>
   </ul></li>
   <li><a href="#sec-scope-troubleshooting" id="toc-sec-scope-troubleshooting" class="nav-link" data-scroll-target="#sec-scope-troubleshooting">Troubleshooting common capture and layout diagnostics</a></li>
   <li><a href="#sec-scope-programmatic" id="toc-sec-scope-programmatic" class="nav-link" data-scroll-target="#sec-scope-programmatic">Programmatic embedding</a></li>
@@ -629,9 +636,9 @@ Table&nbsp;1: Why time-ordered epoch histograms outperform flat cumulative profi
       <path d="M 30.8 20.6 H 29.5 Q 24.6 20.6 24.6 26.4 V 105.6 Q 24.6 111.4 29.5 111.4 H 30.8 Z" fill="var(--ph-diag-blue-bar, #38bdf8)"></path>
       <rect x="866" y="30" width="135" height="20" rx="10" fill="var(--ph-diag-blue-badge-bg, #122b42)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="0.95"></rect>
       <text x="933.5" y="43.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Target Process</text>
-      <text x="43" y="45" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">1. Hardware branch sampling, exact compiler hooks, or native thread snapshots</text>
-      <text x="43" y="65" class="ph-sb-mono" font-size="12px" fill="var(--ph-diag-blue-code, #7dd3fc)">Linux perf_event_open (LBR / PMU IP)  |  libPerfectHashHookShim.so  |  Windows x64 Thread Contexts</text>
-      <text x="43" y="86" font-size="12.5px" fill="var(--ph-diag-prose, #b3c1d1)">Sample unmodified ELF/PE64 binaries before exec or by PID, or count exact -finstrument-functions entries.</text>
+      <text x="43" y="45" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">1. Hardware branch sampling, live x64 function hooks, or thread snapshots</text>
+      <text x="43" y="65" class="ph-sb-mono" font-size="12px" fill="var(--ph-diag-blue-code, #7dd3fc)">Linux perf_event_open (LBR / PMU) | HookShim | Win64 PerfectHashHookAgent.dll &amp; PSS</text>
+      <text x="43" y="86" font-size="12.5px" fill="var(--ph-diag-prose, #b3c1d1)">Sample unmodified ELF/PE64 binaries, live-hook Windows PE64 with RSDS .pdb symbols, or trace -finstrument-functions.</text>
     </g>
     <line x1="520" y1="112" x2="520" y2="126" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"></line>
     <polygon points="515.5,126 524.5,126 520,133" fill="var(--ph-diag-arrow, #93a8be)"></polygon>
@@ -674,7 +681,7 @@ Table&nbsp;1: Why time-ordered epoch histograms outperform flat cumulative profi
       <rect x="404" y="398" width="87" height="20" rx="10" fill="var(--ph-diag-violet-badge-bg, #271e3f)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="0.95"></rect>
       <text x="447.5" y="411.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">ph scope</text>
       <text x="43" y="413" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">4a. Live &amp; replay execution waterfalls</text>
-      <text x="43" y="433" class="ph-sb-mono" font-size="11.8px" fill="var(--ph-diag-violet-code, #d8b4fe)">run | attach | view | diff | summary</text>
+      <text x="43" y="433" class="ph-sb-mono" font-size="11.8px" fill="var(--ph-diag-violet-code, #d8b4fe)">studio | run | attach | view | diff | summary</text>
       <text x="43" y="456" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">• WebGL2 #version 300 es 60 FPS waterfall &amp; RFC 6455 WS</text>
       <text x="43" y="476" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">• Click-any-spike Hitch Inspector (Count - PriorEma, sigma)</text>
       <text x="43" y="496" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">• 4 KiB iTLB ScatterRatio gauge &amp; synchronized Before/After</text>
@@ -794,7 +801,7 @@ Table&nbsp;1: Why time-ordered epoch histograms outperform flat cumulative profi
     <rect x="14" y="449" width="332" height="132" rx="7" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="1.35"></rect>
     <text x="28" y="469" font-size="11px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">4a. ph scope (3.14t / 3.15t)</text>
     <text x="28" y="489" font-size="13.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">WebGL2 Waterfall &amp; 60 Hz TUI</text>
-    <text x="28" y="509" class="ph-sbm-mono" fill="var(--ph-diag-violet-code, #d8b4fe)">run | attach | view | diff | summary</text>
+    <text x="28" y="509" class="ph-sbm-mono" font-size="10.2px" fill="var(--ph-diag-violet-code, #d8b4fe)">studio | run | attach | view | diff | summary</text>
     <text x="28" y="529" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">Click-any-spike Hitch Inspector, 4 KiB</text>
     <text x="28" y="547" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">scatter gauge, Before/After diff, and</text>
     <text x="28" y="565" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">simultaneous --both TUI + WebSocket.</text>
@@ -887,43 +894,61 @@ Table&nbsp;2: Free-threaded runtime helpers in <code>perfecthash._freethreading<
 </section>
 <section id="sec-scope-workflows" class="level2">
 <h2 class="anchored" data-anchor-id="sec-scope-workflows">Capturing and inspecting waterfalls with <code>ph scope</code></h2>
-<p><code>ph scope</code> provides five subcommands for live process launch, live PID attach, offline replay, two-trace comparison, and deterministic Markdown/JSON reporting.</p>
+<p><code>ph scope</code> provides six subcommands for browser-driven target discovery and <code>.pdb</code> association (<code>studio</code>), live process launch (<code>run</code>), live PID attach (<code>attach</code>), offline replay (<code>view</code>), two-trace comparison (<code>diff</code>), and deterministic Markdown/JSON reporting (<code>summary</code>).</p>
 <section id="sec-scope-commands" class="level3">
 <h3 class="anchored" data-anchor-id="sec-scope-commands">Live capture and replay subcommands</h3>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>run</code> &amp; <code>attach</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>view</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>diff</code> &amp; <code>summary</code></a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>studio</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>run</code> &amp; <code>attach</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>view</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href=""><code>diff</code> &amp; <code>summary</code></a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Launch an unmodified executable under Linux LBR (or Windows x64 snapshots),</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="co"># stream both the 60 Hz terminal TUI and WebGL2 viewer, and save a .phscope trace</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--epoch-ms</span> 10 <span class="at">--banks</span> 4 <span class="at">--workers</span> 16 <span class="at">--require-nogil</span> <span class="dt">\</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--both</span> <span class="at">--port</span> 8765 <span class="at">--save</span> before.phscope <span class="at">--</span> ./my_engine <span class="at">--bench</span></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Attach interactively to a running process for 15 seconds (leaves target running)</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> scope attach <span class="dt">\</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--pid</span> 42190 <span class="at">--mode</span> lbr <span class="at">--tui</span> <span class="at">--duration-s</span> 15 <span class="at">--save</span> live-attach.phscope</span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Exact entry counts for a Linux binary compiled with -finstrument-functions</span></span>
-<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope run <span class="at">--mode</span> hook <span class="at">--save</span> exact.phscope <span class="at">--</span> ./instrumented_app</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Open Scope Studio in the browser: pick a running process, inspect loaded</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="co"># modules, associate relocated .pdb files, and toggle Windows hook modes live</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> scope studio <span class="at">--port</span> 8765 <span class="at">--require-nogil</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Equivalent entry point via PID-less web attach</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope attach <span class="at">--web</span> <span class="at">--port</span> 8765</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Replay a saved .phscope capture in the WebGL2 waterfall viewer (default UI for view)</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope view before.phscope <span class="at">--port</span> 8765 <span class="at">--open-browser</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Replay in the 60 Hz ANSI/Braille terminal UI, or run an automated CI health check</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope view before.phscope <span class="at">--tui</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope view before.phscope <span class="at">--web</span> <span class="at">--headless-check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Linux: launch an unmodified executable under LBR, stream both the 60 Hz</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co"># terminal TUI and WebGL2 viewer, and save a .phscope trace</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3.14t</span> <span class="at">-X</span> gil=0 <span class="at">-m</span> perfecthash scope run <span class="dt">\</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--mode</span> auto <span class="at">--epoch-ms</span> 10 <span class="at">--banks</span> 4 <span class="at">--workers</span> 16 <span class="at">--require-nogil</span> <span class="dt">\</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--both</span> <span class="at">--port</span> 8765 <span class="at">--save</span> before.phscope <span class="at">--</span> ./my_engine <span class="at">--bench</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Linux: attach interactively for 15 seconds (leaves target running)</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> scope attach <span class="dt">\</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--pid</span> 42190 <span class="at">--mode</span> lbr <span class="at">--tui</span> <span class="at">--duration-s</span> 15 <span class="at">--save</span> live-attach.phscope</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="co"># Linux: exact entry counts for an ELF compiled with -finstrument-functions</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope run <span class="at">--mode</span> hook <span class="at">--save</span> exact.phscope <span class="at">--</span> ./instrumented_app</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Windows PowerShell: attach zero-recompile x64 live function hooks to a PID</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># with an explicit .pdb, TEB-striped counters, and Entry + Exit RDTSC timings</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>ph scope attach <span class="op">--</span>pid <span class="dv">42190</span> <span class="op">--</span>mode hook <span class="op">--</span>pdb <span class="st">"C:\symbols\engine.pdb"</span> `</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="op">--</span>counter-mode striped <span class="op">--</span>granularity entry_exit <span class="op">--</span>web <span class="op">--</span>save win-live<span class="op">.</span><span class="fu">phscope</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Windows PowerShell: launch a target and hook startup DLLs matching a filter</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="co"># ("Render" substring or "*Render*" glob matches decorated ?RenderFrame@@... names)</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>ph scope run <span class="op">--</span>mode hook <span class="op">--</span>module<span class="op">=</span><span class="st">"*.exe"</span> <span class="op">--</span>module<span class="op">=</span>render<span class="op">.</span><span class="fu">dll</span> `</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="op">--</span>pdb <span class="st">"render.dll=C:\symbols\render_moved.pdb"</span> <span class="op">--</span>symbol-filter <span class="st">"*Render*"</span> `</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="op">--</span>counter-mode ring_simd <span class="op">--</span>save startup<span class="op">.</span><span class="fu">phscope</span> <span class="op">--</span> <span class="op">.</span>\engine<span class="op">.</span><span class="fu">exe</span> <span class="op">--</span>scene <span class="dv">4</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Rank runtime phases, strongest cosine transitions, and top 20 EMA hitch spikes</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope summary before.phscope <span class="at">--top</span> 20 <span class="at">--format</span> markdown</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope summary before.phscope <span class="at">--top</span> 50 <span class="at">--format</span> json <span class="op">&gt;</span> summary.json</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Compare wall duration, 4 KiB active pages, and ScatterRatio before and after relinking,</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="co"># and open the synchronized split-screen WebGL2 Before/After comparison view</span></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope diff before.phscope after.phscope <span class="at">--web</span> <span class="at">--port</span> 8765</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope diff before.phscope after.phscope <span class="at">--format</span> json <span class="at">-o</span> layout-delta.json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Replay a saved .phscope capture in the WebGL2 waterfall viewer (default UI for view)</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope view before.phscope <span class="at">--port</span> 8765 <span class="at">--open-browser</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Replay in the 60 Hz ANSI/Braille terminal UI, or run an automated CI health check</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope view before.phscope <span class="at">--tui</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope view before.phscope <span class="at">--web</span> <span class="at">--headless-check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Rank runtime phases, strongest cosine transitions, and top 20 EMA hitch spikes</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope summary before.phscope <span class="at">--top</span> 20 <span class="at">--format</span> markdown</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope summary before.phscope <span class="at">--top</span> 50 <span class="at">--format</span> json <span class="op">&gt;</span> summary.json</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Compare wall duration, 4 KiB active pages, and ScatterRatio before and after relinking,</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="co"># and open the synchronized split-screen WebGL2 Before/After comparison view</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope diff before.phscope after.phscope <span class="at">--web</span> <span class="at">--port</span> 8765</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope diff before.phscope after.phscope <span class="at">--format</span> json <span class="at">-o</span> layout-delta.json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
@@ -948,26 +973,31 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;"><code>ph scope run [--mode {auto,lbr,hook,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...</code></td>
-<td style="text-align: left;"><code>--tui</code>, <code>--web</code>, <code>--both</code>, <code>--ui</code>, <code>--host</code>, <code>--port</code>, <code>--open-browser</code>, <code>--workers</code>, <code>--require-nogil</code></td>
-<td style="text-align: left;">Arm sampling before <code>exec</code> (or preload <code>libPerfectHashHookShim.so</code> in <code>hook</code> mode), stream ordered epochs, and checkpoint to <code>--save</code>.</td>
+<td style="text-align: left;"><code>ph scope studio [--host 127.0.0.1] [--port 8765] [--no-open-browser]</code></td>
+<td style="text-align: left;"><code>--workers</code>, <code>--require-nogil</code>, <code>--open-browser</code> (opens browser by default)</td>
+<td style="text-align: left;">Start the WebGL2 controller UI with an empty trace, browse running processes and loaded modules, associate <code>.pdb</code> files, toggle live Windows hook modes, and keep the last trace on detach.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph scope attach --pid PID [--mode {auto,lbr,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]</code></td>
-<td style="text-align: left;">Same display and worker flags as <code>run</code> (<code>hook</code> mode is <code>run</code>-only)</td>
-<td style="text-align: left;">Sample an existing process until target exit, <code>Ctrl-C</code>, TUI <code>q</code>, or <code>--duration-s</code>, leaving the target process running.</td>
+<td style="text-align: left;"><code>ph scope run [--mode {auto,lbr,hook,pmu,pss}] [HOOK/PDB] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...</code></td>
+<td style="text-align: left;"><code>--pdb [MODULE=]PATH</code>, <code>--force-pdb</code>, <code>--module GLOB</code>, <code>--symbol-filter STR</code>, <code>--max-functions N</code>, <code>--counter-mode {interlocked,striped,ring_simd}</code>, <code>--granularity {entry,entry_exit}</code>, <code>--tui</code>, <code>--web</code>, <code>--both</code>, <code>--ui</code>, <code>--host</code>, <code>--port</code>, <code>--open-browser</code>, <code>--workers</code>, <code>--require-nogil</code></td>
+<td style="text-align: left;">Arm Linux <code>perf</code> sampling before <code>exec</code>, preload <code>libPerfectHashHookShim.so</code> on Linux <code>--mode hook</code>, or attach Windows x64 live detours (<code>--mode hook</code>) / thread snapshots (<code>auto</code>, <code>pss</code>) at startup.</td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;"><code>ph scope attach [--pid PID] [--mode {auto,lbr,hook,pmu,pss}] [HOOK/PDB] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]</code></td>
+<td style="text-align: left;">Same hook, <code>.pdb</code>, display, and worker flags as <code>run</code>; omitting <code>--pid</code> with <code>--web</code> opens the <code>studio</code> picker</td>
+<td style="text-align: left;">Attach Windows x64 live detours (<code>--mode hook</code>), Windows thread snapshots (<code>auto</code>, <code>pss</code>), or Linux <code>perf</code> rings to an existing process. Sampling stops on target exit, <code>Ctrl-C</code>, TUI <code>q</code>, or <code>--duration-s</code> (plus browser <code>Unhook &amp; Detach</code> for Studio captures and Windows <code>--mode hook</code> sessions), leaving the target running.</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>ph scope view PATH [UI] [--headless-check]</code></td>
 <td style="text-align: left;">Defaults to <code>--web</code> on <code>127.0.0.1:8765</code></td>
 <td style="text-align: left;">Memory-map a <code>.phscope</code> v1 file for interactive browser/TUI scrubbing, spike inspection, and per-image order/<code>.fdata</code> downloads.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>ph scope diff BEFORE AFTER [UI] [--format {markdown,json}] [-o PATH] [--headless-check]</code></td>
 <td style="text-align: left;">Defaults to <code>--ui none</code> (prints report; add <code>--web</code>, <code>--tui</code>, or <code>--both</code> for visual replay)</td>
 <td style="text-align: left;">Align functions across two traces by <code>(module, symbol)</code> identity, print duration/page/scatter deltas, and optionally open split comparison.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>ph scope summary PATH [--format {markdown,json}] [--top 20]</code></td>
 <td style="text-align: left;"><code>--top &gt;= 1</code></td>
 <td style="text-align: left;">Emit phase durations, lowest adjacent-cosine transitions, and highest positive <code>Count - PriorEma</code> hitch spikes across all epochs.</td>
@@ -983,10 +1013,10 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 <p>In the WebGL2 (<code>#version 300 es</code>, automatic RGBA8 and Canvas2D fallbacks) browser view:</p>
 <ul>
 <li>Columns advance with retired epochs while 256 (up to 1,024) horizontal rows group functions by <code>(module_index, cluster_id, entry_va)</code> (<code>cluster</code> mode) or cumulative execution count (<code>hot</code> mode).</li>
-<li>Clicking any column or event-strip spike queries <code>/api/epoch/&lt;id&gt;/spikes</code> and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive <code>Count - PriorEma</code> delta, moving standard deviation multiple (<code>sigma</code>), and spanned <code>4 KiB</code> pages.</li>
+<li>Clicking any column or event-strip spike queries <code>/api/epoch/&lt;id&gt;/spikes</code> and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive <code>Count - PriorEma</code> delta, moving standard deviation multiple (<code>sigma</code>), and spanned <code>4 KiB</code> pages. While a live controller server remains open (including after detaching in <code>ph scope studio</code> / <code>ph scope attach --web</code>) and <code>Entry + Exit (RDTSC)</code> timing has recorded returned calls, the Hitch Inspector exposes a <code>Count Spikes</code> / <code>Call Durations</code> tab toggle ranking per-function <code>Mean / Max</code>, <code>Total ms</code>, and <code>Calls</code> across the capture (fixed-target CLI sessions exit after detach, and saved <code>.phscope</code> v1 files store per-epoch counts rather than cumulative duration tables).</li>
 <li>The <code>iTLB 4 KiB</code> gauge tracks <code>ActivePages4K / IdealPackedPages4K</code> (<code>ScatterRatio</code>), and the export menu downloads per-module <code>ld.lld</code> (<code>symbols.order</code>), MSVC (<code>symbols.txt</code>), or <code>no_lbr</code> BOLT (<code>scope.fdata</code>) profiles.</li>
 </ul>
-<p>In interactive terminal sessions (<code>ph scope attach</code> and <code>ph scope view --tui</code>), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (<code>▀</code>) above Braille sparklines (<code>total</code>, <code>spike</code>, <code>scatter</code>), controlled by <code>[p]</code> pause/live, <code>[h]</code>/<code>[l]</code> (or Left/Right arrows) single-epoch scrub, <code>[s]</code> sort (<code>spike</code>, <code>total</code>, <code>scatter</code>), <code>[c]</code> palette (<code>turbo</code>, <code>inferno</code>, <code>viridis</code>, <code>plasma</code>), <code>[e]</code> export order file for the busiest named module, and <code>[q]</code> quit.</p>
+<p>In interactive terminal sessions (<code>ph scope attach --pid ...</code> and <code>ph scope view --tui</code>), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (<code>▀</code>) above Braille sparklines (<code>total</code>, <code>spike</code>, <code>scatter</code>), controlled by <code>[p]</code> pause/live, <code>[h]</code>/<code>[l]</code> (or Left/Right arrows) single-epoch scrub, <code>[s]</code> sort (<code>spike</code>, <code>total</code>, <code>scatter</code>), <code>[c]</code> palette (<code>turbo</code>, <code>inferno</code>, <code>viridis</code>, <code>plasma</code>), <code>[e]</code> export order file for the busiest named module, and <code>[q]</code> quit.</p>
 <div class="callout callout-style-default callout-important callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -1011,23 +1041,23 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">Startup image table</td>
-<td style="text-align: left;">Sampling starts ahead of symbol resolution and covers one process plus the images mapped at launch (<code>run</code>) or attach (<code>attach</code>). Libraries opened later via <code>dlopen</code> / <code>LoadLibrary</code>, or rapid Windows image replacements at a reused base address, sit outside the v1 function table.</td>
+<td style="text-align: left;">Sampling and live hooking index one process and the images selected at attach (<code>attach</code> / <code>studio</code>) or startup (<code>run</code>: Windows <code>--mode hook</code> attaches as soon as the loader publishes the main executable, waiting up to <code>2 s</code> for explicit <code>--module</code> startup DLLs, whereas Windows <code>auto</code>/<code>pss</code> snapshots resolve initial mapped images after <code>~50 ms</code>). Early Windows startup calls before hook installation can be missed, modules loaded later sit outside the function table, and hooked Windows modules must remain loaded until detach completes.</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">OS sampling backends</td>
-<td style="text-align: left;">Linux <code>auto</code>, <code>lbr</code> and <code>pmu</code> modes require <code>perf_event_open</code> access (<code>kernel.perf_event_paranoid</code>) and <code>libatomic.so.1</code> for acquire/release ring cursor loads and stores (<code>auto</code> tries user <code>ANY_CALL</code> LBR, all user branches, then PMU cycle IPs). Windows x64 uses <code>--mode auto</code> to collect native thread context snapshots, including waiting threads.</td>
+<td style="text-align: left;">Linux <code>auto</code>, <code>lbr</code> and <code>pmu</code> modes require <code>perf_event_open</code> access (<code>kernel.perf_event_paranoid</code>) and <code>libatomic.so.1</code> (<code>auto</code> tries user <code>ANY_CALL</code> LBR, all user branches, then PMU cycle IPs). Windows x64 <code>auto</code> and <code>pss</code> collect zero-patch thread context snapshots (<code>PH_SCOPE_FLAG_PSS_SAMPLED</code>), including waiting threads, enriched with the same <code>DbgHelp</code> <code>.pdb</code> resolver (<code>--pdb</code>, embedded path, beside-image, <code>PERFECTHASH_SYMBOL_PATH</code>, <code>_NT_SYMBOL_PATH</code>) and PE <code>.pdata</code>/export fallback.</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Thread polling &amp; LBR weights</td>
-<td style="text-align: left;">Thread discovery polls <code>/proc/&lt;pid&gt;/task</code> (or Windows threads) and can miss brief worker lifetimes. Unresolved PCs and kernel <code>PERF_RECORD_LOST</code> records print separately on <code>stderr</code>. LBR counts represent sampled branch weights after trimming consecutive per-thread stack overlaps while retaining ambiguous periodic loops.</td>
+<td style="text-align: left;">Sampling thread discovery polls <code>/proc/&lt;pid&gt;/task</code> (or Windows threads) and can miss brief worker lifetimes. Unresolved PCs and kernel <code>PERF_RECORD_LOST</code> records print separately on <code>stderr</code>. LBR counts represent sampled branch weights after trimming consecutive per-thread stack overlaps while retaining ambiguous periodic loops.</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Terminal <code>stdin</code> ownership</td>
 <td style="text-align: left;">Under <code>ph scope run</code>, the child process retains <code>stdin</code>, so <code>--tui</code> acts as a non-interactive monitor. Use <code>ph scope attach</code> or <code>ph scope view</code> for keyboard scrubbing.</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Exact <code>--mode hook</code> rules</td>
-<td style="text-align: left;">Launch a Linux ELF built with <code>-finstrument-functions</code> directly without shell wrappers or child processes, keep signal handlers uninstrumented, join every thread, and allow normal process exit before <code>--duration-s</code> so <code>libPerfectHashHookShim.so</code> writes its single exact epoch via <code>atexit</code>.</td>
+<td style="text-align: left;">Windows vs.&nbsp;Linux <code>--mode hook</code></td>
+<td style="text-align: left;">On Windows x64, <code>--mode hook</code> injects <code>PerfectHashHookAgent.dll</code> into an unmodified same-user x64 target (<code>run</code> or <code>attach</code>), defaulting to the main executable (<code>--max-functions 16384</code> default, up to <code>1,048,576</code>). On Linux, <code>--mode hook</code> is <code>run</code>-only and preloads <code>libPerfectHashHookShim.so</code>: launch a <code>-finstrument-functions</code> ELF executable directly without shell wrappers or child processes, exclude signal handlers (<code>__attribute__((no_instrument_function))</code>), join every instrumented thread, and allow normal process exit before <code>--duration-s</code> so <code>atexit</code> writes its single exact epoch (without function filters or runtime mode toggles).</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Virtual page model</td>
@@ -1036,6 +1066,201 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 </tbody>
 </table>
 </div>
+</div>
+</section>
+</section>
+<section id="sec-scope-studio-winhook" class="level2">
+<h2 class="anchored" data-anchor-id="sec-scope-studio-winhook">Scope Studio and zero-recompile Windows x64 live function hooking</h2>
+<p>Compiling large Windows C/C++ engines with <code>/Gh</code> (<code>_penter</code>) requires a dedicated instrumented build, whereas periodic thread-context snapshots (<code>--mode pss</code>) trade exact every-call counting and per-call duration timing for zero-patch sampling. Scope Studio (<code>ph scope studio</code> / <code>ph scope attach --web</code>) adds interactive browser process discovery and <code>.pdb</code> association ahead of capture for both Windows <code>hook</code> and <code>pss</code> backends (as well as Linux <code>perf</code>), while Windows <code>--mode hook</code> (in Studio or fixed-target <code>ph scope run</code> / <code>ph scope attach --pid</code>) attaches live x64 prologue detours to unmodified PE32+ binaries, preserves raw decorated linker names for <code>MSVC /Gy /ORDER</code>, and switches counter synchronization and <code>RDTSC</code> duration timing in place while the application runs.</p>
+<section id="sec-scope-studio-picker" class="level3">
+<h3 class="anchored" data-anchor-id="sec-scope-studio-picker">Interactive target picker, module inspector and <code>.pdb</code> association</h3>
+<p>Launching <code>ph scope studio</code> (or <code>ph scope attach --web</code> without <code>--pid</code>) starts <code>ScopeLiveServer</code> with an attached <code>LiveScopeTargetController</code> and opens the <code>Target Process &amp; .pdb Setup</code> dialog (<code>Target / PDB</code> button in the top bar):</p>
+<ol type="1">
+<li><code>Running processes</code> queries <code>/api/processes?q=&lt;filter&gt;</code> (<code>PhTelemetryEnumProcesses</code> on Windows, <code>/proc</code> on Linux) and lists <code>PID</code>, <code>Process</code>, <code>Arch</code>, and <code>Executable path</code>. On Windows x64, the controller checks each handle with <code>PhWinCanAttach</code>: hook-eligible targets must run as native x64 (<code>IsWow64Process2</code> guest <code>IMAGE_FILE_MACHINE_UNKNOWN</code>) under the same user SID and desktop session, must not be marked critical (<code>IsProcessCritical</code>) or match the collector PID, and require host AVX2 support. Processes that permit read-only handle access without full injection rights remain selectable for <code>pss</code> snapshot sampling (<code>hook_eligible=False</code>).</li>
+<li>Selecting a process queries <code>/api/process/&lt;pid&gt;/modules</code> and lists every mapped PE32+ (or ELF64) image in loader order with its virtual base, byte size, <code>Named / Total</code> function count, color-coded symbol badge (<code>matched</code>, <code>missing</code>, <code>mismatch</code>, <code>forced</code>, <code>dwarf</code>, or <code>none</code>), and an inline <code>Manual .pdb path</code> form. By default, Windows <code>hook</code> mode checks only the main executable so system and third-party runtime DLLs are never patched unintentionally; check additional user DLLs (or pass repeatable <code>--module=*.dll</code> on the CLI; use <code>=</code> on Windows shells so globs are not split) to include them.</li>
+<li>On Windows, <code>PhTelemetryInspectPeDebugInfo</code> reads the PE32+ <code>IMAGE_DIRECTORY_ENTRY_DEBUG</code> <code>RSDS</code> CodeView directory without loading the image, formatting the 128-bit GUID as 32 uppercase hex digits concatenated with decimal <code>CodeViewAge</code> as <code>BuildId</code> alongside <code>.pdata</code> and export counts. <code>PhTelemetryResolveModuleSymbolsWin</code> then runs under an exclusive process-wide <code>SRWLOCK</code> around <code>dbghelp.dll</code>:</li>
+</ol>
+<div id="tbl-scope-pdb-resolution" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scope-pdb-resolution-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: Windows PE32+ and <code>.pdb</code> symbol resolution rules in <code>WinPdb.c</code> and <code>perfecthash.scope.symbols</code>.
+</figcaption>
+<div aria-describedby="tbl-scope-pdb-resolution-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Resolution path</th>
+<th style="text-align: left;"><code>DbgHelp</code> behavior and safety rule</th>
+<th style="text-align: left;">Resulting status</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Automatic discovery (<code>--pdb</code> omitted)</td>
+<td style="text-align: left;">Tests the embedded <code>RSDS</code> <code>.pdb</code> path, the <code>.pdb</code> basename beside the loaded module on disk, <code>PERFECTHASH_SYMBOL_PATH</code>, and <code>_NT_SYMBOL_PATH</code> (including <code>srv*</code> symbol-server syntax via <code>SymFindFileInPathW</code> with <code>SSRVOPT_GUIDPTR</code>) under <code>SYMOPT_EXACT_SYMBOLS</code>.</td>
+<td style="text-align: left;"><code>matched</code> (<code>PH_PDB_STATUS_MATCHED</code>) when GUID and Age match; <code>mismatch</code> (<code>PH_PDB_STATUS_MISMATCH</code>) when a candidate exists with a different GUID or Age and no later path matches; <code>missing</code> (<code>PH_PDB_STATUS_MISSING</code>) when no candidate file exists; <code>none</code> when the PE carries no <code>RSDS</code> record.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Manual <code>.pdb</code> association (<code>Associate .pdb</code> or <code>--pdb [MODULE=]PATH</code>)</td>
+<td style="text-align: left;">Opens the specified <code>.pdb</code> path directly via <code>SymLoadModuleExW</code> (preventing <code>DbgHelp</code> from reopening a stale embedded path after a rename) and verifies <code>SymSrvGetFileIndexInfoW</code> GUID and Age against the PE <code>RSDS</code> directory.</td>
+<td style="text-align: left;"><code>matched</code> on exact identity match, or <code>mismatch</code> (<code>PH_PDB_STATUS_MISMATCH</code>, rejected by <code>associate_pdb</code> / <code>--pdb</code> unless <code>Force</code> is enabled).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Forced mismatch override (<code>Force</code> checkbox or <code>--force-pdb</code>)</td>
+<td style="text-align: left;">Requires an explicit <code>.pdb</code> path and enables <code>SYMOPT_LOAD_ANYTHING</code> so <code>DbgHelp</code> loads the file even when GUID or Age differs. In <code>hook</code> mode, forced symbols may label existing <code>.pdata</code>/export RVAs for display and <code>/ORDER</code> export, while never adding new patch addresses or overriding PE unwind extents.</td>
+<td style="text-align: left;"><code>forced</code> (<code>PH_PDB_STATUS_FORCED</code>) on mismatch, or <code>matched</code> if the explicit file matched.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">PE-only fallback</td>
+<td style="text-align: left;">Always merges <code>.pdata</code> unwind <code>[BeginRva, EndRva)</code> spans and PE exports (including ordinal-only exports) by RVA, including when <code>dbghelp.dll</code> is unavailable or no <code>.pdb</code> matches. In <code>hook</code> mode, exports without a verified <code>.pdata</code> or matched-PDB <code>ByteSize</code> are excluded from patching so unknown extents never become patch targets.</td>
+<td style="text-align: left;"><code>none</code>, <code>missing</code>, or <code>mismatch</code> (retaining <code>.pdata</code> unwind extents and export names until a <code>.pdb</code> is associated).</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>To preserve exact linker inputs for <code>MSVC /ORDER</code>, <code>WinPdb.c</code> enumerates symbols in two passes: a primary <code>SymEnumSymbolsW</code> pass collects <code>SymTagFunction</code> (<code>SYMFLAG_FUNCTION</code>) entries with their exact code byte sizes, followed by an explicit <code>SYMOPT_PUBLICS_ONLY</code> pass with undecoration disabled so C++ decorated link names (<code>?RenderFrame@@YAXXZ</code>) annotate matching RVAs instead of staying hidden behind undecorated private symbol records. Unclassified <code>SymTagPublicSymbol</code> aliases (<code>PhPdbPublicAlias</code>) only annotate existing function, <code>.pdata</code>, or export RVAs while standalone public data or end labels with no matching entry are omitted during <code>PhMergeSymbols</code>; returned export-only entries without a verified code extent carry <code>ByteSize == 0</code> and are excluded from <code>hook</code> patching.</p>
+<p>When <code>Start Live Capture</code> runs on an already open browser tab, <code>ScopeLiveServer.reset_artifact()</code> swaps the active <code>ScopeArtifact</code> under the publication lock, assigns a fresh <code>session_id</code> (<code>X-Scope-Session</code>, returning HTTP <code>409</code> to stale browser tabs from earlier sessions on the same port), recomputes <code>cluster</code> and <code>hot</code> band layouts, and broadcasts a WebSocket <code>{"type": "reset", ...}</code> control frame so connected browsers switch targets without reloading the page.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Bind Scope Studio only to trusted network interfaces
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p><code>ScopeLiveServer</code> enforces same-origin <code>POST</code> checks and validates the HTTP <code>Host</code> header against the configured bind address (<code>127.0.0.1</code> by default) to prevent DNS-rebinding attacks from untrusted web pages. Because anyone with direct HTTP access to a controller-enabled server can enumerate processes and install user-mode hooks under the server’s OS account, keep <code>--host</code> on loopback or an authenticated private management network.</p>
+</div>
+</div>
+</section>
+<section id="sec-scope-winhook-architecture" class="level3">
+<h3 class="anchored" data-anchor-id="sec-scope-winhook-architecture">In-process x64 detour slabs, RIP relocation and SEH-safe unwind</h3>
+<p>When <code>PhTelemetryStartWinLiveHookCapture</code> attaches to a target PID, <code>WinInject.c</code> creates a shared-memory section (<code>Local\PerfectHashWinHook_&lt;ControllerPid&gt;_&lt;TargetPid&gt;_&lt;Nonce&gt;</code>) holding <code>PH_WIN_CONTROL</code>, <code>Count</code> <code>PH_WIN_HOOK_FUNCTION</code> records, <code>Count</code> cumulative <code>PH_WIN_FUNCTION_DURATION</code> accumulators, and two <code>Count</code>-element <code>uint32_t</code> epoch banks. It resolves <code>LoadLibraryW</code> in the remote image list, loads the matching-build <code>PerfectHashHookAgent.dll</code>, and launches <code>PhWinHookAgentAttach</code> on a dedicated remote worker thread that holds a <code>SYNCHRONIZE</code> handle on the controller process so an abrupt controller crash triggers automatic unhook and cleanup.</p>
+<p>Inside the target process, <code>PerfectHashHookAgent.dll</code> prepares detours across five deterministic stages before resuming execution:</p>
+<div id="tbl-scope-winhook-pipeline" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scope-winhook-pipeline-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: Five-stage in-process detour preparation and installation pipeline in <code>PerfectHashHookAgent.dll</code>.
+</figcaption>
+<div aria-describedby="tbl-scope-winhook-pipeline-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Stage</th>
+<th style="text-align: left;">Component</th>
+<th style="text-align: left;">Safety and relocation rule</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">1. Slab reservation</td>
+<td style="text-align: left;"><code>PhNearSlab</code> (<code>WinHookPatch.c</code>)</td>
+<td style="text-align: left;">Searches free virtual memory outward from each target module within <code>±2 GiB</code> and reserves <code>PAGE_READWRITE</code> slabs of <code>256</code> slots (<code>PH_SLAB</code>), keeping relocated RIP-relative displacements inside signed <code>rel32</code> reach. System DLLs (<code>ntdll.dll</code>, <code>kernel32.dll</code>, <code>kernelbase.dll</code>) and the agent DLL itself are skipped unconditionally.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">2. Hotpatch pad check</td>
+<td style="text-align: left;"><code>PhHotpatchPad</code> (<code>WinHookPatch.c</code>)</td>
+<td style="text-align: left;">Inspects up to 16 bytes preceding <code>EntryVa</code> and accepts a 5-byte <code>0xCC</code>/<code>0x90</code> hotpatch pad only when <code>RtlLookupFunctionEntry</code> confirms a neighboring <code>RUNTIME_FUNCTION</code> ends immediately before the padding run, avoiding corruption of a preceding routine ending in <code>0x90</code> or <code>0xCC</code> immediate bytes.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">3. Prologue planning</td>
+<td style="text-align: left;"><code>PhTelemetryPlanX64PrologueHook</code> / live <code>PhWinPlanX64PrologueHook</code> (<code>WinDisasm64.c</code>)</td>
+<td style="text-align: left;">Shared decoder compiled on all supported desktop OSes and differentially verified against <code>iced-x86 1.22.0</code> across <code>4,040,828</code> jointly valid instruction sequences. Decodes whole instructions covering <code>&gt;= 2</code> entry bytes when hotpatchable (<code>EB F9</code> jumping to <code>E9 rel32</code> in the pad) or <code>&gt;= 5</code> entry bytes otherwise (<code>E9 rel32</code> at entry). The public planner checks up to the first return, unconditional jump, or 64-byte boundary for branches into <code>(TargetVa, TargetVa + StolenBytes)</code>; the live agent planner (<code>PhWinPlanX64PrologueHook</code>) scans the entire supplied function extent, additionally rejects branches into the 5-byte hotpatch pad, indirect <code>CALL</code> prefixes, <code>CALL</code> prefixes under hardware-enforced shadow stacks, out-of-range non-<code>LEA r64</code> RIP memory displacements (<code>PH_HOOK_SKIP_RIP_OUT_OF_RANGE</code>), and self-overlapping RIP memory reads (<code>PH_HOOK_SKIP_UNSUPPORTED_INSN</code>), adjusts <code>ModRM (mod=00, rm=101)</code> <code>disp32</code> displacements, widens far 64-bit <code>LEA r64, [rip+disp32]</code> to 10-byte <code>MOV r64, imm64</code>, widens <code>JMP</code>/<code>Jcc</code>/<code>CALL</code> targets (pushing <code>TargetVa + StolenBytes</code> ahead of live slab <code>E8 CALL</code> jumps so no return address points into a removable slab), and appends the jump back to <code>TargetVa + StolenBytes</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">4. Unwind registration</td>
+<td style="text-align: left;"><code>PhUnwindPrefix</code> (<code>WinHookPatch.c</code>)</td>
+<td style="text-align: left;">Mirrors stolen prologue unwind opcodes into per-slot <code>UNWIND_INFO</code> records registered via <code>RtlAddFunctionTable</code> (refusing functions whose language-specific exception handler covers stolen body bytes) and transitions slabs to <code>PAGE_EXECUTE_READ</code> + <code>FlushInstructionCache</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">5. Atomic installation</td>
+<td style="text-align: left;"><code>PhSuspend</code> &amp; <code>PhExchangePatch</code> (<code>WinHookPatch.c</code>)</td>
+<td style="text-align: left;">Iterates threads via <code>NtGetNextThread</code> without acquiring heap or loader locks, skips any candidate whose <code>[PatchAddress, PatchAddress + Stolen)</code> contains an active <code>CONTEXT.Rip</code> (<code>PH_HOOK_SKIP_ACTIVE_THREAD_RIP</code>), writes 8- or 16-byte aligned <code>InterlockedCompareExchange64</code> detours, flushes instruction caches, sets <code>PhHooksEnabled</code>, and resumes all threads.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Every hooked call enters <code>PhWinHookEntryThunk</code> (<code>WinHookThunk_x64.asm</code>), which saves <code>RFLAGS</code> (<code>pushfq</code>), <code>rax</code>, <code>rcx</code>, <code>rdx</code>, <code>r8..r11</code>, and <code>xmm0..xmm5</code> via legacy non-VEX <code>movdqu</code> instructions (<code>WinHookReduce.c</code> is the sole translation unit compiled with <code>/arch:AVX2</code>, so neither the assembly thunks nor <code>WinHookAgent.c</code> emit VEX instructions that could clobber upper <code>YMM</code>/<code>ZMM</code> lanes or incur AVX-SSE transition penalties). Per-thread hook state (<code>PH_WIN_THREAD</code>) is allocated directly with <code>VirtualAlloc</code> on first entry (preserving <code>GetLastError()</code>) so instrumentation never re-enters a locked CRT or Win32 process heap, and recursive re-entries on the same thread are suppressed via TLS <code>PhBusy</code>.</p>
+<p>When <code>Entry + Exit (RDTSC)</code> granularity is active on a normal thread stack (not a Win32 fiber and without hardware shadow stacks), <code>PhWinHookEnter</code> pushes <code>{ReturnSlotPtr, OrigReturnAddr, _mm_lfence()-ordered __rdtsc(), Ordinal}</code> onto a 256-entry per-thread shadow stack and overwrites <code>*CallerRsp</code> with <code>PhWinHookExitThunk</code>. Two safeguards keep stack unwinding and live detach crash-free:</p>
+<ul>
+<li><code>AddVectoredExceptionHandler(1, PhWinHookVehRestore)</code> runs at first-chance exception dispatch. Whenever an SEH fault or C++ <code>throw</code> occurs on a thread with active shadow frames, <code>PhWinHookVehRestore</code> immediately restores <code>*ReturnSlotPtr = OrigReturnAddr</code> across that thread’s stack bounds before <code>RtlVirtualUnwind</code> walks the stack, cancelling the unreturned timing sample cleanly (while also recording <code>InterruptedStack</code> if <code>Rip</code> was inside agent or slab code across a fiber switch).</li>
+<li>On <code>Unhook &amp; Detach</code> (<code>PhTelemetryStopWinLiveHookCapture</code>), the agent clears <code>PhHooksEnabled</code>, drains rings, suspends threads, checks for any active <code>Rip</code> inside the agent, slabs, or 5-byte hotpatch pre-pad as well as saved exception <code>CONTEXT</code> continuations on thread stacks (<code>PhPendingContinuation</code>) or fiber-hidden continuations (<code>PhHiddenContinuation</code>), atomically restores original prologue bytes, rewrites any remaining <code>*CallerRsp == PhWinHookExitThunk</code> return slots back to <code>OrigReturnAddr</code> in place (<code>PhRestoreFrames</code>), removes <code>RtlAddFunctionTable</code> entries, and unloads via <code>FreeLibraryAndExitThread</code>. If a thread is paused inside an exception handler or mid-call fiber switch that still references a slab continuation, <code>Stop</code> safely defers unload and returns a retryable error (<code>OSError</code> in Python / <code>Detach failed, retry stop</code> in Studio) while keeping the handle valid for a subsequent detach once that continuation resumes.</li>
+</ul>
+</section>
+<section id="sec-scope-winhook-modes" class="level3">
+<h3 class="anchored" data-anchor-id="sec-scope-winhook-modes">Live mid-capture counter and granularity toggling</h3>
+<p>While a Windows hook session is active, the Studio <code>Live capture</code> control strip (or <code>PhTelemetrySetWinLiveHookConfig</code> / <code>LiveScopeTargetController.update_live_config</code>) switches modes in one atomic write to <code>PhControl-&gt;Config</code> without suspending threads or reinstalling patches:</p>
+<div id="tbl-scope-winhook-modes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scope-winhook-modes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;6: Runtime-toggleable Windows x64 hook counter modes and granularities.
+</figcaption>
+<div aria-describedby="tbl-scope-winhook-modes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Control group</th>
+<th style="text-align: left;">Option (<code>CLI</code> / UI)</th>
+<th style="text-align: left;">C constant</th>
+<th style="text-align: left;">In-process mechanism &amp; trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Counter mode</td>
+<td style="text-align: left;"><code>interlocked</code> (<code>Interlocked</code>)</td>
+<td style="text-align: left;"><code>PH_WIN_COUNTER_INTERLOCKED</code> (<code>0u</code>)</td>
+<td style="text-align: left;">Executes <code>InterlockedIncrement</code> directly on the active shared epoch bank (<code>Wraps</code> records 32-bit rollovers; all bank storage is pre-provisioned at attach so live mode switches never allocate). Zero ring drops, at the cost of cache-line coherence traffic when many cores call the same hot function simultaneously.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Counter mode</td>
+<td style="text-align: left;"><code>striped</code> (<code>TEB-Striped</code>)</td>
+<td style="text-align: left;"><code>PH_WIN_COUNTER_TEB_STRIPED</code> (<code>1u</code>)</td>
+<td style="text-align: left;">Hashes <code>NtCurrentTeb() &gt;&gt; 12</code> into 64 cache-line-padded private stripes; the exclusive owner thread uses a plain non-atomic <code>++Stripes[...]</code> store, while any second thread colliding on the same stripe falls back to the shared <code>Interlocked</code> bank. On poll rotation, <code>PhFoldCounters</code> sums all 64 stripes with AVX2 <code>vpaddd</code> (<code>_mm256_add_epi32</code>) and sign-biased wrap carry tracking. Zero drops and highest sustained multi-core call rate.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Counter mode</td>
+<td style="text-align: left;"><code>ring_simd</code> (<code>Ring + SIMD</code>)</td>
+<td style="text-align: left;"><code>PH_WIN_COUNTER_RING_SIMD</code> (<code>2u</code>)</td>
+<td style="text-align: left;">Appends <code>Ordinal | (Epoch &lt;&lt; 31)</code> into a 64-byte-aligned <code>16,384</code>-slot per-thread SPSC ring (<code>Thread-&gt;Drops[Epoch]++</code> if full). The agent worker drains rings into 4 unrolled partial histogram banks and merges batches with AVX2 <code>vpaddd</code>, exposing event rate, <code>RingDrops</code>, and <code>LastDrainDurationNs</code> (<code>Drain us</code>) in the Studio HUD (plus <code>EventsDrained</code> in <code>PH_WIN_HOOK_STATUS</code> / <code>WinHookStatus</code>).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Granularity</td>
+<td style="text-align: left;"><code>entry</code> (<code>Entry Counts</code>)</td>
+<td style="text-align: left;"><code>PH_WIN_GRANULARITY_ENTRY_ONLY</code> (<code>0u</code>)</td>
+<td style="text-align: left;">Records function entry only and returns straight to the relocated prologue without touching <code>[rsp]</code>. Required for Win32 fibers and processes with hardware-enforced shadow stacks.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Granularity</td>
+<td style="text-align: left;"><code>entry_exit</code> (<code>Entry + Exit (RDTSC)</code>)</td>
+<td style="text-align: left;"><code>PH_WIN_GRANULARITY_ENTRY_EXIT</code> (<code>1u</code>)</td>
+<td style="text-align: left;">Redirects normal returns through <code>PhWinHookExitThunk</code> using the VEH-protected 256-entry TLS shadow stack, accumulating <code>(CallCount, TotalTsc, MaxTsc)</code> per ordinal with <code>lfence</code>-serialized <code>RDTSC</code> calibrated against <code>QueryPerformanceFrequency</code> (<code>25 ms</code> startup calibration) and populating the Hitch Inspector’s <code>Call Durations</code> view.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
 </div>
 </section>
 </section>
@@ -1048,65 +1273,65 @@ Table&nbsp;3: <code>ph scope</code> CLI subcommands and options.
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href=""><code>fdata</code> &amp; <code>optimize</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href=""><code>order</code> &amp; <code>verify</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-3" role="tab" aria-controls="tabset-2-3" aria-selected="false" href=""><code>icall-ldflags</code> &amp; <code>icall-run</code></a></li></ul>
 <div class="tab-content">
 <div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Build an unstripped ELF with relocations preserved for LLVM BOLT</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-ffunction-sections</span> <span class="at">-fPIE</span> <span class="at">-pie</span> <span class="at">-Wl,--emit-relocs,--build-id</span> <span class="dt">\</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  interpreter.cpp <span class="at">-o</span> interpreter</span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Record user-space LBR branches with Linux perf</span></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> record <span class="at">-e</span> cycles:u <span class="at">-c</span> 25000 <span class="at">-j</span> any,u <span class="at">-o</span> perf.data <span class="at">--</span> ./interpreter <span class="at">--bench</span></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Convert perf.data (or .phscope) to BOLT text .fdata in parallel</span></span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> bolt fdata perf.data <span class="dt">\</span></span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./interpreter <span class="at">-o</span> interpreter.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a><span class="co"># Or run the one-command profile -&gt; convert -&gt; llvm-bolt -&gt; paired ABBA verify loop</span></span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> bolt optimize ./interpreter <span class="dt">\</span></span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> ./interpreter.bolt <span class="at">--perf-data</span> perf.data <span class="dt">\</span></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>  <span class="at">--run</span> <span class="st">"{binary} --bench"</span> <span class="at">--verify</span> <span class="at">--rounds</span> 3 <span class="at">--workers</span> 16</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Build an unstripped ELF with relocations preserved for LLVM BOLT</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-ffunction-sections</span> <span class="at">-fPIE</span> <span class="at">-pie</span> <span class="at">-Wl,--emit-relocs,--build-id</span> <span class="dt">\</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  interpreter.cpp <span class="at">-o</span> interpreter</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Record user-space LBR branches with Linux perf</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> record <span class="at">-e</span> cycles:u <span class="at">-c</span> 25000 <span class="at">-j</span> any,u <span class="at">-o</span> perf.data <span class="at">--</span> ./interpreter <span class="at">--bench</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Convert perf.data (or .phscope) to BOLT text .fdata in parallel</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> bolt fdata perf.data <span class="dt">\</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./interpreter <span class="at">-o</span> interpreter.fdata <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="co"># Or run the one-command profile -&gt; convert -&gt; llvm-bolt -&gt; paired ABBA verify loop</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> bolt optimize ./interpreter <span class="dt">\</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> ./interpreter.bolt <span class="at">--perf-data</span> perf.data <span class="dt">\</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>  <span class="at">--run</span> <span class="st">"{binary} --bench"</span> <span class="at">--verify</span> <span class="at">--rounds</span> 3 <span class="at">--workers</span> 16</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate a temporal-phase symbol ordering file from .phscope or timed perf.data</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> bolt order before.phscope <span class="dt">\</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./interpreter <span class="at">-o</span> symbols.order <span class="dt">\</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> lld <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Relink ELF with ld.lld (or GNU gold: --format gold + -Wl,--section-ordering-file=...)</span></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-ffunction-sections</span> <span class="at">-fuse-ld</span><span class="op">=</span>lld <span class="dt">\</span></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">-Wl,--symbol-ordering-file</span><span class="op">=</span>symbols.order interpreter.o <span class="at">-o</span> interpreter.ordered</span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Relink Windows PE64 with MSVC (/Gy function-level linking + /ORDER:@file)</span></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order win-before.phscope <span class="at">--binary</span> app.exe <span class="at">-o</span> symbols.txt <span class="dt">\</span></span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> msvc</span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="co"># cl /O2 /Gy /c app.cpp &amp;&amp; link /OPT:REF /OPT:ICF=3 /ORDER:@symbols.txt app.obj /OUT:app.ordered.exe</span></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a><span class="co"># Verify paired ABBA wall speedup + user iTLB/L1i counters (or compare two .phscope files)</span></span>
-<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt verify ./interpreter ./interpreter.ordered <span class="at">--run</span> <span class="st">"{binary} --bench"</span> <span class="at">--rounds</span> 3</span>
-<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt verify before.phscope after.phscope</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Generate a temporal-phase symbol ordering file from .phscope or timed perf.data</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHON_GIL</span><span class="op">=</span>0 <span class="ex">ph</span> bolt order before.phscope <span class="dt">\</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--binary</span> ./interpreter <span class="at">-o</span> symbols.order <span class="dt">\</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> lld <span class="at">--workers</span> 16 <span class="at">--require-nogil</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="co"># Relink ELF with ld.lld (or GNU gold: --format gold + -Wl,--section-ordering-file=...)</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-ffunction-sections</span> <span class="at">-fuse-ld</span><span class="op">=</span>lld <span class="dt">\</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">-Wl,--symbol-ordering-file</span><span class="op">=</span>symbols.order interpreter.o <span class="at">-o</span> interpreter.ordered</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Relink Windows PE64 with MSVC (/Gy function-level linking + /ORDER:@file)</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order win-before.phscope <span class="at">--binary</span> app.exe <span class="at">-o</span> symbols.txt <span class="dt">\</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">--strategy</span> temporal-phase <span class="at">--format</span> msvc</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="co"># cl /O2 /Gy /c app.cpp &amp;&amp; link /OPT:REF /OPT:ICF=3 /ORDER:@symbols.txt app.obj /OUT:app.ordered.exe</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a><span class="co"># Verify paired ABBA wall speedup + user iTLB/L1i counters (or compare two .phscope files)</span></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt verify ./interpreter ./interpreter.ordered <span class="at">--run</span> <span class="st">"{binary} --bench"</span> <span class="at">--rounds</span> 3</span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt verify before.phscope after.phscope</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-2-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Compile C++ sources with -std=c++17 -c, then link with icall-ldflags.</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="co">#    IcallPgoAdapter.c carries extern "C" guards so clang++ compiles it as C++</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="co">#    (-Wno-deprecated silences clang++'s C-filename notice; C builds use clang).</span></span>
-<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-pthread</span> <span class="at">-fprofile-generate</span> <span class="dt">\</span></span>
-<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-mllvm</span> <span class="at">-vp-counters-per-site</span><span class="op">=</span>80 <span class="at">-c</span> query.cpp <span class="at">-o</span> query.o</span>
-<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="va">ICALL_FLAGS</span><span class="op">=</span><span class="st">"</span><span class="va">$(</span><span class="ex">ph</span> bolt icall-ldflags<span class="va">)</span><span class="st">"</span></span>
-<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="bu">eval</span> <span class="st">"clang++ -O2 -pthread -Wno-deprecated -fprofile-generate query.o -o query.pgo.gen </span><span class="va">$ICALL_FLAGS</span><span class="st">"</span></span>
-<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 2. Execute training under ph bolt icall-run and inspect folded call totals on stderr</span></span>
-<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="va">LLVM_VP_MAX_NUM_VALS_PER_SITE</span><span class="op">=</span>80 <span class="dt">\</span></span>
-<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>  <span class="ex">ph</span> bolt icall-run <span class="at">--env</span> LLVM_PROFILE_FILE=query_%p.profraw <span class="at">--</span> ./query.pgo.gen 32 8192</span>
-<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Merge raw profiles and recompile with indirect-call promotion remarks enabled</span></span>
-<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="ex">llvm-profdata</span> merge <span class="at">-o</span> query.profdata query_<span class="pp">*</span>.profraw</span>
-<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-pthread</span> <span class="at">-fprofile-use</span><span class="op">=</span>query.profdata <span class="dt">\</span></span>
-<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>  <span class="at">-Rpass</span><span class="op">=</span>pgo-icall-prom query.cpp <span class="at">-o</span> query.pgo.opt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Compile C++ sources with -std=c++17 -c, then link with icall-ldflags.</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="co">#    IcallPgoAdapter.c carries extern "C" guards so clang++ compiles it as C++</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="co">#    (-Wno-deprecated silences clang++'s C-filename notice; C builds use clang).</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-pthread</span> <span class="at">-fprofile-generate</span> <span class="dt">\</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-mllvm</span> <span class="at">-vp-counters-per-site</span><span class="op">=</span>80 <span class="at">-c</span> query.cpp <span class="at">-o</span> query.o</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="va">ICALL_FLAGS</span><span class="op">=</span><span class="st">"</span><span class="va">$(</span><span class="ex">ph</span> bolt icall-ldflags<span class="va">)</span><span class="st">"</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="bu">eval</span> <span class="st">"clang++ -O2 -pthread -Wno-deprecated -fprofile-generate query.o -o query.pgo.gen </span><span class="va">$ICALL_FLAGS</span><span class="st">"</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 2. Execute training under ph bolt icall-run and inspect folded call totals on stderr</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="va">LLVM_VP_MAX_NUM_VALS_PER_SITE</span><span class="op">=</span>80 <span class="dt">\</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>  <span class="ex">ph</span> bolt icall-run <span class="at">--env</span> LLVM_PROFILE_FILE=query_%p.profraw <span class="at">--</span> ./query.pgo.gen 32 8192</span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Merge raw profiles and recompile with indirect-call promotion remarks enabled</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="ex">llvm-profdata</span> merge <span class="at">-o</span> query.profdata query_<span class="pp">*</span>.profraw</span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-O2</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-pthread</span> <span class="at">-fprofile-use</span><span class="op">=</span>query.profdata <span class="dt">\</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>  <span class="at">-Rpass</span><span class="op">=</span>pgo-icall-prom query.cpp <span class="at">-o</span> query.pgo.opt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
 <div id="tbl-bolt-cli" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bolt-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;4: <code>ph bolt</code> CLI subcommands and options.
+Table&nbsp;7: <code>ph bolt</code> CLI subcommands and options.
 </figcaption>
 <div aria-describedby="tbl-bolt-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1165,7 +1390,7 @@ Table&nbsp;4: <code>ph bolt</code> CLI subcommands and options.
 <div id="tbl-bolt-temporal-stages" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bolt-temporal-stages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;5: Stages of <code>ph bolt order --strategy temporal-phase</code>.
+Table&nbsp;8: Stages of <code>ph bolt order --strategy temporal-phase</code>.
 </figcaption>
 <div aria-describedby="tbl-bolt-temporal-stages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1212,7 +1437,7 @@ Table&nbsp;5: Stages of <code>ph bolt order --strategy temporal-phase</code>.
 <div id="tbl-bench-fdata-speed" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-fdata-speed-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;6: <code>perf.data</code> to <code>.fdata</code> conversion throughput and peak resident memory (<code>ru_maxrss</code>). Scaling from 1 to 16 free-threaded <code>3.14t</code> workers reaches <code>1.70x</code> end-to-end (<code>7.12x-7.16x</code> faster and <code>2.05x</code> lower peak RSS than <code>perf2bolt</code>), with identical output SHA-256 across all worker counts.
+Table&nbsp;9: <code>perf.data</code> to <code>.fdata</code> conversion throughput and peak resident memory (<code>ru_maxrss</code>). Scaling from 1 to 16 free-threaded <code>3.14t</code> workers reaches <code>1.70x</code> end-to-end (<code>7.12x-7.16x</code> faster and <code>2.05x</code> lower peak RSS than <code>perf2bolt</code>), with identical output SHA-256 across all worker counts.
 </figcaption>
 <div aria-describedby="tbl-bench-fdata-speed-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1299,7 +1524,7 @@ Table&nbsp;6: <code>perf.data</code> to <code>.fdata</code> conversion throughpu
 <div id="tbl-bench-fdata-exec" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-fdata-exec-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;7: Paired <code>A/B/B/A</code> execution timings of the <code>llvm-bolt</code>-rewritten binaries (<code>-infer-fall-throughs -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions</code> for <code>ph</code> LBR profiles; <code>-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions</code> for <code>perf2bolt</code> CFG profiles; <code>-reorder-functions=cdsort</code> alone for <code>no_lbr</code>). <code>Before</code> and <code>After</code> report separate arm medians across trials, whereas <code>Paired speedup</code> is the median of the per-pair <code>A / B</code> ratios within each <code>A/B/B/A</code> round.
+Table&nbsp;10: Paired <code>A/B/B/A</code> execution timings of the <code>llvm-bolt</code>-rewritten binaries (<code>-infer-fall-throughs -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions</code> for <code>ph</code> LBR profiles; <code>-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions</code> for <code>perf2bolt</code> CFG profiles; <code>-reorder-functions=cdsort</code> alone for <code>no_lbr</code>). <code>Before</code> and <code>After</code> report separate arm medians across trials, whereas <code>Paired speedup</code> is the median of the per-pair <code>A / B</code> ratios within each <code>A/B/B/A</code> round.
 </figcaption>
 <div aria-describedby="tbl-bench-fdata-exec-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1403,7 +1628,7 @@ Table&nbsp;7: Paired <code>A/B/B/A</code> execution timings of the <code>llvm-bo
 <div id="tbl-bench-order-relink" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-order-relink-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;8: Linux x86-64 relink benchmarks (<code>AMD Ryzen Threadripper PRO 7975WX</code>, Clang 18 <code>-O2 -ffunction-sections</code> + <code>ld.lld 19.1.7 --symbol-ordering-file</code>, user-mode <code>perf stat</code> counters).
+Table&nbsp;11: Linux x86-64 relink benchmarks (<code>AMD Ryzen Threadripper PRO 7975WX</code>, Clang 18 <code>-O2 -ffunction-sections</code> + <code>ld.lld 19.1.7 --symbol-ordering-file</code>, user-mode <code>perf stat</code> counters).
 </figcaption>
 <div aria-describedby="tbl-bench-order-relink-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1498,7 +1723,7 @@ Table&nbsp;8: Linux x86-64 relink benchmarks (<code>AMD Ryzen Threadripper PRO 7
 <div id="tbl-bench-order-win" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-order-win-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;9: Windows 11 x64 relink wall times (<code>4M</code> or <code>250K</code> timed steps/bank) and <code>.phscope</code> virtual-page scatter (<code>10M</code> or <code>1.5M</code> traced steps/bank, <code>MSVC 19.52 /Gy</code> + <code>link 14.52 /ORDER</code>, within-host paired comparisons). Hardware instruction-fetch PMU counters for these identical PE64 binaries appear in <a href="#tbl-bench-win-pmu" class="quarto-xref">Table&nbsp;10</a>.
+Table&nbsp;12: Windows 11 x64 relink wall times (<code>4M</code> or <code>250K</code> timed steps/bank) and <code>.phscope</code> virtual-page scatter (<code>10M</code> or <code>1.5M</code> traced steps/bank, <code>MSVC 19.52 /Gy</code> + <code>link 14.52 /ORDER</code>, within-host paired comparisons). Hardware instruction-fetch PMU counters for these identical PE64 binaries appear in <a href="#tbl-bench-win-pmu" class="quarto-xref">Table&nbsp;13</a>.
 </figcaption>
 <div aria-describedby="tbl-bench-order-win-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1613,7 +1838,7 @@ Table&nbsp;9: Windows 11 x64 relink wall times (<code>4M</code> or <code>250K</c
 <div id="tbl-bench-win-pmu" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-win-pmu-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;10: Windows 11 x64 hardware PMU counters on <code>Intel Core i9-14900K</code> (P-core affinity, strict <code>WPR</code>/<code>xperf</code> thread switch-in/switch-out deltas).
+Table&nbsp;13: Windows 11 x64 hardware PMU counters on <code>Intel Core i9-14900K</code> (P-core affinity, strict <code>WPR</code>/<code>xperf</code> thread switch-in/switch-out deltas).
 </figcaption>
 <div aria-describedby="tbl-bench-win-pmu-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1724,7 +1949,7 @@ Table&nbsp;10: Windows 11 x64 hardware PMU counters on <code>Intel Core i9-14900
 </div>
 </figure>
 </div>
-<p>Key observations and caveats from <a href="#tbl-bench-order-relink" class="quarto-xref">Table&nbsp;8</a>, <a href="#tbl-bench-order-win" class="quarto-xref">Table&nbsp;9</a>, and <a href="#tbl-bench-win-pmu" class="quarto-xref">Table&nbsp;10</a>:</p>
+<p>Key observations and caveats from <a href="#tbl-bench-order-relink" class="quarto-xref">Table&nbsp;11</a>, <a href="#tbl-bench-order-win" class="quarto-xref">Table&nbsp;12</a>, and <a href="#tbl-bench-win-pmu" class="quarto-xref">Table&nbsp;13</a>:</p>
 <ul>
 <li>On Linux <code>65,536</code>, <code>temporal-phase</code> shrinks mean active <code>4 KiB</code> pages per <code>10 ms</code> epoch from <code>171.77</code> (<code>22.26x</code> scatter) to <code>9.15</code> (<code>1.14x</code> scatter), cutting user-mode <code>iTLB-load-misses</code> from <code>29.17M</code> to <code>4,258</code> (<code>1.26x</code> faster than <code>unordered</code> and <code>1.09x</code> faster than <code>frequency</code>).</li>
 <li>On Windows x64, flat <code>frequency</code> sorting actively <em>hurts</em> performance across all three sizes because interleaving equal-frequency handlers from different banks destroys object-declaration locality (<code>ScatterRatio</code> jumps from <code>1.47x</code> to <code>16.55x</code> on <code>65,536</code>, multiplying STLB hits by <code>34x</code>). <code>temporal-phase</code> beats <code>frequency</code> on every PMU counter at every size and cuts <code>L2</code> code reads by <code>92.0%</code> (<code>9.03M</code> to <code>726K</code>, <code>1.10x</code> wall speedup over <code>unordered</code> and <code>1.28x</code> over <code>frequency</code>) on <code>16,384</code>, whereas on the <code>65,536</code> Windows case <code>unordered</code> already starts at <code>1.47x</code> scatter so <code>unordered</code> and <code>temporal-phase</code> wall times tie within <code>A/A</code> run spread.</li>
@@ -1737,7 +1962,7 @@ Table&nbsp;10: Windows 11 x64 hardware PMU counters on <code>Intel Core i9-14900
 <div id="tbl-bench-icall" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-icall-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;11: Indirect-call value-profile training wall times (medians of six <code>ABC/CBA/...</code> permutations) and downstream <code>-fprofile-use -Rpass=pgo-icall-prom</code> parity. On a <code>4x</code> longer <code>32,768</code>-block default-mode batch (<code>2.15B</code> calls across 32 threads), <code>ph bolt icall-run</code> finishes in <code>1,415.7 ms</code> vs.&nbsp;<code>9,906.1 ms</code> stock (<code>7.00x</code> faster).
+Table&nbsp;14: Indirect-call value-profile training wall times (medians of six <code>ABC/CBA/...</code> permutations) and downstream <code>-fprofile-use -Rpass=pgo-icall-prom</code> parity. On a <code>4x</code> longer <code>32,768</code>-block default-mode batch (<code>2.15B</code> calls across 32 threads), <code>ph bolt icall-run</code> finishes in <code>1,415.7 ms</code> vs.&nbsp;<code>9,906.1 ms</code> stock (<code>7.00x</code> faster).
 </figcaption>
 <div aria-describedby="tbl-bench-icall-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1864,13 +2089,191 @@ Table&nbsp;11: Indirect-call value-profile training wall times (medians of six <
 </div>
 </div>
 </section>
+<section id="sec-bench-winhook" class="level3">
+<h3 class="anchored" data-anchor-id="sec-bench-winhook">4. Windows 11 x64 live function hooking and runtime mode-toggle throughput</h3>
+<p>Two complementary Windows 11 x64 benchmark suites evaluate <code>PerfectHashHookAgent.dll</code> and <code>ph scope studio</code> without <code>/Gh</code> compiler flags or exported functions:</p>
+<ol type="1">
+<li>Direct native <code>PhTelemetry</code> 8-thread continuous poll sweep (<code>Windows 11 x64</code>, <code>64</code>-logical-CPU <code>AMD Ryzen Threadripper PRO 7975WX</code>, <code>MSVC 19.52</code>, free-threaded Python <code>3.14.7t</code> and <code>3.15.0rc1t</code> with <code>-X gil=0</code>): eight worker threads spin continuously across nine order-balanced <code>1 s</code> windows, each iteration calling three hooked functions plus one tiny unhooked control while verifying return values (<code>3.65B</code> expected calls on <code>3.14.7t</code>, <code>3.37B</code> on <code>3.15.0rc1t</code>, reconciling <code>expected == recorded + ring_drops</code> with zero drops):</li>
+</ol>
+<div id="tbl-bench-winhook-native" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-winhook-native-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;15: Native 8-thread continuous hook throughput across runtime-toggled counter modes (3 hooked calls per iteration; median host poll windows retired <code>750.3M</code> and <code>666.6M</code> <code>TEB-Striped</code> events and <code>393.2M</code> and <code>367.6M</code> <code>Ring + SIMD</code> events across <code>~1.01 s</code> intervals).
+</figcaption>
+<div aria-describedby="tbl-bench-winhook-native-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Interpreter (<code>-X gil=0</code>)</th>
+<th style="text-align: right;"><code>Interlocked</code> median (<code>iter/s</code>)</th>
+<th style="text-align: right;"><code>TEB-Striped</code> median (<code>iter/s</code>, speedup)</th>
+<th style="text-align: right;"><code>Ring + SIMD</code> median (<code>iter/s</code>, speedup)</th>
+<th style="text-align: right;">Non-empty ring drain (<code>us</code>)</th>
+<th style="text-align: right;">Total recorded calls / ring drops</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">CPython <code>3.14.7t</code> (8T)</td>
+<td style="text-align: right;">22,651,264 (<code>1.00x</code>)</td>
+<td style="text-align: right;">247,670,190 (<code>10.93x</code>, <code>~743M</code> calls/s)</td>
+<td style="text-align: right;">129,403,350 (<code>5.71x</code>, <code>~388M</code> calls/s)</td>
+<td style="text-align: right;">6.7-15.0</td>
+<td style="text-align: right;">3,650,651,793 / 0</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">CPython <code>3.15.0rc1t</code> (8T)</td>
+<td style="text-align: right;">22,113,382 (<code>1.00x</code>)</td>
+<td style="text-align: right;">219,026,894 (<code>9.90x</code>, <code>~657M</code> calls/s)</td>
+<td style="text-align: right;">122,321,276 (<code>5.53x</code>, <code>~367M</code> calls/s)</td>
+<td style="text-align: right;">8.3-12.9</td>
+<td style="text-align: right;">3,370,069,020 / 0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<ol start="2" type="1">
+<li>End-to-end <code>ph scope studio</code> HTTP live-toggle, <code>.pdb</code> association, SEH/C++ exception, and <code>MSVC /ORDER</code> relink evaluation across <code>480</code> timed trials (<code>256</code> hooked trials across <code>4</code> modes × <code>4</code> passes × <code>4</code> thread counts × <code>4</code> host/interpreter combinations plus <code>224</code> paired before/after uninstrumented baseline trials; the <code>256</code> hooked runs plus their <code>16,384</code>-iteration per-worker warmups generated <code>12,259,400,832</code> expected entries = <code>11,607,837,520</code> retained + <code>651,563,312</code> reported ring drops, with zero registration losses and zero <code>Interlocked</code> or <code>TEB-Striped</code> drops) on two Windows 11 x64 workstations (<code>64</code>-logical-CPU <code>7975WX</code> build <code>26200</code> and <code>32</code>-logical-CPU <code>Intel Core i9-14900K</code> build <code>26300</code>, Visual Studio 2026 x64 <code>/O2 /Gy /Z7 /EHsc /jumptablerdata</code> without <code>/Gh</code>, zero exports). Each loop calls a RIP-relative volatile-global load, a 3-byte <code>xor/ret</code> leaf, and a 16-way indirect jump-table <code>switch</code>, plus two nested C++ throwing/catching frames every <code>16,384</code> iterations (<code>4,194,304</code> iterations/thread at <code>1T</code>; <code>1,048,576</code> iterations/thread at <code>8T</code>, <code>16T</code>, <code>32T</code>), toggling <code>Interlocked</code> -&gt; <code>TEB-Striped</code> -&gt; <code>Ring + SIMD</code> -&gt; <code>Ring + SIMD + Entry/Exit RDTSC</code> across four Latin-square-balanced passes over HTTP <code>/api/capture/config</code> before detaching live during active <code>Entry + Exit</code> timing:</li>
+</ol>
+<div id="tbl-bench-winhook-studio" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-bench-winhook-studio-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;16: End-to-end <code>ph scope studio</code> live-hook call rates, wall-time multipliers against uninstrumented execution, ring retention (<code>Recorded M/s</code> excludes dropped ring events), and live detach latencies under CPython <code>3.14.7t -X gil=0</code> (<code>Interlocked</code> and <code>TEB-Striped</code> recorded <code>0.000%</code> drops across all <code>128</code> hooked trials of those modes; parallel <code>3.15.0rc1t</code> runs reached <code>840.06M</code> calls/s <code>TEB-Striped</code> at <code>32T</code> on <code>7975WX</code> and <code>315.42M</code> calls/s on <code>Core i9-14900K</code>).
+</figcaption>
+<div aria-describedby="tbl-bench-winhook-studio-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+<col style="width: 12%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Platform (<code>3.14.7t -X gil=0</code>)</th>
+<th style="text-align: right;">Threads</th>
+<th style="text-align: right;">Uninstrumented (<code>M calls/s</code>)</th>
+<th style="text-align: right;"><code>Interlocked</code> (<code>M calls/s</code>, <code>Wall x</code>)</th>
+<th style="text-align: right;"><code>TEB-Striped</code> (<code>M calls/s</code>, <code>Wall x</code>)</th>
+<th style="text-align: right;"><code>Ring + SIMD</code> (<code>M calls/s</code>, <code>Recorded M/s</code>, <code>Drop %</code>)</th>
+<th style="text-align: right;"><code>Ring + SIMD + RDTSC</code> (<code>M calls/s</code>, <code>Drop %</code>)</th>
+<th style="text-align: right;">Live detach (<code>ms</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>7975WX</code> (64 logical CPUs)</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">575.18</td>
+<td style="text-align: right;">88.52 (<code>6.50x</code>)</td>
+<td style="text-align: right;">84.22 (<code>6.83x</code>)</td>
+<td style="text-align: right;">66.63 (<code>64.41</code>, <code>3.08%</code>)</td>
+<td style="text-align: right;">11.37 (<code>0.51%</code>)</td>
+<td style="text-align: right;">32.13</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>7975WX</code> (64 logical CPUs)</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">3,721.31</td>
+<td style="text-align: right;">55.25 (<code>67.40x</code>)</td>
+<td style="text-align: right;">303.53 (<code>12.26x</code>)</td>
+<td style="text-align: right;">205.58 (<code>176.29</code>, <code>10.48%</code>)</td>
+<td style="text-align: right;">27.16 (<code>0.24%</code>)</td>
+<td style="text-align: right;">16.81</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>7975WX</code> (64 logical CPUs)</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">6,663.49</td>
+<td style="text-align: right;">42.14 (<code>158.12x</code>)</td>
+<td style="text-align: right;">483.07 (<code>13.82x</code>)</td>
+<td style="text-align: right;">373.68 (<code>343.54</code>, <code>11.93%</code>)</td>
+<td style="text-align: right;">31.98 (<code>0.21%</code>)</td>
+<td style="text-align: right;">49.05</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>7975WX</code> (64 logical CPUs)</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">11,853.61</td>
+<td style="text-align: right;">41.23 (<code>287.49x</code>)</td>
+<td style="text-align: right;">824.19 (<code>14.38x</code>)</td>
+<td style="text-align: right;">638.77 (<code>606.56</code>, <code>6.10%</code>)</td>
+<td style="text-align: right;">34.08 (<code>0.00%</code>)</td>
+<td style="text-align: right;">56.87</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>Core i9-14900K</code> (<code>32</code>-CPU)</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">635.06</td>
+<td style="text-align: right;">31.22 (<code>20.36x</code>)</td>
+<td style="text-align: right;">35.15 (<code>18.07x</code>)</td>
+<td style="text-align: right;">28.61 (<code>19.38</code>, <code>35.06%</code>)</td>
+<td style="text-align: right;">6.16 (<code>27.32%</code>)</td>
+<td style="text-align: right;">24.50</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>Core i9-14900K</code> (<code>32</code>-CPU)</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">5,013.38</td>
+<td style="text-align: right;">25.86 (<code>193.86x</code>)</td>
+<td style="text-align: right;">99.99 (<code>50.14x</code>)</td>
+<td style="text-align: right;">98.04 (<code>94.67</code>, <code>3.77%</code>)</td>
+<td style="text-align: right;">24.97 (<code>0.24%</code>)</td>
+<td style="text-align: right;">15.43</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>Core i9-14900K</code> (<code>32</code>-CPU)</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">6,995.62</td>
+<td style="text-align: right;">25.12 (<code>276.52x</code>)</td>
+<td style="text-align: right;">200.42 (<code>34.66x</code>)</td>
+<td style="text-align: right;">171.81 (<code>170.63</code>, <code>1.50%</code>)</td>
+<td style="text-align: right;">32.79 (<code>0.00%</code>)</td>
+<td style="text-align: right;">33.19</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>Core i9-14900K</code> (<code>32</code>-CPU)</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">9,578.37</td>
+<td style="text-align: right;">27.13 (<code>353.01x</code>)</td>
+<td style="text-align: right;">328.76 (<code>29.18x</code>)</td>
+<td style="text-align: right;">292.86 (<code>160.31</code>, <code>45.12%</code>)</td>
+<td style="text-align: right;">29.25 (<code>1.44%</code>)</td>
+<td style="text-align: right;">123.86</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Key diagnostics and methodological boundaries from <a href="#tbl-bench-winhook-native" class="quarto-xref">Table&nbsp;15</a> and <a href="#tbl-bench-winhook-studio" class="quarto-xref">Table&nbsp;16</a>:</p>
+<ul>
+<li>Without <code>.pdb</code> files, PE inspection found <code>57</code> <code>.pdata</code> unwind ranges and <code>0</code> names on this zero-export executable; auto-discovered and relocated <code>.pdb</code> association (<code>POST /api/process/&lt;pid&gt;/pdb</code>) restored <code>99</code> functions and <code>97</code> names (<code>5/5</code> target hooks installed, including <code>2</code> hotpatches), and every post-detach <code>/api/export</code> <code>MSVC /ORDER</code> download (<code>?ScopeBenchTiny@@YAKXZ</code>, <code>?ScopeBenchRip@@YAKK@Z</code>, <code>?ScopeBenchJump@@YAKK@Z</code>, <code>?ScopeBenchFrame@@YAKK@Z</code>, <code>?ScopeBenchThrow@@YAKK@Z</code>) linked cleanly under <code>link.exe /WX /ORDER:@symbols.txt</code>.</li>
+<li>Compiling the 16-way C++ <code>switch</code> without <code>/jumptablerdata</code> embeds raw jump-table address bytes inside the function’s <code>.pdata</code> code extent; the live agent’s full-extent prologue scan (<code>WinDisasm64.c</code>) conservatively flags the non-instruction bytes as <code>PH_HOOK_SKIP_UNSUPPORTED_INSN</code> and installs <code>4/5</code> hooks safely rather than guessing across embedded data, whereas <code>/jumptablerdata</code> places the table in <code>.rdata</code> and hooks all <code>5/5</code> functions.</li>
+<li>Because worker threads pound the same five tiny leaf/switch functions back-to-back (<code>575M-635M</code> uninstrumented calls/s at <code>1T</code> and <code>9.6B-11.9B</code> calls/s at <code>32T</code>), this synthetic stress test maximizes cache-line contention and SPSC ring pressure: <code>TEB-Striped</code> scales to <code>824-840M</code> lossless recorded events/s (<code>20x</code> faster than <code>Interlocked</code> at <code>32T</code> on <code>7975WX</code> and <code>12x</code> faster on <code>Core i9-14900K</code>), whereas <code>Ring + SIMD</code> can drop entries whenever one or more tight producer loops fill their <code>16,384</code>-slot rings in sub-millisecond bursts between background drain wakeups or under <code>32T</code> CPU oversubscription (on the <code>32</code>-logical-CPU <code>Core i9-14900K</code> at <code>32T</code>, median <code>10 ms</code> epoch periods stretched to <code>15.89-16.22 ms</code> vs.&nbsp;<code>10.38-10.64 ms</code> elsewhere). Prefer <code>TEB-Striped</code> for lossless high-frequency call counting, <code>Ring + SIMD</code> when monitoring burst drain latency with bounded producer overhead, and <code>Entry + Exit (RDTSC)</code> over filtered subsystems (<code>--symbol-filter</code>) when diagnosing per-call duration outliers (<code>RDTSC</code> counts matched <code>100%</code> of normal exits while correctly omitting the two C++ throwing frames, and post-detach byte checks confirmed all five 16-byte entry windows and pre-pads were restored identically).</li>
+</ul>
+</section>
 </section>
 <section id="sec-scope-troubleshooting" class="level2">
 <h2 class="anchored" data-anchor-id="sec-scope-troubleshooting">Troubleshooting common capture and layout diagnostics</h2>
 <div id="tbl-scope-troubleshooting" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-scope-troubleshooting-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;12: Common operational diagnostics in <code>ph scope</code> and <code>ph bolt</code>.
+Table&nbsp;17: Common operational diagnostics in <code>ph scope</code> and <code>ph bolt</code>.
 </figcaption>
 <div aria-describedby="tbl-scope-troubleshooting-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1898,16 +2301,31 @@ Table&nbsp;12: Common operational diagnostics in <code>ph scope</code> and <code
 <td style="text-align: left;">Install the distribution’s <code>libatomic1</code> runtime package (<code>apt install libatomic1</code> or <code>dnf install libatomic</code>).</td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;"><code>no hooks installed</code> or <code>unsupported_insn</code> skip count on Windows <code>--mode hook</code></td>
+<td style="text-align: left;">Selected functions are tiny <code>&lt; 5</code>-byte stubs without 5-byte hotpatch pre-pads, embed inline <code>switch</code> jump tables inside <code>.text</code>, or belong to skipped system DLLs.</td>
+<td style="text-align: left;">Broaden <code>--symbol-filter</code> / <code>--module</code>, compile MSVC x64 targets with <code>/Gy</code> and <code>/jumptablerdata</code> (plus linker <code>/FUNCTIONPADMIN</code> when 5-byte pre-pads for 2-byte hotpatches are desired), and inspect the <code>Hooked N (M skipped)</code> tooltip in Scope Studio.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PDB missing</code> or <code>PDB mismatch</code> in Scope Studio / <code>--pdb</code></td>
+<td style="text-align: left;">The <code>.pdb</code> was moved from its build path or comes from a different link (<code>RSDS</code> GUID or Age differs).</td>
+<td style="text-align: left;">Associate the relocated <code>.pdb</code> in the <code>Target / PDB</code> modal or pass <code>--pdb MODULE=PATH</code> (or configure <code>PERFECTHASH_SYMBOL_PATH</code> / <code>_NT_SYMBOL_PATH</code>); add <code>Force</code> (<code>--force-pdb</code>) only to label existing PE <code>.pdata</code> ranges from a mismatched symbol file.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>Detach failed, retry stop</code> on Windows live hook stop</td>
+<td style="text-align: left;">A target thread is paused inside an exception filter, debugger stop, or fiber switch whose saved continuation still points into a hook slab.</td>
+<td style="text-align: left;">Allow the target thread or fiber to resume onto its original stack and click <code>Unhook &amp; Detach</code> (or call <code>.stop()</code>) again; keep hooked DLLs loaded until detach succeeds.</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>cannot determine a consistent ELF load bias for capture</code></td>
 <td style="text-align: left;">The ELF passed to <code>--binary</code> was stripped or rebuilt after the capture, or a partial address-only capture has multiple candidate page offsets without a unique symbol anchor.</td>
 <td style="text-align: left;">Pass the exact unstripped ELF binary recorded during capture at its original filesystem path.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>llvm-bolt</code> refuses function reordering or cold splitting</td>
 <td style="text-align: left;">Target executable was linked without relocation sections, or an entry-only <code>no_lbr</code> profile was passed with block-splitting flags.</td>
 <td style="text-align: left;">Link with <code>-Wl,--emit-relocs</code> for <code>llvm-bolt</code>. Let <code>ph bolt optimize</code> pick flags automatically (<code>-reorder-functions=cdsort</code> alone for <code>no_lbr</code>; <code>-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions</code> for LBR).</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>No updated profile found</code> after <code>ph bolt icall-run</code></td>
 <td style="text-align: left;">Target binary linked Clang’s static <code>compiler-rt</code> without <code>IcallPgoAdapter.c</code>, exited via a signal, or wrote to an unexpanded template directory.</td>
 <td style="text-align: left;">Link with the output of <code>ph bolt icall-ldflags</code>, join threads before <code>main</code> returns, and pass <code>--env LLVM_PROFILE_FILE=run_%p.profraw</code>.</td>
@@ -1922,8 +2340,8 @@ Table&nbsp;12: Common operational diagnostics in <code>ph scope</code> and <code
 <h2 class="anchored" data-anchor-id="sec-scope-programmatic">Programmatic embedding</h2>
 <p>To build custom telemetry pipelines in C or Python, or embed <code>.phscope</code> v1 streaming inside your own tools:</p>
 <ul>
-<li><a href="./api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code> C API and <code>.phscope</code> v1 binary specification</a> covers <code>PhTelemetryOpenOrCreateCachedIndex64</code>, <code>PhTelemetrySessionCreate</code>, <code>PhTelemetryStartLinuxPerfCapture</code>, <code>PhTelemetryIngestPerfDataFile</code>, the 128/32/24/72-byte wire records, and both Linux ELF shims.</li>
-<li><a href="./api/python.html#sec-python-scope-telemetry">Python API and <code>ph</code> CLI Reference</a> covers <code>ScopeArtifact</code>, <code>ScopeLiveServer</code>, <code>ScopeTuiRunner</code>, <code>diff_phscope</code>, <code>perfecthash._freethreading</code>, and <code>perfecthash._telemetry</code>.</li>
+<li><a href="./api/c-telemetry.html#sec-api-c-telemetry"><code>PhTelemetry.h</code> C API and <code>.phscope</code> v1 binary specification</a> covers <code>PhTelemetryOpenOrCreateCachedIndex64</code>, <code>PhTelemetrySessionCreate</code>, <code>PhTelemetryPlanX64PrologueHook</code>, Windows <code>.pdb</code> resolution and <code>PerfectHashHookAgent.dll</code> live detours, <code>PhTelemetryStartLinuxPerfCapture</code>, <code>PhTelemetryIngestPerfDataFile</code>, the 128/32/24/72-byte wire records, and both Linux ELF shims.</li>
+<li><a href="./api/python.html#sec-python-scope-telemetry">Python API and <code>ph</code> CLI Reference</a> covers <code>ScopeArtifact</code>, <code>ScopeLiveServer</code>, <code>ScopeTargetController</code>, <code>ScopeTuiRunner</code>, <code>diff_phscope</code>, <code>perfecthash._freethreading</code>, and <code>perfecthash._telemetry</code>.</li>
 </ul>
 
 

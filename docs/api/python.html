@@ -613,7 +613,7 @@ window.Quarto = {
   <li><a href="#sec-python-scope-telemetry" id="toc-sec-python-scope-telemetry" class="nav-link" data-scroll-target="#sec-python-scope-telemetry">Free-threaded runtime, <code>.phscope</code> UI and telemetry</a>
   <ul class="collapse">
   <li><a href="#sec-python-freethreading" id="toc-sec-python-freethreading" class="nav-link" data-scroll-target="#sec-python-freethreading"><code>perfecthash._freethreading</code></a></li>
-  <li><a href="#sec-python-ui" id="toc-sec-python-ui" class="nav-link" data-scroll-target="#sec-python-ui"><code>perfecthash.ui</code> (<code>phscope_io</code>, <code>server</code>, <code>tui</code>)</a></li>
+  <li><a href="#sec-python-ui" id="toc-sec-python-ui" class="nav-link" data-scroll-target="#sec-python-ui"><code>perfecthash.ui</code> (<code>controller</code>, <code>phscope_io</code>, <code>server</code>, <code>tui</code>)</a></li>
   <li><a href="#sec-python-telemetry" id="toc-sec-python-telemetry" class="nav-link" data-scroll-target="#sec-python-telemetry"><code>perfecthash._telemetry</code></a></li>
   </ul></li>
   <li><a href="#sec-python-cli" id="toc-sec-python-cli" class="nav-link" data-scroll-target="#sec-python-cli">The <code>ph</code> command</a>
@@ -694,11 +694,11 @@ Table&nbsp;1: Python entry points by task.
 <td style="text-align: left;"><a href="#sec-python-freethreading"><code>perfecthash._freethreading</code></a></td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Read, stream or diff <code>.phscope</code> v1 traces in WebGL2 or a 60 Hz TUI</td>
+<td style="text-align: left;">Read, stream or diff <code>.phscope</code> v1 traces and drive Scope Studio target/<code>.pdb</code>/live-hook controls</td>
 <td style="text-align: left;"><a href="#sec-python-ui"><code>perfecthash.ui</code></a></td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">Index function VAs, collect epoch rings or ingest <code>perf.data</code> natively</td>
+<td style="text-align: left;">Index function VAs, plan x64 detours, resolve Windows <code>.pdb</code> symbols, drive live hooks or ingest <code>perf.data</code></td>
 <td style="text-align: left;"><a href="#sec-python-telemetry"><code>perfecthash._telemetry</code></a></td>
 </tr>
 <tr class="even">
@@ -2274,8 +2274,8 @@ Table&nbsp;20: <code>perfecthash._freethreading</code> exports.
 </div>
 </section>
 <section id="sec-python-ui" class="level3">
-<h3 class="anchored" data-anchor-id="sec-python-ui"><code>perfecthash.ui</code> (<code>phscope_io</code>, <code>server</code>, <code>tui</code>)</h3>
-<p>Reads and writes zero-copy <code>.phscope</code> v1 containers (matching <a href="../api/c-telemetry.html#sec-phscope-v1-format"><code>PhTelemetry.h</code></a> byte-for-byte, with 64-byte section alignment and 72-byte <code>EpochMeta</code> records) and serves dependency-free WebGL2 (<code>#version 300 es</code>) and 60 Hz ANSI/Braille displays.</p>
+<h3 class="anchored" data-anchor-id="sec-python-ui"><code>perfecthash.ui</code> (<code>controller</code>, <code>phscope_io</code>, <code>server</code>, <code>tui</code>)</h3>
+<p>Reads and writes zero-copy <code>.phscope</code> v1 containers (matching <a href="../api/c-telemetry.html#sec-phscope-v1-format"><code>PhTelemetry.h</code></a> byte-for-byte, with 64-byte section alignment and 72-byte <code>EpochMeta</code> records), defines the platform-neutral <code>ScopeTargetController</code> protocol re-exported at top level from <code>perfecthash.ui</code>, and serves dependency-free WebGL2 (<code>#version 300 es</code>) and 60 Hz ANSI/Braille displays.</p>
 <div id="tbl-python-ui" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-ui-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -2295,22 +2295,34 @@ Table&nbsp;21: <code>perfecthash.ui</code> classes and functions.
 </thead>
 <tbody>
 <tr class="odd">
+<td style="text-align: left;"><code>ScopeTargetController</code> (<code>perfecthash.ui</code>)</td>
+<td style="text-align: left;"><code>@runtime_checkable</code> <code>Protocol</code> decoupling <code>ScopeLiveServer</code> from OS-specific discovery and hooking. Methods: <code>.capabilities() -&gt; dict[str, object]</code>, <code>.list_processes(query="") -&gt; Sequence[ProcessSummary]</code>, <code>.list_modules(pid) -&gt; Sequence[ModuleSummary]</code>, <code>.associate_pdb(pid, module_path, pdb_path, *, force=False) -&gt; ModuleSummary</code>, <code>.start_capture(request, server) -&gt; LiveCaptureStatus</code>, <code>.update_live_config(*, counter_mode=None, granularity=None) -&gt; LiveCaptureStatus</code>, <code>.stop_capture() -&gt; LiveCaptureStatus</code>, <code>.capture_status() -&gt; LiveCaptureStatus</code>, and <code>.top_durations(limit=25) -&gt; Sequence[DurationSpikeStat]</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ProcessSummary</code>, <code>ModuleSummary</code> (<code>perfecthash.ui</code>)</td>
+<td style="text-align: left;">Frozen dataclasses for process picker rows (<code>pid</code>, <code>name</code>, <code>exe_path</code>, <code>arch</code>, <code>parent_pid</code>, <code>session_id</code>, <code>is_self</code>, <code>attachable</code>, <code>hook_eligible</code>) and loaded image rows (<code>module_index</code>, <code>name</code>, <code>path</code>, <code>base_va</code>, <code>byte_size</code>, <code>build_id</code>, <code>codeview_guid</code>, <code>codeview_age</code>, <code>embedded_pdb_path</code>, <code>resolved_pdb_path</code>, <code>pdb_status</code> in <code>{"none", "matched", "missing", "mismatch", "forced", "dwarf"}</code>, <code>function_count</code>, <code>named_function_count</code>).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>CaptureConfigRequest</code>, <code>LiveCaptureStatus</code>, <code>DurationSpikeStat</code> (<code>perfecthash.ui</code>)</td>
+<td style="text-align: left;">Frozen dataclasses for <code>POST /api/capture/start</code> (<code>pid</code>, <code>capture_backend</code> in <code>{"hook", "pss", "perf"}</code>, <code>counter_mode</code> in <code>{"interlocked", "striped", "ring_simd"}</code>, <code>granularity</code> in <code>{"entry", "entry_exit"}</code>, <code>module_paths</code>, <code>symbol_filter</code>, <code>max_functions=16384</code>, <code>epoch_ms=10</code>), live HUD telemetry (<code>active</code>, <code>pid</code>, <code>target_name</code>, <code>platform</code>, <code>capture_backend</code>, <code>supports_live_toggle</code>, <code>counter_mode</code>, <code>granularity</code>, <code>candidate_functions</code>, <code>hooked_functions</code>, <code>hotpatched_functions</code>, <code>skipped_functions</code>, <code>skipped_reasons</code>, <code>total_events</code>, <code>ring_drops</code>, <code>last_drain_ns</code>, <code>message</code>, <code>registration_drops</code>, <code>saturated_counts</code>, <code>incomplete_tail</code>), and Hitch Inspector <code>Call Durations</code> rows (<code>ordinal</code>, <code>symbol</code>, <code>module</code>, <code>entry_va</code>, <code>call_count</code>, <code>total_ns</code>, <code>mean_ns</code>, <code>max_ns</code>).</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>phscope_io.ScopeArtifact(modules, functions, *, epoch_period_ns=10_000_000, flags=0, target_arch=0)</code></td>
 <td style="text-align: left;">Append-only in-memory capture or <code>ScopeArtifact.open(path)</code> read-only <code>mmap</code> context manager. Methods: <code>.append_epoch(counts, *, phase_id=0, start_ns=None, duration_ns=None, executor=None)</code>, <code>.meta(index) -&gt; EpochMeta</code>, <code>.counts(index)</code>, <code>.spikes(index, top=25) -&gt; tuple[Spike, ...]</code>, <code>.waterfall(rows=256, start=0, end=None, grouping="cluster", executor=None)</code> (<code>"cluster"</code> or <code>"hot"</code>), <code>.write(path, encoding=SPARSE_ORD_COUNT_U32)</code>, <code>.close()</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>phscope_io.ModuleRecord</code>, <code>FunctionRecord</code>, <code>EpochMeta</code>, <code>Spike</code></td>
 <td style="text-align: left;">Frozen dataclasses mirroring <code>PH_SCOPE_MODULE_RECORD</code> (<code>32</code> bytes), <code>PH_SCOPE_FUNCTION_RECORD</code> (<code>24</code> bytes), <code>PH_SCOPE_EPOCH_META</code> (<code>72</code> bytes, with <code>.scatter_ratio</code>), and 60-epoch EMA spike rankings (<code>count</code>, <code>prior_ema</code>, <code>delta</code>, <code>sigma</code>, <code>pages_4k</code>).</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>phscope_io.compute_epoch_metrics</code>, <code>diff_phscope</code>, <code>generate_synthetic_phscope</code></td>
 <td style="text-align: left;">Standalone epoch metric calculator, two-trace <code>(module, symbol)</code> aligner returning <code>ScopeDiffReport</code>, and deterministic 5-phase synthetic compiler trace generator.</td>
 </tr>
-<tr class="even">
-<td style="text-align: left;"><code>server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None)</code></td>
-<td style="text-align: left;">Context-managed <code>ThreadingHTTPServer</code> + RFC 6455 <code>/ws</code> streamer. Exposes <code>.url</code>, <code>.client_count</code>, <code>.push_epoch(counts, *, phase_id=0, ...)</code>, and <code>.export(fmt, *, module_index=None)</code> (<code>"lld"</code>, <code>"msvc"</code>, <code>"fdata"</code>). Stop viewers before closing <code>artifact</code>.</td>
-</tr>
 <tr class="odd">
+<td style="text-align: left;"><code>server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None, controller=None)</code></td>
+<td style="text-align: left;">Context-managed <code>ThreadingHTTPServer</code> + RFC 6455 <code>/ws</code> streamer. Exposes <code>.url</code>, <code>.client_count</code>, <code>.reset_artifact(artifact, *, mode="live")</code> (swaps active trace, mints a fresh <code>X-Scope-Session</code> token, updates <code>cluster</code>/<code>hot</code> layouts, and broadcasts a WebSocket <code>reset</code> control frame), <code>.broadcast_control(payload)</code>, <code>.push_epoch(counts, *, phase_id=0, ...)</code>, and <code>.export(fmt, *, module_index=None, session=None)</code> (<code>"lld"</code>, <code>"msvc"</code>, <code>"fdata"</code>). When <code>controller</code> is provided, serves <code>/api/processes</code>, <code>/api/process/&lt;pid&gt;/modules</code>, <code>POST /api/process/&lt;pid&gt;/pdb</code>, <code>/api/capture/{start,config,stop,status}</code>, and <code>top_durations</code> in <code>/api/epoch/&lt;idx&gt;/spikes</code>. Stop viewers before closing <code>artifact</code> traces.</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)</code></td>
 <td style="text-align: left;">60 Hz daemon <code>Thread</code> rendering truecolor half-block heatmaps and Braille sparklines (<code>.start()</code>, <code>.send_key(key)</code>, <code>.stop()</code>, <code>.join()</code>). <code>tui.render_tui_frame(snapshot: ScopeArtifact, ...)</code> renders a single deterministic ANSI frame string.</td>
 </tr>
@@ -2319,24 +2331,111 @@ Table&nbsp;21: <code>perfecthash.ui</code> classes and functions.
 </div>
 </figure>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.phscope_io <span class="im">import</span> diff_phscope, generate_synthetic_phscope</span>
-<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.tui <span class="im">import</span> render_tui_frame</span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> collections.abc <span class="im">import</span> Sequence</span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> contextlib <span class="im">import</span> ExitStack</span>
 <span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a>before <span class="op">=</span> generate_synthetic_phscope(packed<span class="op">=</span><span class="va">False</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>)</span>
-<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>after <span class="op">=</span> generate_synthetic_phscope(packed<span class="op">=</span><span class="va">True</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>)</span>
-<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>report <span class="op">=</span> diff_phscope(before, after, rows<span class="op">=</span><span class="dv">32</span>)</span>
-<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(report.matched_functions)                             <span class="co"># 128</span></span>
-<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">round</span>(report.before.mean_scatter_ratio, <span class="dv">2</span>))           <span class="co"># 26.17</span></span>
-<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">round</span>(report.after.mean_scatter_ratio, <span class="dv">2</span>))            <span class="co"># 1.5</span></span>
-<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(before.spikes(<span class="dv">36</span>, top<span class="op">=</span><span class="dv">1</span>)[<span class="dv">0</span>].symbol)                   <span class="co"># Hitch_0077</span></span>
-<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">len</span>(render_tui_frame(before, width<span class="op">=</span><span class="dv">80</span>, height<span class="op">=</span><span class="dv">18</span>).splitlines()))  <span class="co"># 18</span></span>
-<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a>before.close()</span>
-<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a>after.close()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui <span class="im">import</span> (</span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>    CaptureConfigRequest,</span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>    DurationSpikeStat,</span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>    LiveCaptureStatus,</span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>    ModuleSummary,</span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a>    ProcessSummary,</span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a>    ScopeTargetController,</span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.phscope_io <span class="im">import</span> (</span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a>    FunctionRecord,</span>
+<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a>    ModuleRecord,</span>
+<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a>    ScopeArtifact,</span>
+<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a>    diff_phscope,</span>
+<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope,</span>
+<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.server <span class="im">import</span> ScopeLiveServer</span>
+<span id="cb30-20"><a href="#cb30-20" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.ui.tui <span class="im">import</span> render_tui_frame</span>
+<span id="cb30-21"><a href="#cb30-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-22"><a href="#cb30-22" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> (</span>
+<span id="cb30-23"><a href="#cb30-23" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">False</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> before,</span>
+<span id="cb30-24"><a href="#cb30-24" aria-hidden="true" tabindex="-1"></a>    generate_synthetic_phscope(packed<span class="op">=</span><span class="va">True</span>, epochs<span class="op">=</span><span class="dv">60</span>, functions<span class="op">=</span><span class="dv">128</span>) <span class="im">as</span> after,</span>
+<span id="cb30-25"><a href="#cb30-25" aria-hidden="true" tabindex="-1"></a>):</span>
+<span id="cb30-26"><a href="#cb30-26" aria-hidden="true" tabindex="-1"></a>    report <span class="op">=</span> diff_phscope(before, after, rows<span class="op">=</span><span class="dv">32</span>)</span>
+<span id="cb30-27"><a href="#cb30-27" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(report.matched_functions)                             <span class="co"># 128</span></span>
+<span id="cb30-28"><a href="#cb30-28" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="bu">round</span>(report.before.mean_scatter_ratio, <span class="dv">2</span>))           <span class="co"># 26.17</span></span>
+<span id="cb30-29"><a href="#cb30-29" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="bu">round</span>(report.after.mean_scatter_ratio, <span class="dv">2</span>))            <span class="co"># 1.5</span></span>
+<span id="cb30-30"><a href="#cb30-30" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(before.spikes(<span class="dv">36</span>, top<span class="op">=</span><span class="dv">1</span>)[<span class="dv">0</span>].symbol)                   <span class="co"># Hitch_0077</span></span>
+<span id="cb30-31"><a href="#cb30-31" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="bu">len</span>(render_tui_frame(before, width<span class="op">=</span><span class="dv">80</span>, height<span class="op">=</span><span class="dv">18</span>).splitlines()))  <span class="co"># 18</span></span>
+<span id="cb30-32"><a href="#cb30-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-33"><a href="#cb30-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-34"><a href="#cb30-34" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> CustomController:</span>
+<span id="cb30-35"><a href="#cb30-35" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, stack: ExitStack) <span class="op">-&gt;</span> <span class="va">None</span>:</span>
+<span id="cb30-36"><a href="#cb30-36" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>._stack <span class="op">=</span> stack</span>
+<span id="cb30-37"><a href="#cb30-37" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.status <span class="op">=</span> LiveCaptureStatus(<span class="va">False</span>, platform<span class="op">=</span><span class="st">"win32"</span>)</span>
+<span id="cb30-38"><a href="#cb30-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-39"><a href="#cb30-39" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> capabilities(<span class="va">self</span>) <span class="op">-&gt;</span> <span class="bu">dict</span>[<span class="bu">str</span>, <span class="bu">object</span>]:</span>
+<span id="cb30-40"><a href="#cb30-40" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> {</span>
+<span id="cb30-41"><a href="#cb30-41" aria-hidden="true" tabindex="-1"></a>            <span class="st">"platform"</span>: <span class="st">"win32"</span>,</span>
+<span id="cb30-42"><a href="#cb30-42" aria-hidden="true" tabindex="-1"></a>            <span class="st">"backends"</span>: [<span class="st">"hook"</span>, <span class="st">"pss"</span>],</span>
+<span id="cb30-43"><a href="#cb30-43" aria-hidden="true" tabindex="-1"></a>            <span class="st">"counter_modes"</span>: [<span class="st">"interlocked"</span>, <span class="st">"striped"</span>, <span class="st">"ring_simd"</span>],</span>
+<span id="cb30-44"><a href="#cb30-44" aria-hidden="true" tabindex="-1"></a>            <span class="st">"granularities"</span>: [<span class="st">"entry"</span>, <span class="st">"entry_exit"</span>],</span>
+<span id="cb30-45"><a href="#cb30-45" aria-hidden="true" tabindex="-1"></a>            <span class="st">"supports_pdb"</span>: <span class="va">True</span>,</span>
+<span id="cb30-46"><a href="#cb30-46" aria-hidden="true" tabindex="-1"></a>        }</span>
+<span id="cb30-47"><a href="#cb30-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-48"><a href="#cb30-48" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> list_processes(<span class="va">self</span>, query: <span class="bu">str</span> <span class="op">=</span> <span class="st">""</span>) <span class="op">-&gt;</span> Sequence[ProcessSummary]:</span>
+<span id="cb30-49"><a href="#cb30-49" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> (ProcessSummary(<span class="dv">4242</span>, <span class="st">"engine.exe"</span>, <span class="vs">r"C:</span><span class="ch">\a</span><span class="vs">pp</span><span class="er">\</span><span class="vs">engine</span><span class="dv">.</span><span class="vs">exe"</span>),)</span>
+<span id="cb30-50"><a href="#cb30-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-51"><a href="#cb30-51" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> list_modules(<span class="va">self</span>, pid: <span class="bu">int</span>) <span class="op">-&gt;</span> Sequence[ModuleSummary]:</span>
+<span id="cb30-52"><a href="#cb30-52" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> (ModuleSummary(<span class="dv">0</span>, <span class="st">"engine.exe"</span>, <span class="vs">r"C:</span><span class="ch">\a</span><span class="vs">pp</span><span class="er">\</span><span class="vs">engine</span><span class="dv">.</span><span class="vs">exe"</span>, <span class="bn">0x140000000</span>, <span class="dv">65536</span>),)</span>
+<span id="cb30-53"><a href="#cb30-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-54"><a href="#cb30-54" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> associate_pdb(</span>
+<span id="cb30-55"><a href="#cb30-55" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>, pid: <span class="bu">int</span>, module_path: <span class="bu">str</span>, pdb_path: <span class="bu">str</span>, <span class="op">*</span>, force: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span></span>
+<span id="cb30-56"><a href="#cb30-56" aria-hidden="true" tabindex="-1"></a>    ) <span class="op">-&gt;</span> ModuleSummary:</span>
+<span id="cb30-57"><a href="#cb30-57" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>.list_modules(pid)[<span class="dv">0</span>]</span>
+<span id="cb30-58"><a href="#cb30-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-59"><a href="#cb30-59" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> start_capture(</span>
+<span id="cb30-60"><a href="#cb30-60" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>, request: CaptureConfigRequest, server: ScopeLiveServer</span>
+<span id="cb30-61"><a href="#cb30-61" aria-hidden="true" tabindex="-1"></a>    ) <span class="op">-&gt;</span> LiveCaptureStatus:</span>
+<span id="cb30-62"><a href="#cb30-62" aria-hidden="true" tabindex="-1"></a>        trace <span class="op">=</span> <span class="va">self</span>._stack.enter_context(</span>
+<span id="cb30-63"><a href="#cb30-63" aria-hidden="true" tabindex="-1"></a>            ScopeArtifact(</span>
+<span id="cb30-64"><a href="#cb30-64" aria-hidden="true" tabindex="-1"></a>                [ModuleRecord(<span class="bn">0x140000000</span>, <span class="dv">65536</span>, <span class="st">"engine.exe"</span>)],</span>
+<span id="cb30-65"><a href="#cb30-65" aria-hidden="true" tabindex="-1"></a>                [FunctionRecord(<span class="bn">0x140001000</span>, <span class="dv">64</span>, <span class="dv">0</span>, <span class="st">"?TickFrame@@YAXXZ"</span>)],</span>
+<span id="cb30-66"><a href="#cb30-66" aria-hidden="true" tabindex="-1"></a>                epoch_period_ns<span class="op">=</span>request.epoch_ms <span class="op">*</span> <span class="dv">1_000_000</span>,</span>
+<span id="cb30-67"><a href="#cb30-67" aria-hidden="true" tabindex="-1"></a>            )</span>
+<span id="cb30-68"><a href="#cb30-68" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb30-69"><a href="#cb30-69" aria-hidden="true" tabindex="-1"></a>        server.reset_artifact(trace, mode<span class="op">=</span><span class="st">"live"</span>)</span>
+<span id="cb30-70"><a href="#cb30-70" aria-hidden="true" tabindex="-1"></a>        server.push_epoch({<span class="dv">0</span>: <span class="dv">250</span>}, phase_id<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb30-71"><a href="#cb30-71" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.status <span class="op">=</span> LiveCaptureStatus(</span>
+<span id="cb30-72"><a href="#cb30-72" aria-hidden="true" tabindex="-1"></a>            <span class="va">True</span>, pid<span class="op">=</span>request.pid, target_name<span class="op">=</span><span class="st">"engine.exe"</span>, capture_backend<span class="op">=</span><span class="st">"hook"</span>,</span>
+<span id="cb30-73"><a href="#cb30-73" aria-hidden="true" tabindex="-1"></a>            supports_live_toggle<span class="op">=</span><span class="va">True</span>, counter_mode<span class="op">=</span>request.counter_mode,</span>
+<span id="cb30-74"><a href="#cb30-74" aria-hidden="true" tabindex="-1"></a>            granularity<span class="op">=</span>request.granularity, hooked_functions<span class="op">=</span><span class="dv">1</span>, total_events<span class="op">=</span><span class="dv">250</span>,</span>
+<span id="cb30-75"><a href="#cb30-75" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb30-76"><a href="#cb30-76" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>.status</span>
+<span id="cb30-77"><a href="#cb30-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-78"><a href="#cb30-78" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> update_live_config(</span>
+<span id="cb30-79"><a href="#cb30-79" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>, <span class="op">*</span>, counter_mode: <span class="bu">str</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>, granularity: <span class="bu">str</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span></span>
+<span id="cb30-80"><a href="#cb30-80" aria-hidden="true" tabindex="-1"></a>    ) <span class="op">-&gt;</span> LiveCaptureStatus:</span>
+<span id="cb30-81"><a href="#cb30-81" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>.status</span>
+<span id="cb30-82"><a href="#cb30-82" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-83"><a href="#cb30-83" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> stop_capture(<span class="va">self</span>) <span class="op">-&gt;</span> LiveCaptureStatus:</span>
+<span id="cb30-84"><a href="#cb30-84" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.status <span class="op">=</span> LiveCaptureStatus(<span class="va">False</span>, platform<span class="op">=</span><span class="st">"win32"</span>, message<span class="op">=</span><span class="st">"Detached"</span>)</span>
+<span id="cb30-85"><a href="#cb30-85" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>.status</span>
+<span id="cb30-86"><a href="#cb30-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-87"><a href="#cb30-87" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> capture_status(<span class="va">self</span>) <span class="op">-&gt;</span> LiveCaptureStatus:</span>
+<span id="cb30-88"><a href="#cb30-88" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>.status</span>
+<span id="cb30-89"><a href="#cb30-89" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-90"><a href="#cb30-90" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> top_durations(<span class="va">self</span>, limit: <span class="bu">int</span> <span class="op">=</span> <span class="dv">25</span>) <span class="op">-&gt;</span> Sequence[DurationSpikeStat]:</span>
+<span id="cb30-91"><a href="#cb30-91" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> ()</span>
+<span id="cb30-92"><a href="#cb30-92" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-93"><a href="#cb30-93" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-94"><a href="#cb30-94" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> ExitStack() <span class="im">as</span> traces:</span>
+<span id="cb30-95"><a href="#cb30-95" aria-hidden="true" tabindex="-1"></a>    empty <span class="op">=</span> traces.enter_context(ScopeArtifact([], []))</span>
+<span id="cb30-96"><a href="#cb30-96" aria-hidden="true" tabindex="-1"></a>    ctrl <span class="op">=</span> CustomController(traces)</span>
+<span id="cb30-97"><a href="#cb30-97" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> <span class="bu">isinstance</span>(ctrl, ScopeTargetController)</span>
+<span id="cb30-98"><a href="#cb30-98" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Nested server context stops and drains HTTP/WS requests before traces close</span></span>
+<span id="cb30-99"><a href="#cb30-99" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> ScopeLiveServer(empty, controller<span class="op">=</span>ctrl) <span class="im">as</span> srv:</span>
+<span id="cb30-100"><a href="#cb30-100" aria-hidden="true" tabindex="-1"></a>        ctrl.start_capture(CaptureConfigRequest(pid<span class="op">=</span><span class="dv">4242</span>, counter_mode<span class="op">=</span><span class="st">"striped"</span>), srv)</span>
+<span id="cb30-101"><a href="#cb30-101" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(srv.export(<span class="st">"msvc"</span>).decode().splitlines())         <span class="co"># ['?TickFrame@@YAXXZ']</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="sec-python-telemetry" class="level3">
 <h3 class="anchored" data-anchor-id="sec-python-telemetry"><code>perfecthash._telemetry</code></h3>
-<p>GIL-releasing <code>ctypes</code> wrapper around <code>PerfectHashTelemetry</code> (<code>libPerfectHashTelemetry.so</code>, <code>.dylib</code>, or <code>.dll</code>). Close dependent handles in <code>LinuxPerfCapture</code> <span class="math inline">\(\to\)</span> <code>TelemetrySession</code> <span class="math inline">\(\to\)</span> <code>TelemetryIndex</code> order.</p>
+<p>GIL-releasing <code>ctypes</code> wrapper around <code>PerfectHashTelemetry</code> (<code>libPerfectHashTelemetry.so</code>, <code>.dylib</code>, or <code>.dll</code>) and Windows x64 <code>PerfectHashHookAgent.dll</code>. Close dependent session handles in <code>LinuxPerfCapture</code> <span class="math inline">\(\to\)</span> <code>TelemetrySession</code> <span class="math inline">\(\to\)</span> <code>TelemetryIndex</code> order; <code>WinLiveHookCapture</code> is standalone and detaches synchronously on context-manager exit or <code>.stop()</code>.</p>
 <div id="tbl-python-telemetry" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-telemetry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -2361,19 +2460,31 @@ Table&nbsp;22: <code>perfecthash._telemetry</code> exports. Full C contract: <a 
 </tr>
 <tr class="even">
 <td style="text-align: left;"><code>TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)</code></td>
-<td style="text-align: left;">Concurrent per-producer 2,048-entry SPSC ring collector (<code>buffers</code> in <code>2..8</code>). Methods: <code>.push_va(va)</code>, <code>.push_batch(vas)</code>, <code>.rotate_epoch(start_ns, duration_ns, phase_id=0)</code>, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView | None</code>, <code>.top_spikes(epoch, k=10)</code>, <code>.write_scope_file(path, *, sparse=False)</code>.</td>
+<td style="text-align: left;">Concurrent per-producer 2,048-entry SPSC ring collector (<code>buffers</code> in <code>2..8</code>). Flag constants: <code>LBR_SAMPLED</code>, <code>EXACT_HOOK</code>, <code>PMU_IP_SAMPLED</code>, <code>MULTI_MODULE_64</code>, <code>SYNTHETIC</code>, <code>PSS_SAMPLED</code>, <code>DURATION_RDTSC</code>. Methods: <code>.push_va(va)</code>, <code>.push_batch(vas)</code>, <code>.rotate_epoch(start_ns, duration_ns, phase_id=0)</code>, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView | None</code>, <code>.top_spikes(epoch, k=10)</code>, <code>.write_scope_file(path, *, sparse=False)</code>.</td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;"><code>plan_x64_prologue_hook(code, target_va, trampoline_body_va, *, pre_pad=b"") -&gt; ProloguePlan</code></td>
+<td style="text-align: left;">Portable x64 prologue decoder and RIP-relative / branch relocator (compiled on all desktop hosts). Returns <code>ProloguePlan(stolen_bytes, uses_hotpatch_pre_pad, skip_reason, relocated_code)</code> with <code>.relocated_bytes</code> and <code>HOOK_SKIP_NONE</code> (<code>0</code>), <code>HOOK_SKIP_TOO_SMALL</code>, <code>HOOK_SKIP_EARLY_RET_OR_TRAP</code>, <code>HOOK_SKIP_INTERIOR_BRANCH</code>, <code>HOOK_SKIP_RIP_OUT_OF_RANGE</code>, <code>HOOK_SKIP_UNSUPPORTED_INSN</code>, <code>HOOK_SKIP_ACTIVE_THREAD_RIP</code>, <code>HOOK_SKIP_NO_SLAB</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>enum_processes() -&gt; tuple[ProcessInfo, ...]</code>, <code>inspect_pe_debug_info(path) -&gt; PeDebugInfo</code>, <code>resolve_module_symbols_win(module_path, base_va, *, pdb_path=None, force_load=False) -&gt; ModuleSymbolResolution</code></td>
+<td style="text-align: left;">Windows process snapshot (<code>ProcessInfo</code> with <code>pid</code>, <code>parent_pid</code>, <code>session_id</code>, <code>target_arch</code>, <code>is_attachable</code>, <code>image_name</code>, <code>executable_path</code>), file-backed PE32+ <code>RSDS</code> reader (<code>PeDebugInfo</code> with <code>target_arch</code>, <code>size_of_image</code>, <code>pdata_count</code>, <code>export_count</code>, <code>codeview_age</code>, <code>codeview_guid</code>, <code>build_id</code>, <code>embedded_pdb_path</code>), and serialized <code>DbgHelp</code> symbol resolver (<code>ModuleSymbolResolution</code> with <code>pdb_status</code> in <code>PDB_STATUS_NONE</code>, <code>PDB_STATUS_MATCHED</code>, <code>PDB_STATUS_MISSING</code>, <code>PDB_STATUS_MISMATCH</code>, <code>PDB_STATUS_FORCED</code>, <code>resolved_pdb_path</code>, and RVA-ordered <code>ResolvedSymbol(rva, byte_size, symbol_name)</code> records preserving raw decorated names for <code>MSVC /ORDER</code>). Raise <code>NotImplementedError</code> on non-Windows hosts.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>WinLiveHookCapture</code>, <code>start_win_live_hook_capture(pid, functions, *, agent_path=None, counter_mode=WIN_COUNTER_INTERLOCKED, granularity=WIN_GRANULARITY_ENTRY_ONLY)</code></td>
+<td style="text-align: left;">Context-managed Windows x64 live detour session over <code>(entry_va, byte_size, ordinal)</code> tuples (<code>0 .. N - 1</code>). Methods: <code>.set_config(*, counter_mode=None, granularity=None)</code> (<code>WIN_COUNTER_INTERLOCKED</code>, <code>WIN_COUNTER_TEB_STRIPED</code>, <code>WIN_COUNTER_RING_SIMD</code>; <code>WIN_GRANULARITY_ENTRY_ONLY</code>, <code>WIN_GRANULARITY_ENTRY_EXIT</code>), <code>.poll() -&gt; WinHookStatus</code> (install summary <code>candidate_functions</code>, <code>hooked_functions</code>, <code>hotpatched_functions</code>, <code>skipped_counts</code>; per-window <code>counts</code> and <code>saturated_functions</code>; live ring-thread snapshot <code>active_threads_rings</code>; latest <code>last_drain_duration_ns</code>, <code>qpc_frequency</code>, <code>tsc_frequency</code>; and cumulative <code>total_events</code>, <code>ring_drops</code>, <code>events_drained</code>, <code>registration_drops</code>), <code>.read_durations() -&gt; dict[int, FunctionDurationStat]</code> (<code>.call_count</code>, <code>.total_ns</code>, <code>.max_ns</code>, <code>.mean_ns</code>), and <code>.stop()</code> (retain handle for retry if <code>OSError</code> indicates a pending continuation).</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)</code></td>
 <td style="text-align: left;">Opens Linux <code>perf_event_open</code> LBR or PMU cycle rings returning <code>LinuxPerfCapture</code> (<code>.flags</code>, <code>.poll() -&gt; int</code>, <code>.close()</code>).</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>ingest_perf_data(session, path, *, module_path=None, workers=1)</code></td>
 <td style="text-align: left;">Parses seekable uncompressed <code>PERFILE2</code> <code>perf.data</code> with <code>1..64</code> C worker threads and returns a <code>PerfDataEdgeBatch</code> yielding <code>PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)</code>.</td>
 </tr>
-<tr class="odd">
-<td style="text-align: left;"><code>find_telemetry_library_path</code>, <code>find_hook_shim_path</code>, <code>find_icall_pgo_library_path</code>, <code>find_icall_pgo_adapter_path</code></td>
-<td style="text-align: left;">Locate <code>PerfectHashTelemetry</code>, <code>libPerfectHashHookShim.so</code>, <code>libPerfectHashIcallPgo.so</code> and <code>IcallPgoAdapter.c</code> across installed prefixes and <code>build*</code> trees.</td>
+<tr class="even">
+<td style="text-align: left;"><code>find_telemetry_library_path</code>, <code>find_win_hook_agent_path</code>, <code>find_hook_shim_path</code>, <code>find_icall_pgo_library_path</code>, <code>find_icall_pgo_adapter_path</code></td>
+<td style="text-align: left;">Locate <code>PerfectHashTelemetry</code>, <code>PerfectHashHookAgent.dll</code> (Windows), <code>libPerfectHashHookShim.so</code>, <code>libPerfectHashIcallPgo.so</code> and <code>IcallPgoAdapter.c</code> across installed prefixes, wheels, and <code>build*</code> trees.</td>
 </tr>
 </tbody>
 </table>
@@ -2492,22 +2603,26 @@ Table&nbsp;25: <code>ph scope</code> commands. Full walkthrough: <a href="../sco
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;"><code>ph scope run [OPTIONS] -- COMMAND [ARG ...]</code></td>
-<td style="text-align: left;">Launch a target under Linux LBR/PMU, <code>-finstrument-functions</code> <code>--mode hook</code>, or Windows x64 thread snapshots, streaming to <code>--tui</code>, <code>--web</code>, <code>--both</code> and <code>--save</code>.</td>
+<td style="text-align: left;"><code>ph scope studio [--host 127.0.0.1] [--port 8765] [--no-open-browser]</code></td>
+<td style="text-align: left;">Open Scope Studio in the browser (<code>--open-browser</code> enabled by default; <code>--workers</code>, <code>--require-nogil</code>) to pick a running process, inspect loaded modules, associate <code>.pdb</code> files (<code>Force</code> optional), toggle Windows x64 live hook modes (<code>interlocked</code>, <code>striped</code>, <code>ring_simd</code>; <code>entry</code>, <code>entry_exit</code>), and retain the recording after <code>Unhook &amp; Detach</code>.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;"><code>ph scope attach --pid PID [OPTIONS]</code></td>
-<td style="text-align: left;">Sample a running process until exit, <code>Ctrl-C</code>, TUI <code>q</code> or <code>--duration-s</code>, leaving the process running.</td>
+<td style="text-align: left;"><code>ph scope run [OPTIONS] -- COMMAND [ARG ...]</code></td>
+<td style="text-align: left;">Launch a target under Windows x64 live detours (<code>--mode hook</code>), Windows thread snapshots (<code>auto</code>, <code>pss</code>), Linux LBR/PMU, or Linux <code>-finstrument-functions</code> <code>--mode hook</code>, accepting <code>--pdb [MODULE=]PATH</code>, <code>--force-pdb</code>, <code>--module</code>, <code>--symbol-filter</code>, <code>--max-functions</code>, <code>--counter-mode</code>, <code>--granularity</code>, <code>--tui</code>, <code>--web</code>, <code>--both</code>, <code>--epoch-ms</code>, <code>--banks</code>, <code>--save</code> and <code>--duration-s</code>.</td>
 </tr>
 <tr class="odd">
+<td style="text-align: left;"><code>ph scope attach [--pid PID] [OPTIONS]</code></td>
+<td style="text-align: left;">Attach Windows x64 live detours (<code>--mode hook</code>), Windows snapshots (<code>auto</code>, <code>pss</code>), or Linux <code>perf</code> sampling to a running process until exit, <code>Ctrl-C</code>, TUI <code>q</code>, <code>--duration-s</code> (or browser <code>Unhook &amp; Detach</code> for Studio captures and Windows <code>--mode hook</code> sessions), leaving the target running (omit <code>--pid</code> with <code>--web</code> to open the Studio picker).</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>ph scope view PATH [OPTIONS]</code></td>
 <td style="text-align: left;">Replay a <code>.phscope</code> v1 capture in the WebGL2 waterfall (<code>--web</code>, default) or 60 Hz terminal UI (<code>--tui</code>, <code>--both</code>).</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;"><code>ph scope diff BEFORE AFTER [OPTIONS]</code></td>
 <td style="text-align: left;">Print Markdown or JSON duration, <code>4 KiB</code> page and <code>ScatterRatio</code> deltas, and optionally open synchronized comparison (<code>--web</code>, <code>--tui</code>, <code>--both</code>).</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;"><code>ph scope summary PATH [--format {markdown,json}] [--top 20]</code></td>
 <td style="text-align: left;">Report phase spans, lowest adjacent-cosine transitions and top positive 60-epoch EMA hitch spikes.</td>
 </tr>

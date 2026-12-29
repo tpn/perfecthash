@@ -607,6 +607,9 @@ window.Quarto = {
   <li><a href="#sec-telemetry-perf-live" id="toc-sec-telemetry-perf-live" class="nav-link" data-scroll-target="#sec-telemetry-perf-live">Live <code>perf_event_open</code> rings</a></li>
   <li><a href="#sec-telemetry-perf-ingest" id="toc-sec-telemetry-perf-ingest" class="nav-link" data-scroll-target="#sec-telemetry-perf-ingest">Parallel <code>PERFILE2</code> <code>perf.data</code> ingestion</a></li>
   </ul></li>
+  <li><a href="#sec-telemetry-x64-planner" id="toc-sec-telemetry-x64-planner" class="nav-link" data-scroll-target="#sec-telemetry-x64-planner">Portable x64 prologue hook planner</a></li>
+  <li><a href="#sec-telemetry-win-pdb" id="toc-sec-telemetry-win-pdb" class="nav-link" data-scroll-target="#sec-telemetry-win-pdb">Windows process discovery and <code>.pdb</code> symbol resolution</a></li>
+  <li><a href="#sec-telemetry-win-live-hook" id="toc-sec-telemetry-win-live-hook" class="nav-link" data-scroll-target="#sec-telemetry-win-live-hook">Windows x64 live function hooking (<code>PerfectHashHookAgent.dll</code>)</a></li>
   <li><a href="#sec-telemetry-shims" id="toc-sec-telemetry-shims" class="nav-link" data-scroll-target="#sec-telemetry-shims">Linux ELF instrumentation shims</a>
   <ul class="collapse">
   <li><a href="#sec-telemetry-hook-shim" id="toc-sec-telemetry-hook-shim" class="nav-link" data-scroll-target="#sec-telemetry-hook-shim">Exact function-entry hook (<code>libPerfectHashHookShim.so</code>)</a></li>
@@ -634,7 +637,7 @@ window.Quarto = {
 
 <section id="sec-api-c-telemetry" class="level1">
 <h1>C API: <code>PhTelemetry.h</code> and <code>.phscope</code> v1</h1>
-<p><code>include/PerfectHash/PhTelemetry.h</code> indexes function entry addresses with <span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span>, aggregates multi-threaded virtual-address streams into <span class="math inline">\(N\)</span>-buffered fixed-period epochs, ingests Linux hardware branch captures, and reads or writes zero-copy <code>.phscope</code> v1 <span class="ph-term-tip" data-ph-tip="mmap-sidecar">memory-mapped</span> execution traces. It backs the <a href="../scope-and-bolt.html#sec-scope-and-bolt"><code>ph scope</code> and <code>ph bolt</code></a> workflows and the Python <code>perfecthash._telemetry</code> bridge.</p>
+<p><code>include/PerfectHash/PhTelemetry.h</code> indexes function entry addresses with <span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span>, aggregates multi-threaded virtual-address streams into <span class="math inline">\(N\)</span>-buffered fixed-period epochs, plans x64 prologue detours and relocates RIP-relative instructions, resolves Windows PE32+ <code>RSDS</code> <code>.pdb</code> symbols, drives <code>PerfectHashHookAgent.dll</code> live x64 function hooks, ingests Linux hardware branch captures, and reads or writes zero-copy <code>.phscope</code> v1 <span class="ph-term-tip" data-ph-tip="mmap-sidecar">memory-mapped</span> execution traces. It backs the <a href="../scope-and-bolt.html#sec-scope-and-bolt"><code>ph scope</code> and <code>ph bolt</code></a> workflows and the Python <code>perfecthash._telemetry</code> bridge.</p>
 <div id="tbl-telemetry-overview" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-overview-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -670,12 +673,30 @@ Table&nbsp;1: <code>PhTelemetry.h</code> surface overview by task.
 <td style="text-align: left;">All desktop targets</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;">Decode x64 prologues, check hotpatch pre-pads, and relocate RIP-relative or branch prefixes</td>
+<td style="text-align: left;"><a href="#sec-telemetry-x64-planner"><code>PhTelemetryPlanX64PrologueHook</code></a></td>
+<td style="text-align: left;"><code>PerfectHash::PhTelemetry</code></td>
+<td style="text-align: left;">Linux, Windows, macOS</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Enumerate Windows processes, inspect PE32+ <code>RSDS</code> metadata, and resolve <code>.pdb</code> / <code>.pdata</code> symbols</td>
+<td style="text-align: left;"><a href="#sec-telemetry-win-pdb"><code>PhTelemetryEnumProcesses</code></a>, <a href="#sec-telemetry-win-pdb"><code>PhTelemetryInspectPeDebugInfo</code></a>, <a href="#sec-telemetry-win-pdb"><code>PhTelemetryResolveModuleSymbolsWin</code></a></td>
+<td style="text-align: left;"><code>PerfectHash::PhTelemetry</code></td>
+<td style="text-align: left;">Windows (<code>PH_TELEMETRY_NOT_IMPLEMENTED</code> elsewhere)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Attach in-process Windows x64 live detours, toggle counter/RDTSC modes, poll epochs, and detach</td>
+<td style="text-align: left;"><a href="#sec-telemetry-win-live-hook"><code>PhTelemetryStartWinLiveHookCapture</code></a>, <a href="#sec-telemetry-win-live-hook"><code>PhTelemetrySetWinLiveHookConfig</code></a>, <a href="#sec-telemetry-win-live-hook"><code>PhTelemetryPollWinLiveHookCapture</code></a>, <a href="#sec-telemetry-win-live-hook"><code>PhTelemetryReadWinLiveHookDurations</code></a>, <a href="#sec-telemetry-win-live-hook"><code>PhTelemetryStopWinLiveHookCapture</code></a></td>
+<td style="text-align: left;"><code>PerfectHashTelemetry</code> + <code>PerfectHashHookAgent.dll</code></td>
+<td style="text-align: left;">Windows x64 (<code>PH_TELEMETRY_NOT_IMPLEMENTED</code> elsewhere)</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;">Sample live Linux <code>perf_event_open</code> rings or ingest uncompressed <code>PERFILE2</code> <code>perf.data</code> in parallel</td>
 <td style="text-align: left;"><a href="#sec-telemetry-perf-live"><code>PhTelemetryStartLinuxPerfCapture</code></a>, <a href="#sec-telemetry-perf-live"><code>PhTelemetryPollLinuxPerfCapture</code></a>, <a href="#sec-telemetry-perf-ingest"><code>PhTelemetryIngestPerfDataFile</code></a></td>
 <td style="text-align: left;"><code>PerfectHash::PhTelemetry</code></td>
 <td style="text-align: left;">Linux (<code>PH_TELEMETRY_NOT_IMPLEMENTED</code> elsewhere)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">Count exact <code>-finstrument-functions</code> entries or fold Clang <code>-fprofile-generate</code> indirect calls</td>
 <td style="text-align: left;"><a href="#sec-telemetry-hook-shim"><code>PhHookRecordEntry</code></a>, <a href="#sec-telemetry-icall-shim"><code>PhIcallPgoFlush</code></a>, <a href="#sec-telemetry-icall-shim"><code>PhIcallPgoFoldCount</code></a></td>
 <td style="text-align: left;"><code>libPerfectHashHookShim.so</code>, <code>libPerfectHashIcallPgo.so</code> + <code>IcallPgoAdapter.c</code></td>
@@ -726,19 +747,19 @@ Table&nbsp;2: <code>PhTelemetry.h</code> status codes and Python exception mappi
 <tr class="odd">
 <td style="text-align: left;"><code>PH_TELEMETRY_INVALID_IMAGE</code></td>
 <td style="text-align: right;"><code>-2</code></td>
-<td style="text-align: left;">Malformed, misaligned, or truncated <code>.phscope</code> v1, <code>PERFILE2</code> <code>perf.data</code>, or ELF64 image.</td>
+<td style="text-align: left;">Malformed, misaligned, or truncated <code>.phscope</code> v1, <code>PERFILE2</code> <code>perf.data</code>, ELF64, or PE32+ image, or missing <code>PhWinHookAgentAttach</code> export.</td>
 <td style="text-align: left;"><code>ValueError</code></td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><code>PH_TELEMETRY_NO_MEMORY</code></td>
 <td style="text-align: right;"><code>-3</code></td>
-<td style="text-align: left;">Heap or thread-local storage allocation failed.</td>
+<td style="text-align: left;">Heap, <code>VirtualAlloc</code>, or thread-local storage allocation failed.</td>
 <td style="text-align: left;"><code>MemoryError</code></td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><code>PH_TELEMETRY_IO_ERROR</code></td>
 <td style="text-align: right;"><code>-4</code></td>
-<td style="text-align: left;">File open, <code>mmap</code>, atomic publish, thread spawn, or <code>perf_event_open</code> failed (<code>errno</code> preserved on Linux perf startup).</td>
+<td style="text-align: left;">File open, <code>mmap</code>, atomic publish, thread spawn, <code>DbgHelp</code> symbol load/enumeration, <code>perf_event_open</code>, controller target-eligibility check (<code>PhWinCanAttach</code>, including missing host AVX2 or access rights), or remote Windows hook handshake/detach failed (<code>errno</code> preserved on Linux perf startup; unavailable <code>dbghelp.dll</code> falls back to PE-only resolution instead of failing).</td>
 <td style="text-align: left;"><code>OSError</code></td>
 </tr>
 <tr class="even">
@@ -750,7 +771,7 @@ Table&nbsp;2: <code>PhTelemetry.h</code> status codes and Python exception mappi
 <tr class="odd">
 <td style="text-align: left;"><code>PH_TELEMETRY_NOT_IMPLEMENTED</code></td>
 <td style="text-align: right;"><code>-6</code></td>
-<td style="text-align: left;">Linux perf routine called on a non-Linux OS, compressed <code>perf.data</code> records, <code>PERF_SAMPLE_READ</code>, or multi-process translation without <code>PERF_SAMPLE_TID</code>.</td>
+<td style="text-align: left;">OS- or architecture-specific routine called on an unsupported build, <code>ENTRY_EXIT</code> timing requested at attach or via <code>PhTelemetrySetWinLiveHookConfig</code> when user-mode hardware-enforced shadow stacks are enabled, compressed <code>perf.data</code> records, <code>PERF_SAMPLE_READ</code>, or multi-process translation without <code>PERF_SAMPLE_TID</code>.</td>
 <td style="text-align: left;"><code>NotImplementedError</code></td>
 </tr>
 <tr class="even">
@@ -806,7 +827,7 @@ Table&nbsp;3: <code>.phscope</code> v1 header flags and epoch payload encodings.
 <tr class="even">
 <td style="text-align: left;"><code>PH_SCOPE_FLAG_EXACT_HOOK</code></td>
 <td style="text-align: right;"><code>2u</code> (<code>1 &lt;&lt; 1</code>)</td>
-<td style="text-align: left;"><code>PH_SCOPE_HEADER.Flags</code>: exact compiler entry instrumentation (<code>libPerfectHashHookShim.so</code>).</td>
+<td style="text-align: left;"><code>PH_SCOPE_HEADER.Flags</code>: exact function-entry hooks (Linux <code>libPerfectHashHookShim.so</code> or Windows <code>PerfectHashHookAgent.dll</code> live detours).</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><code>PH_SCOPE_FLAG_PMU_IP_SAMPLED</code></td>
@@ -822,6 +843,16 @@ Table&nbsp;3: <code>.phscope</code> v1 header flags and epoch payload encodings.
 <td style="text-align: left;"><code>PH_SCOPE_FLAG_SYNTHETIC</code></td>
 <td style="text-align: right;"><code>16u</code> (<code>1 &lt;&lt; 4</code>)</td>
 <td style="text-align: left;"><code>PH_SCOPE_HEADER.Flags</code>: synthetic or fixture-generated trace.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PH_SCOPE_FLAG_PSS_SAMPLED</code></td>
+<td style="text-align: right;"><code>32u</code> (<code>1 &lt;&lt; 5</code>)</td>
+<td style="text-align: left;"><code>PH_SCOPE_HEADER.Flags</code>: Windows native thread-context snapshot sampling.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_SCOPE_FLAG_DURATION_RDTSC</code></td>
+<td style="text-align: right;"><code>64u</code> (<code>1 &lt;&lt; 6</code>)</td>
+<td style="text-align: left;"><code>PH_SCOPE_HEADER.Flags</code>: <code>entry_exit</code> <code>RDTSC</code> duration timing was enabled during a Windows live hook capture (cumulative duration tables are queried live via <code>PhTelemetryReadWinLiveHookDurations</code> rather than stored in <code>.phscope</code> v1).</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><code>PH_SCOPE_ENCODING_DENSE_U32</code></td>
@@ -849,7 +880,7 @@ Table&nbsp;3: <code>.phscope</code> v1 header flags and epoch payload encodings.
 <li><code>PhTelemetrySessionClose(Session)</code> before closing its <code>Index</code>.</li>
 <li><code>PhTelemetryCloseIndex(Index)</code> last.</li>
 </ol>
-<p><code>PhTelemetryCloseScopeFile(&amp;View)</code> unmaps a <code>PH_SCOPE_VIEW</code> and zeros the struct; keep the underlying <code>.phscope</code> file unmodified while mapped. <code>PhTelemetryFreeEdges(Edges)</code> releases the edge array allocated by <code>PhTelemetryIngestPerfDataFile</code>. The four <code>_In_opt_</code> handle release routines accept <code>NULL</code> as a no-op, and <code>PhTelemetryCloseScopeFile</code> (<code>_Inout_</code>) safely treats an already zeroed <code>PH_SCOPE_VIEW</code> (or <code>NULL</code> in the implementation) as a no-op. In Python, <code>perfecthash._telemetry</code> enforces the same dependency chain with reference-counted <code>_Handle</code> wrappers so an in-flight GIL-free <code>ctypes</code> call cannot outlive its parent native object.</p>
+<p><code>PhTelemetryCloseScopeFile(&amp;View)</code> unmaps a <code>PH_SCOPE_VIEW</code> and zeros the struct; keep the underlying <code>.phscope</code> file unmodified while mapped. <code>PhTelemetryFreeEdges(Edges)</code> releases the edge array allocated by <code>PhTelemetryIngestPerfDataFile</code>, <code>PhTelemetryFreeProcesses(Processes, Count)</code> frees a Windows process snapshot and its nested UTF-8 strings, and <code>PhTelemetryFreeModuleSymbolsWin(&amp;Result)</code> frees resolved Windows symbol names, path strings, and array storage while zeroing <code>*Result</code>. <code>PPH_WIN_HOOK_CAPTURE</code> is an independent live-hook session handle (not tied to <code>PPH_TELEMETRY_SESSION</code>) released by <code>PhTelemetryStopWinLiveHookCapture(Capture)</code>; if <code>Stop</code> returns <code>PH_TELEMETRY_IO_ERROR</code> because a target thread still holds a pending exception or fiber continuation, retain <code>Capture</code> exclusively for a subsequent <code>PhTelemetryStopWinLiveHookCapture</code> retry. The five <code>_In_opt_</code> release routines (<code>PhTelemetryCloseIndex</code>, <code>PhTelemetrySessionClose</code>, <code>PhTelemetryStopLinuxPerfCapture</code>, <code>PhTelemetryFreeEdges</code>, and <code>PhTelemetryFreeProcesses</code>) accept <code>NULL</code> as a no-op, whereas the <code>_Inout_</code> routines (<code>PhTelemetryCloseScopeFile</code>, <code>PhTelemetryFreeModuleSymbolsWin</code>, and <code>PhTelemetryStopWinLiveHookCapture</code>) require a valid non-<code>NULL</code> pointer or handle (<code>PhTelemetryCloseScopeFile</code> also treats an already zeroed <code>PH_SCOPE_VIEW</code> as a no-op). In Python, <code>perfecthash._telemetry</code> enforces the same dependency chain with reference-counted <code>_Handle</code> wrappers and a serialized <code>WinLiveHookCapture</code> context manager so an in-flight GIL-free <code>ctypes</code> call cannot outlive its parent native object.</p>
 </section>
 <section id="sec-telemetry-cmake" class="level3">
 <h3 class="anchored" data-anchor-id="sec-telemetry-cmake">CMake linkage and dynamic library loading</h3>
@@ -860,7 +891,7 @@ Table&nbsp;3: <code>.phscope</code> v1 header flags and epoch payload encodings.
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="kw">add_executable</span>(<span class="bn">scope_collector</span> main.c)</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="kw">target_link_libraries</span>(<span class="bn">scope_collector</span> <span class="ot">PRIVATE</span> <span class="bn">PerfectHash::PhTelemetry</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>On Linux and macOS, <code>PerfectHashTelemetry</code> sets <code>$ORIGIN</code> / <code>@loader_path/.</code> runtime search paths so loading the shared library through <code>dlopen</code> or Python <code>ctypes</code> resolves its sibling <code>PerfectHashOnlineCore</code> dependency automatically without <code>LD_LIBRARY_PATH</code> overrides. On Linux, SDK installation also places <code>libPerfectHashHookShim.so</code> and <code>libPerfectHashIcallPgo.so</code> in <code>lib/</code> and installs <code>IcallPgoAdapter.c</code> in both <code>bin/</code> and <code>include/PerfectHash/</code>.</p>
+<p>On Linux and macOS, <code>PerfectHashTelemetry</code> sets <code>$ORIGIN</code> / <code>@loader_path/.</code> runtime search paths so loading the shared library through <code>dlopen</code> or Python <code>ctypes</code> resolves its sibling <code>PerfectHashOnlineCore</code> dependency automatically without <code>LD_LIBRARY_PATH</code> overrides. On Linux, SDK installation also places <code>libPerfectHashHookShim.so</code> and <code>libPerfectHashIcallPgo.so</code> in <code>lib/</code> and installs <code>IcallPgoAdapter.c</code> in both <code>bin/</code> and <code>include/PerfectHash/</code>. On Windows x64, CMake also builds and installs <code>PerfectHashHookAgent.dll</code> into <code>bin/</code> alongside <code>PerfectHashTelemetry.dll</code>, isolating <code>/arch:AVX2</code> (or <code>-mavx2</code>) exclusively to <code>WinHookReduce.c</code> while compiling <code>WinHookAgent.c</code>, <code>WinDisasm64.c</code>, <code>WinHookPatch.c</code>, and MASM <code>WinHookThunk_x64.asm</code> without AVX/VEX instructions.</p>
 </section>
 </section>
 <section id="sec-phscope-v1-format" class="level2">
@@ -1003,7 +1034,7 @@ Table&nbsp;4: <code>PH_SCOPE_HEADER</code> binary layout (<code>sizeof(PH_SCOPE_
 <td style="text-align: right;"><code>92</code></td>
 <td style="text-align: left;"><code>TargetArch</code></td>
 <td style="text-align: left;"><code>uint32_t</code></td>
-<td style="text-align: left;"><code>0</code> = unknown, <code>1</code> = <code>x86_64</code>, <code>2</code> = <code>aarch64</code>.</td>
+<td style="text-align: left;"><code>0</code> = unknown, <code>1</code> = <code>x86_64</code>, <code>2</code> = <code>aarch64</code> (<code>PhTelemetry.h</code> also defines <code>3</code> = <code>x86</code> for Windows process enumeration; <code>ScopeArtifact</code> validates <code>(0, 1, 2)</code> on <code>.phscope</code> v1 files).</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;"><code>96</code></td>
@@ -1859,15 +1890,655 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 </div>
 </section>
 </section>
+<section id="sec-telemetry-x64-planner" class="level2">
+<h2 class="anchored" data-anchor-id="sec-telemetry-x64-planner">Portable x64 prologue hook planner</h2>
+<p><code>PhTelemetryPlanX64PrologueHook</code> (<code>src/PhTelemetry/WinDisasm64.c</code>) is compiled into <code>PerfectHashTelemetry</code> on every supported desktop OS so offline analyzers and sanitizer suites can plan x64 entry detours as pure byte transformations without dereferencing <code>TargetVa</code> or <code>TrampolineBodyVa</code>. Its decoder was verified against <code>iced-x86 1.22.0</code> across <code>4,040,828</code> jointly valid x64 instruction cases.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_NONE</span>               <span class="dv">0u</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_TOO_SMALL</span>          <span class="dv">1u</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_EARLY_RET_OR_TRAP</span>  <span class="dv">2u</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_INTERIOR_BRANCH</span>    <span class="dv">3u</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_RIP_OUT_OF_RANGE</span>   <span class="dv">4u</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_UNSUPPORTED_INSN</span>   <span class="dv">5u</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_ACTIVE_THREAD_RIP</span>  <span class="dv">6u</span></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_HOOK_SKIP_NO_SLAB</span>            <span class="dv">7u</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_X64_PROLOGUE_PLAN <span class="op">{</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> StolenBytes<span class="op">;</span></span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> RelocatedBytes<span class="op">;</span></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> UsesHotpatchPrePad<span class="op">;</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> SkipReason<span class="op">;</span></span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint8_t</span> RelocatedCode<span class="op">[</span><span class="dv">96</span><span class="op">];</span></span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_X64_PROLOGUE_PLAN<span class="op">,</span> <span class="op">*</span>PPH_X64_PROLOGUE_PLAN<span class="op">;</span></span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb25-19"><a href="#cb25-19" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb25-20"><a href="#cb25-20" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryPlanX64PrologueHook</span><span class="op">(</span></span>
+<span id="cb25-21"><a href="#cb25-21" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_bytes_</span><span class="op">(</span>AvailableBytes<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>Code<span class="op">,</span></span>
+<span id="cb25-22"><a href="#cb25-22" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> AvailableBytes<span class="op">,</span></span>
+<span id="cb25-23"><a href="#cb25-23" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">size_t</span> PrePadBytes<span class="op">,</span></span>
+<span id="cb25-24"><a href="#cb25-24" aria-hidden="true" tabindex="-1"></a>    <span class="fu">_In_reads_bytes_opt_</span><span class="op">(</span>PrePadBytes<span class="op">)</span> <span class="dt">const</span> <span class="dt">uint8_t</span> <span class="op">*</span>PrePad<span class="op">,</span></span>
+<span id="cb25-25"><a href="#cb25-25" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> TargetVa<span class="op">,</span></span>
+<span id="cb25-26"><a href="#cb25-26" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> TrampolineBodyVa<span class="op">,</span></span>
+<span id="cb25-27"><a href="#cb25-27" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_X64_PROLOGUE_PLAN Plan</span>
+<span id="cb25-28"><a href="#cb25-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tbl-telemetry-x64-planner-params" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-x64-planner-params-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;9: <code>PhTelemetryPlanX64PrologueHook</code> parameters.
+</figcaption>
+<div aria-describedby="tbl-telemetry-x64-planner-params-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Direction</th>
+<th style="text-align: left;">Extent</th>
+<th style="text-align: left;">Null</th>
+<th style="text-align: left;">Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>Code</code></td>
+<td style="text-align: left;">In</td>
+<td style="text-align: left;"><code>AvailableBytes</code> bytes</td>
+<td style="text-align: left;">No (<code>_In_reads_bytes_</code>)</td>
+<td style="text-align: left;">Readable buffer containing verified contiguous bytes belonging solely to the candidate function starting at <code>TargetVa</code> (<code>AvailableBytes == 0</code> yields <code>PH_HOOK_SKIP_TOO_SMALL</code>).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>AvailableBytes</code></td>
+<td style="text-align: left;">In</td>
+<td style="text-align: left;">Scalar</td>
+<td style="text-align: left;">n/a</td>
+<td style="text-align: left;">Function byte extent (<code>&gt;= 2</code> when hotpatchable, <code>&gt;= 5</code> otherwise).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PrePadBytes</code></td>
+<td style="text-align: left;">In</td>
+<td style="text-align: left;">Scalar</td>
+<td style="text-align: left;">n/a</td>
+<td style="text-align: left;">Count of contiguous bytes supplied in <code>PrePad</code> immediately preceding <code>TargetVa</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PrePad</code></td>
+<td style="text-align: left;">In</td>
+<td style="text-align: left;"><code>PrePadBytes</code> bytes</td>
+<td style="text-align: left;">Allowed when <code>PrePadBytes == 0</code></td>
+<td style="text-align: left;">Optional bytes ending at <code>TargetVa</code>. When the trailing 5 bytes are all <code>0xCC</code> or <code>0x90</code> and <code>TargetVa &gt;= 5</code>, only <code>2</code> entry bytes (<code>EB F9</code>) need patching (<code>UsesHotpatchPrePad = 1</code>).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>TargetVa</code></td>
+<td style="text-align: left;">In</td>
+<td style="text-align: left;">Scalar</td>
+<td style="text-align: left;">n/a</td>
+<td style="text-align: left;">Original virtual address of <code>Code[0]</code>. Arithmetic wraps modulo <span class="math inline">\(2^{64}\)</span>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>TrampolineBodyVa</code></td>
+<td style="text-align: left;">In</td>
+<td style="text-align: left;">Scalar</td>
+<td style="text-align: left;">n/a</td>
+<td style="text-align: left;">Destination virtual address where <code>Plan-&gt;RelocatedCode[0]</code> will execute.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>Plan</code></td>
+<td style="text-align: left;">Out</td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">No</td>
+<td style="text-align: left;">Zeroed on entry and filled with <code>SkipReason</code>; only <code>PH_HOOK_SKIP_NONE</code> emits executable machine bytes in <code>RelocatedCode[0 .. RelocatedBytes - 1]</code>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>A return status of <code>PH_TELEMETRY_SUCCESS</code> (<code>0</code>) means arguments were valid; callers must always inspect <code>Plan-&gt;SkipReason</code> before using <code>Plan-&gt;RelocatedCode</code>:</p>
+<div id="tbl-telemetry-hook-skip" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-hook-skip-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;10: <code>PH_HOOK_SKIP_*</code> constants in <code>PhTelemetry.h</code>.
+</figcaption>
+<div aria-describedby="tbl-telemetry-hook-skip-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;"><code>SkipReason</code> macro</th>
+<th style="text-align: right;">Value</th>
+<th style="text-align: left;">Condition</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_NONE</code></td>
+<td style="text-align: right;"><code>0u</code></td>
+<td style="text-align: left;">Relocation succeeded. <code>StolenBytes</code> covers whole stolen instructions (<code>&gt;= 2</code> with hotpatch pre-pad, <code>&gt;= 5</code> without), and <code>RelocatedCode[0 .. RelocatedBytes - 1]</code> ends with a jump to <code>TargetVa + StolenBytes</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_TOO_SMALL</code></td>
+<td style="text-align: right;"><code>1u</code></td>
+<td style="text-align: left;"><code>AvailableBytes</code> is smaller than the required entry patch (<code>2</code> or <code>5</code> bytes) or truncates an instruction inside the scanned function body.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_EARLY_RET_OR_TRAP</code></td>
+<td style="text-align: right;"><code>2u</code></td>
+<td style="text-align: left;">The stolen prefix encounters <code>RET</code> (<code>C3</code>, <code>C2 imm16</code>), <code>INT3</code> (<code>CC</code>), <code>UD2</code> (<code>0F 0B</code>), or an indirect <code>JMP r/m64</code> (<code>FF /4</code>) before reaching the patch minimum.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_INTERIOR_BRANCH</code></td>
+<td style="text-align: right;"><code>3u</code></td>
+<td style="text-align: left;">In <code>PhTelemetryPlanX64PrologueHook</code>, a decoded relative <code>JMP</code>, <code>Jcc</code>, or <code>CALL</code> (scanned up to the first return, unconditional jump, or 64-byte boundary) targets an interior byte in <code>(TargetVa, TargetVa + StolenBytes)</code>. In <code>PerfectHashHookAgent.dll</code> (<code>PhWinPlanX64PrologueHook</code>), the scan continues across the full function extent and also rejects branches targeting the 5-byte hotpatch pre-pad <code>[TargetVa - 5, TargetVa)</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_RIP_OUT_OF_RANGE</code></td>
+<td style="text-align: right;"><code>4u</code></td>
+<td style="text-align: left;">A <code>ModRM (mod=00, rm=101)</code> RIP-relative memory operand other than 64-bit <code>LEA r64, [rip+disp32]</code> (including 32-bit <code>LEA r32, [rip+disp32]</code> without <code>0x67</code> address-size override) lies more than signed 32 bits away from its relocated instruction end (<code>0x67</code> wraps <code>EIP + disp32</code> to 32 bits).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_UNSUPPORTED_INSN</code></td>
+<td style="text-align: right;"><code>5u</code></td>
+<td style="text-align: left;">Unrecognized opcode, invalid VEX/prefix combination (<code>C7 F8</code> <code>XBEGIN</code>, etc.), or live-agent safety rejection (indirect call in prefix, <code>CALL</code> prefix under hardware-enforced shadow stacks, self-overlapping RIP memory read, incompatible or mismatched existing <code>.pdata</code> <code>UNWIND_INFO</code> record, or system DLL; leaf functions with no <code>.pdata</code> record are accepted).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_ACTIVE_THREAD_RIP</code></td>
+<td style="text-align: right;"><code>6u</code></td>
+<td style="text-align: left;">Live-agent install status: a suspended thread’s <code>CONTEXT.Rip</code> sat inside <code>[PatchAddress, PatchAddress + Stolen)</code>. Never returned by the offline planner.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PH_HOOK_SKIP_NO_SLAB</code></td>
+<td style="text-align: right;"><code>7u</code></td>
+<td style="text-align: left;">Live-agent install status: no free <code>±2 GiB</code> virtual region could host a trampoline slab near the module.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>When <code>TrampolineBodyVa</code> lies beyond <code>±2 GiB</code> of a target, <code>PhTelemetryPlanX64PrologueHook</code> automatically widens 64-bit <code>LEA r64, [rip + disp32]</code> into 10-byte <code>MOV r64, imm64</code> (<code>48/49 B8..BF &lt;imm64&gt;</code>), widens <code>JMP</code>/<code>CALL</code> to <code>FF 25</code> / <code>FF 15</code> with an inline 8-byte target, widens short/near <code>Jcc</code> to an inverted 2-byte <code>J!cc +14</code> around <code>FF 25 00 00 00 00 &lt;u64&gt;</code>, and emits a 14-byte indirect return jump when <code>TargetVa + StolenBytes</code> exceeds <code>rel32</code> reach. Compare with <code>python/tests/test_telemetry_winhook.py</code>.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-4-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-1" role="tab" aria-controls="tabset-4-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-4-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-2" role="tab" aria-controls="tabset-4-2" aria-selected="false" href="">Python</a></li></ul>
+<div class="tab-content">
+<div id="tabset-4-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-4-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdint.h&gt;</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span></span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhTelemetry.h&gt;</span></span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="fu">main</span><span class="op">(</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* lea rax, [rip+0x10]; ret at TargetVa = 0x140001000 */</span></span>
+<span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> Code<span class="op">[</span><span class="dv">8</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
+<span id="cb26-12"><a href="#cb26-12" aria-hidden="true" tabindex="-1"></a>        <span class="bn">0x48</span><span class="op">,</span> <span class="bn">0x8d</span><span class="op">,</span> <span class="bn">0x05</span><span class="op">,</span> <span class="bn">0x10</span><span class="op">,</span> <span class="bn">0x00</span><span class="op">,</span> <span class="bn">0x00</span><span class="op">,</span> <span class="bn">0x00</span><span class="op">,</span> <span class="bn">0xc3</span></span>
+<span id="cb26-13"><a href="#cb26-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> <span class="dt">uint8_t</span> Pad<span class="op">[</span><span class="dv">5</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="bn">0xcc</span><span class="op">,</span> <span class="bn">0xcc</span><span class="op">,</span> <span class="bn">0xcc</span><span class="op">,</span> <span class="bn">0xcc</span><span class="op">,</span> <span class="bn">0xcc</span> <span class="op">};</span></span>
+<span id="cb26-15"><a href="#cb26-15" aria-hidden="true" tabindex="-1"></a>    PH_X64_PROLOGUE_PLAN NearPlan <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb26-16"><a href="#cb26-16" aria-hidden="true" tabindex="-1"></a>    PH_X64_PROLOGUE_PLAN HotPlan <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb26-17"><a href="#cb26-17" aria-hidden="true" tabindex="-1"></a>    PH_X64_PROLOGUE_PLAN FarPlan <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb26-18"><a href="#cb26-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-19"><a href="#cb26-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryPlanX64PrologueHook</span><span class="op">(</span>Code<span class="op">,</span> <span class="kw">sizeof</span><span class="op">(</span>Code<span class="op">),</span> <span class="dv">0</span><span class="op">,</span> <span class="cn">NULL</span><span class="op">,</span></span>
+<span id="cb26-20"><a href="#cb26-20" aria-hidden="true" tabindex="-1"></a>                                       <span class="bn">0x140001000ULL</span><span class="op">,</span> <span class="bn">0x140021000ULL</span><span class="op">,</span></span>
+<span id="cb26-21"><a href="#cb26-21" aria-hidden="true" tabindex="-1"></a>                                       <span class="op">&amp;</span>NearPlan<span class="op">)</span> <span class="op">!=</span> PH_TELEMETRY_SUCCESS <span class="op">||</span></span>
+<span id="cb26-22"><a href="#cb26-22" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhTelemetryPlanX64PrologueHook</span><span class="op">(</span>Code<span class="op">,</span> <span class="kw">sizeof</span><span class="op">(</span>Code<span class="op">),</span> <span class="kw">sizeof</span><span class="op">(</span>Pad<span class="op">),</span> Pad<span class="op">,</span></span>
+<span id="cb26-23"><a href="#cb26-23" aria-hidden="true" tabindex="-1"></a>                                       <span class="bn">0x140001000ULL</span><span class="op">,</span> <span class="bn">0x140021000ULL</span><span class="op">,</span></span>
+<span id="cb26-24"><a href="#cb26-24" aria-hidden="true" tabindex="-1"></a>                                       <span class="op">&amp;</span>HotPlan<span class="op">)</span> <span class="op">!=</span> PH_TELEMETRY_SUCCESS <span class="op">||</span></span>
+<span id="cb26-25"><a href="#cb26-25" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhTelemetryPlanX64PrologueHook</span><span class="op">(</span>Code<span class="op">,</span> <span class="kw">sizeof</span><span class="op">(</span>Code<span class="op">),</span> <span class="dv">0</span><span class="op">,</span> <span class="cn">NULL</span><span class="op">,</span></span>
+<span id="cb26-26"><a href="#cb26-26" aria-hidden="true" tabindex="-1"></a>                                       <span class="bn">0x140001000ULL</span><span class="op">,</span> <span class="bn">0x240001000ULL</span><span class="op">,</span></span>
+<span id="cb26-27"><a href="#cb26-27" aria-hidden="true" tabindex="-1"></a>                                       <span class="op">&amp;</span>FarPlan<span class="op">)</span> <span class="op">!=</span> PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb26-28"><a href="#cb26-28" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb26-29"><a href="#cb26-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb26-30"><a href="#cb26-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-31"><a href="#cb26-31" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"Near: skip=</span><span class="sc">%u</span><span class="st"> hot=</span><span class="sc">%u</span><span class="st"> stolen=</span><span class="sc">%u</span><span class="st"> reloc=</span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb26-32"><a href="#cb26-32" aria-hidden="true" tabindex="-1"></a>           NearPlan<span class="op">.</span>SkipReason<span class="op">,</span> NearPlan<span class="op">.</span>UsesHotpatchPrePad<span class="op">,</span></span>
+<span id="cb26-33"><a href="#cb26-33" aria-hidden="true" tabindex="-1"></a>           NearPlan<span class="op">.</span>StolenBytes<span class="op">,</span> NearPlan<span class="op">.</span>RelocatedBytes<span class="op">);</span></span>
+<span id="cb26-34"><a href="#cb26-34" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Near: skip=0 hot=0 stolen=7 reloc=12</span></span>
+<span id="cb26-35"><a href="#cb26-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-36"><a href="#cb26-36" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"Hot:  skip=</span><span class="sc">%u</span><span class="st"> hot=</span><span class="sc">%u</span><span class="st"> stolen=</span><span class="sc">%u</span><span class="st"> reloc=</span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb26-37"><a href="#cb26-37" aria-hidden="true" tabindex="-1"></a>           HotPlan<span class="op">.</span>SkipReason<span class="op">,</span> HotPlan<span class="op">.</span>UsesHotpatchPrePad<span class="op">,</span></span>
+<span id="cb26-38"><a href="#cb26-38" aria-hidden="true" tabindex="-1"></a>           HotPlan<span class="op">.</span>StolenBytes<span class="op">,</span> HotPlan<span class="op">.</span>RelocatedBytes<span class="op">);</span></span>
+<span id="cb26-39"><a href="#cb26-39" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Hot:  skip=0 hot=1 stolen=7 reloc=12</span></span>
+<span id="cb26-40"><a href="#cb26-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-41"><a href="#cb26-41" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"Far:  skip=</span><span class="sc">%u</span><span class="st"> reloc=</span><span class="sc">%u</span><span class="st"> widened=</span><span class="sc">%02x</span><span class="st"> </span><span class="sc">%02x\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb26-42"><a href="#cb26-42" aria-hidden="true" tabindex="-1"></a>           FarPlan<span class="op">.</span>SkipReason<span class="op">,</span> FarPlan<span class="op">.</span>RelocatedBytes<span class="op">,</span></span>
+<span id="cb26-43"><a href="#cb26-43" aria-hidden="true" tabindex="-1"></a>           FarPlan<span class="op">.</span>RelocatedCode<span class="op">[</span><span class="dv">0</span><span class="op">],</span> FarPlan<span class="op">.</span>RelocatedCode<span class="op">[</span><span class="dv">1</span><span class="op">]);</span></span>
+<span id="cb26-44"><a href="#cb26-44" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Far:  skip=0 reloc=24 widened=48 b8 (mov rax, 0x140001017)</span></span>
+<span id="cb26-45"><a href="#cb26-45" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb26-46"><a href="#cb26-46" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-4-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-4-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash._telemetry <span class="im">import</span> HOOK_SKIP_NONE, plan_x64_prologue_hook</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Run on CPython 3.12+ or free-threaded python3.14t -X gil=0</span></span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>code <span class="op">=</span> <span class="bu">bytes</span>.fromhex(<span class="st">"48 8d 05 10 00 00 00 c3"</span>)</span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>pad <span class="op">=</span> <span class="st">b"</span><span class="ch">\xcc</span><span class="st">"</span> <span class="op">*</span> <span class="dv">5</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>near <span class="op">=</span> plan_x64_prologue_hook(code, <span class="bn">0x140001000</span>, <span class="bn">0x140021000</span>)</span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>hot <span class="op">=</span> plan_x64_prologue_hook(code, <span class="bn">0x140001000</span>, <span class="bn">0x140021000</span>, pre_pad<span class="op">=</span>pad)</span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>far <span class="op">=</span> plan_x64_prologue_hook(code, <span class="bn">0x140001000</span>, <span class="bn">0x240001000</span>)</span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> near.skip_reason <span class="op">==</span> HOOK_SKIP_NONE</span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(near.uses_hotpatch_pre_pad, near.stolen_bytes, near.relocated_bytes)</span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a><span class="co"># False 7 12</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(hot.uses_hotpatch_pre_pad, hot.stolen_bytes, hot.relocated_bytes)</span>
+<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a><span class="co"># True 7 12</span></span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(far.relocated_bytes, far.relocated_code[:<span class="dv">2</span>].<span class="bu">hex</span>(<span class="st">" "</span>))</span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a><span class="co"># 24 48 b8</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+</section>
+<section id="sec-telemetry-win-pdb" class="level2">
+<h2 class="anchored" data-anchor-id="sec-telemetry-win-pdb">Windows process discovery and <code>.pdb</code> symbol resolution</h2>
+<p>On non-Windows hosts, <code>PhTelemetryEnumProcesses</code>, <code>PhTelemetryInspectPeDebugInfo</code>, and <code>PhTelemetryResolveModuleSymbolsWin</code> return <code>PH_TELEMETRY_NOT_IMPLEMENTED</code> (<code>-6</code>), while <code>PhTelemetryFreeProcesses</code> and <code>PhTelemetryFreeModuleSymbolsWin</code> remain safe cleanup helpers across all builds.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_PDB_STATUS_NONE</span>              <span class="dv">0u</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_PDB_STATUS_MATCHED</span>           <span class="dv">1u</span></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_PDB_STATUS_MISSING</span>           <span class="dv">2u</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_PDB_STATUS_MISMATCH</span>          <span class="dv">3u</span></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_PDB_STATUS_FORCED</span>            <span class="dv">4u</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_PROCESS_INFO <span class="op">{</span></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Pid<span class="op">;</span></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> ParentPid<span class="op">;</span></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> SessionId<span class="op">;</span></span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> TargetArch<span class="op">;</span></span>
+<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> IsAttachable<span class="op">;</span></span>
+<span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> <span class="op">*</span>ImageName<span class="op">;</span></span>
+<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> <span class="op">*</span>ExecutablePath<span class="op">;</span></span>
+<span id="cb28-15"><a href="#cb28-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_WIN_PROCESS_INFO<span class="op">,</span> <span class="op">*</span>PPH_WIN_PROCESS_INFO<span class="op">;</span></span>
+<span id="cb28-16"><a href="#cb28-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-17"><a href="#cb28-17" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_PE_DEBUG_INFO <span class="op">{</span></span>
+<span id="cb28-18"><a href="#cb28-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> TargetArch<span class="op">;</span></span>
+<span id="cb28-19"><a href="#cb28-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> SizeOfImage<span class="op">;</span></span>
+<span id="cb28-20"><a href="#cb28-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> PdataCount<span class="op">;</span></span>
+<span id="cb28-21"><a href="#cb28-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> ExportCount<span class="op">;</span></span>
+<span id="cb28-22"><a href="#cb28-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> CodeViewAge<span class="op">;</span></span>
+<span id="cb28-23"><a href="#cb28-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> CodeViewGuid<span class="op">[</span><span class="dv">33</span><span class="op">];</span></span>
+<span id="cb28-24"><a href="#cb28-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> BuildId<span class="op">[</span><span class="dv">43</span><span class="op">];</span></span>
+<span id="cb28-25"><a href="#cb28-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> EmbeddedPdbPath<span class="op">[</span><span class="dv">32768</span><span class="op">];</span></span>
+<span id="cb28-26"><a href="#cb28-26" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_PE_DEBUG_INFO<span class="op">,</span> <span class="op">*</span>PPH_PE_DEBUG_INFO<span class="op">;</span></span>
+<span id="cb28-27"><a href="#cb28-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-28"><a href="#cb28-28" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_RESOLVED_SYMBOL <span class="op">{</span></span>
+<span id="cb28-29"><a href="#cb28-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Rva<span class="op">;</span></span>
+<span id="cb28-30"><a href="#cb28-30" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> ByteSize<span class="op">;</span></span>
+<span id="cb28-31"><a href="#cb28-31" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> <span class="op">*</span>SymbolName<span class="op">;</span></span>
+<span id="cb28-32"><a href="#cb28-32" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_WIN_RESOLVED_SYMBOL<span class="op">,</span> <span class="op">*</span>PPH_WIN_RESOLVED_SYMBOL<span class="op">;</span></span>
+<span id="cb28-33"><a href="#cb28-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-34"><a href="#cb28-34" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_MODULE_SYMBOLS <span class="op">{</span></span>
+<span id="cb28-35"><a href="#cb28-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> PdbStatus<span class="op">;</span></span>
+<span id="cb28-36"><a href="#cb28-36" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> NumberOfSymbols<span class="op">;</span></span>
+<span id="cb28-37"><a href="#cb28-37" aria-hidden="true" tabindex="-1"></a>    <span class="dt">char</span> <span class="op">*</span>ResolvedPdbPath<span class="op">;</span></span>
+<span id="cb28-38"><a href="#cb28-38" aria-hidden="true" tabindex="-1"></a>    PPH_WIN_RESOLVED_SYMBOL Symbols<span class="op">;</span></span>
+<span id="cb28-39"><a href="#cb28-39" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_WIN_MODULE_SYMBOLS<span class="op">,</span> <span class="op">*</span>PPH_WIN_MODULE_SYMBOLS<span class="op">;</span></span>
+<span id="cb28-40"><a href="#cb28-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-41"><a href="#cb28-41" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb28-42"><a href="#cb28-42" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb28-43"><a href="#cb28-43" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryEnumProcesses</span><span class="op">(</span></span>
+<span id="cb28-44"><a href="#cb28-44" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_WIN_PROCESS_INFO <span class="op">*</span>Processes<span class="op">,</span></span>
+<span id="cb28-45"><a href="#cb28-45" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> <span class="dt">uint32_t</span> <span class="op">*</span>Count</span>
+<span id="cb28-46"><a href="#cb28-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb28-47"><a href="#cb28-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-48"><a href="#cb28-48" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb28-49"><a href="#cb28-49" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
+<span id="cb28-50"><a href="#cb28-50" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryFreeProcesses</span><span class="op">(</span></span>
+<span id="cb28-51"><a href="#cb28-51" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> PPH_WIN_PROCESS_INFO Processes<span class="op">,</span></span>
+<span id="cb28-52"><a href="#cb28-52" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Count</span>
+<span id="cb28-53"><a href="#cb28-53" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb28-54"><a href="#cb28-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-55"><a href="#cb28-55" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb28-56"><a href="#cb28-56" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb28-57"><a href="#cb28-57" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryInspectPeDebugInfo</span><span class="op">(</span></span>
+<span id="cb28-58"><a href="#cb28-58" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>Path<span class="op">,</span></span>
+<span id="cb28-59"><a href="#cb28-59" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_PE_DEBUG_INFO Info</span>
+<span id="cb28-60"><a href="#cb28-60" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb28-61"><a href="#cb28-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-62"><a href="#cb28-62" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb28-63"><a href="#cb28-63" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb28-64"><a href="#cb28-64" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryResolveModuleSymbolsWin</span><span class="op">(</span></span>
+<span id="cb28-65"><a href="#cb28-65" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>ModulePath<span class="op">,</span></span>
+<span id="cb28-66"><a href="#cb28-66" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> BaseVa<span class="op">,</span></span>
+<span id="cb28-67"><a href="#cb28-67" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_opt_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>ExplicitPdbPath<span class="op">,</span></span>
+<span id="cb28-68"><a href="#cb28-68" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> ForceLoad<span class="op">,</span></span>
+<span id="cb28-69"><a href="#cb28-69" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_WIN_MODULE_SYMBOLS Result</span>
+<span id="cb28-70"><a href="#cb28-70" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb28-71"><a href="#cb28-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-72"><a href="#cb28-72" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb28-73"><a href="#cb28-73" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
+<span id="cb28-74"><a href="#cb28-74" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryFreeModuleSymbolsWin</span><span class="op">(</span></span>
+<span id="cb28-75"><a href="#cb28-75" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_WIN_MODULE_SYMBOLS Result</span>
+<span id="cb28-76"><a href="#cb28-76" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tbl-telemetry-win-pdb" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-win-pdb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;11: Windows process and <code>.pdb</code> inspection contracts.
+</figcaption>
+<div aria-describedby="tbl-telemetry-win-pdb-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Routine or struct</th>
+<th style="text-align: left;">Contract details</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>PhTelemetryEnumProcesses</code> / <code>PhTelemetryFreeProcesses</code></td>
+<td style="text-align: left;">Snapshots active processes via Toolhelp (<code>TH32CS_SNAPPROCESS</code>). <code>TargetArch</code> uses the <code>PhTelemetry.h</code> architecture codes (<code>0</code> = unknown, <code>1</code> = x64, <code>2</code> = ARM64, <code>3</code> = 32-bit x86). On x64 builds, <code>IsAttachable</code> is <code>1</code> only when host AVX2 is present, the process is native x64 (excluding WOW64), non-critical, in the same session under the same user SID with <code>Pid != GetCurrentProcessId()</code>, and openable with <code>PROCESS_QUERY_INFORMATION | PROCESS_CREATE_THREAD | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | SYNCHRONIZE</code>. <code>ExecutablePath</code> may be <code>NULL</code> when the process cannot be opened. Release <code>*Processes</code> with <code>PhTelemetryFreeProcesses(*Processes, *Count)</code> after a successful call (or initialize <code>Processes = NULL</code> first).</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PhTelemetryInspectPeDebugInfo</code></td>
+<td style="text-align: left;">Maps a 64-bit PE32+ image (<code>AMD64</code> or <code>ARM64</code>, <code>TargetArch</code> <code>1</code> or <code>2</code>; 32-bit PE32 images return <code>PH_TELEMETRY_INVALID_IMAGE</code>) read-only without executing loader code and populates self-contained <code>PH_PE_DEBUG_INFO</code>: <code>PdataCount</code> (<code>.pdata</code> unwind entries), <code>ExportCount</code> (<code>IMAGE_DIRECTORY_ENTRY_EXPORT</code> functions), <code>CodeViewGuid</code> (32 uppercase hex digits + NUL), <code>CodeViewAge</code>, <code>BuildId</code> (<code>CodeViewGuid</code> concatenated with decimal <code>CodeViewAge</code>, empty when no <code>RSDS</code> entry exists), and UTF-8 <code>EmbeddedPdbPath</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PhTelemetryResolveModuleSymbolsWin</code> / <code>PhTelemetryFreeModuleSymbolsWin</code></td>
+<td style="text-align: left;">Resolves a 64-bit PE32+ module by merging <code>.pdata</code> <code>[BeginRva, EndRva)</code> spans, PE exports (including ordinal-only exports), and <code>dbghelp.dll</code> <code>.pdb</code> symbols at <code>BaseVa</code> (<code>0</code> uses the PE preferred <code>ImageBase</code>), returning ascending unique <code>Rva</code> entries. <code>ExplicitPdbPath == NULL</code> searches the embedded <code>RSDS</code> path, the basename beside <code>ModulePath</code>, <code>PERFECTHASH_SYMBOL_PATH</code>, and <code>_NT_SYMBOL_PATH</code> (<code>ForceLoad</code> must be <code>0</code> when <code>ExplicitPdbPath == NULL</code>). Non-<code>NULL</code> <code>ExplicitPdbPath</code> tests that file directly (<code>ForceLoad == 1</code> sets <code>SYMOPT_LOAD_ANYTHING</code> and reports <code>PH_PDB_STATUS_FORCED</code> on GUID/Age mismatch, or <code>PH_PDB_STATUS_MATCHED</code> on exact match). Missing or mismatched <code>.pdb</code> files (or an unavailable <code>dbghelp.dll</code>) still succeed with PE-only symbols (<code>PdbStatus</code> set to <code>PH_PDB_STATUS_MISSING</code>, <code>PH_PDB_STATUS_MISMATCH</code>, or <code>PH_PDB_STATUS_NONE</code>). Unnamed <code>.pdata</code> ranges set <code>SymbolName = NULL</code>; exports without a verified function extent set <code>ByteSize = 0</code>. Raw C++ decorated link names (<code>?Func@@...</code>) are preserved via a second <code>SYMOPT_PUBLICS_ONLY</code> pass for <code>MSVC /ORDER</code>. Zero-initialize <code>Result</code> before calling (or call <code>PhTelemetryFreeModuleSymbolsWin(&amp;Result)</code> only after <code>PH_TELEMETRY_SUCCESS</code>).</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-5-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-5-1" role="tab" aria-controls="tabset-5-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-5-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-5-2" role="tab" aria-controls="tabset-5-2" aria-selected="false" href="">Python</a></li></ul>
+<div class="tab-content">
+<div id="tabset-5-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-5-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>PH_PE_DEBUG_INFO DebugInfo <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>PH_WIN_MODULE_SYMBOLS ModuleSymbols <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> SymIndex<span class="op">;</span></span>
+<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryInspectPeDebugInfo</span><span class="op">(</span><span class="st">"C:</span><span class="sc">\\</span><span class="st">app</span><span class="sc">\\</span><span class="st">engine.exe"</span><span class="op">,</span> <span class="op">&amp;</span>DebugInfo<span class="op">)</span> <span class="op">==</span></span>
+<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a>    PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"BuildId=</span><span class="sc">%s</span><span class="st"> pdata=</span><span class="sc">%u</span><span class="st"> exports=</span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>           DebugInfo<span class="op">.</span>BuildId<span class="op">,</span> DebugInfo<span class="op">.</span>PdataCount<span class="op">,</span> DebugInfo<span class="op">.</span>ExportCount<span class="op">);</span></span>
+<span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-11"><a href="#cb29-11" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryResolveModuleSymbolsWin</span><span class="op">(</span><span class="st">"C:</span><span class="sc">\\</span><span class="st">app</span><span class="sc">\\</span><span class="st">engine.exe"</span><span class="op">,</span></span>
+<span id="cb29-12"><a href="#cb29-12" aria-hidden="true" tabindex="-1"></a>                                       <span class="bn">0x140000000ULL</span><span class="op">,</span></span>
+<span id="cb29-13"><a href="#cb29-13" aria-hidden="true" tabindex="-1"></a>                                       <span class="st">"C:</span><span class="sc">\\</span><span class="st">symbols</span><span class="sc">\\</span><span class="st">engine.pdb"</span><span class="op">,</span></span>
+<span id="cb29-14"><a href="#cb29-14" aria-hidden="true" tabindex="-1"></a>                                       <span class="dv">0</span><span class="op">,</span></span>
+<span id="cb29-15"><a href="#cb29-15" aria-hidden="true" tabindex="-1"></a>                                       <span class="op">&amp;</span>ModuleSymbols<span class="op">)</span> <span class="op">==</span> PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb29-16"><a href="#cb29-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>SymIndex <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> SymIndex <span class="op">&lt;</span> ModuleSymbols<span class="op">.</span>NumberOfSymbols<span class="op">;</span> SymIndex<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb29-17"><a href="#cb29-17" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>ModuleSymbols<span class="op">.</span>Symbols<span class="op">[</span>SymIndex<span class="op">].</span>SymbolName <span class="op">!=</span> <span class="cn">NULL</span> <span class="op">&amp;&amp;</span></span>
+<span id="cb29-18"><a href="#cb29-18" aria-hidden="true" tabindex="-1"></a>            ModuleSymbols<span class="op">.</span>Symbols<span class="op">[</span>SymIndex<span class="op">].</span>ByteSize <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb29-19"><a href="#cb29-19" aria-hidden="true" tabindex="-1"></a>            <span class="fu">printf</span><span class="op">(</span><span class="st">"0x</span><span class="sc">%08x</span><span class="st"> (</span><span class="sc">%u</span><span class="st"> B) </span><span class="sc">%s\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb29-20"><a href="#cb29-20" aria-hidden="true" tabindex="-1"></a>                   ModuleSymbols<span class="op">.</span>Symbols<span class="op">[</span>SymIndex<span class="op">].</span>Rva<span class="op">,</span></span>
+<span id="cb29-21"><a href="#cb29-21" aria-hidden="true" tabindex="-1"></a>                   ModuleSymbols<span class="op">.</span>Symbols<span class="op">[</span>SymIndex<span class="op">].</span>ByteSize<span class="op">,</span></span>
+<span id="cb29-22"><a href="#cb29-22" aria-hidden="true" tabindex="-1"></a>                   ModuleSymbols<span class="op">.</span>Symbols<span class="op">[</span>SymIndex<span class="op">].</span>SymbolName<span class="op">);</span></span>
+<span id="cb29-23"><a href="#cb29-23" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb29-24"><a href="#cb29-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb29-25"><a href="#cb29-25" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhTelemetryFreeModuleSymbolsWin</span><span class="op">(&amp;</span>ModuleSymbols<span class="op">);</span></span>
+<span id="cb29-26"><a href="#cb29-26" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-5-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-5-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash._telemetry <span class="im">import</span> (</span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>    PDB_STATUS_MATCHED,</span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a>    inspect_pe_debug_info,</span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a>    resolve_module_symbols_win,</span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Requires Windows (raises NotImplementedError on POSIX hosts)</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>info <span class="op">=</span> inspect_pe_debug_info(<span class="vs">r"C:</span><span class="ch">\a</span><span class="vs">pp</span><span class="er">\</span><span class="vs">engine</span><span class="dv">.</span><span class="vs">exe"</span>)</span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(info.build_id, info.pdata_count, info.embedded_pdb_path)</span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a>resolved <span class="op">=</span> resolve_module_symbols_win(</span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a>    <span class="vs">r"C:</span><span class="ch">\a</span><span class="vs">pp</span><span class="er">\</span><span class="vs">engine</span><span class="dv">.</span><span class="vs">exe"</span>,</span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a>    <span class="bn">0x140000000</span>,</span>
+<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a>    pdb_path<span class="op">=</span><span class="vs">r"C:</span><span class="dv">\s</span><span class="vs">ymbols</span><span class="er">\</span><span class="vs">engine</span><span class="dv">.</span><span class="vs">pdb"</span>,</span>
+<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a>    force_load<span class="op">=</span><span class="va">False</span>,</span>
+<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> resolved.pdb_status <span class="op">==</span> PDB_STATUS_MATCHED</span>
+<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a>named <span class="op">=</span> [s <span class="cf">for</span> s <span class="kw">in</span> resolved.symbols <span class="cf">if</span> s.symbol_name <span class="kw">and</span> s.byte_size]</span>
+<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">len</span>(named), resolved.resolved_pdb_path)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+</section>
+<section id="sec-telemetry-win-live-hook" class="level2">
+<h2 class="anchored" data-anchor-id="sec-telemetry-win-live-hook">Windows x64 live function hooking (<code>PerfectHashHookAgent.dll</code>)</h2>
+<p>On Windows x64 with host AVX2 support, <code>PhTelemetryStartWinLiveHookCapture</code> injects the matching-build <code>PerfectHashHookAgent.dll</code> into another same-user native x64 process, allocates <code>±2 GiB</code> executable trampoline slabs with registered <code>RUNTIME_FUNCTION</code> unwind tables, patches candidate prologues atomically while threads are suspended, and exposes runtime mode switching, double-buffered epoch polling, calibrated <code>RDTSC</code> duration readouts, and non-destructive detach. On non-Windows or non-x64 builds, all five routines return <code>PH_TELEMETRY_NOT_IMPLEMENTED</code> (<code>-6</code>).</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_WIN_COUNTER_INTERLOCKED</span>      <span class="dv">0u</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_WIN_COUNTER_TEB_STRIPED</span>      <span class="dv">1u</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_WIN_COUNTER_RING_SIMD</span>        <span class="dv">2u</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_WIN_GRANULARITY_ENTRY_ONLY</span>   <span class="dv">0u</span></span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a><span class="pp">#define PH_WIN_GRANULARITY_ENTRY_EXIT</span>   <span class="dv">1u</span></span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_HOOK_FUNCTION <span class="op">{</span></span>
+<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> EntryVa<span class="op">;</span></span>
+<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> ByteSize<span class="op">;</span></span>
+<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Ordinal<span class="op">;</span></span>
+<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_WIN_HOOK_FUNCTION<span class="op">,</span> <span class="op">*</span>PPH_WIN_HOOK_FUNCTION<span class="op">;</span></span>
+<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_HOOK_STATUS <span class="op">{</span></span>
+<span id="cb31-15"><a href="#cb31-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> CounterMode<span class="op">;</span></span>
+<span id="cb31-16"><a href="#cb31-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Granularity<span class="op">;</span></span>
+<span id="cb31-17"><a href="#cb31-17" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> CandidateFunctions<span class="op">;</span></span>
+<span id="cb31-18"><a href="#cb31-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HookedFunctions<span class="op">;</span></span>
+<span id="cb31-19"><a href="#cb31-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> HotpatchedFunctions<span class="op">;</span></span>
+<span id="cb31-20"><a href="#cb31-20" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> SkippedCounts<span class="op">[</span><span class="dv">8</span><span class="op">];</span></span>
+<span id="cb31-21"><a href="#cb31-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> ActiveThreadsRings<span class="op">;</span></span>
+<span id="cb31-22"><a href="#cb31-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> TotalEvents<span class="op">;</span></span>
+<span id="cb31-23"><a href="#cb31-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> RingDrops<span class="op">;</span></span>
+<span id="cb31-24"><a href="#cb31-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> LastDrainDurationNs<span class="op">;</span></span>
+<span id="cb31-25"><a href="#cb31-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> EventsDrained<span class="op">;</span></span>
+<span id="cb31-26"><a href="#cb31-26" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> QpcFrequency<span class="op">;</span></span>
+<span id="cb31-27"><a href="#cb31-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> TscFrequency<span class="op">;</span></span>
+<span id="cb31-28"><a href="#cb31-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> SaturatedFunctions<span class="op">;</span></span>
+<span id="cb31-29"><a href="#cb31-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> RegistrationDrops<span class="op">;</span></span>
+<span id="cb31-30"><a href="#cb31-30" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_WIN_HOOK_STATUS<span class="op">,</span> <span class="op">*</span>PPH_WIN_HOOK_STATUS<span class="op">;</span></span>
+<span id="cb31-31"><a href="#cb31-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-32"><a href="#cb31-32" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_FUNCTION_DURATION <span class="op">{</span></span>
+<span id="cb31-33"><a href="#cb31-33" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> CallCount<span class="op">;</span></span>
+<span id="cb31-34"><a href="#cb31-34" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> TotalNs<span class="op">;</span></span>
+<span id="cb31-35"><a href="#cb31-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> MaxNs<span class="op">;</span></span>
+<span id="cb31-36"><a href="#cb31-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> PH_WIN_FUNCTION_DURATION<span class="op">,</span> <span class="op">*</span>PPH_WIN_FUNCTION_DURATION<span class="op">;</span></span>
+<span id="cb31-37"><a href="#cb31-37" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-38"><a href="#cb31-38" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _PH_WIN_HOOK_CAPTURE <span class="op">*</span>PPH_WIN_HOOK_CAPTURE<span class="op">;</span></span>
+<span id="cb31-39"><a href="#cb31-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-40"><a href="#cb31-40" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb31-41"><a href="#cb31-41" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb31-42"><a href="#cb31-42" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryStartWinLiveHookCapture</span><span class="op">(</span></span>
+<span id="cb31-43"><a href="#cb31-43" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Pid<span class="op">,</span></span>
+<span id="cb31-44"><a href="#cb31-44" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_z_</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>AgentPath<span class="op">,</span></span>
+<span id="cb31-45"><a href="#cb31-45" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_reads_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">const</span> PH_WIN_HOOK_FUNCTION <span class="op">*</span>Functions<span class="op">,</span></span>
+<span id="cb31-46"><a href="#cb31-46" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Count<span class="op">,</span></span>
+<span id="cb31-47"><a href="#cb31-47" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> CounterMode<span class="op">,</span></span>
+<span id="cb31-48"><a href="#cb31-48" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Granularity<span class="op">,</span></span>
+<span id="cb31-49"><a href="#cb31-49" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_WIN_HOOK_CAPTURE <span class="op">*</span>Capture</span>
+<span id="cb31-50"><a href="#cb31-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb31-51"><a href="#cb31-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-52"><a href="#cb31-52" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb31-53"><a href="#cb31-53" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb31-54"><a href="#cb31-54" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetrySetWinLiveHookConfig</span><span class="op">(</span></span>
+<span id="cb31-55"><a href="#cb31-55" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_WIN_HOOK_CAPTURE Capture<span class="op">,</span></span>
+<span id="cb31-56"><a href="#cb31-56" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> CounterMode<span class="op">,</span></span>
+<span id="cb31-57"><a href="#cb31-57" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Granularity</span>
+<span id="cb31-58"><a href="#cb31-58" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb31-59"><a href="#cb31-59" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-60"><a href="#cb31-60" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb31-61"><a href="#cb31-61" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb31-62"><a href="#cb31-62" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryPollWinLiveHookCapture</span><span class="op">(</span></span>
+<span id="cb31-63"><a href="#cb31-63" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_WIN_HOOK_CAPTURE Capture<span class="op">,</span></span>
+<span id="cb31-64"><a href="#cb31-64" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_</span> PPH_WIN_HOOK_STATUS Status<span class="op">,</span></span>
+<span id="cb31-65"><a href="#cb31-65" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_writes_</span><span class="op">(</span>Count<span class="op">)</span> <span class="dt">uint32_t</span> <span class="op">*</span>Counts<span class="op">,</span></span>
+<span id="cb31-66"><a href="#cb31-66" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Count</span>
+<span id="cb31-67"><a href="#cb31-67" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb31-68"><a href="#cb31-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-69"><a href="#cb31-69" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb31-70"><a href="#cb31-70" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb31-71"><a href="#cb31-71" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryReadWinLiveHookDurations</span><span class="op">(</span></span>
+<span id="cb31-72"><a href="#cb31-72" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> PPH_WIN_HOOK_CAPTURE Capture<span class="op">,</span></span>
+<span id="cb31-73"><a href="#cb31-73" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Out_writes_</span><span class="op">(</span>Count<span class="op">)</span> PPH_WIN_FUNCTION_DURATION Durations<span class="op">,</span></span>
+<span id="cb31-74"><a href="#cb31-74" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint32_t</span> Count</span>
+<span id="cb31-75"><a href="#cb31-75" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb31-76"><a href="#cb31-76" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-77"><a href="#cb31-77" aria-hidden="true" tabindex="-1"></a>PH_TELEMETRY_API</span>
+<span id="cb31-78"><a href="#cb31-78" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span></span>
+<span id="cb31-79"><a href="#cb31-79" aria-hidden="true" tabindex="-1"></a><span class="fu">PhTelemetryStopWinLiveHookCapture</span><span class="op">(</span></span>
+<span id="cb31-80"><a href="#cb31-80" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_</span> PPH_WIN_HOOK_CAPTURE Capture</span>
+<span id="cb31-81"><a href="#cb31-81" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tbl-telemetry-win-live-hook" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-win-live-hook-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;12: Windows x64 live hook capture parameters and status fields.
+</figcaption>
+<div aria-describedby="tbl-telemetry-win-live-hook-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter / field</th>
+<th style="text-align: left;">Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>Pid</code>, <code>AgentPath</code></td>
+<td style="text-align: left;"><code>Pid</code> must identify another live same-user native x64 process (<code>Pid != GetCurrentProcessId()</code>). Controller eligibility (<code>PhWinCanAttach</code>, including host AVX2 presence, same session, non-critical flag, same user SID, and process access rights) returns <code>PH_TELEMETRY_IO_ERROR</code> when unsatisfied. <code>AgentPath</code> must be a valid UTF-8 local path (<code>&lt; MAX_PATH</code> after normalization) to the matching-build <code>PerfectHashHookAgent.dll</code> not already loaded in <code>Pid</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>Functions</code>, <code>Count</code></td>
+<td style="text-align: left;"><code>1 &lt;= Count &lt;= 1,048,576</code>. Every <code>Ordinal</code> in <code>[0, Count)</code> must appear once with a non-zero live <code>EntryVa</code> and verified executable <code>ByteSize</code> inside user modules that stay loaded until <code>PhTelemetryStopWinLiveHookCapture</code> succeeds (<code>ntdll.dll</code>, <code>kernel32.dll</code>, <code>kernelbase.dll</code>, and the agent DLL are skipped automatically).</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>CounterMode</code>, <code>Granularity</code></td>
+<td style="text-align: left;"><code>CounterMode</code> in <code>{PH_WIN_COUNTER_INTERLOCKED, PH_WIN_COUNTER_TEB_STRIPED, PH_WIN_COUNTER_RING_SIMD}</code>; <code>Granularity</code> in <code>{PH_WIN_GRANULARITY_ENTRY_ONLY, PH_WIN_GRANULARITY_ENTRY_EXIT}</code>. <code>PhTelemetrySetWinLiveHookConfig</code> updates both atomically in shared memory without suspending threads or reinstalling hooks. Processes with user-mode hardware-enforced shadow stacks enabled reject <code>PH_WIN_GRANULARITY_ENTRY_EXIT</code> with <code>PH_TELEMETRY_NOT_IMPLEMENTED</code> both at attach (<code>PhTelemetryStartWinLiveHookCapture</code>) and during reconfiguration (<code>PhTelemetrySetWinLiveHookConfig</code>, leaving both settings unchanged), and skip prefixes containing <code>CALL</code>; Win32 fibers record entry counts only.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PhTelemetryPollWinLiveHookCapture</code></td>
+<td style="text-align: left;"><code>Count</code> must equal the initial function <code>Count</code>. Rotates the active counter bank, folds all 64 TEB stripes and 4 partial SPSC ring histogram rows via AVX2 <code>vpaddd</code>, writes dense per-window counts into <code>Counts[0 .. Count - 1]</code> (clamped at <code>UINT32_MAX</code>), updates cumulative durations, and populates <code>*Status</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_WIN_HOOK_STATUS</code></td>
+<td style="text-align: left;"><code>CandidateFunctions</code>, <code>HookedFunctions</code>, <code>HotpatchedFunctions</code>, and <code>SkippedCounts[0..7]</code> (indexed by <code>PH_HOOK_SKIP_*</code>) report install outcomes. <code>SaturatedFunctions</code> counts ordinals exceeding <code>UINT32_MAX</code> in the polled window; <code>ActiveThreadsRings</code> counts live registered threads that have used <code>RING_SIMD</code> mode; <code>LastDrainDurationNs</code> reports the duration of the latest non-empty ring drain; <code>QpcFrequency</code> and <code>TscFrequency</code> hold the target’s QPC rate and calibrated TSC frequency; and <code>TotalEvents</code> (full 64-bit count excluding ring drops), <code>RingDrops</code>, <code>EventsDrained</code>, and <code>RegistrationDrops</code> (entries skipped if <code>VirtualAlloc</code> / <code>DuplicateHandle</code> failed during first-entry TLS setup) accumulate across the session.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PhTelemetryReadWinLiveHookDurations</code></td>
+<td style="text-align: left;"><code>Count</code> must equal the capture’s function <code>Count</code>. Copies cumulative <code>(CallCount, TotalNs, MaxNs)</code> per ordinal as of the last completed <code>PhTelemetryPollWinLiveHookCapture</code> call. First-chance SEH / C++ exceptions restore redirected return slots via <code>PhWinHookVehRestore</code> and cancel unreturned timing samples on that thread.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PhTelemetryStopWinLiveHookCapture</code></td>
+<td style="text-align: left;">Synchronously disables hooks, drains rings, restores original prologue bytes and active TLS shadow return slots, unregisters unwind tables, unloads <code>PerfectHashHookAgent.dll</code>, and frees <code>Capture</code>. If a thread holds a pending exception or mid-call fiber continuation inside hook code, returns <code>PH_TELEMETRY_IO_ERROR</code> and retains <code>Capture</code> exclusively so the caller can retry <code>Stop</code> once that thread resumes on its original stack.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-6-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-6-1" role="tab" aria-controls="tabset-6-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-6-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-6-2" role="tab" aria-controls="tabset-6-2" aria-selected="false" href="">Python</a></li></ul>
+<div class="tab-content">
+<div id="tabset-6-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-6-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>PH_WIN_HOOK_FUNCTION Targets<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="bn">0x140001000ULL</span><span class="op">,</span> <span class="dv">64</span><span class="op">,</span> <span class="dv">0</span> <span class="op">},</span></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="bn">0x140001080ULL</span><span class="op">,</span> <span class="dv">96</span><span class="op">,</span> <span class="dv">1</span> <span class="op">}</span></span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>PPH_WIN_HOOK_CAPTURE Capture <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>PH_WIN_HOOK_STATUS HookStatus <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>PH_WIN_FUNCTION_DURATION Durations<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> WindowCounts<span class="op">[</span><span class="dv">2</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> Retry<span class="op">;</span></span>
+<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> StopStatus<span class="op">;</span></span>
+<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> TimingEnabled<span class="op">;</span></span>
+<span id="cb32-12"><a href="#cb32-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-13"><a href="#cb32-13" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryStartWinLiveHookCapture</span><span class="op">(</span></span>
+<span id="cb32-14"><a href="#cb32-14" aria-hidden="true" tabindex="-1"></a>        TargetPid<span class="op">,</span></span>
+<span id="cb32-15"><a href="#cb32-15" aria-hidden="true" tabindex="-1"></a>        <span class="st">"C:</span><span class="sc">\\</span><span class="st">PerfectHash</span><span class="sc">\\</span><span class="st">bin</span><span class="sc">\\</span><span class="st">PerfectHashHookAgent.dll"</span><span class="op">,</span></span>
+<span id="cb32-16"><a href="#cb32-16" aria-hidden="true" tabindex="-1"></a>        Targets<span class="op">,</span></span>
+<span id="cb32-17"><a href="#cb32-17" aria-hidden="true" tabindex="-1"></a>        <span class="dv">2</span><span class="op">,</span></span>
+<span id="cb32-18"><a href="#cb32-18" aria-hidden="true" tabindex="-1"></a>        PH_WIN_COUNTER_TEB_STRIPED<span class="op">,</span></span>
+<span id="cb32-19"><a href="#cb32-19" aria-hidden="true" tabindex="-1"></a>        PH_WIN_GRANULARITY_ENTRY_ONLY<span class="op">,</span></span>
+<span id="cb32-20"><a href="#cb32-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>Capture<span class="op">)</span> <span class="op">==</span> PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb32-21"><a href="#cb32-21" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* Switch live to Entry + Exit RDTSC timing (returns NOT_IMPLEMENTED under shadow stacks) */</span></span>
+<span id="cb32-22"><a href="#cb32-22" aria-hidden="true" tabindex="-1"></a>    TimingEnabled <span class="op">=</span> <span class="op">(</span><span class="fu">PhTelemetrySetWinLiveHookConfig</span><span class="op">(</span></span>
+<span id="cb32-23"><a href="#cb32-23" aria-hidden="true" tabindex="-1"></a>        Capture<span class="op">,</span></span>
+<span id="cb32-24"><a href="#cb32-24" aria-hidden="true" tabindex="-1"></a>        PH_WIN_COUNTER_TEB_STRIPED<span class="op">,</span></span>
+<span id="cb32-25"><a href="#cb32-25" aria-hidden="true" tabindex="-1"></a>        PH_WIN_GRANULARITY_ENTRY_EXIT</span>
+<span id="cb32-26"><a href="#cb32-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span> <span class="op">==</span> PH_TELEMETRY_SUCCESS<span class="op">);</span></span>
+<span id="cb32-27"><a href="#cb32-27" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhTelemetryPollWinLiveHookCapture</span><span class="op">(</span></span>
+<span id="cb32-28"><a href="#cb32-28" aria-hidden="true" tabindex="-1"></a>            Capture<span class="op">,</span> <span class="op">&amp;</span>HookStatus<span class="op">,</span> WindowCounts<span class="op">,</span> <span class="dv">2</span><span class="op">)</span> <span class="op">==</span> PH_TELEMETRY_SUCCESS <span class="op">&amp;&amp;</span></span>
+<span id="cb32-29"><a href="#cb32-29" aria-hidden="true" tabindex="-1"></a>        TimingEnabled<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb32-30"><a href="#cb32-30" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetryReadWinLiveHookDurations</span><span class="op">(</span>Capture<span class="op">,</span> Durations<span class="op">,</span> <span class="dv">2</span><span class="op">);</span></span>
+<span id="cb32-31"><a href="#cb32-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-32"><a href="#cb32-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Retry <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Retry <span class="op">&lt;</span> <span class="dv">50</span><span class="op">;</span> Retry<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb32-33"><a href="#cb32-33" aria-hidden="true" tabindex="-1"></a>        StopStatus <span class="op">=</span> <span class="fu">PhTelemetryStopWinLiveHookCapture</span><span class="op">(</span>Capture<span class="op">);</span></span>
+<span id="cb32-34"><a href="#cb32-34" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>StopStatus <span class="op">==</span> PH_TELEMETRY_SUCCESS<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb32-35"><a href="#cb32-35" aria-hidden="true" tabindex="-1"></a>            Capture <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb32-36"><a href="#cb32-36" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
+<span id="cb32-37"><a href="#cb32-37" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb32-38"><a href="#cb32-38" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>StopStatus <span class="op">!=</span> PH_TELEMETRY_IO_ERROR<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb32-39"><a href="#cb32-39" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
+<span id="cb32-40"><a href="#cb32-40" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb32-41"><a href="#cb32-41" aria-hidden="true" tabindex="-1"></a>        <span class="fu">Sleep</span><span class="op">(</span><span class="dv">10</span><span class="op">);</span></span>
+<span id="cb32-42"><a href="#cb32-42" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-43"><a href="#cb32-43" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Capture <span class="op">!=</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb32-44"><a href="#cb32-44" aria-hidden="true" tabindex="-1"></a>        <span class="co">/* Retain Capture exclusively for a later Stop retry once paused thread/fiber resumes */</span></span>
+<span id="cb32-45"><a href="#cb32-45" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-46"><a href="#cb32-46" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-6-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-6-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> time</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash._telemetry <span class="im">import</span> (</span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>    WIN_COUNTER_RING_SIMD,</span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>    WIN_COUNTER_TEB_STRIPED,</span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>    WIN_GRANULARITY_ENTRY_EXIT,</span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>    WIN_GRANULARITY_ENTRY_ONLY,</span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>    start_win_live_hook_capture,</span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Attach to a live same-user Windows x64 PID (agent_path auto-discovered)</span></span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>targets <span class="op">=</span> [(<span class="bn">0x140001000</span>, <span class="dv">64</span>, <span class="dv">0</span>), (<span class="bn">0x140001080</span>, <span class="dv">96</span>, <span class="dv">1</span>)]</span>
+<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-13"><a href="#cb33-13" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> start_win_live_hook_capture(</span>
+<span id="cb33-14"><a href="#cb33-14" aria-hidden="true" tabindex="-1"></a>    target_pid,</span>
+<span id="cb33-15"><a href="#cb33-15" aria-hidden="true" tabindex="-1"></a>    targets,</span>
+<span id="cb33-16"><a href="#cb33-16" aria-hidden="true" tabindex="-1"></a>    counter_mode<span class="op">=</span>WIN_COUNTER_TEB_STRIPED,</span>
+<span id="cb33-17"><a href="#cb33-17" aria-hidden="true" tabindex="-1"></a>    granularity<span class="op">=</span>WIN_GRANULARITY_ENTRY_ONLY,</span>
+<span id="cb33-18"><a href="#cb33-18" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> hook:</span>
+<span id="cb33-19"><a href="#cb33-19" aria-hidden="true" tabindex="-1"></a>    time.sleep(<span class="fl">0.01</span>)</span>
+<span id="cb33-20"><a href="#cb33-20" aria-hidden="true" tabindex="-1"></a>    first <span class="op">=</span> hook.poll()</span>
+<span id="cb33-21"><a href="#cb33-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-22"><a href="#cb33-22" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Toggle live to Ring + SIMD with Entry + Exit RDTSC duration timing</span></span>
+<span id="cb33-23"><a href="#cb33-23" aria-hidden="true" tabindex="-1"></a>    hook.set_config(</span>
+<span id="cb33-24"><a href="#cb33-24" aria-hidden="true" tabindex="-1"></a>        counter_mode<span class="op">=</span>WIN_COUNTER_RING_SIMD,</span>
+<span id="cb33-25"><a href="#cb33-25" aria-hidden="true" tabindex="-1"></a>        granularity<span class="op">=</span>WIN_GRANULARITY_ENTRY_EXIT,</span>
+<span id="cb33-26"><a href="#cb33-26" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb33-27"><a href="#cb33-27" aria-hidden="true" tabindex="-1"></a>    time.sleep(<span class="fl">0.01</span>)</span>
+<span id="cb33-28"><a href="#cb33-28" aria-hidden="true" tabindex="-1"></a>    second <span class="op">=</span> hook.poll()</span>
+<span id="cb33-29"><a href="#cb33-29" aria-hidden="true" tabindex="-1"></a>    timings <span class="op">=</span> hook.read_durations()</span>
+<span id="cb33-30"><a href="#cb33-30" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> ordinal, stat <span class="kw">in</span> timings.items():</span>
+<span id="cb33-31"><a href="#cb33-31" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(ordinal, stat.call_count, <span class="bu">round</span>(stat.mean_ns, <span class="dv">1</span>), stat.max_ns)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+</section>
 <section id="sec-telemetry-shims" class="level2">
 <h2 class="anchored" data-anchor-id="sec-telemetry-shims">Linux ELF instrumentation shims</h2>
 <p>On Linux (<code>#ifdef __linux__</code>), <code>PhTelemetry.h</code> declares the entry points exported by two standalone glibc-only shared libraries built alongside <code>libPerfectHashTelemetry.so</code>.</p>
 <section id="sec-telemetry-hook-shim" class="level3">
 <h3 class="anchored" data-anchor-id="sec-telemetry-hook-shim">Exact function-entry hook (<code>libPerfectHashHookShim.so</code>)</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhHookRecordEntry</span><span class="op">(</span></span>
-<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> Va</span>
-<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhHookRecordEntry</span><span class="op">(</span></span>
+<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">uint64_t</span> Va</span>
+<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>libPerfectHashHookShim.so</code> exports <code>PhHookRecordEntry</code> plus GCC/Clang’s <code>__cyg_profile_func_enter</code> and <code>__cyg_profile_func_exit</code> callbacks for executables compiled with <code>-finstrument-functions</code> (discovered in Python via <code>find_hook_shim_path()</code>):</p>
 <ul>
 <li>Setting <code>PERFECTHASH_SCOPE_OUT=/path/to/out.phscope</code> in the environment arms a <code>2,048</code>-entry thread-local ring per instrumented thread. Full rings drain into a process-wide striped hash table, and thread exit drains remaining entries via a <code>pthread_key_t</code> destructor.</li>
@@ -1877,15 +2548,15 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 </section>
 <section id="sec-telemetry-icall-shim" class="level3">
 <h3 class="anchored" data-anchor-id="sec-telemetry-icall-shim">Multi-threaded Clang indirect-call PGO shim (<code>libPerfectHashIcallPgo.so</code> + <code>IcallPgoAdapter.c</code>)</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
-<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhIcallPgoFlush</span><span class="op">(</span></span>
-<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
-<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
-<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span></span>
-<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a><span class="fu">PhIcallPgoFoldCount</span><span class="op">(</span></span>
-<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
-<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb35"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span></span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="fu">PhIcallPgoFlush</span><span class="op">(</span></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span></span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a><span class="fu">PhIcallPgoFoldCount</span><span class="op">(</span></span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>libPerfectHashIcallPgo.so</code> coalesces Clang <code>-fprofile-generate</code> indirect-call value updates (<code>__llvm_profile_instrument_target</code> and <code>__llvm_profile_instrument_target_value</code>) inside thread-local hash stripes and flushes one weighted update per distinct <code>(Data, ValueIndex, TargetValue)</code> triple on thread exit:</p>
 <ul>
 <li><strong>Shared profile runtime (<code>LD_PRELOAD</code> only)</strong>: In custom builds that link a dynamically exported profile runtime, <code>LD_PRELOAD=/path/to/libPerfectHashIcallPgo.so</code> interposes <code>__llvm_profile_instrument_target</code> directly via <code>RTLD_NEXT</code>.</li>
@@ -1900,7 +2571,7 @@ Table&nbsp;8: <code>PhTelemetryIngestPerfDataFile</code> parameters.
 <div id="tbl-telemetry-concurrency" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-concurrency-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;9: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
+Table&nbsp;13: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
 </figcaption>
 <div aria-describedby="tbl-telemetry-concurrency-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1943,9 +2614,19 @@ Table&nbsp;9: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
 <td style="text-align: left;">Spawns <code>1 .. 64</code> internal <code>pthread</code> workers with disjoint sample ranges and private open-addressed edge hash tables, merges and sorts edges deterministically after <code>pthread_join</code>, and replays ordered windows into <code>Session</code> on the calling thread.</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">Handle destruction (<code>StopLinuxPerfCapture</code>, <code>SessionClose</code>, <code>CloseIndex</code>, <code>CloseScopeFile</code>)</td>
+<td style="text-align: left;"><code>PhTelemetryResolveModuleSymbolsWin</code></td>
+<td style="text-align: left;">Safe across concurrent caller threads.</td>
+<td style="text-align: left;">Acquires an exclusive process-wide <code>SRWLOCK</code> (<code>PhDbgHelpLock</code>), binds <code>dbghelp.dll</code> from <code>System32</code>, runs under a unique handle, and restores prior <code>SymGetOptions()</code> flags before releasing the lock.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PPH_WIN_HOOK_CAPTURE</code> (<code>SetWinLiveHookConfig</code>, <code>PollWinLiveHookCapture</code>, <code>ReadWinLiveHookDurations</code>, <code>StopWinLiveHookCapture</code>)</td>
+<td style="text-align: left;">Serialize calls on a single <code>Capture</code> handle (<code>perfecthash._telemetry.WinLiveHookCapture</code> guards all methods with a <code>threading.Lock</code>).</td>
+<td style="text-align: left;">In-process target hooks never block on the controller: threads write to 64 TEB stripes, 16,384-slot TLS SPSC rings, or atomic banks with generation tags while the dedicated agent worker drains, folds with AVX2 <code>vpaddd</code>, and publishes <code>RetiredBank</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Handle destruction (<code>StopLinuxPerfCapture</code>, <code>StopWinLiveHookCapture</code>, <code>SessionClose</code>, <code>CloseIndex</code>, <code>CloseScopeFile</code>)</td>
 <td style="text-align: left;">Exclusive: no concurrent call may remain in flight on the handle being closed or on any handle that borrows it.</td>
-<td style="text-align: left;"><code>Close</code> frees TLS keys, rings, count banks, and memory mappings immediately.</td>
+<td style="text-align: left;"><code>Close</code> / <code>Stop</code> frees TLS keys, rings, count banks, remote detour slabs, and memory mappings once retirement completes.</td>
 </tr>
 </tbody>
 </table>
@@ -1956,43 +2637,43 @@ Table&nbsp;9: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
 <h3 class="anchored" data-anchor-id="sec-telemetry-mt-pattern">Multi-threaded producer C and Python pattern</h3>
 <p>When running long-lived captures with worker pools, keep a fixed pool of worker threads rather than spawning and destroying thousands of ephemeral OS threads against one <code>PH_TELEMETRY_SESSION</code>, because each distinct thread that calls <code>PhTelemetrySessionPush*</code> registers a <code>16 KiB</code> (<code>2,048 * 8</code>-byte) ring that persists until <code>PhTelemetrySessionClose</code> so trailing samples from exited threads are never lost before the next rotation.</p>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-4-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-1" role="tab" aria-controls="tabset-4-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-4-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-4-2" role="tab" aria-controls="tabset-4-2" aria-selected="false" href="">Python</a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-7-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-7-1" role="tab" aria-controls="tabset-7-1" aria-selected="true" href="">C</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-7-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-7-2" role="tab" aria-controls="tabset-7-2" aria-selected="false" href="">Python</a></li></ul>
 <div class="tab-content">
-<div id="tabset-4-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-4-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Fixed worker threads push batches concurrently while a timer thread</span></span>
-<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="co">// rotates 10 ms epochs and polls retired snapshots (see tests/PhTelemetry/Test.c).</span></span>
-<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
-<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> <span class="op">*</span></span>
-<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a><span class="fu">TelemetryWorker</span><span class="op">(</span></span>
-<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">void</span> <span class="op">*</span>Context</span>
-<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
-<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_SESSION Session <span class="op">=</span> <span class="op">(</span>PPH_TELEMETRY_SESSION<span class="op">)</span>Context<span class="op">;</span></span>
-<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Batch<span class="op">[</span><span class="dv">256</span><span class="op">];</span></span>
-<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Slot<span class="op">;</span></span>
-<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Slot <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Slot <span class="op">&lt;</span> <span class="dv">256</span><span class="op">;</span> Slot<span class="op">++)</span> <span class="op">{</span></span>
-<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>        Batch<span class="op">[</span>Slot<span class="op">]</span> <span class="op">=</span> <span class="bn">0x401000ULL</span><span class="op">;</span></span>
-<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionPushBatch64</span><span class="op">(</span>Session<span class="op">,</span> Batch<span class="op">,</span> <span class="dv">256</span><span class="op">);</span></span>
-<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="cn">NULL</span><span class="op">;</span></span>
-<span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tabset-7-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-7-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb36"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Fixed worker threads push batches concurrently while a timer thread</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="co">// rotates 10 ms epochs and polls retired snapshots (see tests/PhTelemetry/Test.c).</span></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> <span class="op">*</span></span>
+<span id="cb36-5"><a href="#cb36-5" aria-hidden="true" tabindex="-1"></a><span class="fu">TelemetryWorker</span><span class="op">(</span></span>
+<span id="cb36-6"><a href="#cb36-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">void</span> <span class="op">*</span>Context</span>
+<span id="cb36-7"><a href="#cb36-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb36-8"><a href="#cb36-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb36-9"><a href="#cb36-9" aria-hidden="true" tabindex="-1"></a>    PPH_TELEMETRY_SESSION Session <span class="op">=</span> <span class="op">(</span>PPH_TELEMETRY_SESSION<span class="op">)</span>Context<span class="op">;</span></span>
+<span id="cb36-10"><a href="#cb36-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> Batch<span class="op">[</span><span class="dv">256</span><span class="op">];</span></span>
+<span id="cb36-11"><a href="#cb36-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">size_t</span> Slot<span class="op">;</span></span>
+<span id="cb36-12"><a href="#cb36-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-13"><a href="#cb36-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Slot <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Slot <span class="op">&lt;</span> <span class="dv">256</span><span class="op">;</span> Slot<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb36-14"><a href="#cb36-14" aria-hidden="true" tabindex="-1"></a>        Batch<span class="op">[</span>Slot<span class="op">]</span> <span class="op">=</span> <span class="bn">0x401000ULL</span><span class="op">;</span></span>
+<span id="cb36-15"><a href="#cb36-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb36-16"><a href="#cb36-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">(</span><span class="dt">void</span><span class="op">)</span><span class="fu">PhTelemetrySessionPushBatch64</span><span class="op">(</span>Session<span class="op">,</span> Batch<span class="op">,</span> <span class="dv">256</span><span class="op">);</span></span>
+<span id="cb36-17"><a href="#cb36-17" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb36-18"><a href="#cb36-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="tabset-4-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-4-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> concurrent.futures <span class="im">import</span> ThreadPoolExecutor</span>
-<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> _telemetry <span class="im">as</span> pht</span>
-<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> collect_parallel_batches(</span>
-<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>    index: pht.TelemetryIndex, batches: <span class="bu">list</span>[<span class="bu">list</span>[<span class="bu">int</span>]]</span>
-<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> <span class="bu">int</span>:</span>
-<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Reuse a bounded pool so each OS worker reuses its 2,048-entry TLS ring.</span></span>
-<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> pht.TelemetrySession(index, buffers<span class="op">=</span><span class="dv">8</span>) <span class="im">as</span> session:</span>
-<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">with</span> ThreadPoolExecutor(max_workers<span class="op">=</span><span class="dv">8</span>) <span class="im">as</span> pool:</span>
-<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a>            <span class="bu">list</span>(pool.<span class="bu">map</span>(session.push_batch, batches))</span>
-<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a>        session.rotate_epoch(start_ns<span class="op">=</span><span class="dv">0</span>, duration_ns<span class="op">=</span><span class="dv">10_000_000</span>, phase_id<span class="op">=</span><span class="dv">0</span>)</span>
-<span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a>        retired <span class="op">=</span> session.poll_epoch(<span class="dv">0</span>)</span>
-<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">0</span> <span class="cf">if</span> retired <span class="kw">is</span> <span class="va">None</span> <span class="cf">else</span> retired.total_events</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tabset-7-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-7-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> concurrent.futures <span class="im">import</span> ThreadPoolExecutor</span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> _telemetry <span class="im">as</span> pht</span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> collect_parallel_batches(</span>
+<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>    index: pht.TelemetryIndex, batches: <span class="bu">list</span>[<span class="bu">list</span>[<span class="bu">int</span>]]</span>
+<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> <span class="bu">int</span>:</span>
+<span id="cb37-8"><a href="#cb37-8" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Reuse a bounded pool so each OS worker reuses its 2,048-entry TLS ring.</span></span>
+<span id="cb37-9"><a href="#cb37-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> pht.TelemetrySession(index, buffers<span class="op">=</span><span class="dv">8</span>) <span class="im">as</span> session:</span>
+<span id="cb37-10"><a href="#cb37-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">with</span> ThreadPoolExecutor(max_workers<span class="op">=</span><span class="dv">8</span>) <span class="im">as</span> pool:</span>
+<span id="cb37-11"><a href="#cb37-11" aria-hidden="true" tabindex="-1"></a>            <span class="bu">list</span>(pool.<span class="bu">map</span>(session.push_batch, batches))</span>
+<span id="cb37-12"><a href="#cb37-12" aria-hidden="true" tabindex="-1"></a>        session.rotate_epoch(start_ns<span class="op">=</span><span class="dv">0</span>, duration_ns<span class="op">=</span><span class="dv">10_000_000</span>, phase_id<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb37-13"><a href="#cb37-13" aria-hidden="true" tabindex="-1"></a>        retired <span class="op">=</span> session.poll_epoch(<span class="dv">0</span>)</span>
+<span id="cb37-14"><a href="#cb37-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">0</span> <span class="cf">if</span> retired <span class="kw">is</span> <span class="va">None</span> <span class="cf">else</span> retired.total_events</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
@@ -2003,7 +2684,7 @@ Table&nbsp;9: Thread-safety and locking rules across <code>PhTelemetry.h</code>.
 <div id="tbl-telemetry-diagnostics" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-telemetry-diagnostics-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;10: Diagnostic status conditions and recovery rules for <code>PhTelemetry.h</code> callers.
+Table&nbsp;14: Diagnostic status conditions and recovery rules for <code>PhTelemetry.h</code> callers.
 </figcaption>
 <div aria-describedby="tbl-telemetry-diagnostics-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2039,6 +2720,16 @@ Table&nbsp;10: Diagnostic status conditions and recovery rules for <code>PhTelem
 <td style="text-align: left;"><code>PH_TELEMETRY_INVALID_IMAGE</code> (<code>-2</code>) from <code>PhTelemetryReadScopeFile</code></td>
 <td style="text-align: left;">Header magic or version mismatch, unaligned section offset (not a multiple of 64), string table missing leading/trailing NUL, unsorted sparse ordinals, or payload sum mismatching <code>TotalEvents</code>.</td>
 <td style="text-align: left;">Treat the file as untrusted or incomplete; <code>PhTelemetryReadScopeFile</code> unmaps the file and leaves <code>*View</code> zeroed on failure. Always publish <code>.phscope</code> updates via atomic rename rather than in-place mutation.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>PH_TELEMETRY_IO_ERROR</code> (<code>-4</code>) from <code>PhTelemetryPollWinLiveHookCapture</code></td>
+<td style="text-align: left;">A target producer thread was externally suspended (for example, by a debugger) for more than <code>250 ms</code> while mid-write to the retiring counter bank.</td>
+<td style="text-align: left;">The retiring bank remains reserved so no counts are lost. Resume the suspended target thread and retry <code>PhTelemetryPollWinLiveHookCapture</code> to complete retirement.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>PH_TELEMETRY_IO_ERROR</code> (<code>-4</code>) from <code>PhTelemetryStopWinLiveHookCapture</code></td>
+<td style="text-align: left;">At least one target thread still holds an active <code>RIP</code>, saved exception <code>CONTEXT</code>, hotpatch pre-pad hop, or fiber-switched stack continuation referencing hook code after 64 brief retry passes.</td>
+<td style="text-align: left;">Keep target modules loaded, retain the <code>PPH_WIN_HOOK_CAPTURE</code> handle (<code>WinLiveHookCapture</code> in Python) without freeing or closing it elsewhere, let the paused continuation or fiber resume on its original stack, and call <code>Stop</code> again.</td>
 </tr>
 </tbody>
 </table>
