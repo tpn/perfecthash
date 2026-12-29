@@ -8,7 +8,7 @@
 <title>PerfectHash Engineering Blog</title>
 <link>https://perfecthash.trent.me/blog/</link>
 <atom:link href="https://perfecthash.trent.me/blog/index.xml" rel="self" type="application/rss+xml"/>
-<description>Engineering dispatches, benchmark autopsies, and preprocessor archaeology from PerfectHash.</description>
+<description>PerfectHash releases and engineering reports on static lookup, code generation and profiling.</description>
 <generator>quarto-1.9.36</generator>
 <lastBuildDate>Tue, 29 Dec 2026 00:00:00 GMT</lastBuildDate>
 <item>
@@ -26,6 +26,20 @@
   <guid>https://perfecthash.trent.me/blog/live-hooking-falcon-bms/</guid>
   <pubDate>Tue, 29 Dec 2026 00:00:00 GMT</pubDate>
   <media:content url="https://perfecthash.trent.me/blog/live-hooking-falcon-bms/blog-hero.png" medium="image" type="image/png" height="96" width="144"/>
+</item>
+<item>
+  <title>PerfectHash 1.0</title>
+  <dc:creator>PerfectHash </dc:creator>
+  <link>https://perfecthash.trent.me/blog/perfecthash-1-0/</link>
+  <description><![CDATA[ Why a shift and an XOR can save thousands of attempts, what fits in 2.65 bits per key, and how the same lookup problem turns up in an FPGA router and a live profiler. ]]></description>
+  <category>Releases</category>
+  <category>Perfect Hashing</category>
+  <category>SIMD</category>
+  <category>CUDA</category>
+  <category>FPGA</category>
+  <guid>https://perfecthash.trent.me/blog/perfecthash-1-0/</guid>
+  <pubDate>Tue, 29 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://perfecthash.trent.me/blog/perfecthash-1-0/four-keys.svg" medium="image" type="image/svg+xml"/>
 </item>
 <item>
   <title>6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header</title>

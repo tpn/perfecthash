@@ -427,11 +427,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul>
   <li><a href="#sec-install" id="toc-sec-install" class="nav-link active" data-scroll-target="#sec-install">Install and Build Profiles</a>
   <ul class="collapse">
-  <li><a href="#python-package-tpn-perfecthash" id="toc-python-package-tpn-perfecthash" class="nav-link" data-scroll-target="#python-package-tpn-perfecthash">Python package (<code>tpn-perfecthash</code>)</a></li>
-  <li><a href="#conda-packages" id="toc-conda-packages" class="nav-link" data-scroll-target="#conda-packages">Conda packages</a></li>
-  <li><a href="#cmake-build-profiles" id="toc-cmake-build-profiles" class="nav-link" data-scroll-target="#cmake-build-profiles">CMake build profiles</a></li>
-  <li><a href="#consuming-perfecthash-from-downstream-cmake" id="toc-consuming-perfecthash-from-downstream-cmake" class="nav-link" data-scroll-target="#consuming-perfecthash-from-downstream-cmake">Consuming PerfectHash from downstream CMake</a></li>
-  <li><a href="#key-cmake-options" id="toc-key-cmake-options" class="nav-link" data-scroll-target="#key-cmake-options">Key CMake options</a></li>
+  <li><a href="#sec-install-python" id="toc-sec-install-python" class="nav-link" data-scroll-target="#sec-install-python">Python and <code>ph</code></a></li>
+  <li><a href="#sec-install-conda" id="toc-sec-install-conda" class="nav-link" data-scroll-target="#sec-install-conda">Conda packages</a></li>
+  <li><a href="#sec-install-bindings" id="toc-sec-install-bindings" class="nav-link" data-scroll-target="#sec-install-bindings">JavaScript and Rust</a></li>
+  <li><a href="#sec-install-native" id="toc-sec-install-native" class="nav-link" data-scroll-target="#sec-install-native">Native tools and SDK</a></li>
+  <li><a href="#sec-install-cmake" id="toc-sec-install-cmake" class="nav-link" data-scroll-target="#sec-install-cmake">Use an installed SDK from CMake</a></li>
+  <li><a href="#sec-install-profiles" id="toc-sec-install-profiles" class="nav-link" data-scroll-target="#sec-install-profiles">CMake build profiles</a></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -449,22 +450,82 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-install" class="level1">
 <h1>Install and Build Profiles</h1>
-<p>PerfectHash ships both as pre-bundled Python wheels / Conda packages and as a CMake-first C/C++17/CUDA SDK with slim profile targets so downstream applications link only what they need.</p>
-<section id="python-package-tpn-perfecthash" class="level2">
-<h2 class="anchored" data-anchor-id="python-package-tpn-perfecthash">Python package (<code>tpn-perfecthash</code>)</h2>
-<p>The published PyPI distribution is named <code>tpn-perfecthash</code> and exposes the <code>perfecthash</code> Python module plus the <code>ph</code> command-line tool:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pip install tpn-perfecthash</span>
+<p>For the <code>ph</code> command, install <code>tpn-perfecthash</code> with <a href="https://docs.astral.sh/uv/">uv</a>. Try the advisor before building anything.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> tool install tpn-perfecthash</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> <span class="at">--version</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--list-presets</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Bundled platform wheels stage native shared libraries and CLI binaries under <code>perfecthash/_native/</code>, so <code>perfecthash.build_table()</code> and <code>ph create</code> work out of the box without a separate C compiler.</p>
-<p>For a local editable source checkout:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./scripts/install-python-native-prefix.sh</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PERFECTHASH_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/.perfecthash-prefix"</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="fu">env</span> <span class="at">-u</span> PYTHONPATH uv sync</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For one command, use <code>uvx tpn-perfecthash advise --list-presets</code>. If you want to import <code>perfecthash</code> in your own Python environment, install the package there with <code>python -m pip install tpn-perfecthash</code>.</p>
+<div class="callout callout-style-default callout-note callout-titled" title="Check the version">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>Check the version
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>This guide describes PerfectHash 1.0. Packages and native archives appear as each channel publishes them. Check the <a href="https://github.com/tpn/perfecthash/releases">GitHub releases</a> and your package manager before using a 1.0 feature. An unpinned install can still resolve to 0.74.0. On older wheels, run <code>uvx --from tpn-perfecthash ph --version</code>.</p>
+</div>
+</div>
+<div class="table-responsive">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>I want to…</th>
+<th>Install</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#sec-install-python">Use Python or Scope Studio</a></td>
+<td><code>python -m pip install tpn-perfecthash</code></td>
+</tr>
+<tr class="even">
+<td><a href="#sec-install-conda">Manage the CLI and SDK with Conda</a></td>
+<td><code>mamba install -c perfecthash -c conda-forge perfecthash</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#sec-install-bindings">Run WebAssembly in JavaScript</a></td>
+<td><code>npm install perfecthash</code></td>
+</tr>
+<tr class="even">
+<td><a href="#sec-install-bindings">Build a table from Rust</a></td>
+<td><code>cargo add perfecthash</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#sec-install-native">Install the native tools and SDK</a></td>
+<td><code>install.sh</code> on Linux or macOS, <code>install.ps1</code> on Windows</td>
+</tr>
+<tr class="even">
+<td><a href="#sec-install-cmake">Link the installed SDK</a></td>
+<td><code>find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)</code></td>
+</tr>
+<tr class="odd">
+<td><a href="#sec-install-profiles">Enable CUDA or choose a smaller runtime</a></td>
+<td>Configure a source build with CMake</td>
+</tr>
+</tbody>
+</table>
+</div>
+<section id="sec-install-python" class="level2">
+<h2 class="anchored" data-anchor-id="sec-install-python">Python and <code>ph</code></h2>
+<p>Use Python 3.12 or later. The platform wheels bundle native libraries and executables, so building a table in memory or generating source needs no separate compiler. Compiling that source does require a toolchain.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pip install tpn-perfecthash</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-c</span> <span class="st">"import perfecthash; print(perfecthash.__version__)"</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> <span class="at">--version</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>If the versions differ, check which Python environment owns <code>ph</code>. Use <code>python -m perfecthash --version</code> to run the CLI with the same interpreter. To test a published release candidate in an isolated environment, pin its full version, for example <code>uvx --from 'tpn-perfecthash==1.0.0rc0' ph --version</code>.</p>
+<p>Continue to the <a href="./quickstart.html">five-minute quickstart</a>. For 32-bit keys, <code>ph create</code> and Python’s <code>build_table()</code> in 1.0 default to CPU <code>Chm01</code> with <code>XorShiftMultiplyRX</code> and <code>FastRange</code>. With text input, <a href="./offline-codegen.html#input-widths">specify the width</a> if you know it. The <a href="./algorithms.html">layout guide</a> explains how the two banks accommodate a zero key.</p>
 </section>
-<section id="conda-packages" class="level2">
-<h2 class="anchored" data-anchor-id="conda-packages">Conda packages</h2>
-<p>The multi-output Conda recipe under <code>conda/recipe/</code> separates full CLI tooling from minimal online JIT runtimes:</p>
+<section id="sec-install-conda" class="level2">
+<h2 class="anchored" data-anchor-id="sec-install-conda">Conda packages</h2>
+<p>On Linux x86-64, use the <code>perfecthash</code> channel for PerfectHash and <code>conda-forge</code> for dependencies. In an active environment, run</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">mamba</span> install <span class="at">-c</span> perfecthash <span class="at">-c</span> conda-forge perfecthash</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> <span class="at">--version</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Release candidates use a separate channel label. The publisher selects <code>--label rc</code> at upload time. To try a published candidate, include <code>/label/rc</code> in the channel name and pin the version in a new environment.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">mamba</span> create <span class="at">-n</span> ph-rc <span class="at">-c</span> perfecthash/label/rc <span class="at">-c</span> conda-forge perfecthash=1.0.0rc0</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">mamba</span> run <span class="at">-n</span> ph-rc ph <span class="at">--version</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -472,176 +533,210 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </colgroup>
 <thead>
 <tr class="header">
-<th>Conda package</th>
+<th>Package</th>
 <th>Contents</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td><code>perfecthash</code></td>
-<td>Meta-package installing <code>perfecthash-full</code> + <code>perfecthash-python</code></td>
+<td><code>perfecthash-full</code> and <code>perfecthash-python</code></td>
 </tr>
 <tr class="even">
 <td><code>perfecthash-full</code></td>
-<td>Full native library, <code>PerfectHashCreate</code>, <code>PerfectHashBulkCreate</code>, and online runtimes</td>
+<td>Native SDK, offline tools and online runtimes</td>
 </tr>
 <tr class="odd">
 <td><code>perfecthash-python</code></td>
-<td>Python <code>perfecthash</code> API and <code>ph</code> CLI backed by <code>perfecthash-full</code></td>
+<td>Python API and <code>ph</code>, with a matching <code>perfecthash-full</code> dependency</td>
 </tr>
 <tr class="even">
 <td><code>perfecthash-online-rawdog-jit</code></td>
-<td>Minimal zero-LLVM x64/ARM64 runtime library (<code>PerfectHashOnlineCore</code>)</td>
+<td>RawDog online runtime without LLVM</td>
 </tr>
 <tr class="odd">
 <td><code>perfecthash-online-rawdog-and-llvm-jit</code></td>
-<td>Online runtime with both RawDog JIT and LLVM MCJIT</td>
+<td>Both RawDog and LLVM MCJIT</td>
 </tr>
 <tr class="even">
 <td><code>perfecthash-online-llvm-jit</code></td>
-<td>LLVM-only online JIT runtime</td>
+<td>LLVM MCJIT only</td>
 </tr>
 </tbody>
 </table>
+</div>
+<p>Each native profile installs the same library names. Use separate environments to compare them.</p>
 </section>
-<section id="cmake-build-profiles" class="level2">
-<h2 class="anchored" data-anchor-id="cmake-build-profiles">CMake build profiles</h2>
-<p>When building from source or embedding PerfectHash via CMake <code>FetchContent</code> / <code>find_package</code>, select <code>-DPERFECTHASH_BUILD_PROFILE=&lt;profile&gt;</code> to match your deployment footprint:</p>
+<section id="sec-install-bindings" class="level2">
+<h2 class="anchored" data-anchor-id="sec-install-bindings">JavaScript and Rust</h2>
+<ul>
+<li>Run <code>npm install perfecthash</code> in your JavaScript project for the <a href="./api/wasm.html">WebAssembly SDK</a>. It can build tables in a browser or load a <code>.phwasm1</code> bundle from <code>ph wasm pack</code>. npm uses <code>next</code> for candidates, with versions such as <code>1.0.0-rc.0</code>. Try the <a href="./demo/index.html">live demo</a> without installing a package.</li>
+<li>Run <code>cargo add perfecthash</code> in your Rust crate. The <a href="./api/rust.html">Rust bindings</a> have their own version, <code>0.1.0</code> for SDK <code>1.0.0</code>. The default <code>perfecthash-sys</code> build compiles the bundled RawDog runtime. Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain.</li>
+</ul>
+</section>
+<section id="sec-install-native" class="level2">
+<h2 class="anchored" data-anchor-id="sec-install-native">Native tools and SDK</h2>
+<p>Use these installers for the <code>full</code> archive of headers, libraries, CMake files and native executables. For the Python <code>ph</code> command and <a href="./scope-and-bolt.html">Scope Studio</a>, also install <code>tpn-perfecthash</code>.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Linux and macOS</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Windows</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-fsSL</span> https://perfecthash.trent.me/install.sh <span class="kw">|</span> <span class="fu">bash</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$HOME</span><span class="st">/.local/bin:</span><span class="va">$PATH</span><span class="st">"</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="bu">command</span> <span class="at">-v</span> PerfectHashCreate</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>You need Bash, curl, tar, awk and either <code>sha256sum</code> or <code>shasum</code>. The script selects x86-64 or ARM64 and puts the SDK in <code>~/.local/share/perfecthash/&lt;version&gt;</code>. It links the tools into <code>~/.local/bin</code>. Put the <code>export PATH</code> line in your shell’s startup file to keep it on <code>PATH</code>.</p>
+<p>If the <strong>0.74.0 archive on Apple Silicon</strong> reports <code>Library not loaded: @rpath/libc++.1.dylib</code>, try the system C++ runtime for that invocation alone. Leave the rest of your shell environment unchanged.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="va">DYLD_FALLBACK_LIBRARY_PATH</span><span class="op">=</span>/usr/lib <span class="ex">PerfectHashCreate</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>To inspect the script before running it, download it separately. For a published candidate, preview the paths, then install the same version.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-fsSL</span> <span class="at">--proto</span> <span class="st">'=https'</span> <span class="at">--proto-redir</span> <span class="st">'=https'</span> <span class="dt">\</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  https://perfecthash.trent.me/install.sh <span class="at">-o</span> install.sh</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="fu">less</span> install.sh</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> install.sh <span class="at">--version</span> 1.0.0rc0 <span class="at">--dry-run</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> install.sh <span class="at">--version</span> 1.0.0rc0</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Use <code>--prefix DIR</code> to change the parent directory of the version folders. To remove just this candidate, run <code>bash install.sh --version 1.0.0rc0 --uninstall</code> with the same path settings.</p>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">irm</span> https<span class="op">://</span>perfecthash<span class="op">.</span><span class="fu">trent</span><span class="op">.</span><span class="fu">me</span><span class="op">/</span>install<span class="op">.</span><span class="fu">ps1</span> <span class="op">|</span> <span class="fu">iex</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="va">$env</span><span class="op">:</span><span class="va">Path</span> <span class="op">=</span> <span class="st">"</span><span class="va">$env</span><span class="op">:</span><span class="va">LOCALAPPDATA</span><span class="st">\PerfectHash\bin;</span><span class="va">$env</span><span class="op">:</span><span class="va">Path</span><span class="st">"</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="fu">Get-Command</span> PerfectHashCreate</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The script uses Windows <code>curl.exe</code> and selects an archive for your architecture. Check the release assets for platform availability, especially on ARM64. The Windows x86-64 archive installs under <code>%LOCALAPPDATA%\PerfectHash\&lt;version&gt;</code>. Add <code>%LOCALAPPDATA%\PerfectHash\bin</code> to your user <code>Path</code> for new shells.</p>
+<p>Windows PowerShell 5.1 can block saved <code>.ps1</code> files. To inspect the installer and select a published candidate, download the text first.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="va">$source</span> <span class="op">=</span> <span class="fu">Invoke-RestMethod</span> <span class="op">-</span>UseBasicParsing https<span class="op">://</span>perfecthash<span class="op">.</span><span class="fu">trent</span><span class="op">.</span><span class="fu">me</span><span class="op">/</span>install<span class="op">.</span><span class="fu">ps1</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="va">$source</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>After reviewing the script, if you trust it and local policy allows it, run these commands in the same session. They use the text you inspected and leave the execution policy unchanged.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="va">$install</span> <span class="op">=</span> <span class="op">[</span>scriptblock<span class="op">]::</span>Create<span class="op">(</span><span class="va">$source</span><span class="op">)</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="op">&amp;</span> <span class="va">$install</span> <span class="op">-</span>Version <span class="dv">1.0</span><span class="op">.</span>0rc0 <span class="op">-</span>DryRun</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="op">&amp;</span> <span class="va">$install</span> <span class="op">-</span>Version <span class="dv">1.0</span><span class="op">.</span>0rc0</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Use <code>-Prefix DIR</code> to choose the parent directory. Run <code>&amp; $install -Version 1.0.0rc0 -Uninstall</code> with the same path settings to remove the candidate. If scripts are restricted, download the archive and checksum directly from the <a href="https://github.com/tpn/perfecthash/releases">release assets</a>.</p>
+</div>
+</div>
+</div>
+<p>The default follows GitHub’s latest stable release. A version pin selects that tag directly. Each script checks the archive against its <code>.sha256</code> sidecar before extraction. Both files come from the same release, so use a source you trust.</p>
+<p>Keep the directory tree intact so the tools can find their libraries. The launchers expose <code>PerfectHashCreate</code>, <code>PerfectHashBulkCreate</code> and, where included, <code>PerfectHashLut6</code> and <code>PerfectHashR11</code>. Older releases can have fewer tools. To switch back, rerun the installer with the previous version and the same path settings. An existing managed copy is reused. If you share a home directory across architectures, use separate SDK and command directories for each platform. On Windows, keep the command directory at <code>&lt;prefix&gt;\bin</code> if the prefix contains non-ASCII characters.</p>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Environment variable</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PERFECTHASH_VERSION</code></td>
+<td>Release to install, for example <code>1.0.0rc0</code> or <code>v1.0.0rc0</code></td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_INSTALL_DIR</code></td>
+<td>Parent of version directories</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECTHASH_BIN_DIR</code></td>
+<td>Directory for links or Windows launchers</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_BASE_URL</code></td>
+<td>HTTPS mirror of <code>https://github.com/tpn/perfecthash/releases</code>, including the <code>latest</code> redirect and <code>download/</code> tree</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="sec-install-cmake" class="level2">
+<h2 class="anchored" data-anchor-id="sec-install-cmake">Use an installed SDK from CMake</h2>
+<p>Save this as <code>CMakeLists.txt</code> beside the <a href="./quickstart.html">quickstart’s <code>main.c</code></a>. The <code>OnlineCore</code> component selects the in-process runtime. With a pre-1.0 SDK that exports the target but lacks component discovery, omit <code>COMPONENTS OnlineCore</code> and keep the same link target.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode cmake code-with-copy"><code class="sourceCode cmake"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">cmake_minimum_required</span>(<span class="ot">VERSION</span> <span class="dt">3.20</span>)</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="kw">project</span>(lookup <span class="ot">LANGUAGES</span> <span class="ot">C</span> <span class="ot">CXX</span>)</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">find_package</span>(PerfectHash <span class="ot">CONFIG</span> <span class="ot">REQUIRED</span> <span class="ot">COMPONENTS</span> OnlineCore)</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="kw">add_executable</span>(<span class="bn">lookup</span> main.c)</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="kw">target_link_libraries</span>(<span class="bn">lookup</span> <span class="ot">PRIVATE</span> <span class="bn">PerfectHash::PerfectHashOnlineCore</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Set <code>CMAKE_PREFIX_PATH</code> to the specific installed SDK directory. For example, after installing the final 1.0.0 archive on Linux or macOS, run</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build <span class="at">-DCMAKE_PREFIX_PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$HOME</span><span class="st">/.local/share/perfecthash/1.0.0"</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build <span class="at">--config</span> Release</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>With a single-configuration generator, run <code>./build/lookup</code>. With Visual Studio, add the SDK’s versioned <code>bin</code> directory to <code>Path</code> for DLL discovery and run <code>.\build\Release\lookup.exe</code>. For source embedding, see the <a href="https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer">FetchContent consumer</a>.</p>
+</section>
+<section id="sec-install-profiles" class="level2">
+<h2 class="anchored" data-anchor-id="sec-install-profiles">CMake build profiles</h2>
+<p>From a source checkout, choose the profile when configuring the <strong>SDK</strong>. The examples use CMake 3.20+, Ninja, Python 3 and C11/C++17 compilers. RawDog emits machine code on x86-64 or ARM64. For LLVM, use LLVM 15 or newer.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
 </colgroup>
 <thead>
 <tr class="header">
 <th><code>PERFECTHASH_BUILD_PROFILE</code></th>
-<th>Exported CMake targets</th>
-<th>Best for</th>
+<th>Choose it for</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>full</code> <em>(default)</em></td>
-<td><code>PerfectHash::PerfectHash</code>, <code>PerfectHash::PerfectHashOnline</code>, <code>PerfectHash::PerfectHashOnlineCore</code>, <code>PerfectHashCreateExe</code>, <code>PerfectHashBulkCreateExe</code> (+ <code>PerfectHashCuda</code>, <code>PerfectHashLLVM</code> when enabled)</td>
-<td>Offline code generation, benchmarks, CUDA builds, and full development</td>
+<td><code>full</code> (default)</td>
+<td>Offline tools, online runtime, tests and optional CUDA or LLVM</td>
 </tr>
 <tr class="even">
 <td><code>online-rawdog-jit</code></td>
-<td><code>PerfectHash::PerfectHashOnlineCore</code></td>
-<td>Smallest embeddable C/C++17 runtime for x86-64 and ARM64 with <strong>no LLVM dependency</strong></td>
+<td>Embedding the RawDog runtime without LLVM</td>
 </tr>
 <tr class="odd">
 <td><code>online-rawdog-and-llvm-jit</code></td>
-<td><code>PerfectHash::PerfectHashOnlineCore</code>, <code>PerfectHash::PerfectHashLLVM</code>, <code>PerfectHash::PerfectHash</code></td>
-<td>Runtime A/B comparison between RawDog JIT and LLVM MCJIT</td>
+<td>Comparing RawDog and LLVM MCJIT</td>
 </tr>
 <tr class="even">
 <td><code>online-llvm-jit</code></td>
-<td><code>PerfectHash::PerfectHashOnlineCore</code>, <code>PerfectHash::PerfectHashLLVM</code>, <code>PerfectHash::PerfectHash</code></td>
-<td>LLVM-only JIT deployments</td>
+<td>LLVM MCJIT without RawDog</td>
 </tr>
 </tbody>
 </table>
+</div>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Minimal RawDog Runtime (CPU)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Full SDK (CPU + CLI Tools)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Full SDK + CUDA GPU Support</a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">Minimal RawDog runtime</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">Full CPU SDK</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-3" role="tab" aria-controls="tabset-2-3" aria-selected="false" href="">Full SDK with CUDA</a></li></ul>
 <div class="tab-content">
-<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build <span class="at">-G</span> Ninja <span class="dt">\</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>OFF <span class="dt">\</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/install"</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build <span class="at">--parallel</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-rawdog <span class="at">-G</span> Ninja <span class="dt">\</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>OFF <span class="dt">\</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/install-rawdog"</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-rawdog <span class="at">--parallel</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-rawdog</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build <span class="at">-G</span> Ninja <span class="dt">\</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>full <span class="dt">\</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_LLVM</span><span class="op">=</span>OFF <span class="dt">\</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/install"</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build <span class="at">--parallel</span></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
+<p>The test suite builds generated projects as well as the SDK. Install a C++23 toolchain and Rust with Cargo for these tests, plus Make on Unix. To build only the SDK, pass <code>-DPERFECTHASH_ENABLE_TESTS=OFF</code> when configuring and skip the <code>ctest</code> step.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build <span class="at">-G</span> Ninja <span class="dt">\</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>full <span class="dt">\</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_LLVM</span><span class="op">=</span>OFF <span class="dt">\</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/install"</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build <span class="at">--parallel</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build <span class="at">--output-on-failure</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
-<div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-cuda <span class="at">-G</span> Ninja <span class="dt">\</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>full <span class="dt">\</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_USE_CUDA</span><span class="op">=</span>ON <span class="dt">\</span></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_CUDA_ARCHITECTURES</span><span class="op">=</span>native <span class="dt">\</span></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/install-cuda"</span></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-cuda <span class="at">--parallel</span></span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-cuda</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tabset-2-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-3-tab">
+<p>With a CUDA toolkit, a visible NVIDIA GPU and CMake 3.24+ for <code>native</code>, run</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-cuda <span class="at">-G</span> Ninja <span class="dt">\</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>full <span class="dt">\</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_USE_CUDA</span><span class="op">=</span>ON <span class="dt">\</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_CUDA_ARCHITECTURES</span><span class="op">=</span>native <span class="dt">\</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/install-cuda"</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-cuda <span class="at">--parallel</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-cuda</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Check the configure log for CUDA detection before using <a href="./cuda-gpu.html"><code>Chm02</code> or device views</a>.</p>
 </div>
 </div>
 </div>
-</section>
-<section id="consuming-perfecthash-from-downstream-cmake" class="level2">
-<h2 class="anchored" data-anchor-id="consuming-perfecthash-from-downstream-cmake">Consuming PerfectHash from downstream CMake</h2>
-<p>PerfectHash supports both <code>find_package(PerfectHash CONFIG REQUIRED)</code> against an installed prefix and direct <code>FetchContent</code> consumption (when used as a subproject, <code>PERFECTHASH_ENABLE_TESTS</code> and <code>PERFECTHASH_BUILD_EXES</code> automatically default to <code>OFF</code>):</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode cmake code-with-copy"><code class="sourceCode cmake"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">cmake_minimum_required</span>(<span class="ot">VERSION</span> <span class="dt">3.20</span>)</span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="kw">project</span>(my_lookup_service <span class="ot">LANGUAGES</span> <span class="ot">C</span> <span class="ot">CXX</span>)</span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="kw">find_package</span>(PerfectHash <span class="ot">CONFIG</span> <span class="ot">REQUIRED</span>)</span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="kw">add_executable</span>(<span class="bn">my_app</span> main.cpp)</span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="kw">target_link_libraries</span>(<span class="bn">my_app</span> <span class="ot">PRIVATE</span> <span class="bn">PerfectHash::PerfectHashOnlineCore</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>See <code>examples/cmake-fetchcontent-consumer</code> for a complete dual-mode <code>FetchContent</code> + <code>find_package</code> consumer template.</p>
-</section>
-<section id="key-cmake-options" class="level2">
-<h2 class="anchored" data-anchor-id="key-cmake-options">Key CMake options</h2>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Option</th>
-<th>Default</th>
-<th>Effect</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><code>PERFECTHASH_BUILD_PROFILE</code></td>
-<td><code>full</code></td>
-<td>Selects <code>full</code>, <code>online-rawdog-jit</code>, <code>online-rawdog-and-llvm-jit</code>, or <code>online-llvm-jit</code></td>
-</tr>
-<tr class="even">
-<td><code>PERFECTHASH_USE_CUDA</code></td>
-<td><code>OFF</code></td>
-<td>Builds <code>PerfectHashCuda</code> (<code>Chm02</code> GPU solver and device <code>CompactPilot</code> builder)</td>
-</tr>
-<tr class="odd">
-<td><code>PERFECTHASH_ENABLE_RAWDOG_JIT</code></td>
-<td><code>ON</code></td>
-<td>Enables RawDog native machine-code JIT on x86-64 and ARM64</td>
-</tr>
-<tr class="even">
-<td><code>PERFECTHASH_ENABLE_LLVM</code></td>
-<td><code>ON</code></td>
-<td>Enables LLVM MCJIT backend if an LLVM installation is detected</td>
-</tr>
-<tr class="odd">
-<td><code>PERFECTHASH_ENABLE_NATIVE_ARCH</code></td>
-<td><code>ON</code></td>
-<td>Enables <code>-march=native</code> when no explicit target CPU flag is supplied</td>
-</tr>
-<tr class="even">
-<td><code>PERFECTHASH_BUILD_EXES</code></td>
-<td><code>ON</code> (top-level)</td>
-<td>Builds <code>PerfectHashCreate</code> and <code>PerfectHashBulkCreate</code></td>
-</tr>
-<tr class="odd">
-<td><code>PERFECTHASH_ENABLE_PGO_GENERATE</code> / <code>USE</code></td>
-<td><code>OFF</code></td>
-<td>Two-stage Profile-Guided Optimization builds acrossClang, GCC, and MSVC</td>
-</tr>
-</tbody>
-</table>
+<p>Set <code>PERFECTHASH_ENABLE_NATIVE_ARCH=OFF</code> when building for other CPUs. <code>PERFECTHASH_ENABLE_LLVM</code> controls LLVM detection in a full build, and <code>PERFECTHASH_BUILD_EXES</code> controls native tools. For test and profiling settings, see the <a href="./dev/testing-and-release.html">developer guide</a>.</p>
+<p>For an editable Python checkout, build a local native prefix and point the Python package at it.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./scripts/install-python-native-prefix.sh</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PERFECTHASH_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/.perfecthash-prefix"</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="fu">env</span> <span class="at">-u</span> PYTHONPATH uv sync</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph <span class="at">--version</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>

@@ -23,6 +23,41 @@ ul.task-list li input[type="checkbox"] {
   margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
   vertical-align: middle;
 }
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
 </style>
 
 
@@ -474,21 +509,15 @@ ul.task-list li input[type="checkbox"] {
   <ul>
   <li><a href="#when-when-not-to-use-perfecthash" id="toc-when-when-not-to-use-perfecthash" class="nav-link active" data-scroll-target="#when-when-not-to-use-perfecthash">When &amp; When Not to Use PerfectHash</a>
   <ul class="collapse">
-  <li><a href="#sec-when-to-use" id="toc-sec-when-to-use" class="nav-link" data-scroll-target="#sec-when-to-use">When to Use PerfectHash (Beats or Matches SOTA)</a>
+  <li><a href="#sec-when-to-use" id="toc-sec-when-to-use" class="nav-link" data-scroll-target="#sec-when-to-use">When to use PerfectHash</a>
   <ul class="collapse">
-  <li><a href="#sota-wins-competitive-frontier-matrix" id="toc-sota-wins-competitive-frontier-matrix" class="nav-link" data-scroll-target="#sota-wins-competitive-frontier-matrix">SOTA Wins &amp; Competitive Frontier Matrix</a></li>
-  <li><a href="#seven-architectural-mechanisms-behind-these-wins" id="toc-seven-architectural-mechanisms-behind-these-wins" class="nav-link" data-scroll-target="#seven-architectural-mechanisms-behind-these-wins">Seven architectural mechanisms behind these wins</a></li>
+  <li><a href="#choosing-a-chm-layout" id="toc-choosing-a-chm-layout" class="nav-link" data-scroll-target="#choosing-a-chm-layout">Choosing a CHM layout</a></li>
+  <li><a href="#independent-queries-and-dependent-queries" id="toc-independent-queries-and-dependent-queries" class="nav-link" data-scroll-target="#independent-queries-and-dependent-queries">Independent queries and dependent queries</a></li>
+  <li><a href="#building-and-probing-on-the-gpu" id="toc-building-and-probing-on-the-gpu" class="nav-link" data-scroll-target="#building-and-probing-on-the-gpu">Building and probing on the GPU</a></li>
   </ul></li>
-  <li><a href="#sec-when-not-to-use" id="toc-sec-when-not-to-use" class="nav-link" data-scroll-target="#sec-when-not-to-use">When <em>Not</em> to Use PerfectHash (Where Other SOTA Wins)</a>
-  <ul class="collapse">
-  <li><a href="#quick-stop-check-first-exit-ramp-matrix" id="toc-quick-stop-check-first-exit-ramp-matrix" class="nav-link" data-scroll-target="#quick-stop-check-first-exit-ramp-matrix">Quick “Stop / Check First” Exit-Ramp Matrix</a></li>
-  <li><a href="#the-build-vs-probe-amortization-rule-k" id="toc-the-build-vs-probe-amortization-rule-k" class="nav-link" data-scroll-target="#the-build-vs-probe-amortization-rule-k">1. The Build-vs-Probe Amortization Rule (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mo>*</mo></msup><annotation encoding="application/x-tex">K^*</annotation></semantics></math>)</a></li>
-  <li><a href="#dense-integer-domains-closed-form-formulas" id="toc-dense-integer-domains-closed-form-formulas" class="nav-link" data-scroll-target="#dense-integer-domains-closed-form-formulas">2. Dense Integer Domains &amp; Closed-Form Formulas</a></li>
-  <li><a href="#miss-heavy-lookups-cache-unconstrained-open-addressing" id="toc-miss-heavy-lookups-cache-unconstrained-open-addressing" class="nav-link" data-scroll-target="#miss-heavy-lookups-cache-unconstrained-open-addressing">3. Miss-Heavy Lookups &amp; Cache-Unconstrained Open Addressing</a></li>
-  <li><a href="#structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers" id="toc-structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers" class="nav-link" data-scroll-target="#structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers">4. Structural Keys: Hierarchical Prefixes, 3D Space, and Biological <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mers</a></li>
-  <li><a href="#cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic" id="toc-cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic" class="nav-link" data-scroll-target="#cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic">5. CPU-Only MPHF Trade-Offs (<code>PtrHash</code>, <code>PTHash</code>, <code>SIMDRecSplit</code>, <code>PHOBIC</code>)</a></li>
-  <li><a href="#sec-when-to-use-cpu-aes" id="toc-sec-when-to-use-cpu-aes" class="nav-link" data-scroll-target="#sec-when-to-use-cpu-aes">6. Portable Projection vs.&nbsp;CPU-Only Hardware AES (<code>PILOT_AES</code> &amp; <code>PH_STRING_CREATE_FLAG_AES</code>)</a></li>
-  </ul></li>
+  <li><a href="#sec-when-not-to-use" id="toc-sec-when-not-to-use" class="nav-link" data-scroll-target="#sec-when-not-to-use">When to use something else</a></li>
+  <li><a href="#sec-when-to-use-breakeven" id="toc-sec-when-to-use-breakeven" class="nav-link" data-scroll-target="#sec-when-to-use-breakeven">How many passes pay for a build?</a></li>
+  <li><a href="#sec-when-to-use-cpu-aes" id="toc-sec-when-to-use-cpu-aes" class="nav-link" data-scroll-target="#sec-when-to-use-cpu-aes">When to enable CPU hardware AES</a></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -506,294 +535,227 @@ ul.task-list li input[type="checkbox"] {
 
 <section id="when-when-not-to-use-perfecthash" class="level1">
 <h1>When &amp; When Not to Use PerfectHash</h1>
-<p>Perfect hashing trades <strong>upfront static construction work</strong> over a known set of distinct keys <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math> for <strong>collision-free, branch-free <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math> lookups and dense <code>[0, N)</code> indexing</strong>. Understanding both sides of that trade-off—where PerfectHash <strong>beats or matches state-of-the-art (SOTA) alternatives</strong>, and where another data structure is the better engineering choice—lets you pick the right tool before writing any integration code.</p>
-<div class="callout callout-style-default callout-tip callout-titled">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Interactive Fit Check &amp; Glossary
-</div>
-</div>
-<div class="callout-body-container callout-body">
-<ul>
-<li>Both the <a href="./advisor.html">Interactive Configuration Advisor</a> and <code>ph advise --format json</code> evaluate these boundaries in Step 1 (<code>--workload-fit</code>) and emit <code>fit_verdict</code> (<code>"recommended"</code>, <code>"caution"</code>, or <code>"prefer-alternative"</code>) alongside structured <code>better_alternatives</code>.</li>
-<li>New to terms like <strong><code>K*</code></strong> (break-even pass count), <strong><code>bpk</code></strong> (bits per key), <strong><code>II = 1</code></strong>, <strong>order-preserving vs.&nbsp;<code>Perm[]</code></strong>, or <strong>SwissTable <code>H2</code> tags</strong>? See the <strong><a href="./glossary.html">Glossary &amp; Notation</a></strong> reference.</li>
-</ul>
-</div>
-</div>
-<hr>
+<p>Start with two questions. <strong>Can the set of keys stay fixed between builds?</strong> And <strong>how many times will you query it?</strong> A price can change in an array without changing the index. Adding a product to the catalog requires a new index.</p>
+<p>Use the <a href="./advisor.html">configuration advisor</a> or run the same fit check in a terminal.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--workload-fit</span> static-reused <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Look at <code>fit_verdict</code> first. For <code>caution</code> or <code>prefer-alternative</code>, compare the suggestions in <code>better_alternatives</code> with your current implementation.</p>
 <section id="sec-when-to-use" class="level2">
-<h2 class="anchored" data-anchor-id="sec-when-to-use">When to Use PerfectHash (Beats or Matches SOTA)</h2>
-<p>Reach for PerfectHash when your key set is <strong>immutable (or rebuilt in discrete epochs/batches)</strong> and your workload benefits from zero-collision lookup latency, caller-prescribed <code>[0, N)</code> ordinals, zero-toolchain runtime JIT, ~2.68 bits/key GPU shared-memory residency, or zero-build <code>mmap</code> cold starts.</p>
-<section id="sota-wins-competitive-frontier-matrix" class="level3">
-<h3 class="anchored" data-anchor-id="sota-wins-competitive-frontier-matrix">SOTA Wins &amp; Competitive Frontier Matrix</h3>
+<h2 class="anchored" data-anchor-id="sec-when-to-use">When to use PerfectHash</h2>
+<p>For a fixed set of distinct keys, decide what the result must mean. A <strong>slot</strong> identifies a position in an array. An <strong>exact lookup</strong> must also reject a key outside the set. A perfect hash alone guarantees unique slots only for keys it was built with.</p>
 <table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
 <thead>
 <tr class="header">
-<th>Workload &amp; key regime</th>
-<th>PerfectHash mode</th>
-<th>Measured result vs.&nbsp;SOTA baselines</th>
-<th>Why PerfectHash wins or competes</th>
+<th>Requirement</th>
+<th>Starting point</th>
+<th>Cost to consider</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td><strong>Order-preserving L1–L3 scalar &amp; SIMD ID lookup</strong> (<code>&lt;= 2M</code> static 32/64-bit keys)</td>
-<td><code>Chm01</code> (<code>--UseFastRange</code> / <code>And</code>) via AOT C/C++17/Rust or <code>RawDog</code> JIT</td>
-<td><strong><code>0.42–0.67 ns/key</code></strong> (<code>1.5–2.4 Gkeys/s</code>) across x86-64 &amp; ARM64 vs.&nbsp;<code>2.0–4.4 ns/key</code> (<code>Othello</code>, <code>VFunc</code>, <code>PHunc</code>, <code>PtrHash + Perm[]</code>) and <code>2.8–3.8 ns/key</code> (<code>absl::flat_hash_map</code>)</td>
-<td>Maps keys <strong>directly</strong> to caller-prescribed <code>[0, N)</code> IDs in 2 independent loads with zero branches and <strong>no secondary <code>Perm[]</code> indirection array</strong></td>
+<td>Keep existing row numbers</td>
+<td><a href="./algorithms.html"><code>Chm01</code> on CPU or <code>Chm02</code> on CUDA</a>. Use <code>preserve_order=True</code> for input positions in Python.</td>
+<td>Two independent vertex loads. No separate permutation array.</td>
 </tr>
 <tr class="even">
-<td><strong>In-process runtime native codegen without LLVM/compiler</strong></td>
-<td><code>PerfectHashOnlineJit.h</code> (<code>RawDog</code> x86-64 AVX2/AVX-512 &amp; ARM64 NEON/SVE2)</td>
-<td><strong><code>18–58 µs</code> warm (<code>&lt; 100 µs</code> interleaved)</strong> JIT compile (<strong>24×–154× faster</strong> than LLVM MCJIT, <strong>4,000×+ faster</strong> than invoking <code>cc</code>); beats <code>absl::flat_hash_map</code> on ECS transitions (<code>15.3</code> vs.&nbsp;<code>25.0 ns</code>) and SQLite sparse joins (<strong>3.14×</strong> faster than B-tree)</td>
-<td>Bakes table pointers, seeds, and masks as machine-code immediates in <code>&lt; 100 µs</code> with zero external compiler dependencies</td>
+<td>Assign any unique slot in <code>[0, N)</code></td>
+<td><a href="./algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">CompactPilot</a>. Arrange payloads after construction.</td>
+<td>About 2.65–2.68 bits/key for a large index, plus payloads and any verification data.</td>
 </tr>
 <tr class="odd">
-<td><strong>GPU-native MPHF construction &amp; SMEM-resident kernel joins / LLM routing</strong></td>
-<td><code>PhOnlineJitCreateTableFromDeviceKeys*Ex</code> + <code>PerfectHashCudaDeviceView.cuh</code> (<code>CompactPilot</code>)</td>
-<td>Builds 50M 64-bit keys at <strong><code>430–948 Mkeys/s</code></strong> (<strong>5.0×</strong> vs.&nbsp;Vulkan <code>PHOBIC-GPU</code>, <strong>2.2×–7.6×</strong> vs.&nbsp;32–64T <code>PtrHash</code>, <strong>8×–12.9×</strong> vs.&nbsp;<code>GpuRecSplit</code>); <strong>1.54×–1.88×</strong> faster probes than <code>cuco::static_map</code> on 24M joins &amp; SMEM BPE ranks; <strong>1.49×</strong> faster on 250M NVLink-C2C FP8 <em>Engram</em> tables (saving <code>1.5 GB</code> HBM)</td>
-<td>~<code>2.67 bits/key</code> packs 32K–400K-key indexes inside per-block CUDA shared memory (or L2), eliminating uncoalesced HBM probing</td>
+<td>Accept arbitrary queries</td>
+<td><a href="./checked-lookups.html">Exact lookup</a>, such as <code>lookup_exact_many()</code> in Python.</td>
+<td>Keep enough information to check the original key. A projected 128-bit key can alias a member.</td>
 </tr>
 <tr class="even">
-<td><strong>Zero-build persistent columnar sidecars &amp; resident <code>dlsym</code> ELF lookup</strong></td>
-<td>Serialized <code>CompactPilot + OrderedKeys</code> via <code>mmap</code>; <code>.ph.hash</code> (<code>PhString</code>)</td>
-<td><strong>4.02×</strong> faster one-shot (<code>K = 1</code>) warm-cache CPU Parquet/Arrow dictionary lookup (<code>9.99</code> vs.&nbsp;<code>40.15 ms</code> at 1M keys) and wins <code>9/10</code> one-shot GPU streams vs.&nbsp;<code>cuco</code>; <strong>1.36×</strong> faster resident late-scope 150-DSO C++ symbol lookup vs.&nbsp;<code>.gnu.hash</code> (<code>434</code> vs.&nbsp;<code>590 ns</code>)</td>
-<td>Writers pay construction once; readers <code>mmap</code> and query immediately with <strong><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext mathvariant="normal">build, reader</mtext></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">T_{\text{build, reader}} = 0</annotation></semantics></math></strong></td>
+<td>Ship a fixed table with a binary</td>
+<td><a href="./offline-codegen.html">Generate code</a> with <code>ph create</code>.</td>
+<td>Rebuild the generated source when the set changes.</td>
 </tr>
 <tr class="odd">
-<td><strong>Static byte-string &amp; flat prefix dictionaries</strong></td>
-<td><code>PhString</code> / <code>PhPrefix</code> (16 KiB <code>PrefixRoots</code> length bitmap + shared <code>Chm01</code>)</td>
-<td><strong>2.78×–3.20× faster</strong> than Rust <code>ZeroTrie</code> on 95%-miss 250K-prefix scans (<code>38.2</code> vs.&nbsp;<code>106.1 ns/query</code> on Zen 4, <code>31.7</code> vs.&nbsp;<code>101.4 ns</code> on Arm GB10, hit <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mn>13</mn></mrow><annotation encoding="application/x-tex">K^* = 13</annotation></semantics></math>); <strong>3.0×–3.4× faster</strong> shuffled table lookup than C++ <code>libphonenumber</code> <code>std::map</code></td>
-<td>16 KiB length/byte-pair bitmask skips the shared <code>Chm01</code> graph on <code>&gt;50%</code> of misses before probing surviving lengths (for end-to-end BPE tokenization, regex pre-splitting + pair merges dominate, so multi-threaded Rust <code>tiktoken</code> remains faster overall)</td>
+<td>Construct tables inside a process</td>
+<td><a href="./online-jit.html">RawDog JIT</a> on x86-64 or ARM64.</td>
+<td>Allow executable memory. <a href="./faqs.html#faq-what-is-rawdog-jit">Warm compilation</a> took 18–58 µs in the SQLite study, separate from solving.</td>
 </tr>
 <tr class="even">
-<td><strong>128-bit cooked GUIDs/PSOs, <code>/128</code> host tables, L3-tight HFT &amp; FPGA RTL</strong></td>
-<td><code>PhDownsizeKeys128</code>, packed <code>CompactPilot</code>, and 2-bank SystemVerilog <code>router.sv</code></td>
-<td><strong>1.42× faster</strong> &amp; <strong>2.06× smaller</strong> than <code>absl::flat_hash_map + XXH3</code> on 5M <code>/128</code> IPv6 host hits (<code>54.4</code> vs.&nbsp;<code>38.3 Mq/s</code>, <code>101.7</code> vs.&nbsp;<code>209.7 MB</code>); <strong>4.1× smaller</strong> HFT options book than Robin Hood (<code>23.4</code> vs.&nbsp;<code>96.0 MiB</code>); deterministic <code>II = 1</code>, 5-cycle FPGA pipeline</td>
-<td>Injective <code>PEXT</code>/SVE2/fold projection avoids 128-bit hash chains; ~<code>2.68 bpk</code> prevents L3 cache spills; CHM maps cleanly to dual-port BRAM</td>
+<td>Match byte strings or prefixes</td>
+<td><a href="./strings-and-prefixes.html"><code>PhString</code> or <code>PhPrefix</code></a> for exact names, URL paths or tokens.</td>
+<td>Compare hit-heavy and miss-heavy traffic, and include any tokenization work.</td>
 </tr>
 <tr class="odd">
-<td><strong>50M–500M arbitrary 64-bit integer dictionaries &amp; sparse FEM assembly</strong></td>
-<td><code>CompactPilot</code> (<code>DEEP_PREFETCH_BATCH</code> <code>D32</code> on CPU; <code>DeviceView</code> on GPU)</td>
-<td>Sparse FEM CSR assembly pays back in <strong><code>K* = 2–3</code> passes</strong>; GPU 500M 64-bit probes hit <strong><code>3.30 Gq/s</code> vs.&nbsp;<code>cuco</code> <code>2.41 Gq/s</code> (1.37×)</strong>; CPU <code>D32</code> (<code>9.8–11.0 ns/key</code> at 50M, <code>591–624 Mq/s</code> 64T at 500M) <strong>ties Rust <code>PtrHash 1.1.0</code></strong> (<code>~9.2–12.4 ns/key</code>) and beats <code>PTHash</code> by <strong>4.5×</strong></td>
-<td>Two-stage 32-ahead software prefetching hides both pilot L3 and verification DRAM latency, while sharing one format across C, C++, Python, and CUDA</td>
+<td>Reopen an immutable dictionary</td>
+<td><a href="./api/c-dict-and-string.html"><code>PhDict</code></a> or a <a href="./examples-hpc-systems.html">memory-mapped sidecar</a>.</td>
+<td>The writer can pay the construction cost once. Readers still pay for mapping and page faults.</td>
 </tr>
 </tbody>
 </table>
+<section id="choosing-a-chm-layout" class="level3">
+<h3 class="anchored" data-anchor-id="choosing-a-chm-layout">Choosing a CHM layout</h3>
+<p>For general 32-bit CHM tables, start with <strong><code>XorShiftMultiplyRX</code> and <code>FastRange</code></strong>. These are the 1.0 defaults for <code>ph create</code>, Python <code>build_table()</code> and Rust’s CHM builder. The low-level C interface keeps zero flags as the classic power-of-two layout on a fresh context.</p>
+<p>FastRange puts each endpoint in a different bank, which lets key zero participate. It also reduces rounding overhead. With 65,537 keys, the <a href="./algorithms.html">generated C index</a> takes about 538 KiB with FastRange and 1,024 KiB with classic sizing.</p>
+<p>A smaller graph can take more attempts to solve. In the <a href="./hash-functions.html"><code>msedge</code> study</a> of 283,263 keys, <code>XorShiftMultiplyRX</code> solved 58.10% of attempts with classic sizing and 25.25% with symmetric FastRange. These percentages measure construction success per attempt. Time your lookups separately.</p>
+<p>For a small, latency-sensitive table of nonzero keys, compare <code>--no-fast-range</code> (<code>fast_range=False</code> in Python). Use <code>--bipartite</code> for power-of-two banks when zero can occur. LLVM JIT requires classic CHM. <a href="./key-widths.html#sec-native-offline">Native 64-bit offline CHM</a> requires <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code>. CompactPilot uses its own mapping and accepts full-width 64-bit keys.</p>
 </section>
-<section id="seven-architectural-mechanisms-behind-these-wins" class="level3">
-<h3 class="anchored" data-anchor-id="seven-architectural-mechanisms-behind-these-wins">Seven architectural mechanisms behind these wins</h3>
-<ol type="1">
-<li><strong>Direct caller-prescribed <code>[0, N)</code> mapping without <code>Perm[]</code> (<code>Chm01</code> / <code>Chm02</code>)</strong>: Standard minimal perfect hash functions (<code>PtrHash</code>, <code>PTHash</code>, <code>RecSplit</code>, <code>BBHash</code>) assign keys to an <em>arbitrary</em> permutation of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0, N)</annotation></semantics></math>; if your caller needs a specific row ID or enum value (order-preserving rank or static dispatch ID), those MPHFs require a second <code>uint32_t Perm[slot]</code> memory load (<code>+32 bits/key</code> and a dependent cache miss). <code>Chm01</code> solves <code>Assigned[v1] + Assigned[v2]</code> directly for your target IDs in one pass—winning both L1/L2 batch throughput (<code>0.42–0.67 ns/key</code>) and 50M-key dependent pointer-chasing latency (<code>149.9 ns/step</code> vs.&nbsp;<code>170–230 ns</code> across <code>VFunc</code>, <code>PHunc</code>, and <code>PtrHash + Perm</code>; see <a href="./algorithms.html">Algorithms &amp; Table Layouts</a>).</li>
-<li><strong>Microsecond zero-LLVM runtime specialization (<code>RawDog</code> JIT)</strong>: Whenever dimension tables, ECS archetypes, or routing snapshots are discovered at runtime, <code>RawDog</code> compiles dedicated SIMD gather and prefetch machine code in tens of microseconds (<a href="./online-jit.html">Online Runtime &amp; JIT</a>), avoiding both interpreter/indirect-call overhead and multi-millisecond LLVM JIT startup.</li>
-<li><strong>Cache-tier compression on GPU and CPU (<code>CompactPilot</code>)</strong>: Shrinking an index to ~<code>2.68 bits/key</code> moves 32K–400K-key tables from GPU HBM into per-block CUDA shared memory (<code>PerfectHashCudaDeviceView.cuh</code> in <a href="./cuda-gpu.html">CUDA GPU Solving &amp; Lookup</a>) and moves multi-million-key CPU indexes from main DRAM into L2/L3 cache.</li>
-<li><strong>Build-once, <code>mmap</code>-anywhere persistence</strong>: Serializing the <code>CompactPilot</code> image beside an immutable Parquet/Arrow file or shared library eliminates runtime construction completely (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">K^* = 1</annotation></semantics></math>; see <a href="./examples-hpc-systems.html">HPC, Game Engines &amp; Mmap</a>).</li>
-<li><strong>L1-resident root/length bitmasks + SIMD byte extraction (<code>PhString</code> / <code>PhPrefix</code>)</strong>: A 16 KiB 2-byte prefix/length bitmap rejects non-matching byte slices in L1 cache before probing length-bucketed MPHFs (<a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a>), avoiding pointer-chasing radix tries.</li>
-<li><strong>Hardware-friendly 128-bit projection &amp; dual-port BRAM mapping (<code>PhDownsizeKeys128</code> &amp; RTL)</strong>: Injective <code>PEXT</code> / SVE2 / seeded-fold projections compress 128-bit keys to 32 or 64 bits (<a href="./key-widths.html">Key Widths &amp; Downsizing</a>), while 2-bank bipartite CHM maps directly onto single-cycle FPGA DSP multipliers and dual-port BRAMs (<a href="./examples-net-hft.html">Networking, HFT &amp; FPGA RTL</a>).</li>
-<li><strong>Two-stage 32-ahead software prefetching (<code>DEEP_PREFETCH_BATCH</code>)</strong>: Pipelining pilot loads (<code>+32</code> ahead) and verification key loads (<code>+16</code> ahead) overlaps L3 and DRAM latency on 50M–500M checked 64-bit integer streams (<a href="./checked-lookups.html">Exact Membership</a>).</li>
-</ol>
-<hr>
+<section id="independent-queries-and-dependent-queries" class="level3">
+<h3 class="anchored" data-anchor-id="independent-queries-and-dependent-queries">Independent queries and dependent queries</h3>
+<p>Suppose a query returns the ID of the next record to look up. Each step waits for the preceding result. A batch of unrelated queries can overlap those loads, giving a different answer to the same performance question.</p>
+<p>The <a href="./benchmarks/index.html">benchmark explorer</a> reports seven-pass medians for 100,000 distinct 32-bit keys on one pinned core. These are RawDog SIMD <code>Chm01</code> results for caller-chosen IDs, with known members.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Processor</th>
+<th style="text-align: right;">Batch (ns/key)</th>
+<th style="text-align: right;">Dependent chain (ns/step)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>AMD Threadripper PRO 7975WX</td>
+<td style="text-align: right;">0.993</td>
+<td style="text-align: right;">17.865</td>
+</tr>
+<tr class="even">
+<td>Intel Xeon Platinum 8570</td>
+<td style="text-align: right;">0.988</td>
+<td style="text-align: right;">14.557</td>
+</tr>
+<tr class="odd">
+<td>Arm Cortex-X925</td>
+<td style="text-align: right;">0.871</td>
+<td style="text-align: right;">12.395</td>
+</tr>
+</tbody>
+</table>
+<p>At 50 million 32-bit keys on Zen 4, PtrHash plus a permutation array took 9.45 ns/key in a batch, ahead of <code>Chm01</code> at 10.04. A dependent chain reversed that result. PtrHash had to read each row number after computing the slot, taking 230.27 ns/step. CHM issued both vertex reads together and returned the row directly in 149.85 ns/step.</p>
+<p>For exact matches on 50 million 64-bit keys, the same study reports 10.2 ns/key for batched CompactPilot D32 on Zen 4 and 28.4 ns/key for <code>absl::flat_hash_map</code>. D32 overlaps pilot and verification reads across a stream of keys. It needs a batch long enough to look 32 keys ahead.</p>
+</section>
+<section id="building-and-probing-on-the-gpu" class="level3">
+<h3 class="anchored" data-anchor-id="building-and-probing-on-the-gpu">Building and probing on the GPU</h3>
+<p>In the <a href="https://github.com/tpn/perfecthash/pull/149">CUDA construction study</a>, CompactPilot built an index for 50 million keys in <strong>81.72–100.22 ms on RTX 5080</strong> and <strong>52.45–68.52 ms on B300</strong>. These are warm medians for 32-bit and 64-bit keys in host and device buffers. They include temporary workspace and transfers. The index used about 2.67 bits/key. Adding the optional slot-to-row array costs another four bytes per key. See the <a href="./blog/perfecthash-1-0/index.html#cuda">release article</a> for the timing boundaries and the <a href="./benchmarks/index.html">benchmark browser</a> for separate comparisons with PHOBIC-GPU and GpuRecSplit.</p>
+<p>For a <a href="./examples-databases.html">GPU join</a>, include the cost of moving columns and preparing verification keys. A <a href="./cuda-gpu.html">device view</a> lets a kernel consume the table in place. If you stage pilots in shared memory, count those bytes against the rest of the kernel’s per-block budget. In the columnar join study, the crossover with <code>cuco::static_map</code> ranged from about 24 to 800 passes as the workload changed.</p>
 </section>
 </section>
 <section id="sec-when-not-to-use" class="level2">
-<h2 class="anchored" data-anchor-id="sec-when-not-to-use">When <em>Not</em> to Use PerfectHash (Where Other SOTA Wins)</h2>
-<p>PerfectHash is the <strong>wrong tool</strong> when keys mutate incrementally, already form a dense <code>[min, max]</code> integer range, run only once without persistence, or possess hierarchical/spatial/overlap structure that hashing deliberately destroys.</p>
-<section id="quick-stop-check-first-exit-ramp-matrix" class="level3">
-<h3 class="anchored" data-anchor-id="quick-stop-check-first-exit-ramp-matrix">Quick “Stop / Check First” Exit-Ramp Matrix</h3>
+<h2 class="anchored" data-anchor-id="sec-when-not-to-use">When to use something else</h2>
 <table class="caption-top table">
 <colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
 </colgroup>
 <thead>
 <tr class="header">
-<th>Workload regime</th>
-<th>Why PerfectHash is suboptimal</th>
-<th>Measured gap in PerfectHash benchmarks</th>
-<th>Recommended SOTA alternative</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><strong>Mutable key sets</strong> (runtime inserts, deletes, churn)</td>
-<td>CHM and <code>CompactPilot</code> solve over a fixed set <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math>; adding one key requires re-solving</td>
-<td>Incremental insert is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math> rebuild vs.&nbsp;<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math> amortized open addressing</td>
-<td><strong>SwissTable</strong> (<code>absl::flat_hash_map</code>, Rust <code>hashbrown</code>), <code>ankerl::unordered_dense</code>, or GPU <code>cuco::dynamic_map</code></td>
-</tr>
-<tr class="even">
-<td><strong>Dense <code>[min, max]</code> or closed-form stride IDs</strong></td>
-<td>Hash mixing and vertex/pilot loads are pure overhead when <code>key - min</code> or bit-shift arithmetic maps directly to <code>[0, N)</code></td>
-<td>Closed-form formula ran <strong>6.4× faster</strong> than GPU <code>CompactPilot</code> on 60M probes (<code>0.84</code> vs.&nbsp;<code>5.40 ms</code>); dense array beat PH on both build and probe in SQLite &amp; DuckDB</td>
-<td><strong>Direct-addressed array + presence bitmap</strong> (<code>key - min</code>) or closed-form bit/stride arithmetic</td>
-</tr>
-<tr class="odd">
-<td><strong>One-shot / low-reuse dynamic queries (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>&lt;</mo><msup><mi>K</mi><mo>*</mo></msup></mrow><annotation encoding="application/x-tex">K &lt; K^*</annotation></semantics></math>)</strong></td>
-<td>Acyclic graph peeling or pilot search costs <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mo>×</mo><mtext mathvariant="normal">–</mtext><mn>500</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">10\times\text{--}500\times</annotation></semantics></math> more upfront than open-addressed insertion</td>
-<td>One-shot CPU DuckDB <code>100K</code> sparse join lost (<code>478</code> vs.&nbsp;<code>244 ms</code>); GPU <code>cuco::static_map</code> builds 1.5M keys in <code>&lt; 1 ms</code> and leads below <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>≈</mo><mn>24</mn><mtext mathvariant="normal">–</mtext><mn>800</mn></mrow><annotation encoding="application/x-tex">K^* \approx 24\text{--}800</annotation></semantics></math> passes</td>
-<td><strong>Stock vectorized hash join</strong> / <code>absl::flat_hash_map</code> (CPU), <strong><code>cuco::static_map</code></strong> (GPU), or pre-built <strong>zero-copy <code>mmap</code></strong></td>
-</tr>
-<tr class="even">
-<td><strong>Cold process-startup ELF relocation (<code>ld.so</code> <code>execve</code>)</strong></td>
-<td>Single-pass symbol lookup hits early DSOs before <code>.ph.hash</code> setup/binary-search hops pay back</td>
-<td><code>.gnu.hash</code> won <strong>8/8</strong> early-owner (DSO #1) trials (<code>2</code> memory ops vs.&nbsp;<code>4–6</code>) and edged cold <code>Pass 0</code> (<code>838</code> vs.&nbsp;<code>851 ns</code>)</td>
-<td><strong><code>.gnu.hash</code></strong> for one-shot <code>execve</code> startup (reserve <code>.ph.hash</code> for repeated resident <code>dlsym</code> / plugin late-scope lookups)</td>
-</tr>
-<tr class="odd">
-<td><strong>Miss-heavy unbatched probes &amp; abundant-RAM dependent p99</strong></td>
-<td>Checked <code>CompactPilot</code> does 2 serial loads (<code>Pilots[b]</code> <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>→</mo><annotation encoding="application/x-tex">\to</annotation></semantics></math> <code>OrderedKeys[slot]</code>); SIMD open addressing rejects misses in 1 load</td>
-<td><code>absl::flat_hash_map + XXH3</code> won 100%-miss 104-bit flows by <strong>2.03×</strong> (<code>182.9</code> vs.&nbsp;<code>89.9 Mq/s</code>); low-load (<code>0.24</code>) Robin Hood beat <code>CompactPilot</code> on dependent p99 (<code>46.7</code> vs.&nbsp;<code>65.6 ns</code>) when 96 MiB fit in cache</td>
-<td><strong>SwissTable (<code>absl::flat_hash_map</code>)</strong> (<code>H2</code> 1-byte SIMD tag) or <strong>low-load Robin Hood</strong> when RAM/L3 is unconstrained</td>
-</tr>
-<tr class="even">
-<td><strong>Hierarchical CIDR / IP Longest-Prefix Match (LPM)</strong></td>
-<td>Probing candidate prefix lengths ignores prefix nesting across <code>/8..128</code> ancestors</td>
-<td>An <strong>8-4-4 multibit trie</strong> beat <code>PhPrefix</code> on RouteViews IPv6 LPM by <strong>6.6×</strong> (<code>39.3</code> vs.&nbsp;<code>5.94 Mq/s</code>) in smaller RAM (<code>8.86</code> vs.&nbsp;<code>13.75 MB</code>)</td>
-<td><strong><code>DIR-24-8</code></strong> (IPv4), <strong>8-4-4 / POPCNT multibit tries</strong> (Poptrie, DXR, ART), or hardware TCAM</td>
-</tr>
-<tr class="odd">
-<td><strong>3D spatially coherent voxel grids &amp; GPU ray marching</strong></td>
-<td>Hashing deliberately scatters adjacent <code>(x, y, z)</code> cells across random cache sectors, breaking GPU warp ray-coalescing</td>
-<td>On <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>4096</mn><mn>3</mn></msup><annotation encoding="application/x-tex">4096^3</annotation></semantics></math> ray marching (<code>98.4%</code> empty space), a <strong>3-level sparse Morton radix tree</strong> with the same <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>8</mn><mn>3</mn></msup><annotation encoding="application/x-tex">8^3</annotation></semantics></math> occupancy mask beat <code>Chm01 + mask</code> by up to <strong>3.86×</strong> (<code>51.2</code> vs.&nbsp;<code>197.6 µs</code> on RTX A6000)</td>
-<td><strong>NanoVDB / OpenVDB</strong> or <strong>sparse brick Morton octrees / radix trees</strong></td>
-</tr>
-<tr class="even">
-<td><strong>Overlapping biological de Bruijn <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer sets</strong></td>
-<td>Checked 64-bit <code>CompactPilot</code> treats keys as arbitrary independent integers (<code>~66.7+ bits/key</code> with verification keys)</td>
-<td>Spectrum-preserving string sets exploit <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(k-1)</annotation></semantics></math>-base overlaps to achieve exact lookup in <strong>4–12 bits/<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer</strong> (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mo>×</mo><mtext mathvariant="normal">–</mtext><mn>25</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">10\times\text{--}25\times</annotation></semantics></math> smaller)</td>
-<td><strong><code>SSHash</code></strong>, <strong><code>Fulgor</code></strong>, or <strong><code>SBWT</code></strong> for contiguous genomic <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer spectra</td>
-</tr>
-<tr class="odd">
-<td><strong>Approximate boolean membership only (no <code>[0, N)</code> slot)</strong></td>
-<td>Exact MPHF verification stores full-width 32/64/128-bit <code>OrderedKeys</code> (<code>32–128 bits/key</code>)</td>
-<td>Probabilistic static filters answer <code>probably_contains(k)</code> without key storage in <strong>~9–10 bits/key</strong> total</td>
-<td><strong>Binary Fuse filters</strong> (Graf &amp; Lemire), <strong>Xor filters</strong>, or <strong>Ribbon filters</strong></td>
-</tr>
-<tr class="even">
-<td><strong>Range queries (<code>lower_bound</code>, <code>[lo, hi]</code>) or duplicate build keys</strong></td>
-<td>MPHFs require distinct build keys and cannot locate non-member predecessors without binary search</td>
-<td>1-to-many joins require pre-deduplicating keys + CSR offsets</td>
-<td><strong>Eytzinger / SIMD sorted arrays</strong>, <strong>B-trees / ART</strong>, <strong><code>LeMonHash</code></strong>, or GPU <strong><code>cuco::static_multiset</code> / <code>static_multimap</code></strong></td>
-</tr>
-</tbody>
-</table>
-</section>
-<section id="the-build-vs-probe-amortization-rule-k" class="level3">
-<h3 class="anchored" data-anchor-id="the-build-vs-probe-amortization-rule-k">1. The Build-vs-Probe Amortization Rule (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mo>*</mo></msup><annotation encoding="application/x-tex">K^*</annotation></semantics></math>)</h3>
-<p>Whenever keys are discovered <strong>at runtime</strong> rather than compiled offline or memory-mapped from disk, compute the break-even pass count <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mo>*</mo></msup><annotation encoding="application/x-tex">K^*</annotation></semantics></math> (<a href="./glossary.html#sec-glossary-k-star">Glossary: <code>K</code> and <code>K*</code></a>) against your fastest open-addressed baseline:</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌈</mo><mfrac><mrow><msub><mi>T</mi><mtext mathvariant="normal">build, PH</mtext></msub><mo>−</mo><msub><mi>T</mi><mtext mathvariant="normal">build, base</mtext></msub></mrow><mrow><msub><mi>T</mi><mtext mathvariant="normal">probe, base</mtext></msub><mo>−</mo><msub><mi>T</mi><mtext mathvariant="normal">probe, PH</mtext></msub></mrow></mfrac><mo stretchy="true" form="postfix">⌉</mo></mrow></mrow><annotation encoding="application/x-tex">
-K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
-</annotation></semantics></math></p>
-<ul>
-<li>If <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext mathvariant="normal">probe, PH</mtext></msub><mo>≥</mo><msub><mi>T</mi><mtext mathvariant="normal">probe, base</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{probe, PH}} \ge T_{\text{probe, base}}</annotation></semantics></math> (for example, when keys are dense <code>[min, max]</code> integers or probe blocks have extreme temporal locality that keeps a stock hash table in L1 cache), <strong><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mi>∞</mi></mrow><annotation encoding="application/x-tex">K^* = \infty</annotation></semantics></math></strong>—PerfectHash never amortizes.</li>
-<li>Across measured database and networking workloads:
-<ul>
-<li><strong>GPU <code>CompactPilot</code> vs.&nbsp;<code>cuco::static_map</code></strong>: <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>≈</mo><mn>24</mn><mtext mathvariant="normal">–</mtext><mn>800</mn></mrow><annotation encoding="application/x-tex">K^* \approx 24\text{--}800</annotation></semantics></math> full passes over the probe stream depending on stage cardinality, hit rate, and whether the ~2.68 bits/key pilot table fits in GPU shared memory / L2 while <code>cuco</code> spills to HBM.</li>
-<li><strong>CPU 50M-key <code>CompactPilot D32</code> vs.&nbsp;<code>absl::flat_hash_map</code></strong>: Single-thread setup crosses native <code>absl::flat_hash_map::find</code> after <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>∼</mo><mn>135</mn><mtext mathvariant="normal">M</mtext><mtext mathvariant="normal">–</mtext><mn>630</mn><mtext mathvariant="normal">M</mtext></mrow><annotation encoding="application/x-tex">\sim 135\text{M}\text{--}630\text{M}</annotation></semantics></math> total probes (or immediately at <strong><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">K^* = 1</annotation></semantics></math></strong> when the <code>CompactPilot</code> sidecar is persisted to disk and loaded via <code>mmap</code>, dropping <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>T</mi><mtext mathvariant="normal">build, reader</mtext></msub><annotation encoding="application/x-tex">T_{\text{build, reader}}</annotation></semantics></math> to <code>0</code>).</li>
-<li><strong>Offline <code>--FindBestGraph</code> locality search</strong>: Spending <code>10 s</code> searching candidate graphs vs.&nbsp;<code>9 ms</code> <code>FirstGraphWins</code> yields <code>3%–13%</code> faster cache-thrashing or windowed scans, requiring <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mn>9</mn></msup><mtext mathvariant="normal">–</mtext><msup><mn>10</mn><mn>11</mn></msup></mrow><annotation encoding="application/x-tex">10^9\text{--}10^{11}</annotation></semantics></math> lookups (such as hot AOT compiler/router binaries or shared libraries) to pay back build CPU time.</li>
-</ul></li>
-</ul>
-</section>
-<section id="dense-integer-domains-closed-form-formulas" class="level3">
-<h3 class="anchored" data-anchor-id="dense-integer-domains-closed-form-formulas">2. Dense Integer Domains &amp; Closed-Form Formulas</h3>
-<p>Before reaching for <em>any</em> hash function—perfect or open-addressed—check key density:</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Density</mtext><mo>=</mo><mfrac><mi>N</mi><mrow><mrow><mi mathvariant="normal">max</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>S</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mrow><mi mathvariant="normal">min</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>S</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>1</mn></mrow></mfrac></mrow><annotation encoding="application/x-tex">
-\text{Density} = \frac{N}{\max(S) - \min(S) + 1}
-</annotation></semantics></math></p>
-<p>When <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext mathvariant="normal">Density</mtext><mo>≳</mo><mn>0.10</mn><mtext mathvariant="normal">–</mtext><mn>0.25</mn></mrow><annotation encoding="application/x-tex">\text{Density} \gtrsim 0.10\text{--}0.25</annotation></semantics></math> (or when keys obey a known bit-packing rule such as <code>(((key &gt;&gt; 5) &lt;&lt; 3) | (key &amp; 7)) - 1</code>), a flat lookup array <code>Slot = DenseMap[Key - MinKey]</code> (or <code>PresenceBitmap</code> + rank/payload gather) executes zero multiplies, zero pilot lookups, and preserves spatial locality across sequential IDs. Both DuckDB (<code>perfect_ht_threshold</code>) and our SQLite benchmarks confirm that direct dense indexing wins both build time and probe time whenever the key range is bounded.</p>
-</section>
-<section id="miss-heavy-lookups-cache-unconstrained-open-addressing" class="level3">
-<h3 class="anchored" data-anchor-id="miss-heavy-lookups-cache-unconstrained-open-addressing">3. Miss-Heavy Lookups &amp; Cache-Unconstrained Open Addressing</h3>
-<p>Why can <code>absl::flat_hash_map</code> (SwissTable) or a low-load Robin Hood table beat checked <code>CompactPilot</code> when memory is plentiful?</p>
-<ol type="1">
-<li><strong>1-load SIMD miss filtering (<code>H2</code> control bytes)</strong>: On a miss, SwissTable hashes the key once, loads one 16-byte control group (<code>_mm_cmpeq_epi8</code> against 7-bit <code>H2</code> tags), and immediately returns <code>end()</code> without touching the key/value slot array. Checked <code>CompactPilot</code> must read <code>Pilots[bucket]</code> <strong>first</strong> to compute <code>slot</code>, and then read <code>OrderedKeys[slot]</code> (or <code>Tags[slot]</code>)—two dependent memory accesses unless the entire <code>Pilots[]</code> array stays pinned in L1/L2 cache or batch prefetching (<code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code> + <code>Tag8</code>) overlaps both loads across 32 in-flight keys.</li>
-<li><strong>Low-load single-probe dependent p99</strong>: At load factor <code>0.24</code> (<code>96 MiB</code> for an options book vs.&nbsp;<code>23.4 MiB</code> packed <code>CompactPilot</code>), Robin Hood resolves virtually every hit in <strong>1 cache line read</strong>, beating <code>CompactPilot</code>’s 2 dependent loads on unbatched pointer-chasing chains (<code>46.7</code> vs.&nbsp;<code>65.6 ns</code>)—until co-resident workloads squeeze L3 cache below 64 MiB, where <code>CompactPilot</code>’s <strong>4.1× smaller footprint</strong> wins tail p99.</li>
-</ol>
-</section>
-<section id="structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers" class="level3">
-<h3 class="anchored" data-anchor-id="structural-keys-hierarchical-prefixes-3d-space-and-biological-k-mers">4. Structural Keys: Hierarchical Prefixes, 3D Space, and Biological <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mers</h3>
-<p>Perfect hashing intentionally destroys input key correlation so edges distribute uniformly. Whenever your query algorithm relies on <strong>structural correlation between neighboring keys</strong>, specialized data structures win:</p>
-<ul>
-<li><strong>Variable-length CIDR routing (IPv4 / IPv6 LPM)</strong>: Nested prefixes (<code>/24</code>, <code>/48</code>, <code>/64</code>, <code>/128</code>) share ancestor paths. Multibit tries (<code>DIR-24-8</code>, <code>8-4-4</code>, Poptrie) resolve longest-prefix match in 2–4 compact table hops (<code>6.6×</code> faster and smaller than <code>PhPrefix</code> on RouteViews IPv6 RIBs). Use PerfectHash in networking for <strong>exact</strong> <code>/128</code> host tables, 5-tuple flow tables with high hit rates, or fixed-vocabulary protocol tokens.</li>
-<li><strong>3D voxel grids &amp; ray marching</strong>: Camera and shadow rays step across adjacent <code>(x, y, z)</code> cells within a brick. Hierarchical Morton/Z-order brick trees (OpenVDB, NanoVDB) keep spatially adjacent voxels in the same cache line across all 32 threads of a GPU warp (<code>up to 3.86×</code> faster than <code>Chm01</code> with an identical coarse occupancy bitmask). Use PerfectHash in game engines for <strong>non-spatial</strong> 128-bit shader permutation (PSO) descriptors and cooked asset GUIDs.</li>
-<li><strong>Contiguous genomic <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mer spectra</strong>: Adjacent <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>-mers along a unitig overlap by <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">k-1</annotation></semantics></math> nucleotides. Spectrum-preserving string sets (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>) super-string those overlaps into <code>4–12 bits/k-mer</code>, whereas <code>CompactPilot</code> + 64-bit <code>OrderedKeys</code> (<code>~66.7+ bits/key</code>) targets <strong>arbitrary, non-overlapping 64-bit integer sets</strong> (sparse <code>(row, col)</code> matrix coordinates, random 64-bit hashes, distributed object IDs).</li>
-</ul>
-</section>
-<section id="cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic" class="level3">
-<h3 class="anchored" data-anchor-id="cpu-only-mphf-trade-offs-ptrhash-pthash-simdrecsplit-phobic">5. CPU-Only MPHF Trade-Offs (<code>PtrHash</code>, <code>PTHash</code>, <code>SIMDRecSplit</code>, <code>PHOBIC</code>)</h3>
-<p>Even when an MPHF <em>is</em> the right abstraction, compare PerfectHash against peer MPHF libraries candidly:</p>
-<ul>
-<li><strong>Pure-Rust CPU-only codebases (<code>PtrHash</code>)</strong>: Under matched 2-stage software prefetching and packed <code>{Key, Row}</code> slots at 50M–500M keys, Rust <code>PtrHash</code> and PerfectHash <code>CompactPilot D32</code> perform in a virtual dead heat on x86-64 and ARM64 (<code>~9.2–12.4 ns/key</code> checked DRAM probes). If your stack is 100% Rust on CPU and you do not need order-preserving CHM, C/C++ RawDog JIT, or CUDA GPU construction/probing, <code>PtrHash</code> is an idiomatic native Rust choice.</li>
-<li><strong>Minimum space near <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.44</mn><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> bits/key</mtext></mrow></mrow><annotation encoding="application/x-tex">1.44\text{ bits/key}</annotation></semantics></math> (<code>SIMDRecSplit</code>, <code>PHOBIC</code>, <code>PTHash</code>, <code>MorphisHash</code>)</strong>: <code>CompactPilot</code> targets fast construction (<code>170+ Mkeys/s</code> 64T CPU, <code>430–948 Mkeys/s</code> GPU) and fast probes at <strong>~2.65–2.68 bits/key</strong>. If archival index size between <code>1.56</code> and <code>2.10 bits/key</code> matters more than lookup latency or build throughput, splitting/bijection schemes like <code>SIMDRecSplit</code> or <code>PHOBIC</code> pack closer to the information-theoretic <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.44</mn><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> bpk</mtext></mrow></mrow><annotation encoding="application/x-tex">1.44\text{ bpk}</annotation></semantics></math> lower bound.</li>
-</ul>
-</section>
-<section id="sec-when-to-use-cpu-aes" class="level3">
-<h3 class="anchored" data-anchor-id="sec-when-to-use-cpu-aes">6. Portable Projection vs.&nbsp;CPU-Only Hardware AES (<code>PILOT_AES</code> &amp; <code>PH_STRING_CREATE_FLAG_AES</code>)</h3>
-<p>PerfectHash keeps portable integer mixing (<code>SplitMix64</code> in <code>CompactPilot</code>, six multiplicative hashes in <code>Chm01</code>/<code>Chm02</code>, and 8-byte offset sampling in <code>PhString</code>) as the default so tables serialize cleanly across CPU, CUDA, WebAssembly, SystemVerilog RTL, and eBPF/XDP. Two opt-in flags trade cross-device portability for <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round hardware AES</span> on x86-64 (<code>AES-NI</code> / <code>VAES</code>) and ARM64 (<code>AESE</code> + <code>AESMC</code>):</p>
-<div id="tbl-when-to-use-cpu-aes" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Choosing between the portable default mapping and opt-in CPU hardware AES (<a href="./online-jit.html#sec-online-pilot-aes">Online Runtime</a>, <a href="./strings-and-prefixes.html#sec-phstring-aes">Strings &amp; Prefixes</a>).
-</figcaption>
-<div aria-describedby="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Workload &amp; target</th>
-<th>Recommended flag</th>
-<th>Measured effect vs.&nbsp;portable default</th>
+<th>Workload</th>
+<th>Try first</th>
 <th>Why</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>CPU-only 128-bit <code>CompactPilot</code> (<code>PH_KEY128</code> UUIDs, asset GUIDs, <code>/128</code> hosts)</td>
-<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></td>
-<td>Faster <code>D32</code> probes in 47 / 48 cases (<code>100K..50M</code>): <code>2.80×</code> slots / <code>1.55×</code> hits on Cortex-X925, <code>1.52×</code> / <code>1.18×</code> on Broadwell Xeon AVX2, <code>1.19×–1.75×</code> / <code>1.18×–1.25×</code> on Zen 4; <code>1.48×–1.61×</code> faster median build</td>
-<td>Hashes both 64-bit limbs in one 128-bit AES state, skipping <code>PhDownsizeKeys128</code> sorting and per-probe bit extraction unless a 64-bit hash collision occurs</td>
+<td>Frequent insertions or deletions</td>
+<td>A mutable map such as <code>absl::flat_hash_map</code> or <code>hashbrown</code></td>
+<td>Changing the key set requires a new perfect hash.</td>
 </tr>
 <tr class="even">
-<td>CPU-only 64-bit <code>CompactPilot</code> on ARMv9 or AVX2-only x86-64 (<code>pilot_aes=True</code>)</td>
-<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code></td>
-<td><code>1.83×</code> faster compiled dependent chain and <code>1.05×</code> <code>D32</code> slots on Cortex-X925; <code>1.04×–1.08×</code> faster <code>D32</code> probes on Broadwell Xeon AVX2</td>
-<td>Replaces 3 cross-product <code>vpmuludq</code> 64-bit multiplies on AVX2 and drops the 256-entry pilot coefficient gather on SVE2</td>
+<td>Dense integer IDs</td>
+<td>An array indexed by <code>key - min</code>, with bounds checks and a presence bitmap if needed</td>
+<td>When the range is small, arithmetic already gives an index.</td>
 </tr>
 <tr class="odd">
-<td>64-bit <code>CompactPilot</code> on AVX-512 x86-64, or any CUDA / WASM / <code>PhDict</code> table</td>
-<td>Default <em>(omit <code>PILOT_AES</code>)</em></td>
-<td>Default <code>SplitMix64</code> is <code>1.05×–1.17×</code> faster on Zen 4 <code>D32</code> and chain probes, and exports directly to GPU, <code>.phwasm1</code>, and <code>PhDict</code></td>
-<td>AVX-512DQ executes native 64-bit <code>vpmullq</code> for <code>SplitMix64</code>; <code>PILOT_AES</code> disables CUDA descriptor/PTX export (<code>PH_E_NOT_IMPLEMENTED</code>)</td>
+<td>One-shot joins</td>
+<td>A stock database join or <code>cuco::static_map</code> on a GPU</td>
+<td>Lower setup cost can outweigh slower probing.</td>
 </tr>
 <tr class="even">
-<td>Long shared-prefix byte strings (<code>&gt;= 16 B</code> mangled symbols, routes, URLs)</td>
-<td><code>PhStringCreateEx(..., PH_STRING_CREATE_FLAG_AES)</code></td>
-<td><code>2.02×–3.06×</code> faster 95%-miss <code>PhStringFindBatch</code> and <code>1.67×–7.20×</code> faster build on 50K LLVM <code>_ZN...</code> symbols (<code>Excess</code> collisions <code>3,615 -&gt; 6</code> and <code>2,991 -&gt; 0</code>)</td>
-<td>16-byte AES windows separate long shared-prefix identifiers better than 8 byte offsets; keep <code>0</code> for <code>&lt; 16 B</code> keys or hit-heavy long-prefix Xeon scans</td>
+<td>Mostly misses</td>
+<td>A map with SIMD control bytes</td>
+<td>A nonmatching tag can reject a probe before reading its full key.</td>
+</tr>
+<tr class="odd">
+<td>Approximate yes/no queries</td>
+<td>An Xor or Ribbon filter</td>
+<td>A filter can answer membership questions with a small false-positive rate and no row array.</td>
+</tr>
+<tr class="even">
+<td>Range scans, predecessors or repeated keys</td>
+<td>A sorted array, B-tree or multimap</td>
+<td>A hash loses range structure. Duplicates need a separate grouping step.</td>
+</tr>
+<tr class="odd">
+<td>Nested IP prefixes</td>
+<td>An IPv4 or IPv6 multibit trie</td>
+<td>Shared ancestors make hierarchical longest-prefix matching efficient.</td>
+</tr>
+<tr class="even">
+<td>Spatially adjacent cells</td>
+<td>A Morton radix tree or sparse brick grid</td>
+<td>Preserving locality helps neighboring GPU threads read the same memory sectors.</td>
+</tr>
+<tr class="odd">
+<td>Overlapping sequence keys</td>
+<td>A domain index such as SSHash</td>
+<td>A general integer dictionary cannot exploit overlap between adjacent sequences.</td>
+</tr>
+<tr class="even">
+<td>Smallest possible archival index</td>
+<td>A compact MPHF such as PHastR</td>
+<td>When any slot order works, compare space per key as well as lookup and build time.</td>
+</tr>
+</tbody>
+</table>
+<p>Three comparisons illustrate how much the workload matters.</p>
+<ul>
+<li><strong>Networking.</strong> On five million exact IPv6 <code>/128</code> hits, CompactPilot reached 54.4 million queries/s against 38.3 million for <code>absl::flat_hash_map</code> with XXH3. On <a href="./examples-net-hft.html">hierarchical IPv6 routes</a>, the 8-4-4 trie reached 39.3 million queries/s against 5.94 million for <code>PhPrefix</code>.</li>
+<li><strong>Strings.</strong> In the 95%-miss static prefix study, <code>PhPrefix</code> was 2.78–3.20× faster than ZeroTrie. For <a href="./examples-ai-llm.html">full BPE tokenization</a>, splitting text and merging pairs dominated. Multithreaded Rust <code>tiktoken</code> finished sooner.</li>
+<li><strong>Persistent data.</strong> In the <a href="./examples-hpc-systems.html">columnar sidecar example</a>, a warm-cache CPU lookup over one million keys took 9.99 ms with a prebuilt index against 40.15 ms rebuilding a hash map on open. For <a href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/examples/persistent-columnar-and-elf/README.md#where-repeated-searches-pay-off">ELF symbols</a>, the position of the owning library mattered. With the owner last among 150 resident libraries, median lookup took 433 ns per name for <code>.ph.hash</code> and 591 ns for <code>.gnu.hash</code>. With the owner first, <code>.gnu.hash</code> won all eight seed and order pairs. The experiment excluded application startup.</li>
+</ul>
+</section>
+<section id="sec-when-to-use-breakeven" class="level2">
+<h2 class="anchored" data-anchor-id="sec-when-to-use-breakeven">How many passes pay for a build?</h2>
+<p>Measure build time <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> and the time <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math> for one full pass over your queries. Include the same membership checks and payload reads on both sides. For <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> passes, the total is <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>+</mo><mi>K</mi><mi>P</mi></mrow><annotation encoding="application/x-tex">B + K P</annotation></semantics></math>. If PerfectHash costs more to build and less per pass, the <a href="./glossary.html#sec-glossary-k-star">break-even pass count</a> is</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>K</mi><mo>*</mo></msup><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌈</mo><mfrac><mrow><msub><mi>B</mi><mrow><mi mathvariant="normal">P</mi><mi mathvariant="normal">H</mi></mrow></msub><mo>−</mo><msub><mi>B</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow></msub></mrow><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow></msub><mo>−</mo><msub><mi>P</mi><mrow><mi mathvariant="normal">P</mi><mi mathvariant="normal">H</mi></mrow></msub></mrow></mfrac><mo stretchy="true" form="postfix">⌉</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+K^* = \left\lceil \frac{B_{\mathrm{PH}} - B_{\mathrm{base}}}
+                         {P_{\mathrm{base}} - P_{\mathrm{PH}}} \right\rceil.
+</annotation></semantics></math></p>
+<p>For example, the <a href="./benchmarks/index.html">100,000-key exact ID benchmark</a> on Zen 4 measured <code>Chm01</code> with slot-ordered keys at 9.03 million keys/s to build and 2.928 ns/key to probe. The corresponding rates for <code>absl::flat_hash_map</code> were 137.79 million keys/s and 3.402 ns/key.</p>
+<p>For a pass of 100,000 probes, those rates imply about <strong>10.35 ms extra to build</strong> and <strong>47.4 µs saved per pass</strong>. The estimated crossover is <strong>219 passes</strong>. This estimate uses the two rates in the benchmark, so measure your own end-to-end times before choosing. If building costs more and each pass also takes at least as long, repetition cannot recover the setup cost.</p>
+</section>
+<section id="sec-when-to-use-cpu-aes" class="level2">
+<h2 class="anchored" data-anchor-id="sec-when-to-use-cpu-aes">When to enable CPU hardware AES</h2>
+<p>The default CompactPilot mapping uses <code>SplitMix64</code>. For CPU-only tables you can opt into <span class="ph-term-tip" data-ph-tip="pilot-aes">two-round hardware AES</span> with <code>pilot_aes=True</code> in Python or <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> in C. Changing the mapping changes the slot order, so rebuild any slot-ordered keys and payloads too.</p>
+<div id="tbl-when-to-use-cpu-aes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: CPU-specific comparisons with each mode’s default mapping.
+</figcaption>
+<div aria-describedby="tbl-when-to-use-cpu-aes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Workload</th>
+<th>What the comparisons show</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>128-bit CompactPilot</td>
+<td><a href="./key-widths.html">D32 probes</a> improved in 47 of 48 cases across 100,000 to 50 million keys on Broadwell Xeon, Cortex-X925 and Zen 4. On Cortex-X925, slot calculation improved by 2.80× and checked hits by 1.55×.</td>
+</tr>
+<tr class="even">
+<td>64-bit CompactPilot</td>
+<td>On Cortex-X925, AES improved a compiled dependent chain by 1.83× and D32 slots by 1.05×. On Zen 4 with AVX-512, the default mapping was 1.05–1.17× faster on D32 and chain probes.</td>
+</tr>
+<tr class="odd">
+<td>Long shared-prefix strings</td>
+<td>In the <a href="./strings-and-prefixes.html#sec-phstring-aes">LLVM symbol study</a>, <code>PH_STRING_CREATE_FLAG_AES</code> sped up 95%-miss <code>PhStringFindBatch</code> queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell.</td>
 </tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
+<p>Keep the default mapping for CUDA, WebAssembly or <code>PhDict</code>. <a href="./online-jit.html#sec-online-pilot-aes">The online runtime guide</a> covers the hardware requirements and unsupported combinations.</p>
 
 
-</section>
 </section>
 </section>
 

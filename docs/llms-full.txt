@@ -68,6 +68,7 @@
 - [Rust API Reference](https://perfecthash.trent.me/api/rust.html)
 - [WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK](https://perfecthash.trent.me/api/wasm.html)
 - [42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16](https://perfecthash.trent.me/blog/live-hooking-falcon-bms/)
+- [PerfectHash 1.0](https://perfecthash.trent.me/blog/perfecthash-1-0/)
 - [6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header](https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/)
 - [FileWork Code Generation and the RawDog JIT](https://perfecthash.trent.me/dev/codegen-and-rawdog.html)
 - [CUDA Solver (Chm02) and Device Runtime Internals](https://perfecthash.trent.me/dev/cuda-internals.html)
@@ -103,56 +104,64 @@
 ```python
 from perfecthash import build_table
 
-keys = [0x9E3779B97F4A7C15 ^ i for i in range(1_000_000)]
+products = [30, 10, 50, 20, 40]
+with build_table(products) as table:
+    assert table.index(30) == 2
+    assert table.index_many(products) == [2, 0, 4, 1, 3]
 
-# ~2.68 bits/key minimal perfect hash (~327 KiB for 1M 64-bit keys)
-with build_table(
-    keys,
-    algorithm="pilot_mphf",
-    key_size_bytes=8,
-    prefetch=True,
-) as table:
-    slot = table.index(keys[42])
-    slots = table.index_many(keys[:1024])
-```
-
-## C / C++17 JIT
-
-```c
-#include <PerfectHash/PerfectHashOnlineJit.h>
-
-PH_ONLINE_JIT_CONTEXT *Ctx = NULL;
-PH_ONLINE_JIT_TABLE *Table = NULL;
-PhOnlineJitOpen(&Ctx);
-PhOnlineJitCreateTable32Ex(
-    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);
-PhOnlineJitCompileTable(
-    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto);
-PhOnlineJitIndex32Batch(Table, Keys, Count, OutSlots);
-```
-
-## CUDA GPU
-
-```cpp
-#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
-
-PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};
-Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
-PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;
-PhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys, n, &Opts, &GpuTable);
+    # Check an order for products 30 and 31.
+    slots = table.lookup_exact_many([30, 31])
+    assert slots == [2, 0xFFFFFFFF]
 ```
 
 ## CLI
 
 ```bash
-# Smooth ~2.10N Lemire FastRange sizing + cache-locality search
-PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
-  Chm01 XorShiftMultiplyRX And 1 \
-  --GraphImpl=3 --UseFastRange \
-  --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore \
-  --FixedAttempts=128
+printf '30\n10\n50\n20\n40\n' > Sample.txt
+mkdir -p out
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
+ph advise --list-presets
+```
+
+## C / C++17 JIT
+
+```c
+// Given an open Context and a sorted array of Keys.
+PH_ONLINE_JIT_TABLE *Table = NULL;
+int32_t Result = PhOnlineJitCreateTable32Ex(
+    Context, PhOnlineJitHashXorShiftMultiplyRX, Keys, Count,
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table
+    );
+if (Result >= 0) {
+    Result = PhOnlineJitCompileTable(
+        Context, Table, PhOnlineJitBackendRawDogJit,
+        16, PhOnlineJitMaxIsaAuto
+        );
+    if (Result >= 0) {
+        Result = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
+    }
+    PhOnlineJitReleaseTable(Table);
+}
+```
+
+## CUDA GPU
+
+```cpp
+// Given Count distinct 64-bit keys in DeviceKeys.
+PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options = {sizeof(Options)};
+PH_ONLINE_JIT_CUDA_TABLE *Table = nullptr;
+int32_t Result;
+
+Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
+                PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+Result = PhOnlineJitCreateTableFromDeviceKeys64Ex(
+    DeviceKeys, Count, &Options, &Table
+    );
+if (Result >= 0) {
+    // Query the table on the default stream before releasing it.
+    Result = PhOnlineJitReleaseCudaTable(Table, Options.Stream);
+}
 ```
 
 ---
@@ -161,65 +170,261 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
 
 # Install and Build Profiles {#sec-install}
 
-PerfectHash ships both as pre-bundled Python wheels / Conda packages and as a CMake-first C/C++17/CUDA SDK with slim profile targets so downstream applications link only what they need.
-
-## Python package (`tpn-perfecthash`)
-
-The published PyPI distribution is named `tpn-perfecthash` and exposes the `perfecthash` Python module plus the `ph` command-line tool:
+For the `ph` command, install `tpn-perfecthash` with
+[uv](https://docs.astral.sh/uv/). Try the advisor before building anything.
 
 ```bash
-python -m pip install tpn-perfecthash
+uv tool install tpn-perfecthash
 ph --version
 ph advise --list-presets
 ```
 
-Bundled platform wheels stage native shared libraries and CLI binaries under `perfecthash/_native/`, so `perfecthash.build_table()` and `ph create` work out of the box without a separate C compiler.
+For one command, use `uvx tpn-perfecthash advise --list-presets`. If you want
+to import `perfecthash` in your own Python environment, install the package
+there with `python -m pip install tpn-perfecthash`.
 
-For a local editable source checkout:
+This guide describes PerfectHash 1.0. Packages and native archives appear as
+each channel publishes them. Check the [GitHub releases](https://github.com/tpn/perfecthash/releases)
+and your package manager before using a 1.0 feature. An unpinned install can
+still resolve to 0.74.0. On older wheels, run `uvx --from tpn-perfecthash ph --version`.
+
+| I want to… | Install |
+|---|---|
+| [Use Python or Scope Studio](#sec-install-python) | `python -m pip install tpn-perfecthash` |
+| [Manage the CLI and SDK with Conda](#sec-install-conda) | `mamba install -c perfecthash -c conda-forge perfecthash` |
+| [Run WebAssembly in JavaScript](#sec-install-bindings) | `npm install perfecthash` |
+| [Build a table from Rust](#sec-install-bindings) | `cargo add perfecthash` |
+| [Install the native tools and SDK](#sec-install-native) | `install.sh` on Linux or macOS, `install.ps1` on Windows |
+| [Link the installed SDK](#sec-install-cmake) | `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` |
+| [Enable CUDA or choose a smaller runtime](#sec-install-profiles) | Configure a source build with CMake |
+
+## Python and `ph` {#sec-install-python}
+
+Use Python 3.12 or later. The platform wheels bundle native libraries and
+executables, so building a table in memory or generating source needs no
+separate compiler. Compiling that source does require a toolchain.
 
 ```bash
-./scripts/install-python-native-prefix.sh
-export PERFECTHASH_PREFIX="$PWD/.perfecthash-prefix"
-env -u PYTHONPATH uv sync
+python -m pip install tpn-perfecthash
+python -c "import perfecthash; print(perfecthash.__version__)"
+ph --version
 ```
 
-## Conda packages
+If the versions differ, check which Python environment owns `ph`. Use
+`python -m perfecthash --version` to run the CLI with the same interpreter.
+To test a published release candidate in an isolated environment, pin its
+full version, for example `uvx --from 'tpn-perfecthash==1.0.0rc0' ph --version`.
 
-The multi-output Conda recipe under `conda/recipe/` separates full CLI tooling from minimal online JIT runtimes:
+Continue to the [five-minute quickstart](https://perfecthash.trent.me/quickstart.html). For 32-bit
+keys, `ph create` and Python's `build_table()` in 1.0 default to CPU
+`Chm01` with `XorShiftMultiplyRX` and `FastRange`. With text input,
+[specify the width](https://perfecthash.trent.me/offline-codegen.html#input-widths) if you know it.
+The [layout guide](https://perfecthash.trent.me/algorithms.html)
+explains how the two banks accommodate a zero key.
 
-| Conda package | Contents |
-|---|---|
-| `perfecthash` | Meta-package installing `perfecthash-full` + `perfecthash-python` |
-| `perfecthash-full` | Full native library, `PerfectHashCreate`, `PerfectHashBulkCreate`, and online runtimes |
-| `perfecthash-python` | Python `perfecthash` API and `ph` CLI backed by `perfecthash-full` |
-| `perfecthash-online-rawdog-jit` | Minimal zero-LLVM x64/ARM64 runtime library (`PerfectHashOnlineCore`) |
-| `perfecthash-online-rawdog-and-llvm-jit` | Online runtime with both RawDog JIT and LLVM MCJIT |
-| `perfecthash-online-llvm-jit` | LLVM-only online JIT runtime |
+## Conda packages {#sec-install-conda}
 
-## CMake build profiles
-
-When building from source or embedding PerfectHash via CMake `FetchContent` / `find_package`, select `-DPERFECTHASH_BUILD_PROFILE=<profile>` to match your deployment footprint:
-
-| `PERFECTHASH_BUILD_PROFILE` | Exported CMake targets | Best for |
-|---|---|---|
-| `full` *(default)* | `PerfectHash::PerfectHash`, `PerfectHash::PerfectHashOnline`, `PerfectHash::PerfectHashOnlineCore`, `PerfectHashCreateExe`, `PerfectHashBulkCreateExe` (+ `PerfectHashCuda`, `PerfectHashLLVM` when enabled) | Offline code generation, benchmarks, CUDA builds, and full development |
-| `online-rawdog-jit` | `PerfectHash::PerfectHashOnlineCore` | Smallest embeddable C/C++17 runtime for x86-64 and ARM64 with **no LLVM dependency** |
-| `online-rawdog-and-llvm-jit` | `PerfectHash::PerfectHashOnlineCore`, `PerfectHash::PerfectHashLLVM`, `PerfectHash::PerfectHash` | Runtime A/B comparison between RawDog JIT and LLVM MCJIT |
-| `online-llvm-jit` | `PerfectHash::PerfectHashOnlineCore`, `PerfectHash::PerfectHashLLVM`, `PerfectHash::PerfectHash` | LLVM-only JIT deployments |
-
-## Minimal RawDog Runtime (CPU)
+On Linux x86-64, use the `perfecthash` channel for PerfectHash and
+`conda-forge` for dependencies. In an active environment, run
 
 ```bash
-cmake -S . -B build -G Ninja \
+mamba install -c perfecthash -c conda-forge perfecthash
+ph --version
+```
+
+Release candidates use a separate channel label. The publisher selects
+`--label rc` at upload time. To try a published candidate, include
+`/label/rc` in the channel name and pin the version in a new environment.
+
+```bash
+mamba create -n ph-rc -c perfecthash/label/rc -c conda-forge perfecthash=1.0.0rc0
+mamba run -n ph-rc ph --version
+```
+
+| Package | Contents |
+|---|---|
+| `perfecthash` | `perfecthash-full` and `perfecthash-python` |
+| `perfecthash-full` | Native SDK, offline tools and online runtimes |
+| `perfecthash-python` | Python API and `ph`, with a matching `perfecthash-full` dependency |
+| `perfecthash-online-rawdog-jit` | RawDog online runtime without LLVM |
+| `perfecthash-online-rawdog-and-llvm-jit` | Both RawDog and LLVM MCJIT |
+| `perfecthash-online-llvm-jit` | LLVM MCJIT only |
+
+Each native profile installs the same library names. Use separate environments
+to compare them.
+
+## JavaScript and Rust {#sec-install-bindings}
+
+- Run `npm install perfecthash` in your JavaScript project for the
+  [WebAssembly SDK](https://perfecthash.trent.me/api/wasm.html). It can build tables in a browser or load
+  a `.phwasm1` bundle from `ph wasm pack`. npm uses `next` for candidates,
+  with versions such as `1.0.0-rc.0`. Try the [live demo](https://perfecthash.trent.me/demo/index.html)
+  without installing a package.
+- Run `cargo add perfecthash` in your Rust crate. The
+  [Rust bindings](https://perfecthash.trent.me/api/rust.html) have their own version, `0.1.0` for SDK
+  `1.0.0`. The default `perfecthash-sys` build compiles the bundled RawDog
+  runtime. Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain.
+
+## Native tools and SDK {#sec-install-native}
+
+Use these installers for the `full` archive of headers, libraries, CMake
+files and native executables. For the Python `ph` command and
+[Scope Studio](https://perfecthash.trent.me/scope-and-bolt.html), also install `tpn-perfecthash`.
+
+### Linux and macOS
+
+```bash
+curl -fsSL https://perfecthash.trent.me/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+command -v PerfectHashCreate
+```
+
+You need Bash, curl, tar, awk and either `sha256sum` or `shasum`.
+The script selects x86-64 or ARM64 and puts the SDK in
+`~/.local/share/perfecthash/<version>`. It links the tools into
+`~/.local/bin`. Put the `export PATH` line in your shell's startup
+file to keep it on `PATH`.
+
+If the **0.74.0 archive on Apple Silicon** reports
+`Library not loaded: @rpath/libc++.1.dylib`, try the system C++ runtime for
+that invocation alone. Leave the rest of your shell environment unchanged.
+
+```bash
+DYLD_FALLBACK_LIBRARY_PATH=/usr/lib PerfectHashCreate
+```
+
+To inspect the script before running it, download it separately.
+For a published candidate, preview the paths, then install the same version.
+
+```bash
+curl -fsSL --proto '=https' --proto-redir '=https' \
+  https://perfecthash.trent.me/install.sh -o install.sh
+less install.sh
+bash install.sh --version 1.0.0rc0 --dry-run
+bash install.sh --version 1.0.0rc0
+```
+
+Use `--prefix DIR` to change the parent directory of the version folders.
+To remove just this candidate, run `bash install.sh --version 1.0.0rc0 --uninstall`
+with the same path settings.
+
+### Windows
+
+```powershell
+irm https://perfecthash.trent.me/install.ps1 | iex
+$env:Path = "$env:LOCALAPPDATA\PerfectHash\bin;$env:Path"
+Get-Command PerfectHashCreate
+```
+
+The script uses Windows `curl.exe` and selects an archive for your architecture.
+Check the release assets for platform availability, especially on ARM64.
+The Windows x86-64 archive installs under
+`%LOCALAPPDATA%\PerfectHash\<version>`. Add
+`%LOCALAPPDATA%\PerfectHash\bin` to your user `Path` for new shells.
+
+Windows PowerShell 5.1 can block saved `.ps1` files. To inspect the
+installer and select a published candidate, download the text first.
+
+```powershell
+$source = Invoke-RestMethod -UseBasicParsing https://perfecthash.trent.me/install.ps1
+$source
+```
+
+After reviewing the script, if you trust it and local policy allows it,
+run these commands in the same session. They use the text you inspected
+and leave the execution policy unchanged.
+
+```powershell
+$install = [scriptblock]::Create($source)
+& $install -Version 1.0.0rc0 -DryRun
+& $install -Version 1.0.0rc0
+```
+
+Use `-Prefix DIR` to choose the parent directory. Run
+`& $install -Version 1.0.0rc0 -Uninstall` with the same path settings
+to remove the candidate. If scripts are restricted, download the archive
+and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
+
+The default follows GitHub's latest stable release. A version pin selects
+that tag directly. Each script checks the archive against its `.sha256`
+sidecar before extraction. Both files come from the same release, so use
+a source you trust.
+
+Keep the directory tree intact so the tools can find their libraries.
+The launchers expose `PerfectHashCreate`, `PerfectHashBulkCreate` and,
+where included, `PerfectHashLut6` and `PerfectHashR11`. Older releases
+can have fewer tools. To switch back, rerun the installer with the previous
+version and the same path settings. An existing managed copy is reused.
+If you share a home directory across architectures, use separate SDK and
+command directories for each platform. On Windows, keep the command
+directory at `<prefix>\bin` if the prefix contains non-ASCII characters.
+
+| Environment variable | Meaning |
+|---|---|
+| `PERFECTHASH_VERSION` | Release to install, for example `1.0.0rc0` or `v1.0.0rc0` |
+| `PERFECTHASH_INSTALL_DIR` | Parent of version directories |
+| `PERFECTHASH_BIN_DIR` | Directory for links or Windows launchers |
+| `PERFECTHASH_BASE_URL` | HTTPS mirror of `https://github.com/tpn/perfecthash/releases`, including the `latest` redirect and `download/` tree |
+
+## Use an installed SDK from CMake {#sec-install-cmake}
+
+Save this as `CMakeLists.txt` beside the [quickstart's `main.c`](https://perfecthash.trent.me/quickstart.html).
+The `OnlineCore` component selects the in-process runtime. With a pre-1.0 SDK that exports
+the target but lacks component discovery, omit `COMPONENTS OnlineCore`
+and keep the same link target.
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(lookup LANGUAGES C CXX)
+find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)
+add_executable(lookup main.c)
+target_link_libraries(lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
+```
+
+Set `CMAKE_PREFIX_PATH` to the specific installed SDK directory. For example,
+after installing the final 1.0.0 archive on Linux or macOS, run
+
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local/share/perfecthash/1.0.0"
+cmake --build build --config Release
+```
+
+With a single-configuration generator, run `./build/lookup`. With Visual
+Studio, add the SDK's versioned `bin` directory to `Path` for DLL discovery
+and run `.\build\Release\lookup.exe`. For source embedding, see the
+[FetchContent consumer](https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer).
+
+## CMake build profiles {#sec-install-profiles}
+
+From a source checkout, choose the profile when configuring the **SDK**.
+The examples use CMake 3.20+, Ninja, Python 3 and C11/C++17 compilers. RawDog emits
+machine code on x86-64 or ARM64. For LLVM, use LLVM 15 or newer.
+
+| `PERFECTHASH_BUILD_PROFILE` | Choose it for |
+|---|---|
+| `full` (default) | Offline tools, online runtime, tests and optional CUDA or LLVM |
+| `online-rawdog-jit` | Embedding the RawDog runtime without LLVM |
+| `online-rawdog-and-llvm-jit` | Comparing RawDog and LLVM MCJIT |
+| `online-llvm-jit` | LLVM MCJIT without RawDog |
+
+### Minimal RawDog runtime
+
+```bash
+cmake -S . -B build-rawdog -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
   -DPERFECTHASH_ENABLE_TESTS=OFF \
-  -DCMAKE_INSTALL_PREFIX="$PWD/install"
-cmake --build build --parallel
-cmake --install build
+  -DCMAKE_INSTALL_PREFIX="$PWD/install-rawdog"
+cmake --build build-rawdog --parallel
+cmake --install build-rawdog
 ```
 
-## Full SDK (CPU + CLI Tools)
+### Full CPU SDK
+
+The test suite builds generated projects as well as the SDK. Install a
+C++23 toolchain and Rust with Cargo for these tests, plus Make on Unix.
+To build only the SDK, pass `-DPERFECTHASH_ENABLE_TESTS=OFF` when
+configuring and skip the `ctest` step.
 
 ```bash
 cmake -S . -B build -G Ninja \
@@ -229,9 +434,12 @@ cmake -S . -B build -G Ninja \
   -DCMAKE_INSTALL_PREFIX="$PWD/install"
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
+cmake --install build
 ```
 
-## Full SDK + CUDA GPU Support
+### Full SDK with CUDA
+
+With a CUDA toolkit, a visible NVIDIA GPU and CMake 3.24+ for `native`, run
 
 ```bash
 cmake -S . -B build-cuda -G Ninja \
@@ -244,33 +452,23 @@ cmake --build build-cuda --parallel
 cmake --install build-cuda
 ```
 
-## Consuming PerfectHash from downstream CMake
+Check the configure log for CUDA detection before using
+[`Chm02` or device views](https://perfecthash.trent.me/cuda-gpu.html).
 
-PerfectHash supports both `find_package(PerfectHash CONFIG REQUIRED)` against an installed prefix and direct `FetchContent` consumption (when used as a subproject, `PERFECTHASH_ENABLE_TESTS` and `PERFECTHASH_BUILD_EXES` automatically default to `OFF`):
+Set `PERFECTHASH_ENABLE_NATIVE_ARCH=OFF` when building for other CPUs.
+`PERFECTHASH_ENABLE_LLVM` controls LLVM detection in a full build, and
+`PERFECTHASH_BUILD_EXES` controls native tools. For test and profiling
+settings, see the [developer guide](https://perfecthash.trent.me/dev/testing-and-release.html).
 
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(my_lookup_service LANGUAGES C CXX)
+For an editable Python checkout, build a local native prefix and point
+the Python package at it.
 
-find_package(PerfectHash CONFIG REQUIRED)
-
-add_executable(my_app main.cpp)
-target_link_libraries(my_app PRIVATE PerfectHash::PerfectHashOnlineCore)
+```bash
+./scripts/install-python-native-prefix.sh
+export PERFECTHASH_PREFIX="$PWD/.perfecthash-prefix"
+env -u PYTHONPATH uv sync
+uv run ph --version
 ```
-
-See `examples/cmake-fetchcontent-consumer` for a complete dual-mode `FetchContent` + `find_package` consumer template.
-
-## Key CMake options
-
-| Option | Default | Effect |
-|---|---|---|
-| `PERFECTHASH_BUILD_PROFILE` | `full` | Selects `full`, `online-rawdog-jit`, `online-rawdog-and-llvm-jit`, or `online-llvm-jit` |
-| `PERFECTHASH_USE_CUDA` | `OFF` | Builds `PerfectHashCuda` (`Chm02` GPU solver and device `CompactPilot` builder) |
-| `PERFECTHASH_ENABLE_RAWDOG_JIT` | `ON` | Enables RawDog native machine-code JIT on x86-64 and ARM64 |
-| `PERFECTHASH_ENABLE_LLVM` | `ON` | Enables LLVM MCJIT backend if an LLVM installation is detected |
-| `PERFECTHASH_ENABLE_NATIVE_ARCH` | `ON` | Enables `-march=native` when no explicit target CPU flag is supplied |
-| `PERFECTHASH_BUILD_EXES` | `ON` (top-level) | Builds `PerfectHashCreate` and `PerfectHashBulkCreate` |
-| `PERFECTHASH_ENABLE_PGO_GENERATE` / `USE` | `OFF` | Two-stage Profile-Guided Optimization builds acrossClang, GCC, and MSVC |
 
 ---
 
@@ -278,131 +476,187 @@ See `examples/cmake-fetchcontent-consumer` for a complete dual-mode `FetchConten
 
 # Five-Minute Quickstart {#sec-quickstart}
 
-You can build and probe a PerfectHash table in three primary ways: in-process from Python, ahead-of-time via the CLI, or in-memory from C/C++17 using RawDog JIT.
+Take five product IDs and turn them into array positions. We'll generate a C
+lookup from a text file, then use the same IDs in Python to check what happens
+when a customer asks for a product we don't carry.
 
-## 1. Python in-process (`perfecthash.build_table`)
+## Start with `ph`
 
-Use `build_table()` when your keys are already in Python lists, `array('I')` / `array('Q')`, or `memoryview` / NumPy buffers:
+Install the command-line tool in its own environment, then check the version.
+These examples target PerfectHash 1.0. Check the
+[release list](https://github.com/tpn/perfecthash/releases) if you get an older version.
+
+```bash
+uv tool install tpn-perfecthash
+ph --version
+ph advise --list-presets
+```
+
+For a single command, use `uvx tpn-perfecthash advise --list-presets`.
+To run both the CLI and the Python examples, use `python -m pip install tpn-perfecthash`
+in a Python 3.12+ environment. A tool installed with `uv tool` has its own Python
+environment, separate from the one your application imports from.
+
+| If you use… | Start here |
+|---|---|
+| Conda on Linux x86-64 | `mamba install -c perfecthash -c conda-forge perfecthash` ([RC label](https://perfecthash.trent.me/install.html#sec-install-conda)) |
+| WebAssembly | `npm install perfecthash` · [JavaScript SDK](https://perfecthash.trent.me/api/wasm.html) |
+| Rust | `cargo add perfecthash` · [Rust bindings](https://perfecthash.trent.me/api/rust.html) |
+| Native tools and SDK | [`install.sh` or `install.ps1`](https://perfecthash.trent.me/install.html#sec-install-native) |
+| CMake with the 1.0 SDK | `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` |
+
+[Installation](https://perfecthash.trent.me/install.html) covers release candidates, package availability
+and building from source. You can also try a table in the [browser](https://perfecthash.trent.me/demo/index.html).
+
+## Generate a lookup from text
+
+Start in an empty directory. Use these commands in Bash to write one unsigned
+integer per line and build a table with one solver thread.
+
+```bash
+printf '30\n10\n50\n20\n40\n' > Sample.txt
+mkdir -p out
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
+```
+
+The five IDs fit in 32 bits, so we specify `XorShiftMultiplyRX` and
+`FastRange`, the 1.0 defaults for 32-bit `Chm01` on the CPU. Without the
+hash flag or an explicit width, `ph create` allows for 64-bit IDs in text
+and chooses `MultiplyShiftRX`. Use `--key-size-bytes 4` for 32-bit IDs. Append
+`--emit-c-argv` to see the native command without running it.
+
+The text loader sorts the keys, so the first product by ID, `10`, has slot `0`.
+
+With a C11 compiler you can now test the generated code without linking any
+PerfectHash libraries.
+
+```bash
+table=Sample_Chm01_XorShiftMultiplyRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
+./check
+```
+
+Expect `All keys verified.` The `And` suffix is the native mask argument. The two graph banks still use
+FastRange. See [offline code generation](https://perfecthash.trent.me/offline-codegen.html) for binary inputs,
+batch generation and other output languages.
+
+## Check a sale against the inventory
+
+The Python API can construct a table directly in memory. Run this in the
+environment where you installed the Python package.
 
 ```python
 from perfecthash import build_table
 
-keys = [101, 205, 309, 412, 518, 623, 729, 834]
-
-# Low-latency CHM01 table with Lemire FastRange bipartite sizing
-with build_table(
-    keys,
-    algorithm="chm01",
-    hash_function="MultiplyShiftR",
-    fast_range=True,
-) as table:
-    print("slot for 518:", table.index(518))
-    print("batch slots:", table.index_many(keys))
-    print(f"{table.bits_per_key:.2f} bits/key ({table.table_size_bytes} bytes)")
-
-# Dense [0, N) Minimal Perfect Hash (~2.68 bits/key) for 32-bit or full 64-bit keys
-keys64 = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]
-with build_table(
-    keys64,
-    algorithm="pilot_mphf",
-    key_size_bytes=8,
-    prefetch=True,
-) as mphf:
-    slots = mphf.index_many(keys64)
-    assert sorted(slots) == list(range(len(keys64)))
+products = [30, 10, 50, 20, 40]
+with build_table(products) as table:
+    assert table.index(30) == 2
+    assert table.index_many(products) == [2, 0, 4, 1, 3]
+    assert table.lookup_exact_many([30, 31]) == [2, 0xFFFFFFFF]
 ```
 
-## 2. Offline CLI code generation (`PerfectHashCreate` / `ph create`)
+**Use `index()` only for a known member.** For an arbitrary query, such as
+`31`, the unchecked result could name another product or fall outside the
+array. With the default `exact=True`, `lookup_exact_many()` verifies each
+original key and returns `0xFFFFFFFF` on a miss. Check for that value before
+reading your array.
 
-Offline generation reads a binary `.keys` file (sorted little-endian `uint32_t` or `uint64_t` values) and emits standalone C, header-only C++17, Rust, Python, and CUDA files:
+If your prices already follow the input order, keep them in place with
+`preserve_order=True`.
 
 ```python
-# Create a sample little-endian uint32 .keys file
-from array import array
-from pathlib import Path
+from perfecthash import build_table
 
-Path("sample.keys").write_bytes(array("I", sorted([3, 7, 15, 31, 63, 127, 255, 511])).tobytes())
+products = [30, 10, 50, 20, 40]
+prices = [299, 450, 195, 810, 625]
+with build_table(products, preserve_order=True) as table:
+    assert prices[table.index(30)] == 299
 ```
 
-## Native C CLI
+## Try a compact index
 
-```bash
-PerfectHashCreate "$PWD/sample.keys" "$PWD/out" \
-  Chm01 MultiplyShiftRX And 1 \
-  --GraphImpl=3 --IndexOnly --MaxSolveAttempts=4096
+If you can arrange the payloads after solving, let CompactPilot choose the
+order. It uses its own placement algorithm. Omit the CHM hash and layout
+options. This example queries only known members, so it skips the optional
+verification entries.
+
+```python
+from perfecthash import build_table
+
+keys = [0x9E3779B97F4A7C15 ^ i for i in range(10_000)]
+with build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, exact=False) as table:
+    assert sorted(table.index_many(keys)) == list(range(len(keys)))
+    print(table.bits_per_key)
 ```
 
-## Python Wrapper CLI (`ph`)
+The [index](https://perfecthash.trent.me/algorithms.html) approaches 2.65–2.68 bits per key on large
+sets. Payloads, generated code and [membership checks](https://perfecthash.trent.me/checked-lookups.html)
+cost extra.
 
-```bash
-# Preview the exact translated C command with --emit-c-argv or --dry-run
-ph create "$PWD/sample.keys" "$PWD/out" \
-  --hash-function MultiplyShiftRX \
-  --graph-impl 3 \
-  --dry-run
+## Build in C with RawDog JIT
 
-# Or build and verify an online table directly from sample.keys
-ph build-online sample.keys --algorithm chm01 --hash-function MultiplyShiftRX
-```
-
-The `out/` directory receives self-contained generated artifacts including `<Name>.c`, `<Name>.h`, `<Name>_CppHeaderOnly.hpp`, Rust `Cargo.toml` + `src/lib.rs`, `<Name>.pht1` binary table data, and CMake/Makefile test and benchmark targets ([Offline CLI & Codegen](https://perfecthash.trent.me/offline-codegen.html)).
-
-## 3. C / C++17 in-memory RawDog JIT (`PerfectHashOnlineJit.h`)
-
-Link `PerfectHash::PerfectHashOnlineCore` (`-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit`) to construct and JIT-compile tables at runtime with zero external compiler or LLVM dependency:
+With the [native SDK](https://perfecthash.trent.me/install.html#sec-install-cmake), save this as `main.c`.
+The C API takes explicit flags. On a fresh context, zero flags select the
+classic power-of-two layout. Set `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` to
+match the Python example.
 
 ```c
 #include <PerfectHash/PerfectHashOnlineJit.h>
-#include <assert.h>
-#include <stdint.h>
+#include <stdio.h>
 
-int main(void) {
-    static const uint32_t Keys[] = {0u, 17u, 42u, 99u, 256u, 1024u, 4096u, 65535u};
+int
+main(void)
+{
+    static const uint32_t Keys[] = {10, 20, 30, 40, 50};
     const size_t Count = sizeof(Keys) / sizeof(Keys[0]);
-    uint32_t Slots[8] = {0};
-
-    PH_ONLINE_JIT_CONTEXT *Ctx = NULL;
+    uint32_t Slots[5];
+    PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    int32_t Result;
 
-    int32_t Hr = PhOnlineJitOpen(&Ctx);
-    assert(Hr >= 0);
-
-    Hr = PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);
-    assert(Hr >= 0);
-
-    // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.
-    Hr = PhOnlineJitCreateTable32Ex(
-        Ctx,
-        PhOnlineJitHashMultiplyShiftR,
+    Result = PhOnlineJitOpen(&Context);
+    if (Result < 0) {
+        return 1;
+    }
+    Result = PhOnlineJitCreateTable32Ex(
+        Context,
+        PhOnlineJitHashXorShiftMultiplyRX,
         Keys,
         Count,
         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
         &Table
-    );
-    assert(Hr >= 0);
-
-    // Emit native x86-64 (AVX2/AVX-512) or ARM64 (NEON) machine code.
-    Hr = PhOnlineJitCompileTable(
-        Ctx,
-        Table,
-        PhOnlineJitBackendRawDogJit,
-        16,
-        PhOnlineJitMaxIsaAuto
-    );
-    assert(Hr >= 0);
-
-    Hr = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
-    assert(Hr >= 0);
-
-    PhOnlineJitReleaseTable(Table);
-    PhOnlineJitClose(Ctx);
+        );
+    if (Result >= 0) {
+        Result = PhOnlineJitCompileTable(
+            Context,
+            Table,
+            PhOnlineJitBackendRawDogJit,
+            16,
+            PhOnlineJitMaxIsaAuto
+            );
+        if (Result >= 0) {
+            Result = PhOnlineJitIndex32Batch(Table, Keys, Count, Slots);
+        }
+        PhOnlineJitReleaseTable(Table);
+    }
+    PhOnlineJitClose(Context);
+    if (Result < 0) {
+        return 1;
+    }
+    printf("Product 30 has slot %u\n", (unsigned)Slots[2]);
     return 0;
 }
 ```
 
-## 4. Ask `ph advise` for your workload
+The program prints `Product 30 has slot 2`. It requests the RawDog backend
+explicitly, so the process needs permission to execute generated code.
+The [C API](https://perfecthash.trent.me/api/c-online-jit.html) covers exact queries and backend selection.
 
-Before tuning flags manually, run the built-in advisor from the terminal—or open the [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html) in your browser—to get a tailored command and code recipe:
+## Choose settings for your data
+
+Ask the [advisor](https://perfecthash.trent.me/advisor.html) for a GPU join configuration or a machine-readable
+plan for checked 128-bit keys.
 
 ```bash
 ph advise --preset gpu-columnar-join --key-count 5000000
@@ -1036,119 +1290,189 @@ Empirical boundary (Domain-Structured Key Sets): Regime: Constraint: Dense integ
 
 # When & When Not to Use PerfectHash
 
-Perfect hashing trades **upfront static construction work** over a known set of distinct keys $S$ for **collision-free, branch-free $O(1)$ lookups and dense `[0, N)` indexing**. Understanding both sides of that trade-off—where PerfectHash **beats or matches state-of-the-art (SOTA) alternatives**, and where another data structure is the better engineering choice—lets you pick the right tool before writing any integration code.
+Start with two questions. **Can the set of keys stay fixed between builds?**
+And **how many times will you query it?** A price can change in an array
+without changing the index. Adding a product to the catalog requires a
+new index.
 
-## Interactive Fit Check & Glossary
-- Both the [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html) and `ph advise --format json` evaluate these boundaries in Step 1 (`--workload-fit`) and emit `fit_verdict` (`"recommended"`, `"caution"`, or `"prefer-alternative"`) alongside structured `better_alternatives`.
-- New to terms like **`K*`** (break-even pass count), **`bpk`** (bits per key), **`II = 1`**, **order-preserving vs. `Perm[]`**, or **SwissTable `H2` tags**? See the **[Glossary & Notation](https://perfecthash.trent.me/glossary.html)** reference.
+Use the [configuration advisor](https://perfecthash.trent.me/advisor.html) or run the same fit check
+in a terminal.
 
----
+```bash
+ph advise --workload-fit static-reused --format json
+```
 
-## When to Use PerfectHash (Beats or Matches SOTA) {#sec-when-to-use}
+Look at `fit_verdict` first. For `caution` or `prefer-alternative`, compare the
+suggestions in `better_alternatives` with your current implementation.
 
-Reach for PerfectHash when your key set is **immutable (or rebuilt in discrete epochs/batches)** and your workload benefits from zero-collision lookup latency, caller-prescribed `[0, N)` ordinals, zero-toolchain runtime JIT, ~2.68 bits/key GPU shared-memory residency, or zero-build `mmap` cold starts.
+## When to use PerfectHash {#sec-when-to-use}
 
-### SOTA Wins & Competitive Frontier Matrix
+For a fixed set of distinct keys, decide what the result must mean.
+A **slot** identifies a position in an array. An **exact lookup** must
+also reject a key outside the set. A perfect hash alone guarantees unique
+slots only for keys it was built with.
 
-| Workload & key regime | PerfectHash mode | Measured result vs. SOTA baselines | Why PerfectHash wins or competes |
-|---|---|---|---|
-| **Order-preserving L1–L3 scalar & SIMD ID lookup** (`<= 2M` static 32/64-bit keys) | `Chm01` (`--UseFastRange` / `And`) via AOT C/C++17/Rust or `RawDog` JIT | **`0.42–0.67 ns/key`** (`1.5–2.4 Gkeys/s`) across x86-64 & ARM64 vs. `2.0–4.4 ns/key` (`Othello`, `VFunc`, `PHunc`, `PtrHash + Perm[]`) and `2.8–3.8 ns/key` (`absl::flat_hash_map`) | Maps keys **directly** to caller-prescribed `[0, N)` IDs in 2 independent loads with zero branches and **no secondary `Perm[]` indirection array** |
-| **In-process runtime native codegen without LLVM/compiler** | `PerfectHashOnlineJit.h` (`RawDog` x86-64 AVX2/AVX-512 & ARM64 NEON/SVE2) | **`18–58 µs` warm (`< 100 µs` interleaved)** JIT compile (**24×–154× faster** than LLVM MCJIT, **4,000×+ faster** than invoking `cc`); beats `absl::flat_hash_map` on ECS transitions (`15.3` vs. `25.0 ns`) and SQLite sparse joins (**3.14×** faster than B-tree) | Bakes table pointers, seeds, and masks as machine-code immediates in `< 100 µs` with zero external compiler dependencies |
-| **GPU-native MPHF construction & SMEM-resident kernel joins / LLM routing** | `PhOnlineJitCreateTableFromDeviceKeys*Ex` + `PerfectHashCudaDeviceView.cuh` (`CompactPilot`) | Builds 50M 64-bit keys at **`430–948 Mkeys/s`** (**5.0×** vs. Vulkan `PHOBIC-GPU`, **2.2×–7.6×** vs. 32–64T `PtrHash`, **8×–12.9×** vs. `GpuRecSplit`); **1.54×–1.88×** faster probes than `cuco::static_map` on 24M joins & SMEM BPE ranks; **1.49×** faster on 250M NVLink-C2C FP8 *Engram* tables (saving `1.5 GB` HBM) | ~`2.67 bits/key` packs 32K–400K-key indexes inside per-block CUDA shared memory (or L2), eliminating uncoalesced HBM probing |
-| **Zero-build persistent columnar sidecars & resident `dlsym` ELF lookup** | Serialized `CompactPilot + OrderedKeys` via `mmap`; `.ph.hash` (`PhString`) | **4.02×** faster one-shot (`K = 1`) warm-cache CPU Parquet/Arrow dictionary lookup (`9.99` vs. `40.15 ms` at 1M keys) and wins `9/10` one-shot GPU streams vs. `cuco`; **1.36×** faster resident late-scope 150-DSO C++ symbol lookup vs. `.gnu.hash` (`434` vs. `590 ns`) | Writers pay construction once; readers `mmap` and query immediately with **$T_{\text{build, reader}} = 0$** |
-| **Static byte-string & flat prefix dictionaries** | `PhString` / `PhPrefix` (16 KiB `PrefixRoots` length bitmap + shared `Chm01`) | **2.78×–3.20× faster** than Rust `ZeroTrie` on 95%-miss 250K-prefix scans (`38.2` vs. `106.1 ns/query` on Zen 4, `31.7` vs. `101.4 ns` on Arm GB10, hit $K^* = 13$); **3.0×–3.4× faster** shuffled table lookup than C++ `libphonenumber` `std::map` | 16 KiB length/byte-pair bitmask skips the shared `Chm01` graph on `>50%` of misses before probing surviving lengths (for end-to-end BPE tokenization, regex pre-splitting + pair merges dominate, so multi-threaded Rust `tiktoken` remains faster overall) |
-| **128-bit cooked GUIDs/PSOs, `/128` host tables, L3-tight HFT & FPGA RTL** | `PhDownsizeKeys128`, packed `CompactPilot`, and 2-bank SystemVerilog `router.sv` | **1.42× faster** & **2.06× smaller** than `absl::flat_hash_map + XXH3` on 5M `/128` IPv6 host hits (`54.4` vs. `38.3 Mq/s`, `101.7` vs. `209.7 MB`); **4.1× smaller** HFT options book than Robin Hood (`23.4` vs. `96.0 MiB`); deterministic `II = 1`, 5-cycle FPGA pipeline | Injective `PEXT`/SVE2/fold projection avoids 128-bit hash chains; ~`2.68 bpk` prevents L3 cache spills; CHM maps cleanly to dual-port BRAM |
-| **50M–500M arbitrary 64-bit integer dictionaries & sparse FEM assembly** | `CompactPilot` (`DEEP_PREFETCH_BATCH` `D32` on CPU; `DeviceView` on GPU) | Sparse FEM CSR assembly pays back in **`K* = 2–3` passes**; GPU 500M 64-bit probes hit **`3.30 Gq/s` vs. `cuco` `2.41 Gq/s` (1.37×)**; CPU `D32` (`9.8–11.0 ns/key` at 50M, `591–624 Mq/s` 64T at 500M) **ties Rust `PtrHash 1.1.0`** (`~9.2–12.4 ns/key`) and beats `PTHash` by **4.5×** | Two-stage 32-ahead software prefetching hides both pilot L3 and verification DRAM latency, while sharing one format across C, C++, Python, and CUDA |
+| Requirement | Starting point | Cost to consider |
+|---|---|---|
+| Keep existing row numbers | [`Chm01` on CPU or `Chm02` on CUDA](https://perfecthash.trent.me/algorithms.html). Use `preserve_order=True` for input positions in Python. | Two independent vertex loads. No separate permutation array. |
+| Assign any unique slot in `[0, N)` | [CompactPilot](https://perfecthash.trent.me/algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf). Arrange payloads after construction. | About 2.65–2.68 bits/key for a large index, plus payloads and any verification data. |
+| Accept arbitrary queries | [Exact lookup](https://perfecthash.trent.me/checked-lookups.html), such as `lookup_exact_many()` in Python. | Keep enough information to check the original key. A projected 128-bit key can alias a member. |
+| Ship a fixed table with a binary | [Generate code](https://perfecthash.trent.me/offline-codegen.html) with `ph create`. | Rebuild the generated source when the set changes. |
+| Construct tables inside a process | [RawDog JIT](https://perfecthash.trent.me/online-jit.html) on x86-64 or ARM64. | Allow executable memory. [Warm compilation](https://perfecthash.trent.me/faqs.html#faq-what-is-rawdog-jit) took 18–58 µs in the SQLite study, separate from solving. |
+| Match byte strings or prefixes | [`PhString` or `PhPrefix`](https://perfecthash.trent.me/strings-and-prefixes.html) for exact names, URL paths or tokens. | Compare hit-heavy and miss-heavy traffic, and include any tokenization work. |
+| Reopen an immutable dictionary | [`PhDict`](https://perfecthash.trent.me/api/c-dict-and-string.html) or a [memory-mapped sidecar](https://perfecthash.trent.me/examples-hpc-systems.html). | The writer can pay the construction cost once. Readers still pay for mapping and page faults. |
 
-### Seven architectural mechanisms behind these wins
+### Choosing a CHM layout
 
-1. **Direct caller-prescribed `[0, N)` mapping without `Perm[]` (`Chm01` / `Chm02`)**: Standard minimal perfect hash functions (`PtrHash`, `PTHash`, `RecSplit`, `BBHash`) assign keys to an *arbitrary* permutation of $[0, N)$; if your caller needs a specific row ID or enum value (order-preserving rank or static dispatch ID), those MPHFs require a second `uint32_t Perm[slot]` memory load (`+32 bits/key` and a dependent cache miss). `Chm01` solves `Assigned[v1] + Assigned[v2]` directly for your target IDs in one pass—winning both L1/L2 batch throughput (`0.42–0.67 ns/key`) and 50M-key dependent pointer-chasing latency (`149.9 ns/step` vs. `170–230 ns` across `VFunc`, `PHunc`, and `PtrHash + Perm`; see [Algorithms & Table Layouts](https://perfecthash.trent.me/algorithms.html)).
-2. **Microsecond zero-LLVM runtime specialization (`RawDog` JIT)**: Whenever dimension tables, ECS archetypes, or routing snapshots are discovered at runtime, `RawDog` compiles dedicated SIMD gather and prefetch machine code in tens of microseconds ([Online Runtime & JIT](https://perfecthash.trent.me/online-jit.html)), avoiding both interpreter/indirect-call overhead and multi-millisecond LLVM JIT startup.
-3. **Cache-tier compression on GPU and CPU (`CompactPilot`)**: Shrinking an index to ~`2.68 bits/key` moves 32K–400K-key tables from GPU HBM into per-block CUDA shared memory (`PerfectHashCudaDeviceView.cuh` in [CUDA GPU Solving & Lookup](https://perfecthash.trent.me/cuda-gpu.html)) and moves multi-million-key CPU indexes from main DRAM into L2/L3 cache.
-4. **Build-once, `mmap`-anywhere persistence**: Serializing the `CompactPilot` image beside an immutable Parquet/Arrow file or shared library eliminates runtime construction completely ($K^* = 1$; see [HPC, Game Engines & Mmap](https://perfecthash.trent.me/examples-hpc-systems.html)).
-5. **L1-resident root/length bitmasks + SIMD byte extraction (`PhString` / `PhPrefix`)**: A 16 KiB 2-byte prefix/length bitmap rejects non-matching byte slices in L1 cache before probing length-bucketed MPHFs ([Strings & Prefixes](https://perfecthash.trent.me/strings-and-prefixes.html)), avoiding pointer-chasing radix tries.
-6. **Hardware-friendly 128-bit projection & dual-port BRAM mapping (`PhDownsizeKeys128` & RTL)**: Injective `PEXT` / SVE2 / seeded-fold projections compress 128-bit keys to 32 or 64 bits ([Key Widths & Downsizing](https://perfecthash.trent.me/key-widths.html)), while 2-bank bipartite CHM maps directly onto single-cycle FPGA DSP multipliers and dual-port BRAMs ([Networking, HFT & FPGA RTL](https://perfecthash.trent.me/examples-net-hft.html)).
-7. **Two-stage 32-ahead software prefetching (`DEEP_PREFETCH_BATCH`)**: Pipelining pilot loads (`+32` ahead) and verification key loads (`+16` ahead) overlaps L3 and DRAM latency on 50M–500M checked 64-bit integer streams ([Exact Membership](https://perfecthash.trent.me/checked-lookups.html)).
+For general 32-bit CHM tables, start with **`XorShiftMultiplyRX` and
+`FastRange`**. These are the 1.0 defaults for `ph create`, Python
+`build_table()` and Rust's CHM builder. The low-level C interface keeps
+zero flags as the classic power-of-two layout on a fresh context.
 
----
+FastRange puts each endpoint in a different bank, which lets key zero
+participate. It also reduces rounding overhead. With 65,537 keys, the
+[generated C index](https://perfecthash.trent.me/algorithms.html) takes about 538 KiB with FastRange
+and 1,024 KiB with classic sizing.
 
-## When *Not* to Use PerfectHash (Where Other SOTA Wins) {#sec-when-not-to-use}
+A smaller graph can take more attempts to solve. In the
+[`msedge` study](https://perfecthash.trent.me/hash-functions.html) of 283,263 keys, `XorShiftMultiplyRX`
+solved 58.10% of attempts with classic sizing and 25.25% with symmetric
+FastRange. These percentages measure construction success per attempt.
+Time your lookups separately.
 
-PerfectHash is the **wrong tool** when keys mutate incrementally, already form a dense `[min, max]` integer range, run only once without persistence, or possess hierarchical/spatial/overlap structure that hashing deliberately destroys.
+For a small, latency-sensitive table of nonzero keys, compare
+`--no-fast-range` (`fast_range=False` in Python). Use `--bipartite` for
+power-of-two banks when zero can occur. LLVM JIT requires classic CHM.
+[Native 64-bit offline CHM](https://perfecthash.trent.me/key-widths.html#sec-native-offline) requires
+`MultiplyShiftR` or `MultiplyShiftRX`. CompactPilot uses its own mapping
+and accepts full-width 64-bit keys.
 
-### Quick "Stop / Check First" Exit-Ramp Matrix
+### Independent queries and dependent queries
 
-| Workload regime | Why PerfectHash is suboptimal | Measured gap in PerfectHash benchmarks | Recommended SOTA alternative |
-|---|---|---|---|
-| **Mutable key sets** (runtime inserts, deletes, churn) | CHM and `CompactPilot` solve over a fixed set $S$; adding one key requires re-solving | Incremental insert is $O(N)$ rebuild vs. $O(1)$ amortized open addressing | **SwissTable** (`absl::flat_hash_map`, Rust `hashbrown`), `ankerl::unordered_dense`, or GPU `cuco::dynamic_map` |
-| **Dense `[min, max]` or closed-form stride IDs** | Hash mixing and vertex/pilot loads are pure overhead when `key - min` or bit-shift arithmetic maps directly to `[0, N)` | Closed-form formula ran **6.4× faster** than GPU `CompactPilot` on 60M probes (`0.84` vs. `5.40 ms`); dense array beat PH on both build and probe in SQLite & DuckDB | **Direct-addressed array + presence bitmap** (`key - min`) or closed-form bit/stride arithmetic |
-| **One-shot / low-reuse dynamic queries ($K < K^*$)** | Acyclic graph peeling or pilot search costs $10\times\text{--}500\times$ more upfront than open-addressed insertion | One-shot CPU DuckDB `100K` sparse join lost (`478` vs. `244 ms`); GPU `cuco::static_map` builds 1.5M keys in `< 1 ms` and leads below $K^* \approx 24\text{--}800$ passes | **Stock vectorized hash join** / `absl::flat_hash_map` (CPU), **`cuco::static_map`** (GPU), or pre-built **zero-copy `mmap`** |
-| **Cold process-startup ELF relocation (`ld.so` `execve`)** | Single-pass symbol lookup hits early DSOs before `.ph.hash` setup/binary-search hops pay back | `.gnu.hash` won **8/8** early-owner (DSO #1) trials (`2` memory ops vs. `4–6`) and edged cold `Pass 0` (`838` vs. `851 ns`) | **`.gnu.hash`** for one-shot `execve` startup (reserve `.ph.hash` for repeated resident `dlsym` / plugin late-scope lookups) |
-| **Miss-heavy unbatched probes & abundant-RAM dependent p99** | Checked `CompactPilot` does 2 serial loads (`Pilots[b]` $\to$ `OrderedKeys[slot]`); SIMD open addressing rejects misses in 1 load | `absl::flat_hash_map + XXH3` won 100%-miss 104-bit flows by **2.03×** (`182.9` vs. `89.9 Mq/s`); low-load (`0.24`) Robin Hood beat `CompactPilot` on dependent p99 (`46.7` vs. `65.6 ns`) when 96 MiB fit in cache | **SwissTable (`absl::flat_hash_map`)** (`H2` 1-byte SIMD tag) or **low-load Robin Hood** when RAM/L3 is unconstrained |
-| **Hierarchical CIDR / IP Longest-Prefix Match (LPM)** | Probing candidate prefix lengths ignores prefix nesting across `/8..128` ancestors | An **8-4-4 multibit trie** beat `PhPrefix` on RouteViews IPv6 LPM by **6.6×** (`39.3` vs. `5.94 Mq/s`) in smaller RAM (`8.86` vs. `13.75 MB`) | **`DIR-24-8`** (IPv4), **8-4-4 / POPCNT multibit tries** (Poptrie, DXR, ART), or hardware TCAM |
-| **3D spatially coherent voxel grids & GPU ray marching** | Hashing deliberately scatters adjacent `(x, y, z)` cells across random cache sectors, breaking GPU warp ray-coalescing | On $4096^3$ ray marching (`98.4%` empty space), a **3-level sparse Morton radix tree** with the same $8^3$ occupancy mask beat `Chm01 + mask` by up to **3.86×** (`51.2` vs. `197.6 µs` on RTX A6000) | **NanoVDB / OpenVDB** or **sparse brick Morton octrees / radix trees** |
-| **Overlapping biological de Bruijn $k$-mer sets** | Checked 64-bit `CompactPilot` treats keys as arbitrary independent integers (`~66.7+ bits/key` with verification keys) | Spectrum-preserving string sets exploit $(k-1)$-base overlaps to achieve exact lookup in **4–12 bits/$k$-mer** ($10\times\text{--}25\times$ smaller) | **`SSHash`**, **`Fulgor`**, or **`SBWT`** for contiguous genomic $k$-mer spectra |
-| **Approximate boolean membership only (no `[0, N)` slot)** | Exact MPHF verification stores full-width 32/64/128-bit `OrderedKeys` (`32–128 bits/key`) | Probabilistic static filters answer `probably_contains(k)` without key storage in **~9–10 bits/key** total | **Binary Fuse filters** (Graf & Lemire), **Xor filters**, or **Ribbon filters** |
-| **Range queries (`lower_bound`, `[lo, hi]`) or duplicate build keys** | MPHFs require distinct build keys and cannot locate non-member predecessors without binary search | 1-to-many joins require pre-deduplicating keys + CSR offsets | **Eytzinger / SIMD sorted arrays**, **B-trees / ART**, **`LeMonHash`**, or GPU **`cuco::static_multiset` / `static_multimap`** |
+Suppose a query returns the ID of the next record to look up. Each
+step waits for the preceding result. A batch of unrelated queries can
+overlap those loads, giving a different answer to the same performance
+question.
 
-### 1. The Build-vs-Probe Amortization Rule ($K^*$)
+The [benchmark explorer](https://perfecthash.trent.me/benchmarks/index.html) reports seven-pass medians
+for 100,000 distinct 32-bit keys on one pinned core. These are RawDog SIMD
+`Chm01` results for caller-chosen IDs, with known members.
 
-Whenever keys are discovered **at runtime** rather than compiled offline or memory-mapped from disk, compute the break-even pass count $K^*$ ([Glossary: `K` and `K*`](https://perfecthash.trent.me/glossary.html#sec-glossary-k-star)) against your fastest open-addressed baseline:
+| Processor | Batch (ns/key) | Dependent chain (ns/step) |
+|---|---:|---:|
+| AMD Threadripper PRO 7975WX | 0.993 | 17.865 |
+| Intel Xeon Platinum 8570 | 0.988 | 14.557 |
+| Arm Cortex-X925 | 0.871 | 12.395 |
+
+At 50 million 32-bit keys on Zen 4, PtrHash plus a permutation array
+took 9.45 ns/key in a batch, ahead of `Chm01` at 10.04. A dependent
+chain reversed that result. PtrHash had to read each row number after
+computing the slot, taking 230.27 ns/step. CHM issued both vertex reads
+together and returned the row directly in 149.85 ns/step.
+
+For exact matches on 50 million 64-bit keys, the same study reports
+10.2 ns/key for batched CompactPilot D32 on Zen 4 and 28.4 ns/key for
+`absl::flat_hash_map`. D32 overlaps pilot and verification reads across
+a stream of keys. It needs a batch long enough to look 32 keys ahead.
+
+### Building and probing on the GPU
+
+In the [CUDA construction study](https://github.com/tpn/perfecthash/pull/149),
+CompactPilot built an index for 50 million keys in **81.72–100.22 ms on
+RTX 5080** and **52.45–68.52 ms on B300**. These are warm medians for
+32-bit and 64-bit keys in host and device buffers. They include temporary
+workspace and transfers. The index used about 2.67 bits/key. Adding the
+optional slot-to-row array costs another four bytes per key. See the
+[release article](https://perfecthash.trent.me/blog/perfecthash-1-0/index.html#cuda) for the timing
+boundaries and the [benchmark browser](https://perfecthash.trent.me/benchmarks/index.html) for separate
+comparisons with PHOBIC-GPU and GpuRecSplit.
+
+For a [GPU join](https://perfecthash.trent.me/examples-databases.html), include the cost of moving
+columns and preparing verification keys. A [device view](https://perfecthash.trent.me/cuda-gpu.html)
+lets a kernel consume the table in place. If you stage pilots in shared
+memory, count those bytes against the rest of the kernel's per-block
+budget. In the columnar join study, the crossover with `cuco::static_map`
+ranged from about 24 to 800 passes as the workload changed.
+
+## When to use something else {#sec-when-not-to-use}
+
+| Workload | Try first | Why |
+|---|---|---|
+| Frequent insertions or deletions | A mutable map such as `absl::flat_hash_map` or `hashbrown` | Changing the key set requires a new perfect hash. |
+| Dense integer IDs | An array indexed by `key - min`, with bounds checks and a presence bitmap if needed | When the range is small, arithmetic already gives an index. |
+| One-shot joins | A stock database join or `cuco::static_map` on a GPU | Lower setup cost can outweigh slower probing. |
+| Mostly misses | A map with SIMD control bytes | A nonmatching tag can reject a probe before reading its full key. |
+| Approximate yes/no queries | An Xor or Ribbon filter | A filter can answer membership questions with a small false-positive rate and no row array. |
+| Range scans, predecessors or repeated keys | A sorted array, B-tree or multimap | A hash loses range structure. Duplicates need a separate grouping step. |
+| Nested IP prefixes | An IPv4 or IPv6 multibit trie | Shared ancestors make hierarchical longest-prefix matching efficient. |
+| Spatially adjacent cells | A Morton radix tree or sparse brick grid | Preserving locality helps neighboring GPU threads read the same memory sectors. |
+| Overlapping sequence keys | A domain index such as SSHash | A general integer dictionary cannot exploit overlap between adjacent sequences. |
+| Smallest possible archival index | A compact MPHF such as PHastR | When any slot order works, compare space per key as well as lookup and build time. |
+
+Three comparisons illustrate how much the workload matters.
+
+- **Networking.** On five million exact IPv6 `/128` hits, CompactPilot
+  reached 54.4 million queries/s against 38.3 million for
+  `absl::flat_hash_map` with XXH3. On [hierarchical IPv6 routes](https://perfecthash.trent.me/examples-net-hft.html),
+  the 8-4-4 trie reached 39.3 million queries/s against 5.94 million for
+  `PhPrefix`.
+- **Strings.** In the 95%-miss static prefix study, `PhPrefix` was
+  2.78–3.20× faster than ZeroTrie. For [full BPE tokenization](https://perfecthash.trent.me/examples-ai-llm.html),
+  splitting text and merging pairs dominated. Multithreaded Rust
+  `tiktoken` finished sooner.
+- **Persistent data.** In the [columnar sidecar example](https://perfecthash.trent.me/examples-hpc-systems.html),
+  a warm-cache CPU lookup over one million keys took 9.99 ms with a
+  prebuilt index against 40.15 ms rebuilding a hash map on open. For
+  [ELF symbols](https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/examples/persistent-columnar-and-elf/README.md#where-repeated-searches-pay-off),
+  the position of the owning library mattered. With the owner last among
+  150 resident libraries, median lookup took 433 ns per name for `.ph.hash`
+  and 591 ns for `.gnu.hash`. With the owner first, `.gnu.hash` won all
+  eight seed and order pairs. The experiment excluded application startup.
+
+## How many passes pay for a build? {#sec-when-to-use-breakeven}
+
+Measure build time $B$ and the time $P$ for one full pass over your
+queries. Include the same membership checks and payload reads on both
+sides. For $K$ passes, the total is $B + K P$. If PerfectHash costs more
+to build and less per pass, the [break-even pass count](https://perfecthash.trent.me/glossary.html#sec-glossary-k-star)
+is
 
 $$
-K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
+K^* = \left\lceil \frac{B_{\mathrm{PH}} - B_{\mathrm{base}}}
+                         {P_{\mathrm{base}} - P_{\mathrm{PH}}} \right\rceil.
 $$
 
-- If $T_{\text{probe, PH}} \ge T_{\text{probe, base}}$ (for example, when keys are dense `[min, max]` integers or probe blocks have extreme temporal locality that keeps a stock hash table in L1 cache), **$K^* = \infty$**—PerfectHash never amortizes.
-- Across measured database and networking workloads:
-  - **GPU `CompactPilot` vs. `cuco::static_map`**: $K^* \approx 24\text{--}800$ full passes over the probe stream depending on stage cardinality, hit rate, and whether the ~2.68 bits/key pilot table fits in GPU shared memory / L2 while `cuco` spills to HBM.
-  - **CPU 50M-key `CompactPilot D32` vs. `absl::flat_hash_map`**: Single-thread setup crosses native `absl::flat_hash_map::find` after $\sim 135\text{M}\text{--}630\text{M}$ total probes (or immediately at **$K^* = 1$** when the `CompactPilot` sidecar is persisted to disk and loaded via `mmap`, dropping $T_{\text{build, reader}}$ to `0`).
-  - **Offline `--FindBestGraph` locality search**: Spending `10 s` searching candidate graphs vs. `9 ms` `FirstGraphWins` yields `3%–13%` faster cache-thrashing or windowed scans, requiring $10^9\text{--}10^{11}$ lookups (such as hot AOT compiler/router binaries or shared libraries) to pay back build CPU time.
+For example, the [100,000-key exact ID benchmark](https://perfecthash.trent.me/benchmarks/index.html)
+on Zen 4 measured `Chm01` with slot-ordered keys at 9.03 million keys/s
+to build and 2.928 ns/key to probe. The corresponding rates for
+`absl::flat_hash_map` were 137.79 million keys/s and 3.402 ns/key.
 
-### 2. Dense Integer Domains & Closed-Form Formulas
+For a pass of 100,000 probes, those rates imply about **10.35 ms extra
+to build** and **47.4 µs saved per pass**. The estimated crossover is
+**219 passes**. This estimate uses the two rates in the benchmark, so
+measure your own end-to-end times before choosing. If building costs
+more and each pass also takes at least as long, repetition cannot recover
+the setup cost.
 
-Before reaching for *any* hash function—perfect or open-addressed—check key density:
+## When to enable CPU hardware AES {#sec-when-to-use-cpu-aes}
 
-$$
-\text{Density} = \frac{N}{\max(S) - \min(S) + 1}
-$$
+The default CompactPilot mapping uses `SplitMix64`. For CPU-only tables
+you can opt into [two-round hardware AES]{.ph-term-tip data-ph-tip="pilot-aes"}
+with `pilot_aes=True` in Python or `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` in C.
+Changing the mapping changes the slot order, so rebuild any slot-ordered
+keys and payloads too.
 
-When $\text{Density} \gtrsim 0.10\text{--}0.25$ (or when keys obey a known bit-packing rule such as `(((key >> 5) << 3) | (key & 7)) - 1`), a flat lookup array `Slot = DenseMap[Key - MinKey]` (or `PresenceBitmap` + rank/payload gather) executes zero multiplies, zero pilot lookups, and preserves spatial locality across sequential IDs. Both DuckDB (`perfect_ht_threshold`) and our SQLite benchmarks confirm that direct dense indexing wins both build time and probe time whenever the key range is bounded.
+| Workload | What the comparisons show |
+|---|---|
+| 128-bit CompactPilot | [D32 probes](https://perfecthash.trent.me/key-widths.html) improved in 47 of 48 cases across 100,000 to 50 million keys on Broadwell Xeon, Cortex-X925 and Zen 4. On Cortex-X925, slot calculation improved by 2.80× and checked hits by 1.55×. |
+| 64-bit CompactPilot | On Cortex-X925, AES improved a compiled dependent chain by 1.83× and D32 slots by 1.05×. On Zen 4 with AVX-512, the default mapping was 1.05–1.17× faster on D32 and chain probes. |
+| Long shared-prefix strings | In the [LLVM symbol study](https://perfecthash.trent.me/strings-and-prefixes.html#sec-phstring-aes), `PH_STRING_CREATE_FLAG_AES` sped up 95%-miss `PhStringFindBatch` queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell. |
 
-### 3. Miss-Heavy Lookups & Cache-Unconstrained Open Addressing
+: CPU-specific comparisons with each mode's default mapping. {#tbl-when-to-use-cpu-aes}
 
-Why can `absl::flat_hash_map` (SwissTable) or a low-load Robin Hood table beat checked `CompactPilot` when memory is plentiful?
-
-1. **1-load SIMD miss filtering (`H2` control bytes)**: On a miss, SwissTable hashes the key once, loads one 16-byte control group (`_mm_cmpeq_epi8` against 7-bit `H2` tags), and immediately returns `end()` without touching the key/value slot array. Checked `CompactPilot` must read `Pilots[bucket]` **first** to compute `slot`, and then read `OrderedKeys[slot]` (or `Tags[slot]`)—two dependent memory accesses unless the entire `Pilots[]` array stays pinned in L1/L2 cache or batch prefetching (`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` + `Tag8`) overlaps both loads across 32 in-flight keys.
-2. **Low-load single-probe dependent p99**: At load factor `0.24` (`96 MiB` for an options book vs. `23.4 MiB` packed `CompactPilot`), Robin Hood resolves virtually every hit in **1 cache line read**, beating `CompactPilot`'s 2 dependent loads on unbatched pointer-chasing chains (`46.7` vs. `65.6 ns`)—until co-resident workloads squeeze L3 cache below 64 MiB, where `CompactPilot`'s **4.1× smaller footprint** wins tail p99.
-
-### 4. Structural Keys: Hierarchical Prefixes, 3D Space, and Biological $k$-mers
-
-Perfect hashing intentionally destroys input key correlation so edges distribute uniformly. Whenever your query algorithm relies on **structural correlation between neighboring keys**, specialized data structures win:
-
-- **Variable-length CIDR routing (IPv4 / IPv6 LPM)**: Nested prefixes (`/24`, `/48`, `/64`, `/128`) share ancestor paths. Multibit tries (`DIR-24-8`, `8-4-4`, Poptrie) resolve longest-prefix match in 2–4 compact table hops (`6.6×` faster and smaller than `PhPrefix` on RouteViews IPv6 RIBs). Use PerfectHash in networking for **exact** `/128` host tables, 5-tuple flow tables with high hit rates, or fixed-vocabulary protocol tokens.
-- **3D voxel grids & ray marching**: Camera and shadow rays step across adjacent `(x, y, z)` cells within a brick. Hierarchical Morton/Z-order brick trees (OpenVDB, NanoVDB) keep spatially adjacent voxels in the same cache line across all 32 threads of a GPU warp (`up to 3.86×` faster than `Chm01` with an identical coarse occupancy bitmask). Use PerfectHash in game engines for **non-spatial** 128-bit shader permutation (PSO) descriptors and cooked asset GUIDs.
-- **Contiguous genomic $k$-mer spectra**: Adjacent $k$-mers along a unitig overlap by $k-1$ nucleotides. Spectrum-preserving string sets (`SSHash`, `Fulgor`, `SBWT`) super-string those overlaps into `4–12 bits/k-mer`, whereas `CompactPilot` + 64-bit `OrderedKeys` (`~66.7+ bits/key`) targets **arbitrary, non-overlapping 64-bit integer sets** (sparse `(row, col)` matrix coordinates, random 64-bit hashes, distributed object IDs).
-
-### 5. CPU-Only MPHF Trade-Offs (`PtrHash`, `PTHash`, `SIMDRecSplit`, `PHOBIC`)
-
-Even when an MPHF *is* the right abstraction, compare PerfectHash against peer MPHF libraries candidly:
-
-- **Pure-Rust CPU-only codebases (`PtrHash`)**: Under matched 2-stage software prefetching and packed `{Key, Row}` slots at 50M–500M keys, Rust `PtrHash` and PerfectHash `CompactPilot D32` perform in a virtual dead heat on x86-64 and ARM64 (`~9.2–12.4 ns/key` checked DRAM probes). If your stack is 100% Rust on CPU and you do not need order-preserving CHM, C/C++ RawDog JIT, or CUDA GPU construction/probing, `PtrHash` is an idiomatic native Rust choice.
-- **Minimum space near $1.44\text{ bits/key}$ (`SIMDRecSplit`, `PHOBIC`, `PTHash`, `MorphisHash`)**: `CompactPilot` targets fast construction (`170+ Mkeys/s` 64T CPU, `430–948 Mkeys/s` GPU) and fast probes at **~2.65–2.68 bits/key**. If archival index size between `1.56` and `2.10 bits/key` matters more than lookup latency or build throughput, splitting/bijection schemes like `SIMDRecSplit` or `PHOBIC` pack closer to the information-theoretic $1.44\text{ bpk}$ lower bound.
-
-### 6. Portable Projection vs. CPU-Only Hardware AES (`PILOT_AES` & `PH_STRING_CREATE_FLAG_AES`) {#sec-when-to-use-cpu-aes}
-
-PerfectHash keeps portable integer mixing (`SplitMix64` in `CompactPilot`, six multiplicative hashes in `Chm01`/`Chm02`, and 8-byte offset sampling in `PhString`) as the default so tables serialize cleanly across CPU, CUDA, WebAssembly, SystemVerilog RTL, and eBPF/XDP. Two opt-in flags trade cross-device portability for [two-round hardware AES]{.ph-term-tip data-ph-tip="pilot-aes"} on x86-64 (`AES-NI` / `VAES`) and ARM64 (`AESE` + `AESMC`):
-
-| Workload & target | Recommended flag | Measured effect vs. portable default | Why |
-|---|---|---|---|
-| CPU-only 128-bit `CompactPilot` (`PH_KEY128` UUIDs, asset GUIDs, `/128` hosts) | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` | Faster `D32` probes in 47 / 48 cases (`100K..50M`): `2.80×` slots / `1.55×` hits on Cortex-X925, `1.52×` / `1.18×` on Broadwell Xeon AVX2, `1.19×–1.75×` / `1.18×–1.25×` on Zen 4; `1.48×–1.61×` faster median build | Hashes both 64-bit limbs in one 128-bit AES state, skipping `PhDownsizeKeys128` sorting and per-probe bit extraction unless a 64-bit hash collision occurs |
-| CPU-only 64-bit `CompactPilot` on ARMv9 or AVX2-only x86-64 (`pilot_aes=True`) | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` | `1.83×` faster compiled dependent chain and `1.05×` `D32` slots on Cortex-X925; `1.04×–1.08×` faster `D32` probes on Broadwell Xeon AVX2 | Replaces 3 cross-product `vpmuludq` 64-bit multiplies on AVX2 and drops the 256-entry pilot coefficient gather on SVE2 |
-| 64-bit `CompactPilot` on AVX-512 x86-64, or any CUDA / WASM / `PhDict` table | Default *(omit `PILOT_AES`)* | Default `SplitMix64` is `1.05×–1.17×` faster on Zen 4 `D32` and chain probes, and exports directly to GPU, `.phwasm1`, and `PhDict` | AVX-512DQ executes native 64-bit `vpmullq` for `SplitMix64`; `PILOT_AES` disables CUDA descriptor/PTX export (`PH_E_NOT_IMPLEMENTED`) |
-| Long shared-prefix byte strings (`>= 16 B` mangled symbols, routes, URLs) | `PhStringCreateEx(..., PH_STRING_CREATE_FLAG_AES)` | `2.02×–3.06×` faster 95%-miss `PhStringFindBatch` and `1.67×–7.20×` faster build on 50K LLVM `_ZN...` symbols (`Excess` collisions `3,615 -> 6` and `2,991 -> 0`) | 16-byte AES windows separate long shared-prefix identifiers better than 8 byte offsets; keep `0` for `< 16 B` keys or hit-heavy long-prefix Xeon scans |
-
-: Choosing between the portable default mapping and opt-in CPU hardware AES ([Online Runtime](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes), [Strings & Prefixes](https://perfecthash.trent.me/strings-and-prefixes.html#sec-phstring-aes)). {#tbl-when-to-use-cpu-aes}
+Keep the default mapping for CUDA, WebAssembly or `PhDict`.
+[The online runtime guide](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes) covers the
+hardware requirements and unsupported combinations.
 
 ---
 
@@ -2030,63 +2354,124 @@ PerfectHashCreate "$keys" "$PWD/out-gpu" \
 
 # Offline CLI and Generated Artifacts {#sec-offline-codegen}
 
-Use **`PerfectHashCreate`** with a binary `.keys` file or an integer `.txt` file when the key set is known at build time. **`PerfectHashBulkCreate`** scans a directory for `.keys` files by default. Pass `--TextKeys` to select only text files, including mixed-case extensions. The Python equivalents are `ph create` and `ph bulk-create --text-keys`.
+Use `ph create` when you know the keys before you ship an application.
+The command solves the table once and generates source that your application
+can compile. For a directory of tables, use [`ph bulk-create`](#bulk-creation-perfecthashbulkcreate-ph-bulk-create).
+The [native SDK](https://perfecthash.trent.me/install.html#sec-install-native) provides the underlying
+`PerfectHashCreate` and `PerfectHashBulkCreate` executables.
 
 ## From text to a standalone C table
 
-Write one unsigned decimal or `0x` hexadecimal integer per line. The loader sorts the keys, skips blank lines and comments beginning with `#` or `//`, and rejects duplicates. Text input selects 4 or 8 bytes according to the largest value. Use `--KeySizeInBytes` to require a specific width.
+Use one unsigned decimal or `0x` hexadecimal integer per line. The loader
+sorts the keys, skips blank lines and comments beginning with `#` or `//`,
+and rejects duplicates. Work in a fresh directory.
 
 ```bash
-mkdir -p tables
-printf '0x100000007\n42 # decimal\n3\n' > Sample.txt
-PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
-table=Sample_Chm01_MultiplyShiftRX_And
-cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "tables/$table/${table}_Unity.c" -o check
+mkdir -p out
+printf '30\n10\n50\n20\n40\n' > Sample.txt
+ph create "$PWD/Sample.txt" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX --fast-range --maximum-concurrency 1
+table=Sample_Chm01_XorShiftMultiplyRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "out/$table/${table}_Unity.c" -o check
 ./check
 ```
 
-Paste `<Table>_Unity.c` into Compiler Explorer in C mode. It uses standard C headers only. Use `<Table>_Index` or `<Table>_IndexBatch` for known members. For arbitrary probes, `<Table>_Lookup` compares the original key and returns `UINT32_MAX` on a miss. Defining `CPH_OMIT_KEYS` excludes the keys and lookup function from the build. Remove the guarded key array from the source before sharing private data.
+The self-test prints `All keys verified.` To use the same output in an
+application, compile `<Table>_Unity.c` as a separate translation unit without
+`CPH_STANDALONE_SELFTEST`. It needs only standard C headers. You can also
+paste the file into Compiler Explorer in C mode.
 
-Compile each standalone file as its own translation unit. For the multi-file C library, generated headers share `CPHKEY` and `CPHVALUE`. Use separate translation units when either public width differs, for example when combining byte and 16-bit tables. Two tables with the same public types may use different internal widths, including projected and native 64-bit keys.
-
-A generated `--IndexOnly` header selects index-only declarations for that table. To request the same view of a full table, define `CPH_INDEX_ONLY` immediately before its header. To repeat the request for another header, undefine the switch and define it again before that include.
+- `<Table>_Index` and `<Table>_IndexBatch` assume every key is present.
+- `<Table>_Lookup` checks the original key and returns `UINT32_MAX` on a miss.
+  This is the standalone file's contract. The [multi-file C library](https://perfecthash.trent.me/api/c-compiled-and-com.html#sec-compiled-routines)
+  uses `_Lookup` for an unchecked value read. Use `_IndexBsearch` there
+  for exact queries when keys are included.
+- Defining `CPH_OMIT_KEYS` excludes the key array and exact lookup from the
+  compiled program. The source still contains the keys. Remove that array
+  before sharing code generated from private data.
 
 ## Command syntax
 
+For 32-bit binary keys, PerfectHash 1.0 defaults to `Chm01`,
+`XorShiftMultiplyRX` and `FastRange` in `ph create` and `ph bulk-create`.
+The text example specifies the hash explicitly because the CLI chooses
+a hash before it reads the IDs. To see the translation without running
+the solver, add `--emit-c-argv`. For the example above, the corresponding
+native command is
+
 ```bash
-PerfectHashCreate <KeysPath> <OutputDirectory> \
-  <Algorithm> <HashFunction> <MaskFunction> <MaximumConcurrency> \
-  [CreateFlags] [KeysLoadFlags] [TableCreateFlags] [TableCreateParameters]
+PerfectHashCreate "$PWD/Sample.txt" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 --UseFastRange
 ```
 
-- **`Algorithm`**: `Chm01` (CPU SIMD solver) or `Chm02` (CUDA GPU solver; requires `--CuConcurrency=<N>`).
-- **`HashFunction`**: One of `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, or `MultiplyXorShiftMultiplyRX` ([Hash Functions & Seeds](https://perfecthash.trent.me/hash-functions.html)).
-- **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](https://perfecthash.trent.me/algorithms.html)).
-- **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
+The positional arguments after the paths select the algorithm, hash, mask
+and maximum concurrency. Use `0` for the default worker budget. The mask
+argument remains `And` for all three layouts, including FastRange.
 
-The solver keeps the same vertex count for every attempt. Set
-`--TableElements=<V>` for an explicit count. See the
-[layout constraints](https://perfecthash.trent.me/reference.html#fixed-sizing-and-solve-limits).
-Use `--MaxSolveAttempts=128` for a bounded first-solution search. To
-rank Chm01 solutions by locality instead, replace that option with
+| Layout | `ph create` in 1.0 | `PerfectHashCreate` |
+|---|---|---|
+| Two banks sized for the key count, supports zero | `--fast-range` (default) | `--UseFastRange` |
+| Two power-of-two banks, supports zero | `--bipartite` | `--UseBipartiteGraph` |
+| Classic power-of-two layout for nonzero keys | `--no-fast-range` | Omit both bank flags |
+
+See [hash functions](https://perfecthash.trent.me/hash-functions.html) for the six supported choices and
+[table layouts](https://perfecthash.trent.me/algorithms.html) for asymmetric banks. For GPU solving with
+a CUDA build, select `--algorithm Chm02` in `ph`, or use `Chm02` and
+`--CuConcurrency=1 --CuDevices=0` in the [native command](https://perfecthash.trent.me/api/cli-flags.html).
+
+### Input widths
+
+Text input selects 4 or 8 bytes according to the largest value. A binary
+`.keys` file contains sorted, distinct little-endian unsigned integers with
+no header. Its default width is 4 bytes. To specify the width for either
+format, use `--key-size-bytes` in `ph` or `--KeySizeInBytes=N` in the native
+CLI. Valid widths are 1, 2, 4 and 8 bytes.
+
+When the hash is omitted, `ph create` allows for full-width values in
+8-byte inputs and text files of unknown width by choosing `MultiplyShiftRX`.
+FastRange remains on by default. Use `--key-size-bytes 4` for a text file
+known to contain only 32-bit values to get the same defaults as a 32-bit
+binary file.
+
+For 8-byte keys, CHM first tries to separate the build keys using 32 bits.
+If you require [native 64-bit C output](https://perfecthash.trent.me/key-widths.html#sec-native-offline), use
+`--key-size-bytes 8 --disable-implicit-key-downsizing`. The 1.0 front end
+selects `MultiplyShiftRX` if you omit the hash. The supported hashes on
+this path are `MultiplyShiftR` and `MultiplyShiftRX`. For 128-bit keys,
+see the [online API](https://perfecthash.trent.me/api/c-online-jit.html#sec-jit-create).
+
+### Solve limits
+
+The solver keeps the same vertex count throughout a search. Use
+`--table-elements` (`--TableElements=V`) to set a count before solving.
+Check the [layout constraints](https://perfecthash.trent.me/reference.html#fixed-sizing-and-solve-limits)
+first. Use `--max-solve-attempts 128` (`--MaxSolveAttempts=128`) to bound a
+first-solution search. To rank `Chm01` solutions by locality, replace that
+option on the native command line with
 `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
-If a search with `--Seeds` exhausts its budget, try
-`--UseBipartiteGraph` or relax the seed constraints.
-Check each CSV row for `TableCreateResult` equal to `S_OK`, even when
-Bulk Create exits successfully.
+
+If a search with `--Seeds` exhausts its budget, try relaxing the seed
+constraints or changing the dimensions before starting a new search.
 
 ## Output modes
 
-The default output includes `_Unity.c` for the six curated hashes. [Native 64-bit Chm01](https://perfecthash.trent.me/key-widths.html#sec-native-offline) targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and `--BinaryOnly` is unavailable.
+A full `Chm01` run on the sample writes a C library with tests and benchmarks,
+standalone C, a C++17 header, a Rust crate, a Python module, CUDA source,
+[SystemVerilog](https://perfecthash.trent.me/examples-net-hft.html), a `.pht1` table, CSV metrics and
+CMake, Make and Visual Studio projects. Native 64-bit `Chm01` targets compiled
+C and omits the language-specific C++ header, Rust, Python and CUDA outputs.
+That path does not support `--BinaryOnly` or runtime reload.
 
-Choose an output mode according to the files you need. `--IndexOnly` affects the multi-file C library. The standalone `_Unity.c` still includes the key array and exact lookup unless you define `CPH_OMIT_KEYS` when compiling it.
+| Native option | Effect |
+|---|---|
+| `--IndexOnly` (`ph create --index-only`) | Omit the value array and value operations from the multi-file C library. The standalone file retains exact lookup. |
+| `--BinaryOnly` (`ph create --binary-only`) | Write the table, its `:Info` metadata and CSV metrics. Skip the source and project files. |
+| `--NoFileIo` | Solve in memory without writing a table or source. Add `--DisableCsvOutputFile` to suppress CSV output. |
 
-| Mode flag | Files written | Use case |
-|---|---|---|
-| *(default full source tree)* | C library/test/benchmark files, C++17 header-only `.hpp`, Rust crate (`Cargo.toml` + `src/lib.rs`), Python module, CUDA `.cu`, `.pht1` binary, `CMakeLists.txt`, `Makefile`, Visual Studio `.vcxproj`, and CSV metrics | Embedding directly into C, C++17, Rust, Python, or CUDA builds |
-| `--IndexOnly` | Defines `CPH_INDEX_ONLY`, omitting `Values[]`, `Insert()`, `Lookup()`, and `Delete()` from C targets | Smallest compiled binary when your application manages payload arrays separately (`Payloads[Index(Key)]`) |
-| `--BinaryOnly` | Writes **only** `<Table>.pht1` + `:Info` metadata stream and CSV metrics (skips all source/project templates) | Persistent binary artifacts loaded via `mmap` or `PerfectHashTableLoad` without C compilation |
-| `--NoFileIo` | Solves and verifies in memory without writing table or source files (add `--DisableCsvOutputFile` for zero output writes) | Pure solver throughput benchmarking and `--CuAttemptShard` parameter sweeps |
+Preserve the `:Info` metadata when copying a binary table. On NTFS it is an
+alternate data stream that an archiver can discard. Rebuild 0.74.0 tables
+from the original keys before loading them with 1.0. The V2 `.pht1` format
+changes how the loader identifies compatible hash IDs.
 
 ## Output staging and `old/` directory rotation
 Only `--BinaryOnly` stages the table in a temporary directory and rotates
@@ -2098,62 +2483,90 @@ directory per writer.
 
 ## Consuming generated language targets
 
-For a 32-bit key file `Widgets_31016.keys` solved with `Chm01 MultiplyShiftRX And`, the generated bindings are in `<OutputDir>/Widgets_31016_Chm01_MultiplyShiftRX_And/`.
+The sample directory is `out/Sample_Chm01_XorShiftMultiplyRX_And/`.
+The examples below use the generated files as written.
 
-## Header-Only C++17 (`*_CppHeaderOnly.hpp`)
+### C++17 header
 
-Drop the generated `*_CppHeaderOnly.hpp` file straight into any C++17 target—no library link step required:
+Add the directory to your include path. The header has no library dependency.
 
 ```cpp
-#include "Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"
+#include "Sample_Chm01_XorShiftMultiplyRX_And_CppHeaderOnly.hpp"
 
-uint32_t lookup_slot(uint32_t key) noexcept {
-    namespace Table = perfecthash::generated::Widgets_31016_Chm01_MultiplyShiftRX_And;
-    return Table::index(key);
-}
-```
-
-## C Library (`*.h` + `*.c` / `*_TableData.c`)
-
-The generated CMake project builds a shared library. For a static archive, run `make libWidgets_31016_Chm01_MultiplyShiftRX_And.a` in the table directory.
-
-For a manual build, add the table directory and its parent to the include path. Replace `<Base>` with the generated table name. Compile `<Base>.c` and `<Base>_TableData.c` with these sources.
-
-- Include `<Base>_Keys.c` even if you call only `Index` or use `--IndexOnly`. The same object contains `IndexBsearch`. Omit this source when generating with `--DoNotIncludeKeysInCompiledDll`.
-- Include `<Base>_TableValues.c` unless you generated the table with `--IndexOnly`.
-
-```c
-#include "Widgets_31016_Chm01_MultiplyShiftRX_And.h"
-
-uint32_t
-SlotForKey(
-    uint32_t Key
+std::uint32_t
+SlotForKnownProduct(
+    std::uint32_t Product
     )
 {
-    return CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+    namespace Table = perfecthash::generated::Sample_Chm01_XorShiftMultiplyRX_And;
+    return Table::index(Product);
 }
 ```
 
-## Rust Crate (`Cargo.toml` + `*_RustLib.rs`)
+### C library
 
-Each output directory includes a self-contained Rust crate with `index()`, unit tests (`*_RustTest.rs`), and benchmark harness (`*_RustBench.rs`):
+The generated CMake project builds a shared library. For a static archive,
+run `make libSample_Chm01_XorShiftMultiplyRX_And.a` in the table directory.
+Include both the directory and its parent when compiling your application.
 
-```bash
-cd out/Widgets_31016_Chm01_MultiplyShiftRX_And
-cargo test --release
+```c
+#include "Sample_Chm01_XorShiftMultiplyRX_And.h"
+
+uint32_t
+SlotForKnownProduct(
+    uint32_t Product
+    )
+{
+    return CompiledPerfectHash_Sample_Chm01_XorShiftMultiplyRX_And_Index(Product);
+}
 ```
 
-## Bulk creation (`PerfectHashBulkCreate` / `ph bulk-create`)
+For a manual build, compile `<Table>.c` and `<Table>_TableData.c` with
+`<Table>_Keys.c` (needed by `IndexBsearch` unless generated with
+`--DoNotIncludeKeysInCompiledDll`) and `<Table>_TableValues.c` (omit for
+`--IndexOnly`).
 
-To solve an entire directory of `.keys` files in one pass and collect consolidated CSV telemetry:
+The generated headers share `CPHKEY` and `CPHVALUE`. Keep tables with
+different public widths in separate translation units. Tables with the
+same public types may use different internal widths. To use only the index
+declarations of a full table, define `CPH_INDEX_ONLY` immediately before
+its header. Undefine and define it again before the next header if needed.
+
+### Rust crate
+
+The generated `Cargo.toml` points to `<Table>_RustLib.rs`. Run the
+[generated Rust executable](https://perfecthash.trent.me/api/rust.html#sec-rust-offline) from the
+sample's working directory. It checks for collisions and out-of-range
+slots and prints `ok` on success.
 
 ```bash
-PerfectHashBulkCreate "$PWD/keys" "$PWD/out" \
-  Chm01 XorShiftMultiplyRX And 1 \
-  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=128 --SkipTestAfterCreate
+cargo run --release --bin rust_test --manifest-path out/Sample_Chm01_XorShiftMultiplyRX_And/Cargo.toml
 ```
 
-Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` when filtering large corpus sweeps.
+### SystemVerilog
+
+The sample's `.sv` file implements two ROM banks. With `CHECK_KEY=1`, the
+pipeline compares the stored key before reporting a hit. Observe `valid_out`
+and `hit_out` before consuming `index_out`. Its `LATENCY_CYCLES` constant
+counts clocks after the sampling edge.
+
+## Bulk creation {#bulk-creation-perfecthashbulkcreate-ph-bulk-create}
+
+Use a directory with one `.keys` file per table. This example sets the same
+128-attempt budget for every table.
+
+```bash
+mkdir -p bulk-out
+ph bulk-create "$PWD/keys" "$PWD/bulk-out" \
+  --hash-function XorShiftMultiplyRX --fast-range \
+  --maximum-concurrency 1 --max-solve-attempts 128
+```
+
+To process `.txt` files instead, add `--text-keys` (`--TextKeys` in
+`PerfectHashBulkCreate`). Check each CSV row for `TableCreateResult` equal to
+`S_OK`, even on a successful bulk exit. The native flags
+`--OmitCsvRowIfTableCreateFailed` and `--OmitCsvRowIfTableCreateSucceeded`
+filter rows for large corpus sweeps.
 
 ---
 
@@ -15687,6 +16100,497 @@ ph scope attach --pid "$PID" --mode pss --duration-s 5 --save falcon_pss.phscope
 
 ---
 
+# PerfectHash 1.0 (https://perfecthash.trent.me/blog/perfecthash-1-0/)
+
+Take four offsets into a binary. Give `0`, `16`, `32` and `48` their own counters,
+in that order. You can get the counter number with a shift. Now recompile
+the binary. The offsets move, the gaps change, and the shift stops working.
+
+PerfectHash 1.0 lets you keep the array of counters. Give it the new offsets
+and it builds a function that returns the right subscript for each one.
+You can generate the function at build time, compile it in a running process,
+or use it inside a GPU kernel. When the order of the counters is up to you,
+the index can take **about 2.65 bits per key** on large sets.
+
+The regular spacing that made the shift so cheap can also make those four
+offsets difficult to hash. The new default breaks up the pattern with a
+shift of its own.
+
+![Each edge carries one key between a left (L) and right (R) vertex. Both graphs use the same multipliers and bank sizes. Mixing the keys first turns a cycle into a tree.](four-keys.svg){fig-alt="The four edges form a diamond with no leaves on the left. On the right the same keys form the path R0, L0, R2, L1, R4."}
+
+The work from [0.74.0 through the December 29 snapshot](https://github.com/tpn/perfecthash/compare/v0.74.0...045bdaf655153351bf48e8f914cd6669ca29354b)
+spans **1,714 commits and 245+ pull requests**. Three decisions tie the changes
+together. Who gets to choose the slot for each key? Can a query miss?
+How many queries will pay for the build?
+
+[Try the live demo](https://perfecthash.trent.me/demo/index.html) · [Install PerfectHash](https://perfecthash.trent.me/install.html) · [Choose a layout](https://perfecthash.trent.me/advisor.html) · [Upgrade from 0.74.0](#upgrading)
+
+## A perfect hash in four edges {#four-edges}
+
+Start with the first decision. We want key `32` to map to row `2`, even
+if some other arrangement would be easier to build. The order-preserving
+[CHM algorithm](https://perfecthash.trent.me/algorithms.html) gives us that control.
+`Chm01` solves on the CPU and `Chm02` solves on an NVIDIA GPU.
+
+Think of two arrays, left and right. Each key picks one location in each
+array. Draw an edge between the locations and label it with the key.
+The solver's job is to fill the arrays so that the **sum** of the two
+entries gives the desired row, with unsigned wraparound.
+
+Look at the tree on the right. Start at `R0`, put a zero there and walk
+down the path. At every step we know one end of the edge and the sum we
+want, so a subtraction gives the value at the other end.
+
+| Key | Row wanted | Value already known | Value to write |
+|---:|---:|---|---|
+| 0 | 0 | `R0 = 0` | `L0 = 0 − 0 = 0` |
+| 16 | 1 | `L0 = 0` | `R2 = 1 − 0 = 1` |
+| 32 | 2 | `R2 = 1` | `L1 = 2 − 1 = 1` |
+| 48 | 3 | `L1 = 1` | `R4 = 3 − 1 = 2` |
+
+That's the whole assignment. Once the table exists, both addresses for
+key `32` are known independently. Load `L1` and `R2` in parallel, add
+`1 + 1`, and increment counter `2`. No traversal survives into the lookup.
+
+On the left, the last edge of a walk around the diamond reaches a vertex
+we've already filled. Its value might happen to work, but we can no longer
+choose it freely. CHM accepts **forests**, where every connected component
+can be assigned by this procedure. A cycle sends the solver back for
+another set of seeds.
+
+### How an XOR changes the picture
+
+The keys have repeated differences. The step from `0` to `16` is the same
+as the step from `32` to `48`. Multiplication by a constant preserves that
+equality modulo $2^{32}$. If two keys fall in the same narrow range after
+multiplication, another pair a fixed distance away can do the same thing.
+When the other bank groups them across the first pairing, we get the diamond.
+
+`XorShiftMultiplyRX` puts a right shift and an XOR before each multiply.
+For a 32-bit key $x$, multiplier $s$, shift $r$ and bank size $B$, one
+leg of the 1.0 default computes
+
+$$
+u = \bigl((x \mathbin{\mathrm{xor}} (x \gg r)) \cdot s\bigr) \bmod 2^{32},
+\qquad
+v = \left\lfloor \frac{u \cdot B}{2^{32}} \right\rfloor .
+$$
+
+The first product wraps to 32 bits. The second keeps the **high** 32 bits
+of the full product. That second operation is `FastRange`. It gives an
+index in $[0,B)$ even when $B$ isn't a power of two. The second bank starts
+just after the first, so key zero can select local position zero in both
+banks without creating a self-loop.
+
+Here is the arithmetic behind the illustration. The banks have five
+entries each to make the graph easy to draw. Production sizing also
+accounts for alignment. Change `mix` to compare the two graphs.
+
+```python
+def vertex(key, seed, shift, mix):
+    word = key ^ (key >> shift) if mix else key
+    return ((word * seed & 0xFFFFFFFF) * 5) >> 32
+
+def edge(key, mix):
+    left = vertex(key, 0xF1CA20C3, 6, mix)
+    right = vertex(key, 0x5880172B, 5, mix)
+    return left, right
+
+keys = [0, 16, 32, 48]
+assert [edge(k, False) for k in keys] == [(0, 0), (0, 2), (1, 0), (1, 2)]
+assert [edge(k, True) for k in keys] == [(0, 0), (0, 2), (1, 2), (1, 4)]
+```
+
+### The fifth query
+
+Try `edge(64, True)`. It returns `(1, 4)`, exactly the same pair as `48`.
+An unchecked probe would increment counter `3` for a function that isn't
+in the binary.
+
+This is the second decision. A perfect hash guarantees distinct slots
+for the **build set**. A dispatcher that receives only validated IDs can
+go straight to the slot. A profiler taking arbitrary samples needs to
+check the candidate against the original key. For this example the key
+at slot `3` is `48`, so the check rejects `64`.
+
+With the [Python API](https://perfecthash.trent.me/api/python.html) the solver picks its own seeds
+and dimensions. The ordinals and the checked miss stay the same.
+
+```python
+from perfecthash import build_table
+
+keys = [0, 16, 32, 48]
+with build_table(keys, hash_function="XorShiftMultiplyRX",
+                 fast_range=True, exact=True) as table:
+    assert table.index_many(keys) == [0, 1, 2, 3]
+    assert table.lookup_exact_many([32, 64]) == [2, 0xFFFFFFFF]
+```
+
+For unsorted inputs Python normally returns sorted ranks. Pass
+`preserve_order=True` to CHM when you already have a payload array in input
+order. Use [exact lookup](https://perfecthash.trent.me/checked-lookups.html) for external IDs, join
+keys that can be absent, and any other input you can't vouch for.
+
+## Where the solver time went {#solver-time}
+
+On real binaries the graph has thousands of opportunities to form a
+cycle. The [seed experiments](https://perfecthash.trent.me/hash-functions.html) make the effect
+visible in the fraction of attempts that produce a usable graph.
+
+| Input | Hash and layout | Successful attempts |
+|---|---|---:|
+| `HologramWorld`, 31,016 keys | `MultiplyShiftRX`, classic `And` | 0.00299% |
+| Same keys | `XorShiftMultiplyRX`, symmetric `FastRange` | 26.85% |
+| `msedge`, 283,263 keys | `XorShiftMultiplyRX`, classic `And` | 58.10% |
+| Same keys | `XorShiftMultiplyRX`, symmetric `FastRange` | 25.25% |
+
+The first pair changes **both** hash and layout. At independent success
+probability $p$, a search takes $1/p$ attempts on average. On those
+31,016 keys the estimate drops from roughly 33,400 attempts to 3.7.
+The second pair keeps the hash fixed. On that input the roomier classic
+layout wins on solve probability. A solver can spend less time building
+a table that costs more memory for the rest of its life.
+
+### Two benchmarks behind two very different ratios
+
+[The History of PerfectHash](https://trent.me/posts/history-of-perfecthash/)
+replayed Windows binaries on a Ryzen 9 7950X3D with 32 hardware threads.
+The [underlying measurements](https://trent.me/posts/history-of-perfecthash/data/history.json)
+separate user CPU time accumulated across threads from elapsed time.
+
+First came `sys32`, a directory of 13,637 key files. None of these four
+runs grew a table during the search.
+
+| Build and hash | Attempts | User CPU (s) | Elapsed (s) |
+|---|---:|---:|---:|
+| `v0.42-PGO`, `MultiplyShiftR` | 744,723 | 436.23 | 34.04 |
+| `v0.74.0`, `MultiplyShiftRX` | 276,396 | 85.19 | 21.01 |
+| December 2026, `MultiplyShiftRX` | 165,198 | 38.79 | 8.20 |
+| December 2026, `XorShiftMultiplyRX` with `FastRange` | 56,665 | 4.82 | 6.94 |
+
+**90.5×** is the ratio of user CPU times from the 2020 `v0.42-PGO`
+baseline to the last row. Elapsed time improved **4.9×**. The process
+still has to open thousands of small files. For readers upgrading from
+`0.74.0`, the corresponding ratios in this replay are **17.7×** and
+**3.0×**. These comparisons span changes in the binaries, solver and hash.
+
+The second experiment, `set1`, put 24 difficult tables in front of
+different hashes. One input, `msedge`, exhausted the time budget for
+`MultiplyShiftR`.
+
+| Hash | Solved | Attempts | User CPU (s) |
+|---|---:|---:|---:|
+| `MultiplyShiftR` | 23/24 | 213,635 | 229.25 |
+| `Mulshrolate4RX` | 24/24 | 587 | 5.80 |
+| `XorShiftMultiplyRX` | 24/24 | 134 | 0.80 |
+| `MultiplyXorShiftMultiplyRX` | 24/24 | 92 | 0.55 |
+
+Dividing 229.25 by 0.55 gives **417×**. That's CPU time spent by a
+timed-out run divided by the time to finish all 24 with the **two-multiply**
+variant. The one-multiply default finished in 0.80 CPU seconds. Only
+the last three rows represent complete builds.
+
+### Why fix the size before the search?
+
+Add one key to a 65,536-key set. In [generated C](https://perfecthash.trent.me/faqs.html#faq-power-of-two-cliff)
+the classic array grows from 256 KiB to 1,024 KiB. Both the number of
+vertices and the width of each entry double. Symmetric `FastRange` targets
+about $2.10N$ vertices before alignment. Its array goes from roughly
+269 KiB to 538 KiB. Only the entry width doubles.
+
+PerfectHash 1.0 chooses the dimensions once. If a search runs out of
+attempts, you can change the hash, the budget or the dimensions explicitly.
+For large workloads [unequal banks](https://perfecthash.trent.me/cache-locality.html#sec-quarter-table-vs-asymmetric)
+let you spend extra space on one side to keep the other in cache.
+That choice belongs to the caller who knows how often the table will run.
+
+## Buying back the memory {#compact-pilot}
+
+Suppose we can put the counters in any order. Then the solver has a
+different job. It only needs to find *some* permutation of the integers
+from zero through $N-1$. A function with that property is a
+[minimal perfect hash function](https://perfecthash.trent.me/algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf).
+
+`CompactPilot` splits the keys into parts, then buckets. It tries to
+place the largest buckets first, while the most slots are free.
+For each bucket the builder searches for a single byte, the *pilot*,
+that steers all its keys into distinct free slots. A bucket of three
+keys shares one pilot byte. Each key still contributes its own hash.
+
+Allowing about 1% extra slots makes placement easier. To get back to
+exactly $N$ results, pair occupied overflow slots with holes below $N$.
+For example, if eight keys occupy slots `0, 1, 2, 3, 5, 6, 7, 8`,
+redirect `8` to `4`. Only a probe into the overflow region needs that
+extra read.
+
+That arithmetic matters. For a million 64-bit keys, the index occupies
+about 327 KiB at 2.68 bits per key. Separate keys and rows add 12 million
+bytes before padding. If your application already owns a column of keys,
+storing it in slot order can eliminate a copy. If the rows must stay put,
+compare that extra column with the cost of order-preserving CHM.
+
+### When the input is wider than the index
+
+[Offline C generation](https://perfecthash.trent.me/key-widths.html) widens 8- and 16-bit integers
+to 32 bits for solving and keeps the original input type in the lookup.
+For 64-bit addresses, the solver can often extract just the bits needed
+to distinguish the members. For full-width 64-bit IDs, `CompactPilot` can
+use the entire word.
+
+A UUID or IPv6 address needs two 64-bit words. The 128-bit planner can
+select bits from both words or try a seeded fold and check for collisions
+across the build set. The fifth-query problem still applies. Two distinct
+addresses can agree in every bit the planner chose. `PhOnlineJitFind128`
+compares **both original words** before reporting a hit.
+
+For persistent 32- or 64-bit integer dictionaries, [`PhDict`](https://perfecthash.trent.me/api/c-dict-and-string.html#sec-phdict)
+stores the index, verification keys and row numbers in a single relocatable
+image. A reader can memory-map the image and start querying without
+repeating the solve. With many misses the optional one-byte tags can
+reject candidates before fetching full keys.
+
+[`PhString` and `PhPrefix`](https://perfecthash.trent.me/strings-and-prefixes.html) work on byte
+spans, including embedded zero bytes. Store `/` and `/docs/`, then query
+`/docs/api`. Exact matching misses, shortest-prefix matching gives `/`
+and longest-prefix matching gives `/docs/`. Sampling discriminating bytes
+helps narrow the candidates. Comparing the actual bytes settles the result.
+
+## What the CPU executes {#cpu}
+
+A solved table changes the compiler's job. The seeds, shifts and dimensions
+are constants for as long as the table lives. The [RawDog JIT](https://perfecthash.trent.me/online-jit.html)
+writes machine code directly, specializing both scalar and batch entry
+points. For a batch, independent keys let the processor overlap loads
+while it computes more addresses.
+
+Here are three rows of **unchecked, single-thread batch throughput** in
+nanoseconds per key. Each column uses the same 31,016 uniformly distributed
+32-bit members. These are medians of nine samples of eight passes each,
+after warmup, at [`ca03b8cc`](https://github.com/tpn/perfecthash/commit/ca03b8ccd5edf35497c3cecf240fe3545202e1de).
+
+| CPU and logical width | `MultiplyShiftRX` classic | `XorShiftMultiplyRX` classic | `XorShiftMultiplyRX` FastRange |
+|---|---:|---:|---:|
+| EPYC 9575F, Linux, AVX2 ×8 | 0.417 | 0.423 | 0.458 |
+| EPYC 9575F, Linux, AVX-512 ×16 | 0.431 | 0.440 | 0.462 |
+| Apple M1, macOS, NEON ×8 | 0.472 | 0.517 | 0.568 |
+
+The [EPYC](https://github.com/tpn/perfecthash-benchmarks/blob/105a95dfd4341cbdbcf46af59c835b8178fee45d/data/amd-epyc-9575f/tpn/20261218-linux-x86_64-ca03b8cc/results.csv)
+and [M1](https://github.com/tpn/perfecthash-benchmarks/blob/105a95dfd4341cbdbcf46af59c835b8178fee45d/data/apple-m1/tpn/20261218-macos-arm64-ca03b8cc/results.csv)
+results are `RawDog_SIMD` cases `c25`, `c28` and `c34`. The M1 processes
+eight keys with two four-lane vectors. On the EPYC, the widest version
+loses narrowly. The arithmetic that bought us so many fewer attempts on
+structured keys costs a few hundredths of a nanosecond per key here.
+A single dependent lookup, a cold table and a probe with verification
+each need their own measurement. The [benchmark explorer](https://perfecthash.trent.me/benchmarks/index.html)
+lets you compare processors and execution modes.
+
+### Keeping 32 keys in flight
+
+Large `CompactPilot` tables have a dependency that CHM avoids. Until
+the pilot byte arrives, we don't know where to look for the verification
+key. The [D32 schedule](https://perfecthash.trent.me/online-jit.html#compactpilot-prefetch) keeps
+a rolling window of 32 keys. While the current batch consumes pilot bytes,
+the CPU is already fetching bytes for later keys. Short queries have
+less work to overlap.
+
+On x64, RawDog supports AVX2 and AVX-512. On ARM64, `CompactPilot`
+defaults to NEON and can use SVE2 gathers when requested and available.
+D32 refers to the prefetch distance, independent of the hardware vector
+length.
+
+For CPU-only tables, [`PILOT_AES`](https://perfecthash.trent.me/online-jit.html#sec-online-pilot-aes)
+mixes a key with two rounds of hardware AES instructions. RawDog can
+use AES-NI or VAES on x64 and `AESE` plus `AESMC` on ARM64. A 128-bit
+key fits directly in the state, usually avoiding the projection step.
+The pilot coefficient also becomes arithmetic, eliminating another table
+read. Keep the default `SplitMix64` mapping when you need CUDA export.
+
+The [CPU comparison](https://github.com/tpn/perfecthash/pull/336) divided
+stock `CompactPilot` time by AES time. Each cell summarizes three fixtures
+and four sizes from 100,000 to 50 million keys, seven timed passes per
+case on one pinned thread with D32. A ratio above one favors AES.
+
+| CPU, Linux | 64-bit slots | 128-bit slots | 128-bit exact hits |
+|---|---:|---:|---:|
+| Xeon E5-2698 v4 | 1.041× | 1.518× | 1.183× |
+| Cortex-X925 | 1.051× | 2.803× | 1.554× |
+| Threadripper PRO 7975WX | 0.951× | 1.188× | 1.181× |
+
+The 128-bit comparison includes the change in projection. On the
+Threadripper the stock mapping still wins for 64-bit slots. Rebuild
+slot-ordered data whenever you change the mapping.
+
+## Building and querying on a GPU {#cuda}
+
+A CUDA application makes two separate choices. Where do we build the
+table, and where do we consume the result?
+
+For the four-edge problem at GPU scale, `Chm02` tries seed candidates
+in parallel. The [Link64 solver](https://perfecthash.trent.me/api/c-cuda.html#sec-api-link64)
+keeps a 64-bit link word **per vertex** for a graph built from 32-bit
+keys. It joins trees and resolves their assignments on the device.
+Closing a cycle rejects the attempt. A caller that manages its own streams
+and buffers can submit a graph and collect the verdict later. `Chm02`
+handles retries and output for an offline build.
+
+For a column already in GPU memory, [CUDA `CompactPilot`](https://perfecthash.trent.me/cuda-gpu.html)
+can build directly from device keys. In the [construction study](https://github.com/tpn/perfecthash/pull/149),
+the GPU sorted hashes, proposed pilot placements in parallel, resolved
+competing claims and compacted the remap. At **50 million keys**, the
+warm median times ranged from **81.72 to 100.22 ms on RTX 5080** and
+**52.45 to 68.52 ms on B300** across 32- and 64-bit inputs and host
+and device buffers. Each median used five builds after one warmup.
+The timed inputs solved on the first attempt. Timings included temporary
+workspace and any host transfers, excluding caller allocation, validation
+and the optional slot-to-row array.
+
+### Put the lookup inside the kernel
+
+A join kernel often needs one payload immediately after finding the slot.
+[`PerfectHashCudaDeviceView.cuh`](https://perfecthash.trent.me/api/cpp-and-cuda.html#sec-api-cuda-device-view)
+lets it do both in one pass. For a validated foreign key,
+`static_mphf_ref` provides the unchecked slot. For arbitrary keys,
+`device_view::find` compares the original key and returns `UINT32_MAX` on
+a miss. Small pilot and remap arrays can move to shared memory while
+the keys and payloads stay in global memory.
+
+When the table arrives at run time,
+[`PhOnlineJitGetCudaPtxEx`](https://perfecthash.trent.me/dev/codegen-and-rawdog.html#sec-rawdog-ptx)
+can emit specialized PTX text directly, even on a machine without a
+GPU. The CUDA driver compiles it for the target when you load the module.
+For a fixed table you can also [generate CUDA source](https://perfecthash.trent.me/offline-codegen.html)
+and compile it with the application.
+
+### How long does the table have to live?
+
+In a [500-million-key experiment](https://github.com/tpn/perfecthash/pull/177)
+on RTX A6000, a packed Pilot dictionary served **3.30 billion checked hits
+per second** against **2.41 billion** for `cuco`. Each pass queried ten
+million synthetic keys and returned the original rows. That's about
+3.03 ms versus 4.15 ms per pass, saving just over a millisecond each time.
+
+The extra setup cost put the first overall win at **pass 1,718**.
+That's the third decision in numbers. Divide the extra setup time by
+the saving per pass and choose the first whole number of passes above
+that ratio. If your table changes every hundred passes, the faster
+probe loses this comparison. If you reuse it for thousands of passes,
+the arithmetic changes.
+
+## Two reads become two ROMs {#fpga}
+
+The two independent loads in our four-key example have a direct hardware
+implementation. Put one bank in each of two ROMs, read them in parallel
+and add the outputs. For a checked router, use the result to fetch the
+stored key and compare it before accepting the payload.
+
+The [SystemVerilog generators](https://perfecthash.trent.me/dev/codegen-and-rawdog.html#sec-codegen-sv)
+offer three choices. Latencies below count clock intervals after accepting
+the input. A pipelined design can accept new inputs before the first
+result comes back.
+
+| Circuit | Input contract | Result latency |
+|---|---|---:|
+| Generated `Chm01` | 32-bit keys, optional `CHECK_KEY` | 2–4 clocks |
+| `PerfectHashLut6` | Known members only, power-of-two count from 2 to 8,192 | 1 clock |
+| `PerfectHashR11` | Two lanes of keys with their upstream seeded hashes, up to 32,440 keys | 12 clocks |
+
+`LUT6` uses logic alone to split the set into balanced groups.
+`R11` uses pilots and byte dot products, then checks the original key.
+Its ROMs belong to that specific design. In the [ECP5 comparison](https://perfecthash.trent.me/dev/codegen-and-rawdog.html#sec-codegen-sv-r11-area),
+R11 used 5,528 combinational cells against 10,103 for the two-lane
+CompactPilot fold with Karatsuba multiplication. Both used 28 DSPs and
+132 embedded RAM blocks. Both met 60 MHz and missed 90 MHz across four
+matched place-and-route seeds. Those are tool estimates with unpinned
+I/O, excluding upstream mixing. The [ticker router](https://perfecthash.trent.me/examples-net-hft.html)
+shows how to test hits and misses in simulation.
+
+## Back to the counters {#profiling}
+
+Those four offsets were a small version of the problem behind
+[`ph scope`](https://perfecthash.trent.me/scope-and-bolt.html). A loaded module's entry addresses
+are stable for the lifetime of the mapping. Assign each function an
+ordinal and record counts in an array. Rotate arrays every 10 ms by
+default, and a process that looks uniform in a cumulative profile can
+turn out to spend a whole interval in a handful of functions.
+
+`PhTelemetry` uses a `CompactPilot` index for entry addresses and a
+range lookup for samples that land inside a function. Live detours can
+go further. At attach time the hook already knows the function it
+intercepts, so it can carry the ordinal directly. That removes the
+address lookup from the call path.
+
+On Windows, Scope Studio supports live hooking on x64 and ARM64,
+including ARM64EC code. The [live flight case study](https://perfecthash.trent.me/blog/live-hooking-falcon-bms/index.html)
+reports 42,443 simultaneous x64 detours and 42,303 A64 detours in the
+ARM64EC run. It also records the functions skipped, dropped events and
+the cost of each counting mode. A precise count for one function says
+nothing about a function that was never hooked.
+
+`ph bolt` puts those observations to work. A temporal order file can
+group functions that run in the same phase. On Linux, `ph bolt fdata`
+can turn sampled branch records into a profile for LLVM BOLT. In the
+[interpreter experiment](https://perfecthash.trent.me/scope-and-bolt.html#sec-bench-fdata), 16
+workers on free-threaded Python 3.14 converted a 178.7 MiB profile in
+0.4984 s, versus 3.5494 s with LLVM 19.1.7 `perf2bolt` on a Threadripper
+PRO 7975WX. The converter records observed edges and leaves fall-through
+inference to BOLT. That **7.12×** ratio measures profile conversion.
+The rewritten interpreter saw paired speedups of **1.379×** and **1.369×**
+respectively on the long branch recording.
+
+## Choose where to build {#get-started}
+
+Start with a set of real keys. Include the smallest and largest IDs,
+and keep a separate list of plausible misses. The [quickstart](https://perfecthash.trent.me/quickstart.html)
+walks through both the CLI and Python. The [installation guide](https://perfecthash.trent.me/install.html)
+covers release availability, candidate versions and platform support.
+
+- **Python and the CLI.** Use `uv tool install tpn-perfecthash` for `ph`
+  or `python -m pip install tpn-perfecthash` in the environment that
+  runs your application. Try `ph advise --list-presets`. Use `ph create`
+  for [offline generation](https://perfecthash.trent.me/offline-codegen.html) in C, C++17, Rust,
+  CUDA or SystemVerilog when the keys ship with your program.
+- **C and C++.** The [native SDK](https://perfecthash.trent.me/install.html) includes headers,
+  libraries and standalone tools. For an in-process builder use
+  `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` and
+  link `PerfectHash::PerfectHashOnlineCore`. For an environment that
+  disallows executable memory, plan ahead with generated source.
+- **Rust.** The [`perfecthash` crate](https://perfecthash.trent.me/api/rust.html) manages table
+  lifetimes and borrows caller-owned slices for batches. `perfecthash-sys`
+  exposes lower-level C calls. The crates have their own 0.1 release
+  series alongside SDK 1.0.
+- **JavaScript and WebAssembly.** Try the [live demo](https://perfecthash.trent.me/demo/index.html)
+  with local keys, or use the [WASM SDK](https://perfecthash.trent.me/api/wasm.html) from the
+  `perfecthash` npm package. `ph wasm pack` builds a `.phwasm1` bundle.
+  Open it with `loadBundle(bytes, { exact: true })` to require embedded
+  keys. Then `lookupExact(key)` returns a slot or `null`. For batches of
+  known 32-bit CHM keys, call `compileJit()` and check `simdCompiled`.
+  With SIMD128 enabled, `indexMany(keys)` computes four slots at a time
+  and finishes any remaining keys with scalar code.
+
+### Upgrading from 0.74.0 {#upgrading}
+
+Keep the original keys. Rebuild old `.pht1` files, regenerate source,
+and recompile clients with matching headers and libraries. The
+[six-hash roster](https://perfecthash.trent.me/hash-functions.html) changed numeric IDs.
+The [V2 header check](https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/PerfectHashTableLoad.c#L383-L405)
+rejects the earlier layout to prevent an old ID from selecting a different
+function. OnlineJit uses Hash ABI **3**.
+
+Remove the old resize controls and replace `Modulus` masking with `And`.
+For general CHM tables the 1.0 front ends start with `XorShiftMultiplyRX`
+and `FastRange`. Choose the classic layout explicitly for LLVM JIT or
+when reproducing an earlier configuration. The low-level C API still
+interprets zero flags as classic power-of-two sizing. `CompactPilot` has
+its own hash and layout. The [release notes](https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md)
+cover the remaining migration details and API stability tiers.
+
+Before replacing a table, run every build key through the new lookup
+and check the payload it returns. Then try the misses. A test that checks
+only for collisions would happily accept our four-key table even if a
+sample at offset `64` still charged the wrong counter.
+
+---
+
 # 6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header (https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/)
 
 ![A 6,632-line C preprocessor macro unrolling straight across a 32 KiB L1 instruction cache. Click any illustration in this post to open the full-resolution viewer.](blog-hero.png)
@@ -20906,7 +21810,10 @@ CompactPilot is not a `PerfectHashCreate` algorithm. `PERFECT_HASH_ALGORITHM_TAB
 
 # Devtools, Verification & Release Engineering {#sec-dev-testing-and-release}
 
-This chapter covers the developer commands under `ph dev` and `ph docs`, the build and test matrix, the review loop, and how packages and releases are produced.
+Run `ph dev` and `ph docs` from a source checkout with `uv run`. Use the
+[test matrix](#sec-testing-matrix) to select checks for your change.
+For a release, review the [API stability tiers](#sec-testing-stability)
+and [tag the tested commit](#sec-testing-release-steps).
 
 ## `ph dev`: source and build tools {#sec-dev-ph-dev}
 
@@ -20936,7 +21843,7 @@ uv run ph dev install-hooks [--check] [--force]
 `ph dev lint` runs the fast preflight checks that gate both local commits and CI builds:
 
 - `tsa` multiline `#define` backslash alignment across tracked C, C++ and CUDA files (excluding vendored `examples/sqlite-online-jit/sqlite/`).
-- `raw-c-strings` byte-for-byte parity across all 28 `src/PerfectHash/*_RawCString.h` headers and their source templates.
+- `raw-c-strings` byte-for-byte parity across all `src/PerfectHash/*_RawCString.h` headers and their source templates.
 - `filework-order` contiguity and stream-ordering invariants in `src/PerfectHash/PerfectHashFileWork.h`.
 - `ruff`, `black` and strict `mypy` on the Python package and helper scripts, plus Python syntax checks across `tests/` and `examples/`.
 - JavaScript/ESM syntax checks (`node --check`), `cargo fmt --check` when Cargo and `rustfmt` are installed, JSON/YAML config validation, Conda staged-recipe script parity, and merge-conflict or removed-header hygiene checks.
@@ -20959,7 +21866,7 @@ Aligns the continuation backslashes of multiline `#define` directives in C, C++ 
 uv run ph dev raw-c-strings [--check] [--format text|json]
 ```
 
-Regenerates or checks all 28 `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
+Regenerates or checks all `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
 
 ### `ph dev cfg-rvas` {#sec-dev-cfg-rvas}
 
@@ -21112,16 +22019,20 @@ An installed package therefore never picks up a stray development build unless y
 
 ```sh
 uv run ph create keys/HologramWorld-31016.keys out \
-    --hash-function MultiplyShiftR --graph-impl 3 --emit-c-argv
+    --hash-function XorShiftMultiplyRX --fast-range --emit-c-argv
 uv run ph create keys/HologramWorld-31016.keys out \
-    --hash-function MultiplyShiftR --dry-run
+    --hash-function XorShiftMultiplyRX --fast-range --dry-run
 ```
 
 `--emit-c-argv` prints the native argument vector. `--dry-run` resolves the binary and prints the command without running it. `--create-binary` selects a specific executable. Use these when a Python option does not do what you expect: the printed vector shows exactly what the native CLI received.
 
 Not every native flag has a Python option. When you add one, add it to the translator and to its test in `python/tests/`, and add the flag to `docs/guide/api/cli-flags.qmd`.
 
-`build_table()` is the in-process path. It calls the online C API through `ctypes`, so one wheel works on every Python 3.12 or later without a compiled extension. Hash function names are spelled exactly as in C.
+`build_table()` calls the online C API in process through `ctypes`.
+In 1.0 the Python API and `ph` select `XorShiftMultiplyRX` and `FastRange`
+for ordinary CHM construction. Test both the implicit choices and explicit
+overrides. In particular, CompactPilot uses its own mapping, LLVM JIT needs
+classic sizing and the low-level C API retains classic sizing for zero flags.
 
 ### Rust {#sec-testing-rust}
 
@@ -21129,12 +22040,12 @@ The workspace in `rust/` has two crates. [`perfecthash-sys`]{.ph-term-tip data-p
 
 `perfecthash-sys` vendors the native sources so it can build from crates.io. `rust/scripts/stage-vendor.py` copies them from Git `HEAD` into `rust/perfecthash-sys/vendor`. Run `python3 scripts/stage-vendor.py --package` from `rust/` before publishing. Uncommitted native changes are not staged, because the script reads from Git.
 
-### What is not covered {#sec-testing-gaps}
+### Coverage and gaps {#sec-testing-gaps}
 
 | Area | Current state |
 |---|---|
-| Free-threaded Python | No test or CI job runs a free-threaded interpreter. The package requires Python 3.12 or later and makes no claim about `3.13t`. |
-| The documentation front end | `wasm/tests/url-state-and-tooltips.test.mjs` tests the tab-state and tooltip scripts, and no runner invokes it yet. Run it by hand with `node --test`. Playwright is an optional `docs` extra in `pyproject.toml`, and the only Playwright suite today is the UI's. |
+| Free-threaded Python | Linux CI runs the Python tests on 3.14t with `-X gil=0`. Check the interpreter and GIL mode explicitly when reproducing a failure. |
+| The documentation front end | The docs workflow runs `node --test wasm/tests/url-state-and-tooltips.test.mjs` and the Python WASM tests. Check layout, navigation and the live demo in a browser when changing the site. |
 | Windows commands in this guide | The ETW recipes and WinDbg commands are documented from the manifest, the build rules and the tools' documented behavior. Verify them on your Windows version. |
 | GPU hardware variety | CUDA tests run on whatever device the machine has. Fallback kernel paths are exercised only when you set the `PH_FORCE_CUDA_*` variables. |
 
@@ -21212,7 +22123,7 @@ Code that parses untrusted bytes at run time is a different case. The [PhDict]{.
 | `online-rawdog-and-llvm-jit` | The online library with RawDog and LLVM. |
 | `online-llvm-jit` | The online library with LLVM and no RawDog. |
 
-Artifact names include the profile, for example `perfecthash-0.63.0-online-rawdog-jit-linux-x86_64.tar.gz`. Python packaging targets the `full` profile only.
+Artifact names include the profile, for example `perfecthash-1.0.0-full-linux-x86_64.tar.gz`. Python packaging targets the `full` profile only.
 
 ### Conda packages {#sec-testing-conda}
 
@@ -21240,7 +22151,12 @@ skills/perfecthash-conda-packaging/scripts/conda-cycle.sh
 
 The cycle script builds all outputs, indexes `conda/out`, and smoke-tests an install from that local channel. It does not upload unless you opt in.
 
-`.github/workflows/conda-package.yml` runs on packaging pull requests, manual dispatch and `v*` tag pushes. Tag pushes fetch the GitHub archive for the tag and pass its URL and SHA-256 to the recipe, so the build matches what a feedstock would see. Only tag pushes can upload to Anaconda.org, using `ANACONDA_API_TOKEN`. The target is `--user perfecthash --label main --skip-existing`, and the Actions variable `ANACONDA_UPLOAD_USER` changes the channel.
+For tag builds, `.github/workflows/conda-package.yml` uses the source
+archive for the tag and its SHA-256. Check the upload label on the
+`perfecthash` channel. Candidates go to `--label rc` and final releases
+to `--label main`. Verify each from a fresh environment using the
+[matching channel](https://perfecthash.trent.me/install.html#sec-install-conda). A successful build
+alone does not establish that a package was uploaded.
 
 #### conda-forge submission {#sec-testing-conda-forge}
 
@@ -21282,54 +22198,117 @@ Linux x86-64 also produces a source distribution as a GitHub release asset. It n
 
 ### PyPI and TestPyPI {#sec-testing-pypi}
 
-Publication uses Trusted Publishing through GitHub OIDC. No API tokens are stored.
+The `testpypi` and `pypi` GitHub environments use separate trusted
+publishers. Register `tpn/perfecthash` and the `release.yml` workflow on
+each index with its corresponding environment. Require approval on `pypi`.
 
-| Job | Runs on | Environment |
-|---|---|---|
-| `publish_testpypi` | Release tag pushes, and manual dispatch of the `full` profile | `testpypi` |
-| `publish_pypi` | Release tag pushes only, after TestPyPI succeeds | `pypi`, with required manual approval |
-
-Both publish bundled wheels only. A manual dispatch needs an explicit version, and TestPyPI needs one it has not seen before.
-
-One-time setup for a maintainer: create the `testpypi` and `pypi` environments in the repository settings, add an approval rule to `pypi`, and register the trusted publisher on each index with owner `tpn`, repository `perfecthash`, workflow `.github/workflows/release.yml`, and the matching environment name. The two indexes are separate services with separate accounts.
+Check the wheel inventory and installation tests before approving a
+production upload. Use manual dispatch for rehearsals. Inspect the selected
+workflow revision for TestPyPI uploads and choose a fresh test version
+when publishing there. Reserve production uploads for release tags.
 
 ## Cutting a release {#sec-testing-release}
 
-Releases are tag-driven. The tag is created first, and everything else builds from it.
+The 1.0 series starts on `main`. Branch `1.0.x` from the tested release
+commit once the release changes have landed. Qualify candidates and tag
+the final build on `1.0.x`. Carry fixes back to `main` so later releases
+include them.
+
+Before cutting the branch, verify the release helpers accept the `rcN`
+suffix and recognize dated release headings. The GitHub workflow must
+mark candidates as prereleases, and the Conda uploader must select the
+`rc` label. If any of those checks fail, stop before creating the tag.
+
+### API stability tiers {#sec-testing-stability}
+
+| Tier | Compatibility commitment |
+|---|---|
+| Core 1.x | Preserve the documented public C API and ABI and Python table API across 1.x releases. Exercise existing clients against the candidate, including exact misses and error returns. |
+| Rust 0.1 | `perfecthash` and `perfecthash-sys` have their own versions. Record the crate and SDK versions separately. Check the [Rust API](https://perfecthash.trent.me/api/rust.html) when upgrading. |
+| Internal tooling | `FunctionHook`, `PhTelemetry` and `PerfectHashAlgebraic` can change with the tools that use them. Build these targets and their consumers from the same revision. |
+
+The [upgrade notes](https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md#upgrading-from-0740)
+cover the transition from 0.74.0. Test saved tables and dynamically loaded
+libraries separately. Table formats and hash ABI identifiers have their
+own compatibility checks.
 
 ### Versions {#sec-testing-versions}
 
-- Tags have a `v` prefix and two to four numeric components: `v1.2.3`. Do not use leading zeros in a component. Python version normalization would change the wheel's version, and the tag helper and workflows reject them.
-- Use a patch bump for release-engineering fixes that do not change behavior. Use a minor or major bump for anything users can observe.
-- CMake resolves the version from `PERFECTHASH_VERSION_OVERRIDE`, then an exact tag on `HEAD`, then the latest reachable `v*` tag, then a fallback in CMake.
-- The Python package resolves it from `PERFECTHASH_PYTHON_VERSION`, `PERFECTHASH_VERSION_OVERRIDE`, `PERFECTHASH_CONDA_VERSION`, an exact tag, the latest reachable tag, and last the fallback in `python/perfecthash/_version.py`.
-- Release scripts pass `PERFECTHASH_VERSION_OVERRIDE`, so native artifacts, wheels and the source distribution report the same version.
+For the stable interfaces, use `1.0.Z` for backward-compatible bug,
+packaging and documentation fixes, `1.Y.0` for features and other
+backward-compatible user-visible additions, and `2.0.0` for a breaking
+API or ABI change.
+
+| Destination | First candidate | Final |
+|---|---|---|
+| Git tag and GitHub release | `v1.0.0rc0`, prerelease | `v1.0.0`, stable |
+| Wheel and Conda version | `1.0.0rc0` | `1.0.0` |
+| npm version and distribution tag | `1.0.0-rc.0`, `next` | `1.0.0`, `latest` |
+| Numeric CMake project version | `1.0.0` | `1.0.0` |
+
+Use three numeric components without leading zeros for new releases.
+The numeric CMake version alone cannot identify a candidate. Supply the
+full version from the requested tag to release builds, including the
+`rcN` suffix, and check the installed `ph --version` and native archive
+names. A checkout can have more than one tag pointing at the same commit.
 
 ### Steps {#sec-testing-release-steps}
 
-1. Update the `Unreleased` section of `RELEASE-NOTES.md`.
-2. Check the result locally without pushing:
+1. **Prepare the candidate.** Fetch the published branch and tags. Check
+   that the clean checkout points at the tested `origin/1.0.x` commit.
+   Review `RELEASE-NOTES.md`, including the upgrade instructions and
+   links. From the repository root, preview the first candidate.
 
    ```sh
-   ci/cut-release.sh --version X.Y.Z --dry-run
-   ci/generate-release-notes.sh --version X.Y.Z --output /tmp/notes.md
+   git fetch origin 1.0.x --tags
+   git status --short --branch
+   git rev-parse HEAD origin/1.0.x
+   ci/cut-release.sh --version 1.0.0rc0 --dry-run
+   ci/generate-release-notes.sh --version 1.0.0rc0 --output candidate.md
    ```
 
-3. Create and push the annotated tag:
+   Inspect the rendered body, then move `candidate.md` out of the
+   checkout. Keep the cumulative comparison against `v0.74.0`. Verify the
+   complete curated sections appear and the body stays below 125,000
+   characters. If the preview includes the full commit history, update
+   the release helper before tagging. For this release it should include
+   a commit count and comparison link instead.
 
-   ```sh
-   ci/cut-release.sh --version X.Y.Z --push
-   ```
+2. **Tag and qualify.** Once approved, run
+   `ci/cut-release.sh --version 1.0.0rc0 --push`. Verify the annotated
+   tag resolves to the reviewed commit. Check the GitHub prerelease
+   flag and confirm the stable download still selects the prior final.
+   Download the `full` archives and checksums. Test the
+   [installers](https://perfecthash.trent.me/install.html#sec-install-native) with a pinned version,
+   launch the tools and build a small external CMake consumer.
+   Test the wheels, Conda packages and any separately published bindings
+   from clean environments.
 
-   The helper refuses a dirty tree unless you pass `--allow-dirty`. `--remote` selects the remote.
-4. Wait for `release.yml` to build Linux, macOS and Windows native artifacts for each profile. For the `full` profile it also builds the wheels and the Linux source distribution. Check that the Linux wheels are tagged `manylinux_2_28` on both architectures.
-5. The workflow publishes wheels to TestPyPI. Approve the `pypi` environment to publish to PyPI.
+3. **Retest fixes.** If a correction is needed, publish a fresh candidate
+   such as `v1.0.0rc1`. Compare it with the preceding candidate and rerun
+   qualification. Leave published tags and artifacts intact.
 
-The workflow then creates the GitHub release with the artifacts and generated notes. `conda-package.yml` builds the conda outputs from the tag archive.
+4. **Prepare the final commit.** Review the delta from the last candidate.
+   Give the notes a dated `v1.0.0` heading, point the comparison at
+   `v0.74.0...v1.0.0` and reset `Unreleased`.
+   Set `CITATION.cff` to `1.0.0` and the actual local release date. Check
+   the year in `README.md` and `CITATION.md` against that date, including
+   the BibTeX key. Remove the prior archive identifier from `CITATION.cff`
+   and validate with `cffconvert --validate`.
+   Publish the metadata on the release branch and `main`. Verify the
+   release branch again. Dry-run `1.0.0` and generate the final preview
+   with `ci/generate-release-notes.sh --version 1.0.0 --output final.md`.
+   Check that the dated section survived the reset and move the preview
+   out of the checkout. Use the same tag helper with
+   `--version 1.0.0 --push` for the approved release.
 
-`ci/generate-release-notes.sh` merges the curated notes with the commit history since the previous tag. Its output is the GitHub release body.
-
-Use manual workflow dispatch to smoke-test a profile before tagging. Treat the wheel and source distribution as part of release validation and not as a follow-up.
+5. **Verify publication.** Match artifacts and digests to the final tag.
+   Repeat the install checks without pins, including both native scripts.
+   Verify stable registry versions, GitHub's latest release and the
+   [guide](https://perfecthash.trent.me/index.html). Follow the
+   [Software Heritage checklist](https://github.com/tpn/perfecthash/blob/main/skills/perfecthash-release-engineering/SKILL.md#release-workflow)
+   to verify the archived tag object before adding its `swh:1:rel:`
+   identifier to the release notes and current citation metadata.
 
 ### Profile-guided builds {#sec-testing-pgo}
 
@@ -21341,7 +22320,7 @@ Use manual workflow dispatch to smoke-test a profile before tagging. Treat the w
 
 It supports MSVC (`/GENPROFILE`, `pgomgr /merge`, `/USEPROFILE`), GCC (`-fprofile-generate`, `-fprofile-use`) and Clang (`-fprofile-instr-generate`, `llvm-profdata merge`, `-fprofile-instr-use`).
 
-Every release keeps its baseline non-PGO artifacts. PGO artifacts are published beside them with a `-pgo` suffix.
+Keep a baseline build when evaluating PGO. Check the release asset list for the profiles actually published.
 
 ### Documentation site and research assets {#sec-testing-docs-release}
 
@@ -21367,7 +22346,7 @@ Run the checks that match your change:
 | A specific component | Its own suite passes: CLI codegen for file work, `-L cuda` for CUDA, pytest for Python, `ph dev build-wasm` for WebAssembly, Cargo for Rust. |
 | New status codes | They are regenerated on Windows and committed with the `.mc` change. |
 | New public symbols | They are documented, and `ph docs check-api` passes. |
-| Guide pages | `ph docs build` passes. |
+| Guide pages | Run `uv run ph docs build` and `uv run ph docs check`. Verify the root `install.sh` and `install.ps1` files match their sources and the [release article](https://perfecthash.trent.me/blog/perfecthash-1-0/index.html) opens. |
 
 Finish with the Roborev matrix gate, within the three-round cap.
 

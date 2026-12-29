@@ -503,7 +503,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-testing-python" id="toc-sec-testing-python" class="nav-link" data-scroll-target="#sec-testing-python">Python</a></li>
   <li><a href="#sec-testing-python-cli" id="toc-sec-testing-python-cli" class="nav-link" data-scroll-target="#sec-testing-python-cli">How the Python CLI maps to the native CLI</a></li>
   <li><a href="#sec-testing-rust" id="toc-sec-testing-rust" class="nav-link" data-scroll-target="#sec-testing-rust">Rust</a></li>
-  <li><a href="#sec-testing-gaps" id="toc-sec-testing-gaps" class="nav-link" data-scroll-target="#sec-testing-gaps">What is not covered</a></li>
+  <li><a href="#sec-testing-gaps" id="toc-sec-testing-gaps" class="nav-link" data-scroll-target="#sec-testing-gaps">Coverage and gaps</a></li>
   <li><a href="#sec-testing-env" id="toc-sec-testing-env" class="nav-link" data-scroll-target="#sec-testing-env">Environment variables</a></li>
   </ul></li>
   <li><a href="#sec-testing-review" id="toc-sec-testing-review" class="nav-link" data-scroll-target="#sec-testing-review">Review loop</a>
@@ -520,6 +520,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </ul></li>
   <li><a href="#sec-testing-release" id="toc-sec-testing-release" class="nav-link" data-scroll-target="#sec-testing-release">Cutting a release</a>
   <ul class="collapse">
+  <li><a href="#sec-testing-stability" id="toc-sec-testing-stability" class="nav-link" data-scroll-target="#sec-testing-stability">API stability tiers</a></li>
   <li><a href="#sec-testing-versions" id="toc-sec-testing-versions" class="nav-link" data-scroll-target="#sec-testing-versions">Versions</a></li>
   <li><a href="#sec-testing-release-steps" id="toc-sec-testing-release-steps" class="nav-link" data-scroll-target="#sec-testing-release-steps">Steps</a></li>
   <li><a href="#sec-testing-pgo" id="toc-sec-testing-pgo" class="nav-link" data-scroll-target="#sec-testing-pgo">Profile-guided builds</a></li>
@@ -543,10 +544,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-dev-testing-and-release" class="level1">
 <h1>Devtools, Verification &amp; Release Engineering</h1>
-<p>This chapter covers the developer commands under <code>ph dev</code> and <code>ph docs</code>, the build and test matrix, the review loop, and how packages and releases are produced.</p>
+<p>Run <code>ph dev</code> and <code>ph docs</code> from a source checkout with <code>uv run</code>. Use the <a href="#sec-testing-matrix">test matrix</a> to select checks for your change. For a release, review the <a href="#sec-testing-stability">API stability tiers</a> and <a href="#sec-testing-release-steps">tag the tested commit</a>.</p>
 <section id="sec-dev-ph-dev" class="level2">
 <h2 class="anchored" data-anchor-id="sec-dev-ph-dev"><code>ph dev</code>: source and build tools</h2>
 <p><code>ph dev</code> groups the maintenance tools that used to be loose scripts. Run them from a checkout with <code>uv run ph dev &lt;command&gt;</code>. The implementation is in <code>python/perfecthash/dev/</code>.</p>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -601,6 +603,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 <section id="sec-dev-lint" class="level3">
 <h3 class="anchored" data-anchor-id="sec-dev-lint"><code>ph dev lint</code>, <code>pre-commit</code> and <code>install-hooks</code></h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev lint <span class="pp">[</span><span class="ss">PATHS...</span><span class="pp">]</span> <span class="pp">[--</span><span class="ss">staged</span><span class="pp">]</span> <span class="pp">[--</span><span class="ss">fix</span><span class="pp">]</span> [--format text<span class="kw">|</span><span class="ex">json]</span></span>
@@ -609,7 +612,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><code>ph dev lint</code> runs the fast preflight checks that gate both local commits and CI builds:</p>
 <ul>
 <li><code>tsa</code> multiline <code>#define</code> backslash alignment across tracked C, C++ and CUDA files (excluding vendored <code>examples/sqlite-online-jit/sqlite/</code>).</li>
-<li><code>raw-c-strings</code> byte-for-byte parity across all 28 <code>src/PerfectHash/*_RawCString.h</code> headers and their source templates.</li>
+<li><code>raw-c-strings</code> byte-for-byte parity across all <code>src/PerfectHash/*_RawCString.h</code> headers and their source templates.</li>
 <li><code>filework-order</code> contiguity and stream-ordering invariants in <code>src/PerfectHash/PerfectHashFileWork.h</code>.</li>
 <li><code>ruff</code>, <code>black</code> and strict <code>mypy</code> on the Python package and helper scripts, plus Python syntax checks across <code>tests/</code> and <code>examples/</code>.</li>
 <li>JavaScript/ESM syntax checks (<code>node --check</code>), <code>cargo fmt --check</code> when Cargo and <code>rustfmt</code> are installed, JSON/YAML config validation, Conda staged-recipe script parity, and merge-conflict or removed-header hygiene checks.</li>
@@ -625,7 +628,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="sec-dev-raw-c-strings" class="level3">
 <h3 class="anchored" data-anchor-id="sec-dev-raw-c-strings"><code>ph dev raw-c-strings</code></h3>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev raw-c-strings <span class="pp">[--</span><span class="ss">check</span><span class="pp">]</span> [--format text<span class="kw">|</span><span class="ex">json]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Regenerates or checks all 28 <code>src/PerfectHash/*_RawCString.h</code> string-literal headers from their source templates in <code>src/CompiledPerfectHashTable/</code> and <code>include/PerfectHash/</code> (<code>CompiledPerfectHash.h</code>, <code>CompiledPerfectHashMacroGlue.h</code>, <code>CompiledPerfectHash.props</code> and <code>no_sal2.h</code>). Pass <code>--check</code> to exit <code>1</code> on drift without writing files.</p>
+<p>Regenerates or checks all <code>src/PerfectHash/*_RawCString.h</code> string-literal headers from their source templates in <code>src/CompiledPerfectHashTable/</code> and <code>include/PerfectHash/</code> (<code>CompiledPerfectHash.h</code>, <code>CompiledPerfectHashMacroGlue.h</code>, <code>CompiledPerfectHash.props</code> and <code>no_sal2.h</code>). Pass <code>--check</code> to exit <code>1</code> on drift without writing files.</p>
 </section>
 <section id="sec-dev-cfg-rvas" class="level3">
 <h3 class="anchored" data-anchor-id="sec-dev-cfg-rvas"><code>ph dev cfg-rvas</code></h3>
@@ -655,6 +658,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="sec-dev-ph-docs" class="level2">
 <h2 class="anchored" data-anchor-id="sec-dev-ph-docs"><code>ph docs</code>: documentation tools</h2>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -693,6 +697,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 <p><code>ph docs build</code> needs <code>quarto</code>, <code>clang</code>, <code>wasm-ld</code> and <code>node</code>. The default output is <code>docs/guide/_site</code>.</p>
 <p><code>ph docs check</code> is the gate for guide changes. It verifies required artifacts and the advisor schema, and it checks every <code>data-ph-tip</code> key against the glossary tooltip table. In the rendered HTML it looks for unresolved cross-references (<code>?@sec-...</code>), and it follows relative links and their fragments. It also rejects a list of terms that must not appear in public documentation, and it checks API symbol coverage.</p>
 <p>The inventories are parsed from source: C headers with their SAL annotations and comment blocks, <code>PerfectHashErrors.mc</code>, the ETW manifest, Python signatures, the WebAssembly exports and the Rust crates. When you add a public symbol, run <code>ph docs inventory</code> for its surface and document it in the matching <code>docs/guide/api/</code> page. <code>skills/api-docs/SKILL.md</code> describes the workflow.</p>
@@ -701,6 +706,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="sec-testing-matrix">Build and test matrix</h2>
 <section id="sec-testing-build" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-build">Configure and build</h3>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -752,6 +758,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 <p>Build presets pair a configure preset with a configuration: <code>ninja-debug</code>, <code>ninja-release</code>, <code>ninja-full-release</code>, and one <code>-release</code> preset per online profile.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--preset</span> ninja-multi</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> <span class="at">--preset</span> ninja-release</span>
@@ -762,6 +769,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>ON <span class="at">-DBUILD_TESTING</span><span class="op">=</span>ON</span>
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-cpu <span class="at">--parallel</span></span>
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-cpu <span class="at">--no-tests</span><span class="op">=</span>error <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -828,10 +836,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 <p>To build without CUDA on a machine that has the toolkit installed, set <code>CMAKE_CUDA_COMPILER=NOTFOUND</code> and <code>CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit=ON</code> in the cache, and keep them set through CTest so nested builds inherit them.</p>
 </section>
 <section id="sec-testing-suites" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-suites">Test suites</h3>
+<div class="table-responsive">
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -898,6 +908,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 </section>
 <section id="sec-testing-python" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-python">Python</h3>
@@ -923,12 +934,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h3 class="anchored" data-anchor-id="sec-testing-python-cli">How the Python CLI maps to the native CLI</h3>
 <p><code>ph create</code> and <code>ph bulk-create</code> are translators. Each parses Python-style options, builds the positional and <code>--Flag</code> argument vector that <code>PerfectHashCreate</code> or <code>PerfectHashBulkCreate</code> expects, and executes the native binary. No solving happens in Python.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph create keys/HologramWorld-31016.keys out <span class="dt">\</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> MultiplyShiftR <span class="at">--graph-impl</span> 3 <span class="at">--emit-c-argv</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="at">--fast-range</span> <span class="at">--emit-c-argv</span></span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph create keys/HologramWorld-31016.keys out <span class="dt">\</span></span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> MultiplyShiftR <span class="at">--dry-run</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="at">--fast-range</span> <span class="at">--dry-run</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>--emit-c-argv</code> prints the native argument vector. <code>--dry-run</code> resolves the binary and prints the command without running it. <code>--create-binary</code> selects a specific executable. Use these when a Python option does not do what you expect: the printed vector shows exactly what the native CLI received.</p>
 <p>Not every native flag has a Python option. When you add one, add it to the translator and to its test in <code>python/tests/</code>, and add the flag to <code>docs/guide/api/cli-flags.qmd</code>.</p>
-<p><code>build_table()</code> is the in-process path. It calls the online C API through <code>ctypes</code>, so one wheel works on every Python 3.12 or later without a compiled extension. Hash function names are spelled exactly as in C.</p>
+<p><code>build_table()</code> calls the online C API in process through <code>ctypes</code>. In 1.0 the Python API and <code>ph</code> select <code>XorShiftMultiplyRX</code> and <code>FastRange</code> for ordinary CHM construction. Test both the implicit choices and explicit overrides. In particular, CompactPilot uses its own mapping, LLVM JIT needs classic sizing and the low-level C API retains classic sizing for zero flags.</p>
 </section>
 <section id="sec-testing-rust" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-rust">Rust</h3>
@@ -936,7 +947,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><code>perfecthash-sys</code> vendors the native sources so it can build from crates.io. <code>rust/scripts/stage-vendor.py</code> copies them from Git <code>HEAD</code> into <code>rust/perfecthash-sys/vendor</code>. Run <code>python3 scripts/stage-vendor.py --package</code> from <code>rust/</code> before publishing. Uncommitted native changes are not staged, because the script reads from Git.</p>
 </section>
 <section id="sec-testing-gaps" class="level3">
-<h3 class="anchored" data-anchor-id="sec-testing-gaps">What is not covered</h3>
+<h3 class="anchored" data-anchor-id="sec-testing-gaps">Coverage and gaps</h3>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -951,11 +963,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tbody>
 <tr class="odd">
 <td>Free-threaded Python</td>
-<td>No test or CI job runs a free-threaded interpreter. The package requires Python 3.12 or later and makes no claim about <code>3.13t</code>.</td>
+<td>Linux CI runs the Python tests on 3.14t with <code>-X gil=0</code>. Check the interpreter and GIL mode explicitly when reproducing a failure.</td>
 </tr>
 <tr class="even">
 <td>The documentation front end</td>
-<td><code>wasm/tests/url-state-and-tooltips.test.mjs</code> tests the tab-state and tooltip scripts, and no runner invokes it yet. Run it by hand with <code>node --test</code>. Playwright is an optional <code>docs</code> extra in <code>pyproject.toml</code>, and the only Playwright suite today is the UI’s.</td>
+<td>The docs workflow runs <code>node --test wasm/tests/url-state-and-tooltips.test.mjs</code> and the Python WASM tests. Check layout, navigation and the live demo in a browser when changing the site.</td>
 </tr>
 <tr class="odd">
 <td>Windows commands in this guide</td>
@@ -967,9 +979,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 </section>
 <section id="sec-testing-env" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-env">Environment variables</h3>
+<div class="table-responsive">
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -1020,6 +1034,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 </section>
 </section>
 <section id="sec-testing-review" class="level2">
@@ -1061,6 +1076,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="sec-testing-packaging">Packaging</h2>
 <section id="sec-testing-profiles" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-profiles">Build profiles</h3>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -1091,11 +1107,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
-<p>Artifact names include the profile, for example <code>perfecthash-0.63.0-online-rawdog-jit-linux-x86_64.tar.gz</code>. Python packaging targets the <code>full</code> profile only.</p>
+</div>
+<p>Artifact names include the profile, for example <code>perfecthash-1.0.0-full-linux-x86_64.tar.gz</code>. Python packaging targets the <code>full</code> profile only.</p>
 </section>
 <section id="sec-testing-conda" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-conda">Conda packages</h3>
 <p><code>conda/recipe/</code> builds six outputs on Linux:</p>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 50%">
@@ -1134,6 +1152,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 <p>The four native outputs share header, library and CMake configuration paths. Install one per environment. Each native output uses the conda toolchain’s <code>CMAKE_ARGS</code>, disables <code>-march=native</code> and builds in its own directory. Only LLVM-backed outputs need <code>llvmdev</code> and <code>llvm</code>.</p>
 <p>Local checks, from the repository root in an environment with <code>conda-build</code> and <code>conda-index</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">conda</span> build conda/recipe <span class="at">--output</span></span>
@@ -1141,7 +1160,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-m</span> conda/recipe/conda_build_config.yaml <span class="at">--output</span></span>
 <span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="ex">skills/perfecthash-conda-packaging/scripts/conda-cycle.sh</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The cycle script builds all outputs, indexes <code>conda/out</code>, and smoke-tests an install from that local channel. It does not upload unless you opt in.</p>
-<p><code>.github/workflows/conda-package.yml</code> runs on packaging pull requests, manual dispatch and <code>v*</code> tag pushes. Tag pushes fetch the GitHub archive for the tag and pass its URL and SHA-256 to the recipe, so the build matches what a feedstock would see. Only tag pushes can upload to Anaconda.org, using <code>ANACONDA_API_TOKEN</code>. The target is <code>--user perfecthash --label main --skip-existing</code>, and the Actions variable <code>ANACONDA_UPLOAD_USER</code> changes the channel.</p>
+<p>For tag builds, <code>.github/workflows/conda-package.yml</code> uses the source archive for the tag and its SHA-256. Check the upload label on the <code>perfecthash</code> channel. Candidates go to <code>--label rc</code> and final releases to <code>--label main</code>. Verify each from a fresh environment using the <a href="../install.html#sec-install-conda">matching channel</a>. A successful build alone does not establish that a package was uploaded.</p>
 <section id="sec-testing-conda-forge" class="level4">
 <h4 class="anchored" data-anchor-id="sec-testing-conda-forge">conda-forge submission</h4>
 <p><code>conda/staged-recipes/recipes/perfecthash/</code> is a self-contained snapshot for the conda-forge staged-recipes submission. It targets the released <code>v0.74.0</code> archive. That archive uses AVX2 and CRC intrinsics without guards, so the staged Linux x86-64 recipe selects <code>x86_64-microarch-level 3</code>. Remove that requirement when the snapshot moves to a release with a generic x86-64 build. Before updating the submission, refresh the version and SHA-256, build the staged recipe with the same variant file, and keep the six output names and the <code>perfecthash</code> feedstock name stable. After the feedstock exists, releases arrive as bot pull requests there, and feedstock CI publishes independently of the Anaconda.org token.</p>
@@ -1150,6 +1169,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="sec-testing-wheels" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-wheels">Wheels</h3>
 <p>The <code>full</code> profile ships wheels for the distribution <code>tpn-perfecthash</code>. The import name is <code>perfecthash</code>. Native libraries and CLI executables are bundled under <code>perfecthash/_native/</code>. The binding uses <code>ctypes</code>, so the wheel tag is <code>py3-none</code> and one wheel per platform serves every supported interpreter.</p>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -1181,6 +1201,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</div>
 <p>Linux wheels are built in the matching PyPA container. To reproduce on a Linux Docker host:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="va">version</span><span class="op">=</span><span class="st">"</span><span class="va">$(</span><span class="fu">git</span> describe <span class="at">--tags</span> <span class="at">--abbrev</span><span class="op">=</span>0 <span class="at">--match</span> <span class="st">'v[0-9]*'</span><span class="va">)</span><span class="st">"</span></span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="va">output</span><span class="op">=</span><span class="st">"</span><span class="va">$(</span><span class="fu">mktemp</span> <span class="at">-d</span><span class="va">)</span><span class="st">"</span></span>
@@ -1197,7 +1218,46 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="sec-testing-pypi" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-pypi">PyPI and TestPyPI</h3>
-<p>Publication uses Trusted Publishing through GitHub OIDC. No API tokens are stored.</p>
+<p>The <code>testpypi</code> and <code>pypi</code> GitHub environments use separate trusted publishers. Register <code>tpn/perfecthash</code> and the <code>release.yml</code> workflow on each index with its corresponding environment. Require approval on <code>pypi</code>.</p>
+<p>Check the wheel inventory and installation tests before approving a production upload. Use manual dispatch for rehearsals. Inspect the selected workflow revision for TestPyPI uploads and choose a fresh test version when publishing there. Reserve production uploads for release tags.</p>
+</section>
+</section>
+<section id="sec-testing-release" class="level2">
+<h2 class="anchored" data-anchor-id="sec-testing-release">Cutting a release</h2>
+<p>The 1.0 series starts on <code>main</code>. Branch <code>1.0.x</code> from the tested release commit once the release changes have landed. Qualify candidates and tag the final build on <code>1.0.x</code>. Carry fixes back to <code>main</code> so later releases include them.</p>
+<p>Before cutting the branch, verify the release helpers accept the <code>rcN</code> suffix and recognize dated release headings. The GitHub workflow must mark candidates as prereleases, and the Conda uploader must select the <code>rc</code> label. If any of those checks fail, stop before creating the tag.</p>
+<section id="sec-testing-stability" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-stability">API stability tiers</h3>
+<div class="table-responsive">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Tier</th>
+<th>Compatibility commitment</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Core 1.x</td>
+<td>Preserve the documented public C API and ABI and Python table API across 1.x releases. Exercise existing clients against the candidate, including exact misses and error returns.</td>
+</tr>
+<tr class="even">
+<td>Rust 0.1</td>
+<td><code>perfecthash</code> and <code>perfecthash-sys</code> have their own versions. Record the crate and SDK versions separately. Check the <a href="../api/rust.html">Rust API</a> when upgrading.</td>
+</tr>
+<tr class="odd">
+<td>Internal tooling</td>
+<td><code>FunctionHook</code>, <code>PhTelemetry</code> and <code>PerfectHashAlgebraic</code> can change with the tools that use them. Build these targets and their consumers from the same revision.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The <a href="https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md#upgrading-from-0740">upgrade notes</a> cover the transition from 0.74.0. Test saved tables and dynamically loaded libraries separately. Table formats and hash ABI identifiers have their own compatibility checks.</p>
+</section>
+<section id="sec-testing-versions" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-versions">Versions</h3>
+<p>For the stable interfaces, use <code>1.0.Z</code> for backward-compatible bug, packaging and documentation fixes, <code>1.Y.0</code> for features and other backward-compatible user-visible additions, and <code>2.0.0</code> for a breaking API or ABI change.</p>
+<div class="table-responsive">
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -1206,57 +1266,52 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </colgroup>
 <thead>
 <tr class="header">
-<th>Job</th>
-<th>Runs on</th>
-<th>Environment</th>
+<th>Destination</th>
+<th>First candidate</th>
+<th>Final</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td><code>publish_testpypi</code></td>
-<td>Release tag pushes, and manual dispatch of the <code>full</code> profile</td>
-<td><code>testpypi</code></td>
+<td>Git tag and GitHub release</td>
+<td><code>v1.0.0rc0</code>, prerelease</td>
+<td><code>v1.0.0</code>, stable</td>
 </tr>
 <tr class="even">
-<td><code>publish_pypi</code></td>
-<td>Release tag pushes only, after TestPyPI succeeds</td>
-<td><code>pypi</code>, with required manual approval</td>
+<td>Wheel and Conda version</td>
+<td><code>1.0.0rc0</code></td>
+<td><code>1.0.0</code></td>
+</tr>
+<tr class="odd">
+<td>npm version and distribution tag</td>
+<td><code>1.0.0-rc.0</code>, <code>next</code></td>
+<td><code>1.0.0</code>, <code>latest</code></td>
+</tr>
+<tr class="even">
+<td>Numeric CMake project version</td>
+<td><code>1.0.0</code></td>
+<td><code>1.0.0</code></td>
 </tr>
 </tbody>
 </table>
-<p>Both publish bundled wheels only. A manual dispatch needs an explicit version, and TestPyPI needs one it has not seen before.</p>
-<p>One-time setup for a maintainer: create the <code>testpypi</code> and <code>pypi</code> environments in the repository settings, add an approval rule to <code>pypi</code>, and register the trusted publisher on each index with owner <code>tpn</code>, repository <code>perfecthash</code>, workflow <code>.github/workflows/release.yml</code>, and the matching environment name. The two indexes are separate services with separate accounts.</p>
-</section>
-</section>
-<section id="sec-testing-release" class="level2">
-<h2 class="anchored" data-anchor-id="sec-testing-release">Cutting a release</h2>
-<p>Releases are tag-driven. The tag is created first, and everything else builds from it.</p>
-<section id="sec-testing-versions" class="level3">
-<h3 class="anchored" data-anchor-id="sec-testing-versions">Versions</h3>
-<ul>
-<li>Tags have a <code>v</code> prefix and two to four numeric components: <code>v1.2.3</code>. Do not use leading zeros in a component. Python version normalization would change the wheel’s version, and the tag helper and workflows reject them.</li>
-<li>Use a patch bump for release-engineering fixes that do not change behavior. Use a minor or major bump for anything users can observe.</li>
-<li>CMake resolves the version from <code>PERFECTHASH_VERSION_OVERRIDE</code>, then an exact tag on <code>HEAD</code>, then the latest reachable <code>v*</code> tag, then a fallback in CMake.</li>
-<li>The Python package resolves it from <code>PERFECTHASH_PYTHON_VERSION</code>, <code>PERFECTHASH_VERSION_OVERRIDE</code>, <code>PERFECTHASH_CONDA_VERSION</code>, an exact tag, the latest reachable tag, and last the fallback in <code>python/perfecthash/_version.py</code>.</li>
-<li>Release scripts pass <code>PERFECTHASH_VERSION_OVERRIDE</code>, so native artifacts, wheels and the source distribution report the same version.</li>
-</ul>
+</div>
+<p>Use three numeric components without leading zeros for new releases. The numeric CMake version alone cannot identify a candidate. Supply the full version from the requested tag to release builds, including the <code>rcN</code> suffix, and check the installed <code>ph --version</code> and native archive names. A checkout can have more than one tag pointing at the same commit.</p>
 </section>
 <section id="sec-testing-release-steps" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-release-steps">Steps</h3>
 <ol type="1">
-<li><p>Update the <code>Unreleased</code> section of <code>RELEASE-NOTES.md</code>.</p></li>
-<li><p>Check the result locally without pushing:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/cut-release.sh</span> <span class="at">--version</span> X.Y.Z <span class="at">--dry-run</span></span>
-<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/generate-release-notes.sh</span> <span class="at">--version</span> X.Y.Z <span class="at">--output</span> /tmp/notes.md</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
-<li><p>Create and push the annotated tag:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/cut-release.sh</span> <span class="at">--version</span> X.Y.Z <span class="at">--push</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>The helper refuses a dirty tree unless you pass <code>--allow-dirty</code>. <code>--remote</code> selects the remote.</p></li>
-<li><p>Wait for <code>release.yml</code> to build Linux, macOS and Windows native artifacts for each profile. For the <code>full</code> profile it also builds the wheels and the Linux source distribution. Check that the Linux wheels are tagged <code>manylinux_2_28</code> on both architectures.</p></li>
-<li><p>The workflow publishes wheels to TestPyPI. Approve the <code>pypi</code> environment to publish to PyPI.</p></li>
+<li><p><strong>Prepare the candidate.</strong> Fetch the published branch and tags. Check that the clean checkout points at the tested <code>origin/1.0.x</code> commit. Review <code>RELEASE-NOTES.md</code>, including the upgrade instructions and links. From the repository root, preview the first candidate.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> fetch origin 1.0.x <span class="at">--tags</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> status <span class="at">--short</span> <span class="at">--branch</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> rev-parse HEAD origin/1.0.x</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/cut-release.sh</span> <span class="at">--version</span> 1.0.0rc0 <span class="at">--dry-run</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/generate-release-notes.sh</span> <span class="at">--version</span> 1.0.0rc0 <span class="at">--output</span> candidate.md</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Inspect the rendered body, then move <code>candidate.md</code> out of the checkout. Keep the cumulative comparison against <code>v0.74.0</code>. Verify the complete curated sections appear and the body stays below 125,000 characters. If the preview includes the full commit history, update the release helper before tagging. For this release it should include a commit count and comparison link instead.</p></li>
+<li><p><strong>Tag and qualify.</strong> Once approved, run <code>ci/cut-release.sh --version 1.0.0rc0 --push</code>. Verify the annotated tag resolves to the reviewed commit. Check the GitHub prerelease flag and confirm the stable download still selects the prior final. Download the <code>full</code> archives and checksums. Test the <a href="../install.html#sec-install-native">installers</a> with a pinned version, launch the tools and build a small external CMake consumer. Test the wheels, Conda packages and any separately published bindings from clean environments.</p></li>
+<li><p><strong>Retest fixes.</strong> If a correction is needed, publish a fresh candidate such as <code>v1.0.0rc1</code>. Compare it with the preceding candidate and rerun qualification. Leave published tags and artifacts intact.</p></li>
+<li><p><strong>Prepare the final commit.</strong> Review the delta from the last candidate. Give the notes a dated <code>v1.0.0</code> heading, point the comparison at <code>v0.74.0...v1.0.0</code> and reset <code>Unreleased</code>. Set <code>CITATION.cff</code> to <code>1.0.0</code> and the actual local release date. Check the year in <code>README.md</code> and <code>CITATION.md</code> against that date, including the BibTeX key. Remove the prior archive identifier from <code>CITATION.cff</code> and validate with <code>cffconvert --validate</code>. Publish the metadata on the release branch and <code>main</code>. Verify the release branch again. Dry-run <code>1.0.0</code> and generate the final preview with <code>ci/generate-release-notes.sh --version 1.0.0 --output final.md</code>. Check that the dated section survived the reset and move the preview out of the checkout. Use the same tag helper with <code>--version 1.0.0 --push</code> for the approved release.</p></li>
+<li><p><strong>Verify publication.</strong> Match artifacts and digests to the final tag. Repeat the install checks without pins, including both native scripts. Verify stable registry versions, GitHub’s latest release and the <a href="../index.html">guide</a>. Follow the <a href="https://github.com/tpn/perfecthash/blob/main/skills/perfecthash-release-engineering/SKILL.md#release-workflow">Software Heritage checklist</a> to verify the archived tag object before adding its <code>swh:1:rel:</code> identifier to the release notes and current citation metadata.</p></li>
 </ol>
-<p>The workflow then creates the GitHub release with the artifacts and generated notes. <code>conda-package.yml</code> builds the conda outputs from the tag archive.</p>
-<p><code>ci/generate-release-notes.sh</code> merges the curated notes with the commit history since the previous tag. Its output is the GitHub release body.</p>
-<p>Use manual workflow dispatch to smoke-test a profile before tagging. Treat the wheel and source distribution as part of release validation and not as a follow-up.</p>
 </section>
 <section id="sec-testing-pgo" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-pgo">Profile-guided builds</h3>
@@ -1267,7 +1322,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>A profile merge and an optimized build.</li>
 </ol>
 <p>It supports MSVC (<code>/GENPROFILE</code>, <code>pgomgr /merge</code>, <code>/USEPROFILE</code>), GCC (<code>-fprofile-generate</code>, <code>-fprofile-use</code>) and Clang (<code>-fprofile-instr-generate</code>, <code>llvm-profdata merge</code>, <code>-fprofile-instr-use</code>).</p>
-<p>Every release keeps its baseline non-PGO artifacts. PGO artifacts are published beside them with a <code>-pgo</code> suffix.</p>
+<p>Keep a baseline build when evaluating PGO. Check the release asset list for the profiles actually published.</p>
 </section>
 <section id="sec-testing-docs-release" class="level3">
 <h3 class="anchored" data-anchor-id="sec-testing-docs-release">Documentation site and research assets</h3>
@@ -1285,11 +1340,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="sec-testing-checklist" class="level2">
 <h2 class="anchored" data-anchor-id="sec-testing-checklist">Before you push</h2>
 <p>Run the checks that match your change:</p>
+<div class="table-responsive">
 <table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>Change</th>
@@ -1319,10 +1371,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td>Guide pages</td>
-<td><code>ph docs build</code> passes.</td>
+<td>Run <code>uv run ph docs build</code> and <code>uv run ph docs check</code>. Verify the root <code>install.sh</code> and <code>install.ps1</code> files match their sources and the <a href="../blog/perfecthash-1-0/index.html">release article</a> opens.</td>
 </tr>
 </tbody>
 </table>
+</div>
 <p>Finish with the Roborev matrix gate, within the three-round cap.</p>
 
 

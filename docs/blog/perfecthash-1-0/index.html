@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="PerfectHash">
+<meta name="dcterms.date" content="2026-12-29">
+<meta name="description" content="Why a shift and an XOR can save thousands of attempts, what fits in 2.65 bits per key, and how the same lookup problem turns up in an FPGA router and a live profiler.">
+
+<title>PerfectHash 1.0 – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-767cb3cdb7c490b42935b9cc3373e348.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-8585c475bdd4eafecf599cefa4e585fe.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-f685ce660124c11ccdcd045830529d60.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": true,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "Search docs…",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<link rel="icon" href="../../assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="../../assets/icon-512.png">
+<script src="../../assets/bitplane.js"></script>
+<script src="../../assets/aurora.js" defer=""></script>
+<script src="../../assets/site-analytics.js" defer=""></script>
+<script src="../../assets/ph-tooltips.js" defer=""></script>
+<script src="../../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../../assets/ph-url-state.js" defer=""></script>
+<script src="../../assets/ph-image-lightbox.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../../assets/comic-mono.css">
+<link rel="stylesheet" href="../../assets/bitplane-fonts.css">
+<link rel="stylesheet" href="../../assets/ph-tooltips.css">
+<link rel="stylesheet" href="../../assets/aurora.css">
+<meta property="og:title" content="PerfectHash 1.0 – PerfectHash">
+<meta property="og:description" content="Why a shift and an XOR can save thousands of attempts, what fits in 2.65 bits per key, and how the same lookup problem turns up in an FPGA router and a live profiler.">
+<meta property="og:image" content="https://perfecthash.trent.me/blog/perfecthash-1-0/four-keys.svg">
+<meta property="og:site_name" content="PerfectHash">
+<meta name="twitter:title" content="PerfectHash 1.0 – PerfectHash">
+<meta name="twitter:description" content="Why a shift and an XOR can save thousands of attempts, what fits in 2.65 bits per key, and how the same lookup problem turns up in an FPGA router and a live profiler.">
+<meta name="twitter:image" content="https://perfecthash.trent.me/blog/perfecthash-1-0/four-keys.svg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/blog/perfecthash-1-0/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top quarto-banner">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo light-content">
+    <img src="../../assets/logo-mark.svg" alt="" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../dev/index.html"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/index.html"> 
+<span class="menu-text">Benchmarks</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../blog/index.html"> 
+<span class="menu-text">Blog</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../../demo/index.html"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<header id="title-block-header" class="quarto-title-block default page-columns page-full">
+  <div class="quarto-title-banner page-columns page-full">
+    <div class="quarto-title column-body">
+      <h1 class="title">PerfectHash 1.0</h1>
+            <p class="subtitle lead">From four keys and two array reads to a GPU dictionary with 500 million entries</p>
+                  <div>
+        <div class="description">
+          Why a shift and an XOR can save thousands of attempts, what fits in 2.65 bits per key, and how the same lookup problem turns up in an FPGA router and a live profiler.
+        </div>
+      </div>
+                          <div class="quarto-categories">
+                <div class="quarto-category">Releases</div>
+                <div class="quarto-category">Perfect Hashing</div>
+                <div class="quarto-category">SIMD</div>
+                <div class="quarto-category">CUDA</div>
+                <div class="quarto-category">FPGA</div>
+              </div>
+                  </div>
+  </div>
+    
+  
+  <div class="quarto-title-meta">
+
+      <div>
+      <div class="quarto-title-meta-heading">Author</div>
+      <div class="quarto-title-meta-contents">
+               <p>PerfectHash </p>
+            </div>
+    </div>
+      
+      <div>
+      <div class="quarto-title-meta-heading">Published</div>
+      <div class="quarto-title-meta-contents">
+        <p class="date">December 29, 2026</p>
+      </div>
+    </div>
+    
+      
+    </div>
+    
+  
+  </header><div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#four-edges" id="toc-four-edges" class="nav-link active" data-scroll-target="#four-edges">A perfect hash in four edges</a>
+  <ul class="collapse">
+  <li><a href="#how-an-xor-changes-the-picture" id="toc-how-an-xor-changes-the-picture" class="nav-link" data-scroll-target="#how-an-xor-changes-the-picture">How an XOR changes the picture</a></li>
+  <li><a href="#the-fifth-query" id="toc-the-fifth-query" class="nav-link" data-scroll-target="#the-fifth-query">The fifth query</a></li>
+  </ul></li>
+  <li><a href="#solver-time" id="toc-solver-time" class="nav-link" data-scroll-target="#solver-time">Where the solver time went</a>
+  <ul class="collapse">
+  <li><a href="#two-benchmarks-behind-two-very-different-ratios" id="toc-two-benchmarks-behind-two-very-different-ratios" class="nav-link" data-scroll-target="#two-benchmarks-behind-two-very-different-ratios">Two benchmarks behind two very different ratios</a></li>
+  <li><a href="#why-fix-the-size-before-the-search" id="toc-why-fix-the-size-before-the-search" class="nav-link" data-scroll-target="#why-fix-the-size-before-the-search">Why fix the size before the search?</a></li>
+  </ul></li>
+  <li><a href="#compact-pilot" id="toc-compact-pilot" class="nav-link" data-scroll-target="#compact-pilot">Buying back the memory</a>
+  <ul class="collapse">
+  <li><a href="#when-the-input-is-wider-than-the-index" id="toc-when-the-input-is-wider-than-the-index" class="nav-link" data-scroll-target="#when-the-input-is-wider-than-the-index">When the input is wider than the index</a></li>
+  </ul></li>
+  <li><a href="#cpu" id="toc-cpu" class="nav-link" data-scroll-target="#cpu">What the CPU executes</a>
+  <ul class="collapse">
+  <li><a href="#keeping-32-keys-in-flight" id="toc-keeping-32-keys-in-flight" class="nav-link" data-scroll-target="#keeping-32-keys-in-flight">Keeping 32 keys in flight</a></li>
+  </ul></li>
+  <li><a href="#cuda" id="toc-cuda" class="nav-link" data-scroll-target="#cuda">Building and querying on a GPU</a>
+  <ul class="collapse">
+  <li><a href="#put-the-lookup-inside-the-kernel" id="toc-put-the-lookup-inside-the-kernel" class="nav-link" data-scroll-target="#put-the-lookup-inside-the-kernel">Put the lookup inside the kernel</a></li>
+  <li><a href="#how-long-does-the-table-have-to-live" id="toc-how-long-does-the-table-have-to-live" class="nav-link" data-scroll-target="#how-long-does-the-table-have-to-live">How long does the table have to live?</a></li>
+  </ul></li>
+  <li><a href="#fpga" id="toc-fpga" class="nav-link" data-scroll-target="#fpga">Two reads become two ROMs</a></li>
+  <li><a href="#profiling" id="toc-profiling" class="nav-link" data-scroll-target="#profiling">Back to the counters</a></li>
+  <li><a href="#get-started" id="toc-get-started" class="nav-link" data-scroll-target="#get-started">Choose where to build</a>
+  <ul class="collapse">
+  <li><a href="#upgrading" id="toc-upgrading" class="nav-link" data-scroll-target="#upgrading">Upgrading from 0.74.0</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content quarto-banner-title-block" id="quarto-document-content">
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/blog/perfecthash-1-0/index.qmd">raw Quarto source</a> or read <a href="../../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+
+<p>Take four offsets into a binary. Give <code>0</code>, <code>16</code>, <code>32</code> and <code>48</code> their own counters, in that order. You can get the counter number with a shift. Now recompile the binary. The offsets move, the gaps change, and the shift stops working.</p>
+<p>PerfectHash 1.0 lets you keep the array of counters. Give it the new offsets and it builds a function that returns the right subscript for each one. You can generate the function at build time, compile it in a running process, or use it inside a GPU kernel. When the order of the counters is up to you, the index can take <strong>about 2.65 bits per key</strong> on large sets.</p>
+<p>The regular spacing that made the shift so cheap can also make those four offsets difficult to hash. The new default breaks up the pattern with a shift of its own.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="four-keys.svg" class="img-fluid figure-img" alt="The four edges form a diamond with no leaves on the left. On the right the same keys form the path R0, L0, R2, L1, R4."></p>
+<figcaption>Each edge carries one key between a left (L) and right (R) vertex. Both graphs use the same multipliers and bank sizes. Mixing the keys first turns a cycle into a tree.</figcaption>
+</figure>
+</div>
+<p>The work from <a href="https://github.com/tpn/perfecthash/compare/v0.74.0...045bdaf655153351bf48e8f914cd6669ca29354b">0.74.0 through the December 29 snapshot</a> spans <strong>1,714 commits and 245+ pull requests</strong>. Three decisions tie the changes together. Who gets to choose the slot for each key? Can a query miss? How many queries will pay for the build?</p>
+<p><a href="../../demo/index.html">Try the live demo</a> · <a href="../../install.html">Install PerfectHash</a> · <a href="../../advisor.html">Choose a layout</a> · <a href="#upgrading">Upgrade from 0.74.0</a></p>
+<section id="four-edges" class="level2">
+<h2 class="anchored" data-anchor-id="four-edges">A perfect hash in four edges</h2>
+<p>Start with the first decision. We want key <code>32</code> to map to row <code>2</code>, even if some other arrangement would be easier to build. The order-preserving <a href="../../algorithms.html">CHM algorithm</a> gives us that control. <code>Chm01</code> solves on the CPU and <code>Chm02</code> solves on an NVIDIA GPU.</p>
+<p>Think of two arrays, left and right. Each key picks one location in each array. Draw an edge between the locations and label it with the key. The solver’s job is to fill the arrays so that the <strong>sum</strong> of the two entries gives the desired row, with unsigned wraparound.</p>
+<p>Look at the tree on the right. Start at <code>R0</code>, put a zero there and walk down the path. At every step we know one end of the edge and the sum we want, so a subtraction gives the value at the other end.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: right;">Key</th>
+<th style="text-align: right;">Row wanted</th>
+<th>Value already known</th>
+<th>Value to write</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td><code>R0 = 0</code></td>
+<td><code>L0 = 0 − 0 = 0</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">1</td>
+<td><code>L0 = 0</code></td>
+<td><code>R2 = 1 − 0 = 1</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">2</td>
+<td><code>R2 = 1</code></td>
+<td><code>L1 = 2 − 1 = 1</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">3</td>
+<td><code>L1 = 1</code></td>
+<td><code>R4 = 3 − 1 = 2</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>That’s the whole assignment. Once the table exists, both addresses for key <code>32</code> are known independently. Load <code>L1</code> and <code>R2</code> in parallel, add <code>1 + 1</code>, and increment counter <code>2</code>. No traversal survives into the lookup.</p>
+<p>On the left, the last edge of a walk around the diamond reaches a vertex we’ve already filled. Its value might happen to work, but we can no longer choose it freely. CHM accepts <strong>forests</strong>, where every connected component can be assigned by this procedure. A cycle sends the solver back for another set of seeds.</p>
+<section id="how-an-xor-changes-the-picture" class="level3">
+<h3 class="anchored" data-anchor-id="how-an-xor-changes-the-picture">How an XOR changes the picture</h3>
+<p>The keys have repeated differences. The step from <code>0</code> to <code>16</code> is the same as the step from <code>32</code> to <code>48</code>. Multiplication by a constant preserves that equality modulo <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>32</mn></msup><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math>. If two keys fall in the same narrow range after multiplication, another pair a fixed distance away can do the same thing. When the other bank groups them across the first pairing, we get the diamond.</p>
+<p><code>XorShiftMultiplyRX</code> puts a right shift and an XOR before each multiply. For a 32-bit key <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math>, multiplier <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>, shift <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> and bank size <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math>, one leg of the 1.0 default computes</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mrow><mi mathvariant="normal">x</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>≫</mo><mi>r</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo><mo>⋅</mo><mi>s</mi><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mrow><mspace width="0.222em"></mspace><mrow><mi mathvariant="normal">mod</mi><mo>⁡</mo></mrow><mspace width="0.222em"></mspace><msup><mn>2</mn><mn>32</mn></msup></mrow><mo>,</mo><mspace width="2.0em"></mspace><mi>v</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌊</mo><mfrac><mrow><mi>u</mi><mo>⋅</mo><mi>B</mi></mrow><msup><mn>2</mn><mn>32</mn></msup></mfrac><mo stretchy="true" form="postfix">⌋</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+u = \bigl((x \mathbin{\mathrm{xor}} (x \gg r)) \cdot s\bigr) \bmod 2^{32},
+\qquad
+v = \left\lfloor \frac{u \cdot B}{2^{32}} \right\rfloor .
+</annotation></semantics></math></p>
+<p>The first product wraps to 32 bits. The second keeps the <strong>high</strong> 32 bits of the full product. That second operation is <code>FastRange</code>. It gives an index in <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mi>B</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0,B)</annotation></semantics></math> even when <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> isn’t a power of two. The second bank starts just after the first, so key zero can select local position zero in both banks without creating a self-loop.</p>
+<p>Here is the arithmetic behind the illustration. The banks have five entries each to make the graph easy to draw. Production sizing also accounts for alignment. Change <code>mix</code> to compare the two graphs.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> vertex(key, seed, shift, mix):</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    word <span class="op">=</span> key <span class="op">^</span> (key <span class="op">&gt;&gt;</span> shift) <span class="cf">if</span> mix <span class="cf">else</span> key</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> ((word <span class="op">*</span> seed <span class="op">&amp;</span> <span class="bn">0xFFFFFFFF</span>) <span class="op">*</span> <span class="dv">5</span>) <span class="op">&gt;&gt;</span> <span class="dv">32</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> edge(key, mix):</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    left <span class="op">=</span> vertex(key, <span class="bn">0xF1CA20C3</span>, <span class="dv">6</span>, mix)</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    right <span class="op">=</span> vertex(key, <span class="bn">0x5880172B</span>, <span class="dv">5</span>, mix)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> left, right</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> [<span class="dv">0</span>, <span class="dv">16</span>, <span class="dv">32</span>, <span class="dv">48</span>]</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> [edge(k, <span class="va">False</span>) <span class="cf">for</span> k <span class="kw">in</span> keys] <span class="op">==</span> [(<span class="dv">0</span>, <span class="dv">0</span>), (<span class="dv">0</span>, <span class="dv">2</span>), (<span class="dv">1</span>, <span class="dv">0</span>), (<span class="dv">1</span>, <span class="dv">2</span>)]</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="cf">assert</span> [edge(k, <span class="va">True</span>) <span class="cf">for</span> k <span class="kw">in</span> keys] <span class="op">==</span> [(<span class="dv">0</span>, <span class="dv">0</span>), (<span class="dv">0</span>, <span class="dv">2</span>), (<span class="dv">1</span>, <span class="dv">2</span>), (<span class="dv">1</span>, <span class="dv">4</span>)]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="the-fifth-query" class="level3">
+<h3 class="anchored" data-anchor-id="the-fifth-query">The fifth query</h3>
+<p>Try <code>edge(64, True)</code>. It returns <code>(1, 4)</code>, exactly the same pair as <code>48</code>. An unchecked probe would increment counter <code>3</code> for a function that isn’t in the binary.</p>
+<p>This is the second decision. A perfect hash guarantees distinct slots for the <strong>build set</strong>. A dispatcher that receives only validated IDs can go straight to the slot. A profiler taking arbitrary samples needs to check the candidate against the original key. For this example the key at slot <code>3</code> is <code>48</code>, so the check rejects <code>64</code>.</p>
+<p>With the <a href="../../api/python.html">Python API</a> the solver picks its own seeds and dimensions. The ordinals and the checked miss stay the same.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> [<span class="dv">0</span>, <span class="dv">16</span>, <span class="dv">32</span>, <span class="dv">48</span>]</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(keys, hash_function<span class="op">=</span><span class="st">"XorShiftMultiplyRX"</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>                 fast_range<span class="op">=</span><span class="va">True</span>, exact<span class="op">=</span><span class="va">True</span>) <span class="im">as</span> table:</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.index_many(keys) <span class="op">==</span> [<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">3</span>]</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.lookup_exact_many([<span class="dv">32</span>, <span class="dv">64</span>]) <span class="op">==</span> [<span class="dv">2</span>, <span class="bn">0xFFFFFFFF</span>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For unsorted inputs Python normally returns sorted ranks. Pass <code>preserve_order=True</code> to CHM when you already have a payload array in input order. Use <a href="../../checked-lookups.html">exact lookup</a> for external IDs, join keys that can be absent, and any other input you can’t vouch for.</p>
+</section>
+</section>
+<section id="solver-time" class="level2">
+<h2 class="anchored" data-anchor-id="solver-time">Where the solver time went</h2>
+<p>On real binaries the graph has thousands of opportunities to form a cycle. The <a href="../../hash-functions.html">seed experiments</a> make the effect visible in the fraction of attempts that produce a usable graph.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 30%">
+<col style="width: 30%">
+<col style="width: 40%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Input</th>
+<th>Hash and layout</th>
+<th style="text-align: right;">Successful attempts</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HologramWorld</code>, 31,016 keys</td>
+<td><code>MultiplyShiftRX</code>, classic <code>And</code></td>
+<td style="text-align: right;">0.00299%</td>
+</tr>
+<tr class="even">
+<td>Same keys</td>
+<td><code>XorShiftMultiplyRX</code>, symmetric <code>FastRange</code></td>
+<td style="text-align: right;">26.85%</td>
+</tr>
+<tr class="odd">
+<td><code>msedge</code>, 283,263 keys</td>
+<td><code>XorShiftMultiplyRX</code>, classic <code>And</code></td>
+<td style="text-align: right;">58.10%</td>
+</tr>
+<tr class="even">
+<td>Same keys</td>
+<td><code>XorShiftMultiplyRX</code>, symmetric <code>FastRange</code></td>
+<td style="text-align: right;">25.25%</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The first pair changes <strong>both</strong> hash and layout. At independent success probability <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>, a search takes <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mi>p</mi></mrow><annotation encoding="application/x-tex">1/p</annotation></semantics></math> attempts on average. On those 31,016 keys the estimate drops from roughly 33,400 attempts to 3.7. The second pair keeps the hash fixed. On that input the roomier classic layout wins on solve probability. A solver can spend less time building a table that costs more memory for the rest of its life.</p>
+<section id="two-benchmarks-behind-two-very-different-ratios" class="level3">
+<h3 class="anchored" data-anchor-id="two-benchmarks-behind-two-very-different-ratios">Two benchmarks behind two very different ratios</h3>
+<p><a href="https://trent.me/posts/history-of-perfecthash/">The History of PerfectHash</a> replayed Windows binaries on a Ryzen 9 7950X3D with 32 hardware threads. The <a href="https://trent.me/posts/history-of-perfecthash/data/history.json">underlying measurements</a> separate user CPU time accumulated across threads from elapsed time.</p>
+<p>First came <code>sys32</code>, a directory of 13,637 key files. None of these four runs grew a table during the search.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 26%">
+<col style="width: 26%">
+<col style="width: 26%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Build and hash</th>
+<th style="text-align: right;">Attempts</th>
+<th style="text-align: right;">User CPU (s)</th>
+<th style="text-align: right;">Elapsed (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>v0.42-PGO</code>, <code>MultiplyShiftR</code></td>
+<td style="text-align: right;">744,723</td>
+<td style="text-align: right;">436.23</td>
+<td style="text-align: right;">34.04</td>
+</tr>
+<tr class="even">
+<td><code>v0.74.0</code>, <code>MultiplyShiftRX</code></td>
+<td style="text-align: right;">276,396</td>
+<td style="text-align: right;">85.19</td>
+<td style="text-align: right;">21.01</td>
+</tr>
+<tr class="odd">
+<td>December 2026, <code>MultiplyShiftRX</code></td>
+<td style="text-align: right;">165,198</td>
+<td style="text-align: right;">38.79</td>
+<td style="text-align: right;">8.20</td>
+</tr>
+<tr class="even">
+<td>December 2026, <code>XorShiftMultiplyRX</code> with <code>FastRange</code></td>
+<td style="text-align: right;">56,665</td>
+<td style="text-align: right;">4.82</td>
+<td style="text-align: right;">6.94</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>90.5×</strong> is the ratio of user CPU times from the 2020 <code>v0.42-PGO</code> baseline to the last row. Elapsed time improved <strong>4.9×</strong>. The process still has to open thousands of small files. For readers upgrading from <code>0.74.0</code>, the corresponding ratios in this replay are <strong>17.7×</strong> and <strong>3.0×</strong>. These comparisons span changes in the binaries, solver and hash.</p>
+<p>The second experiment, <code>set1</code>, put 24 difficult tables in front of different hashes. One input, <code>msedge</code>, exhausted the time budget for <code>MultiplyShiftR</code>.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Hash</th>
+<th style="text-align: right;">Solved</th>
+<th style="text-align: right;">Attempts</th>
+<th style="text-align: right;">User CPU (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>MultiplyShiftR</code></td>
+<td style="text-align: right;">23/24</td>
+<td style="text-align: right;">213,635</td>
+<td style="text-align: right;">229.25</td>
+</tr>
+<tr class="even">
+<td><code>Mulshrolate4RX</code></td>
+<td style="text-align: right;">24/24</td>
+<td style="text-align: right;">587</td>
+<td style="text-align: right;">5.80</td>
+</tr>
+<tr class="odd">
+<td><code>XorShiftMultiplyRX</code></td>
+<td style="text-align: right;">24/24</td>
+<td style="text-align: right;">134</td>
+<td style="text-align: right;">0.80</td>
+</tr>
+<tr class="even">
+<td><code>MultiplyXorShiftMultiplyRX</code></td>
+<td style="text-align: right;">24/24</td>
+<td style="text-align: right;">92</td>
+<td style="text-align: right;">0.55</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Dividing 229.25 by 0.55 gives <strong>417×</strong>. That’s CPU time spent by a timed-out run divided by the time to finish all 24 with the <strong>two-multiply</strong> variant. The one-multiply default finished in 0.80 CPU seconds. Only the last three rows represent complete builds.</p>
+</section>
+<section id="why-fix-the-size-before-the-search" class="level3">
+<h3 class="anchored" data-anchor-id="why-fix-the-size-before-the-search">Why fix the size before the search?</h3>
+<p>Add one key to a 65,536-key set. In <a href="../../faqs.html#faq-power-of-two-cliff">generated C</a> the classic array grows from 256 KiB to 1,024 KiB. Both the number of vertices and the width of each entry double. Symmetric <code>FastRange</code> targets about <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.10</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">2.10N</annotation></semantics></math> vertices before alignment. Its array goes from roughly 269 KiB to 538 KiB. Only the entry width doubles.</p>
+<p>PerfectHash 1.0 chooses the dimensions once. If a search runs out of attempts, you can change the hash, the budget or the dimensions explicitly. For large workloads <a href="../../cache-locality.html#sec-quarter-table-vs-asymmetric">unequal banks</a> let you spend extra space on one side to keep the other in cache. That choice belongs to the caller who knows how often the table will run.</p>
+</section>
+</section>
+<section id="compact-pilot" class="level2">
+<h2 class="anchored" data-anchor-id="compact-pilot">Buying back the memory</h2>
+<p>Suppose we can put the counters in any order. Then the solver has a different job. It only needs to find <em>some</em> permutation of the integers from zero through <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">N-1</annotation></semantics></math>. A function with that property is a <a href="../../algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">minimal perfect hash function</a>.</p>
+<p><code>CompactPilot</code> splits the keys into parts, then buckets. It tries to place the largest buckets first, while the most slots are free. For each bucket the builder searches for a single byte, the <em>pilot</em>, that steers all its keys into distinct free slots. A bucket of three keys shares one pilot byte. Each key still contributes its own hash.</p>
+<p>Allowing about 1% extra slots makes placement easier. To get back to exactly <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> results, pair occupied overflow slots with holes below <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>. For example, if eight keys occupy slots <code>0, 1, 2, 3, 5, 6, 7, 8</code>, redirect <code>8</code> to <code>4</code>. Only a probe into the overflow region needs that extra read.</p>
+<div class="ph-blog-stats-grid">
+  <div class="ph-blog-stat-card ph-stat-mint">
+    <div class="ph-blog-stat-value">2.65–2.68</div>
+    <div class="ph-blog-stat-label">Typical bits per key for the pilots and remap at scale</div>
+  </div>
+  <div class="ph-blog-stat-card ph-stat-sky">
+    <div class="ph-blog-stat-value">+64 bits</div>
+    <div class="ph-blog-stat-label">Per key to compare a full 64-bit identifier at the candidate slot</div>
+  </div>
+  <div class="ph-blog-stat-card ph-stat-lavender">
+    <div class="ph-blog-stat-value">+32 bits</div>
+    <div class="ph-blog-stat-label">Per key if a separate column maps slots back to original rows</div>
+  </div>
+</div>
+<p>That arithmetic matters. For a million 64-bit keys, the index occupies about 327 KiB at 2.68 bits per key. Separate keys and rows add 12 million bytes before padding. If your application already owns a column of keys, storing it in slot order can eliminate a copy. If the rows must stay put, compare that extra column with the cost of order-preserving CHM.</p>
+<section id="when-the-input-is-wider-than-the-index" class="level3">
+<h3 class="anchored" data-anchor-id="when-the-input-is-wider-than-the-index">When the input is wider than the index</h3>
+<p><a href="../../key-widths.html">Offline C generation</a> widens 8- and 16-bit integers to 32 bits for solving and keeps the original input type in the lookup. For 64-bit addresses, the solver can often extract just the bits needed to distinguish the members. For full-width 64-bit IDs, <code>CompactPilot</code> can use the entire word.</p>
+<p>A UUID or IPv6 address needs two 64-bit words. The 128-bit planner can select bits from both words or try a seeded fold and check for collisions across the build set. The fifth-query problem still applies. Two distinct addresses can agree in every bit the planner chose. <code>PhOnlineJitFind128</code> compares <strong>both original words</strong> before reporting a hit.</p>
+<p>For persistent 32- or 64-bit integer dictionaries, <a href="../../api/c-dict-and-string.html#sec-phdict"><code>PhDict</code></a> stores the index, verification keys and row numbers in a single relocatable image. A reader can memory-map the image and start querying without repeating the solve. With many misses the optional one-byte tags can reject candidates before fetching full keys.</p>
+<p><a href="../../strings-and-prefixes.html"><code>PhString</code> and <code>PhPrefix</code></a> work on byte spans, including embedded zero bytes. Store <code>/</code> and <code>/docs/</code>, then query <code>/docs/api</code>. Exact matching misses, shortest-prefix matching gives <code>/</code> and longest-prefix matching gives <code>/docs/</code>. Sampling discriminating bytes helps narrow the candidates. Comparing the actual bytes settles the result.</p>
+</section>
+</section>
+<section id="cpu" class="level2">
+<h2 class="anchored" data-anchor-id="cpu">What the CPU executes</h2>
+<p>A solved table changes the compiler’s job. The seeds, shifts and dimensions are constants for as long as the table lives. The <a href="../../online-jit.html">RawDog JIT</a> writes machine code directly, specializing both scalar and batch entry points. For a batch, independent keys let the processor overlap loads while it computes more addresses.</p>
+<p>Here are three rows of <strong>unchecked, single-thread batch throughput</strong> in nanoseconds per key. Each column uses the same 31,016 uniformly distributed 32-bit members. These are medians of nine samples of eight passes each, after warmup, at <a href="https://github.com/tpn/perfecthash/commit/ca03b8ccd5edf35497c3cecf240fe3545202e1de"><code>ca03b8cc</code></a>.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 26%">
+<col style="width: 26%">
+<col style="width: 26%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>CPU and logical width</th>
+<th style="text-align: right;"><code>MultiplyShiftRX</code> classic</th>
+<th style="text-align: right;"><code>XorShiftMultiplyRX</code> classic</th>
+<th style="text-align: right;"><code>XorShiftMultiplyRX</code> FastRange</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>EPYC 9575F, Linux, AVX2 ×8</td>
+<td style="text-align: right;">0.417</td>
+<td style="text-align: right;">0.423</td>
+<td style="text-align: right;">0.458</td>
+</tr>
+<tr class="even">
+<td>EPYC 9575F, Linux, AVX-512 ×16</td>
+<td style="text-align: right;">0.431</td>
+<td style="text-align: right;">0.440</td>
+<td style="text-align: right;">0.462</td>
+</tr>
+<tr class="odd">
+<td>Apple M1, macOS, NEON ×8</td>
+<td style="text-align: right;">0.472</td>
+<td style="text-align: right;">0.517</td>
+<td style="text-align: right;">0.568</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The <a href="https://github.com/tpn/perfecthash-benchmarks/blob/105a95dfd4341cbdbcf46af59c835b8178fee45d/data/amd-epyc-9575f/tpn/20261218-linux-x86_64-ca03b8cc/results.csv">EPYC</a> and <a href="https://github.com/tpn/perfecthash-benchmarks/blob/105a95dfd4341cbdbcf46af59c835b8178fee45d/data/apple-m1/tpn/20261218-macos-arm64-ca03b8cc/results.csv">M1</a> results are <code>RawDog_SIMD</code> cases <code>c25</code>, <code>c28</code> and <code>c34</code>. The M1 processes eight keys with two four-lane vectors. On the EPYC, the widest version loses narrowly. The arithmetic that bought us so many fewer attempts on structured keys costs a few hundredths of a nanosecond per key here. A single dependent lookup, a cold table and a probe with verification each need their own measurement. The <a href="../../benchmarks/index.html">benchmark explorer</a> lets you compare processors and execution modes.</p>
+<section id="keeping-32-keys-in-flight" class="level3">
+<h3 class="anchored" data-anchor-id="keeping-32-keys-in-flight">Keeping 32 keys in flight</h3>
+<p>Large <code>CompactPilot</code> tables have a dependency that CHM avoids. Until the pilot byte arrives, we don’t know where to look for the verification key. The <a href="../../online-jit.html#compactpilot-prefetch">D32 schedule</a> keeps a rolling window of 32 keys. While the current batch consumes pilot bytes, the CPU is already fetching bytes for later keys. Short queries have less work to overlap.</p>
+<p>On x64, RawDog supports AVX2 and AVX-512. On ARM64, <code>CompactPilot</code> defaults to NEON and can use SVE2 gathers when requested and available. D32 refers to the prefetch distance, independent of the hardware vector length.</p>
+<p>For CPU-only tables, <a href="../../online-jit.html#sec-online-pilot-aes"><code>PILOT_AES</code></a> mixes a key with two rounds of hardware AES instructions. RawDog can use AES-NI or VAES on x64 and <code>AESE</code> plus <code>AESMC</code> on ARM64. A 128-bit key fits directly in the state, usually avoiding the projection step. The pilot coefficient also becomes arithmetic, eliminating another table read. Keep the default <code>SplitMix64</code> mapping when you need CUDA export.</p>
+<p>The <a href="https://github.com/tpn/perfecthash/pull/336">CPU comparison</a> divided stock <code>CompactPilot</code> time by AES time. Each cell summarizes three fixtures and four sizes from 100,000 to 50 million keys, seven timed passes per case on one pinned thread with D32. A ratio above one favors AES.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>CPU, Linux</th>
+<th style="text-align: right;">64-bit slots</th>
+<th style="text-align: right;">128-bit slots</th>
+<th style="text-align: right;">128-bit exact hits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Xeon E5-2698 v4</td>
+<td style="text-align: right;">1.041×</td>
+<td style="text-align: right;">1.518×</td>
+<td style="text-align: right;">1.183×</td>
+</tr>
+<tr class="even">
+<td>Cortex-X925</td>
+<td style="text-align: right;">1.051×</td>
+<td style="text-align: right;">2.803×</td>
+<td style="text-align: right;">1.554×</td>
+</tr>
+<tr class="odd">
+<td>Threadripper PRO 7975WX</td>
+<td style="text-align: right;">0.951×</td>
+<td style="text-align: right;">1.188×</td>
+<td style="text-align: right;">1.181×</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The 128-bit comparison includes the change in projection. On the Threadripper the stock mapping still wins for 64-bit slots. Rebuild slot-ordered data whenever you change the mapping.</p>
+</section>
+</section>
+<section id="cuda" class="level2">
+<h2 class="anchored" data-anchor-id="cuda">Building and querying on a GPU</h2>
+<p>A CUDA application makes two separate choices. Where do we build the table, and where do we consume the result?</p>
+<p>For the four-edge problem at GPU scale, <code>Chm02</code> tries seed candidates in parallel. The <a href="../../api/c-cuda.html#sec-api-link64">Link64 solver</a> keeps a 64-bit link word <strong>per vertex</strong> for a graph built from 32-bit keys. It joins trees and resolves their assignments on the device. Closing a cycle rejects the attempt. A caller that manages its own streams and buffers can submit a graph and collect the verdict later. <code>Chm02</code> handles retries and output for an offline build.</p>
+<p>For a column already in GPU memory, <a href="../../cuda-gpu.html">CUDA <code>CompactPilot</code></a> can build directly from device keys. In the <a href="https://github.com/tpn/perfecthash/pull/149">construction study</a>, the GPU sorted hashes, proposed pilot placements in parallel, resolved competing claims and compacted the remap. At <strong>50 million keys</strong>, the warm median times ranged from <strong>81.72 to 100.22 ms on RTX 5080</strong> and <strong>52.45 to 68.52 ms on B300</strong> across 32- and 64-bit inputs and host and device buffers. Each median used five builds after one warmup. The timed inputs solved on the first attempt. Timings included temporary workspace and any host transfers, excluding caller allocation, validation and the optional slot-to-row array.</p>
+<section id="put-the-lookup-inside-the-kernel" class="level3">
+<h3 class="anchored" data-anchor-id="put-the-lookup-inside-the-kernel">Put the lookup inside the kernel</h3>
+<p>A join kernel often needs one payload immediately after finding the slot. <a href="../../api/cpp-and-cuda.html#sec-api-cuda-device-view"><code>PerfectHashCudaDeviceView.cuh</code></a> lets it do both in one pass. For a validated foreign key, <code>static_mphf_ref</code> provides the unchecked slot. For arbitrary keys, <code>device_view::find</code> compares the original key and returns <code>UINT32_MAX</code> on a miss. Small pilot and remap arrays can move to shared memory while the keys and payloads stay in global memory.</p>
+<p>When the table arrives at run time, <a href="../../dev/codegen-and-rawdog.html#sec-rawdog-ptx"><code>PhOnlineJitGetCudaPtxEx</code></a> can emit specialized PTX text directly, even on a machine without a GPU. The CUDA driver compiles it for the target when you load the module. For a fixed table you can also <a href="../../offline-codegen.html">generate CUDA source</a> and compile it with the application.</p>
+</section>
+<section id="how-long-does-the-table-have-to-live" class="level3">
+<h3 class="anchored" data-anchor-id="how-long-does-the-table-have-to-live">How long does the table have to live?</h3>
+<p>In a <a href="https://github.com/tpn/perfecthash/pull/177">500-million-key experiment</a> on RTX A6000, a packed Pilot dictionary served <strong>3.30 billion checked hits per second</strong> against <strong>2.41 billion</strong> for <code>cuco</code>. Each pass queried ten million synthetic keys and returned the original rows. That’s about 3.03 ms versus 4.15 ms per pass, saving just over a millisecond each time.</p>
+<p>The extra setup cost put the first overall win at <strong>pass 1,718</strong>. That’s the third decision in numbers. Divide the extra setup time by the saving per pass and choose the first whole number of passes above that ratio. If your table changes every hundred passes, the faster probe loses this comparison. If you reuse it for thousands of passes, the arithmetic changes.</p>
+</section>
+</section>
+<section id="fpga" class="level2">
+<h2 class="anchored" data-anchor-id="fpga">Two reads become two ROMs</h2>
+<p>The two independent loads in our four-key example have a direct hardware implementation. Put one bank in each of two ROMs, read them in parallel and add the outputs. For a checked router, use the result to fetch the stored key and compare it before accepting the payload.</p>
+<p>The <a href="../../dev/codegen-and-rawdog.html#sec-codegen-sv">SystemVerilog generators</a> offer three choices. Latencies below count clock intervals after accepting the input. A pipelined design can accept new inputs before the first result comes back.</p>
+<div class="table-responsive">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 30%">
+<col style="width: 30%">
+<col style="width: 40%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Circuit</th>
+<th>Input contract</th>
+<th style="text-align: right;">Result latency</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Generated <code>Chm01</code></td>
+<td>32-bit keys, optional <code>CHECK_KEY</code></td>
+<td style="text-align: right;">2–4 clocks</td>
+</tr>
+<tr class="even">
+<td><code>PerfectHashLut6</code></td>
+<td>Known members only, power-of-two count from 2 to 8,192</td>
+<td style="text-align: right;">1 clock</td>
+</tr>
+<tr class="odd">
+<td><code>PerfectHashR11</code></td>
+<td>Two lanes of keys with their upstream seeded hashes, up to 32,440 keys</td>
+<td style="text-align: right;">12 clocks</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code>LUT6</code> uses logic alone to split the set into balanced groups. <code>R11</code> uses pilots and byte dot products, then checks the original key. Its ROMs belong to that specific design. In the <a href="../../dev/codegen-and-rawdog.html#sec-codegen-sv-r11-area">ECP5 comparison</a>, R11 used 5,528 combinational cells against 10,103 for the two-lane CompactPilot fold with Karatsuba multiplication. Both used 28 DSPs and 132 embedded RAM blocks. Both met 60 MHz and missed 90 MHz across four matched place-and-route seeds. Those are tool estimates with unpinned I/O, excluding upstream mixing. The <a href="../../examples-net-hft.html">ticker router</a> shows how to test hits and misses in simulation.</p>
+</section>
+<section id="profiling" class="level2">
+<h2 class="anchored" data-anchor-id="profiling">Back to the counters</h2>
+<p>Those four offsets were a small version of the problem behind <a href="../../scope-and-bolt.html"><code>ph scope</code></a>. A loaded module’s entry addresses are stable for the lifetime of the mapping. Assign each function an ordinal and record counts in an array. Rotate arrays every 10 ms by default, and a process that looks uniform in a cumulative profile can turn out to spend a whole interval in a handful of functions.</p>
+<p><code>PhTelemetry</code> uses a <code>CompactPilot</code> index for entry addresses and a range lookup for samples that land inside a function. Live detours can go further. At attach time the hook already knows the function it intercepts, so it can carry the ordinal directly. That removes the address lookup from the call path.</p>
+<p>On Windows, Scope Studio supports live hooking on x64 and ARM64, including ARM64EC code. The <a href="../../blog/live-hooking-falcon-bms/index.html">live flight case study</a> reports 42,443 simultaneous x64 detours and 42,303 A64 detours in the ARM64EC run. It also records the functions skipped, dropped events and the cost of each counting mode. A precise count for one function says nothing about a function that was never hooked.</p>
+<p><code>ph bolt</code> puts those observations to work. A temporal order file can group functions that run in the same phase. On Linux, <code>ph bolt fdata</code> can turn sampled branch records into a profile for LLVM BOLT. In the <a href="../../scope-and-bolt.html#sec-bench-fdata">interpreter experiment</a>, 16 workers on free-threaded Python 3.14 converted a 178.7 MiB profile in 0.4984 s, versus 3.5494 s with LLVM 19.1.7 <code>perf2bolt</code> on a Threadripper PRO 7975WX. The converter records observed edges and leaves fall-through inference to BOLT. That <strong>7.12×</strong> ratio measures profile conversion. The rewritten interpreter saw paired speedups of <strong>1.379×</strong> and <strong>1.369×</strong> respectively on the long branch recording.</p>
+</section>
+<section id="get-started" class="level2">
+<h2 class="anchored" data-anchor-id="get-started">Choose where to build</h2>
+<p>Start with a set of real keys. Include the smallest and largest IDs, and keep a separate list of plausible misses. The <a href="../../quickstart.html">quickstart</a> walks through both the CLI and Python. The <a href="../../install.html">installation guide</a> covers release availability, candidate versions and platform support.</p>
+<ul>
+<li><strong>Python and the CLI.</strong> Use <code>uv tool install tpn-perfecthash</code> for <code>ph</code> or <code>python -m pip install tpn-perfecthash</code> in the environment that runs your application. Try <code>ph advise --list-presets</code>. Use <code>ph create</code> for <a href="../../offline-codegen.html">offline generation</a> in C, C++17, Rust, CUDA or SystemVerilog when the keys ship with your program.</li>
+<li><strong>C and C++.</strong> The <a href="../../install.html">native SDK</a> includes headers, libraries and standalone tools. For an in-process builder use <code>find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)</code> and link <code>PerfectHash::PerfectHashOnlineCore</code>. For an environment that disallows executable memory, plan ahead with generated source.</li>
+<li><strong>Rust.</strong> The <a href="../../api/rust.html"><code>perfecthash</code> crate</a> manages table lifetimes and borrows caller-owned slices for batches. <code>perfecthash-sys</code> exposes lower-level C calls. The crates have their own 0.1 release series alongside SDK 1.0.</li>
+<li><strong>JavaScript and WebAssembly.</strong> Try the <a href="../../demo/index.html">live demo</a> with local keys, or use the <a href="../../api/wasm.html">WASM SDK</a> from the <code>perfecthash</code> npm package. <code>ph wasm pack</code> builds a <code>.phwasm1</code> bundle. Open it with <code>loadBundle(bytes, { exact: true })</code> to require embedded keys. Then <code>lookupExact(key)</code> returns a slot or <code>null</code>. For batches of known 32-bit CHM keys, call <code>compileJit()</code> and check <code>simdCompiled</code>. With SIMD128 enabled, <code>indexMany(keys)</code> computes four slots at a time and finishes any remaining keys with scalar code.</li>
+</ul>
+<section id="upgrading" class="level3">
+<h3 class="anchored" data-anchor-id="upgrading">Upgrading from 0.74.0</h3>
+<p>Keep the original keys. Rebuild old <code>.pht1</code> files, regenerate source, and recompile clients with matching headers and libraries. The <a href="../../hash-functions.html">six-hash roster</a> changed numeric IDs. The <a href="https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/PerfectHashTableLoad.c#L383-L405">V2 header check</a> rejects the earlier layout to prevent an old ID from selecting a different function. OnlineJit uses Hash ABI <strong>3</strong>.</p>
+<p>Remove the old resize controls and replace <code>Modulus</code> masking with <code>And</code>. For general CHM tables the 1.0 front ends start with <code>XorShiftMultiplyRX</code> and <code>FastRange</code>. Choose the classic layout explicitly for LLVM JIT or when reproducing an earlier configuration. The low-level C API still interprets zero flags as classic power-of-two sizing. <code>CompactPilot</code> has its own hash and layout. The <a href="https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md">release notes</a> cover the remaining migration details and API stability tiers.</p>
+<p>Before replacing a table, run every build key through the new lookup and check the payload it returns. Then try the misses. A test that checks only for collisions would happily accept our four-key table even if a sample at offset <code>64</code> still charged the wrong counter.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../benchmarks/index.html">
+<p>Benchmarks &amp; SOTA</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../demo/index.html">
+<p>Live Demo</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../blog/index.html">
+<p>Blog</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

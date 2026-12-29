@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>PerfectHash — Static, Online-JIT, and GPU Perfect Hashing – PerfectHash</title>
+<title>PerfectHash 1.0 — Perfect hashing for static keys – PerfectHash</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -123,9 +123,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="stylesheet" href="assets/bitplane-fonts.css">
 <link rel="stylesheet" href="assets/ph-tooltips.css">
 <link rel="stylesheet" href="assets/aurora.css">
-<meta property="og:title" content="PerfectHash — Static, Online-JIT, and GPU Perfect Hashing">
+<meta property="og:title" content="PerfectHash 1.0 — Perfect hashing for static keys">
 <meta property="og:site_name" content="PerfectHash">
-<meta name="twitter:title" content="PerfectHash — Static, Online-JIT, and GPU Perfect Hashing">
+<meta name="twitter:title" content="PerfectHash 1.0 — Perfect hashing for static keys">
 <meta name="twitter:card" content="summary">
 <link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/index.qmd" />
 <link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
@@ -404,11 +404,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section class="ph-hero">
   <div class="ph-pitch">
     <div class="ph-eyebrow"><i aria-hidden="true"></i>C · C++17 · Python · Rust · CUDA · SystemVerilog</div>
-    <h1>Sub-nanosecond <span>perfect hashing</span> <small>from L1 cache to GPU HBM.</small></h1>
-    <p class="ph-hero-lead">Build static order-preserving or ~2.68 bits/key minimal perfect hash tables over 32-bit, 64-bit, and 128-bit keys or byte strings—emitted ahead of time, JIT-compiled in memory via RawDog SIMD with zero compiler dependencies, memory-mapped instantly from disk, or constructed directly on NVIDIA GPUs.</p>
+    <h1>Perfect hashing <span>for static keys</span> <small>on CPUs, GPUs and the web.</small></h1>
+    <p class="ph-hero-lead">Map a fixed set of distinct keys to array slots without collisions. Keep your existing row numbers with CHM, or let CompactPilot choose the order for a smaller index. Generate code ahead of time or build tables in memory.</p>
     <div class="ph-hero-actions">
       <a class="ph-btn ph-btn-primary" href="install.html">Get started <svg viewbox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"></path></svg></a>
-      <a class="ph-btn" href="algorithms.html"><svg viewbox="0 0 24 24" aria-hidden="true"><path d="M12 6q-4-3-10-1.5v14q5-1.5 10 1.5 5-3 10-1.5v-14Q16 3 12 6v14"></path></svg>Read the guide</a>
+      <a class="ph-btn" href="blog/perfecthash-1-0/"><svg viewbox="0 0 24 24" aria-hidden="true"><path d="M12 6q-4-3-10-1.5v14q5-1.5 10 1.5 5-3 10-1.5v-14Q16 3 12 6v14"></path></svg>What’s new in 1.0</a>
     </div>
   </div>
   <div class="ph-optics" aria-hidden="true">
@@ -425,87 +425,95 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </div>
 </section>
 <div class="ph-stats">
-  <a href="when-to-use.html" title="View CHM lookup results and conditions">
+  <a href="when-to-use.html#sec-when-to-use" title="Chm01 on one pinned core, 100,000 32-bit keys">
     <svg viewbox="0 0 32 32" aria-hidden="true"><path d="M4 25a14 14 0 1 1 24 0M16 6V3m-7 6L7 7m-2 9H2m25 0h3M16 18l8-10"></path><circle cx="16" cy="18" r="2.3"></circle></svg>
-    <span><strong>0.42–0.67 <small>ns/key</small></strong>CHM lookup</span>
+    <span><strong>0.87–0.99 <small>ns/key</small></strong>CHM batch · 100K keys</span>
   </a>
   <a href="algorithms.html#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">
     <svg viewbox="0 0 32 32" aria-hidden="true"><path d="M2 10l14-7 14 7-14 7zM2 16l14 7 14-7M2 22l14 7 14-7"></path></svg>
-    <span><strong>~2.68 <small>bits/key</small></strong>CompactPilot index</span>
+    <span><strong>~2.65 <small>bits/key</small></strong>Large CompactPilot index</span>
   </a>
-  <a href="when-to-use.html" title="View RawDog JIT results and conditions">
+  <a href="faqs.html#faq-what-is-rawdog-jit" title="Compare warm JIT compilation times">
     <svg viewbox="0 0 32 32" aria-hidden="true"><path d="M19.5 2 5 18h10l-2 12 14-17H17z"></path></svg>
     <span><strong>18–58 <small>µs</small></strong>Warm RawDog JIT compile</span>
   </a>
-  <a href="when-to-use.html" title="View GPU construction results and conditions">
+  <a href="when-to-use.html#sec-when-to-use" title="Warm median construction times for 50 million 32-bit or 64-bit keys on RTX 5080 and B300">
     <svg viewbox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"></rect><path d="M11 11h10v10H11zM10 2v4m6-4v4m6-4v4M10 26v4m6-4v4m6-4v4M2 10h4m-4 6h4m-4 6h4M26 10h4m-4 6h4m-4 6h4"></path></svg>
-    <span><strong>430–948 <small>Mkeys/s</small></strong>CUDA build · 50M keys</span>
+    <span><strong>52–100 <small>ms</small></strong>CUDA build · 50M keys</span>
   </a>
 </div>
 <section class="ph-demo">
 <div>
   <div class="ph-eyebrow"><i aria-hidden="true"></i>Quickstart</div>
   <h2 class="anchored">Build your first table</h2>
-  <p>The Python example maps a million distinct 64-bit keys to a million unique slots. The CompactPilot index takes about 327 KiB.</p>
-  <p>Call <code>index</code> for one key or <code>index_many</code> for a batch. If a key might be missing, use a <a href="checked-lookups.html">checked lookup</a> to verify membership.</p>
+  <p>Try <code>ph</code> with <code>uv tool install tpn-perfecthash</code>, or use <code>pip install tpn-perfecthash</code> to import the Python API. The 1.0 defaults for 32-bit CHM pair <code>XorShiftMultiplyRX</code> with <code>FastRange</code>.</p>
+  <p>In the Python example, product <code>30</code> gets slot <code>2</code> in sorted order. Use <code>index</code> for known members and <a href="checked-lookups.html">exact lookup</a> when an ID might be missing.</p>
   <div class="ph-links"><a href="quickstart.html">Five-minute quickstart →</a><a href="benchmarks/">Benchmarks &amp; SOTA →</a><a href="advisor.html">Configuration Advisor →</a><a href="demo/">Live Demo →</a></div>
 </div>
 <div class="ph-hero-code">
 <div class="tabset-margin-container"></div><div class="panel-tabset ph-code-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">C / C++17 JIT</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">CUDA GPU</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href="">CLI</a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Python</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">CLI</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">C / C++17 JIT</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href="">CUDA GPU</a></li></ul>
 <div class="tab-content ph-code-tabset">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> [<span class="bn">0x9E3779B97F4A7C15</span> <span class="op">^</span> i <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1_000_000</span>)]</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co"># ~2.68 bits/key minimal perfect hash (~327 KiB for 1M 64-bit keys)</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    keys,</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span>,</span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    key_size_bytes<span class="op">=</span><span class="dv">8</span>,</span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    prefetch<span class="op">=</span><span class="va">True</span>,</span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>) <span class="im">as</span> table:</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    slot <span class="op">=</span> table.index(keys[<span class="dv">42</span>])</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    slots <span class="op">=</span> table.index_many(keys[:<span class="dv">1024</span>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>products <span class="op">=</span> [<span class="dv">30</span>, <span class="dv">10</span>, <span class="dv">50</span>, <span class="dv">20</span>, <span class="dv">40</span>]</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(products) <span class="im">as</span> table:</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.index(<span class="dv">30</span>) <span class="op">==</span> <span class="dv">2</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> table.index_many(products) <span class="op">==</span> [<span class="dv">2</span>, <span class="dv">0</span>, <span class="dv">4</span>, <span class="dv">1</span>, <span class="dv">3</span>]</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Check an order for products 30 and 31.</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    slots <span class="op">=</span> table.lookup_exact_many([<span class="dv">30</span>, <span class="dv">31</span>])</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> slots <span class="op">==</span> [<span class="dv">2</span>, <span class="bn">0xFFFFFFFF</span>]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineJit.h&gt;</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_CONTEXT <span class="op">*</span>Ctx <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineJitOpen</span><span class="op">(&amp;</span>Ctx<span class="op">);</span></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> PhOnlineJitHashMultiplyShiftR<span class="op">,</span> Keys<span class="op">,</span> Count<span class="op">,</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span> <span class="op">&amp;</span>Table<span class="op">);</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineJitCompileTable</span><span class="op">(</span></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> Table<span class="op">,</span> PhOnlineJitBackendRawDogJit<span class="op">,</span> <span class="dv">16</span><span class="op">,</span> PhOnlineJitMaxIsaAuto<span class="op">);</span></span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="fu">PhOnlineJitIndex32Batch</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> Count<span class="op">,</span> OutSlots<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'30\n10\n50\n20\n40\n'</span> <span class="op">&gt;</span> Sample.txt</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> out</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/Sample.txt"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="at">--fast-range</span> <span class="at">--maximum-concurrency</span> 1</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--list-presets</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashCudaDeviceView.cuh&gt;</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts <span class="op">=</span> <span class="op">{</span><span class="kw">sizeof</span><span class="op">(</span>Opts<span class="op">)};</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>Opts<span class="op">.</span>Flags <span class="op">=</span> PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS <span class="op">|</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID<span class="op">;</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_CUDA_TABLE <span class="op">*</span>GpuTable <span class="op">=</span> <span class="kw">nullptr</span><span class="op">;</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>PhOnlineJitCreateTableFromDeviceKeys64Ex<span class="op">(</span>d_keys<span class="op">,</span> n<span class="op">,</span> <span class="op">&amp;</span>Opts<span class="op">,</span> <span class="op">&amp;</span>GpuTable<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Given an open Context and a sorted array of Keys.</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Result <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    Context<span class="op">,</span> PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span> Keys<span class="op">,</span> Count<span class="op">,</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span> <span class="op">&amp;</span>Table</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Result <span class="op">&gt;=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitCompileTable</span><span class="op">(</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>        Context<span class="op">,</span> Table<span class="op">,</span> PhOnlineJitBackendRawDogJit<span class="op">,</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>        <span class="dv">16</span><span class="op">,</span> PhOnlineJitMaxIsaAuto</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">);</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&gt;=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> <span class="fu">PhOnlineJitIndex32Batch</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> Count<span class="op">,</span> Slots<span class="op">);</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Smooth ~2.10N Lemire FastRange sizing + cache-locality search</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="dt">\</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="at">--BestCoverageType</span><span class="op">=</span>HighestHardwareLocalityScore <span class="dt">\</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Given Count distinct 64-bit keys in DeviceKeys.</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options <span class="op">=</span> <span class="op">{</span><span class="kw">sizeof</span><span class="op">(</span>Options<span class="op">)};</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_CUDA_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="kw">nullptr</span><span class="op">;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Result<span class="op">;</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>Options<span class="op">.</span>Flags <span class="op">=</span> PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS <span class="op">|</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>                PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID<span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> PhOnlineJitCreateTableFromDeviceKeys64Ex<span class="op">(</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    DeviceKeys<span class="op">,</span> Count<span class="op">,</span> <span class="op">&amp;</span>Options<span class="op">,</span> <span class="op">&amp;</span>Table</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Result <span class="op">&gt;=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Query the table on the default stream before releasing it.</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PhOnlineJitReleaseCudaTable<span class="op">(</span>Table<span class="op">,</span> Options<span class="op">.</span>Stream<span class="op">);</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
 </div>
 </section>
 
-<h2 class="ph-section-heading anchored">Four execution models, one library</h2>
-<p class="ph-section-sub">Choose where your table is solved and where it is probed independently.</p>
+<h2 class="ph-section-heading anchored">Build, query and deploy</h2>
+<p class="ph-section-sub">Choose an interface for your keys and the hardware that will query them.</p>
 
 <div class="ph-card-grid">
   <a class="ph-feature-card" href="offline-codegen.html">
@@ -514,14 +522,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
       <h3 class="anchored">Offline C, C++17, Rust &amp; RTL</h3>
       <p>Compile static key sets into self-contained C libraries, zero-dependency header-only C++17, Cargo crates, binary <code>.pht1</code> images, or fixed-cycle SystemVerilog ROMs.</p>
     </div>
-    <span class="ph-card-meta">PerfectHashCreate · ph create →</span>
+    <span class="ph-card-meta">ph create · PerfectHashCreate →</span>
   </a>
 
   <a class="ph-feature-card" href="online-jit.html">
     <div>
       <div class="ph-card-kicker">In-Process Native JIT</div>
       <h3 class="anchored">RawDog &amp; LLVM Runtime JIT</h3>
-      <p>Discover keys at runtime and emit AVX2, AVX-512, or ARM64 NEON/SVE2 vector gathers and 32-key software prefetch rings in memory with no external compiler.</p>
+      <p>Compile a lookup for your table in memory. RawDog emits native SIMD code for x86-64 and ARM64 without invoking an external compiler.</p>
     </div>
     <span class="ph-card-meta">PerfectHashOnlineJit.h · build_table() →</span>
   </a>
@@ -530,7 +538,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <div>
       <div class="ph-card-kicker">GPU Acceleration</div>
       <h3 class="anchored">CUDA Solving &amp; Device Views</h3>
-      <p>Solve massive CHM graphs with multi-wave <code>Chm02</code> or construct zero-copy <code>CompactPilot</code> tables directly from GPU device columns with shared-memory staging.</p>
+      <p>Solve CHM graphs with <code>Chm02</code> or build <code>CompactPilot</code> tables from device columns. Query a device view inside your CUDA kernel.</p>
     </div>
     <span class="ph-card-meta">PerfectHashCudaDeviceView.cuh →</span>
   </a>
@@ -538,22 +546,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <a class="ph-feature-card" href="key-widths.html">
     <div>
       <div class="ph-card-kicker">Rich Key Domains</div>
-      <h3 class="anchored">32-, 64-, 128-bit &amp; Byte Prefixes</h3>
-      <p>Automatic 64→32 bit extraction, native full-entropy 64-bit MPHFs, injective 128-bit UUID/IPv6 projections, and longest-prefix BPE tokenizer dictionaries.</p>
+      <h3 class="anchored">8–128-bit keys &amp; byte strings</h3>
+      <p>Generate C for 8- and 16-bit keys, index 32- and 64-bit integers, project 128-bit UUIDs, or match strings and prefixes.</p>
     </div>
     <span class="ph-card-meta">PhDownsizeKeys128 · PhString · PhPrefix →</span>
   </a>
 </div>
 
 <h2 class="ph-section-heading anchored">Jump straight to your workload</h2>
-<p class="ph-section-sub">Not sure which mode fits best—or whether another data structure beats PerfectHash for your case? Walk through the <a href="advisor.html">9-step Configuration Advisor</a> or pick a guide below.</p>
+<p class="ph-section-sub">Describe your workload in the <a href="advisor.html">Configuration Advisor</a> or choose a guide below.</p>
 
 <div class="ph-card-grid ph-card-grid-3">
   <a class="ph-feature-card" href="algorithms.html">
     <div>
       <div class="ph-card-kicker">Core Concepts</div>
       <h3 class="anchored">CHM FastRange vs. CompactPilot</h3>
-      <p>Eliminate 4× power-of-two memory cliffs with <code>--UseFastRange</code> (~2.10N, <code>Assigned16</code> up to 65,536 keys) or shrink large indexes to ~2.68 bits/key.</p>
+      <p>Compare the memory cost of keeping row order in two FastRange banks with a compact index that chooses its own slots.</p>
     </div>
     <span class="ph-card-meta">Algorithms &amp; Table Layouts →</span>
   </a>
@@ -606,9 +614,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <div class="ph-candid-strip">
   <div>
-    <span class="ph-card-kicker">SOTA Benchmarks &amp; Boundaries</span>
-    <strong>When—and when <em>not</em>—to use PerfectHash</strong>
-    <p>See where PerfectHash beats or matches SOTA (<code>0.42–0.67 ns/key</code> order-preserving CHM, <code>&lt;100 µs</code> zero-LLVM RawDog JIT, <code>430–948 Mkeys/s</code> GPU <code>CompactPilot</code> + SMEM views, <code>2.79×</code> faster prefix scans, <code>4.02×</code> zero-build <code>mmap</code>) and where SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB, or Binary Fuse filters win instead.</p>
+    <span class="ph-card-kicker">Workload comparisons</span>
+    <strong>How many lookups pay for the build?</strong>
+    <p>Estimate the break-even point for your workload. See how key density, misses and cache capacity change the choice between a perfect hash, a mutable map and a direct array.</p>
   </div>
   <div class="ph-hero-actions">
     <a class="ph-btn" href="when-to-use.html">When &amp; When Not to Use →</a>
@@ -618,7 +626,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="ph-agent-strip">
   <div>
     <strong>Built for both humans and AI coding agents</strong>
-    <p>Drive the exact same configuration engine from the terminal with <code>ph advise --format json</code>, inspect <a href="advisor-schema.json"><code>/advisor-schema.json</code></a>, or ingest <a href="llms.txt"><code>/llms.txt</code></a>.</p>
+    <p>Get a recommendation with <code>ph advise --format json</code>, inspect <a href="advisor-schema.json"><code>/advisor-schema.json</code></a>, or read <a href="llms.txt"><code>/llms.txt</code></a>.</p>
   </div>
   <div class="ph-hero-actions">
     <a class="ph-btn ph-btn-primary" href="advisor.html">Launch Advisor</a>
