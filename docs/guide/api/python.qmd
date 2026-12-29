@@ -15,15 +15,15 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Inspect free-threaded (`3.14t`/`3.15t`) state and run ordered parallel pools | [`perfecthash._freethreading`](#sec-python-freethreading) |
 | Read, stream or diff `.phscope` v1 traces and drive Scope Studio target/`.pdb`/live-hook controls | [`perfecthash.ui`](#sec-python-ui) |
 | Index function VAs, plan x64 detours, resolve Windows `.pdb` symbols, drive live hooks or ingest `perf.data` | [`perfecthash._telemetry`](#sec-python-telemetry) |
-| Work from a shell (`create`, `advise`, `wasm`, `scope`, `bolt`, `dev`, `docs`) | [`ph`](#sec-python-cli) |
+| Work from a shell (`create`, `bulk-create`, `build-online`, `advise`, `wasm`, `scope`, `bolt`) | [`ph`](#sec-python-cli) |
 
 : Python entry points by task. {#tbl-python-tasks}
 
-`__version__` holds the installed package version as a string. The package ships type information (`py.typed`).
+`__version__` and `ph --version` report the installed `tpn-perfecthash` version, including any release candidate suffix such as `1.0.0rc0`. The package ships type information (`py.typed`).
 
 ## In-process online tables {#sec-python-online}
 
-[`build_table`](#sec-python-build-table) takes distinct unsigned integers, solves a table in native code and compiles a lookup function for it. No C compiler runs. For installation and a guided tour, start with the [Python guide](../python-guide.qmd#sec-python-guide).
+[`build_table`](#sec-python-build-table) takes distinct unsigned integers, solves a table in native code and compiles a lookup function for it. The default is `Chm01` with `XorShiftMultiplyRX` and [FastRange]{.ph-term-tip data-ph-tip="fastrange"}. No C compiler runs. For installation and a guided tour, start with the [Python guide](../python-guide.qmd#sec-python-guide).
 
 ```python
 from array import array
@@ -44,16 +44,16 @@ There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="uncheck
 
 ### Choose an algorithm {#sec-python-algorithm}
 
-`TableAlgorithm` is a string enumeration, so each argument that accepts a member also accepts its value.
+`TableAlgorithm` is a string enumeration. Use a member or its value in `BuildTableOptions`. The `build_table` function also recognizes the aliases below, ignoring case.
 
 | Property | `TableAlgorithm.Chm01` | `TableAlgorithm.PilotMphf` |
 |:---|:---|:---|
 | Value | `"chm01"` | `"pilot_mphf"` |
-| Aliases | `chm` | `pilot`, `ptrhash`, `pilot-mphf`, `pilotmphf` |
+| Aliases | `chm` | `pilot`, `ptrhash`, `pilot-mphf`, `pilotmphf`, `compact_pilot`, `compact-pilot`, `CompactPilot` |
 | Structure | [Acyclic graph]{.ph-term-tip data-ph-tip="chm01"} with two table reads per lookup | [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, one pilot byte per bucket plus a remap array |
 | Slot meaning | Sorted rank of the key, or its input position with `preserve_order=True` | A distinct slot in `range(key_count)` in an order chosen by the solver |
-| Index size, 300,000 32-bit keys | 111.85 [bits per key]{.ph-term-tip data-ph-tip="bpk"}, or 67.20 with `fast_range=True` | 2.66 bits per key |
-| Literal key `0` | Needs `bipartite=True` or `fast_range=True` for 32- and 64-bit input. Wide tables use separate banks automatically. | Accepted |
+| Index size, 300,000 32-bit keys | 67.40 [bits per key]{.ph-term-tip data-ph-tip="bpk"} by default, 111.85 with `fast_range=False` | 2.66 bits per key |
+| Literal key `0` | Accepted by default. For 32- and 64-bit keys with `fast_range=False`, pass `bipartite=True` to accept zero. | Accepted |
 | 64-bit keys | A mask of at most 32 bits must separate the whole set | Hashed at full width |
 | 128-bit keys | Projects to 32 bits and uses separate banks | Projects to 64 bits or uses both words directly with AES |
 | Unchecked nonmember | Can return a value of `key_count` or more | Returns some slot in `range(key_count)` |
@@ -73,7 +73,7 @@ Start with `Chm01` for sets that fit in cache. Choose `PilotMphf` when index siz
 |:---|:---|:---|
 | `Auto` | `"auto"` | Tries RawDog. If compilation is unavailable, the table uses portable lookup code and still answers queries. |
 | `RawdogJit` | `"rawdog_jit"` | Uses prebuilt machine code patched for this table ([RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"}). `build_table` raises if it cannot compile. |
-| `LlvmJit` | `"llvm_jit"` | Uses LLVM. The native library must include LLVM support, and the table must be classic `Chm01`. Otherwise `build_table` raises. |
+| `LlvmJit` | `"llvm_jit"` | Selects classic power-of-two `Chm01`. Requires a library with LLVM support. Explicit FastRange, bipartite banks, 128-bit keys and CompactPilot are incompatible. |
 
 : `TableBackend` members. {#tbl-python-backends}
 
@@ -81,7 +81,7 @@ Read `Table.backend` after construction. `TableBackend.Auto` in that attribute m
 
 ### Choose a hash function {#sec-python-hash}
 
-`GoodHashFunction` lists the six curated `Chm01` hashes. `GOOD_HASH_FUNCTIONS` is a tuple of all six members in native ID order. The default for `build_table` is `MultiplyShiftR`.
+`GoodHashFunction` lists the six curated `Chm01` hashes. `GOOD_HASH_FUNCTIONS` is a tuple of all six members in native ID order. The default for `build_table`, `BuildTableOptions`, `perfecthash.online.build_jit_table` and `perfecthash.online.build_rawdog_jit_table` is `GoodHashFunction.XorShiftMultiplyRX`.
 
 | Member | Multiplies per vertex | Mixing |
 |:---|:---|:---|
@@ -94,7 +94,7 @@ Read `Table.backend` after construction. `TableBackend.Auto` in that attribute m
 
 : `GoodHashFunction` members. {#tbl-python-hashes}
 
-If construction runs out of attempts on clustered or regularly spaced keys, try `XorShiftMultiplyRX`. [Curated Hash Functions](../hash-functions.qmd#sec-hash-functions) gives the formulas and seed rules.
+[Curated Hash Functions](../hash-functions.qmd#sec-hash-functions) gives the formulas and seed rules.
 
 ### `build_table` {#sec-python-build-table}
 
@@ -103,12 +103,12 @@ def build_table(
     keys: Sequence[int] | Iterable[int] | Buffer,
     *,
     algorithm: TableAlgorithm | str = TableAlgorithm.Chm01,
-    hash_function: GoodHashFunction | str = GoodHashFunction.MultiplyShiftR,
+    hash_function: GoodHashFunction | str = GoodHashFunction.XorShiftMultiplyRX,
     backend: TableBackend | str = TableBackend.Auto,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
     bipartite: bool = False,
-    fast_range: bool = False,
+    fast_range: bool | None = None,
     bank1_ratio: float | None = None,
     bank2_ratio: float | None = None,
     asymmetry_preset: str | None = None,
@@ -137,8 +137,8 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 | `backend` | [`TableBackend`](#sec-python-backend) member or value. |
 | `preserve_order` | Return each key's input position. `Chm01` only. Cannot be combined with `keys_are_sorted`. |
 | `keys_are_sorted` | Skip the initial sort. The keys must already ascend. |
-| `bipartite` | Give the two hashes separate [vertex banks]{.ph-term-tip data-ph-tip="bipartite"}. This also permits key `0`. |
-| `fast_range` | Size the banks without rounding to a power of two. Implies `bipartite`. |
+| `bipartite` | Request separate [vertex banks]{.ph-term-tip data-ph-tip="bipartite"} with power-of-two sizing unless FastRange is also selected. |
+| `fast_range` | `None` selects the layout automatically. `True` requires FastRange, which implies separate banks. `False` turns FastRange off. |
 | `bank1_ratio`, `bank2_ratio` | Elements per key in each FastRange bank. The solver derives a missing ratio from the other. |
 | `asymmetry_preset` | `"Auto"`, `"L1"`, `"L2"` or `"L3"` bank sizing. Cannot be combined with a ratio. |
 | `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew with a ratio or preset and on plain FastRange when Bank 1 exceeds 32 KiB. |
@@ -156,7 +156,21 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 
 : `build_table` parameters. {#tbl-python-build-table}
 
-Any value for `bank1_ratio`, `bank2_ratio`, `asymmetry_preset` or `cache_skew` turns on FastRange, including `cache_skew=False`.
+The high-level and JIT builders resolve an omitted `fast_range` from the other options. Read `table.fast_range` and `table.bipartite` on the returned `Table` or `OnlineJitTable` to check the result. With older libraries that lack extended constructors, the builders omit the default FastRange flag. An explicit `fast_range=True` then raises `NotImplementedError`.
+
+| Request | Effective layout |
+|:---|:---|
+| `build_table(keys)` | FastRange with two banks |
+| `fast_range=False` | Classic power of two for 32- and 64-bit inputs. The 128-bit CHM solver always uses separate banks. |
+| `bipartite=True` alone | Two power-of-two banks |
+| `backend="llvm_jit"` | Classic power of two |
+| `algorithm="pilot_mphf"` | CompactPilot with both CHM layout flags clear |
+
+: Layout selection in Python. {#tbl-python-layout-selection}
+
+The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts the same `fast_range=False` and `bipartite=True` choices. Older libraries without `PhOnlineRawdogCreateTable32Ex` support only classic sizing.
+
+Any bank ratio, an asymmetry preset or an explicit `cache_skew` value (including `False`) requires FastRange. Incompatible explicit requests, such as `fast_range=True` with `backend="llvm_jit"`, raise `ValueError`.
 
 For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
 
@@ -179,13 +193,13 @@ Three native failures are common:
 |:---|:---|:---|
 | `0xE0040211` | `PH_E_DUPLICATE_KEYS_DETECTED` | Remove duplicate keys. |
 | `0xE0040218` | `PH_E_KEYS_NOT_SORTED` | Sort the input or drop `keys_are_sorted`. |
-| `0xE004038F` | `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` | If the input contains key `0`, pass `bipartite=True` or `fast_range=True`. |
+| `0xE004038F` | `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` | For a classic table containing key `0`, switch to the default FastRange layout or pass `bipartite=True`. |
 
 : Frequent construction failures. [Error Codes](errors.qmd) lists every code. {#tbl-python-hresults}
 
 #### `BuildTableOptions` {#sec-python-build-options}
 
-`BuildTableOptions` is a frozen Pydantic model whose fields, types and defaults match the keyword arguments of `build_table`. Use it to store a configuration as JSON. Expand it with `model_dump()` when you build:
+`BuildTableOptions` is a frozen Pydantic model for the keyword arguments of `build_table`. It stores the resolved layout as a boolean. For example, `BuildTableOptions().fast_range` is `True`, while `BuildTableOptions(algorithm="pilot_mphf").fast_range` is `False`. Save a configuration as JSON and expand it with `model_dump()` when you build.
 
 ```python
 from perfecthash import BuildTableOptions, build_table
@@ -198,11 +212,11 @@ with build_table([1 << 40, 5, 0], **restored.model_dump()) as table:
     print(sorted(table.index_many([0, 5, 1 << 40])))    # [0, 1, 2]
 ```
 
-The model checks each field alone. `build_table` checks combinations such as `preserve_order` with CompactPilot.
+Use `BuildTableOptions(fast_range=False)` to save an explicit opt-out. When migrating a saved configuration with bank ratios, a preset or a cache skew setting, remove any old `"fast_range": false` field. Those options require FastRange. To keep automatic layout selection across different native libraries, save with `model_dump_json(exclude_unset=True)` and pass `model_dump(exclude_unset=True)` to the builder. A configuration with `preserve_order=True` and CompactPilot is invalid.
 
 ### FastRange banks and cache skew {#sec-python-fastrange}
 
-Classic `Chm01` rounds its table up to a power of two. [FastRange]{.ph-term-tip data-ph-tip="fastrange"} maps each hash into a bank of any size with one widening multiply. The default is two equal banks holding about 2.10 elements per key in total. [Asymmetric banks]{.ph-term-tip data-ph-tip="asymmetric-fastrange"} make the first bank small enough to stay in a nearer cache and enlarge the second to keep the graph solvable.
+Classic `Chm01` rounds its table up to a power of two. [FastRange]{.ph-term-tip data-ph-tip="fastrange"} maps each hash into a bank of any size with one widening multiply. By default the solver targets two equal banks holding about 2.10 elements per key in total. Automatic cache skew can add padding when the first bank exceeds 32 KiB. [Asymmetric banks]{.ph-term-tip data-ph-tip="asymmetric-fastrange"} make the first bank small enough to stay in a nearer cache and enlarge the second to keep the graph solvable.
 
 ```python
 import numpy as np
@@ -213,22 +227,22 @@ keys = np.random.default_rng(7).choice(2**31, size=300_000, replace=False)
 keys = keys.astype(np.uint32)
 
 layouts = {
-    "classic": {},
-    "fast_range": {"fast_range": True},
+    "classic": {"fast_range": False},
+    "fast_range": {},
+    "no skew": {"cache_skew": False},
     "preset L2": {"asymmetry_preset": "L2"},
     "bank1_ratio": {"bank1_ratio": 0.5},
     "pilot_mphf": {"algorithm": "pilot_mphf"},
 }
 for name, options in layouts.items():
-    with build_table(
-        keys, hash_function="XorShiftMultiplyRX", exact=False, **options
-    ) as table:
+    with build_table(keys, exact=False, **options) as table:
         print(f"{name:12} {table.bits_per_key:7.2f} bits/key")
 ```
 
 ```text
 classic       111.85 bits/key
-fast_range     67.20 bits/key
+fast_range     67.40 bits/key
+no skew        67.20 bits/key
 preset L2      94.80 bits/key
 bank1_ratio    86.40 bits/key
 pilot_mphf      2.66 bits/key
@@ -357,7 +371,9 @@ Both calls inspect cache topology and the caller's permitted CPUs without changi
 
 ### Batch buffers and NumPy {#sec-python-buffers}
 
-Batch calls read keys and write slots in place when both sides are native buffers. NumPy arrays, `array.array` and `memoryview` objects qualify.
+Batch calls read keys and write slots in place when both sides are native buffers. NumPy arrays, `array.array` and `memoryview` objects qualify. Install `tpn-perfecthash[buffers]` for NumPy and PyArrow.
+
+Pass a raw PyArrow CPU buffer directly to use its packed bytes. Slice it to the intended values first. The binding interprets every 4 or 8 bytes as one input key, according to `key_size_bytes`, and every 4 bytes as one output slot. It ignores Arrow offsets and null bitmaps. Each element of a Python `bytes` object or byte-sized `memoryview` is one key.
 
 | Buffer | Requirements |
 |:---|:---|
@@ -380,7 +396,7 @@ item_ids = np.array([9001, 17, 420, 77], dtype=np.uint32)
 prices = np.array([4.50, 1.25, 9.99, 3.00])
 orders = np.array([420, 17, 555, 9001, 420], dtype=np.uint32)
 
-with build_table(item_ids, preserve_order=True, bipartite=True) as table:
+with build_table(item_ids, preserve_order=True) as table:
     rows = np.empty(orders.size, dtype=np.uint32)
     table.lookup_exact_many(orders, out=rows)
 
@@ -409,7 +425,7 @@ with build_table(keys, algorithm="pilot_mphf", key_size_bytes=8) as table:
 
 ### Threads and free-threaded Python {#sec-python-threads}
 
-A finished table is immutable. Several threads may query it at once if each thread writes to its own output buffer. Native calls release the GIL on standard CPython builds. The same rule holds on free-threaded builds. Do not modify the key buffer during a call. Join every query before you call `close()` or leave the `with` block, because closing frees the code and data.
+A finished table is immutable. Threads can perform lock-free native lookups on the same table with separate output buffers. Native calls release the GIL on standard CPython builds. On free-threaded CPython 3.14t, run the example with `python3.14t -X gil=0`. Do not modify the key buffer during a call. Join every query before you call `close()` or leave the `with` block, because closing frees the code and data.
 
 ```python
 from concurrent.futures import ThreadPoolExecutor
@@ -421,7 +437,7 @@ from perfecthash import build_table
 keys = np.arange(1, 200_001, dtype=np.uint32) * 7
 slots = np.empty_like(keys)
 
-with build_table(keys, fast_range=True) as table:
+with build_table(keys) as table:
     chunks = np.array_split(np.arange(keys.size), 4)
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [
@@ -658,7 +674,7 @@ Solves the keys in a file and returns the bundle as `bytes`.
 
 `algorithm`, `hash_function`, `layout`, `max_solve_attempts` and `rng_seed` apply only when the input is a key file.
 
-Raw keys are solved by `perfecthash-core.wasm` under Node.js. Set `PH_WASM_CORE_PATH` to the module and `PH_WASM_NODE` to the Node executable if they are not found automatically. If either is missing, a slower Python solver handles 32-bit `chm01` input. CompactPilot and 64-bit keys then raise `RuntimeError`.
+Wheels include `perfecthash-core.wasm`. Node.js runs this module to solve raw keys. Set `PH_WASM_CORE_PATH` to override the module path and `PH_WASM_NODE` to select the Node executable. If either is missing, a slower Python solver handles 32-bit `chm01` input. CompactPilot and 64-bit keys then raise `RuntimeError`.
 
 `Chm01` slots in these bundles are input positions. That differs from `build_table`, which returns sorted ranks by default.
 
@@ -765,10 +781,8 @@ from perfecthash.c_cli import format_command, render_create_command
 from perfecthash.models import CreateRequest
 
 request = CreateRequest(
-    keys_path=Path("keys/input.keys"),
-    output_dir=Path("out"),
-    hash_function="MultiplyShiftRX",
-    graph_impl=3,
+    keys_path=Path.cwd() / "keys" / "input.keys",
+    output_dir=Path.cwd() / "out",
     max_solve_attempts=4096,
 )
 print(format_command(render_create_command(request)))
@@ -790,12 +804,12 @@ To choose the programs, pass `create_binary` or `bulk_create_binary`, or set `PE
 
 ### `CreateRequest` {#sec-python-create-request}
 
-Requires `keys_path`, `output_dir` and `hash_function`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. It also accepts `use_fixed_seed1_contraction=True` (default `False`). The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
+Requires `keys_path` and `output_dir`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. It also accepts `use_fixed_seed1_contraction=True` (default `False`). The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
 
 For a difficult set of nonzero 32-bit solver keys, preview a CUDA first-winner search.
 
 ```bash
-ph create keys/input.keys out --algorithm Chm02 --hash-function MultiplyShiftRX \
+ph create "$PWD/keys/input.keys" "$PWD/out" --algorithm Chm02 \
   --maximum-concurrency 1 --use-fixed-seed1-contraction --emit-c-argv
 ```
 
@@ -803,7 +817,7 @@ The translation includes `--UseFixedSeed1Contraction` and selects device 0. This
 
 ### `BulkCreateRequest` {#sec-python-bulk-create-request}
 
-Requires `keys_dir`, `output_dir` and `hash_function`.
+Requires `keys_dir` and `output_dir`.
 
 | Field | Default | Meaning |
 |:---|:---|:---|
@@ -816,9 +830,13 @@ Requires `keys_dir`, `output_dir` and `hash_function`.
 
 ### Shared fields {#sec-python-create-fields}
 
+Both request models default to `Chm01`, `XorShiftMultiplyRX` and FastRange. Use `use_fast_range=False` for classic power-of-two sizing or `use_bipartite_graph=True` alone for power-of-two banks. Graph implementations 1 and 2 use classic sizing. A fixed `table_elements` count must satisfy the [selected layout's alignment rules](cli-flags.qmd#sec-flags-layout-combinations).
+
+For `use_key_delta_pre_filter=True` and for native 64-bit keys (`key_size_bytes=8, disable_implicit_key_downsizing=True`), the automatic choices are `MultiplyShiftRX` and classic sizing. You can explicitly select `MultiplyShiftR` or FastRange for these cases. The CLI chooses the hash before loading the keys. For 8-byte input and text of unknown width, it chooses `MultiplyShiftRX` in case the keys need more than 32 separating bits. FastRange stays enabled when implicit downsizing is allowed. Fixed-seed contraction on `CreateRequest` requires `MultiplyShiftRX` and classic sizing. Incompatible explicit choices fail validation.
+
 | Group | Fields |
 |:---|:---|
-| Algorithm | `algorithm` (`"Chm01"` or `"Chm02"`), `mask_function` (`"And"`), `maximum_concurrency`, `graph_impl` (1 to 3) |
+| Algorithm | `algorithm` (`"Chm01"` or `"Chm02"`), `hash_function`, `mask_function` (`"And"`), `maximum_concurrency`, `graph_impl` (1 to 3) |
 | Keys | `key_size_bytes` (1, 2, 4 or 8), `disable_implicit_key_downsizing` |
 | Output | `compile`, `binary_only`, `index_only`, `skip_test_after_create`, `disable_csv_output_file`, `do_not_try_use_hash16_impl` |
 | Layout | `use_bipartite_graph`, `use_fast_range`, `disable_odd_seeds`, `table_elements` |
@@ -994,24 +1012,27 @@ GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTel
 
 ## The `ph` command {#sec-python-cli}
 
-Installing the package adds `ph`. Run `ph COMMAND --help` for the options of any command.
+Installing `tpn-perfecthash` adds `ph`, `tpn-perfecthash` and `perfecthash`. All three run the same CLI as `python -m perfecthash`. For a one-off command, try `uvx tpn-perfecthash advise`. Run `ph COMMAND --help` for the options of any command.
 
 ### Tables and advice {#sec-python-cli-core}
 
 | Command | Purpose | Needs |
 |:---|:---|:---|
-| `ph create KEYS_PATH OUTPUT_DIR --hash-function NAME` | Generate source and table files for one key file | `PerfectHashCreate` |
-| `ph bulk-create KEYS_DIR OUTPUT_DIR --hash-function NAME` | Generate tables for every key file in a directory | `PerfectHashBulkCreate` |
+| `ph create KEYS_PATH OUTPUT_DIR [--hash-function NAME]` | Generate source and table files for one key file | `PerfectHashCreate` |
+| `ph bulk-create KEYS_DIR OUTPUT_DIR [--hash-function NAME]` | Generate tables for every key file in a directory | `PerfectHashBulkCreate` |
 | `ph build-online KEYS_PATH` | Build and verify an online table from a binary key file | Online runtime library |
 | `ph advise` | Print a recommendation as Markdown or JSON | Nothing else |
 
 : Core commands. {#tbl-python-cli-core}
 
+`ph create` and `ph bulk-create` follow the [offline request defaults](#sec-python-create-fields). `ph build-online` starts with CompactPilot unless you select `--algorithm chm01` or supply a CHM option such as `--hash-function` or `--fast-range`. For CHM, all three commands use `XorShiftMultiplyRX` and FastRange by default. Use `--no-fast-range` or `--disable-fast-range` for power-of-two sizing. Either opt-out is harmless on CompactPilot.
+
 ```bash
 ph advise --preset sqlite-dimension-join
 ph advise --key-domain u64-dense --key-count 250000 --format json
-ph build-online keys/input.keys --algorithm pilot_mphf
-ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
+ph build-online keys/input.keys
+ph build-online keys/input.keys --algorithm chm01 --no-fast-range
+ph create "$PWD/keys/input.keys" "$PWD/out"
 ```
 
 ### WebAssembly {#sec-python-cli-wasm}
@@ -1022,6 +1043,8 @@ ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
 | `ph wasm inspect BUNDLE_PATH` | Print bundle metadata as Markdown or JSON |
 
 : WebAssembly commands. {#tbl-python-cli-wasm}
+
+When packing raw keys, `ph wasm pack` defaults to `chm01`, `XorShiftMultiplyRX` and `--layout fastrange`. Choose `--layout classic` (`--no-fast-range` or `--disable-fast-range`) for a classic table or `--layout bipartite` for two power-of-two banks. For CompactPilot use `--algorithm compact_pilot`.
 
 ### Execution waterfalls (`ph scope`) {#sec-python-cli-scope}
 
@@ -1051,7 +1074,7 @@ ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
 
 ### Contributor commands {#sec-python-cli-dev}
 
-These commands work on a source checkout. The [Developer Guide](../dev/testing-and-release.qmd) explains when to run them.
+Source checkouts register `ph dev` and `ph docs`. Installed wheels hide these groups by default. Setting `PERFECTHASH_DEV_CLI=1` exposes them, but commands that read the repository still need a checkout. The [Developer Guide](../dev/testing-and-release.qmd) explains when to run them.
 
 | Command | Purpose |
 |:---|:---|

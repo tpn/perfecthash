@@ -18,7 +18,9 @@ DEFAULT_OUTPUT = resolve_repo_root() / "docs" / "guide" / "_site"
 DEFAULT_SITE_URL = "https://perfecthash.trent.me"
 DEFAULT_CNAME = "perfecthash.trent.me"
 
-Output = Annotated[Path, typer.Option("--output", help="Rendered site directory.")]
+Output = Annotated[
+    Path, typer.Option("--output", "--site-dir", help="Rendered site directory.")
+]
 
 
 @contextmanager

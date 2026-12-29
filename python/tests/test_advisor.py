@@ -1493,4 +1493,19 @@ def test_javascript_engine_matches_python_engine() -> None:
             answers=case.get("answers"),  # type: ignore[arg-type]
             key_count=case.get("key_count"),  # type: ignore[arg-type]
         ).model_dump()
+        # The browser advisor still spells Classic Pow2 using the old implicit
+        # default. Require the Python snippets to specify it explicitly.
+        if not py_rec["fast_range"] and not py_rec["bipartite"]:
+            snippets = py_rec["snippets"]
+            for line in snippets["python_cli"].splitlines():
+                if "--hash-function" in line and "--fast-range" not in line:
+                    assert "--no-fast-range" in line
+            if 'hash_function="' in snippets["python_api"]:
+                assert "fast_range=False" in snippets["python_api"]
+            snippets["python_cli"] = snippets["python_cli"].replace(
+                " --no-fast-range", ""
+            )
+            snippets["python_api"] = snippets["python_api"].replace(
+                ", fast_range=False", ""
+            )
         assert js_results[idx] == py_rec, f"JS/Python mismatch on case {idx}: {case}"

@@ -43,12 +43,13 @@ def test_render_create_command_replaces_program_name(tmp_path: Path) -> None:
 
     assert argv[0] == str(create_binary.resolve())
     assert argv[1:] == [
-        "keys/example.keys",
-        "out",
+        str(Path("keys/example.keys").absolute()),
+        str(Path("out").absolute()),
         "Chm01",
         "MultiplyShiftR",
         "And",
         "0",
+        "--UseFastRange",
     ]
 
 
@@ -104,12 +105,13 @@ def test_run_create_command_invokes_subprocess(
     assert isinstance(recorded["env"], dict)
     assert recorded["argv"] == [
         str(create_binary.resolve()),
-        "keys/example.keys",
-        "out",
+        str(Path("keys/example.keys").absolute()),
+        str(Path("out").absolute()),
         "Chm01",
         "MultiplyShiftR",
         "And",
         "0",
+        "--UseFastRange",
     ]
 
 
@@ -159,12 +161,13 @@ def test_render_bulk_create_command_replaces_program_name(tmp_path: Path) -> Non
 
     assert argv[0] == str(bulk_create_binary.resolve())
     assert argv[1:] == [
-        "keys",
-        "out",
+        str(Path("keys").absolute()),
+        str(Path("out").absolute()),
         "Chm01",
         "MultiplyShiftR",
         "And",
         "0",
+        "--UseFastRange",
     ]
 
 
@@ -201,12 +204,13 @@ def test_run_bulk_create_command_invokes_subprocess(
     assert isinstance(recorded["env"], dict)
     assert recorded["argv"] == [
         str(bulk_create_binary.resolve()),
-        "keys",
-        "out",
+        str(Path("keys").absolute()),
+        str(Path("out").absolute()),
         "Chm01",
         "MultiplyShiftR",
         "And",
         "0",
+        "--UseFastRange",
     ]
 
 

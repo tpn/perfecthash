@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Buffer, Iterable, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, overload
+from typing import Literal, Self, overload
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from .hash_functions import GoodHashFunction
 from .online._batch import Keys, Out
@@ -18,6 +18,7 @@ from .online.jit import (
     CpuAffinityRecommendation,
     DownsizePlan128,
     OnlineJitTable,
+    _resolve_fast_range,
     build_jit_table,
 )
 
@@ -55,6 +56,9 @@ _ALGORITHM_ALIASES: dict[str, TableAlgorithm] = {
     "pilot-mphf": TableAlgorithm.PilotMphf,
     "pilotmphf": TableAlgorithm.PilotMphf,
     "pilot": TableAlgorithm.PilotMphf,
+    "compact_pilot": TableAlgorithm.PilotMphf,
+    "compact-pilot": TableAlgorithm.PilotMphf,
+    "compactpilot": TableAlgorithm.PilotMphf,
     "ptrhash": TableAlgorithm.PilotMphf,
 }
 
@@ -89,21 +93,21 @@ _NATIVE_TO_BACKEND: dict[int, TableBackend] = {
 class BuildTableOptions(BaseModel):
     """Frozen, validated set of :func:`build_table` keyword arguments.
 
-    Field names, types and defaults match :func:`build_table`. Pass a saved
-    configuration with ``build_table(keys, **options.model_dump())``. The
-    model checks individual fields. :func:`build_table` rejects incompatible
-    combinations.
+    Pass a saved configuration with ``build_table(keys, **options.model_dump())``.
+    The model resolves the FastRange default for the selected algorithm,
+    backend and bank options. Use ``model_dump(exclude_unset=True)`` to retain
+    automatic layout selection when targeting an older native library.
     """
 
     model_config = ConfigDict(frozen=True)
 
     algorithm: TableAlgorithm = TableAlgorithm.Chm01
-    hash_function: GoodHashFunction = GoodHashFunction.MultiplyShiftR
+    hash_function: GoodHashFunction = GoodHashFunction.XorShiftMultiplyRX
     backend: TableBackend = TableBackend.Auto
     preserve_order: bool = False
     keys_are_sorted: bool = False
     bipartite: bool = False
-    fast_range: bool = False
+    fast_range: bool = True
     bank1_ratio: float | None = None
     bank2_ratio: float | None = None
     asymmetry_preset: str | None = None
@@ -119,6 +123,26 @@ class BuildTableOptions(BaseModel):
     vector_width: int = 16
     key_size_bytes: Literal[4, 8, 16] = 4
     library_path: Path | None = None
+
+    @model_validator(mode="after")
+    def _resolve_layout(self) -> Self:
+        fast_range = _resolve_fast_range(
+            self.fast_range if "fast_range" in self.model_fields_set else None,
+            compact_pilot=self.algorithm == TableAlgorithm.PilotMphf,
+            llvm_jit=self.backend == TableBackend.LlvmJit,
+            bipartite=self.bipartite,
+            custom_sizing=any(
+                value is not None
+                for value in (
+                    self.bank1_ratio,
+                    self.bank2_ratio,
+                    self.asymmetry_preset,
+                    self.cache_skew,
+                )
+            ),
+        )
+        object.__setattr__(self, "fast_range", fast_range)
+        return self
 
 
 class Table:
@@ -303,12 +327,12 @@ def build_table(
     keys: Sequence[int] | Iterable[int] | Buffer,
     *,
     algorithm: TableAlgorithm | str = TableAlgorithm.Chm01,
-    hash_function: GoodHashFunction | str = GoodHashFunction.MultiplyShiftR,
+    hash_function: GoodHashFunction | str = GoodHashFunction.XorShiftMultiplyRX,
     backend: TableBackend | str = TableBackend.Auto,
     preserve_order: bool = False,
     keys_are_sorted: bool = False,
     bipartite: bool = False,
-    fast_range: bool = False,
+    fast_range: bool | None = None,
     bank1_ratio: float | None = None,
     bank2_ratio: float | None = None,
     asymmetry_preset: str | None = None,
@@ -331,12 +355,16 @@ def build_table(
         keys: Distinct unsigned keys as a contiguous native buffer or an
             iterable of integers.
         algorithm: ``chm01`` or ``pilot_mphf`` (CompactPilot).
-        hash_function: Curated Chm01 hash. CompactPilot ignores it.
+        hash_function: Curated Chm01 hash, default ``XorShiftMultiplyRX``.
+            CompactPilot ignores it.
         backend: ``auto``, ``rawdog_jit`` or ``llvm_jit``.
         preserve_order: Return each key's input position. Chm01 only.
         keys_are_sorted: Skip sorting input that is already ascending.
-        bipartite: Use two vertex banks. This also permits key zero.
-        fast_range: Use FastRange banks, which imply ``bipartite``.
+        bipartite: Select Bipartite Pow2 when FastRange is omitted.
+        fast_range: Use FastRange banks (the Chm01 default). Both banked
+            layouts permit key zero. Set ``False`` for Classic Pow2.
+            CompactPilot, the LLVM JIT and legacy constructors without
+            extended flags automatically omit FastRange.
         bank1_ratio: First bank elements per key.
         bank2_ratio: Second bank elements per key. The solver derives a
             missing ratio from the other one.
@@ -373,10 +401,6 @@ def build_table(
         RuntimeError: The library is missing, or native construction or
             compilation fails. Native failures include the HRESULT.
     """
-    fast_range = fast_range or any(
-        value is not None
-        for value in (bank1_ratio, bank2_ratio, asymmetry_preset, cache_skew)
-    )
     normalized_algorithm = normalize_table_algorithm(algorithm)
     normalized_hash_function = (
         hash_function
@@ -393,30 +417,19 @@ def build_table(
     )
 
     is_pilot = normalized_algorithm == TableAlgorithm.PilotMphf
-    if is_pilot and preserve_order:
-        raise ValueError(
-            "Compact PilotMphf algorithm is non-order-preserving; "
-            "set preserve_order=False."
-        )
-    if is_pilot and (bipartite or fast_range or disable_odd_seeds):
-        raise ValueError(
-            "bipartite, fast_range, and disable_odd_seeds flags only apply "
-            "to the chm01 algorithm."
-        )
-
     options = BuildTableOptions(
         algorithm=normalized_algorithm,
         hash_function=normalized_hash_function,
         backend=normalized_backend,
         preserve_order=preserve_order,
         keys_are_sorted=keys_are_sorted,
-        bipartite=(bipartite or fast_range) if not is_pilot else False,
-        fast_range=fast_range if not is_pilot else False,
+        bipartite=bipartite,
+        **({"fast_range": fast_range} if fast_range is not None else {}),
         bank1_ratio=bank1_ratio,
         bank2_ratio=bank2_ratio,
         asymmetry_preset=asymmetry_preset,
         cache_skew=cache_skew,
-        disable_odd_seeds=disable_odd_seeds if not is_pilot else False,
+        disable_odd_seeds=disable_odd_seeds,
         prefetch=prefetch,
         pilot_aes=pilot_aes,
         pilot_try_low64=pilot_try_low64,
@@ -441,7 +454,7 @@ def build_table(
         preserve_order=options.preserve_order,
         keys_are_sorted=options.keys_are_sorted,
         bipartite=options.bipartite,
-        fast_range=options.fast_range,
+        fast_range=options.fast_range if fast_range is not None else None,
         bank1_ratio=options.bank1_ratio,
         bank2_ratio=options.bank2_ratio,
         asymmetry_preset=options.asymmetry_preset,
@@ -470,8 +483,8 @@ def build_table(
         impl,
         algorithm=options.algorithm,
         backend=resolved_backend,
-        bipartite=options.bipartite or (options.key_size_bytes == 16 and not is_pilot),
-        fast_range=options.fast_range,
+        bipartite=impl.bipartite,
+        fast_range=impl.fast_range,
         disable_odd_seeds=options.disable_odd_seeds,
         prefetch=options.prefetch,
     )

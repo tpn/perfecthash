@@ -27,10 +27,23 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
     PLUGIN_NAME = "custom"
 
     def initialize(self, version: str, build_data: dict[str, object]) -> None:
-        del version
+        force_include = build_data.setdefault("force_include", {})
+        if not isinstance(force_include, dict):
+            raise TypeError("Expected Hatch force_include to be a mapping")
 
+        # The guide assets are generated and ignored by Git. Clean builds use
+        # the core produced by perfecthash.dev.wasm_build in the Python tree.
+        target = "perfecthash/_wasm/perfecthash-core.wasm"
+        core = Path(self.root) / "docs/guide/assets/wasm/perfecthash-core.wasm"
+        if not core.is_file():
+            core = Path(self.root) / "python" / target
+        if self.target_name == "sdist":
+            force_include[str(core)] = f"python/{target}"
+            return
         if self.target_name != "wheel":
             return
+        if version != "editable":
+            force_include[str(core)] = target
 
         native_root_value = self.config.get("native-root") or os.environ.get(
             "PERFECTHASH_PYTHON_NATIVE_ROOT"
@@ -42,9 +55,6 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
         if not native_root.is_dir():
             raise RuntimeError(f"PerfectHash native root does not exist: {native_root}")
 
-        force_include = build_data.setdefault("force_include", {})
-        if not isinstance(force_include, dict):
-            raise TypeError("Expected Hatch force_include to be a mapping")
         binary_dir = native_root / "bin"
         library_dir = native_root / "lib"
 

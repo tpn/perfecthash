@@ -25,7 +25,7 @@ def source_checkout_root(module_file: str | Path) -> Path | None:
     for candidate in module_path.parents:
         pyproject = candidate / "pyproject.toml"
         package_dir = candidate / "python" / "perfecthash"
-        if pyproject.is_file() and package_dir.is_dir():
+        if module_path.is_relative_to(package_dir) and pyproject.is_file():
             return candidate
 
     return None

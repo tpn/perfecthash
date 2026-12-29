@@ -1,6 +1,19 @@
 # Python CLI and Programmatic API {#sec-python-guide}
 
-The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scripts and `ph` (`python -m perfecthash`) shell workflows directly to the native PerfectHash C libraries. Table solving and lookups execute in compiled machine code rather than Python loops, while free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`) scale parallel execution waterfalls and binary layout tools across CPU cores.
+Install `tpn-perfecthash` on Python 3.12 or later and import it as `perfecthash`. Platform wheels include the native libraries, offline executables and WebAssembly core. Add the `buffers` extra for NumPy and PyArrow.
+
+```bash
+# Standard install
+pip install tpn-perfecthash
+# Or include NumPy and PyArrow
+pip install 'tpn-perfecthash[buffers]'
+```
+
+For the CLI alone, use `uv tool install tpn-perfecthash`. The scripts `ph`, `perfecthash` and `tpn-perfecthash` all run the same commands as `python -m perfecthash`. Try a one-off recommendation without installing a tool.
+
+```bash
+uvx tpn-perfecthash advise --preset sqlite-dimension-join
+```
 
 | Track | Entry points | What it does |
 |:---|:---|:---|
@@ -13,36 +26,33 @@ The `perfecthash` Python package (`tpn-perfecthash` on PyPI) connects Python scr
 
 ## Programmatic API (`perfecthash.build_table`) {#sec-python-guide-api}
 
+Start with a fixed set of distinct unsigned integers. The default `Chm01` solver uses `XorShiftMultiplyRX` and [FastRange]{.ph-term-tip data-ph-tip="fastrange"}, which splits the graph into two banks and accepts zero. Slots are sorted ranks. Set `preserve_order=True` to return original row numbers instead.
+
 ```python
 from array import array
-from perfecthash import BuildTableOptions, TableAlgorithm, TableBackend, build_table
+from perfecthash import build_table
 
-# Zero-copy buffer protocol inputs (array, memoryview, numpy.ndarray) or Python sequences
-keys = array("I", [0, 10, 20, 35, 99, 1024, 65535])
+keys = array("I", [35, 0, 10, 20, 99, 1024, 65535])
 
-with build_table(
-    memoryview(keys),
-    algorithm=TableAlgorithm.Chm01,   # or "chm01" | "pilot_mphf"
-    hash_function="MultiplyShiftR",   # any of the 6 GOOD_HASH_FUNCTIONS
-    backend=TableBackend.Auto,        # "auto" | "rawdog_jit" | "llvm_jit"
-    fast_range=True,                  # smooth ~2.10N bipartite sizing (zero-key safe)
-    prefetch=False,                   # set True for large DRAM-bound batch streams
-    vector_width=16,
-    key_size_bytes=4,                 # 4 or 8 for buffers, also 16 for Python integers
-) as table:
-    single_slot = table.index(35)
-    all_slots = table.index_many(memoryview(keys))
+with build_table(keys) as table:
+    assert table.hash_function == "XorShiftMultiplyRX"
+    assert table.fast_range and table.bipartite
+    assert table.index(35) == 3
+    assert table.index_many(keys) == [3, 0, 1, 2, 4, 5, 6]
 
-    # Write batch results directly into a preallocated uint32 buffer without list allocation
-    out = array("I", [0]) * len(keys)
-    table.index_many(keys, out=out)
-    table.lookup_exact_many(array("I", [35, 36]), out=out)
-    assert out[0] == single_slot and out[1] == 0xFFFFFFFF
+    probes = memoryview(array("I", [35, 36]))
+    out = array("I", [0]) * len(probes)
+    table.lookup_exact_many(probes, out=out)
+    assert out.tolist() == [3, 0xFFFFFFFF]
 ```
 
-For an explicit CPU CHM attempt limit, call `perfecthash.online.jit.build_jit_table(keys, fast_range=True, max_solve_attempts=4096)` and close the returned table after use. The higher-level `build_table` uses the default 4,096-attempt budget, which applies to CHM only.
+Use `index`, `index_many` and `index_into` only when every probe belongs to the build set. An unknown key can map to a member's slot. Use `lookup_exact_many` when probes can miss. It checks the stored key and returns `0xFFFFFFFF` on a miss.
 
-Use `index_many` when every probe belongs to the build set. When probes can miss, `lookup_exact_many` checks the stored key and writes `0xFFFFFFFF` on a miss. Pass aligned, one-dimensional, contiguous buffers in native byte order matching the table's key width (`uint32` or `uint64`), and supply a separate writable `uint32` buffer as `out=` with at least one element per probe to avoid list allocation.
+For zero-copy batches, pass aligned, one-dimensional contiguous buffers in native byte order. Match the table's key width with `uint32` or `uint64` and supply a separate writable `uint32` buffer as `out=` with at least one element per probe. NumPy arrays, `memoryview` objects and raw PyArrow CPU buffers all work. See [batch buffer details](api/python.qmd#sec-python-buffers).
+
+Use `fast_range=False` for a classic power-of-two table over nonzero 32- or 64-bit keys. Use `bipartite=True` alone for two power-of-two banks that accept zero. The LLVM backend (`backend="llvm_jit"`) selects classic sizing automatically. CompactPilot omits both CHM layout flags. Explicitly forcing FastRange in either case raises `ValueError`.
+
+The same choices apply to `BuildTableOptions` and `perfecthash.online.jit.build_jit_table`. To change the CHM limit of 4,096 attempts, call `build_jit_table(keys, max_solve_attempts=8192)` and close the returned table after use.
 
 ### Choosing `chm01` vs. `pilot_mphf` in Python {#sec-python-guide-choose}
 
@@ -85,7 +95,8 @@ For UUIDs, pass the integer values to `build_table` with `key_size_bytes=16`. Wi
 |:---|:---|:---|
 | `table.algorithm` | `TableAlgorithm` | `TableAlgorithm.Chm01` or `TableAlgorithm.PilotMphf` |
 | `table.backend` | `TableBackend` | Active lookup backend (`Auto` indicates portable fallback) |
-| `table.hash_function` | `GoodHashFunction` | Requested `Chm01` hash function |
+| `table.hash_function` | `GoodHashFunction` | Selected `Chm01` hash function. CompactPilot uses its own mixer. |
+| `table.fast_range`, `table.bipartite` | `bool` | Effective CHM layout flags |
 | `table.key_count` | `int` | Number of distinct build keys |
 | `table.table_size_bytes`, `table.bits_per_key` | `int`, `float` | Solved index byte footprint and bits per key |
 | `table.vector_width`, `table.library_path` | `int`, `Path` | Effective logical batch width and loaded native library path |
@@ -93,6 +104,8 @@ For UUIDs, pass the integer values to `build_table` with `key_size_bytes=16`. Wi
 : Metadata properties on an open `Table`. {#tbl-python-guide-props}
 
 ## Free-threaded waterfalls, `perfecthash.ui` and `ph bolt` {#sec-python-guide-scope-bolt}
+
+Threads can share one immutable table for lock-free native lookups. Keep input buffers stable, write to separate outputs and join all workers before leaving the table context. See the [parallel lookup example](api/python.qmd#sec-python-threads).
 
 On free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`), `perfecthash._freethreading` scales parallel epoch reductions, WebGL2 + RFC 6455 WebSocket streaming (`ScopeLiveServer`), 60 Hz ANSI/Braille rendering (`ScopeTuiRunner`), `perf.data` LBR ingestion (`perfecthash._telemetry`), and linker ordering across up to 16 worker threads by default (and up to 64 explicit `--workers` in `ph bolt`). Pass `--require-nogil` to assert at startup that the GIL is disabled.
 
@@ -113,6 +126,10 @@ See [Live Execution Waterfalls & Temporal Code Layout](scope-and-bolt.qmd#sec-sc
 
 ## Python CLI (`ph`) {#sec-python-guide-cli}
 
+For 32-bit binary files or text with `--key-size-bytes 4`, `ph create` and `ph bulk-create` use the same `Chm01`, `XorShiftMultiplyRX` and FastRange defaults as `build_table`. `ph build-online` chooses CompactPilot unless you select CHM or pass a CHM option. Use `--algorithm chm01` to compare the layouts.
+
+To disable FastRange, use `--no-fast-range` or its alias `--disable-fast-range`. Either leaves CompactPilot unchanged. See [Python CLI defaults](api/cli-flags.qmd#sec-flags-python-defaults) for the automatic choices with native 64-bit keys, key-delta filtering and fixed-seed contraction.
+
 If native offline executables live outside the active installation or standard build directories, point `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY` at their paths (`--dry-run` also resolves the binary path).
 
 ::: {.panel-tabset}
@@ -131,33 +148,41 @@ ph advise --lifecycle online-jit --key-domain u64-dense --format json
 ## `ph build-online`
 
 ```bash
-# Build, verify bijectivity, and print byte size & bits/key on a .keys file
-ph build-online keys/HologramWorld-31016.keys \
-  --algorithm chm01 \
-  --hash-function XorShiftMultiplyRX \
-  --fast-range
+# Write four sorted unsigned 32-bit keys in little-endian order.
+python - <<'PYTHON'
+import struct
+from pathlib import Path
+Path("Items.keys").write_bytes(struct.pack("<4I", 17, 77, 420, 9001))
+PYTHON
 
-ph build-online keys/random64.keys \
-  --algorithm pilot_mphf \
-  --key-size-bytes 8 \
-  --prefetch
+# Compare CompactPilot, FastRange and classic CHM.
+ph build-online Items.keys
+ph build-online Items.keys --algorithm chm01
+ph build-online Items.keys --algorithm chm01 --no-fast-range
 ```
 
 ## `ph create` & `ph bulk-create`
 
 ```bash
-# Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly
-ph create "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
-  --hash-function XorShiftMultiplyRX \
-  --fast-range \
-  --graph-impl 3 \
-  --dry-run
+# Preview the translated native command, then generate a table.
+mkdir -p inputs
+printf '%s\n' 17 77 420 9001 > inputs/Items.txt
+ph create "$PWD/inputs/Items.txt" "$PWD/tables" --key-size-bytes 4 --emit-c-argv
+ph create "$PWD/inputs/Items.txt" "$PWD/tables" --key-size-bytes 4
 
-ph bulk-create "$PWD/keys" "$PWD/out" \
-  --hash-function XorShiftMultiplyRX \
-  --fast-range \
-  --skip-test-after-create
+# Generate a classic table for each text file in the same directory.
+ph bulk-create "$PWD/inputs" "$PWD/classic" --text-keys --disable-fast-range
 ```
+
+## `ph wasm`
+
+```bash
+printf '%s\n' 17 77 420 9001 > Items.txt
+ph wasm pack Items.txt -o Items.phwasm --emit-mjs
+ph wasm inspect Items.phwasm --format json
+```
+
+Node.js runs the bundled `perfecthash-core.wasm` to pack raw keys. The default is `Chm01` with `XorShiftMultiplyRX` and FastRange. Without Node.js, a Python fallback supports 32-bit `Chm01` input. See [WebAssembly bundles](api/python.qmd#sec-python-wasm).
 
 ## `ph scope` & `ph bolt`
 

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "tpn-perfecthash"
 dynamic = ["version"]
-description = "Python CLI and API scaffolding for PerfectHash."
+description = "Collision-free perfect hash tables, runtime SIMD/CUDA JIT, and code generation for static key sets."
 readme = "README-python.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -13,23 +13,41 @@ license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [
   { name = "Trent Nelson" },
 ]
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: Free Threading",
+  "Topic :: Software Development :: Code Generators",
+  "Topic :: Software Development :: Libraries",
+]
 dependencies = [
   "pydantic>=2.11",
-  "typer>=0.16",
+  "typer>=0.19",
 ]
+
+[project.urls]
+Homepage = "https://perfecthash.trent.me/"
+Documentation = "https://perfecthash.trent.me/"
+Repository = "https://github.com/tpn/perfecthash"
+Issues = "https://github.com/tpn/perfecthash/issues"
+Changelog = "https://github.com/tpn/perfecthash/blob/main/RELEASE-NOTES.md"
 
 [project.scripts]
 ph = "perfecthash.cli:main"
+tpn-perfecthash = "perfecthash.cli:main"
+perfecthash = "perfecthash.cli:main"
 
 [project.optional-dependencies]
-analysis = [
-  "matplotlib>=3.9",
+buffers = [
+  "numpy>=2.0",
   "pyarrow>=19.0",
-  "scipy>=1.15",
 ]
 dev = [
   "black>=24.10",
   "build>=1.2",
+  "coverage>=7.6",
   "mypy>=1.15",
   "numpy>=2.0",
   "pre-commit>=4.0",
@@ -45,6 +63,7 @@ docs = [
 dev = [
   "black>=24.10",
   "build>=1.2",
+  "coverage>=7.6",
   "mypy>=1.15",
   "numpy>=2.0",
   "pre-commit>=4.0",
@@ -59,6 +78,10 @@ default-groups = ["dev"]
 source = "code"
 path = "python/perfecthash/_version.py"
 expression = "resolve_build_version()"
+
+[tool.hatch.build]
+# The hook selects one WASM core for each archive.
+exclude = ["/python/perfecthash/_wasm/perfecthash-core.wasm"]
 
 [tool.hatch.build.hooks.custom]
 
