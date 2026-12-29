@@ -71,7 +71,7 @@ typedef struct _PH_TEST_SAMPLE {
     uint32_t Raw;
     uint64_t Count;
     uint64_t HardwareIndex;
-    uint64_t Branches[3][3];
+    uint64_t Branches[6][3];
 } PH_TEST_SAMPLE, *PPH_TEST_SAMPLE;
 
 static
@@ -191,7 +191,6 @@ WriteCapture(
     Fork.Parent = Fork.ParentTid = 42;
     Fork.Time = Fork.Timestamp = 3;
     Sample.Pid = Fork.Pid;
-    Sample.Ip = 0x70000001;
     if (Branches) {
         Attr.sample_type |= PERF_SAMPLE_BRANCH_STACK | PERF_SAMPLE_CALLCHAIN |
                             PERF_SAMPLE_RAW;
@@ -206,13 +205,25 @@ WriteCapture(
         Sample.Branches[1][1] = 0x70000042;
         Sample.Branches[2][0] = 0x80000000;
         Sample.Branches[2][1] = 0x70000000;
+
+        //
+        // Padding on either end of a branch must not shift the remaining
+        // lanes. The final edge crosses back from a straddling function.
+        //
+
+        Sample.Branches[3][0] = 0x70000003;
+        Sample.Branches[3][1] = 0x70000010;
+        Sample.Branches[4][0] = 0x70000020;
+        Sample.Branches[4][1] = 0x70001001;
+        Sample.Branches[5][0] = 0x70001000;
+        Sample.Branches[5][1] = 0x70000040;
     }
     Map.Header.type = PERF_RECORD_MMAP2;
     Map.Header.size = sizeof(Map);
     Map.Pid = 42;
     Map.Time = 1;
     Map.Address = 0x70000000;
-    Map.Length = 0x1000;
+    Map.Length = 0x2000;
     Map.FileOffset = 0x1000;
     memcpy(Map.Filename, "/test/image", sizeof("/test/image"));
 
@@ -222,7 +233,9 @@ WriteCapture(
                        400 * Sample.Header.size));
     for (Index = 0; Index < 400; Index++) {
         Sample.Time = Index % 2 ? 10 : 210;
-        Sample.Count = Index % 2 ? 1 : 3;
+        Sample.Count = Index % 2 ? 1 : 6;
+        Sample.Ip = Index % 2 ? 0x70000001 :
+                    Index % 4 ? 0x70001001 : 0x70000010;
         if (Malformed && Index == 399) {
             Sample.Count = UINT64_MAX;
         }
@@ -257,7 +270,7 @@ main(
     PH_TELEMETRY_CAPTURE *Capture;
     PH_SCOPE_EPOCH_META Meta;
     uint64_t Count;
-    uint64_t Vas[] = { 0x1000, 0x1040, 0x1080 };
+    uint64_t Vas[] = { 0x1000, 0x1040, 0x1ffc };
     uint32_t Counts[3];
     uint32_t Flags;
 
@@ -285,16 +298,19 @@ main(
           PH_TELEMETRY_INVALID_IMAGE);
     CHECK(!PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 4,
                                           &Edges, &Count));
-    CHECK(Count == 1);
+    CHECK(Count == 2);
     CHECK(Edges->SrcFuncOrdinal == 0 && Edges->SrcOffset == 3);
     CHECK(Edges->DstFuncOrdinal == 1 && Edges->DstOffset == 2);
     CHECK(Edges->Count == 600 && Edges->Mispredicts == 400);
+    CHECK(Edges[1].SrcFuncOrdinal == 2 && Edges[1].SrcOffset == 4);
+    CHECK(Edges[1].DstFuncOrdinal == 1 && !Edges[1].DstOffset);
+    CHECK(Edges[1].Count == 200 && !Edges[1].Mispredicts);
     PhTelemetryFreeEdges(Edges);
     CHECK(!PhTelemetrySessionPollEpoch(Session, 0, &Meta, Counts, 3));
     CHECK(Meta.StartNs == 0 && Meta.TotalEvents == 200 && Counts[1] == 200);
     CHECK(!PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3));
-    CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 600);
-    CHECK(Counts[0] == 200 && Counts[1] == 400);
+    CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 1000);
+    CHECK(Counts[0] == 200 && Counts[1] == 600 && Counts[2] == 200);
     PhTelemetrySessionClose(Session);
 
     CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
@@ -304,6 +320,8 @@ main(
     CHECK(!Edges && !Count);
     CHECK(!PhTelemetrySessionPollEpoch(Session, 0, &Meta, Counts, 3));
     CHECK(Meta.StartNs == 0 && Meta.TotalEvents == 200 && Counts[0] == 200);
+    CHECK(!PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3));
+    CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 100 && Counts[2] == 100);
     PhTelemetrySessionClose(Session);
     PhTelemetryCloseIndex(Index);
     CHECK(!remove(PH_TEST_FILE));

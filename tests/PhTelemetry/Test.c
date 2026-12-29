@@ -35,6 +35,98 @@ Abstract:
 
 #define PH_TEST_PATH "sample.phscope"
 
+#define PH_TEST_LANES 513
+
+static
+int
+CheckContaining(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_reads_(Count) const uint64_t *Pcs,
+    _In_reads_(Count) const uint32_t *Expected,
+    _In_ size_t Count
+    )
+{
+    uint32_t Results[PH_TEST_LANES];
+    size_t Lane;
+
+    CHECK(Count <= PH_TEST_LANES);
+    memset(Results, 0xcc, sizeof(Results));
+    CHECK(!PhTelemetryResolveContainingBatch64(Index, Pcs, Count, Results));
+    for (Lane = 0; Lane < Count; Lane++) {
+        CHECK(Results[Lane] == Expected[Lane]);
+        CHECK(PhTelemetryResolveContainingFunction64(Index, Pcs[Lane]) ==
+              Expected[Lane]);
+    }
+    return 0;
+}
+
+static
+int
+TestSpans(
+    void
+    )
+{
+    PPH_TELEMETRY_INDEX Index;
+    PH_TELEMETRY_SYMBOLS Symbols = {0};
+    uint64_t Last = UINT64_MAX - 7;
+    uint32_t First = 0x1000;
+    uint32_t Only = 0;
+    uint32_t Sizes[] = { 0x40000, 8, 16 };
+    uint64_t Narrow[PH_TEST_LANES];
+    uint32_t NarrowHits[PH_TEST_LANES];
+    uint32_t Lane;
+    const uint64_t Keys[] = { 0x1000, 0x2100, 0x30002 };
+    const uint64_t Pcs[] = {
+        0x2000, 0x2107, 0x2108, 0x20000, 0x30000, 0x30002, 0x30012,
+        0x40fff, 0x41000, 0x41001
+    };
+    const uint32_t Hits[] = { 0, 1, 0, 0, 0, 2, 0, 0, 0, UINT32_MAX };
+    uint32_t Result;
+
+    Symbols.NumberOfFunctions = 1;
+    CHECK(!PhTelemetryCreateIndex64(&Last, &Symbols, &Index));
+    CHECK(!PhTelemetryResolveContainingBatch64(Index, NULL, 0, NULL));
+    CHECK(PhTelemetryResolveContainingBatch64(NULL, NULL, 0, NULL) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(PhTelemetryResolveContainingBatch64(Index, NULL, 1, &Result) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(PhTelemetryResolveContainingBatch64(Index, &Last, 1, NULL) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    Last = UINT64_MAX;
+    CHECK(!CheckContaining(Index, &Last, &Only, 1));
+    CHECK(!PhTelemetryLookupBatch64(Index, &Last, 1, &Result));
+    CHECK(Result == PH_TELEMETRY_INVALID_ORDINAL);
+    PhTelemetryCloseIndex(Index);
+
+    //
+    // A single range covers exactly 64 pages. Mix high bits into some
+    // page numbers that would otherwise match after narrowing.
+    //
+
+    for (Lane = 0; Lane < PH_TEST_LANES; Lane++) {
+        Narrow[Lane] = (Lane % 66) * 4096 + 4095;
+        if (Lane % 3 == 1) {
+            Narrow[Lane] += UINT64_C(1) << 44;
+        }
+        NarrowHits[Lane] = Narrow[Lane] >= First && Narrow[Lane] < 0x41000 ?
+                           0 : UINT32_MAX;
+    }
+    Symbols.ByteSizes = Sizes;
+    CHECK(!PhTelemetryCreateIndex32(&First, &Symbols, &Index));
+    CHECK(!CheckContaining(Index, Narrow, NarrowHits, PH_TEST_LANES));
+    CHECK(!PhTelemetryLookupBatch32(Index, &First, 1, &Result));
+    CHECK(Result == 0);
+    PhTelemetryCloseIndex(Index);
+
+    // One extra byte spans 65 pages. Probe empty and occupied pages.
+    Sizes[0]++;
+    Symbols.NumberOfFunctions = 3;
+    CHECK(!PhTelemetryCreateIndex64(Keys, &Symbols, &Index));
+    CHECK(!CheckContaining(Index, Pcs, Hits, 10));
+    PhTelemetryCloseIndex(Index);
+    return 0;
+}
+
 static
 int
 TestIndex(
@@ -46,6 +138,15 @@ TestIndex(
     uint64_t Keys[] = { 0, 0x1fffc, 0x20002, UINT64_MAX };
     uint32_t Sizes[] = { 8, 8192, 16, 1 };
     uint64_t Query[] = { UINT64_MAX, 0, 0x1fffc, 0x20001, 0x20002 };
+    const uint64_t Narrow[] = {
+        0, 16, 17, 0x10001, UINT64_C(0x100000000), UINT64_MAX
+    };
+    const uint32_t NarrowHits[] = { 0, 1, UINT32_MAX, 2, 3, UINT32_MAX };
+    const uint64_t Pcs[] = {
+        0x1fffb, 0x20000, 0x20002, 0x20011, 0x20012, 0x21000, 0x21ffb,
+        0x21ffc, UINT64_MAX
+    };
+    const uint32_t Hits[] = { UINT32_MAX, 1, 2, 2, 1, 1, 1, UINT32_MAX, 3 };
     uint32_t Results[5];
     uint32_t Hit;
     uint32_t Lane;
@@ -59,6 +160,7 @@ TestIndex(
     }
     CHECK(!PhTelemetryLookupBatch64(Index, Query, 5, Results));
     CHECK(Results[0] == UINT32_MAX && Results[1] == 0);
+    CHECK(!CheckContaining(Index, Narrow, NarrowHits, 6));
     PhTelemetryCloseIndex(Index);
 
     Symbols.ByteSizes = Sizes;
@@ -73,12 +175,7 @@ TestIndex(
     CHECK(!PhTelemetryLookupBatch64(Index, Query, 5, Results));
     CHECK(Results[0] == 3 && Results[1] == 0 && Results[2] == 1);
     CHECK(Results[3] == UINT32_MAX && Results[4] == 2);
-    CHECK(PhTelemetryResolveContainingFunction64(Index, 0x20000) == 1);
-    CHECK(PhTelemetryResolveContainingFunction64(Index, 0x20002) == 2);
-    CHECK(PhTelemetryResolveContainingFunction64(Index, 0x20012) == 1);
-    CHECK(PhTelemetryResolveContainingFunction64(Index, 0x21ffc) ==
-          PH_TELEMETRY_INVALID_ORDINAL);
-    CHECK(PhTelemetryResolveContainingFunction64(Index, UINT64_MAX) == 3);
+    CHECK(!CheckContaining(Index, Pcs, Hits, 9));
     PhTelemetryCloseIndex(Index);
 
     Keys[0] = 1;
@@ -103,6 +200,139 @@ TestIndex(
     CHECK(PhTelemetryCreateIndex64(Keys, &Symbols, &Index) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
     CHECK(!Index);
+    return 0;
+}
+
+#define PH_TEST_MODULES 600
+#define PH_TEST_FUNCTIONS (8 * PH_TEST_MODULES)
+
+typedef struct _PH_TEST_READER {
+    PCPH_TELEMETRY_INDEX Index;
+    const uint64_t *Keys;
+    uint32_t Seed;
+    int Failed;
+} PH_TEST_READER, *PPH_TEST_READER;
+
+static
+uint32_t
+NextRandom(
+    _Inout_ uint32_t *State
+    )
+{
+    *State ^= *State << 13;
+    *State ^= *State >> 17;
+    *State ^= *State << 5;
+    return *State;
+}
+
+//
+// Each 64-byte slot contains 48 bytes of code and 16 bytes of padding.
+// Check four independent streams of 64 x 513 PCs against that layout.
+//
+
+static
+#ifdef _WIN32
+DWORD
+WINAPI
+#else
+void *
+#endif
+ReadRanges(
+    _Inout_ void *Argument
+    )
+{
+    PPH_TEST_READER Reader = Argument;
+    uint64_t Pcs[PH_TEST_LANES];
+    uint32_t Expected[PH_TEST_LANES];
+    uint32_t Batch;
+    uint32_t Lane;
+    uint32_t Ordinal;
+    uint32_t Offset;
+
+    for (Batch = 0; Batch < 64; Batch++) {
+        for (Lane = 0; Lane < PH_TEST_LANES; Lane++) {
+            Ordinal = NextRandom(&Reader->Seed) % PH_TEST_FUNCTIONS;
+            Offset = NextRandom(&Reader->Seed) % 64;
+            Pcs[Lane] = Reader->Keys[Ordinal] + Offset;
+            Expected[Lane] = Offset < 48 ? Ordinal : UINT32_MAX;
+        }
+        if (CheckContaining(Reader->Index, Pcs, Expected, PH_TEST_LANES)) {
+            Reader->Failed = 1;
+            break;
+        }
+    }
+    return 0;
+}
+
+static
+int
+TestReaders(
+    void
+    )
+{
+#ifdef _WIN32
+    HANDLE Threads[4];
+#else
+    pthread_t Threads[4];
+#endif
+    PH_TEST_READER Readers[4] = {0};
+    PH_TELEMETRY_SYMBOLS Symbols = {0};
+    PPH_TELEMETRY_INDEX Index;
+    uint64_t Keys[PH_TEST_FUNCTIONS];
+    uint32_t Sizes[PH_TEST_FUNCTIONS];
+    uint32_t Modules[PH_TEST_FUNCTIONS];
+    uint32_t Seed = 42;
+    uint32_t Started;
+    int Failed = 0;
+    uint32_t Module;
+    uint32_t Lane;
+    uint32_t Ordinal;
+    uint64_t Base;
+
+    // Randomize each image within a separate 64 GiB region.
+    for (Module = 0; Module < PH_TEST_MODULES; Module++) {
+        Base = ((uint64_t)(Module + 1) << 36) +
+               ((uint64_t)(NextRandom(&Seed) % 0xfffff) << 16);
+        for (Lane = 0; Lane < 8; Lane++) {
+            Ordinal = 8 * Module + Lane;
+            Modules[Ordinal] = Module;
+            Keys[Ordinal] = Base + 0xfff0 + Lane * 64;
+            Sizes[Ordinal] = 48;
+        }
+    }
+    Symbols.NumberOfFunctions = PH_TEST_FUNCTIONS;
+    Symbols.NumberOfModules = PH_TEST_MODULES;
+    Symbols.ModuleIndices = Modules;
+    Symbols.ByteSizes = Sizes;
+    CHECK(!PhTelemetryCreateIndex64(Keys, &Symbols, &Index));
+    for (Lane = 0; Lane < 4; Lane++) {
+        Readers[Lane].Index = Index;
+        Readers[Lane].Keys = Keys;
+        Readers[Lane].Seed = Lane + 1;
+#ifdef _WIN32
+        Threads[Lane] = CreateThread(NULL, 0, ReadRanges, &Readers[Lane],
+                                     0, NULL);
+        if (!Threads[Lane]) {
+            break;
+        }
+#else
+        if (pthread_create(&Threads[Lane], NULL, ReadRanges, &Readers[Lane])) {
+            break;
+        }
+#endif
+    }
+    Started = Lane;
+    for (Lane = 0; Lane < Started; Lane++) {
+#ifdef _WIN32
+        CHECK(WaitForSingleObject(Threads[Lane], INFINITE) == WAIT_OBJECT_0);
+        CHECK(CloseHandle(Threads[Lane]));
+#else
+        CHECK(!pthread_join(Threads[Lane], NULL));
+#endif
+        Failed |= Readers[Lane].Failed;
+    }
+    PhTelemetryCloseIndex(Index);
+    CHECK(Started == 4 && !Failed);
     return 0;
 }
 
@@ -255,6 +485,8 @@ main(
     const char *Names[] = { "first", "second", "third", "fourth" };
 
     CHECK(!TestIndex());
+    CHECK(!TestSpans());
+    CHECK(!TestReaders());
     Symbols.NumberOfFunctions = 4;
     Symbols.ByteSizes = Sizes;
     Symbols.Symbols = Names;

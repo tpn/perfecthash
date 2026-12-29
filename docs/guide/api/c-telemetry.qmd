@@ -4,7 +4,8 @@
 
 | Capability | Primary calls | Target | Supported OSes |
 |:---|:---|:---|:---|
-| Map function entry VAs to ordinals `0..N-1` (with Build-ID `.phtbl` cache) and resolve interior PCs | [`PhTelemetryCreateIndex64`](#sec-telemetry-index-create), [`PhTelemetryOpenOrCreateCachedIndex64`](#sec-telemetry-index-create), [`PhTelemetryLookupBatch64`](#sec-telemetry-index-lookup), [`PhTelemetryResolveContainingFunction64`](#sec-telemetry-index-lookup) | `PerfectHash::PhTelemetry` (`PerfectHashTelemetry`) | Linux, Windows, macOS |
+| Map function entry VAs to ordinals `0..N-1` (with Build-ID `.phtbl` cache) | [`PhTelemetryCreateIndex64`](#sec-telemetry-index-create), [`PhTelemetryOpenOrCreateCachedIndex64`](#sec-telemetry-index-create), [`PhTelemetryLookupBatch64`](#sec-telemetry-index-lookup) | `PerfectHash::PhTelemetry` (`PerfectHashTelemetry`) | Linux, Windows, macOS |
+| Resolve one or many sampled PCs to containing functions | [`PhTelemetryResolveContainingFunction64`](#sec-telemetry-index-lookup), [`PhTelemetryResolveContainingBatch64`](#sec-telemetry-containing-batch) | `PerfectHash::PhTelemetry` (`PerfectHashTelemetry`) | Linux, Windows, macOS |
 | Collect concurrent per-thread VA streams into $N$-buffered epochs and rank 60-epoch EMA spikes | [`PhTelemetrySessionCreate`](#sec-telemetry-session-create), [`PhTelemetrySessionPushBatch64`](#sec-telemetry-session-push), [`PhTelemetrySessionRotateEpoch`](#sec-telemetry-session-rotate), [`PhTelemetrySessionPollEpoch`](#sec-telemetry-session-poll), [`PhTelemetryGetEpochTopSpikes`](#sec-telemetry-session-spikes) | `PerfectHash::PhTelemetry` | Cross-platform (POSIX & Win64) |
 | Read and write `.phscope` v1 binary trace files (`DENSE_U32` or `SPARSE_ORD_COUNT_U32`) | [`PhTelemetryWriteScopeFile`](#sec-telemetry-scope-io), [`PhTelemetrySessionWriteScopeFile`](#sec-telemetry-session-write), [`PhTelemetryReadScopeFile`](#sec-telemetry-scope-io), [`PhTelemetryCloseScopeFile`](#sec-telemetry-scope-io) | `PerfectHashTelemetry` | All desktop targets |
 | Decode x64 prologues, check hotpatch pre-pads, and relocate RIP-relative or branch prefixes | [`PhTelemetryPlanX64PrologueHook`](#sec-telemetry-x64-planner) | `PerfectHash::PhTelemetry` | Linux, Windows, macOS |
@@ -394,10 +395,84 @@ PhTelemetryResolveContainingFunction64(
 ```
 
 - `PhTelemetryLookupBatch64` and `PhTelemetryLookupBatch32` probe the `CompactPilot` table, translate each candidate slot through `SlotToOrdinal[Slot]`, and verify `Functions[Ordinal].EntryVa == Vas[i]` on every lane. Non-entry or unknown addresses receive `PH_TELEMETRY_INVALID_ORDINAL` (`UINT32_MAX`). `Count == 0` succeeds immediately.
-- `PhTelemetryResolveContainingFunction64` maps an interior instruction pointer (such as a PMU cycle sample or LBR branch source) to the enclosing function ordinal in `[EntryVa, EntryVa + ByteSize)` by narrowing via a `64 KiB` (`Pc >> 16`) page-prefix directory and walking `PrefixEnd` bounds so inner nested or overlapping symbols resolve accurately. Returns `PH_TELEMETRY_INVALID_ORDINAL` on a miss or `NULL` `Index`.
-- All three lookup calls are read-only and lock-free across any number of concurrent threads.
+- `PhTelemetryResolveContainingFunction64` returns the ordinal of the last entry at or below `Pc` whose byte range still covers it. A miss or a null `Index` returns `PH_TELEMETRY_INVALID_ORDINAL`.
 
-### `.phtbl` Build-ID cache verification and 64 KiB containment directory {#sec-telemetry-phtbl}
+### Resolve a batch of interior PCs {#sec-telemetry-containing-batch}
+
+Use `PhTelemetryResolveContainingBatch64` for instruction pointers from samples, branch records or stack frames. Each lane has the same result as a scalar lookup. An inner symbol wins while it covers the PC. The enclosing function becomes visible again at the first byte beyond that symbol.
+
+```c
+PH_TELEMETRY_API
+int32_t
+PhTelemetryResolveContainingBatch64(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_reads_(Count) const uint64_t *Pcs,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Ordinals
+    );
+```
+
+| Parameter | Type | Direction and extent | Null | Effect |
+|:---|:---|:---|:---|:---|
+| `Index` | `PCPH_TELEMETRY_INDEX` | In, one live handle | No | Reads the index created with 32-bit or 64-bit entries. |
+| `Pcs` | `const uint64_t *` | In, `Count` elements | Only for zero count | Supplies PCs in the same address space as the entries, in any order. |
+| `Count` | `size_t` | In, one value | N/A | Number of PCs to resolve. |
+| `Ordinals` | `uint32_t *` | Out, `Count` elements | Only for zero count | Receives one ordinal per input, in order, including duplicates. Gaps and unknown addresses receive `PH_TELEMETRY_INVALID_ORDINAL`. |
+
+: Batch containment parameters. {#tbl-telemetry-containing-batch}
+
+`PH_TELEMETRY_SUCCESS` (0) means all `Count` outputs are initialized, including misses. A zero count succeeds with a valid index. A null index or a null array with a nonzero count returns `PH_TELEMETRY_INVALID_ARGUMENT` (-1) before writing any results. Callers own the arrays. Concurrent readers can share an immutable index with separate output buffers. Finish all lookups before closing the index.
+
+In this [boundary test](https://github.com/tpn/perfecthash/blob/main/tests/PhTelemetry/Test.c), the outer function crosses a page boundary and ends at `0x21ffb`. The last PC falls in a gap.
+
+::: {.panel-tabset}
+
+### C
+
+```c
+#include <PerfectHash/PhTelemetry.h>
+
+int
+main(
+    void
+    )
+{
+    const uint64_t Entries[] = { 0x1fffc, 0x20002 };
+    const uint32_t Sizes[] = { 8192, 16 };
+    const uint64_t Pcs[] = { 0x20000, 0x20002, 0x20012, 0x21ffc };
+    PH_TELEMETRY_SYMBOLS Symbols = {0};
+    PPH_TELEMETRY_INDEX Index;
+    uint32_t Ordinals[4];
+    int32_t Status;
+
+    Symbols.NumberOfFunctions = 2;
+    Symbols.ByteSizes = Sizes;
+    Status = PhTelemetryCreateIndex64(Entries, &Symbols, &Index);
+    if (Status) {
+        return 1;
+    }
+    Status = PhTelemetryResolveContainingBatch64(Index, Pcs, 4, Ordinals);
+    PhTelemetryCloseIndex(Index);
+    return Status || Ordinals[0] != 0 || Ordinals[1] != 1 ||
+           Ordinals[2] != 0 || Ordinals[3] != PH_TELEMETRY_INVALID_ORDINAL;
+}
+```
+
+### Python
+
+```python
+from perfecthash._telemetry import INVALID_ORDINAL, TelemetryIndex
+
+pcs = [0x20000, 0x20002, 0x20012, 0x21FFC]
+with TelemetryIndex([0x1FFFC, 0x20002], byte_sizes=[8192, 16]) as index:
+    assert index.resolve_containing_batch(pcs) == [0, 1, 0, INVALID_ORDINAL]
+```
+
+:::
+
+The Python method accepts an iterable and returns a list. With an older shared library that lacks the batch symbol, it calls the scalar resolver for each PC. Scope capture groups repeated PCs and submits all distinct exact misses in one batch per window.
+
+### `.phtbl` Build-ID cache and 4 KiB containment directory {#sec-telemetry-phtbl}
 
 When `PhTelemetryOpenOrCreateCachedIndex64` receives a `BuildId` and `CacheDir`, it hashes `BuildId` with 64-bit FNV-1a (`offset_basis = 14695981039346656037`, `prime = 1099511628211`) to form `<CacheDir>/<16-hex>.phtbl`. Each cache image stores a `PHTABLE1` header containing the `BuildId` digest, an FNV-1a-64 digest over the entire `EntryVas` key array, a `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, the packed `CompactPilot` pilot/remap payload, and an overall FNV-1a-64 checksum. On load, `PhTelemetry` verifies:
 
@@ -406,7 +481,13 @@ When `PhTelemetryOpenOrCreateCachedIndex64` receives a `BuildId` and `CacheDir`,
 
 If any check fails (for example, after a corrupted cache write or key-set change under a reused tag), `PhTelemetry` discards the cached table, solves a fresh `CompactPilot` table in memory, and atomically overwrites `<hash>.phtbl` via a temporary sibling file.
 
-To keep interior instruction-pointer resolution fast on binaries with hundreds of thousands of symbols without storing one lookup entry per byte of code, `Index.c` partitions sorted functions by upper `64 KiB` virtual page prefix (`EntryVa >> 16`) and maintains a monotonic `PrefixEnd[Ordinal] = max(PrefixEnd[Ordinal - 1], EntryVa + ByteSize - 1)` array. `PhTelemetryResolveContainingFunction64` runs two tiny binary searches (first over distinct `64 KiB` page prefixes, then within that prefix's `[First, Limit)` ordinal span) before walking backward only while `PrefixEnd >= Pc`, handling functions that straddle `64 KiB` boundaries as well as nested inner assembly labels inside an outer routine's `[EntryVa, EntryVa + ByteSize)` range.
+The cache stores the exact entry table. Even on a cache hit, `Index.c` rebuilds the containment directory from the current sizes. It indexes occupied 4 KiB pages (`Pc >> 12`) with `CompactPilot` and its default SplitMix64 mixer. The batch path processes up to 256 PCs at a time using RawDogJit deep prefetch where available. A 32-bit index uses 32-bit page keys. Checking the full page number prevents a high PC from aliasing a low page.
+
+1. A perfect hash probe selects a candidate through `PageSlotToIndex[Slot]`. The stored `Page` must match. A singleton uses a direct comparison. If the optional hash buffers or page solve are unavailable, lookup searches the sorted 4 KiB directory.
+2. `[First, Limit)` covers the entries that start on the page. There are at most 4096 distinct offsets. Lookup narrows dense slices to at most 16 candidates and compares their offsets together.
+3. Before the first entry, or on a page with no starts, lookup uses `Carry`. This is the preceding ordinal if its inclusive prefix maximum `PrefixEnd` reaches the page, or `UINT32_MAX` otherwise. An expired candidate links to the nearest earlier symbol with a later end. Checking the actual extent at each step rejects padding and preserves overlaps, including at `UINT64_MAX`.
+
+Each function contributes at most 64 pages, keeping space linear in the number of functions. For ordinary ranges the page probe takes constant time and an absent page rejects immediately. If any function touches more than 64 pages, the directory records only its start page and sets `HasLargeSpans`. Only then can a page miss trigger the 64 KiB predecessor search. Overlap checks depend on nesting depth.
 
 ## Concurrent sessions and $N$-buffered epochs {#sec-telemetry-session}
 
@@ -711,7 +792,7 @@ PhTelemetryStopLinuxPerfCapture(
 ```
 
 - `PhTelemetryStartLinuxPerfCapture` opens user-space `PERF_COUNT_HW_CPU_CYCLES` rings (`exclude_kernel = 1`, `exclude_hv = 1`), negotiating `PERF_SAMPLE_BRANCH_ANY_CALL`, `PERF_SAMPLE_BRANCH_ANY`, and IP-only sampling in order. `Pid == 0` samples the calling thread; `Inherit == 1` allocates one `64`-page ring per online CPU so inherited child tasks can be `mmap`-polled, whereas `Inherit == 0` opens a single ring for the target thread (`Inherit > 1` returns `PH_TELEMETRY_INVALID_ARGUMENT`). `*Flags` receives `PH_SCOPE_FLAG_LBR_SAMPLED` or `PH_SCOPE_FLAG_PMU_IP_SAMPLED` (also ORed into `Session`).
-- `PhTelemetryPollLinuxPerfCapture` drains available ring samples, resolves targets against `Session`'s index (exact entry match first, then `PhTelemetryResolveContainingFunction64`), pushes canonical entry VAs into `Session`, and writes resolved hit count to `*Events` (unresolved PCs and lost kernel records are not counted in `*Events`). Serialize `Poll` and `Stop` calls on one `Capture`, and call `PhTelemetryStopLinuxPerfCapture` before closing `Session`.
+- `PhTelemetryPollLinuxPerfCapture` drains available ring samples, resolves targets against `Session`'s index (exact entry match first, then `PhTelemetryResolveContainingBatch64` for missed targets), pushes canonical entry VAs into `Session`, and writes resolved hit count to `*Events` (unresolved PCs and lost kernel records are not counted in `*Events`). Serialize `Poll` and `Stop` calls on one `Capture`, and call `PhTelemetryStopLinuxPerfCapture` before closing `Session`.
 
 ### Parallel `PERFILE2` `perf.data` ingestion {#sec-telemetry-perf-ingest}
 

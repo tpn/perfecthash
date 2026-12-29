@@ -287,6 +287,10 @@ PhFlushBatch(
     const PH_TELEMETRY_INDEX *Index = Worker->Input->Index;
     PH_TELEMETRY_EDGE Edge;
     uint32_t Ordinals[PH_PERF_BATCH];
+    uint64_t Pcs[2 * PH_PERF_BATCH];
+    uint32_t Resolved[2 * PH_PERF_BATCH];
+    size_t Pending = 0;
+    size_t Lane = 0;
     uint32_t *New;
     uint32_t Dst;
     uint32_t Src;
@@ -302,14 +306,37 @@ PhFlushBatch(
     if (Result) {
         return Result;
     }
+
+    //
+    // Only file ingestion sets Flags for mapped branch sources. Pack
+    // these and missed targets in sample order. Consume both results
+    // even when the destination falls in padding.
+    //
+
+    for (Slot = 0; Slot < Worker->Used; Slot++) {
+        if (Ordinals[Slot] == PH_TELEMETRY_INVALID_ORDINAL) {
+            Pcs[Pending++] = Worker->Targets[Slot];
+        }
+        if (Worker->Flags[Slot]) {
+            Pcs[Pending++] = Worker->Sources[Slot];
+        }
+    }
+    if (Pending) {
+        Result = PhTelemetryResolveContainingBatch64(Index, Pcs, Pending,
+                                                      Resolved);
+        if (Result) {
+            return Result;
+        }
+    }
     for (Slot = 0; Slot < Worker->Used; Slot++) {
         Dst = Ordinals[Slot];
         if (Dst == PH_TELEMETRY_INVALID_ORDINAL) {
-            Dst = PhTelemetryResolveContainingFunction64(
-                Index, Worker->Targets[Slot]);
-            if (Dst == PH_TELEMETRY_INVALID_ORDINAL) {
-                continue;
-            }
+            Dst = Resolved[Lane++];
+        }
+        Src = Worker->Flags[Slot] ? Resolved[Lane++] :
+                                    PH_TELEMETRY_INVALID_ORDINAL;
+        if (Dst == PH_TELEMETRY_INVALID_ORDINAL) {
+            continue;
         }
         if (Worker->Session) {
             Worker->Targets[Count++] = Index->Functions[Dst].EntryVa;
@@ -328,11 +355,6 @@ PhFlushBatch(
         }
         Worker->Ordinals[Worker->EventCount++] = Dst;
         Worker->Samples[Slot]->Hits++;
-        if (!Worker->Flags[Slot]) {
-            continue;
-        }
-        Src = PhTelemetryResolveContainingFunction64(Index,
-                                                     Worker->Sources[Slot]);
         if (Src == PH_TELEMETRY_INVALID_ORDINAL) {
             continue;
         }

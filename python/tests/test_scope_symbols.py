@@ -10,11 +10,17 @@ import struct
 import sys
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from perfecthash._telemetry import find_telemetry_library_path
+from perfecthash._telemetry import (
+    INVALID_ORDINAL,
+    TelemetryIndex,
+    find_telemetry_library_path,
+)
 from perfecthash.scope import _pe as pe
+from perfecthash.scope import capture
 from perfecthash.scope.symbols import Mapping, discover, extract, resolve
 
 
@@ -237,6 +243,23 @@ def test_elf_unwind_fills_only_missing_symbol_size(
     )
 
 
+def test_capture_batches_distinct_misses(tmp_path: Path) -> None:
+    a, b = _pe(tmp_path / "a.dll"), _pe(tmp_path / "b.dll")
+    table = resolve((Mapping(a, 0x10000), Mapping(b, 0x20000)))
+    index = Mock(spec=TelemetryIndex)
+    miss = INVALID_ORDINAL
+    index.lookup_batch.return_value = (miss, 0, miss, miss, miss)
+    index.resolve_containing_batch.return_value = [0, miss, 4, 1]
+    # Repeated interior, exact entry, padding, removed module, unmapped, interior.
+    pcs = (0x11001, 0x11001, 0x11000, 0x11024, 0x21003, 0, 0x11031)
+    window = capture.Window(0, 10, pcs, frozenset({0x20000}))
+    assert capture._resolve(table, index, window) == {0: 3, 1: 1}
+    index.resolve_containing_batch.assert_called_once_with(
+        [table.normalize(pc) for pc in (0x11001, 0x11024, 0x21003, 0x11031)]
+    )
+    index.resolve_containing_function.assert_not_called()
+
+
 def test_aslr_stable_ordinals_and_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -253,6 +276,8 @@ def test_aslr_stable_ordinals_and_cache(
             assert not cold.cache_hit and warm.cache_hit
             assert warm.lookup_batch(keys) == tuple(range(len(keys)))
             assert warm.resolve_containing_function(two.normalize(0x31002)) == 4
+            window = capture.Window(0, 10, (0x31002, 0x41000, 0x31002, 0x31024))
+            assert capture._resolve(two, warm, window) == {0: 1, 4: 2}
         assert len(list(tmp_path.glob("*.phtbl"))) == 1
 
 

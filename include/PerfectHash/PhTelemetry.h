@@ -265,6 +265,21 @@ PhTelemetryResolveContainingFunction64(
     );
 
 //
+// Resolve each PC to the latest entry whose range contains it, or
+// PH_TELEMETRY_INVALID_ORDINAL. Both arrays may be NULL for Count zero.
+// Concurrent readers may share Index until PhTelemetryCloseIndex.
+//
+
+PH_TELEMETRY_API
+int32_t
+PhTelemetryResolveContainingBatch64(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_reads_(Count) const uint64_t *Pcs,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Ordinals
+    );
+
+//
 // Sessions borrow Index. Producer calls may run concurrently with epoch
 // rotation. Each producing thread reserves a ring until session close.
 // Reuse worker threads for long captures. A rotation drains each producer
