@@ -9,11 +9,13 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
+from mmap import mmap
 from pathlib import Path
 from queue import SimpleQueue
-from threading import Event, Timer
+from threading import Barrier, Event, Timer
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -29,7 +31,7 @@ from perfecthash.scope.studio import LiveScopeTargetController
 from perfecthash.ui import CaptureConfigRequest, ScopeTargetController
 from perfecthash.ui.phscope_io import ScopeArtifact
 from perfecthash.ui.server import ScopeLiveServer
-from test_scope_symbols import _pe
+from test_scope_symbols import _elf, _pe
 from test_ui_livectrl import _api
 
 runner = CliRunner()
@@ -247,6 +249,298 @@ def test_identity_mismatch_cannot_add_hook_sites(
         images[:1], pdbs=forced, symbol_filter="*render*", hook=True
     )
     assert [(f.symbol, f.byte_size) for f in table.functions] == [("?Render@@", 16)]
+
+
+@pytest.mark.parametrize("forced", [False, True])
+def test_studio_reuses_symbols_across_captures(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch, forced: bool
+) -> None:
+    pid = os.getpid() + 1
+    app = images[0]
+    pdb = app.path.with_suffix(".pdb")
+    pdb.touch()
+    status = native.PDB_STATUS_FORCED if forced else native.PDB_STATUS_MATCHED
+    resolution = native.ModuleSymbolResolution(
+        status,
+        str(pdb),
+        (
+            native.ResolvedSymbol(0x1030, 40, "Render"),
+            native.ResolvedSymbol(0x1080, 20, "RenderOther"),
+        ),
+    )
+    lookup = Mock(return_value=resolution)
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+    monkeypatch.setattr(symbols, "snapshot", lambda pid: (app,))
+    monkeypatch.setattr(
+        capture, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    target = Mock()
+    target.snapshot.return_value = (app.start + 0x1000,)
+    monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
+    index = Mock()
+    index.lookup_batch.side_effect = lambda pcs: (0,) * len(pcs)
+    monkeypatch.setattr(
+        symbols.Symbols, "normalized_index", lambda self: nullcontext(index)
+    )
+    hook = Mock()
+    hook.poll.return_value = native.WinHookStatus(
+        0, 0, 1, 1, 0, (0,) * 8, 1, 1, 0, 10, 0, 1, 1, 0, 0, (1,)
+    )
+    monkeypatch.setattr(native, "start_win_live_hook_capture", Mock(return_value=hook))
+    controller = LiveScopeTargetController()
+    if forced:
+        associated = controller.associate_pdb(pid, str(app.path), str(pdb), force=True)
+        assert associated.pdb_status == "forced"
+    (summary,) = controller.list_modules(pid)
+    assert (summary.function_count, summary.named_function_count) == (5, 4)
+    sampled = [("Render", 40), ("RenderOther", 20)]
+    rendered = [("Render", 16)] if forced else sampled
+    with ScopeLiveServer(ScopeArtifact([], []), controller=controller) as server:
+
+        def record(request: CaptureConfigRequest) -> list[tuple[str, int]]:
+            assert controller.start_capture(request, server).active
+            assert not controller.stop_capture().active
+            assert controller.error is None
+            return [(f.symbol, f.byte_size) for f in server.artifact.functions]
+
+        assert record(CaptureConfigRequest(pid)) == [("Entry", 36), *rendered]
+        assert record(CaptureConfigRequest(pid, symbol_filter="*Render*")) == rendered
+        assert record(CaptureConfigRequest(pid, max_functions=1)) == [("Entry", 36)]
+        assert record(CaptureConfigRequest(pid, "pss")) == [
+            ("Entry", 36),
+            *sampled,
+            ("Leaf", 16),
+            ("", 16),
+        ]
+        assert (
+            record(CaptureConfigRequest(pid, "pss", symbol_filter="Render")) == sampled
+        )
+    assert isinstance(native.inspect_pe_debug_info, Mock)
+    native.inspect_pe_debug_info.assert_called_once_with(str(app.path))
+    lookup.assert_called_once_with(
+        str(app.path),
+        app.start,
+        pdb_path=str(pdb) if forced else None,
+        force_load=forced,
+    )
+
+
+def test_symbol_cache_freshness(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = images[0].path
+    pdb = app.with_suffix(".pdb")
+    monkeypatch.setattr(symbols, "snapshot", lambda pid: images[:1])
+    controller = LiveScopeTargetController()
+    matched = native.ModuleSymbolResolution(native.PDB_STATUS_MATCHED, str(pdb), ())
+    missing = native.ModuleSymbolResolution(native.PDB_STATUS_MISSING, "", ())
+    lookup = Mock(return_value=missing)
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+
+    def refresh(expected: str, calls: int) -> None:
+        assert controller.list_modules(42)[0].pdb_status == expected
+        assert lookup.call_count == calls
+
+    refresh("missing", 1)
+    pdb.touch()
+    lookup.return_value = replace(missing, pdb_status=native.PDB_STATUS_MISMATCH)
+    refresh("mismatch", 2)
+    lookup.return_value = matched
+    refresh("matched", 3)
+    refresh("matched", 3)
+    pdb.write_bytes(b"updated")
+    refresh("matched", 4)
+    renamed = app.rename(app.with_name("renamed.exe"))
+    assert controller.list_modules(42) == ()
+    renamed.rename(app)
+    stamp = app.stat().st_mtime_ns + 2_000_000_000
+    os.utime(app, ns=(stamp, stamp))
+    refresh("matched", 5)
+    monkeypatch.setenv("PERFECTHASH_SYMBOL_PATH", str(app.parent))
+    refresh("matched", 6)
+    monkeypatch.setenv("_NT_SYMBOL_PATH", str(app.parent))
+    refresh("matched", 7)
+    moved = pdb.rename(pdb.with_name("moved.pdb"))
+    lookup.return_value = missing
+    refresh("missing", 8)
+    moved.rename(pdb)
+    lookup.return_value = matched
+    refresh("matched", 9)
+    pdb.unlink()
+    lookup.return_value = missing
+    refresh("missing", 10)
+
+
+def test_symbol_cache_automatic_pdb_search(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = symbols.SymbolCache()
+    adjacent = images[0].path.with_suffix(".pdb")
+    preferred = adjacent.parent / "preferred" / adjacent.name
+    preferred.parent.mkdir()
+    fallback = adjacent.parent / "symbols" / adjacent.name
+    fallback.parent.mkdir()
+    fallback.touch()
+    monkeypatch.setenv("PERFECTHASH_SYMBOL_PATH", str(preferred.parent))
+    monkeypatch.setenv("_NT_SYMBOL_PATH", str(fallback.parent))
+    lookup = Mock(
+        return_value=native.ModuleSymbolResolution(
+            native.PDB_STATUS_MATCHED, str(fallback), ()
+        )
+    )
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+
+    def refresh() -> str:
+        return symbols.list_modules(images[:1], cache=cache)[0].resolved_pdb_path
+
+    assert refresh() == str(fallback)
+    preferred.touch()
+    lookup.return_value = replace(lookup.return_value, resolved_pdb_path=str(preferred))
+    assert refresh() == str(preferred)
+    adjacent.touch()
+    lookup.return_value = replace(lookup.return_value, resolved_pdb_path=str(adjacent))
+    assert refresh() == str(adjacent)
+    assert refresh() == str(adjacent)
+    assert lookup.call_count == 3
+    # A same-size replacement may preserve the original timestamp.
+    replacement = adjacent.with_suffix(".new")
+    shutil.copy2(adjacent, replacement)
+    replacement.replace(adjacent)
+    assert refresh() == str(adjacent)
+    assert lookup.call_count == 4
+
+    # If the file changes during resolution, the next refresh must retry.
+    adjacent.write_bytes(b"before")
+
+    def rebuild(*args: object, **kwargs: object) -> native.ModuleSymbolResolution:
+        adjacent.write_bytes(b"after")
+        return native.ModuleSymbolResolution(
+            native.PDB_STATUS_MATCHED, str(adjacent), ()
+        )
+
+    lookup.side_effect = rebuild
+    assert refresh() == str(adjacent)
+    lookup.side_effect = None
+    assert refresh() == str(adjacent)
+    assert lookup.call_count == 6
+
+
+def test_symbol_cache_retries_inspection(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdb = images[0].path.with_suffix(".pdb")
+    pdb.touch()
+    assert isinstance(native.inspect_pe_debug_info, Mock)
+    info = native.inspect_pe_debug_info.return_value
+    native.inspect_pe_debug_info.side_effect = [OSError, info]
+    lookup = Mock(
+        return_value=native.ModuleSymbolResolution(
+            native.PDB_STATUS_MATCHED, str(pdb), ()
+        )
+    )
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+    cache = symbols.SymbolCache()
+    assert not symbols.list_modules(images[:1], cache=cache)[0].codeview_guid
+    for _ in range(2):
+        assert (
+            symbols.list_modules(images[:1], cache=cache)[0].codeview_guid
+            == info.codeview_guid
+        )
+    assert lookup.call_count == 2
+
+
+def test_symbol_cache_pdb_keys(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = images[0]
+    pdb = app.path.with_suffix(".pdb")
+    pdb.touch()
+    monkeypatch.chdir(pdb.parent)
+    matched = native.ModuleSymbolResolution(native.PDB_STATUS_MATCHED, str(pdb), ())
+    lookup = Mock(return_value=matched)
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+    cache = symbols.SymbolCache()
+
+    def resolve(path: str, force: bool = False) -> None:
+        pdbs = {symbols.norm_path(app.path): (path, force)}
+        symbols.resolve((app,), pdbs=pdbs, cache=cache)
+
+    symbols.list_modules((app,), cache=cache)
+    resolve(pdb.name)
+    lookup.assert_called_with(
+        str(app.path), app.start, pdb_path=pdb.name, force_load=False
+    )
+    resolve(str(pdb))
+    assert lookup.call_count == 2
+    resolve(pdb.name, force=True)
+    assert lookup.call_count == 3
+    inspect = Mock(wraps=native.inspect_pe_debug_info)
+    monkeypatch.setattr(native, "inspect_pe_debug_info", inspect)
+    resolve(pdb.name)
+    inspect.assert_called_once()
+    other = Mock(return_value=matched)
+    monkeypatch.setattr(native, "resolve_module_symbols_win", other)
+    resolve(pdb.name)
+    other.assert_called_once()
+
+
+def test_symbol_cache_lru_and_elf_relocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = symbols.SymbolCache(max_entries=2)
+    a, b, c = (
+        symbols.Mapping(_elf(tmp_path / name, stripped=False), 0x70000000)
+        for name in ("a", "b", "c")
+    )
+    relocated = replace(a, start=0x71000000)
+    copies = (relocated, replace(a, start=0x72000000, offset=1), a)
+    expected = symbols.resolve(copies)
+    mapped = Mock(wraps=mmap)
+    monkeypatch.setattr(symbols, "mmap", mapped)
+    assert symbols.list_modules((a,), cache=cache)[0].pdb_status == "dwarf"
+    symbols.resolve((b,), cache=cache)
+    result = symbols.resolve(copies, cache=cache)
+    assert result == expected
+    assert [m.base_va for m in result.modules] == [a.start, relocated.start]
+    assert result.functions[2].entry_va == relocated.start + 0x100
+    assert mapped.call_count == 2
+    symbols.resolve((c,), cache=cache)
+    symbols.resolve((a,), cache=cache)
+    assert mapped.call_count == 3
+    symbols.resolve((b,), cache=cache)
+    assert mapped.call_count == 4
+
+
+def test_symbol_cache_parallel_resolution(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = symbols.SymbolCache(max_entries=2)
+    pdb = images[0].path.with_suffix(".pdb")
+    pdb.touch()
+    resolution = native.ModuleSymbolResolution(native.PDB_STATUS_MATCHED, str(pdb), ())
+    barrier = Barrier(2, timeout=10)
+
+    def lookup(*args: object, **kwargs: object) -> native.ModuleSymbolResolution:
+        # Both module workers must enter the resolver without the cache lock.
+        assert not barrier.broken, "unexpected native reload"
+        barrier.wait()
+        return resolution
+
+    monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
+    expected = symbols.resolve(images, workers=2, hook=True)
+    symbols.list_modules(images, workers=2, cache=cache)
+    barrier.abort()  # A reload during any of the warm reads would fail.
+    assert symbols.resolve(images, hook=True, cache=cache) == expected
+
+    def check(i: int) -> None:
+        image = replace(images[i % 2], start=0x140000000 + i * 0x10000)
+        table = symbols.resolve((image,), hook=bool(i % 3), cache=cache)
+        assert table.modules[0].base_va == image.start
+        assert table.functions[0].entry_va == image.start + 0x1000
+        assert len(table.functions) == (2 if i % 3 else 4)
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(check, range(64)))
 
 
 def test_live_hook_controller(

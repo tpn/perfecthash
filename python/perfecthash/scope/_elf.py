@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 from collections.abc import Iterator
+from dataclasses import dataclass
 from mmap import PAGESIZE, mmap
 from pathlib import Path
 
@@ -65,6 +66,23 @@ def _frames(
         yield entry, int(match[2], 16) - entry
 
 
+@dataclass(frozen=True, slots=True)
+class ElfLayout:
+    """Executable segments needed to rebase a parsed image."""
+
+    base: int
+    code: tuple[tuple[int, int, int], ...]
+
+    def load_base(self, start: int, offset: int) -> int | None:
+        # A map gives the file offset of a page, not its link-time VA.
+        # Match starts only. An isolated executable remap of a page from
+        # the middle of a segment does not imply a second loaded image.
+        for file_offset, va, _ in self.code:
+            if (file_offset & -PAGESIZE) == offset:
+                return start - va + file_offset - offset + self.base
+        return None
+
+
 class ElfImage:
     def __init__(self, path: Path, data: mmap) -> None:
         if data[:6] != b"\x7fELF\x02\x01":
@@ -79,7 +97,7 @@ class ElfImage:
             raise ValueError("invalid ELF64 image headers")
         self.target_arch = {62: 1, 183: 2}.get(machine, 0)
         self.build_id = ""
-        self._code: list[tuple[int, int, int]] = []
+        code: list[tuple[int, int, int]] = []
         loads: list[tuple[int, int]] = []
         unwind = (0, 0, 0)
         for i in range(count):
@@ -89,14 +107,15 @@ class ElfImage:
             if tag == 1:  # PT_LOAD
                 loads.append((va, va + mem))
                 if flags & 1:  # PF_X
-                    self._code.append((off, va, size))
+                    code.append((off, va, size))
             elif tag == 4 and not self.build_id:  # PT_NOTE
                 self.build_id = _gnu_build_id(data, off, off + size)
             elif tag == 0x6474E550:  # PT_GNU_EH_FRAME
                 unwind = off, va, size
-        if not self._code:
+        if not code:
             raise ValueError("no executable segments")
         self.base = min(start for start, _ in loads)
+        self.layout = ElfLayout(self.base, tuple(code))
         self.size = max(end for _, end in loads) - self.base
         headers = [_SECTION.unpack_from(data, sh + stride * i) for i in range(sections)]
         self.functions: dict[int, tuple[int, str]] = {}
@@ -132,18 +151,9 @@ class ElfImage:
         self.has_dwarf = False
         for pc, size in _frames(path, data, *unwind):
             if 0 < size < 1 << 32 and any(
-                va <= pc and pc + size <= va + n for _, va, n in self._code
+                va <= pc and pc + size <= va + n for _, va, n in code
             ):
                 self.has_dwarf = True
                 rva = pc - self.base
                 old_size, name = self.functions.get(rva, (0, ""))
                 self.functions[rva] = old_size or size, name
-
-    def load_base(self, start: int, offset: int) -> int | None:
-        # A map gives the file offset of a page, not its link-time VA.
-        # Match starts only. An isolated executable remap of a page from
-        # the middle of a segment does not imply a second loaded image.
-        for file_offset, va, _ in self._code:
-            if (file_offset & -PAGESIZE) == offset:
-                return start - va + file_offset - offset + self.base
-        return None
