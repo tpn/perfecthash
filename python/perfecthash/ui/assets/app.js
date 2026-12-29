@@ -547,6 +547,7 @@ let target, searchTimer, processQuery = 0, busy = false;
 function updateSetup() {
   const hooks = $('#backend option[value="hook"]');
   if (hooks) {
+    set(hooks, target?.arch === "arm64" ? "Live Function Hooks (Detours ARM64)" : backends.hook);
     hooks.disabled = target?.hook_eligible === false;
     if (hooks.disabled && hooks.selected) $("#backend").value = "pss";
   }

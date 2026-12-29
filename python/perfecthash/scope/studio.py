@@ -52,11 +52,34 @@ _SKIPS = (
 
 def _can_sample(pid: int) -> bool:
     # A snapshot requires fewer process rights than installing hooks.
+    with windows.open_process(pid) as process:
+        return process.alive()
+
+
+def _windows_process(p: native.ProcessInfo) -> ProcessSummary:
+    arch = {1: "x64", 2: "arm64", 3: "x86"}.get(p.target_arch, "unknown")
+    is_self = p.pid == os.getpid()
     try:
-        with windows.open_process(pid) as process:
-            return process.alive()
+        attachable = not is_self and (
+            p.is_attachable or (p.target_arch in (1, 2) and _can_sample(p.pid))
+        )
+    except windows.EmulatedX64Error:
+        # Enumeration can report the host architecture for a zero guest.
+        arch = "x64"
+        attachable = False
     except (OSError, ValueError):
-        return False
+        attachable = False
+    return ProcessSummary(
+        p.pid,
+        p.image_name,
+        p.executable_path,
+        arch,
+        p.parent_pid,
+        p.session_id,
+        is_self,
+        attachable,
+        p.is_attachable,
+    )
 
 
 def _linux_processes() -> list[ProcessSummary]:
@@ -91,7 +114,9 @@ def _linux_processes() -> list[ProcessSummary]:
     return processes
 
 
-def _hook_trace(table: symbols.Symbols, options: capture.Options) -> ScopeArtifact:
+def _hook_trace(
+    table: symbols.Symbols, options: capture.Options, target_arch: int
+) -> ScopeArtifact:
     flags = native.EXACT_HOOK
     if len(table.modules) > 1:
         flags |= native.MULTI_MODULE_64
@@ -101,7 +126,7 @@ def _hook_trace(table: symbols.Symbols, options: capture.Options) -> ScopeArtifa
         table.modules,
         table.functions,
         flags=flags,
-        target_arch=table.target_arch,
+        target_arch=target_arch,
         epoch_period_ns=options.period_ns,
     )
 
@@ -139,29 +164,16 @@ class LiveScopeTargetController:
         key = query.strip().casefold()
         if sys.platform == "win32":
             return [
-                ProcessSummary(
-                    p.pid,
-                    p.image_name,
-                    p.executable_path,
-                    {1: "x64", 2: "arm64", 3: "x86"}.get(p.target_arch, "unknown"),
-                    p.parent_pid,
-                    p.session_id,
-                    p.pid == os.getpid(),
-                    p.pid != os.getpid()
-                    and (
-                        p.is_attachable or (p.target_arch == 1 and _can_sample(p.pid))
-                    ),
-                    p.is_attachable,
-                )
+                _windows_process(p)
                 for p in native.enum_processes()
                 if key in f"{p.pid} {p.image_name} {p.executable_path}".casefold()
             ]
-        elif sys.platform == "linux":
-            processes = _linux_processes()
-        else:
+        if sys.platform != "linux":
             raise OSError("live discovery requires Windows or Linux")
         return [
-            p for p in processes if key in f"{p.pid} {p.name} {p.exe_path}".casefold()
+            p
+            for p in _linux_processes()
+            if key in f"{p.pid} {p.name} {p.exe_path}".casefold()
         ]
 
     def _forget(self, pid: int) -> None:
@@ -341,7 +353,7 @@ class LiveScopeTargetController:
                             pdbs=self._overrides(pid),
                             cache=self._symbol_cache,
                         )
-                        trace = _hook_trace(table, options)
+                        trace = _hook_trace(table, options, process.target_arch)
                     exited = self._record_hooks(
                         pid, options, process, trace, server, ready
                     )
@@ -566,7 +578,7 @@ def run_hook(
                 raise RuntimeError("no live executable available for hooks")
             time.sleep(0.001)
         table = capture.resolve_target(mappings, options, display.workers)
-        trace = stack.enter_context(_hook_trace(table, options))
+        trace = stack.enter_context(_hook_trace(table, options, target.target_arch))
         views = stack.enter_context(
             display.open(trace, live=True, controller=controller)
         )

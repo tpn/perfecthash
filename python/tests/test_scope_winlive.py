@@ -4,10 +4,13 @@
 
 from __future__ import annotations
 
+import ctypes as ct
 import os
 import shutil
+import struct
 import subprocess
 import sys
+import sysconfig
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -17,6 +20,7 @@ from pathlib import Path
 from queue import SimpleQueue
 from threading import Barrier, Event, Timer
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -25,16 +29,202 @@ from typer.testing import CliRunner
 
 from perfecthash import _telemetry as native
 from perfecthash.cli import app
+from perfecthash.scope import _pe as pe
 from perfecthash.scope import capture, cli, perf, studio, symbols, windows
 from perfecthash.scope.live import Display
 from perfecthash.scope.studio import LiveScopeTargetController
-from perfecthash.ui import CaptureConfigRequest, ScopeTargetController
+from perfecthash.ui import CaptureConfigRequest, ProcessSummary, ScopeTargetController
 from perfecthash.ui.phscope_io import ScopeArtifact
 from perfecthash.ui.server import ScopeLiveServer
-from test_scope_symbols import _elf, _pe
-from test_ui_livectrl import _api
+from test_scope_symbols import _arm64_data, _elf, _pe
+from test_ui_browser import _viewer
+from test_ui_browser import browser as browser
+from test_ui_livectrl import _api, _Controller
 
 runner = CliRunner()
+
+
+@pytest.mark.parametrize(
+    "host,guest,machine,attributes,hybrid,flags",
+    [
+        (0x8664, 0, 0, 0, False, 0x100001),
+        (0xAA64, 0, 0xAA64, 0, False, 0x400001),
+        (0xAA64, 0, 0x8664, 1, True, 0x400001),  # ARM64EC
+        (0xAA64, 0, 0x8664, 1, False, 0),  # Emulated x64 with UserEnabled
+        (0xAA64, 0, 0x8664, 0, False, 0),
+        (0xAA64, 0, 0x8664, 2, True, 0),  # UserEnabled is clear
+        (0xAA64, 0x14C, 0xAA64, 1, False, 0),
+        (0x8664, 0x14C, 0, 0, False, 0),
+    ],
+)
+def test_snapshot_machine(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    host: int,
+    guest: int,
+    machine: int,
+    attributes: int,
+    hybrid: bool,
+    flags: int,
+) -> None:
+    kernel = Mock()
+    system = SimpleNamespace(platform="win32")
+    monkeypatch.setattr(windows, "sys", system)
+    monkeypatch.setattr(pe, "sys", system)
+    platform = "win-arm64" if host == 0xAA64 else "win-amd64"
+    monkeypatch.setattr(sysconfig, "get_platform", lambda: platform)
+    monkeypatch.setattr(ct, "WinDLL", Mock(return_value=kernel), raising=False)
+    kernel.OpenProcess.return_value = 17
+
+    def wow64(handle: int, process: ct.c_void_p, system: ct.c_void_p) -> bool:
+        ct.memmove(process, struct.pack("<H", guest), 2)
+        ct.memmove(system, struct.pack("<H", host), 2)
+        return True
+
+    def query(handle: int, kind: int, info: ct.c_void_p, size: int) -> bool:
+        assert (handle, kind, size) == (17, 9, 8)
+        ct.memmove(info, struct.pack("<HHI", machine, 0, attributes), 8)
+        return True
+
+    def image_name(
+        handle: int, mode: int, path: ct.Array[ct.c_wchar], length: ct.c_void_p
+    ) -> bool:
+        assert (handle, mode, machine, attributes) == (17, 0, 0x8664, 1)
+        image = _pe(tmp_path / "app.exe")
+        if hybrid:
+            image.write_bytes(_arm64_data(hybrid=True))
+        path.value = str(image)
+        return True
+
+    kernel.QueryFullProcessImageNameW.side_effect = image_name
+    kernel.IsWow64Process2.side_effect = wow64
+    kernel.GetProcessInformation.side_effect = query
+    assert pe._x64_windows() == (host == 0x8664)
+    if not flags:
+        required = "native ARM64 or ARM64EC" if host == 0xAA64 else "native x64"
+        with pytest.raises(ValueError, match=required), windows.open_process(42):
+            pytest.fail("unsupported process opened")
+        kernel.CloseHandle.assert_called_once_with(17)
+        if machine == 0x8664 and not hybrid:
+            monkeypatch.setattr(studio, "sys", system)
+            process = native.ProcessInfo(42, 1, 2, 2, False, "app.exe", "app.exe")
+            monkeypatch.setattr(native, "enum_processes", lambda: (process,))
+            (row,) = LiveScopeTargetController().list_processes()
+            assert row.arch == "x64" and not row.attachable and not row.hook_eligible
+        return
+
+    # A truncated context must not yield a thread IP. Use distinct values
+    # for Rip and Pc so a valid result requires the right field offset.
+    context = (ct.c_uint64 * 34)()
+    context[248 // 8] = 0x7FFE_0000_0008
+    context[264 // 8] = 0x7FFE_0000_0010
+    offset = 264 if host == 0xAA64 else 248
+    sizes = iter([offset + 7, offset + 8])
+
+    def walk(
+        snapshot: ct.c_void_p,
+        kind: int,
+        marker: ct.c_void_p,
+        entry: ct.c_void_p,
+        size: int,
+    ) -> int:
+        assert (kind, size) == (3, 120)
+        if not (length := next(sizes, 0)):
+            return 259  # ERROR_NO_MORE_ITEMS
+        record = struct.pack("<110xHQ", length, ct.addressof(context))
+        ct.memmove(entry, record, size)
+        return 0
+
+    kernel.PssCaptureSnapshot.return_value = 0
+    kernel.PssWalkMarkerCreate.return_value = 0
+    kernel.PssWalkSnapshot.side_effect = walk
+    kernel.PssWalkMarkerFree.return_value = 0
+    kernel.PssFreeSnapshot.return_value = 0
+    with windows.open_process(42) as target:
+        assert target.target_arch == (2 if host == 0xAA64 else 1)
+        assert target.snapshot() == (context[offset // 8],)
+    assert kernel.GetProcessInformation.call_count == int(host == 0xAA64)
+    assert kernel.PssCaptureSnapshot.call_args.args[:3] == (17, 0x180, flags)
+    kernel.CloseHandle.assert_called_once_with(17)
+    if host == 0xAA64:
+        platform = "win-amd64"
+        with (
+            pytest.raises(ValueError, match="native ARM64 Python"),
+            windows.open_process(42),
+        ):
+            pytest.fail("emulated caller opened an ARM64 target")
+        assert kernel.CloseHandle.call_count == 2
+
+
+def test_pe_host_query_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    kernel = Mock()
+    kernel.IsWow64Process2.return_value = False
+    monkeypatch.setattr(pe, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(ct, "WinDLL", Mock(return_value=kernel), raising=False)
+    monkeypatch.setattr(ct, "get_last_error", lambda: 5, raising=False)
+    monkeypatch.setattr(ct, "WinError", OSError, raising=False)
+    with pytest.raises(OSError, match="5"):
+        pe._x64_windows()
+
+
+@pytest.mark.skipif(
+    sysconfig.get_platform() != "win-arm64", reason="native Windows ARM64 required"
+)
+def test_snapshot_arm64_child() -> None:
+    command = [sys.executable, "-c", "print(1, flush=True); input()"]
+    with subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
+        assert child.stdout and child.stdout.readline().strip() == b"1"
+        with windows.open_process(child.pid) as target:
+            assert (target.context_flags, target.ip_offset) == (0x400001, 264)
+            ips = target.snapshot()
+            assert ips and all(ip > 0 and ip % 4 == 0 for ip in ips)
+            child.communicate(b"\n", timeout=5)
+            assert child.returncode == 0 and not target.alive()
+
+
+def test_studio_arm64_eligibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(studio, "sys", SimpleNamespace(platform="win32"))
+    pid = os.getpid() + 1
+    process = native.ProcessInfo(pid, 1, 2, 2, False, "app.exe", "app.exe")
+    processes = (
+        process,
+        replace(process, pid=pid + 1, is_attachable=True),
+        replace(process, pid=pid + 2),
+        replace(process, pid=pid + 3, target_arch=3),
+    )
+    monkeypatch.setattr(native, "enum_processes", lambda: processes)
+    probe = Mock(side_effect=[True, ValueError("unsupported target")])
+    monkeypatch.setattr(studio, "_can_sample", probe)
+    rows = LiveScopeTargetController().list_processes()
+    assert [(row.arch, row.attachable, row.hook_eligible) for row in rows] == [
+        ("arm64", True, False),
+        ("arm64", True, True),
+        ("arm64", False, False),
+        ("x86", False, False),
+    ]
+    assert [call.args[0] for call in probe.call_args_list] == [pid, pid + 2]
+
+
+@pytest.mark.parametrize("eligible", [True, False])
+def test_studio_hook_label_follows_target(browser: Any, eligible: bool) -> None:
+    class Controller(_Controller):
+        def list_processes(self, query: str = "") -> list[ProcessSummary]:
+            arm, x64 = super().list_processes()
+            return [replace(arm, arch="arm64", hook_eligible=eligible), x64]
+
+    server = ScopeLiveServer(ScopeArtifact([], []), controller=Controller())
+    with _viewer(browser, server) as page:
+        hooks = page.locator('#backend option[value="hook"]')
+        page.locator("#target-dialog[open]").wait_for()
+        assert hooks.text_content() == "Live Function Hooks (Detours x64)"
+        for pid, arch in [(101, "ARM64"), (202, "x64")]:
+            page.locator(f'#processes tr[data-pid="{pid}"] button').click()
+            page.locator("#capture-start:enabled").wait_for()
+            assert hooks.text_content() == f"Live Function Hooks (Detours {arch})"
+            assert hooks.is_disabled() == (arch == "ARM64" and not eligible)
+            assert page.input_value("#backend") == ("hook" if eligible else "pss")
 
 
 @pytest.mark.parametrize(
@@ -168,6 +358,45 @@ def images(
     return mappings
 
 
+@pytest.mark.parametrize(
+    "status", [native.PDB_STATUS_MATCHED, native.PDB_STATUS_FORCED]
+)
+def test_hybrid_pdb_respects_code_map(
+    images: tuple[symbols.Mapping, ...], monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    app = images[0]
+    app.path.write_bytes(_arm64_data(hybrid=True))
+    monkeypatch.setattr(pe, "_x64_windows", lambda: False)
+    resolution = native.ModuleSymbolResolution(
+        status,
+        "app.pdb",
+        (
+            native.ResolvedSymbol(0x1000, 0, "Native"),
+            native.ResolvedSymbol(0x1048, 8, "Hybrid"),
+            native.ResolvedSymbol(0x1080, 0x100, "CrossesBoundary"),
+            native.ResolvedSymbol(0x10FC, 0, "ShortTail"),
+            # A resolver using the ordinary exception directory returns
+            # these x64 records along with the actual PDB symbols.
+            native.ResolvedSymbol(0x1100, 36, "Thunk"),
+            native.ResolvedSymbol(0x1130, 16, ""),
+        ),
+    )
+    monkeypatch.setattr(
+        native, "resolve_module_symbols_win", Mock(return_value=resolution)
+    )
+    table = symbols.resolve((app,))
+    assert [
+        (f.entry_va - app.start, f.byte_size, f.symbol) for f in table.functions
+    ] == [
+        (0x1000, 20, "Native"),
+        (0x1048, 8, "Hybrid"),
+        (0x1080, 52, ""),
+        (0x10F0, 16, "Leaf"),
+    ]
+    hooks = symbols.resolve((app,), hook=True)
+    assert [f.entry_va - app.start for f in hooks.functions] == [0x1000, 0x1048, 0x1080]
+
+
 def test_windows_selection_and_pe_fallback(
     images: tuple[symbols.Mapping, ...],
     monkeypatch: pytest.MonkeyPatch,
@@ -225,6 +454,38 @@ def test_filtered_sampling_excludes_nested_function(
         assert len(trace.functions) == 1 and trace.counts(0) == {0: 2}
 
 
+@pytest.mark.parametrize("x64_first", [True, False])
+def test_mixed_snapshot_uses_process_arch(
+    images: tuple[symbols.Mapping, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    x64_first: bool,
+) -> None:
+    app, dll = images
+    app.path.write_bytes(_arm64_data(hybrid=True))
+    monkeypatch.setattr(pe, "_x64_windows", lambda: False)
+    monkeypatch.setattr(native, "resolve_module_symbols_win", Mock(side_effect=OSError))
+    monkeypatch.setattr(
+        capture, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
+    )
+    order = (dll, app) if x64_first else (app, dll)
+    monkeypatch.setattr(capture.WindowsImages, "images", lambda self: order)
+    target = Mock(target_arch=2)
+    target.alive.side_effect = [True, False]
+    target.snapshot.return_value = (app.start + 0x1000,)
+    monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
+    index = Mock()
+    index.lookup_batch.side_effect = lambda pcs: (0,) * len(pcs)
+    monkeypatch.setattr(
+        symbols.Symbols, "normalized_index", lambda self: nullcontext(index)
+    )
+    output = tmp_path / "mixed.phscope"
+    options = capture.Options("pss", save=output)
+    assert capture._sample(42, None, "snapshot", options, Display()) == 0
+    with ScopeArtifact.open(output) as trace:
+        assert trace.target_arch == 2 and len(trace.modules) == 2
+
+
 def test_identity_mismatch_cannot_add_hook_sites(
     images: tuple[symbols.Mapping, ...],
     monkeypatch: pytest.MonkeyPatch,
@@ -274,7 +535,7 @@ def test_studio_reuses_symbols_across_captures(
     monkeypatch.setattr(
         capture, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
     )
-    target = Mock()
+    target = Mock(target_arch=1)
     target.snapshot.return_value = (app.start + 0x1000,)
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
     index = Mock()
@@ -577,7 +838,7 @@ def test_live_hook_controller(
 
     monkeypatch.setattr(native, "resolve_module_symbols_win", lookup)
     exited = Event()
-    target = Mock()
+    target = Mock(target_arch=1)
     target.alive.side_effect = lambda timeout_ms=0: not exited.is_set()
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
     process = replace(process, is_attachable=False)
@@ -725,7 +986,9 @@ def test_launch_delayed_module_and_detach_retry(
             )
         ),
     )
-    monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(Mock()))
+    monkeypatch.setattr(
+        windows, "open_process", lambda pid: nullcontext(Mock(target_arch=1))
+    )
     hook = Mock()
     hook.poll.return_value = native.WinHookStatus(
         0, 0, 2, 1, 0, (0, 1, 0, 0, 0, 0, 0, 0), 1, 5, 0, 10, 0, 1, 1, 0, 0, (5, 0)
@@ -760,7 +1023,9 @@ def test_detached_launch_keeps_deadline(
         studio, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
     )
     monkeypatch.setattr(native, "resolve_module_symbols_win", Mock(side_effect=OSError))
-    monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(Mock()))
+    monkeypatch.setattr(
+        windows, "open_process", lambda pid: nullcontext(Mock(target_arch=1))
+    )
     controller = LiveScopeTargetController(fixed_target=True)
     stopped = replace(controller.capture_status(), message="Detached")
     monkeypatch.setattr(controller, "_start", Mock(return_value=stopped))
