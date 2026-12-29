@@ -6250,7 +6250,10 @@ Return Value:
 
     Proc = (PVOID)GetProcAddress(Module, "PerfectHashDllGetClassObject");
     if (!Proc) {
-        SYS_ERROR(GetProcAddress);
+        PerfectHashPrintError("GetProcAddress",
+                              __FILE__,
+                              __LINE__,
+                              GetLastError());
         FreeLibrary(Module);
         return E_UNEXPECTED;
     }
@@ -6340,7 +6343,10 @@ Return Value:
                                           PPV(&ClassFactory));
 
     if (FAILED(Result)) {
-        PH_ERROR(PerfectHashDllGetClassObject, Result);
+        PerfectHashPrintError("PerfectHashDllGetClassObject",
+                              __FILE__,
+                              __LINE__,
+                              (ULONG)Result);
         return Result;
     }
 

@@ -6,8 +6,14 @@ set(target PerfectHashCuda)
 ################################################################################
 set(Header_Files
     "Coverage.cuh"
+    "../PerfectHash/CuLocality.h"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashCudaLocality.h"
     "DecompressionPrivate.cuh"
     "Graph.cuh"
+    "Link64.cuh"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashCudaLink64.h"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashCudaLink64Contraction.h"
+    "Link64Private.cuh"
     "PilotMphfCuda.cuh"
     "Threshold2Bitset.cuh"
 )
@@ -42,8 +48,8 @@ if(WIN32)
 endif()
 
 # The graph kernels need relocatable device code for dynamic parallelism.
-# Keep the self-contained pilot and contraction kernels in their own device
-# images so standalone builds do not initialize the graph device runtime.
+# Keep the self-contained pilot kernels in their own device image so a
+# pilot-only build does not initialize the graph device runtime.
 add_library(PerfectHashCudaPilot OBJECT PilotMphfCuda.cu)
 perfecthash_apply_cuda_settings(PerfectHashCudaPilot)
 set_target_properties(PerfectHashCudaPilot PROPERTIES
@@ -80,9 +86,58 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
     )
 endif()
 
+# The Link64 solver is self-contained too.  Apart from the graph kernels
+# it runs without the graph device runtime, and the sanitizer tools that
+# do not support dynamic parallelism can instrument it.  Without
+# separable compilation each source is a device image of its own, and a
+# process loads an image on its first launch from it at a cost that grows
+# with the number of kernels.  So the build and resolve kernels every
+# solve needs are kept apart from the optional ones.
+add_library(PerfectHashCudaLink64 OBJECT
+    Link64.cu Link64Contraction.cu Link64Extra.cu)
+perfecthash_apply_cuda_settings(PerfectHashCudaLink64)
+set_target_properties(PerfectHashCudaLink64 PROPERTIES
+    CUDA_SEPARABLE_COMPILATION OFF
+    CUDA_STANDARD 17
+    CUDA_STANDARD_REQUIRED YES
+    POSITION_INDEPENDENT_CODE ON
+)
+target_compile_definitions(PerfectHashCudaLink64 PRIVATE
+    _PERFECT_HASH_CUDA_INTERNAL_BUILD
+    _PERFECT_HASH_INTERNAL_BUILD
+    $<$<CONFIG:Debug>:_DEBUG>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG>
+)
+if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+    target_compile_options(PerfectHashCudaLink64 PRIVATE
+        -Wno-deprecated-gpu-targets
+        -maxrregcount=0
+        --restrict
+        --ptxas-options=-v
+        $<$<CONFIG:Debug>:-G>
+    )
+endif()
+
+# The locality helpers are plain C.  They declare the few driver types
+# they need and resolve the driver by name at run time, so they compile
+# without the CUDA toolkit headers and the nvcc options used below.
+add_library(PerfectHashCudaLocality OBJECT CuLocality.c)
+perfecthash_apply_common_definitions(PerfectHashCudaLocality)
+target_include_directories(PerfectHashCudaLocality PRIVATE
+    "${PERFECTHASH_ROOT_DIR}/include")
+set_target_properties(PerfectHashCudaLocality PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+)
+if(NOT MSVC)
+    target_compile_options(PerfectHashCudaLocality PRIVATE
+        -Wall -Wextra -Werror=declaration-after-statement)
+endif()
+
 add_library(${target} SHARED ${ALL_FILES}
     $<TARGET_OBJECTS:PerfectHashCudaPilot>
-    $<TARGET_OBJECTS:PerfectHashCudaContraction>)
+    $<TARGET_OBJECTS:PerfectHashCudaContraction>
+    $<TARGET_OBJECTS:PerfectHashCudaLink64>
+    $<TARGET_OBJECTS:PerfectHashCudaLocality>)
 
 option(PERFECTHASH_USE_NVCOMP "Enable optional nvCOMP 5.3 SM decompression" OFF)
 if(PERFECTHASH_USE_NVCOMP)
@@ -172,6 +227,9 @@ set_target_properties(${target}
 ################################################################################
 
 perfecthash_apply_cuda_settings(${target})
+
+find_package(Threads REQUIRED)
+target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
 ################################################################################
 # Output shared library name

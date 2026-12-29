@@ -1184,6 +1184,21 @@ FailRundownFree(
 }
 
 //
+// Exercise the private pool even when the coherent path needs no key
+// allocation. The worker owns its graph descriptors for the same lifetime.
+//
+
+static
+CU_DEVICE_POINTER
+PoolProbeAddress(
+    _In_ PPH_CU_DEVICE_CONTEXT Device
+    )
+{
+    return Device->KeysInPlace ? (CU_DEVICE_POINTER)Device->DeviceGraphs :
+                                 Device->KeysBaseAddress;
+}
+
+//
 // Fail the first worker before it reserves an attempt. Identify workers
 // by their solve contexts so a single GPU can exercise both loads.
 //
@@ -1258,7 +1273,7 @@ LoadWithCoordinatorFailure(
             Probe.Injected = FALSE;
             Probe.FailFree = (Probe.Fault == FailGraphRundown ?
                 (CU_DEVICE_POINTER)Graph->CuDeviceOrder :
-                Graph->CuSolveContext->DeviceContext->KeysBaseAddress);
+                PoolProbeAddress(Graph->CuSolveContext->DeviceContext));
             Context->Cu->Vtbl->AddRef(Context->Cu);
             Probe.WorkerCu = Context->Cu;
             Probe.MemFree = Context->Cu->MemFree;
@@ -1478,7 +1493,7 @@ CheckKeyPool(
 
     return Device->MemoryPool && Device->PointerGetAttributes &&
            CU_SUCCEEDED(Device->PointerGetAttributes(
-               1, &Attribute, &Data, Device->KeysBaseAddress
+               1, &Attribute, &Data, PoolProbeAddress(Device)
            )) && Pool == Device->MemoryPool;
 }
 
@@ -1610,7 +1625,7 @@ VerifyWithBatchFault(
         }
         Probe.FailFree = (Probe.Fault == FailGraphRundownPush ||
                           Probe.Fault == FailBothGraphPushes ?
-            (CU_DEVICE_POINTER)Graph->CuDeviceOrder : Device->KeysBaseAddress);
+            (CU_DEVICE_POINTER)Graph->CuDeviceOrder : PoolProbeAddress(Device));
         Context->Cu->Vtbl->AddRef(Context->Cu);
         Probe.WorkerCu = Context->Cu;
         Probe.MemFree = Context->Cu->MemFree;
@@ -3939,6 +3954,7 @@ CheckFailedKeyCopy(
     LONG References = Keys->ReferenceCount;
     PPH_CU_SOLVE_CONTEXT Worker = Context->CuSolveContexts->SolveContexts;
     PPH_CU_DEVICE_CONTEXT Device = Worker->DeviceContext;
+    BOOLEAN Coherent = Device->LocalityInfo.IsCoherentHost;
 
     if (CU_FAILED(Cu->CtxGetCurrent(&Before))) {
         return E_UNEXPECTED;
@@ -4023,7 +4039,11 @@ CheckFailedKeyCopy(
     // Neither a failed wait nor a failed query permits dropping the
     // key reference. Confirm completion on the uploading stream.
     //
+    // This probe requires a real DMA even on a coherent host where the
+    // original tiny key array was used directly.
+    //
 
+    Device->LocalityInfo.IsCoherentHost = FALSE;
     for (Index = 0; Index < 2; Index++) {
         OriginalKeyCopy = Index ? Copy : NULL;
         KeyCopySubmitted = FALSE;
@@ -4056,6 +4076,7 @@ CheckFailedKeyCopy(
     Status = S_OK;
 
 End:
+    Device->LocalityInfo.IsCoherentHost = Coherent;
     if (Caller && !RestoreCaller(Cu, Caller)) {
         return E_UNEXPECTED;
     }
@@ -5490,6 +5511,99 @@ End:
     return 0;
 }
 
+//
+// Exercise ownership across failed releases without requiring a NUMA
+// host or a partition-capable GPU. Refuse each operation on its first
+// call, then let the next drain complete it.
+//
+
+static
+CU_RESULT
+CompleteLocalityStream(
+    _In_ CU_STREAM Stream
+    )
+{
+    UNREFERENCED_PARAMETER(Stream);
+    return CUDA_SUCCESS;
+}
+
+static
+CU_RESULT
+RetryLocalityUnregister(
+    _In_ PVOID Address
+    )
+{
+    PULONG Calls = (PULONG)Address;
+
+    return ++(*Calls) == 1 ? CUDA_ERROR_INVALID_VALUE : CUDA_SUCCESS;
+}
+
+static
+VOID
+ReleaseLocalityHost(
+    _In_ PVOID Address,
+    _In_ ULONGLONG Bytes
+    )
+{
+    PULONG Calls = (PULONG)Address;
+
+    *Calls = (*Calls == 2 && Bytes == sizeof(*Calls)) ? 3 : 0;
+}
+
+static
+HRESULT
+RetryLocalityMapping(
+    _Inout_ PPH_CU_LARGE_ALLOCATION Mapping
+    )
+{
+    static ULONG Calls;
+
+    if (++Calls == 1) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    ZeroMemory(Mapping, sizeof(*Mapping));
+    return S_OK;
+}
+
+static
+BOOLEAN
+CheckLocalityCleanup(
+    VOID
+    )
+{
+    CU Cu = { 0 };
+    PH_CU_DEVICE_CONTEXT Device = { 0 };
+    PH_CU_LOCALITY_INTERFACE Api = { 0 };
+    BOOLEAN Drained = FALSE;
+    ULONG Calls = 0;
+
+    Cu.StreamSynchronize = CompleteLocalityStream;
+    Cu.MemHostUnregister = RetryLocalityUnregister;
+    Api.FreeHost = ReleaseLocalityHost;
+    Api.LargeFree = RetryLocalityMapping;
+    Device.Cu = &Cu;
+    Device.Locality = &Api;
+    Device.StagedKeys = &Calls;
+    Device.StagedBytes = sizeof(Calls);
+    Device.KeysRegistered = TRUE;
+    if (DrainChm02RundownStream(&Device, &Drained) != CUDA_ERROR_INVALID_VALUE ||
+        !Drained || !Device.RundownFailed || !Device.KeysRegistered ||
+        Device.StagedKeys != &Calls || Device.StagedBytes != sizeof(Calls) ||
+        Calls != 1 || CU_FAILED(DrainChm02RundownStream(&Device, NULL)) ||
+        Device.StagedKeys || Device.StagedBytes || Device.KeysRegistered ||
+        Calls != 3) {
+        return FALSE;
+    }
+
+    Device.RundownFailed = FALSE;
+    Device.Buffers[0].Address = 1;
+    Device.Mappings[0].Address = 1;
+    return (CU_FAILED(FreeChm02Buffer(&Device, 1)) && Device.RundownFailed &&
+            Device.Buffers[0].Address == 1 && Device.Mappings[0].Address == 1 &&
+            CU_SUCCEEDED(FreeChm02Buffer(&Device, 1)) &&
+            !Device.Buffers[0].Address && !Device.Mappings[0].Address);
+}
+
 int
 main(
     _In_ int Argc,
@@ -5510,6 +5624,11 @@ main(
     if (Budget && GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) < 2) {
         fprintf(stderr, "Budget test requires two host processors.\n");
         return 77;
+    }
+
+    if (!CheckLocalityCleanup()) {
+        fprintf(stderr, "Locality cleanup lost ownership.\n");
+        return 1;
     }
 
     ExitCode = SelectChm02TestDevice(Budget ? 2 : 1, &Ordinal);

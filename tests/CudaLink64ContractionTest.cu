@@ -1,0 +1,266 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    CudaLink64ContractionTest.cu
+
+Abstract:
+
+    Compare every second-bank retry with a fresh serial Link64 solve.
+    Verify every successful table on the device and compare the complete
+    assigned array against both the host oracle and direct device build.
+
+--*/
+
+#include <cuda_runtime.h>
+#include <cstdio>
+#include <cstring>
+
+#include <PerfectHash/PerfectHashCudaLink64Contraction.h>
+#include <PerfectHash/PerfectHashCudaLocality.h>
+
+#define CHECK(Expression)                                                   \
+    do {                                                                    \
+        if (!(Expression)) {                                                \
+            fprintf(stderr, "%s:%d %s\n", __FILE__, __LINE__, #Expression); \
+            return 1;                                                       \
+        }                                                                   \
+    } while (0)
+
+#define KEY_COUNT 4099u
+#define MAX_VERTICES 16384u
+
+static ULONG Keys[KEY_COUNT];
+static ULONGLONG HostLink[MAX_VERTICES];
+static ULONG HostAssigned[MAX_VERTICES];
+static ULONG DeviceCopy[MAX_VERTICES];
+
+static
+ULONG
+Mix(
+    _In_ ULONG Value
+    )
+{
+    Value ^= Value >> 16;
+    Value *= 0x7feb352du;
+    Value ^= Value >> 15;
+    Value *= 0x846ca68bu;
+    return Value ^ (Value >> 16);
+}
+
+static
+INT
+CheckDraw(
+    _In_ PVOID State,
+    _In_ PPH_CU_LINK64_REQUEST Request,
+    _Out_ BOOLEAN *Solved
+    )
+{
+    PH_CU_LINK64_REQUEST Host = *Request;
+    PH_CU_LINK64_STATUS Status;
+    SIZE_T Bytes = (SIZE_T)Host.NumberOfVertices * Host.AssignedBytes;
+    HRESULT Expected;
+    HRESULT Result;
+
+    Host.Keys = Keys;
+    Host.Link = HostLink;
+    Host.Assigned = HostAssigned;
+    Expected = PhCuLink64SolveHost(&Host);
+    CHECK(Expected == S_OK || Expected == PH_E_GRAPH_CYCLIC_FAILURE);
+
+    Result = PhCuLink64ContractBuild(State, Request, &Status);
+    CHECK(Result == Expected);
+    *Solved = (Result == S_OK);
+    if (!*Solved) {
+        CHECK(Status.Abort == PH_CU_LINK64_ABORT_CYCLE);
+        return 0;
+    }
+
+    CHECK(PhCuLink64SubmitResolve(Request) == S_OK);
+    CHECK(PhCuLink64Collect(Request, &Status) == S_OK);
+    CHECK(cudaMemcpy(DeviceCopy, Request->Assigned, Bytes,
+                     cudaMemcpyDeviceToHost) == cudaSuccess);
+    CHECK(memcmp(DeviceCopy, HostAssigned, Bytes) == 0);
+
+    CHECK(PhCuLink64Solve(Request, &Status) == S_OK);
+    CHECK(cudaMemcpy(DeviceCopy, Request->Assigned, Bytes,
+                     cudaMemcpyDeviceToHost) == cudaSuccess);
+    CHECK(memcmp(DeviceCopy, HostAssigned, Bytes) == 0);
+    return 0;
+}
+
+static
+INT
+CheckRetries(
+    _In_ PH_CU_LINK64_REQUEST Request
+    )
+{
+    PVOID State = nullptr;
+    PH_CU_LINK64_STATUS Status;
+    PH_CU_LINK64_REQUEST Changed;
+    BOOLEAN Solved;
+    ULONG Wins = 0;
+    ULONG Draw;
+
+    Request.Seeds[0] = Mix(377) | 1;
+    Request.Seeds[2] = 19 | (11 << 8);
+    Request.Seeds[3] = Mix(73) | 1;
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_OK);
+    CHECK(State);
+
+    Changed = Request;
+    Changed.Seeds[0] += 2;
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+    Changed = Request;
+    Changed.Seeds[2] ^= 4;
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+    Changed = Request;
+    Changed.Seeds[3] += 2;
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+    Changed = Request;
+    Changed.Keys++;
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+    Changed = Request;
+    Changed.NumberOfKeys--;
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+
+    //
+    // Force every key into one B bucket on the first draw. It must
+    // fail. Subsequent draws vary all parts of the second-bank hash.
+    //
+
+    for (Draw = 0; Draw < 6; Draw++) {
+        ULONG Shift = 1 + ((Draw * 7) % 31);
+
+        Request.Seeds[1] = Draw ? (Mix(Draw) | 1) : 0;
+        if (Request.HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            Request.Seeds[2] = 19 | (Shift << 8);
+        } else {
+            Request.Seeds[2] = 19 | (11 << 8) | (Shift << 16);
+        }
+        Request.Seeds[4] = Mix(131 + Draw) | 1;
+        CHECK(CheckDraw(State, &Request, &Solved) == 0);
+        CHECK(Draw || !Solved);
+        Wins += Solved;
+    }
+    CHECK(Wins);
+    PhCuLink64ContractDestroy(State);
+
+    //
+    // A single first-bank hub should trigger a redraw, leaving the
+    // caller with no persistent allocation to reclaim.
+    //
+
+    Request.Seeds[0] = 0;
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_FALSE);
+    CHECK(!State);
+    return 0;
+}
+
+INT
+main(
+    VOID
+    )
+{
+    const PERFECT_HASH_HASH_FUNCTION_ID Hashes[] = {
+        PerfectHashHashMultiplyShiftRFunctionId,
+        PerfectHashHashMultiplyShiftRXFunctionId,
+        PerfectHashHashMulshrolate2RXFunctionId,
+        PerfectHashHashMulshrolate4RXFunctionId,
+        PerfectHashHashXorShiftMultiplyRXFunctionId,
+        PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
+    };
+    PH_CU_LINK64_REQUEST Request = {};
+    PH_CU_PARTITION_SET Partitions = {};
+    cudaStream_t Stream;
+    cudaError_t Error;
+    INT Devices;
+    ULONG Index;
+    PVOID State;
+    BOOLEAN Solved;
+    PULONG DeviceKeys;
+
+    Error = cudaGetDeviceCount(&Devices);
+    if (Error == cudaErrorNoDevice || Error == cudaErrorInsufficientDriver ||
+        (Error == cudaSuccess && !Devices)) {
+        return 77;
+    }
+    CHECK(Error == cudaSuccess);
+    CHECK(cudaStreamCreateWithFlags(&Stream, cudaStreamNonBlocking) ==
+          cudaSuccess);
+    CHECK(cudaMalloc(&DeviceKeys, sizeof(Keys)) == cudaSuccess);
+    CHECK(cudaMalloc(&Request.Link, sizeof(HostLink)) == cudaSuccess);
+    CHECK(cudaMalloc(&Request.Assigned, sizeof(HostAssigned)) == cudaSuccess);
+    CHECK(cudaMalloc(&Request.Status, sizeof(*Request.Status)) == cudaSuccess);
+
+    Request.SizeOfStruct = sizeof(Request);
+    Request.Flags = PH_CU_LINK64_FLAG_VERIFY;
+    Request.NumberOfKeys = KEY_COUNT;
+    Request.AssignedMask = 8191;
+    Request.Keys = DeviceKeys;
+    Request.Stream = Stream;
+    for (Index = 0; Index < KEY_COUNT; Index++) {
+        Keys[Index] = Mix(Index + 1);
+    }
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, sizeof(Keys),
+                          cudaMemcpyHostToDevice, Stream) == cudaSuccess);
+
+    for (Index = 0; Index < ARRAYSIZE(Hashes); Index++) {
+        Request.HashFunctionId = Hashes[Index];
+        Request.Layout = PH_CU_LINK64_LAYOUT_FAST_RANGE;
+        Request.Bank1Vertices = 8003;
+        Request.Bank2Vertices = 7717;
+        Request.NumberOfVertices =
+            Request.Bank1Vertices + Request.Bank2Vertices;
+        Request.AssignedBytes = sizeof(ULONG);
+        CHECK(CheckRetries(Request) == 0);
+
+        Request.Layout = PH_CU_LINK64_LAYOUT_BIPARTITE_POW2;
+        Request.Bank1Vertices = 8192;
+        Request.VertexMask = 8191;
+        Request.NumberOfVertices = MAX_VERTICES;
+        Request.AssignedBytes = sizeof(USHORT);
+        CHECK(CheckRetries(Request) == 0);
+    }
+
+    //
+    // An injective first bank eliminates every edge. This still needs
+    // to publish the same forest as a direct build.
+    //
+
+    Request.HashFunctionId = PerfectHashHashMultiplyShiftRFunctionId;
+    Request.Seeds[0] = 1;
+    for (Index = 0; Index < KEY_COUNT; Index++) {
+        Keys[Index] = Index;
+    }
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, sizeof(Keys),
+                          cudaMemcpyHostToDevice, Stream) == cudaSuccess);
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_OK);
+    CHECK(CheckDraw(State, &Request, &Solved) == 0);
+    CHECK(Solved);
+    PhCuLink64ContractDestroy(State);
+
+    //
+    // A stream outside the supplied partition set cannot silently
+    // borrow a different partition's memory.
+    //
+
+    Partitions.NumberOfPartitions = 1;
+    Request.Partitions = &Partitions;
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == E_INVALIDARG);
+    CHECK(!State);
+    Request.Partitions = nullptr;
+    Request.Layout = PH_CU_LINK64_LAYOUT_CLASSIC_POW2;
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == E_INVALIDARG);
+    CHECK(!State);
+    PhCuLink64ContractDestroy(State);
+    CHECK(cudaFree(Request.Status) == cudaSuccess);
+    CHECK(cudaFree(Request.Assigned) == cudaSuccess);
+    CHECK(cudaFree(Request.Link) == cudaSuccess);
+    CHECK(cudaFree(DeviceKeys) == cudaSuccess);
+    CHECK(cudaStreamDestroy(Stream) == cudaSuccess);
+    return 0;
+}

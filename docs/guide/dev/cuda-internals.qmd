@@ -4,7 +4,7 @@ PerfectHash uses GPUs in four separate ways:
 
 | Use | Code | Purpose |
 |---|---|---|
-| Chm02 solving | `src/PerfectHashCuda/Graph.cu`, `Chm02*.c`, `GraphCu.c` | Build and peel CHM graphs on the device. |
+| Chm02 solving | `src/PerfectHashCuda/Graph.cu`, `Chm02*.c`, `GraphCu.c` | Build and assign CHM graphs on the device. |
 | CompactPilot solving | `src/PerfectHashCuda/PilotMphfCuda.cu` | Place pilot buckets on the device. |
 | Device lookups | `PerfectHashCudaDeviceView.cuh`, `PerfectHashOnlineJitCudaRuntime.cuh`, PTX | Query a solved table from a kernel. |
 | Section decompression | `src/PerfectHashCuda/Decompression.cu` | Upload compressed table sections and decode them in device memory. |
@@ -13,7 +13,7 @@ This chapter describes how each is built. For usage, see [CUDA GPU Solving and D
 
 ## Chm02 architecture {#sec-cuda-chm02}
 
-[Chm02]{.ph-term-tip data-ph-tip="chm02"} solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. The difference is where hashing, peeling, assignment and verification run.
+[Chm02]{.ph-term-tip data-ph-tip="chm02"} solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. Chm02 hashes keys, tests for cycles, assigns values and verifies ordinals on the device.
 
 ### Host side {#sec-cuda-host}
 
@@ -29,9 +29,29 @@ A CUDA graph is a `GRAPH` with `Flags.IsCuGraph` set. Because it shares the stru
 
 `--CuConcurrency=N` is mandatory for Chm02. Omitting it returns `PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM`. `--CuDevices` selects device ordinals.
 
-### Kernels {#sec-cuda-kernels}
+### Link64 and the choice of root {#sec-cuda-link64}
 
-All kernels are in `Graph.cu`.
+The default Chm02 solver uses a lock-free weighted union-find. Each 64-bit word holds a parent plus one in the low half and a potential difference in the high half. Zero denotes a free root. In a two-bank graph the equation for key $i$ is $P(a)-P(b)=i$, with $P(a)=G[a]$ and $P(b)=-G[b]$. A single-space graph uses a sign bit to represent both orientations.
+
+`Link64Unite` links the larger root under the smaller one. A failed compare-and-swap retries both walks. Relaxed device-scope atomic loads and updates keep each parent and difference together, including during path shortening. Every earlier word still represents a valid relation. The first resolve kernel writes bank A and shortens its paths. The second reads completed A values to resolve B. The stream orders these launches without a grid barrier.
+
+Unprofiled files and ranked Link64 searches use the same zero per tree as Chm01 graph implementation 3. This keeps coverage scores independent of file output. Chm01 visits vertices in ascending order and immediately follows newly exposed leaves. The greatest original leaf therefore survives until the last edge. Chm02 records degrees of zero, one or many with two bitmaps, picks that leaf and shifts the tree's potentials to set it to zero. For a hot key subset the smallest requested first-bank vertex takes precedence. The opposite bank receives the opposite shift, preserving every sum.
+
+### Reusing bank A {#sec-cuda-retry}
+
+After two unsuccessful worker draws on at least four million keys, an eligible two-bank first-winner search sorts keys by their first endpoint. In a group of $d$ keys the common first-bank value cancels from $d-1$ consecutive differences. Retries hash those pairs into bank B. A passing draw rebuilds the full forest once for canonical assignment. The worker refreshes the first bank after 16 draws, or sooner if the sum of $d(d-1)$ reaches 95% of the second bank size. A declined preparation leaves the current draw eligible for direct solving. Explicit raw-seed requests and the periodic raw fallback use independent draws. A direct or contracted rejection removes no edges, so it contributes zero to the partial peel count.
+
+The classic `UseFixedSeed1Contraction` search in `FixedSeed1Contraction.cu` remains separate. See the [C solver choices](../api/c-core.qmd#sec-api-c-core-banks) for replay constraints and the [Link64 C interface](../api/c-cuda.qmd#sec-api-link64) for explicit control.
+
+### Placing worker memory {#sec-cuda-worker-memory}
+
+On a coherent host the worker can use local pages directly through 16,384 keys. Larger inputs use device storage. Linux staging checks that the PCI node has CPUs, uses `mbind` with `MPOL_PREFERRED` where available and faults pages in before transfer. The kernel can allocate on another node under memory pressure. Memory placement matters even when the submitting thread runs elsewhere.
+
+Independent workers can divide a device by locality domain when the driver exposes the split. Each green context uses a stream and virtual memory mappings in the same domain. If placement fails, the worker returns to its ordinary stream. The persisting window helper limits a full-device request to half of L2 on multi-domain devices.
+
+### Peeling and diagnostic kernels {#sec-cuda-kernels}
+
+`PH_CUDA_LINK64=0` selects the original solver. Explicit CPU comparison, debug graph tracing and batch validation also retain peeling so they can inspect the order or count of removed edges. The following kernels live in `Graph.cu`.
 
 | Phase | Kernels |
 |---|---|
@@ -47,7 +67,7 @@ There is no separate kernel that orders peeled edges. `GraphCuClaimOrderSlot` re
 
 ### Vertex state on the device {#sec-cuda-vertex}
 
-The CPU solver keeps a degree and an XOR of incident edges per vertex. The device packs both into one word and uses a [modular sum]{.ph-term-tip data-ph-tip="modular-sum-incidence"} in place of XOR:
+The CPU solver keeps a degree and an XOR of incident edges per vertex. The device peeling path packs both into one word and uses a [modular sum]{.ph-term-tip data-ph-tip="modular-sum-incidence"} in place of XOR:
 
 - `GraphCuIncidence` forms `(Edge << bits) | 1`: the edge number in the high field and a count of one in the low field.
 - `GraphCuAddEdge` applies it with one `atomicAdd`.
@@ -61,7 +81,7 @@ The packed word limits the key count. Assigned16 graphs take at most `UINT16_MAX
 
 The device generates its own seeds with [Philox]{.ph-term-tip data-ph-tip="philox"} from `curand_kernel.h`. `GraphCuGenerateCandidate` calls `curand_init(Batch.Seed, Subsequence, Batch.Offset, &State)` on a `curandStatePhilox4_32_10_t`. Chm02 does not load the host cuRAND library.
 
-The subsequence is the global attempt number, so attempt `k` draws the same seeds on any device, in any batch, in any process. That property is what makes a GPU solve deterministic and what makes sharding possible.
+Sharded solves derive their subsequence from the global attempt number and never reuse the first bank across draws. This keeps each shard on its assigned seed sequence.
 
 ### Batched screening {#sec-cuda-batch}
 
@@ -259,7 +279,11 @@ python3 tests/check_cuda_chm02_best_graph.py \
 
 On Linux, if another build is on `LD_LIBRARY_PATH`, add `--library-dir build-cuda/lib/Release`.
 
-The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. At 11 attempts there are seven solutions. At 12 there are eight, and the eighth wins with seeds 37031609, 1296881941 and 1310. At 256 there are 122 and the winner is unchanged.
+The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, `MultiplyShiftR`, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs `--FindBestGraph` with three `--FixedAttempts` budgets. Both solvers find seven solutions in 11 attempts, eight in 12 and 122 in 256. They choose different zero vertices, so the same seeds can give different scores.
+
+Link64 ranks attempt 3 first at both short budgets. At 256 attempts it selects attempt 112 with a line score of 414,459 and a sector score of 208,837. Replaying its seeds 2766001564, 877235322 and 5123 with Chm01 graph implementation 3 reproduces the same occupancy histogram.
+
+The table shows the peeling run (`PH_CUDA_LINK64=0`). Its eighth solution wins at attempt 12 with seeds 37031609, 1296881941 and 1310. It remains the winner at 256 attempts.
 
 | Attempt | `HighestScore`, 64 B | `HighestGpuSectorScore`, 32 B | Used 64 B lines |
 |---:|---:|---:|---:|

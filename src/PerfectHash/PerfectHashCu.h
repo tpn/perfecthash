@@ -16,6 +16,7 @@ Abstract:
 #pragma once
 
 #include "stdafx.h"
+#include "CuLocality.h"
 
 //
 // Defaults
@@ -426,6 +427,46 @@ typedef struct _PH_CU_CALLER_FRAME {
 } PH_CU_CALLER_FRAME, *PPH_CU_CALLER_FRAME;
 
 //
+// Keep the first-bank seeds and the plugin's contracted pairs until
+// this worker changes shape, refreshes the bank or releases the graph.
+//
+
+typedef struct _PH_CU_LINK64_RETRY {
+    PVOID State;
+    VOID (*Destroy)(_In_opt_ PVOID State);
+    ULONG Draws;
+    ULONG Seed1;
+    ULONG Seed3;
+    ULONG Seed4;
+    HRESULT Verdict;
+    BOOLEAN LinkIsClear;
+    BYTE Padding[3];
+    LARGE_INTEGER ElapsedMicroseconds;
+} PH_CU_LINK64_RETRY, *PPH_CU_LINK64_RETRY;
+
+typedef
+HRESULT
+(PH_CU_PREPARE_LINK64)(
+    _Inout_ struct _GRAPH *Graph,
+    _Inout_ PPH_CU_LINK64_RETRY Retry
+    );
+typedef PH_CU_PREPARE_LINK64 *PPH_CU_PREPARE_LINK64;
+
+FORCEINLINE
+VOID
+ReleaseChm02Retry(
+    _Inout_ PPH_CU_LINK64_RETRY Retry
+    )
+{
+    if (Retry->State) {
+        Retry->Destroy(Retry->State);
+        Retry->State = NULL;
+    }
+    Retry->Draws = 0;
+    Retry->Verdict = S_FALSE;
+}
+
+//
 // Each unique device in the system that will be participating in graph solving
 // will have an instance of PH_CU_DEVICE_CONTEXT allocated.  This structure is
 // responsible for encapsulating a per-device CUDA context, plus references to
@@ -588,6 +629,31 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
 
     PH_CU_BUFFER Buffers[2 * 7 + 6];
     PH_CU_CANDIDATE BatchResults[PH_CU_MAX_WIDE_CANDIDATES];
+    PH_CU_LINK64_RETRY Retry;
+
+    //
+    // Optional locality services. Each independent worker owns one domain
+    // stream and its matching VMM mappings, indexed by the buffer slots
+    // above. Keep the ordinary stream available for placement failures.
+    //
+
+    PCPH_CU_LOCALITY_INTERFACE Locality;
+    PH_CU_LOCALITY_INFO LocalityInfo;
+    PH_CU_PARTITION_SET Domain;
+    PH_CU_LARGE_ALLOCATION Mappings[2 * 7 + 6];
+    CU_STREAM DefaultStream;
+    CU_STREAM *WorkerStream;
+
+    //
+    // A staged upload lives through its stream wait. In-place keys live
+    // through the entire solve, including any subsequent graph resizes.
+    //
+
+    PVOID StagedKeys;
+    SIZE_T StagedBytes;
+    BOOLEAN KeysRegistered;
+    BOOLEAN KeysInPlace;
+    BYTE Padding[6];
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
@@ -601,6 +667,11 @@ CU_RESULT
 DrainChm02RundownStream(
     _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext,
     _Out_opt_ PBOOLEAN Drained
+    );
+
+CU_RESULT
+DisableChm02Partition(
+    _Inout_ PPH_CU_DEVICE_CONTEXT DeviceContext
     );
 
 CU_RESULT
@@ -680,7 +751,8 @@ typedef union _PH_CU_RUNTIME_FLAGS {
         ULONG WantsRandomHostSeeds:1;
         ULONG SawCuRngSeed:1;
         ULONG SawCuConcurrency:1;
-        ULONG Unused:28;
+        ULONG HasLink64Context:1;
+        ULONG Unused:27;
     };
     ULONG AsULong;
 } PH_CU_RUNTIME_FLAGS, *PPH_CU_RUNTIME_FLAGS;
@@ -770,6 +842,8 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PPH_CU_SEARCH_FIXED_SEED1_CONTRACTION SearchFixedSeed1Contraction;
     BOOLEAN RankedSubset;
     BYTE Padding[7];
+    PPH_CU_PREPARE_LINK64 PrepareLink64;
+    PPH_CU_LOCALITY_GET_INTERFACE GetLocality;
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 

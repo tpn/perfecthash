@@ -90,6 +90,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(PerfectHashCudaDll)'=='true'">
     <ClCompile>
+      <AdditionalIncludeDirectories>..\..\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
       <PreprocessorDefinitions Condition="'$(Configuration)'=='Debug'">_DEBUG;PERFECT_HASH_BUILD_CONFIG_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="'$(Configuration)'=='Release'">NDEBUG;PERFECT_HASH_BUILD_CONFIG_RELEASE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -101,6 +102,8 @@
       <CodeGeneration Condition="'$(PerfectHashCudaArch)'!=''">compute_$(PerfectHashCudaArch),sm_$(PerfectHashCudaArch)</CodeGeneration>
       <Include>..\..\include;..\..\include\PerfectHash;..;%(Include)</Include>
       <Defines>PH_WINDOWS;PH_COMPILER_MSVC;PH_CUDA;PH_USE_CUDA;_PERFECT_HASH_INTERNAL_BUILD;%(Defines)</Defines>
+      <Defines Condition="'$(Configuration)'=='Debug'">PERFECT_HASH_BUILD_CONFIG_DEBUG;%(Defines)</Defines>
+      <Defines Condition="'$(Configuration)'=='Release'">PERFECT_HASH_BUILD_CONFIG_RELEASE;%(Defines)</Defines>
       <AdditionalCompilerOptions>/Zc:preprocessor %(AdditionalCompilerOptions)</AdditionalCompilerOptions>
       <AdditionalOptions>--std=c++17 %(AdditionalOptions)</AdditionalOptions>
       <GenerateLineInfo Condition="'$(Configuration)'=='Release'">true</GenerateLineInfo>
@@ -134,6 +137,18 @@
     <CudaCompile Include="Graph.cu">
       <AdditionalOptions Condition="'$(PerfectHashCudaDll)'=='true'">--extended-lambda --restrict %(AdditionalOptions)</AdditionalOptions>
     </CudaCompile>
+    <CudaCompile Include="Link64.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <AdditionalOptions>--restrict %(AdditionalOptions)</AdditionalOptions>
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+    </CudaCompile>
+    <CudaCompile Include="Link64Extra.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <AdditionalOptions>--restrict %(AdditionalOptions)</AdditionalOptions>
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+    </CudaCompile>
+    <CudaCompile Include="Link64Contraction.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <AdditionalOptions>--restrict %(AdditionalOptions)</AdditionalOptions>
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+    </CudaCompile>
     <CudaCompile Include="Decompression.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
       <Defines>_PERFECT_HASH_CUDA_INTERNAL_BUILD;%(Defines)</Defines>
       <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
@@ -151,6 +166,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Random.cpp" Condition="'$(PerfectHashCudaDll)'!='true'" />
+    <ClCompile Include="CuLocality.c" Condition="'$(PerfectHashCudaDll)'=='true'" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\include\PerfectHash\no_sal2.h" />
@@ -158,6 +174,12 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCuda.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />
     <ClInclude Include="Coverage.cuh" />
+    <ClInclude Include="..\PerfectHash\CuLocality.h" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLocality.h" />
+    <ClInclude Include="Link64.cuh" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLink64.h" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaLink64Contraction.h" />
+    <ClInclude Include="Link64Private.cuh" />
     <ClInclude Include="DecompressionPrivate.cuh" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaDecompression.h" />
     <ClInclude Include="PilotMphfCuda.cuh" />

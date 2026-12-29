@@ -1102,7 +1102,10 @@ def main() -> int:
                 out_dir,
                 "Mulshrolate4RX",
                 sparse_args + ["--RngSeed=3059", "--FixedAttempts=4"],
-                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+                extra_env={
+                    "PH_CUDA_LINK64": "0",
+                    "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback,
+                },
                 require_debug_tokens=False,
             )
             vertices = int(row["NumberOfVertices"])
@@ -1151,7 +1154,10 @@ def main() -> int:
                     "--SkipMemoryCoverageInFirstGraphWinsMode",
                     "--Rng=Philox43210", "--RngSeed=2026", "--RngSubsequence=16",
                 ],
-                extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
+                extra_env={
+                    "PH_CUDA_LINK64": "0",
+                    "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback,
+                },
                 require_debug_tokens=False,
             )
             if row["UsedAssigned16"] != "N" or int(row["CuVerifyMicroseconds"]) <= 0:

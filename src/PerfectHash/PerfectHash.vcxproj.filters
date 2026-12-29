@@ -660,6 +660,9 @@
     <ClInclude Include="PerfectHashCu.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="CuLocality.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Cu.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>

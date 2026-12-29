@@ -133,10 +133,14 @@ website:
               href: api/c-dict-and-string.qmd
             - text: "PhTelemetry & .phscope (C)"
               href: api/c-telemetry.qmd
+            - text: "Choosing a Graph Solver (C)"
+              href: api/c-core.qmd
             - text: "Compiled Tables & Core COM"
               href: api/c-compiled-and-com.qmd
         - section: "C++17 & CUDA"
           contents:
+            - text: "CUDA Construction (C)"
+              href: api/c-cuda.qmd
             - text: "C++17 Wrappers & CUDA Views"
               href: api/cpp-and-cuda.qmd
         - section: "Language SDKs"

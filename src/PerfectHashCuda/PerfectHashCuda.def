@@ -7,3 +7,29 @@ EXPORTS
     GraphCuAssignedCoverageV3
     GraphCuSearchFixedSeed1Contraction
     PhCudaBuildPilotMphf
+    PhCuLink64SubmitBuild
+    PhCuLink64SubmitResolve
+    PhCuLink64Submit
+    PhCuLink64Collect
+    PhCuLink64Solve
+    PhCuLink64ScreenMaximumVertices
+    PhCuLink64SubmitScreen
+    PhCuLink64CollectScreen
+    PhCuLink64Screen
+    PhCuLink64SolveHost
+    PhCuLink64HashKey
+    PhCuLocalityQuery
+    PhCuLink64ContractPrepare
+    PhCuLink64ContractBuild
+    PhCuLink64ContractDestroy
+    GraphCuPrepareLink64V1
+    PhCuLocalityGetInterfaceV1
+    PhCuPartitionAllocate
+    PhCuPartitionCreate
+    PhCuPartitionDestroy
+    PhCuLargeAllocate
+    PhCuLargeFree
+    PhCuStreamSetPersistingWindow
+    PhCuLocalityBindThread
+    PhCuLocalityAllocateHost
+    PhCuLocalityFreeHost

@@ -98,6 +98,7 @@ set(Private_Header_Files
     "GraphCu.h"
     "PerfectHashCu.h"
     "CuDeviceAttributes.h"
+    "CuLocality.h"
     "Debugger.h"
 )
 source_group("Private Header Files" FILES ${Private_Header_Files})

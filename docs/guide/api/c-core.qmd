@@ -1,0 +1,20 @@
+# Choosing a graph solver in C {#sec-api-c-core}
+
+Use [`PERFECT_HASH_TABLE::Create`](c-compiled-and-com.qmd#sec-com-table) to create a table for later loading or code generation. Choose `PerfectHashChm01AlgorithmId` for a CPU solve or `PerfectHashChm02AlgorithmId` for a CUDA solve. Both return the input ordinal for each member. A result for any other key needs a separate membership check.
+
+| Input or constraint | Selection |
+|---|---|
+| A CPU-only installation | Chm01. The CUDA plugin can be absent. |
+| A CUDA device and a table that must reload on the CPU | Chm02 with a supported hash and a positive `CuConcurrency`. The table uses the same assigned array format as Chm01. |
+| An existing CUDA stream and device buffers | [Link64](c-cuda.qmd#sec-api-link64). The caller owns the seeds, buffers and stream. |
+| A fixed first multiplier search for classic `MultiplyShiftRX` | `UseFixedSeed1Contraction`. This selects the separate classic search. |
+
+## Selecting a bank layout {#sec-api-c-core-banks}
+
+Set `UseFastRange` or `UseBipartiteGraph` in `PERFECT_HASH_TABLE_CREATE_FLAGS` for two disjoint vertex banks. A key can be zero in either layout. In a classic graph, equal endpoints reject the draw. The [flag reference](cli-flags.qmd#sec-cli-flags) describes the table size and seed controls.
+
+For a first-winner search, Chm02 normally tries two independent draws before it considers reusing a bank. Each subsequent draw still consumes one attempt. Save the winning seed words and both bank sizes to replay the winner. An attempt number alone cannot reconstruct a reused bank. Explicit seeds, raw draws, weighted masks, ranked searches and sharded searches keep their own schedules.
+
+A `TableCreateParameterKeysSubsetId` value in `PERFECT_HASH_TABLE_CREATE_PARAMETERS` supplies hot key **values** as an array of 32-bit words. Keep the array valid throughout creation. In a two-bank Link64 solve, each tree containing a requested first-bank vertex gives the smallest such vertex value zero. On the first eligible `MultiplyShiftRX` draw the solver also tries a monotone first multiplier. It retains the normal multiplier when the ordered keys would crowd too few buckets. Both choices preserve the stored hash function and member ordinals. A profiled assignment can have different bytes from an unprofiled one.
+
+For an unprofiled file-backed solve, Link64 chooses the same zero as Chm01 graph implementation 3. Compare the assigned payload with matching keys, layout, width, vertex counts and seeds. The metadata includes solver-specific timing. Ranked Link64 searches use the same roots with or without file output. An in-memory first-winner solve can use a different free root. [CUDA internals](../dev/cuda-internals.qmd#sec-cuda-link64) explains the selection and fallback paths.

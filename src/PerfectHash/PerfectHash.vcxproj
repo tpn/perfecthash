@@ -118,6 +118,7 @@
     <ClInclude Include="GraphTune.h" />
     <ClInclude Include="Math.h" />
     <ClInclude Include="PerfectHashCu.h" />
+    <ClInclude Include="CuLocality.h" />
     <ClInclude Include="no_sal2_CHeader_RawCString.h" />
     <ClInclude Include="Makefile_Makefile_RawCString.h" />
     <ClInclude Include="CompiledPerfectHash_CHeader_RawCString.h" />

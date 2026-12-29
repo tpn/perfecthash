@@ -48,6 +48,7 @@ EXTERN_C_BEGIN
 EXTERN_C_END
 
 #include "Graph.cuh"
+#include <PerfectHash/PerfectHashCudaLink64Contraction.h>
 
 #include "../PerfectHash/PerfectHashTableHashExCpp.hpp"
 
@@ -314,6 +315,7 @@ GraphCuHashKeysKernel(
     _Out_writes_(NumberOfKeys) typename GraphType::VertexPairType *Pairs,
     _Inout_opt_ uint32_t *Seen,
     _Inout_opt_ uint32_t *Many,
+    _In_ bool HashOnly,
     _In_ const __grid_constant__ GRAPH_SEEDS GraphSeeds
     )
 {
@@ -342,12 +344,13 @@ GraphCuHashKeysKernel(
             );
             Pairs[Index] = Pair;
 
-            if constexpr (std::is_same_v<GraphType, GRAPH32>) {
-                if (Seen) {
-                    GraphCuMarkEndpoint(Seen, Many, A);
-                    GraphCuMarkEndpoint(Seen, Many, B);
-                    continue;
-                }
+            if (Seen) {
+                GraphCuMarkEndpoint(Seen, Many, A);
+                GraphCuMarkEndpoint(Seen, Many, B);
+                continue;
+            }
+            if (HashOnly) {
+                continue;
             }
             if constexpr (Layout == PhCuGraphLayout::FastRange) {
                 GraphCuAddEdge(Graph, Index, A);
@@ -683,6 +686,28 @@ GetCoopKernelConfig(
     return S_OK;
 }
 
+HOST
+static
+BOOLEAN
+GraphCuUseLink64(
+    _In_ PGRAPH Graph
+    );
+
+//
+// A coverage score can depend on the assigned values. Rank the same
+// assignment whether the winner is kept in memory or written to disk.
+//
+
+HOST
+static
+bool
+GraphCuNeedsReferenceRoot(
+    _In_ PGRAPH Graph
+    )
+{
+    return Graph->Flags.FindBestGraph || !NoFileIo(Graph->Context->Table);
+}
+
 template<typename GraphType>
 HOST
 static
@@ -696,10 +721,12 @@ GraphCuLaunchAddKeys(
     )
 {
     auto *DeviceGraph = (GraphType *)Graph->CuDeviceGraph;
-    const bool Sparse = std::is_same_v<GraphType, GRAPH32> &&
-                        GraphCuUseBitmaps(Graph);
-    const bool Separate = !Sparse && !IsGraphFastRange(Graph);
-    auto *Seen = Sparse ? (uint32_t *)Graph->CuVertexLocks : nullptr;
+    bool HashOnly = GraphCuUseLink64(Graph);
+    const bool Sparse = HashOnly ? GraphCuNeedsReferenceRoot(Graph) :
+        std::is_same_v<GraphType, GRAPH32> && GraphCuUseBitmaps(Graph);
+    const bool Separate = !HashOnly && !Sparse && !IsGraphFastRange(Graph);
+    auto *Seen = Sparse ? (uint32_t *)Graph->CuVertexLocks +
+                         (HashOnly ? Graph->NumberOfVertices : 0u) : nullptr;
     auto *Many = Sparse ? Seen + GraphCuBitmapWords(Graph) : nullptr;
     PH_CU_HASH_SHAPE Shape = {
         Graph->Bank1Vertices,
@@ -713,6 +740,7 @@ GraphCuLaunchAddKeys(
         &Graph->CuDeviceVertexPairs,
         &Seen,
         &Many,
+        &HashOnly,
         &Graph->GraphSeeds
     };
     PVOID Kernel;
@@ -745,7 +773,7 @@ GraphCuLaunchAddKeys(
     }
 
     if (Sparse) {
-        CUDA_CALL(cudaMemsetAsync(Graph->CuVertexLocks, 0,
+        CUDA_CALL(cudaMemsetAsync(Seen, 0,
                                   2 * GraphCuBitmapWords(Graph) *
                                       sizeof(uint32_t),
                                   Stream));
@@ -870,7 +898,7 @@ GraphCuAddKeysV3(
     // insertion on this stream before reporting the collision.
     //
 
-    if (FastRange && !Sparse && FAILED(Result)) {
+    if (FastRange && !Sparse && FAILED(Result) && !GraphCuUseLink64(Graph)) {
         const size_t Width = Small ? sizeof(VERTEX163) : sizeof(VERTEX3);
 
         CUDA_CALL(cudaMemsetAsync(Graph->CuDeviceVertices3, 0,
@@ -2699,6 +2727,538 @@ GraphCuTryLaunchCoopGraphKernel(
     return S_OK;
 }
 
+//
+// Link64 is the ordinary solver. A host oracle or batch validation
+// compares peel order and partial counts, so retain peeling for those
+// runs and explicit launch diagnostics. The incidence array becomes a
+// forest of 64-bit words. Narrow graphs use the second frontier pair.
+// Status occupies unused level boundaries after the control counters.
+//
+
+#define PH_CU_LINK64_STATUS_SLOT 16u
+#define PH_CU_LINK64_KEYS_SLOT   32u
+
+static_assert(PH_CU_LINK64_STATUS_SLOT * sizeof(ULONG) +
+              sizeof(PH_CU_LINK64_STATUS) <=
+              PH_CU_LINK64_KEYS_SLOT * sizeof(ULONG),
+              "The status block precedes the hot key staging range.");
+
+static_assert(sizeof(VERTEX3) == sizeof(ULONGLONG),
+              "The forest reuses the incidence array word for word.");
+static_assert(MAX_NUMBER_OF_SEEDS == PH_CU_LINK64_MAX_SEEDS,
+              "A request carries every graph seed.");
+
+HOST
+static
+BOOLEAN
+GraphCuUseLink64(
+    _In_ PGRAPH Graph
+    )
+{
+    static const bool Enabled = !std::getenv("PH_CUDA_LINK64") ||
+                                IsEnvFlagEnabled("PH_CUDA_LINK64");
+    PPH_CU_RUNTIME_CONTEXT Runtime;
+
+    if (!Enabled || Graph->CpuGraph ||
+        IsEnvFlagEnabled("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK") ||
+        !Graph->Info || Graph->Info->CuEdgeLocksSizeInBytes <
+        (PH_CU_LINK64_KEYS_SLOT + (ULONGLONG)Graph->NumberOfKeys) *
+        sizeof(ULONG) ||
+        (IsUsingAssigned16(Graph) && Graph->Info->CuVertexLocksSizeInBytes <
+         4ull * Graph->NumberOfVertices * sizeof(ULONG)) ||
+        !Graph->CuDeviceVertices3 || !Graph->CuEdgeLocks) {
+        return FALSE;
+    }
+
+    //
+    // Older V3 hosts zero this reserved bit. Check it before accessing
+    // the new retry and domain fields in the device context.
+    // A wide graph on an older host can pass all the size checks.
+    //
+
+    Runtime = Graph->Context ? Graph->Context->CuRuntimeContext : NULL;
+    if (!Runtime || !Runtime->Flags.HasLink64Context ||
+        Runtime->ValidateBatch) {
+        return FALSE;
+    }
+
+    //
+    // A single space keeps its parent in 31 bits.
+    //
+
+    if (!IsGraphFastRange(Graph) &&
+        Graph->Bank1Vertices != (Graph->NumberOfVertices >> 1u) &&
+        Graph->NumberOfVertices > PH_CU_LINK64_MAX_SIGNED_VERTICES) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+HOST
+static
+VOID
+GraphCuInitializeLink64(
+    _In_ PGRAPH Graph,
+    _Out_ PH_CU_LINK64_REQUEST &Request
+    )
+{
+    PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
+    ULONG Index;
+
+    Request = {};
+    Request.SizeOfStruct = sizeof(Request);
+    Request.HashFunctionId = Graph->HashFunctionId;
+    if (IsGraphFastRange(Graph)) {
+        Request.Layout = PH_CU_LINK64_LAYOUT_FAST_RANGE;
+    } else if (Graph->Bank1Vertices == (Graph->NumberOfVertices >> 1u)) {
+        Request.Layout = PH_CU_LINK64_LAYOUT_BIPARTITE_POW2;
+    } else {
+        Request.Layout = PH_CU_LINK64_LAYOUT_CLASSIC_POW2;
+    }
+    Request.NumberOfKeys = Graph->NumberOfKeys;
+    Request.NumberOfVertices = Graph->NumberOfVertices;
+    Request.Bank1Vertices = Graph->Bank1Vertices;
+    Request.VertexMask = Graph->VertexMask;
+    Request.AssignedMask = Graph->EdgeMask;
+    Request.AssignedBytes = IsUsingAssigned16(Graph) ? sizeof(USHORT) :
+                                                        sizeof(ULONG);
+    for (Index = 0; Index < PH_CU_LINK64_MAX_SEEDS; Index++) {
+        Request.Seeds[Index] = Graph->GraphSeeds.Seeds[Index];
+    }
+    Request.Keys = (const ULONG *)Graph->DeviceKeys;
+    Request.Link = IsUsingAssigned16(Graph) ?
+        (PULONGLONG)Graph->CuVertexLocks + Graph->NumberOfVertices :
+        (PULONGLONG)Graph->CuDeviceVertices3;
+    Request.Assigned = Graph->CuDeviceAssigned;
+    Request.Status = (PPH_CU_LINK64_STATUS)(
+        &((uint32_t *)Graph->CuEdgeLocks)[PH_CU_LINK64_STATUS_SLOT]
+    );
+    Request.Stream = Graph->CuSolveContext->Stream;
+    if (Device->Domain.NumberOfPartitions) {
+        Request.Partitions = &Device->Domain;
+        Request.MultiprocessorCount =
+            Request.Partitions->Partitions[0].MultiprocessorCount;
+    }
+}
+
+//
+// A Q32 scale can be represented exactly by a MultiplyShiftRX seed
+// when the maximum key bounds the product. Select the largest odd one
+// that cannot wrap. Reject a skewed monotone bank by its excess degree.
+// The actual graph still has to pass the ordinary cycle check.
+//
+
+HOST
+static
+VOID
+GraphCuTryMonotoneBank(
+    _Inout_ PGRAPH Graph
+    )
+{
+    const ULONG *Keys = Graph->HostKeys;
+    const ULONG Count = Graph->NumberOfKeys;
+    const ULONG Range = Graph->Bank1Vertices;
+    const ULONG Maximum = Keys[Count - 1];
+    ULONG Scale;
+    ULONG Index;
+    ULONG Previous = UINT32_MAX;
+    ULONG Degree = 0;
+    ULONGLONG Moment = 0;
+
+    if (Graph->HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId ||
+        !Maximum) {
+        return;
+    }
+    Scale = UINT32_MAX / Maximum;
+    Scale -= !(Scale & 1u);
+    for (Index = 0; Index < Count; Index++) {
+        ULONG Vertex;
+
+        if (Keys[Index] > Maximum || (Index && Keys[Index] < Keys[Index - 1])) {
+            return;
+        }
+        Vertex = (ULONG)(((ULONGLONG)(Keys[Index] * Scale) * Range) >> 32);
+        if (Vertex != Previous) {
+            Degree = 0;
+            Previous = Vertex;
+        }
+        Moment += 2ull * Degree++;
+        if (Moment >= Graph->NumberOfVertices - Range) {
+            return;
+        }
+    }
+    Graph->Seeds[0] = Scale;
+    if (IsEnvFlagEnabled("PH_CUDA_LINK64_TRACE")) {
+        fprintf(stderr, "PH_CHM02_MONOTONE_BANK scale=%u\n", (unsigned)Scale);
+    }
+}
+
+//
+// A worker prepares at most one bank at a time. Refresh after a bounded
+// number of retries even if the skew screen missed a difficult bank.
+// Never suppress the current draw on a declined preparation.
+//
+
+EXTERN_C
+HOST
+HRESULT
+GraphCuPrepareLink64V1(
+    _Inout_ PGRAPH Graph,
+    _Inout_ PPH_CU_LINK64_RETRY Retry
+    )
+{
+    PH_CU_LINK64_REQUEST Request;
+    PH_CU_LINK64_STATUS Status;
+    HRESULT Result;
+
+    if (!GraphCuUseLink64(Graph) ||
+        (!IsGraphFastRange(Graph) &&
+         !Graph->Context->Table->State.UsingBipartite)) {
+        return S_OK;
+    }
+    if (Graph->ThreadAttempt == 1 && Graph->Context->KeysSubset) {
+        GraphCuTryMonotoneBank(Graph);
+    }
+    if (Graph->ThreadAttempt <= 2 || Graph->NumberOfKeys < 4000000u) {
+        return S_OK;
+    }
+
+    if (Retry->Draws == 16) {
+        ReleaseChm02Retry(Retry);
+    }
+    if (Retry->State) {
+        const ULONG Fixed = Graph->HashFunctionId ==
+            PerfectHashHashMultiplyShiftRFunctionId ? 0xffu : 0xffffu;
+
+        Graph->Seeds[0] = Retry->Seed1;
+        Graph->Seeds[2] = (Graph->Seeds[2] & ~Fixed) | (Retry->Seed3 & Fixed);
+        Graph->Seeds[3] = Retry->Seed4;
+    }
+    GraphCuInitializeLink64(Graph, Request);
+    if (!Retry->State) {
+        Result = PhCuLink64ContractPrepare(&Request, &Retry->State);
+        if (Result == S_FALSE || Result == E_OUTOFMEMORY ||
+            Result == PH_E_CUDA_OUT_OF_MEMORY) {
+            return S_OK;
+        }
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Retry->Destroy = PhCuLink64ContractDestroy;
+        Retry->Seed1 = Graph->Seeds[0];
+        Retry->Seed3 = Graph->Seeds[2];
+        Retry->Seed4 = Graph->Seeds[3];
+    }
+    Retry->Draws++;
+    Result = PhCuLink64ContractBuild(Retry->State, &Request, &Status);
+    if (IsEnvFlagEnabled("PH_CUDA_LINK64_TRACE")) {
+        fprintf(stderr,
+                "PH_CHM02_CONTRACT attempt=%llu draw=%u result=0x%08x\n",
+                (unsigned long long)Graph->ThreadAttempt,
+                (unsigned)Retry->Draws, (unsigned)Result);
+    }
+    if (Result == S_OK || Result == PH_E_GRAPH_CYCLIC_FAILURE) {
+        Retry->Verdict = Result;
+        return S_OK;
+    }
+    return Result;
+}
+
+HOST
+static
+HRESULT
+GraphCuIsAcyclicLink64(
+    _In_ PGRAPH Graph
+    )
+{
+    PH_CU_LINK64_REQUEST Request;
+    PH_CU_LINK64_STATUS Status;
+    HRESULT Result;
+
+    GraphCuInitializeLink64(Graph, Request);
+    if (Graph->CuSolveContext->DeviceContext->Retry.LinkIsClear) {
+        //
+        // The hash-only pass left the wide incidence array untouched.
+        // Narrow graphs keep the forest in a separate allocation.
+        //
+        Request.Flags |= PH_CU_LINK64_FLAG_LINK_IS_CLEAR;
+        Graph->CuSolveContext->DeviceContext->Retry.LinkIsClear = FALSE;
+    }
+    Result = PhCuLink64SubmitBuild(&Request);
+    if (SUCCEEDED(Result)) {
+        Result = PhCuLink64Collect(&Request, &Status);
+    }
+
+    //
+    // AddKeys rejects a key whose two vertices coincide before this
+    // point.  Should one arrive anyway, it is a cycle of one edge.
+    //
+
+    if (Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE) {
+        Result = PH_E_GRAPH_CYCLIC_FAILURE;
+    }
+
+    Graph->CuIsAcyclicPhase1Attempts = 1;
+    if (Result == S_OK) {
+        Graph->DeletedEdgeCount = Graph->NumberOfKeys;
+        Graph->OrderIndex = 0;
+        Graph->Flags.IsAcyclic = TRUE;
+    } else if (Result == PH_E_GRAPH_CYCLIC_FAILURE) {
+
+        //
+        // No edge was peeled, so there is no partial count to report.
+        //
+
+        Graph->DeletedEdgeCount = 0;
+        Graph->OrderIndex = (LONG)Graph->NumberOfKeys;
+    }
+    return Result;
+}
+
+//
+// The two resolve launches compress every A vertex to its root. A B
+// vertex points into A, so it needs at most one additional hop. In a
+// single space the compressed word already carries the full sign.
+//
+
+DEVICE
+FORCEINLINE
+uint32_t
+GraphCuRoot(
+    _In_ const ULONGLONG *Link,
+    _In_ uint32_t Bank,
+    _In_ uint32_t Vertex,
+    _Out_ bool &Negative
+    )
+{
+    uint32_t Parent = (uint32_t)Link[Vertex];
+
+    if (!Bank) {
+        Negative = (Parent >> 31) != 0;
+        Parent &= 0x7fffffffu;
+    } else {
+        Negative = Vertex >= Bank;
+        if (Negative && Parent) {
+            Vertex = Parent - 1;
+            Parent = (uint32_t)Link[Vertex];
+        }
+    }
+    return Parent ? Parent - 1 : Vertex;
+}
+
+//
+// Chm01 implementation 3 scans vertices in ascending order and follows
+// each newly exposed leaf immediately. The last vertex of each tree is
+// therefore its greatest original leaf. To reproduce its assigned bytes,
+// choose that same zero after solving the equations.
+//
+
+GLOBAL
+VOID
+GraphCuChooseLeaves(
+    _In_ const ULONGLONG *Link,
+    _In_ uint32_t Bank,
+    _In_ uint32_t Vertices,
+    _In_ const uint32_t *Seen,
+    _In_ const uint32_t *Many,
+    _Inout_ uint32_t *Pins
+    )
+{
+    uint32_t Vertex = blockIdx.x * blockDim.x + threadIdx.x;
+    uint32_t Word = Vertex >> 5;
+    bool Negative;
+
+    if (Vertex < Vertices &&
+        ((Seen[Word] & ~Many[Word]) & (1u << (Vertex & 31u)))) {
+        uint32_t Root = GraphCuRoot(Link, Bank, Vertex, Negative);
+
+        atomicMax(Pins + Root, Vertex + 1);
+    }
+}
+
+//
+// A hot profile names key values. Choose the smallest profiled A vertex
+// in each tree, independently of the order of the probes. Both endpoints
+// retain their sum when the free root changes.
+//
+
+template<PERFECT_HASH_HASH_FUNCTION_ID Hash, PhCuGraphLayout Layout>
+GLOBAL
+VOID
+GraphCuChooseHot(
+    _In_ const ULONGLONG *Link,
+    _In_ PH_CU_HASH_SHAPE Shape,
+    _In_ GRAPH_SEEDS Seeds,
+    _In_ uint32_t Count,
+    _In_reads_(Count) const ULONG *Keys,
+    _Inout_ uint32_t *Pins
+    )
+{
+    uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (Index < Count) {
+        const auto Pair = GraphCuHashKey<GRAPH32, Hash, Layout>(
+            &Shape, Keys[Index], Seeds);
+        bool Negative;
+        uint32_t Root = GraphCuRoot(Link, Shape.Bank1Vertices,
+                                    Pair.Vertex1, Negative);
+
+        atomicMax(Pins + Root, UINT32_MAX - Pair.Vertex1);
+    }
+}
+
+template<typename Element>
+GLOBAL
+VOID
+GraphCuRootOffsets(
+    _In_ const ULONGLONG *Link,
+    _In_ uint32_t Bank,
+    _In_ uint32_t Vertices,
+    _In_ bool Hot,
+    _In_ const Element *Assigned,
+    _Inout_ uint32_t *Pins
+    )
+{
+    uint32_t Root = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (Root < Vertices && Pins[Root]) {
+        uint32_t Vertex = Hot ? UINT32_MAX - Pins[Root] : Pins[Root] - 1;
+        uint32_t Value = Assigned[Vertex];
+        bool Negative;
+
+        GraphCuRoot(Link, Bank, Vertex, Negative);
+        Pins[Root] = Negative ? Value : 0u - Value;
+    }
+}
+
+template<typename Element>
+GLOBAL
+VOID
+GraphCuApplyPins(
+    _In_ const ULONGLONG *Link,
+    _In_ uint32_t Bank,
+    _In_ uint32_t Vertices,
+    _In_ uint32_t Mask,
+    _In_ const uint32_t *Pins,
+    _Inout_ Element *Assigned
+    )
+{
+    uint32_t Vertex = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (Vertex < Vertices) {
+        bool Negative;
+        uint32_t Root = GraphCuRoot(Link, Bank, Vertex, Negative);
+        uint32_t Offset = Pins[Root];
+
+        Assigned[Vertex] = (Element)((Assigned[Vertex] +
+                                     (Negative ? 0u - Offset : Offset)) & Mask);
+    }
+}
+
+template<typename Element>
+HOST
+static
+HRESULT
+GraphCuPinRoots(
+    _In_ PGRAPH Graph,
+    _In_ const PH_CU_LINK64_REQUEST &Request
+    )
+{
+    const auto Stream = (cudaStream_t)Request.Stream;
+    const auto Link = Request.Link;
+    const auto Assigned = (Element *)Request.Assigned;
+    const auto Vertices = Request.NumberOfVertices;
+    const auto Bank = Request.Layout == PH_CU_LINK64_LAYOUT_CLASSIC_POW2 ?
+                      0u : Request.Bank1Vertices;
+    const auto Blocks = 1u + (Vertices - 1u) / 256u;
+    const auto Subset = Graph->Context->KeysSubset;
+    const bool Hot = Bank && Subset && Subset->Values &&
+                     Subset->NumberOfValues &&
+                     (!Subset->ValueSizeInBytes ||
+                      Subset->ValueSizeInBytes == sizeof(ULONG));
+    auto *Pins = (uint32_t *)Graph->CuVertexLocks;
+
+    if (!Hot && !GraphCuNeedsReferenceRoot(Graph)) {
+        return S_OK;
+    }
+    CUDA_CALL(cudaMemsetAsync(Pins, 0, sizeof(*Pins) * Vertices, Stream));
+    if (Hot) {
+        PH_CU_HASH_SHAPE Shape = { Bank, { Graph->VertexMask } };
+        auto *Keys = (PULONG)Graph->CuEdgeLocks + PH_CU_LINK64_KEYS_SLOT;
+        ULONG Remaining = Subset->NumberOfValues;
+        const ULONG *Source = Subset->Values;
+        PVOID Kernel = GraphCuSelectHashLayoutKernel(Graph, [](auto Id, auto Kind) {
+            constexpr auto Hash = decltype(Id)::value;
+            constexpr auto Layout = decltype(Kind)::value;
+
+            return (PVOID)GraphCuChooseHot<Hash, Layout>;
+        });
+
+        while (Remaining) {
+            ULONG Count = min(Remaining, Graph->NumberOfKeys);
+            PULONGLONG Words = Request.Link;
+            PVOID Args[] = { &Words, &Shape, &Graph->GraphSeeds,
+                             &Count, &Keys, &Pins };
+
+            CUDA_CALL(cudaMemcpyAsync(Keys, Source, sizeof(ULONG) * Count,
+                                      cudaMemcpyHostToDevice, Stream));
+            CUDA_CALL(cudaLaunchKernel(Kernel, dim3(1 + (Count - 1) / 256),
+                                       dim3(256), Args, 0, Stream));
+            Source += Count;
+            Remaining -= Count;
+        }
+        if (IsEnvFlagEnabled("PH_CUDA_LINK64_TRACE")) {
+            fprintf(stderr, "PH_CHM02_HOT_PINS count=%u\n",
+                    (unsigned)Subset->NumberOfValues);
+        }
+    } else {
+        const auto *Seen = Pins + Vertices;
+        const auto *Many = Seen + GraphCuBitmapWords(Graph);
+
+        GraphCuChooseLeaves<<<Blocks, 256, 0, Stream>>>(
+            Link, Bank, Vertices, Seen, Many, Pins);
+        CUDA_CALL(cudaGetLastError());
+    }
+    GraphCuRootOffsets<<<Blocks, 256, 0, Stream>>>(
+        Link, Bank, Vertices, Hot, Assigned, Pins);
+    CUDA_CALL(cudaGetLastError());
+    GraphCuApplyPins<<<Blocks, 256, 0, Stream>>>(
+        Link, Bank, Vertices, Request.AssignedMask, Pins, Assigned);
+    CUDA_CALL(cudaGetLastError());
+    return S_OK;
+}
+
+HOST
+static
+HRESULT
+GraphCuAssignLink64(
+    _In_ PGRAPH Graph
+    )
+{
+    PH_CU_LINK64_REQUEST Request;
+    HRESULT Result;
+
+    GraphCuInitializeLink64(Graph, Request);
+    Result = PhCuLink64SubmitResolve(&Request);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = IsUsingAssigned16(Graph) ? GraphCuPinRoots<USHORT>(Graph, Request) :
+                                        GraphCuPinRoots<ULONG>(Graph, Request);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    CUDA_CALL(cudaStreamSynchronize((cudaStream_t)Request.Stream));
+
+    if (IsEnvFlagEnabled("PH_CUDA_LINK64_TRACE")) {
+        fprintf(stderr,
+                "PH_CHM02_CUDA_LINK64_ASSIGN_OK keys=%u vertices=%u\n",
+                (unsigned)Graph->NumberOfKeys,
+                (unsigned)Graph->NumberOfVertices);
+    }
+    return S_OK;
+}
+
 EXTERN_C
 HOST
 HRESULT
@@ -2721,6 +3281,10 @@ GraphCuIsAcyclicV3(
     (void)BlocksPerGrid;
     (void)ThreadsPerBlock;
     (void)SharedMemoryInBytes;
+
+    if (GraphCuUseLink64(Graph)) {
+        return GraphCuIsAcyclicLink64(Graph);
+    }
 
     SolveContext = Graph->CuSolveContext;
     DeviceGraph = Graph->CuDeviceGraph;
@@ -2822,6 +3386,10 @@ GraphCuAssignV3(
     (void)BlocksPerGrid;
     (void)ThreadsPerBlock;
     (void)SharedMemoryInBytes;
+
+    if (GraphCuUseLink64(Graph)) {
+        return GraphCuAssignLink64(Graph);
+    }
 
     SolveContext = Graph->CuSolveContext;
     DeviceGraph = Graph->CuDeviceGraph;
