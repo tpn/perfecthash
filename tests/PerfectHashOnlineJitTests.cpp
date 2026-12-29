@@ -949,6 +949,20 @@ TEST(PerfectHashOnlineJitTests, PilotAesWidePrefetch) {
       ASSERT_EQ(PhOnlineJitIndex128Batch(Table, Keys.data(), Keys.size(),
                                          Actual.data()), S_OK);
       ASSERT_EQ(Actual, Expected);
+      // Exercise the short path, prefetch startup and drain on a table
+      // with multiple shards. End each input at the allocation boundary.
+      for (size_t Count : {0u, 1u, 2u, 3u, 4u, 7u, 8u, 15u, 16u, 17u,
+                           31u, 32u, 33u, 47u, 48u, 49u, 63u, 64u, 65u,
+                           511u, 512u, 513u, 519u}) {
+        SCOPED_TRACE(Count);
+        const auto Start = Keys.size() - Count;
+        std::vector<uint32_t> Tail(Count + 1, UINT32_MAX);
+        ASSERT_EQ(PhOnlineJitIndex128Batch(Table, Keys.data() + Start, Count,
+                                           Tail.data()), S_OK);
+        ASSERT_TRUE(std::equal(Tail.data(), Tail.data() + Count,
+                               Expected.data() + Start));
+        ASSERT_EQ(Tail.back(), UINT32_MAX);
+      }
       for (size_t Index = 0; Index < 519; ++Index) {
         uint32_t Slot = UINT32_MAX;
         ASSERT_EQ(PhOnlineJitIndex128(Table, Keys[Index], &Slot), S_OK);
@@ -2023,17 +2037,16 @@ TEST(PerfectHashOnlineJitTests, WidePilotSpeculativeProjection) {
           ASSERT_EQ(PhOnlineJitFind128Batch(created, probes.data(),
               probes.size(), slots.data()), S_OK);
           EXPECT_EQ(slots.back(), UINT32_MAX);
-          // This alias projects to the same word as keys.front(). Check
-          // that only Find128 verifies the discarded bits on these plans.
-          uint32_t AliasSlot = UINT32_MAX;
-          ASSERT_EQ(PhOnlineJitIndex128(created, probes.back(), &AliasSlot),
-                    S_OK);
-          EXPECT_EQ(AliasSlot, slots.front());
+          // The unchecked API only promises slots for members.
+          uint32_t AliasSlot = 0;
           ASSERT_EQ(PhOnlineJitFind128(created, probes.back(), &AliasSlot),
                     S_OK);
           EXPECT_EQ(AliasSlot, UINT32_MAX);
           std::unordered_set<uint32_t> seen;
           for (size_t i = 0; i < keys.size(); ++i) {
+            uint32_t Member = UINT32_MAX;
+            ASSERT_EQ(PhOnlineJitIndex128(created, keys[i], &Member), S_OK);
+            EXPECT_EQ(Member, slots[i]);
             ASSERT_LT(slots[i], keys.size());
             EXPECT_TRUE(seen.insert(slots[i]).second);
             if (!collision) {
