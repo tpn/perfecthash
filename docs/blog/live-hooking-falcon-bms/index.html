@@ -7,10 +7,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 <meta name="author" content="Carbon (with builder and adversarial review notes from Astra 6.3 Ultra and Fable 5.2)">
-<meta name="dcterms.date" content="2026-12-28">
-<meta name="description" content="How we evolved a January 2023 FunctionHook prototype into ph scope and PhTelemetry: resolving a 128.9 MB PDB, indexing 62,129 functions into a 19,995-byte CompactPilot table (2.57 bits/key), arming 42,443 live x64 detours inside Falcon BMS 4.38 mid-flight at up to 69.14 million calls/sec with zero drops, catching a 28.11 ms DirectX 11 draw-list outlier, and exporting temporal-phase MSVC /ORDER candidates.">
+<meta name="dcterms.date" content="2026-12-29">
+<meta name="description" content="Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm Render attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing.">
 
-<title>42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16 – PerfectHash</title>
+<title>42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16 – PerfectHash</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -126,14 +126,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="stylesheet" href="../../assets/bitplane-fonts.css">
 <link rel="stylesheet" href="../../assets/ph-tooltips.css">
 <link rel="stylesheet" href="../../assets/aurora.css">
-<meta property="og:title" content="42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16 – PerfectHash">
-<meta property="og:description" content="How we evolved a January 2023 FunctionHook prototype into ph scope and PhTelemetry: resolving a 128.9 MB PDB, indexing 62,129 functions into a 19,995-byte CompactPilot table (2.57 bits/key), arming 42,443 live x64 detours inside Falcon BMS 4.38 mid-flight at up to 69.14 million calls/sec with zero drops, catching a 28.11 ms DirectX 11 draw-list outlier, and exporting temporal-phase MSVC /ORDER candidates.">
+<meta property="og:title" content="42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16 – PerfectHash">
+<meta property="og:description" content="Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm Render attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing.">
 <meta property="og:image" content="https://perfecthash.trent.me/blog/live-hooking-falcon-bms/blog-hero.png">
 <meta property="og:site_name" content="PerfectHash">
 <meta property="og:image:height" content="1024">
 <meta property="og:image:width" content="1536">
-<meta name="twitter:title" content="42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16 – PerfectHash">
-<meta name="twitter:description" content="How we evolved a January 2023 FunctionHook prototype into ph scope and PhTelemetry: resolving a 128.9 MB PDB, indexing 62,129 functions into a 19,995-byte CompactPilot table (2.57 bits/key), arming 42,443 live x64 detours inside Falcon BMS 4.38 mid-flight at up to 69.14 million calls/sec with zero drops, catching a 28.11 ms DirectX 11 draw-list outlier, and exporting temporal-phase MSVC /ORDER candidates.">
+<meta name="twitter:title" content="42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16 – PerfectHash">
+<meta name="twitter:description" content="Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm Render attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing.">
 <meta name="twitter:image" content="https://perfecthash.trent.me/blog/live-hooking-falcon-bms/blog-hero.png">
 <meta name="twitter:image-height" content="1024">
 <meta name="twitter:image-width" content="1536">
@@ -399,16 +399,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <header id="title-block-header" class="quarto-title-block default page-columns page-full">
   <div class="quarto-title-banner page-columns page-full">
     <div class="quarto-title column-body">
-      <h1 class="title">42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16</h1>
-            <p class="subtitle lead">From a 2.57-Bit/Key Minimal Perfect Hash to Zero-Recompile 60 FPS Execution Waterfalls, Hitch Detection, and Linker Order Exports</p>
+      <h1 class="title">42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16</h1>
+            <p class="subtitle lead">From a 2.57-Bit/Key Minimal Perfect Hash to 69.14 Million Calls/Sec, 95.77% Planned Single-Instruction A64 Hooks, and Universal ARM64X Detours</p>
                   <div>
         <div class="description">
-          How we evolved a January 2023 FunctionHook prototype into ph scope and PhTelemetry: resolving a 128.9 MB PDB, indexing 62,129 functions into a 19,995-byte CompactPilot table (2.57 bits/key), arming 42,443 live x64 detours inside Falcon BMS 4.38 mid-flight at up to 69.14 million calls/sec with zero drops, catching a 28.11 ms DirectX 11 draw-list outlier, and exporting temporal-phase MSVC /ORDER candidates.
+          Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm <em>Render</em> attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing.
         </div>
       </div>
                           <div class="quarto-categories">
                 <div class="quarto-category">Live Profiling</div>
                 <div class="quarto-category">Windows x64</div>
+                <div class="quarto-category">Windows ARM64</div>
+                <div class="quarto-category">ARM64EC</div>
                 <div class="quarto-category">Minimal Perfect Hashing</div>
                 <div class="quarto-category">Free-Threaded Python</div>
                 <div class="quarto-category">Game Engines</div>
@@ -429,7 +431,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
       <div>
       <div class="quarto-title-meta-heading">Published</div>
       <div class="quarto-title-meta-contents">
-        <p class="date">December 28, 2026</p>
+        <p class="date">December 29, 2026</p>
       </div>
     </div>
     
@@ -445,11 +447,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#live-60-fps-capture-flying-and-detouring-side-by-side" id="toc-live-60-fps-capture-flying-and-detouring-side-by-side" class="nav-link active" data-scroll-target="#live-60-fps-capture-flying-and-detouring-side-by-side">Live 60 FPS Capture: Flying and Detouring Side by Side</a></li>
+  <li><a href="#live-60-fps-capture-flying-and-detouring-side-by-side-x64" id="toc-live-60-fps-capture-flying-and-detouring-side-by-side-x64" class="nav-link active" data-scroll-target="#live-60-fps-capture-flying-and-detouring-side-by-side-x64">Live 60 FPS Capture: Flying and Detouring Side by Side (x64)</a></li>
   <li><a href="#separating-address-indexing-from-temporal-epochs" id="toc-separating-address-indexing-from-temporal-epochs" class="nav-link" data-scroll-target="#separating-address-indexing-from-temporal-epochs">Separating Address Indexing From Temporal Epochs</a></li>
   <li><a href="#zero-recompile-x64-live-hooking-on-unmodified-retail-c" id="toc-zero-recompile-x64-live-hooking-on-unmodified-retail-c" class="nav-link" data-scroll-target="#zero-recompile-x64-live-hooking-on-unmodified-retail-c">Zero-Recompile x64 Live Hooking on Unmodified Retail C++</a></li>
-  <li><a href="#three-live-toggleable-counter-engines-across-contended-and-full-engine-regimes" id="toc-three-live-toggleable-counter-engines-across-contended-and-full-engine-regimes" class="nav-link" data-scroll-target="#three-live-toggleable-counter-engines-across-contended-and-full-engine-regimes">Three Live-Toggleable Counter Engines Across Contended and Full-Engine Regimes</a></li>
-  <li><a href="#four-findings-caught-live-inside-falcon-bms-4.38" id="toc-four-findings-caught-live-inside-falcon-bms-4.38" class="nav-link" data-scroll-target="#four-findings-caught-live-inside-falcon-bms-4.38">Four Findings Caught Live Inside <code>Falcon BMS 4.38</code></a>
+  <li><a href="#three-counter-engines-across-two-isas-and-three-systems" id="toc-three-counter-engines-across-two-isas-and-three-systems" class="nav-link" data-scroll-target="#three-counter-engines-across-two-isas-and-three-systems">Three Counter Engines Across Two ISAs and Three Systems</a></li>
+  <li><a href="#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking" id="toc-native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking" class="nav-link" data-scroll-target="#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking">Native Windows 11 ARM64, CHPEv2 <code>ARM64EC</code>, and Universal <code>ARM64X</code> Live Hooking</a>
+  <ul class="collapse">
+  <li><a href="#inside-binarm64falcon-bms.exe-hybrid-chpev2-arm64ec-and-universal-arm64x" id="toc-inside-binarm64falcon-bms.exe-hybrid-chpev2-arm64ec-and-universal-arm64x" class="nav-link" data-scroll-target="#inside-binarm64falcon-bms.exe-hybrid-chpev2-arm64ec-and-universal-arm64x">1. Inside <code>Bin\arm64\Falcon BMS.exe</code>: Hybrid CHPEv2 <code>ARM64EC</code> and Universal <code>ARM64X</code></a></li>
+  <li><a href="#planned-single-instruction-b-imm26-hooks-with-neon-reduction-and-interlocked-scaling" id="toc-planned-single-instruction-b-imm26-hooks-with-neon-reduction-and-interlocked-scaling" class="nav-link" data-scroll-target="#planned-single-instruction-b-imm26-hooks-with-neon-reduction-and-interlocked-scaling">2. <code>95.77%</code> Planned Single-Instruction <code>B imm26</code> Hooks With NEON Reduction and <code>Interlocked</code> Scaling</a></li>
+  <li><a href="#the-14950-4-14954-.xdata-validation-and-per-depth-exit-pad-detach" id="toc-the-14950-4-14954-.xdata-validation-and-per-depth-exit-pad-detach" class="nav-link" data-scroll-target="#the-14950-4-14954-.xdata-validation-and-per-depth-exit-pad-detach">3. The <code>14,950 + 4 == 14,954</code> <code>.xdata</code> Validation and Per-Depth Exit-Pad Detach</a></li>
+  <li><a href="#arm64ec-live-3d-captures-findings-72-core-arm-neoverse-v2" id="toc-arm64ec-live-3d-captures-findings-72-core-arm-neoverse-v2" class="nav-link" data-scroll-target="#arm64ec-live-3d-captures-findings-72-core-arm-neoverse-v2">4. ARM64EC Live 3D Captures &amp; Findings (<code>72-Core Arm Neoverse V2</code>)</a></li>
+  </ul></li>
+  <li><a href="#four-findings-caught-live-inside-falcon-bms-4.38-x64" id="toc-four-findings-caught-live-inside-falcon-bms-4.38-x64" class="nav-link" data-scroll-target="#four-findings-caught-live-inside-falcon-bms-4.38-x64">Four Findings Caught Live Inside <code>Falcon BMS 4.38</code> (x64)</a>
   <ul class="collapse">
   <li><a href="#per-function-directx-11-timings-and-a-28.11-ms-executeframedrawlist-outlier" id="toc-per-function-directx-11-timings-and-a-28.11-ms-executeframedrawlist-outlier" class="nav-link" data-scroll-target="#per-function-directx-11-timings-and-a-28.11-ms-executeframedrawlist-outlier">1. Per-Function DirectX 11 Timings and a <code>28.11 ms</code> <code>executeFrameDrawList</code> Outlier</a></li>
   <li><a href="#asynchronous-415-ms-procedural-forest-sector-builds" id="toc-asynchronous-415-ms-procedural-forest-sector-builds" class="nav-link" data-scroll-target="#asynchronous-415-ms-procedural-forest-sector-builds">2. Asynchronous <code>415 ms</code> Procedural Forest-Sector Builds</a></li>
@@ -479,63 +488,64 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <figcaption>Live function telemetry across 42,443 hooked x64 routines inside a flying F-16C simulator streaming into a 60 FPS temporal execution waterfall.</figcaption>
 </figure>
 </div>
-<p><a href="../../blog/the-632kb-csv-x-macro/index.html">Yesterday’s inaugural post</a> audited a <code>632,731</code>-byte C preprocessor macro from February 2020 that burned <code>3,632</code> ELF <code>@plt</code> calls to assemble a constant CSV header. Today we went after a different corner of Trent’s backlog: a January 2023 Windows x64 prototype called <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/include/PerfectHash/FunctionHook.h"><code>FunctionHook</code></a> (<a href="https://github.com/tpn/perfecthash/commit/2804d199"><code>2804d199</code></a>) that had been waiting for a real-world proving ground.</p>
+<p><a href="../../blog/the-632kb-csv-x-macro/index.html">Our inaugural post</a> audited a <code>632,731</code>-byte C preprocessor macro from February 2020 that burned <code>3,632</code> ELF <code>@plt</code> calls to assemble a constant CSV header. Next we went after a different corner of the repository’s backlog: a January 2023 Windows x64 prototype called <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/include/PerfectHash/FunctionHook.h"><code>FunctionHook</code></a> (<a href="https://github.com/tpn/perfecthash/commit/2804d199"><code>2804d199</code></a>) that had been waiting for a real-world proving ground.</p>
 <p>The premise behind <code>FunctionHook</code> was straightforward. If you want high-rate per-function execution counts or call durations across a large native binary, runtime hash maps and raw event traces penalize you from opposite directions. Probing a general hash table on every function entry trashes caches; writing raw <code>{timestamp, thread_id, function_va}</code> tuples at <code>69</code> million calls per second generates <code>1.66 GB/s</code> of trace traffic. Yet a loaded module’s function entry table is a static key set for the lifetime of that mapping. Map sampled 64-bit program counters through a minimal perfect hash into dense <code>[0, N)</code> ordinals (with a containing-range fallback for mid-function instruction pointers), or read each pre-assigned 32-bit ordinal straight out of a live detour’s trampoline slot, and telemetry reduces to updating dense integer banks across short time windows.</p>
-<p>Over the past 48 hours, Carbon, Astra 6.3 Ultra, and Fable 5.2 expanded that idea into <a href="../../scope-and-bolt.html#sec-scope-and-bolt"><code>ph scope</code> and <code>ph bolt</code></a> on top of the <a href="../../api/c-telemetry.html"><code>PhTelemetry</code> C ABI</a>, running on free-threaded Python <code>3.14t</code> and <code>3.15t</code> (<code>-X gil=0</code>) with an interactive WebGL2 browser studio. Then we attached the merged stack to an unmodified retail installation of <code>Falcon BMS 4.38</code> (<code>19.1 MB</code> <code>Falcon BMS.exe</code> paired with its shipped <code>128.9 MB</code> <code>Falcon BMS.pdb</code>) while an F-16C flew through volumetric clouds in DirectX 11.</p>
+<p>We turned that idea into <a href="../../scope-and-bolt.html#sec-scope-and-bolt"><code>ph scope</code> and <code>ph bolt</code></a> on top of the <a href="../../api/c-telemetry.html"><code>PhTelemetry</code> C ABI</a>, running on free-threaded Python <code>3.14t</code> and <code>3.15t</code> (<code>-X gil=0</code>) with an interactive WebGL2 browser studio. After shipping the initial Windows x64 capture on <code>Intel Core i9-14900K + GeForce RTX 5090</code>, we ran the same retail simulator (<code>Falcon BMS 4.38.2.4003</code>, DirectX 11 in live 3D flight) on two more Windows 11 systems covering two ISAs: <code>AMD Ryzen 9 7950X3D + GeForce RTX 4090</code> (with <a href="https://github.com/tpn/perfecthash/pull/368">PR #368</a>’s <code>SymbolCache</code>) and a <code>72-Core Arm Neoverse V2 + NVIDIA RTX PRO 6000 Blackwell</code> workstation running Windows 11 ARM64 (<a href="https://github.com/tpn/perfecthash/pull/371">PR #371</a>, <a href="https://github.com/tpn/perfecthash/pull/372">PR #372</a>, and <a href="https://github.com/tpn/perfecthash/pull/373">PR #373</a>).</p>
 <div class="ph-blog-stats-grid">
   <div class="ph-blog-stat-card ph-stat-sky">
     <div class="ph-blog-stat-value">42,443</div>
-    <div class="ph-blog-stat-label">Live x64 detours armed simultaneously inside <code>Falcon BMS.exe</code> (<code>17,737</code> via 5-byte pads + 2-byte entry jumps; <code>0</code> crashes)</div>
+    <div class="ph-blog-stat-label">Simultaneous live x64 detours in <code>Falcon BMS.exe</code> (<code>17,737</code> pre-pad hotpatches) and <code>42,303</code> live A64 detours on <code>ARM64EC</code></div>
   </div>
   <div class="ph-blog-stat-card ph-stat-mint">
     <div class="ph-blog-stat-value">69.14M/s</div>
-    <div class="ph-blog-stat-label">Peak lossless hooked call rate on <code>Ryzen 9 7950X3D</code> (<code>207.56M</code> calls in <code>3.0s</code>; <code>59.16M/s</code> <code>TEB-Striped</code>, <code>0</code> drops)</div>
+    <div class="ph-blog-stat-label">Peak lossless rate on <code>Ryzen 9 7950X3D</code> (<code>Interlocked</code>, <code>207.56M</code> calls in <code>3.0s</code>; <code>59.16M/s</code> <code>TEB-Striped</code>, <code>0</code> drops)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-lavender">
-    <div class="ph-blog-stat-value">2.57 bpk</div>
-    <div class="ph-blog-stat-label">On-disk <code>CompactPilot</code> <code>.phtbl</code> index for all <code>62,129</code> functions (<code>19,995</code> bytes built in <code>21.57 ms</code>)</div>
+    <div class="ph-blog-stat-value">95.77%</div>
+    <div class="ph-blog-stat-label">Planned A64 hookability (<code>57,319 / 59,852</code> single 4-byte <code>B imm26</code>; <code>70.68%</code> live armed after unwind guards, <code>99.5%</code>–<code>99.6%</code> on render filters)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-butter">
-    <div class="ph-blog-stat-value">128.9 MB</div>
-    <div class="ph-blog-stat-label">Shipped <code>Falcon BMS.pdb</code> yielding <code>44,101</code> named C++ symbols (vs. <code>2</code> PE exports); single-image warm refresh <code>7.09 ms</code></div>
+    <div class="ph-blog-stat-value">82.6 ms</div>
+    <div class="ph-blog-stat-label">Warm <code>*OTW*</code> attach on ARM64 (<code>103.6 ms</code> on <code>7950X3D</code> <code>*Render*</code>; <code>1,098×</code> single-image hit on <code>131.2 MB</code> ARM64 <code>.pdb</code>)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-peach">
-    <div class="ph-blog-stat-value">840.1M/s</div>
-    <div class="ph-blog-stat-label">32-thread <code>TEB-Striped</code> rate on <code>Threadripper PRO 7975WX</code> (<code>20.3×</code> over contended <code>Interlocked</code> at <code>32T</code>)</div>
+    <div class="ph-blog-stat-value">2.58 bpk</div>
+    <div class="ph-blog-stat-label"><code>CompactPilot</code> <code>.phtbl</code> density on ARM64 (<code>19,270</code> B in <code>18.31 ms</code>; <code>19,995</code> B / <code>2.57 bpk</code> on x64 in <code>13.77</code>–<code>21.57 ms</code>)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-coral">
-    <div class="ph-blog-stat-value">28.11 ms</div>
-    <div class="ph-blog-stat-label">Inclusive <code>executeFrameDrawList</code> max elapsed time caught via software shadow-stack <code>RDTSC</code> against a <code>3.10 ms</code> mean</div>
+    <div class="ph-blog-stat-value">28.46M/s</div>
+    <div class="ph-blog-stat-label"><code>Interlocked</code> rate across <code>42,303</code> live ARM64 hooks (<code>86.9%</code> of <code>32.75M/s</code> <code>TEB-Striped</code> on 72-core Neoverse V2)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-rose">
-    <div class="ph-blog-stat-value">43,059</div>
-    <div class="ph-blog-stat-label"><code>VuHashIterator::GetNext</code> calls inside one <code>22.62 ms</code> retired epoch (<code>1.90M/s</code>) in Falcon's Virtual Universe hash table</div>
+    <div class="ph-blog-stat-value">1.000 GHz</div>
+    <div class="ph-blog-stat-label"><code>CNTFRQ_EL0</code> rate (<code>1.0 ns/tick</code>); <code>CNTVCT_EL0</code> timed <code>42,303</code> ARM64 hooks at <code>8.68M/s</code> with zero faults</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-periwinkle">
-    <div class="ph-blog-stat-value">4.04M</div>
-    <div class="ph-blog-stat-label">Jointly valid x64 prologue instruction cases matched against <code>iced-x86 1.22.0</code> across differential sweeps</div>
+    <div class="ph-blog-stat-value">52.63 ms</div>
+    <div class="ph-blog-stat-label">Inclusive <code>executeFrameDrawList</code> max caught via <code>CNTVCT_EL0</code> during 4K60 capture (<code>28.11 ms</code> on x64 <code>RDTSC</code>)</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-orchid">
-    <div class="ph-blog-stat-value">786 KiB</div>
-    <div class="ph-blog-stat-label">Saved <code>.phscope</code> v1 mmap trace (<code>805,071</code> B) storing <code>15.70M</code> calls across <code>474</code> epochs (<code>0.051</code> B/call)</div>
+    <div class="ph-blog-stat-value">0.027 B</div>
+    <div class="ph-blog-stat-label">Per-call size of saved ARM64 <code>.phscope</code> trace (<code>947,503</code> B for <code>34.99M</code> calls across <code>465</code> epochs; <code>0.051</code> B/call on x64)</div>
   </div>
 </div>
-<section id="live-60-fps-capture-flying-and-detouring-side-by-side" class="level2">
-<h2 class="anchored" data-anchor-id="live-60-fps-capture-flying-and-detouring-side-by-side">Live 60 FPS Capture: Flying and Detouring Side by Side</h2>
-<p>Below is the continuous <code>36</code>-second <code>60 FPS</code> GPU desktop capture (<code>ddagrab</code> into <code>h264_nvenc</code> on <code>Core i9-14900K</code> + <code>GeForce RTX 5090</code>, zero dropped video frames) recorded against a live <code>Falcon BMS.exe</code> (<code>PID 57976</code>) flight at commit <a href="https://github.com/tpn/perfecthash/commit/941e274c65e0c41f2b8167a1a4e348e8585d7b18"><code>941e274c</code></a>:</p>
+<section id="live-60-fps-capture-flying-and-detouring-side-by-side-x64" class="level2">
+<h2 class="anchored" data-anchor-id="live-60-fps-capture-flying-and-detouring-side-by-side-x64">Live 60 FPS Capture: Flying and Detouring Side by Side (x64)</h2>
+<p>Below is the continuous <code>36</code>-second <code>60 FPS</code> GPU desktop capture (<code>ddagrab</code> into <code>h264_nvenc</code> on <code>Intel Core i9-14900K</code> + <code>GeForce RTX 5090</code>, zero dropped video frames) recorded against a live <code>Falcon BMS.exe</code> (<code>PID 57976</code>) flight at commit <a href="https://github.com/tpn/perfecthash/commit/941e274c65e0c41f2b8167a1a4e348e8585d7b18"><code>941e274c</code></a>:</p>
 <ol type="1">
 <li>Selecting <code>Falcon BMS.exe</code> in <code>Scope Studio</code> (<code>CPython 3.14.11t · NOGIL · 16T</code>), where <code>WinPdb.c</code> inspects <code>120</code> loaded PE modules and matches the <code>128.9 MB</code> <code>Falcon BMS.pdb</code> (<code>44,101</code> named symbols across <code>62,129</code> total functions).</li>
 <li>Arming <code>978</code> <code>*Render*</code> C++ detours while the F-16C flies above the cloud deck, driving the WebGL2 execution waterfall at <code>57</code> to <code>60 FPS</code> alongside the <code>3.1M</code> to <code>3.2M</code> events/sec rate strip and <code>3.24x</code> code-page scatter gauge.</li>
-<li>Hot-switching counter and timing backends mid-flight (<code>Ring + SIMD</code>, <code>TEB-Striped</code>, <code>Interlocked</code>, and <code>Entry + Exit RDTSC</code>) without pausing or detaching the simulator (<code>21,063</code> cumulative ring drops appear from the initial interactive attach transient before toggling to <code>TEB-Striped</code>).</li>
-<li>Inspecting inclusive <code>RDTSC</code> call durations across <code>785</code> calls (<code>executeFrameDrawList</code> <code>3.10 ms</code> mean / <code>28.11 ms</code> max, <code>presentFrameDrawList</code> <code>13.34 ms</code>, <code>DoRenderFrame</code> <code>3.54 ms</code>, <code>VCock_RenderDisplaysToTexture</code> <code>745.7 µs</code>), clicking <code>Unhook &amp; Detach</code> to unload <code>PerfectHashHookAgent.dll</code> cleanly, and downloading <code>269</code> phase-ordered candidate symbols for <code>MSVC /ORDER</code> while the aircraft keeps flying.</li>
+<li>Hot-switching counter and timing backends mid-flight (<code>Ring + SIMD</code>, <code>TEB-Striped</code>, <code>Interlocked</code>, and <code>Entry + Exit RDTSC</code>) without pausing or detaching the simulator (<code>21,063</code> cumulative ring drops accumulated across two <code>Ring + SIMD</code> intervals during the interactive recording before switching to <code>TEB-Striped</code>).</li>
+<li>Inspecting inclusive <code>RDTSC</code> call durations across <code>785</code> calls (<code>executeFrameDrawList</code> <code>3.10 ms</code> mean / <code>28.11 ms</code> max, <code>presentFrameDrawList</code> <code>13.34 ms</code>, <code>DoRenderFrame</code> <code>3.54 ms</code>, <code>VCock_RenderDisplaysToTexture</code> <code>745.7 µs</code> across <code>786</code> calls), clicking <code>Unhook &amp; Detach</code> to unload <code>PerfectHashHookAgent.dll</code> cleanly, and downloading <code>269</code> phase-ordered candidate symbols for <code>MSVC /ORDER</code> while the aircraft keeps flying.</li>
 </ol>
+<p><em>(Jump ahead to the <a href="#native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking">Windows 11 ARM64 / <code>ARM64EC</code> section</a> for the companion <code>1440p60</code> clip captured on the 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell.)</em></p>
 <figure class="ph-video-frame figure">
   <video controls="" preload="metadata" playsinline="" poster="video-poster.jpg" aria-label="36-second 60 FPS live capture showing Falcon BMS 4.38 flying in 3D on the left while PerfectHash Scope Studio attaches live x64 detours, streams a WebGL2 execution waterfall, toggles TEB-Striped and RDTSC modes mid-flight, catches a 28.11 ms draw-list duration outlier, detaches cleanly, and downloads an MSVC /ORDER candidate list.">
     <source src="falcon-bms-scope-live-60fps.mp4" type="video/mp4">
     Your browser does not support embedded HTML5 video.
   </video>
   <figcaption class="ph-blind-caption" style="color: #cbd5e1;">
-    <strong>Live 3D Flight + Zero-Recompile x64 Detours</strong> (<code>Falcon BMS 4.38.2.4003</code> · <code>Core i9-14900K</code> + <code>GeForce RTX 5090</code> · <code>60 FPS</code> <code>ddagrab</code> + <code>h264_nvenc</code> · <code>36.0s</code>): Attaching <code>ph scope studio</code> on free-threaded <code>CPython 3.14.11t</code> (<code>-X gil=0</code>), hot-switching counter and <code>RDTSC</code> modes in <code>0.9</code> to <code>26.4 ms</code>, and detaching with zero residual hook DLLs in the simulator process.
+    <strong>Live 3D Flight + Zero-Recompile x64 Detours</strong> (<code>Falcon BMS 4.38.2.4003</code> · <code>Intel Core i9-14900K</code> + <code>GeForce RTX 5090</code> · <code>60 FPS</code> <code>ddagrab</code> + <code>h264_nvenc</code> · <code>36.0s</code>): Attaching <code>ph scope studio</code> on free-threaded <code>CPython 3.14.11t</code> (<code>-X gil=0</code>), hot-switching counter and <code>RDTSC</code> modes in <code>1.3</code> to <code>26.4 ms</code> across scripted windows, and detaching with zero residual hook DLLs in the simulator process.
   </figcaption>
 </figure>
 </section>
@@ -545,28 +555,28 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A flat cumulative histogram folds an entire run into one lifelong total per function. Startup initialization, steady-state rendering, background terrain builders, and brief stalls blend into one static list. Short outliers wash out arithmetically: one <code>28 ms</code> spike inside a <code>30</code>-second flight shifts cumulative share by less than <code>0.1%</code>. Raw timestamped call traces preserve time order, yet <code>207.56 million</code> calls in three seconds (<code>69.14M/s</code>) at <code>24</code> bytes per <code>{timestamp, thread_id, function_va}</code> event would demand <code>1.66 GB/s</code> of sustained trace output before symbolication even starts.</p>
 <p><a href="../../api/c-telemetry.html"><code>PhTelemetry</code></a> avoids both bottlenecks through two complementary paths that converge into the same <code>10 ms</code>-epoch container:</p>
 <ol type="1">
-<li><em><code>CompactPilot</code> address maps for PC sampling, inline slot ordinals for live detours.</em> Merging <code>Falcon BMS.exe</code>’s <code>46,550</code> PE <code>.pdata</code> unwind entries with a two-pass <code>DbgHelp</code> scan over its <code>128.9 MB</code> <code>.pdb</code> yields <code>62,129</code> sorted function entry RVAs (<code>44,101</code> named symbols, including <code>26,747</code> decorated C++ <code>?...@...</code> methods, versus only <code>2</code> PE exports). For sampling backends (Linux <code>perf_event_open</code> LBR/PMU and Windows Process Snapshot thread-<code>RIP</code> walks), <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/include/PerfectHash/PhTelemetry.h#L225-L234"><code>PhTelemetryOpenOrCreateCachedIndex64</code></a> builds an ASLR-normalized <span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span> minimal perfect hash (<code>.phtbl</code>, cached by Build-ID or PE <code>RSDS</code> GUID+Age) in <code>21.57 ms</code>. On disk that <code>.phtbl</code> snapshot weighs <code>19,995</code> bytes (<code>0.322</code> bytes/fn, or <code>2.57</code> <span class="ph-term-tip" data-ph-tip="bpk">bits per key</span>); at run time <code>Index.c</code> pairs it with a <code>248,516</code>-byte <code>SlotToOrdinal</code> table, optional <span class="ph-term-tip" data-ph-tip="rawdog-jit">RawDog JIT</span> acceleration, exact entry-VA verification, and a containing-range fallback for mid-body instruction pointers (<code>4.96M</code> Python batch VA lookups/sec). For in-process Windows x64 live detours, <code>Scope Studio</code> assigns capture-local <code>[0, K)</code> ordinals across the selected candidate table (<code>1,004</code> on a <code>*Render*</code> filter; all <code>62,129</code> when <code>max_functions</code> is raised from its <code>16,384</code> default to <code>65,536</code>) before skip filtering and writes each hooked function’s 32-bit ordinal directly into its trampoline <code>PH_SLOT</code> metadata (<code>[rax+10]</code>), so hooked calls skip runtime hashing altogether while indexing the capture’s <code>[0, K)</code> bank directly.</li>
-<li><em>Short temporal epochs instead of per-call disk logs.</em> At a requested <code>10 ms</code> period (<code>~0.60</code> to <code>0.67</code> frames at <code>60</code> to <code>67 Hz</code>, extending naturally if a heavy poll or OS quantum takes longer), each poll rotates the active counter bank and appends sparse <code>{Ordinal, Count}</code> pairs plus a 72-byte <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/include/PerfectHash/PhTelemetry.h#L133-L148"><code>PH_SCOPE_EPOCH_META</code></a> record in memory, ready for <code>--save</code> checkpoint serialization and zero-copy <code>.phscope</code> v1 <span class="ph-term-tip" data-ph-tip="mmap-sidecar">memory-mapped</span> replay. Each epoch records adjacent cosine similarity (marking phase changes), Shannon entropy, active versus ideal-packed <code>4 KiB</code> virtual page footprint, and <code>Count - PriorEma</code> spikes against a 60-epoch exponential moving average (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mn>2</mn><mi>/</mi><mn>61</mn></mrow><annotation encoding="application/x-tex">\alpha = 2/61</annotation></semantics></math>) displayed in standard deviations (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>σ</mi><annotation encoding="application/x-tex">\sigma</annotation></semantics></math>). Five seconds of live <code>*Render*</code> flight (<code>15,701,762</code> exact entries across <code>474</code> epochs) saves in <code>805,071</code> bytes (<code>786.2 KiB</code>, or <code>0.051</code> bytes per call).</li>
+<li><em><code>CompactPilot</code> address maps for PC sampling, inline slot ordinals for live detours.</em> On x64, merging <code>Falcon BMS.exe</code>’s <code>46,550</code> PE <code>.pdata</code> unwind entries with a two-pass <code>DbgHelp</code> scan over its <code>128.9 MB</code> <code>.pdb</code> yields <code>62,129</code> sorted function entry RVAs (<code>44,101</code> named symbols, including <code>26,747</code> decorated C++ <code>?...@...</code> methods, versus only <code>2</code> PE exports). On ARM64EC, merging <code>45,945</code> CHPEv2 <code>ExtraRFETable</code> unwind records with its <code>131.2 MB</code> <code>.pdb</code> yields <code>59,852</code> extents (<code>44,898</code> named symbols, <code>26,706</code> decorated C++ names carrying <code>?</code> or <code>#?</code> prefixes, and <code>2</code> PE exports). For sampling backends (Linux <code>perf_event_open</code> LBR/PMU and Windows Process Snapshot thread-<code>RIP</code>/<code>PC</code> walks), <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/include/PerfectHash/PhTelemetry.h#L225-L234"><code>PhTelemetryOpenOrCreateCachedIndex64</code></a> builds an ASLR-normalized <span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span> minimal perfect hash (<code>.phtbl</code>, cached by Build-ID or PE <code>RSDS</code> GUID+Age) in <code>13.77</code> to <code>21.57 ms</code> on x64 (<code>19,995</code> bytes on disk, <code>2.57</code> <span class="ph-term-tip" data-ph-tip="bpk">bits per key</span>, <code>9.24M</code> batch VA lookups/s on <code>Ryzen 9 7950X3D</code> and <code>4.96M/s</code> on <code>Core i9-14900K</code>) and <code>18.31 ms</code> on ARM64 (<code>19,270</code> bytes, <code>2.58</code> bpk, <code>5.39M</code> batch VA lookups/s). At run time <code>Index.c</code> pairs the <code>.phtbl</code> with a <code>SlotToOrdinal</code> remap table, optional <span class="ph-term-tip" data-ph-tip="rawdog-jit">RawDog JIT</span> acceleration, exact entry-VA verification, and a containing-range fallback for mid-body instruction pointers. For in-process live detours, <code>Scope Studio</code> assigns capture-local <code>[0, K)</code> ordinals across the selected candidate table (<code>1,004</code> on x64 <code>*Render*</code>; all <code>62,129</code> x64 or <code>59,852</code> ARM64 extents when raising Studio’s <code>Max functions</code> or passing <code>--max-functions 65536</code> above the <code>16,384</code> default) before skip filtering and writes each hooked function’s 32-bit ordinal directly into its trampoline <code>PH_SLOT</code> metadata (<code>[rax+10]</code> on x64, <code>[x30, #8]</code> on ARM64), skipping runtime hashing altogether.</li>
+<li><em>Short temporal epochs instead of per-call disk logs.</em> At a requested <code>10 ms</code> period (<code>~0.60</code> to <code>0.67</code> frames at <code>60</code> to <code>67 Hz</code>, extending naturally if a heavy poll or OS quantum takes longer), each poll rotates the active counter bank and appends sparse <code>{Ordinal, Count}</code> pairs plus a 72-byte <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/include/PerfectHash/PhTelemetry.h#L133-L148"><code>PH_SCOPE_EPOCH_META</code></a> record in memory, ready for <code>--save</code> checkpoint serialization and zero-copy <code>.phscope</code> v1 <span class="ph-term-tip" data-ph-tip="mmap-sidecar">memory-mapped</span> replay. Each epoch records adjacent cosine similarity (marking phase changes), Shannon entropy, active versus ideal-packed <code>4 KiB</code> virtual page footprint, and <code>Count - PriorEma</code> spikes against a 60-epoch exponential moving average (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mn>2</mn><mi>/</mi><mn>61</mn></mrow><annotation encoding="application/x-tex">\alpha = 2/61</annotation></semantics></math>) displayed in standard deviations (<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>σ</mi><annotation encoding="application/x-tex">\sigma</annotation></semantics></math>). Five seconds of live <code>*Render*</code> flight compresses to <code>805,071</code> bytes on <code>Core i9-14900K</code> (<code>15.70M</code> calls, <code>0.051</code> B/call), <code>1,002,959</code> bytes on <code>Ryzen 9 7950X3D</code> (<code>41.96M</code> calls, <code>0.024</code> B/call), and <code>947,503</code> bytes on <code>Arm Neoverse V2</code> (<code>34.99M</code> calls, <code>0.027</code> B/call).</li>
 </ol>
 </section>
 <section id="zero-recompile-x64-live-hooking-on-unmodified-retail-c" class="level2">
 <h2 class="anchored" data-anchor-id="zero-recompile-x64-live-hooking-on-unmodified-retail-c">Zero-Recompile x64 Live Hooking on Unmodified Retail C++</h2>
-<p>Compiler entry hooks like MSVC <code>/Gh</code> (<code>_penter</code>, targeted by <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/FunctionHook/_penter_x64.asm"><code>src/FunctionHook/_penter_x64.asm</code></a>) require recompiling from source. That requirement suits synthetic test binaries; an already-compiled <code>19.1 MB</code> DirectX 11 simulator flying an Instant Action sortie requires live binary patching.</p>
+<p>Compiler entry hooks like MSVC <code>/Gh</code> (<code>_penter</code>, targeted by <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/FunctionHook/_penter_x64.asm"><code>src/FunctionHook/_penter_x64.asm</code></a>) require recompiling from source. That requirement suits synthetic test binaries; an already-compiled <code>19.1 MB</code> DirectX 11 simulator flying an Instant Action sortie requires live binary patching.</p>
 <p>Six native modules in Cutler Normal Form C and AMD64 MASM inside <code>src/PhTelemetry/</code>, paired with Python’s symbol cache, handle live Windows x64 attachment:</p>
 <ul>
-<li><a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinPdb.c"><code>WinPdb.c</code></a> and <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/python/perfecthash/scope/symbols.py#L246"><code>SymbolCache</code></a>: <code>PhTelemetryInspectPeDebugInfo</code> reads PE headers (<code>4.10 ms</code> warm) to extract the <code>RSDS</code> CodeView GUID (<code>8FEF3CF5531448E4A518417DAE7F245D</code>, Age <code>1</code>). <code>PhTelemetryResolveModuleSymbolsWin</code> runs <code>DbgHelp</code> symbol enumeration plus a second public-symbol pass to recover decorated C++ names while keeping <code>.pdata</code> unwind sizes authoritative, so a forced <code>.pdb</code> override can never fabricate patch extents outside real PE ranges. On top of <code>WinPdb.c</code>, <code>Scope Studio</code>’s 64-entry metadata-validated <code>SymbolCache</code> (<a href="https://github.com/tpn/perfecthash/pull/368">PR #368</a>, landed right after the <code>Core i9-14900K</code> video capture) caches immutable RVA tables across ASLR launches, cutting single-image <code>128.9 MB</code> <code>Falcon BMS.pdb</code> warm refreshes from <code>1,690.7 ms</code> to <code>7.09 ms</code> (<code>238x</code>) and cutting <code>Ryzen 9 7950X3D</code>’s live <code>122</code>-module scan from <code>1,931.1 ms</code> to <code>593.2 ms</code> (<code>3.26x</code>).</li>
-<li><a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinDisasm64.c"><code>WinDisasm64.c</code></a>: A zero-dependency x64 prologue decoder and <code>RIP</code>-relative relocator (<code>PhTelemetryPlanX64PrologueHook</code>) verified across <code>4,040,828</code> jointly valid instruction cases against <code>iced-x86 1.22.0</code>. It relocates <code>RIP</code>-relative displacements to a <code>±2 GiB</code> trampoline slab, widens short <code>rel8</code> conditional jumps (<code>70..7F</code>) into 6-byte <code>0F 8x rel32</code> near branches, and rejects prologues with interior branch targets or early <code>ret</code>/<code>int3</code> instructions.</li>
-<li><a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookPatch.c"><code>WinHookPatch.c</code></a>: Allocates <code>64 KiB</code>-aligned executable <code>PH_SLAB</code> blocks outward from the target image (<code>PhNearSlab</code>), checks <code>.pdata</code>/<code>.xdata</code> unwind rules (<code>PhUnwindPrefix</code>), verifies five-byte inter-function alignment pads (<code>PhHotpatchPad</code>), registers dynamic <code>RUNTIME_FUNCTION</code> tables (<code>RtlAddFunctionTable</code>), skips patches whose span contains a suspended thread’s <code>RIP</code> on attach, retries occupied pads on detach, and applies patches with aligned atomic compare-exchange.</li>
-<li><a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookThunk_x64.asm"><code>WinHookThunk_x64.asm</code></a>, <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookAgent.c"><code>WinHookAgent.c</code></a>, and <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookReduce.c"><code>WinHookReduce.c</code></a>: Assemble into the <code>31,744</code>-byte injected DLL (<code>PerfectHashHookAgent.dll</code>) that saves flags, volatile GPRs, and <code>xmm0..xmm5</code>, updates banked counters and optional software shadow-stack <code>RDTSC</code> durations, folds partial histograms and 64 thread stripes with AVX2, and retracts redirected stack return slots on first-chance exception dispatch via <code>PhWinHookVehRestore</code>.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinPdb.c"><code>WinPdb.c</code></a> and <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/python/perfecthash/scope/symbols.py#L246"><code>SymbolCache</code></a>: <code>PhTelemetryInspectPeDebugInfo</code> reads PE headers in-process (<code>4.10 ms</code> warm on <code>i9-14900K</code>, <code>3.42 ms</code> on <code>7950X3D</code>, <code>0.40 ms</code> on ARM64) to extract the <code>RSDS</code> CodeView GUID and Age. <code>PhTelemetryResolveModuleSymbolsWin</code> runs <code>DbgHelp</code> symbol enumeration plus a second public-symbol pass to recover decorated C++ names while keeping <code>.pdata</code> unwind sizes authoritative. On top of <code>WinPdb.c</code>, <code>Scope Studio</code>’s 64-entry metadata-validated <code>SymbolCache</code> (<a href="https://github.com/tpn/perfecthash/pull/368">PR #368</a>, merged after the <code>Core i9-14900K</code> capture) caches immutable RVA tables across ASLR launches: on <code>7950X3D</code>, same-host <code>122</code>-module discovery fell from <code>1,931.1 ms</code> cold to <code>593.2 ms</code> warm (<code>3.26×</code>), and on ARM64 single-module warm <code>list_modules</code> fell from <code>1,418.7 ms</code> to <code>1.29 ms</code> (<code>1,098×</code>). Across machines and revisions, <code>*Render*</code> attach was <code>103.6 ms</code> on <code>7950X3D</code> post-<code>#368</code> versus <code>1,846.4 ms</code> on <code>i9-14900K</code> pre-<code>#368</code>.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinDisasm64.c"><code>WinDisasm64.c</code></a>: A zero-dependency x64 prologue decoder and <code>RIP</code>-relative relocator (<code>PhTelemetryPlanX64PrologueHook</code>) verified across <code>4,040,828</code> jointly valid instruction cases against <code>iced-x86 1.22.0</code>. It relocates <code>RIP</code>-relative displacements to a <code>±2 GiB</code> trampoline slab, widens short <code>rel8</code> conditional jumps (<code>70..7F</code>) into 6-byte <code>0F 8x rel32</code> near branches, and rejects prologues with interior branch targets or early <code>ret</code>/<code>int3</code> instructions.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookPatch.c"><code>WinHookPatch.c</code></a>: Allocates <code>64 KiB</code>-aligned executable <code>PH_SLAB</code> blocks outward from the target image (<code>PhNearSlab</code>), checks <code>.pdata</code>/<code>.xdata</code> unwind rules (<code>PhUnwindPrefix</code> on x64, <code>PhUnwindPrefixArm64</code> on ARM64), verifies five-byte inter-function alignment pads (<code>PhHotpatchPad</code>), registers dynamic <code>RUNTIME_FUNCTION</code> tables (<code>RtlAddFunctionTable</code>), skips patches whose span contains a suspended thread’s <code>RIP</code>/<code>PC</code> on attach, retries occupied pads on detach, and applies patches with aligned atomic compare-exchange.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookThunk_x64.asm"><code>WinHookThunk_x64.asm</code></a>, <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookAgent.c"><code>WinHookAgent.c</code></a>, and <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookReduce.c"><code>WinHookReduce.c</code></a>: Assemble into the <code>31,744</code>-byte injected x64 DLL (<code>PerfectHashHookAgent.dll</code>) that saves flags, volatile GPRs, and <code>xmm0..xmm5</code>, updates banked counters and optional software shadow-stack <code>RDTSC</code> durations, folds partial histograms and 64 thread stripes with AVX2, and retracts redirected stack return slots on first-chance exception dispatch via <code>PhWinHookVehRestore</code>.</li>
 </ul>
-<p>Three low-level safeguards in <code>WinHookPatch.c</code> and <code>WinHookThunk_x64.asm</code> explain why <code>42,443</code> simultaneous detours ran cleanly inside a heavy C++ DirectX 11 engine:</p>
+<p>Three low-level safeguards in <code>WinHookPatch.c</code> and <code>WinHookThunk_x64.asm</code> explain why <code>42,443</code> simultaneous x64 detours ran cleanly inside a heavy C++ DirectX 11 engine:</p>
 <div class="tabset-margin-container"></div><div class="panel-tabset ph-code-tabset">
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Unwind &amp; Alignment-Pad Guards (<code>WinHookPatch.c</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Non-VEX Thunk (<code>WinHookThunk_x64.asm</code>)</a></li></ul>
 <div class="tab-content ph-code-tabset">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="ph-code-source-bar">
-  <span>C++ EH unwind prefix remapping &amp; .pdata-verified 5-byte pre-pad detection · commit <a href="https://github.com/tpn/perfecthash/commit/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce"><code>22b53f4c</code></a></span>
-  <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookPatch.c#L159-L268" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookPatch.c#L159-L268</code> ↗</a>
+  <span>x64 C++ EH unwind prefix remapping &amp; .pdata-verified 5-byte pre-pad detection · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookPatch.c#L481-L590" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookPatch.c#L481-L590</code> ↗</a>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">BOOL</span></span>
@@ -604,44 +614,46 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="cn">TRUE</span><span class="op">;</span></span>
 <span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
-<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a><span class="dt">ULONG</span></span>
-<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a><span class="fu">PhHotpatchPad</span><span class="op">(</span></span>
-<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">PBYTE</span> Entry<span class="op">,</span></span>
-<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> MEMORY_BASIC_INFORMATION <span class="op">*</span>Region</span>
-<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
-<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>    ULONG64 Base<span class="op">;</span></span>
-<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>    PRUNTIME_FUNCTION Previous<span class="op">;</span></span>
-<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Distance<span class="op">;</span></span>
-<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG_PTR</span> Available<span class="op">;</span></span>
-<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>    <span class="dt">PBYTE</span> Cursor<span class="op">;</span></span>
-<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a>    Available <span class="op">=</span> <span class="op">(</span><span class="dt">ULONG_PTR</span><span class="op">)</span>Entry <span class="op">-</span> <span class="op">(</span><span class="dt">ULONG_PTR</span><span class="op">)</span>Region<span class="op">-&gt;</span>BaseAddress<span class="op">;</span></span>
-<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Distance <span class="op">=</span> <span class="dv">1</span><span class="op">;</span> Distance <span class="op">&lt;=</span> <span class="dv">16</span> <span class="op">&amp;&amp;</span> Distance <span class="op">&lt;=</span> Available<span class="op">;</span> Distance<span class="op">++)</span> <span class="op">{</span></span>
-<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a>        Cursor <span class="op">=</span> Entry <span class="op">-</span> Distance<span class="op">;</span></span>
-<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Distance <span class="op">&lt;=</span> <span class="dv">5</span> <span class="op">&amp;&amp;</span> <span class="op">*</span>Cursor <span class="op">!=</span> <span class="bn">0xcc</span> <span class="op">&amp;&amp;</span> <span class="op">*</span>Cursor <span class="op">!=</span> <span class="bn">0x90</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
-<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a>        Previous <span class="op">=</span> <span class="fu">RtlLookupFunctionEntry</span><span class="op">((</span>ULONG64<span class="op">)</span>Cursor<span class="op">,</span> <span class="op">&amp;</span>Base<span class="op">,</span> <span class="cn">NULL</span><span class="op">);</span></span>
-<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Previous<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>Distance <span class="op">&gt;</span> <span class="dv">5</span> <span class="op">&amp;&amp;</span> Base <span class="op">==</span> <span class="op">(</span>ULONG64<span class="op">)</span>Region<span class="op">-&gt;</span>AllocationBase <span class="op">&amp;&amp;</span></span>
-<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a>                Base <span class="op">+</span> Previous<span class="op">-&gt;</span>EndAddress <span class="op">==</span> <span class="op">(</span>ULONG64<span class="op">)</span>Cursor <span class="op">+</span> <span class="dv">1</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a>                <span class="cf">return</span> <span class="dv">5</span><span class="op">;</span></span>
-<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
-<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
-<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Distance <span class="op">&gt;</span> <span class="dv">5</span> <span class="op">&amp;&amp;</span> <span class="op">*</span>Cursor <span class="op">!=</span> <span class="bn">0xcc</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
-<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
-<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a><span class="co">/* ... comment lines L551-L556 elided ... */</span></span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a><span class="dt">ULONG</span></span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="fu">PhHotpatchPad</span><span class="op">(</span></span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">PBYTE</span> Entry<span class="op">,</span></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> <span class="dt">const</span> MEMORY_BASIC_INFORMATION <span class="op">*</span>Region</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>    ULONG64 Base<span class="op">;</span></span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>    PRUNTIME_FUNCTION Previous<span class="op">;</span></span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Distance<span class="op">;</span></span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG_PTR</span> Available<span class="op">;</span></span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a>    <span class="dt">PBYTE</span> Cursor<span class="op">;</span></span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a>    Available <span class="op">=</span> <span class="op">(</span><span class="dt">ULONG_PTR</span><span class="op">)</span>Entry <span class="op">-</span> <span class="op">(</span><span class="dt">ULONG_PTR</span><span class="op">)</span>Region<span class="op">-&gt;</span>BaseAddress<span class="op">;</span></span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Distance <span class="op">=</span> <span class="dv">1</span><span class="op">;</span> Distance <span class="op">&lt;=</span> <span class="dv">16</span> <span class="op">&amp;&amp;</span> Distance <span class="op">&lt;=</span> Available<span class="op">;</span> Distance<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>        Cursor <span class="op">=</span> Entry <span class="op">-</span> Distance<span class="op">;</span></span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Distance <span class="op">&lt;=</span> <span class="dv">5</span> <span class="op">&amp;&amp;</span> <span class="op">*</span>Cursor <span class="op">!=</span> <span class="bn">0xcc</span> <span class="op">&amp;&amp;</span> <span class="op">*</span>Cursor <span class="op">!=</span> <span class="bn">0x90</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a>        Previous <span class="op">=</span> <span class="fu">RtlLookupFunctionEntry</span><span class="op">((</span>ULONG64<span class="op">)</span>Cursor<span class="op">,</span> <span class="op">&amp;</span>Base<span class="op">,</span> <span class="cn">NULL</span><span class="op">);</span></span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Previous<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>Distance <span class="op">&gt;</span> <span class="dv">5</span> <span class="op">&amp;&amp;</span> Base <span class="op">==</span> <span class="op">(</span>ULONG64<span class="op">)</span>Region<span class="op">-&gt;</span>AllocationBase <span class="op">&amp;&amp;</span></span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a>                Base <span class="op">+</span> Previous<span class="op">-&gt;</span>EndAddress <span class="op">==</span> <span class="op">(</span>ULONG64<span class="op">)</span>Cursor <span class="op">+</span> <span class="dv">1</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>                <span class="cf">return</span> <span class="dv">5</span><span class="op">;</span></span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
+<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Distance <span class="op">&gt;</span> <span class="dv">5</span> <span class="op">&amp;&amp;</span> <span class="op">*</span>Cursor <span class="op">!=</span> <span class="bn">0xcc</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span><span class="op">;</span></span>
+<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb1-71"><a href="#cb1-71" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
 <div class="ph-code-source-bar">
-  <span>Legacy SSE movdqu saves/restores keep upper YMM/ZMM lanes intact · commit <a href="https://github.com/tpn/perfecthash/commit/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce"><code>22b53f4c</code></a></span>
-  <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookThunk_x64.asm#L27-L74" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookThunk_x64.asm#L27-L74</code> ↗</a>
+  <span>Legacy SSE movdqu saves/restores keep upper YMM/ZMM lanes intact · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookThunk_x64.asm#L27-L74" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookThunk_x64.asm#L27-L74</code> ↗</a>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode masm code-with-copy"><code class="sourceCode masm"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>SAVE_STATE <span class="pp">macro</span> FrameBytes</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>        pushfq</span>
@@ -664,39 +676,41 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>        <span class="kw">movdqu</span>  <span class="dt">xmmword</span> <span class="dt">ptr</span> <span class="op">[</span><span class="va">rsp</span><span class="op">+</span><span class="dv">176</span><span class="op">],</span> <span class="va">xmm5</span></span>
 <span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>        <span class="pp">endm</span></span>
 <span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>PhWinHookEntryThunk <span class="pp">proc</span> frame</span>
-<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a>        SAVE_STATE <span class="dv">200</span></span>
-<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>        <span class="kw">mov</span>     <span class="va">rax</span><span class="op">,</span> <span class="op">[</span><span class="va">rsp</span><span class="op">+</span><span class="dv">208</span><span class="op">]</span></span>
-<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>        <span class="kw">mov</span>     <span class="va">ecx</span><span class="op">,</span> <span class="op">[</span><span class="va">rax</span><span class="op">+</span><span class="dv">10</span><span class="op">]</span>   <span class="co">; short jump, thunk VA, ordinal</span></span>
-<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lea</span>     <span class="va">rdx</span><span class="op">,</span> <span class="op">[</span><span class="va">rsp</span><span class="op">+</span><span class="dv">216</span><span class="op">]</span>  <span class="co">; original caller return address</span></span>
-<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>        <span class="cf">call</span>    PhWinHookEnter</span>
-<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>        RESTORE_STATE <span class="dv">200</span></span>
-<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">ret</span></span>
-<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>PhWinHookEntryThunk <span class="pp">endp</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a><span class="op">/*</span> ... RESTORE_STATE <span class="pp">macro</span> L48<span class="op">-</span>L64 elided ... <span class="op">*/</span></span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-24"><a href="#cb2-24" aria-hidden="true" tabindex="-1"></a>PhWinHookEntryThunk <span class="pp">proc</span> frame</span>
+<span id="cb2-25"><a href="#cb2-25" aria-hidden="true" tabindex="-1"></a>        SAVE_STATE <span class="dv">200</span></span>
+<span id="cb2-26"><a href="#cb2-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">mov</span>     <span class="va">rax</span><span class="op">,</span> <span class="op">[</span><span class="va">rsp</span><span class="op">+</span><span class="dv">208</span><span class="op">]</span></span>
+<span id="cb2-27"><a href="#cb2-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">mov</span>     <span class="va">ecx</span><span class="op">,</span> <span class="op">[</span><span class="va">rax</span><span class="op">+</span><span class="dv">10</span><span class="op">]</span>   <span class="co">; short jump, thunk VA, ordinal</span></span>
+<span id="cb2-28"><a href="#cb2-28" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lea</span>     <span class="va">rdx</span><span class="op">,</span> <span class="op">[</span><span class="va">rsp</span><span class="op">+</span><span class="dv">216</span><span class="op">]</span>  <span class="co">; original caller return address</span></span>
+<span id="cb2-29"><a href="#cb2-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">call</span>    PhWinHookEnter</span>
+<span id="cb2-30"><a href="#cb2-30" aria-hidden="true" tabindex="-1"></a>        RESTORE_STATE <span class="dv">200</span></span>
+<span id="cb2-31"><a href="#cb2-31" aria-hidden="true" tabindex="-1"></a>        <span class="cf">ret</span></span>
+<span id="cb2-32"><a href="#cb2-32" aria-hidden="true" tabindex="-1"></a>PhWinHookEntryThunk <span class="pp">endp</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
 <ol type="1">
-<li><em>Unwind-aware prologue relocation (<code>19,686</code> live skips, <code>0</code> unwind faults).</em> Offline 64-byte planning (<code>PhTelemetryPlanX64PrologueHook</code>) accepted <code>43,037</code> of <code>Falcon BMS.exe</code>’s <code>62,129</code> functions, whereas live in-process <code>WinHookPatch.c</code> armed <code>42,443</code> (a net difference of <code>594</code>) and skipped <code>19,686</code> (<code>18,351</code> categorized under <code>unsupported_insn</code> covering non-image or guarded memory, excluded system modules, decoder hard failures, and <code>PhUnwindPrefix</code> rejections, alongside separate buckets for <code>781</code> <code>too_small</code>, <code>329</code> <code>early_ret_or_trap</code>, and <code>225</code> <code>interior_branch</code>). Look at lines <code>187</code> to <code>189</code> of <code>PhUnwindPrefix</code>: non-version-1 unwind headers (<code>(Data[0] &amp; 7) != 1</code>) and chained <code>.pdata</code> records (<code>Data[0] &amp; 0x20</code>, <code>UNW_FLAG_CHAININFO</code>) are declined because copied prologue unwind codes would be incomplete, while functions carrying an exception or termination handler (<code>Data[0] &amp; 0x18</code>) whose stolen prefix crosses <code>SizeOfProlog</code> (<code>Stolen &gt; Data[1]</code>) are declined so body instructions covered by a language handler never move into a slab lacking that handler’s image-relative table. For accepted prologues, <code>PhUnwindPrefix</code> translates every completed <code>UNWIND_CODE</code> offset through <code>Info-&gt;EndOffset</code> into <code>Slot-&gt;Unwind</code>.</li>
+<li><em>Unwind-aware prologue relocation (<code>19,686</code> live skips, <code>0</code> unwind faults).</em> Offline 64-byte planning (<code>PhTelemetryPlanX64PrologueHook</code>) accepted <code>43,037</code> of <code>Falcon BMS.exe</code>’s <code>62,129</code> functions, whereas live in-process <code>WinHookPatch.c</code> armed <code>42,443</code> (a net difference of <code>594</code>) and skipped <code>19,686</code> (<code>18,351</code> categorized under <code>unsupported_insn</code> covering non-image or guarded memory, excluded system modules, decoder hard failures, and <code>PhUnwindPrefix</code> rejections, alongside separate buckets for <code>781</code> <code>too_small</code>, <code>329</code> <code>early_ret_or_trap</code>, and <code>225</code> <code>interior_branch</code>). Look at lines <code>509</code> to <code>510</code> of <code>PhUnwindPrefix</code>: non-version-1 unwind headers (<code>(Data[0] &amp; 7) != 1</code>) and chained <code>.pdata</code> records (<code>Data[0] &amp; 0x20</code>, <code>UNW_FLAG_CHAININFO</code>) are declined because copied prologue unwind codes would be incomplete, while functions carrying an exception or termination handler (<code>Data[0] &amp; 0x18</code>) whose stolen prefix crosses <code>SizeOfProlog</code> (<code>Stolen &gt; Data[1]</code>) are declined so body instructions covered by a language handler never move into a slab lacking that handler’s image-relative table. For accepted prologues, <code>PhUnwindPrefix</code> translates every completed <code>UNWIND_CODE</code> offset through <code>Info-&gt;EndOffset</code> into <code>Slot-&gt;Unwind</code>.</li>
 <li><em><code>.pdata</code>-verified five-byte pads and two-byte <code>EB F9</code> entry jumps (<code>17,737</code> functions).</em> A run of five <code>0xCC</code> or <code>0x90</code> bytes before a function entry is not automatically dead padding; the previous instruction’s immediate or displacement can end in <code>0xCC</code> or <code>0x90</code>. <code>PhHotpatchPad</code> scans backward up to <code>16</code> bytes and queries <code>RtlLookupFunctionEntry</code> to verify that the preceding <code>.pdata</code> entry ended right before the free alignment bytes (<code>Base + Previous-&gt;EndAddress == Cursor + 1</code>). When verified, <code>WinHookPatch.c</code> places the 5-byte <code>E9 rel32</code> jump in the pre-pad, steals only the whole instructions overlapping the first <code>2</code> entry bytes, and patches a 2-byte <code>EB F9</code> short jump at the entry point. Across <code>Falcon BMS.exe</code>, <code>17,737</code> of <code>42,443</code> live hooks took that two-byte entry path.</li>
 <li><em>Legacy SSE <code>movdqu</code> and VEH-retracted software shadow return stacks.</em> <code>WinHookThunk_x64.asm</code> pushes <code>rflags</code> <em>before</em> <code>sub rsp, FrameBytes</code> and contains <code>24</code> legacy non-VEX <code>movdqu</code> instructions (<code>6</code> saves and <code>6</code> restores in each thunk; an entry-only hook executes <code>12</code> and a timed call executes <code>24</code>, with zero AVX opcodes in the assembled object) so instrumenting helpers called amidst wide SIMD math never zeros upper <code>YMM</code> or <code>ZMM</code> lanes. Look also at <code>mov ecx, [rax+10]</code> on line <code>69</code>: the <code>call</code> at the start of <code>PH_SLOT</code> pushes the return address inside the slot onto the stack, letting the shared thunk read the function’s 32-bit <code>Ordinal</code> directly at <code>[rax+10]</code>. When <code>Entry + Exit (RDTSC)</code> is active (excluded automatically under hardware CET shadow stacks, while fibers receive entry counts only via <code>!IsThreadAFiber()</code> and stack-base checks), <code>PhWinHookEnter</code> records <code>{ReturnSlotPtr, OrigReturnAddr, Ordinal, EntryTsc}</code> (fenced with <code>lfence; rdtsc; lfence</code>) on a per-thread software shadow stack and redirects <code>[rsp]</code> to <code>PhWinHookExitThunk</code>. On first-chance exception dispatch, <code>PhWinHookVehRestore</code> retracts still-redirected stack slots before C++ <code>throw</code> or SEH walks the frame and cancels in-flight timing samples on that thread.</li>
 </ol>
 </section>
-<section id="three-live-toggleable-counter-engines-across-contended-and-full-engine-regimes" class="level2">
-<h2 class="anchored" data-anchor-id="three-live-toggleable-counter-engines-across-contended-and-full-engine-regimes">Three Live-Toggleable Counter Engines Across Contended and Full-Engine Regimes</h2>
-<p>Hot-counter microbenchmarks and <code>42,443</code>-function full-engine captures stress CPU caches very differently. <code>PerfectHashHookAgent.dll</code> lets <code>Scope Studio</code> toggle live between three counter engines via a single atomic configuration word (<code>0.9</code> to <code>26.4 ms</code> switch latency). Every active hook announces its 1-bit bank parity on a private cache line (<code>InterlockedExchange(&amp;Thread-&gt;Writing, 1 + (Epoch &amp; 1))</code> in <code>PhBeginWrite</code>, providing the store-load barrier required for announce-then-revalidate on x86-TSO) so epoch rotation waits only on stragglers touching the retiring bank:</p>
+<section id="three-counter-engines-across-two-isas-and-three-systems" class="level2">
+<h2 class="anchored" data-anchor-id="three-counter-engines-across-two-isas-and-three-systems">Three Counter Engines Across Two ISAs and Three Systems</h2>
+<p>Hot-counter microbenchmarks and <code>42,000+</code>-function full-engine captures stress CPU caches very differently. <code>PerfectHashHookAgent.dll</code> lets <code>Scope Studio</code> toggle live between three counter engines via a single atomic configuration word (<code>0.9</code> to <code>34.4 ms</code> switch latency across all three rigs). Every active hook announces its 1-bit bank parity on a private cache line (<code>InterlockedExchange(&amp;Thread-&gt;Writing, 1 + (Epoch &amp; 1))</code> in <code>PhBeginWrite</code>) so epoch rotation waits only on stragglers touching the retiring bank:</p>
 <ul>
-<li><code>Immediate Interlocked</code>: Executes <code>InterlockedIncrement</code> on <code>Bank-&gt;Counts[Ordinal]</code> (carrying 32-bit wraps into <code>Bank-&gt;Wraps[Ordinal]</code>). No ring buffer to overflow, trading shared cache-line coherence traffic when many threads hit the same few ordinals simultaneously.</li>
-<li><code>Per-Thread SPSC Ring + Async AVX2 SIMD</code>: Enqueues <code>Ordinal | (Epoch &lt;&lt; 31)</code> into a <code>16,384</code>-slot per-thread ring (<code>Thread-&gt;Ring</code>) with zero atomic read-modify-write on the shared counter bank, drained asynchronously into four partial histograms and reduced 8 lanes wide with AVX2.</li>
-<li><code>TEB-Striped</code>: Hashes the page-aligned Windows Thread Environment Block pointer <code>((ULONG_PTR)Thread-&gt;Tib &gt;&gt; 12) &amp; 63</code> once during thread registration (<code>Thread-&gt;Stripe</code>) and looks up the thread record per call via <code>__declspec(thread) PPH_WIN_THREAD PhCurrent</code> (zero <code>TlsGetValue</code> call), isolating exclusive owners across <code>64</code> private counter rows (<code>15.17 MiB</code> per bank across <code>62,144</code> padded ordinals).</li>
+<li><code>Immediate Interlocked</code>: Executes <code>InterlockedIncrement</code> on <code>Bank-&gt;Counts[Ordinal]</code> (carrying 32-bit wraps into <code>Bank-&gt;Wraps[Ordinal]</code>). No ring buffer to overflow. On x64 full-EXE captures, <code>PhCount = 62,129</code> allocates <code>242.7 KiB</code> for the shared counter bank (<code>165.8 KiB</code> across the <code>42,443</code> live hooked ordinals), paying shared cache-line coherence traffic whenever multiple threads touch the same cache line (whether updating the same ordinal or adjacent 32-bit counters on that line).</li>
+<li><code>Per-Thread SPSC Ring + Async SIMD</code>: Enqueues <code>Ordinal | (Epoch &lt;&lt; 31)</code> into a <code>16,384</code>-slot per-thread ring (<code>Thread-&gt;Ring</code>) with zero atomic read-modify-write on the shared counter bank, drained asynchronously into four partial histograms and reduced 8 lanes wide with AVX2 on x64 or 4 lanes wide with Arm NEON on ARM64.</li>
+<li><code>TEB-Striped</code>: Hashes the page-aligned Windows Thread Environment Block pointer <code>((ULONG_PTR)Thread-&gt;Tib &gt;&gt; 12) &amp; 63</code> once during thread registration (<code>Thread-&gt;Stripe</code>) and looks up the thread record per call via <code>__declspec(thread) PPH_WIN_THREAD PhCurrent</code> (zero <code>TlsGetValue</code> call), isolating exclusive owners across <code>64</code> private counter rows (<code>PhStride = 62,144</code> allocates <code>15.17 MiB</code> per bank; <code>42,443</code> live ordinals span <code>10.36 MiB</code>).</li>
 </ul>
 <div class="tabset-margin-container"></div><div class="panel-tabset ph-code-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">Heap-Safe Registration &amp; TEB Striping (<code>WinHookAgent.c</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">AVX2 Sign-Biased Carry Reduction (<code>WinHookReduce.c</code>)</a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-2-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-1" role="tab" aria-controls="tabset-2-1" aria-selected="true" href="">Heap-Safe Registration &amp; TEB Striping (<code>WinHookAgent.c</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-2-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-2-2" role="tab" aria-controls="tabset-2-2" aria-selected="false" href="">AVX2 vs.&nbsp;Arm NEON Carry Reduction (<code>WinHookReduce.c</code>)</a></li></ul>
 <div class="tab-content ph-code-tabset">
 <div id="tabset-2-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-2-1-tab">
 <div class="ph-code-source-bar">
-  <span>VirtualAlloc thread registration avoids heap locks &amp; claims an exclusive TEB stripe · commit <a href="https://github.com/tpn/perfecthash/commit/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce"><code>22b53f4c</code></a></span>
-  <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookAgent.c#L58-L98" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookAgent.c#L58-L98</code> ↗</a>
+  <span>VirtualAlloc thread registration avoids heap locks &amp; claims an exclusive TEB stripe · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookAgent.c#L72-L115" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookAgent.c#L72-L115</code> ↗</a>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">// First use only. Do not allocate from a target heap that might already</span></span>
@@ -705,70 +719,230 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">InterlockedIncrement</span><span class="op">(&amp;</span>PhInitializing<span class="op">);</span></span>
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    Error <span class="op">=</span> <span class="fu">GetLastError</span><span class="op">();</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    Thread <span class="op">=</span> <span class="fu">VirtualAlloc</span><span class="op">(</span><span class="cn">NULL</span><span class="op">,</span> <span class="kw">sizeof</span><span class="op">(*</span>Thread<span class="op">),</span> MEM_COMMIT <span class="op">|</span> MEM_RESERVE<span class="op">,</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>                          <span class="cn">PAGE_READWRITE</span><span class="op">);</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Thread<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(!</span><span class="fu">DuplicateHandle</span><span class="op">(</span><span class="fu">GetCurrentProcess</span><span class="op">(),</span> <span class="fu">GetCurrentThread</span><span class="op">(),</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>                             <span class="fu">GetCurrentProcess</span><span class="op">(),</span> <span class="op">&amp;</span>Thread<span class="op">-&gt;</span>Handle<span class="op">,</span></span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>                             SYNCHRONIZE<span class="op">,</span> <span class="cn">FALSE</span><span class="op">,</span> <span class="dv">0</span><span class="op">))</span> <span class="op">{</span></span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>            <span class="fu">VirtualFree</span><span class="op">(</span>Thread<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> MEM_RELEASE<span class="op">);</span></span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>            Thread <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>Tib <span class="op">=</span> <span class="op">(</span>PNT_TIB<span class="op">)</span><span class="fu">NtCurrentTeb</span><span class="op">();</span></span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>StackBase <span class="op">=</span> Thread<span class="op">-&gt;</span>Tib<span class="op">-&gt;</span>StackBase<span class="op">;</span></span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>            Stripe <span class="op">=</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)(((</span><span class="dt">ULONG_PTR</span><span class="op">)</span>Thread<span class="op">-&gt;</span>Tib <span class="op">&gt;&gt;</span> <span class="dv">12</span><span class="op">)</span> <span class="op">&amp;</span> <span class="dv">63</span><span class="op">);</span></span>
-<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>Stripe <span class="op">=</span> Stripe<span class="op">;</span></span>
-<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>Exclusive <span class="op">=</span> <span class="op">!</span><span class="fu">InterlockedCompareExchangePointer</span><span class="op">(</span></span>
-<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>                <span class="op">&amp;</span>PhOwners<span class="op">[</span>Stripe<span class="op">],</span> Thread<span class="op">,</span> <span class="cn">NULL</span></span>
-<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>            <span class="op">);</span></span>
-<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>            PhCurrent <span class="op">=</span> Thread<span class="op">;</span></span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>            <span class="fu">InterlockedPushEntrySList</span><span class="op">(&amp;</span>PhRegistrations<span class="op">,</span> <span class="op">&amp;</span>Thread<span class="op">-&gt;</span>Link<span class="op">);</span></span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    Access <span class="op">=</span> SYNCHRONIZE<span class="op">;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="pp">#if </span>PH_HOOK_ARM64</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    Access <span class="op">|=</span> THREAD_GET_CONTEXT <span class="op">|</span> THREAD_SET_CONTEXT<span class="op">;</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="pp">#endif</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    Thread <span class="op">=</span> <span class="fu">VirtualAlloc</span><span class="op">(</span><span class="cn">NULL</span><span class="op">,</span> <span class="kw">sizeof</span><span class="op">(*</span>Thread<span class="op">),</span> MEM_COMMIT <span class="op">|</span> MEM_RESERVE<span class="op">,</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>                          <span class="cn">PAGE_READWRITE</span><span class="op">);</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Thread<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(!</span><span class="fu">DuplicateHandle</span><span class="op">(</span><span class="fu">GetCurrentProcess</span><span class="op">(),</span> <span class="fu">GetCurrentThread</span><span class="op">(),</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>                             <span class="fu">GetCurrentProcess</span><span class="op">(),</span> <span class="op">&amp;</span>Thread<span class="op">-&gt;</span>Handle<span class="op">,</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>                             Access<span class="op">,</span> <span class="cn">FALSE</span><span class="op">,</span> <span class="dv">0</span><span class="op">))</span> <span class="op">{</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>            <span class="fu">VirtualFree</span><span class="op">(</span>Thread<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> MEM_RELEASE<span class="op">);</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>            Thread <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>Tib <span class="op">=</span> <span class="op">(</span>PNT_TIB<span class="op">)</span><span class="fu">NtCurrentTeb</span><span class="op">();</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>StackBase <span class="op">=</span> Thread<span class="op">-&gt;</span>Tib<span class="op">-&gt;</span>StackBase<span class="op">;</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>            Stripe <span class="op">=</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)(((</span><span class="dt">ULONG_PTR</span><span class="op">)</span>Thread<span class="op">-&gt;</span>Tib <span class="op">&gt;&gt;</span> <span class="dv">12</span><span class="op">)</span> <span class="op">&amp;</span> <span class="dv">63</span><span class="op">);</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>Stripe <span class="op">=</span> Stripe<span class="op">;</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">-&gt;</span>Exclusive <span class="op">=</span> <span class="op">!</span><span class="fu">InterlockedCompareExchangePointer</span><span class="op">(</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>                <span class="op">&amp;</span>PhOwners<span class="op">[</span>Stripe<span class="op">],</span> Thread<span class="op">,</span> <span class="cn">NULL</span></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a>            <span class="op">);</span></span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>            PhCurrent <span class="op">=</span> Thread<span class="op">;</span></span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>            <span class="fu">InterlockedPushEntrySList</span><span class="op">(&amp;</span>PhRegistrations<span class="op">,</span> <span class="op">&amp;</span>Thread<span class="op">-&gt;</span>Link<span class="op">);</span></span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-2-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-2-2-tab">
 <div class="ph-code-source-bar">
-  <span>8-lane unsigned 32-bit AVX2 reduction propagating overflow carries into 32-bit high words · commit <a href="https://github.com/tpn/perfecthash/commit/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce"><code>22b53f4c</code></a></span>
-  <a href="https://github.com/tpn/perfecthash/blob/22b53f4cb943e0dd84c03b46f743cf6c6ed0f7ce/src/PhTelemetry/WinHookReduce.c#L26-L50" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookReduce.c#L26-L50</code> ↗</a>
+  <span>Unsigned 32-bit carry reduction: 4-lane Arm NEON vcgtq_u32 vs. 8-lane sign-biased AVX2 · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookReduce.c#L20-L85" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookReduce.c#L20-L85</code> ↗</a>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>__m256i</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="fu">PhAddLanes</span><span class="op">(</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> __m256i Left<span class="op">,</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> __m256i Right<span class="op">,</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_updates_</span><span class="op">(</span><span class="dv">8</span><span class="op">)</span> <span class="dt">PULONG</span> Wraps</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    __m256i Sum<span class="op">;</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    __m256i Sign<span class="op">;</span></span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    __m256i Carry<span class="op">;</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Mask<span class="op">;</span></span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Lane<span class="op">;</span></span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    Sum <span class="op">=</span> <span class="fu">_mm256_add_epi32</span><span class="op">(</span>Left<span class="op">,</span> Right<span class="op">);</span></span>
-<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    Sign <span class="op">=</span> <span class="fu">_mm256_set1_epi32</span><span class="op">(</span>INT32_MIN<span class="op">);</span></span>
-<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    Carry <span class="op">=</span> <span class="fu">_mm256_cmpgt_epi32</span><span class="op">(</span><span class="fu">_mm256_xor_si256</span><span class="op">(</span>Left<span class="op">,</span> Sign<span class="op">),</span></span>
-<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>                               <span class="fu">_mm256_xor_si256</span><span class="op">(</span>Sum<span class="op">,</span> Sign<span class="op">));</span></span>
-<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>    Mask <span class="op">=</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)</span><span class="fu">_mm256_movemask_ps</span><span class="op">(</span><span class="fu">_mm256_castsi256_ps</span><span class="op">(</span>Carry<span class="op">));</span></span>
-<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(</span><span class="fu">_BitScanForward</span><span class="op">(&amp;</span>Lane<span class="op">,</span> Mask<span class="op">))</span> <span class="op">{</span></span>
-<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>        <span class="fu">InterlockedIncrement</span><span class="op">((</span><span class="dt">PLONG</span><span class="op">)&amp;</span>Wraps<span class="op">[</span>Lane<span class="op">]);</span></span>
-<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>        Mask <span class="op">&amp;=</span> Mask <span class="op">-</span> <span class="dv">1</span><span class="op">;</span></span>
-<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Sum<span class="op">;</span></span>
-<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#if </span>PH_HOOK_ARM64</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">/* ... neon header includes L21-L25 elided ... */</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>uint32x4_t</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="fu">PhAddLanes</span><span class="op">(</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> uint32x4_t Left<span class="op">,</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> uint32x4_t Right<span class="op">,</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_updates_</span><span class="op">(</span><span class="dv">4</span><span class="op">)</span> <span class="dt">PULONG</span> Wraps</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    uint32x4_t Sum<span class="op">;</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    uint32x4_t Carry<span class="op">;</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Lanes<span class="op">[</span><span class="dv">4</span><span class="op">];</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Lane<span class="op">;</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    Sum <span class="op">=</span> <span class="fu">vaddq_u32</span><span class="op">(</span>Left<span class="op">,</span> Right<span class="op">);</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>    Carry <span class="op">=</span> <span class="fu">vcgtq_u32</span><span class="op">(</span>Left<span class="op">,</span> Sum<span class="op">);</span></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">vmaxvq_u32</span><span class="op">(</span>Carry<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>        <span class="fu">vst1q_u32</span><span class="op">(</span>Lanes<span class="op">,</span> Carry<span class="op">);</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> <span class="op">(</span>Lane <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Lane <span class="op">&lt;</span> <span class="dv">4</span><span class="op">;</span> Lane<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>Lanes<span class="op">[</span>Lane<span class="op">])</span> <span class="op">{</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>                <span class="fu">InterlockedIncrement</span><span class="op">((</span><span class="dt">PLONG</span><span class="op">)&amp;</span>Wraps<span class="op">[</span>Lane<span class="op">]);</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Sum<span class="op">;</span></span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a><span class="pp">#else</span></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a><span class="co">/* ... immintrin.h include and comment L53-L58 elided ... */</span></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>__m256i</span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a><span class="fu">PhAddLanes</span><span class="op">(</span></span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> __m256i Left<span class="op">,</span></span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>    <span class="at">_In_</span> __m256i Right<span class="op">,</span></span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a>    <span class="at">_Inout_updates_</span><span class="op">(</span><span class="dv">8</span><span class="op">)</span> <span class="dt">PULONG</span> Wraps</span>
+<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>    __m256i Sum<span class="op">;</span></span>
+<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>    __m256i Sign<span class="op">;</span></span>
+<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a>    __m256i Carry<span class="op">;</span></span>
+<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Mask<span class="op">;</span></span>
+<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a>    <span class="dt">ULONG</span> Lane<span class="op">;</span></span>
+<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>    Sum <span class="op">=</span> <span class="fu">_mm256_add_epi32</span><span class="op">(</span>Left<span class="op">,</span> Right<span class="op">);</span></span>
+<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>    Sign <span class="op">=</span> <span class="fu">_mm256_set1_epi32</span><span class="op">(</span>INT32_MIN<span class="op">);</span></span>
+<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>    Carry <span class="op">=</span> <span class="fu">_mm256_cmpgt_epi32</span><span class="op">(</span><span class="fu">_mm256_xor_si256</span><span class="op">(</span>Left<span class="op">,</span> Sign<span class="op">),</span></span>
+<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>                               <span class="fu">_mm256_xor_si256</span><span class="op">(</span>Sum<span class="op">,</span> Sign<span class="op">));</span></span>
+<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a>    Mask <span class="op">=</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)</span><span class="fu">_mm256_movemask_ps</span><span class="op">(</span><span class="fu">_mm256_castsi256_ps</span><span class="op">(</span>Carry<span class="op">));</span></span>
+<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(</span><span class="fu">_BitScanForward</span><span class="op">(&amp;</span>Lane<span class="op">,</span> Mask<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a>        <span class="fu">InterlockedIncrement</span><span class="op">((</span><span class="dt">PLONG</span><span class="op">)&amp;</span>Wraps<span class="op">[</span>Lane<span class="op">]);</span></span>
+<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a>        Mask <span class="op">&amp;=</span> Mask <span class="op">-</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb4-52"><a href="#cb4-52" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Sum<span class="op">;</span></span>
+<span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="pp">#endif</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
-<p>Two details in <code>WinHookAgent.c</code> and <code>WinHookReduce.c</code> paid off immediately at full-executable scale:</p>
-<ul>
-<li><em>Heap-reentry immunity via <code>VirtualAlloc</code> (<code>WinHookAgent.c:75</code>).</em> With <code>42,443</code> hooks armed, a newly spawned thread can enter its first hooked function while already holding a CRT or Win32 process heap lock. Allocating <code>PH_WIN_THREAD</code> directly from the kernel via <code>VirtualAlloc</code> and restoring <code>GetLastError()</code> avoids reentering any user-mode allocator lock (across every live Falcon workload, <code>registration_drops</code> and <code>saturated_counts</code> stayed at <code>0</code>).</li>
-<li><em>Collision-safe TEB stripe ownership + AVX2 unsigned carry detection (<code>WinHookAgent.c:88-90</code>, <code>WinHookReduce.c:40-43</code>).</em> The first thread claiming <code>Stripe = (Tib &gt;&gt; 12) &amp; 63</code> wins <code>InterlockedCompareExchangePointer(&amp;PhOwners[Stripe], Thread, NULL)</code> and thereafter executes an unlocked <code>++Bank-&gt;Stripes[Stripe * PhStride + Ordinal]</code>. Any thread whose TEB aliases an occupied 6-bit stripe sees <code>Thread-&gt;Exclusive == FALSE</code> and falls through to <code>InterlockedIncrement(&amp;Bank-&gt;Counts[Ordinal])</code>, keeping counts exact without stripe locks. On poll, <code>PhAddLanes</code> folds eight 32-bit lanes with <code>_mm256_add_epi32</code> and XORs <code>INT32_MIN</code> before <code>_mm256_cmpgt_epi32</code> (since AVX2 lacks unsigned <code>vpcmpltud</code>) to carry 32-bit lane wraps into <code>Bank-&gt;Wraps[Index + Lane]</code>, retaining full 64-bit cumulative event totals while saturating published dense per-epoch counts cleanly at <code>UINT32_MAX</code>.</li>
-</ul>
-<p>Comparing the <code>32</code>-thread cell of our <code>480</code>-trial contended synthetic sweep (<code>12.26 billion</code> calls including warmups across two CPUs and four thread counts, with <code>32</code> workers hammering the same <code>5</code> functions) against sequential <code>3.0</code>-second live 3D flight windows in <code>Falcon BMS 4.38</code> across <code>Core i9-14900K</code> (<code>GeForce RTX 5090</code>) and <code>Ryzen 9 7950X3D</code> (<span class="ph-term-tip" data-ph-tip="3d-vcache">3D V-Cache</span> + <code>GeForce RTX 4090</code>) shows how both regimes behave:</p>
+<p>Running the same unmodified <code>Falcon BMS 4.38.2.4003</code> flight test across all three hardware configurations shows how last-level cache capacity, instruction width, and hardware atomics change full-engine profiling:</p>
+<div id="tbl-falcon-bms-trifecta" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-falcon-bms-trifecta-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Live 3D <code>Falcon BMS 4.38.2.4003</code> comparison across two ISAs on three Windows 11 systems (<code>0</code> saturated counters and <code>0</code> simulator crashes on every system; <code>0</code> registration drops verified on <code>7950X3D</code> and <code>Neoverse V2</code>).
+</figcaption>
+<div aria-describedby="tbl-falcon-bms-trifecta-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Metric (<code>Falcon BMS 4.38.2</code> Live 3D Flight)</th>
+<th style="text-align: right;">Intel Core i9-14900K + RTX 5090 (<code>x64</code>)</th>
+<th style="text-align: right;">AMD Ryzen 9 7950X3D + RTX 4090 (<code>x64</code> V-Cache)</th>
+<th style="text-align: right;">72-Core Arm Neoverse V2 + RTX PRO 6000 Blackwell (<code>ARM64</code> / <code>ARM64EC</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">ISA / Hook Agent ABI</td>
+<td style="text-align: right;"><code>x86_64</code> (<code>PE32+</code> <code>0x8664</code>)</td>
+<td style="text-align: right;"><code>x86_64</code> (<code>PE32+</code> <code>0x8664</code>)</td>
+<td style="text-align: right;"><code>AArch64</code> / CHPEv2 <code>ARM64EC</code> (universal <code>/MACHINE:ARM64X</code>)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Logical Cores / Timer</td>
+<td style="text-align: right;"><code>32</code> (<code>8P + 16E</code>) · <code>RDTSC</code></td>
+<td style="text-align: right;"><code>32</code> (<code>16C/32T</code>, <code>96 MB</code> V-Cache CCD) · <code>RDTSC</code></td>
+<td style="text-align: right;"><code>72</code> Arm Neoverse V2 · <code>CNTVCT_EL0</code> (<code>1.000 GHz</code> = <code>1 ns/tick</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Executable / Shipped <code>.pdb</code></td>
+<td style="text-align: right;"><code>19.1 MB</code> / <code>128.9 MB</code></td>
+<td style="text-align: right;"><code>19.1 MB</code> / <code>128.9 MB</code></td>
+<td style="text-align: right;"><code>19.2 MB</code> / <code>131.2 MB</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Named <code>.pdb</code> / Total Extents</td>
+<td style="text-align: right;"><code>44,101 / 62,129</code></td>
+<td style="text-align: right;"><code>44,101 / 62,129</code></td>
+<td style="text-align: right;"><code>44,898 / 59,852</code> (<code>14,950</code> <code>0xE5</code> + <code>4</code> <code>/GS</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>CompactPilot</code> <code>.phtbl</code> Solve / Density</td>
+<td style="text-align: right;"><code>21.57 ms</code> · <code>2.57 bpk</code> (<code>19,995</code> B)</td>
+<td style="text-align: right;"><code>13.77 ms</code> · <code>2.57 bpk</code> (<code>19,995</code> B)</td>
+<td style="text-align: right;"><code>18.31 ms</code> · <code>2.58 bpk</code> (<code>19,270</code> B)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>CompactPilot</code> Batch VA Lookup Rate</td>
+<td style="text-align: right;"><code>4.96M/s</code> (<code>12.53 ms</code> / <code>62,129</code>)</td>
+<td style="text-align: right;"><code>9.24M/s</code> (<code>6.72 ms</code> / <code>62,129</code>)</td>
+<td style="text-align: right;"><code>5.39M/s</code> (<code>11.10 ms</code> / <code>59,852</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Planned Prologue Hookability</td>
+<td style="text-align: right;"><code>69.27%</code> (<code>43,037 / 62,129</code>)</td>
+<td style="text-align: right;"><code>69.27%</code> (<code>43,037 / 62,129</code>)</td>
+<td style="text-align: right;"><code>95.77%</code> (<code>57,319 / 59,852</code>, 100% 4-byte <code>B imm26</code>)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Live Armed Share (Full EXE)</td>
+<td style="text-align: right;"><code>68.31%</code> (<code>42,443 / 62,129</code>)</td>
+<td style="text-align: right;"><code>68.31%</code> (<code>42,443 / 62,129</code>)</td>
+<td style="text-align: right;"><code>70.68%</code> (<code>42,303 / 59,852</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>*Render*</code> / <code>*OTW*</code> Live Hook Rate</td>
+<td style="text-align: right;"><code>97.4%</code> (<code>978/1,004</code>) / <code>97.5%</code> (<code>741/760</code>)</td>
+<td style="text-align: right;"><code>97.4%</code> (<code>978/1,004</code>) / <code>97.5%</code> (<code>741/760</code>)</td>
+<td style="text-align: right;"><code>99.5%</code> (<code>988/993</code>) / <code>99.6%</code> (<code>770/773</code>)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Warm Subsystem Attach Latency</td>
+<td style="text-align: right;"><code>1,846.4 ms</code> <em>(pre-<code>#368</code>)</em></td>
+<td style="text-align: right;"><code>103.6 ms</code> (<code>*Render*</code>) / <code>108.1 ms</code> (<code>*OTW*</code>)</td>
+<td style="text-align: right;"><code>82.6 ms</code> (<code>*OTW*</code>) / <code>113.2 ms</code> (<code>*Render*</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Full-Binary Live Detours (<code>0</code> faults)</td>
+<td style="text-align: right;"><code>42,443</code> (<code>17,737</code> hotpatched)</td>
+<td style="text-align: right;"><code>42,443</code> (<code>17,737</code> hotpatched)</td>
+<td style="text-align: right;"><code>42,303</code> (<code>42,303</code> atomic 4-byte <code>B imm26</code>)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Full-EXE <code>TEB-Striped</code> Rate (<code>0</code> drops)</td>
+<td style="text-align: right;"><code>34.51M/s</code> (<code>104.42M</code> in <code>3.0s</code>)</td>
+<td style="text-align: right;"><code>59.16M/s</code> (<code>177.57M</code> in <code>3.0s</code>)</td>
+<td style="text-align: right;"><code>32.75M/s</code> (<code>98.37M</code> in <code>3.0s</code>, <code>0.13 ms</code> <code>WM_NULL</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Full-EXE <code>Interlocked</code> Rate (<code>0</code> drops)</td>
+<td style="text-align: right;"><code>23.10M/s</code> (<code>66.9%</code> of striped)</td>
+<td style="text-align: right;"><code>69.14M/s</code> (<code>2.99×</code> <code>i9</code> <code>Interlocked</code>; <code>2.00×</code> <code>i9</code> striped)</td>
+<td style="text-align: right;"><code>28.46M/s</code> (<code>86.9%</code> of striped on 72 cores)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Timed <code>Entry + Exit</code> Throughput</td>
+<td style="text-align: right;"><code>25.02M/s</code> (<code>11,120</code> hooks, <code>RDTSC</code>)</td>
+<td style="text-align: right;"><code>13.47M/s</code> (<code>11,120</code> hooks, <code>RDTSC</code>)</td>
+<td style="text-align: right;"><code>8.68M/s</code> across <code>42,303</code> hooks (<code>CNTVCT_EL0</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">SIMD Ring Reducer</td>
+<td style="text-align: right;"><code>AVX2</code> (<code>_mm256_add_epi32</code>)</td>
+<td style="text-align: right;"><code>AVX2</code> (<code>_mm256_add_epi32</code>)</td>
+<td style="text-align: right;"><code>Arm NEON</code> (<code>vaddq_u32</code> / <code>vcgtq_u32</code>)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">5s <code>*Render*</code> <code>.phscope</code> Events &amp; Scatter</td>
+<td style="text-align: right;"><code>15.70M</code> · <code>2.87×</code> (<code>107.7</code> pages)</td>
+<td style="text-align: right;"><code>41.96M</code> · <code>3.32×</code> (<code>145.8</code> pages)</td>
+<td style="text-align: right;"><code>34.99M</code> · <code>2.35×</code> (<code>138.2</code> pages)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Why did <code>AMD Ryzen 9 7950X3D</code> reach <code>69.14 million calls/sec</code> (<code>207,555,451</code> exact function entries in <code>3.00s</code>, <code>0.036 ms</code> <code>WM_NULL</code>) in <em><code>Interlocked</code></em> mode rather than <code>TEB-Striped</code>? Both arrays are always allocated for both banks (<code>WinHookAgent.c#L926-L940</code>) and the collector still folds and clears the stripe rows on every poll (<code>WinHookReduce.c#L161-L194</code>), so the hot-path difference is strictly which array <em>producers</em> touch on every function entry: <code>Interlocked</code> writes to a <code>242.7 KiB</code> shared array (<code>165.8 KiB</code> across <code>42,443</code> live ordinals), whereas <code>TEB-Striped</code> writes across <code>64</code> private rows (<code>15.17 MiB</code> allocated per bank, <code>10.36 MiB</code> across live ordinals). One hypothesis is that inside the <code>7950X3D</code>’s <code>96 MB</code> <span class="ph-term-tip" data-ph-tip="3d-vcache">3D V-Cache</span> CCD, <code>Falcon BMS.exe</code>’s <code>13.8 MB</code> <code>.text</code> section, the trampoline slabs, and the smaller producer-touched counter array fit comfortably together alongside DirectX 11 state while hot calls concentrate on the render thread (note that <code>Interlocked</code> still trailed <code>TEB-Striped</code> slightly in the <code>16K</code> window, <code>43.58M/s</code> vs.&nbsp;<code>45.10M/s</code>, and we did not collect hardware PMU cache-miss counters to prove causality). On the same host, <code>SymbolCache</code> (<a href="https://github.com/tpn/perfecthash/pull/368">PR #368</a>) cut <code>122</code>-module discovery from <code>1,931.1 ms</code> cold to <code>593.2 ms</code> warm (<code>3.26×</code>).</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="x3d-02-live-3d-waterfall.png" class="img-fluid figure-img" data-ph-lightbox="true"></p>
+<figcaption>4K side-by-side capture on AMD Ryzen 9 7950X3D + GeForce RTX 4090 showing live 3D F-16C flight alongside Scope Studio running at 95 FPS with 3.32x code-page scatter across 156 active 4 KiB pages vs.&nbsp;47 ideal.</figcaption>
+</figure>
+</div>
+<p>Comparing the <code>32</code>-thread cell of our <code>480</code>-trial contended synthetic sweep (<code>32</code> workers hammering the same <code>5</code> functions) against sequential <code>3.0</code>-second live 3D flight windows across all three architectures shows why having all three engines available matters:</p>
 <div id="tbl-falcon-bms-modes" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-falcon-bms-modes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <code>5</code> functions) alongside sequential <code>3.0s</code> live 3D <code>Falcon BMS 4.38</code> windows (<code>0</code> registration drops across all runs).
+Table&nbsp;2: Multi-core contended microbenchmarks (<code>32</code> threads on <code>5</code> functions) alongside sequential <code>3.0s</code> live 3D <code>Falcon BMS 4.38</code> windows (<code>2B</code> counts x64 two-byte <code>EB F9</code> entry jumps; ARM64 patches one uniform 4-byte <code>B imm26</code>. For live <code>Ring + SIMD</code> rows, rate reflects retained events; for the synthetic <code>7975WX</code> row, <code>680.04M/s</code> is total attempted rate and <code>577.2M/s</code> is median retained throughput. On ARM64 <code>*OTW*</code>, the <code>82.6 ms</code> attach occurred in the preceding <code>Ring + SIMD</code> window).
 </figcaption>
 <div aria-describedby="tbl-falcon-bms-modes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -845,7 +1019,7 @@ Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <
 <td style="text-align: right;"><code>1.32 ms</code> toggle</td>
 <td style="text-align: right;"><code>3.02M/s</code></td>
 <td style="text-align: right;"><code>9,115,713</code></td>
-<td style="text-align: right;">n/a (<code>0</code> reg)</td>
+<td style="text-align: right;">n/a</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">3D Unfiltered <code>16K</code> (<code>i9-14900K</code>)</td>
@@ -863,7 +1037,7 @@ Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <
 <td style="text-align: right;"><code>3,391.9 ms</code> attach</td>
 <td style="text-align: right;"><code>34.51M/s</code></td>
 <td style="text-align: right;"><code>104,418,321</code></td>
-<td style="text-align: right;">n/a (<code>0</code> reg)</td>
+<td style="text-align: right;">n/a</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">3D Full EXE (<code>i9-14900K</code>)</td>
@@ -872,7 +1046,7 @@ Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <
 <td style="text-align: right;"><code>16.59 ms</code> toggle</td>
 <td style="text-align: right;"><code>23.10M/s</code></td>
 <td style="text-align: right;"><code>69,361,386</code></td>
-<td style="text-align: right;">n/a (<code>0</code> reg)</td>
+<td style="text-align: right;">n/a</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">3D Full EXE (<code>i9-14900K</code>)</td>
@@ -890,45 +1064,333 @@ Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <
 <td style="text-align: right;"><code>0.91 ms</code> toggle</td>
 <td style="text-align: right;"><code>16.08M/s</code></td>
 <td style="text-align: right;"><code>48,636,657</code></td>
-<td style="text-align: right;">n/a (<code>0</code> reg)</td>
+<td style="text-align: right;">n/a</td>
 </tr>
 <tr class="even">
+<td style="text-align: left;">3D Unfiltered <code>16K</code> (<code>7950X3D</code>)</td>
+<td style="text-align: right;"><code>11,120</code> (<code>5,358</code>)</td>
+<td style="text-align: left;"><code>TEB-Striped</code> · <code>RDTSC</code></td>
+<td style="text-align: right;"><code>20.76 ms</code> toggle</td>
+<td style="text-align: right;"><code>13.47M/s</code> entries</td>
+<td style="text-align: right;"><code>40,559,851</code></td>
+<td style="text-align: right;">n/a</td>
+</tr>
+<tr class="odd">
 <td style="text-align: left;">3D Full EXE (<code>7950X3D</code>)</td>
 <td style="text-align: right;"><code>42,443</code> (<code>17,737</code>)</td>
 <td style="text-align: left;"><code>TEB-Striped</code> · Entry</td>
 <td style="text-align: right;"><code>1,656.6 ms</code> attach</td>
 <td style="text-align: right;"><code>59.16M/s</code></td>
 <td style="text-align: right;"><code>177,568,246</code></td>
-<td style="text-align: right;">n/a (<code>0</code> reg)</td>
+<td style="text-align: right;">n/a</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td style="text-align: left;">3D Full EXE (<code>7950X3D</code>)</td>
 <td style="text-align: right;"><code>42,443</code> (<code>17,737</code>)</td>
 <td style="text-align: left;"><code>Interlocked</code> · Entry</td>
 <td style="text-align: right;"><code>22.55 ms</code> toggle</td>
 <td style="text-align: right;"><code>69.14M/s</code></td>
 <td style="text-align: right;"><code>207,555,451</code></td>
-<td style="text-align: right;">n/a (<code>0</code> reg)</td>
+<td style="text-align: right;">n/a</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td style="text-align: left;">3D Full EXE (<code>7950X3D</code>)</td>
 <td style="text-align: right;"><code>42,443</code> (<code>17,737</code>)</td>
 <td style="text-align: left;"><code>Ring + SIMD</code> · Entry</td>
-<td style="text-align: right;"><code>14.12 ms</code> toggle</td>
-<td style="text-align: right;"><code>50.85M/s</code></td>
-<td style="text-align: right;"><code>152,852,618</code></td>
-<td style="text-align: right;"><code>18,944,063</code> (<code>11.027%</code>)</td>
+<td style="text-align: right;"><code>17.55 ms</code> toggle</td>
+<td style="text-align: right;"><code>50.66M/s</code></td>
+<td style="text-align: right;"><code>152,074,979</code></td>
+<td style="text-align: right;"><code>18,847,213</code> (<code>11.027%</code>)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">3D <code>*OTW*</code> (<code>Neoverse V2</code>)</td>
+<td style="text-align: right;"><code>770</code> (<code>0</code>)</td>
+<td style="text-align: left;"><code>TEB-Striped</code> · Entry</td>
+<td style="text-align: right;"><code>1.39 ms</code> toggle</td>
+<td style="text-align: right;"><code>1.74M/s</code></td>
+<td style="text-align: right;"><code>5,220,670</code></td>
+<td style="text-align: right;">n/a</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">3D <code>*Render*</code> (<code>Neoverse V2</code>)</td>
+<td style="text-align: right;"><code>988</code> (<code>0</code>)</td>
+<td style="text-align: left;"><code>Interlocked</code> · Entry</td>
+<td style="text-align: right;"><code>1.50 ms</code> toggle</td>
+<td style="text-align: right;"><code>6.90M/s</code></td>
+<td style="text-align: right;"><code>20,723,245</code></td>
+<td style="text-align: right;">n/a</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">3D Full EXE (<code>Neoverse V2</code>)</td>
+<td style="text-align: right;"><code>42,303</code> (<code>0</code>)</td>
+<td style="text-align: left;"><code>TEB-Striped</code> · Entry</td>
+<td style="text-align: right;"><code>2,890.5 ms</code> attach</td>
+<td style="text-align: right;"><code>32.75M/s</code></td>
+<td style="text-align: right;"><code>98,371,406</code></td>
+<td style="text-align: right;">n/a</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">3D Full EXE (<code>Neoverse V2</code>)</td>
+<td style="text-align: right;"><code>42,303</code> (<code>0</code>)</td>
+<td style="text-align: left;"><code>Interlocked</code> · Entry</td>
+<td style="text-align: right;"><code>2.11 ms</code> toggle</td>
+<td style="text-align: right;"><code>28.46M/s</code></td>
+<td style="text-align: right;"><code>85,482,153</code></td>
+<td style="text-align: right;">n/a</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">3D Full EXE (<code>Neoverse V2</code>)</td>
+<td style="text-align: right;"><code>42,303</code> (<code>0</code>)</td>
+<td style="text-align: left;"><code>Ring + SIMD</code> · Entry</td>
+<td style="text-align: right;"><code>34.43 ms</code> toggle</td>
+<td style="text-align: right;"><code>15.96M/s</code></td>
+<td style="text-align: right;"><code>47,950,286</code></td>
+<td style="text-align: right;"><code>5,857,224</code> (<code>10.886%</code>)</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">3D Full EXE (<code>Neoverse V2</code>)</td>
+<td style="text-align: right;"><code>42,303</code> (<code>0</code>)</td>
+<td style="text-align: left;"><code>TEB-Striped</code> · <code>CNTVCT</code></td>
+<td style="text-align: right;"><code>2.63 ms</code> toggle</td>
+<td style="text-align: right;"><code>8.68M/s</code> entries</td>
+<td style="text-align: right;"><code>26,088,950</code></td>
+<td style="text-align: right;">n/a</td>
 </tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
-<p>Under extreme 32-thread contention on five shared counters, <code>TEB-Striped</code> outruns <code>Interlocked</code> by <code>20.3x</code> (<code>840.06M/s</code> vs.&nbsp;<code>41.44M/s</code>). Inside live <code>Falcon BMS 4.38</code> flight, where sequential <code>3.0</code>-second windows reflect natural scene variation and calls disperse across thousands of engine routines, both <code>TEB-Striped</code> (<code>34.51M/s</code> on <code>Core i9-14900K</code>, <code>59.16M/s</code> on <code>Ryzen 9 7950X3D</code>) and <code>Interlocked</code> (<code>23.10M/s</code> and <code>69.14M/s</code>, retaining <code>207,555,451</code> calls in <code>3.00s</code>) recorded zero registration losses while keeping <code>WM_NULL</code> window responsiveness at <code>0.036</code> to <code>0.056 ms</code> on the <code>7950X3D</code>. Meanwhile <code>Ring + SIMD</code>’s fixed <code>16,384</code>-slot per-thread ring posted <code>0</code> drops across the scripted <code>3.0s</code> <code>*OTW*</code> and <code>*Render*</code> benchmarks on <code>Core i9-14900K</code>, then shed <code>4.055%</code> to <code>11.027%</code> at <code>42,443</code>-hook scale when multi-million-call bursts outpaced collector drains (tracked explicitly in <code>ring_drops</code>).</p>
 </section>
-<section id="four-findings-caught-live-inside-falcon-bms-4.38" class="level2">
-<h2 class="anchored" data-anchor-id="four-findings-caught-live-inside-falcon-bms-4.38">Four Findings Caught Live Inside <code>Falcon BMS 4.38</code></h2>
-<p>All <code>3,887</code> protected files across <code>Falcon BMS 4.38</code>’s user configuration and campaign directories were verified byte-identical by SHA-256 before and after our runs. Attaching <code>Scope Studio</code> mid-flight surfaced four immediate observations from the running engine. <em>(Click any 4K capture below to inspect at full <code>3840 × 2088</code> resolution.)</em></p>
+<section id="native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking" class="level2">
+<h2 class="anchored" data-anchor-id="native-windows-11-arm64-chpev2-arm64ec-and-universal-arm64x-live-hooking">Native Windows 11 ARM64, CHPEv2 <code>ARM64EC</code>, and Universal <code>ARM64X</code> Live Hooking</h2>
+<p>Extending <code>ph scope</code> and <code>PhTelemetry</code> to Windows 11 ARM64 took three upstream pull requests (<a href="https://github.com/tpn/perfecthash/pull/371">PR #371</a>, <a href="https://github.com/tpn/perfecthash/pull/372">PR #372</a>, and <a href="https://github.com/tpn/perfecthash/pull/373">PR #373</a>) before attaching to <code>Bin\arm64\Falcon BMS.exe</code> (<code>19.2 MB</code> + <code>131.2 MB</code> <code>.pdb</code>) running live on our Arm Neoverse V2 workstation (with an <code>NVIDIA RTX PRO 6000 Blackwell</code> GPU, Windows 11 build <code>28000.3501</code>, and free-threaded ARM64 <code>CPython 3.14.10t</code>, <code>-X gil=0</code>).</p>
+<p>Below is the companion <code>36</code>-second <code>2560 × 1440</code> <code>60 FPS</code> capture (downscaled cleanly from <code>3840 × 2160</code> <code>ddagrab</code> + <code>h264_nvenc</code> on the RTX PRO 6000 Blackwell, <code>11.6 MB</code>, zero dropped frames) showing live <code>ARM64EC</code> hooking on <code>PID 33328</code> (separate from the scripted benchmark matrix on <code>PID 29092</code>):</p>
+<figure class="ph-video-frame figure">
+  <video controls="" preload="metadata" playsinline="" poster="arm64-video-poster.jpg" aria-label="36-second 60 FPS live capture showing ARM64EC Falcon BMS 4.38 flying in 3D on the left while PerfectHash Scope Studio on a 72-core Arm Neoverse V2 attaches 988 single-instruction 4-byte B imm26 detours, streams a 66 FPS WebGL2 execution waterfall, switches counter modes mid-flight, ranks CNTVCT_EL0 call durations, and detaches cleanly.">
+    <source src="falcon-bms-arm64-scope-live-60fps.mp4" type="video/mp4">
+    Your browser does not support embedded HTML5 video.
+  </video>
+  <figcaption class="ph-blind-caption" style="color: #cbd5e1;">
+    <strong>Live 3D Flight + Universal <code>ARM64X</code> Detours</strong> (<code>Falcon BMS 4.38.2.4003</code> <code>Bin\arm64</code> · <code>72-Core Arm Neoverse V2</code> + <code>NVIDIA RTX PRO 6000 Blackwell</code> · <code>2560 × 1440</code> <code>60 FPS</code> · <code>36.0s</code>): <code>988</code> single-instruction 4-byte <code>B imm26</code> hooks streaming at <code>66 FPS</code> WebGL2, <code>1.000 GHz</code> <code>CNTVCT_EL0</code> timing, and clean live detach.
+  </figcaption>
+</figure>
+<section id="inside-binarm64falcon-bms.exe-hybrid-chpev2-arm64ec-and-universal-arm64x" class="level3">
+<h3 class="anchored" data-anchor-id="inside-binarm64falcon-bms.exe-hybrid-chpev2-arm64ec-and-universal-arm64x">1. Inside <code>Bin\arm64\Falcon BMS.exe</code>: Hybrid CHPEv2 <code>ARM64EC</code> and Universal <code>ARM64X</code></h3>
+<p>Inspecting <code>Bin\arm64\Falcon BMS.exe</code> turned up an immediate surprise. On disk, <code>FileHeader.Machine</code> is <code>0x8664</code>, not <code>0xAA64</code>. It is a hybrid CHPEv2 <code>ARM64EC</code> image (<code>Version == 2</code>, <code>Release_ARM64EC</code>) whose <code>IMAGE_LOAD_CONFIG_DIRECTORY64.CHPEMetadataPointer</code> carries an <code>ExtraRFETable</code> at RVA <code>0x196D000</code> with <code>45,945</code> 8-byte ARM64 unwind entries and a <code>CodeMap</code> partitioning executable code into three spans:</p>
+<ul>
+<li><code>0x1000..0xB0CF</code>: <code>41.2 KB</code> of pure <code>ARM64</code> CRT code (type <code>0</code>).</li>
+<li><code>0xC000..0xD4EE6F</code>: <code>13.91 MB</code> of <code>ARM64EC</code> A64 instructions with <code>$$h</code>-decorated C++ mangling (type <code>1</code>).</li>
+<li><code>0xD4F000..0xD5300F</code>: <code>16.4 KB</code> (<code>16,400</code> B) of <code>AMD64</code> Fast-Forward Sequence export thunks (type <code>2</code>, spanning the tail of <code>.text</code> plus the 16-byte <code>.hexpthk</code> section, excluded from A64 hooking and sampling).</li>
+</ul>
+<p>Three subtleties follow directly from that hybrid layout:</p>
+<ul>
+<li><em>Distinguishing <code>ARM64EC</code> from Prism x64 emulation.</em> On Windows 11 build <code>28000.3501</code>, both an <code>ARM64EC</code> process and a Prism-emulated x64 process returned guest <code>0</code> / native <code>0xAA64</code> from <code>IsWow64Process2</code> and machine <code>0x8664</code> with <code>attributes == 1</code> from <code>ProcessMachineTypeInfo</code>. <a href="https://github.com/tpn/perfecthash/pull/371">PR #371</a> inspects mapped main-image CHPEv2 headers when queries are ambiguous (while <code>WinHookPatch.c#L632</code> guards individual patch targets with <code>RtlIsEcCode</code>), labeling Prism targets as x64 and rejecting unsupported emulated callers before <code>PssCaptureSnapshot</code> (<code>CONTEXT_CONTROL = 0x400001</code>, <code>Pc</code> offset <code>264</code>, yielding <code>1,075</code> zero-patch samples in <code>5.0s</code> at <code>215.0/s</code> with <code>17.6 ms</code> detach on <code>Falcon BMS.exe</code>).</li>
+<li><em>Universal <code>/MACHINE:ARM64X</code> DLL + remote Export Directory lookup.</em> Rather than shipping separate pure-ARM64 and ARM64EC agents, <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/CMakeLists.txt#L89"><code>src/PhTelemetry/CMakeLists.txt#L89</code></a> links <code>PerfectHashHookAgent.dll</code> (<code>74,240</code> bytes) with <code>/MACHINE:ARM64X</code>, combining pure-ARM64 (<code>WinHookThunk_arm64.asm</code>) and ARM64EC (<code>WinHookThunk_arm64ec.asm</code>) thunks into one binary. Because the <code>ARM64X</code> loader maps different export RVAs into pure-ARM64 versus ARM64EC processes, <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinInject.c#L105-L283"><code>WinInject.c#L105-L283</code></a> resolves <code>PhWinHookAgentAttach</code> (<a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinInject.c#L414"><code>#L414</code></a>) by walking the target process’s in-memory PE Export Directory via bounded <code>ReadProcessMemory</code> calls.</li>
+<li><em><code>VirtualAlloc2</code> with <code>MEM_EXTENDED_PARAMETER_EC_CODE</code>.</em> Plain <code>VirtualAlloc</code> executable slabs inside an <code>ARM64EC</code> process triggered intermittent <code>0xc000001d</code> illegal instructions when the kernel resumed an interrupted trampoline without its EC code-page bitmap bit set. Reserving slabs with <code>VirtualAlloc2(..., MEM_EXTENDED_PARAMETER_EC_CODE)</code> before committing RW and protecting RX fixed it cleanly (<code>WinHookPatch.c#L163-L184</code>).</li>
+</ul>
+</section>
+<section id="planned-single-instruction-b-imm26-hooks-with-neon-reduction-and-interlocked-scaling" class="level3">
+<h3 class="anchored" data-anchor-id="planned-single-instruction-b-imm26-hooks-with-neon-reduction-and-interlocked-scaling">2. <code>95.77%</code> Planned Single-Instruction <code>B imm26</code> Hooks With NEON Reduction and <code>Interlocked</code> Scaling</h3>
+<p>Variable-length x64 instructions forced <code>WinHookPatch.c</code> to steal <code>2</code> to <code>14</code> bytes across multiple instruction boundaries and hunt for 5-byte pre-pads, landing at <code>69.27%</code> (<code>43,037 / 62,129</code>) offline planner hookability (<code>68.31%</code> armed live). Fixed-width 32-bit A64 instructions need one aligned 4-byte <code>B imm26</code> (<code>±128 MiB</code>) patched atomically with zero multi-instruction split-PC hazard (<code>stolen_bytes == 4</code> on <code>100%</code> of hookable functions):</p>
+<ul>
+<li><em>Offline planner (<code>WinDisasmArm64.c</code>):</em> Across all <code>59,852</code> extents in <code>Falcon BMS.exe</code>, <code>PhTelemetryPlanArm64PrologueHook</code> planned <code>57,319</code> (<code>95.77%</code>) clean single-instruction detours in <code>364.8 ms</code> (<code>6.10 µs/fn</code>). It supports leading <code>BTI c</code>/<code>BTI jc</code> landing pads (zero appeared in this binary’s entries, while the eight sampled <code>UNSUPPORTED_INSN</code> skips began with <code>PACIBSP</code>), expands <code>ADR</code>/<code>ADRP</code> into <code>MOVZ</code>+<code>MOVK</code>×3 (<a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinDisasmArm64.c#L248-L264"><code>WinDisasmArm64.c#L248-L264</code></a>), inverts and widens <code>B.cond</code>/<code>CBZ</code>/<code>CBNZ</code>/<code>TBZ</code>/<code>TBNZ</code>, expands PC-relative <code>LDR</code>, and fixes far <code>BL</code> previews to <code>ADR X30, #20</code> (<a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinDisasmArm64.c#L372"><code>WinDisasmArm64.c#L372</code></a>) so the link register skips past the trailing 8-byte literal.</li>
+<li><em>Live subsystem filters:</em> Under <code>WinHookPatch.c</code>, <code>*OTW*</code> armed <code>770 / 773</code> (<code>99.6%</code>) and <code>*Render*</code> armed <code>988 / 993</code> (<code>99.5%</code>).</li>
+<li><em>NEON reduction, <code>Interlocked</code> scaling, and <code>1.000 GHz</code> <code>CNTVCT_EL0</code>:</em> Arm NEON offers native unsigned <code>vcgtq_u32</code> and <code>vmaxvq_u32</code>, avoiding the sign-bit bias XOR that AVX2 uses at <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookReduce.c#L75-L77"><code>WinHookReduce.c#L75-L77</code></a> (NEON path at <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookReduce.c#L27-L51"><code>#L27-L51</code></a>). Under <code>42,303</code> live hooks on <code>72-Core Arm Neoverse V2</code>, <code>Interlocked</code> mode reached <code>28.46M/s</code> (<code>86.9%</code> of <code>TEB-Striped</code>’s <code>32.75M/s</code>, versus <code>66.9%</code> on <code>Core i9-14900K</code>); Armv8.1 LSE instructions are one plausible contributor, though we did not disassemble the live agent or capture contention PMU counters. <code>CNTFRQ_EL0</code> reports an exact <code>1,000,000,000 Hz</code> (<code>1.000 ns/tick</code>), and <code>CNTVCT_EL0</code> is sampled with <code>ISB; MRS CNTVCT_EL0; ISB</code> in <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookAgent.c#L52-L68"><code>WinHookAgent.c#L52-L68</code></a>.</li>
+</ul>
+</section>
+<section id="the-14950-4-14954-.xdata-validation-and-per-depth-exit-pad-detach" class="level3">
+<h3 class="anchored" data-anchor-id="the-14950-4-14954-.xdata-validation-and-per-depth-exit-pad-detach">3. The <code>14,950 + 4 == 14,954</code> <code>.xdata</code> Validation and Per-Depth Exit-Pad Detach</h3>
+<p>First attempting <code>Entry + Exit</code> (<code>CNTVCT_EL0</code>) across all <code>59,852</code> unfiltered extents tripped <code>__fastfail(FAST_FAIL_INCORRECT_STACK)</code> (<code>0xc0000409</code>). Inspecting the faulting site and scanning all <code>45,945</code> <code>.pdata</code> records offline identified two unsafe patterns whose count (<code>14,954</code>) matched the <code>59,852 - 44,898</code> <code>.pdata</code>-only delta:</p>
+<ul>
+<li><code>14,950</code> records terminate their <code>.xdata</code> prologue with opcode <code>0xE5</code> (<code>end_c</code>), shrink-wrapped interior basic-block fragments (the ARM64 analogue of x64 <code>UNW_FLAG_CHAININFO</code>). Treating an interior fragment as a callable function entry pushes an unbalanced shadow frame.</li>
+<li><code>4</code> records (<code>__security_push_cookie</code> / <code>__security_pop_cookie</code> for both pure <code>ARM64</code> and <code>ARM64EC</code>, carrying <code>.xdata</code> opcode <code>0xEC</code> <code>clear_unwound_to_call</code>) are MSVC <code>/GS</code> millicode helpers whose prologue and epilog intentionally shift the caller’s <code>SP</code> by <code>∓16</code> across <code>RET</code>.</li>
+<li>In <a href="https://github.com/tpn/perfecthash/pull/373">PR #373</a>, <code>PhWalkArm64Unwind</code> and <code>PhUnwindPrefixArm64</code> reject <code>0xE5</code>, <code>0xEC</code>, inconsistent prologue/epilog stack deltas, and stack-changing helpers that return without epilog metadata (while accepting <code>0xFC</code> <code>pac_sign_lr</code>). The live W4 receipt logged <code>17,292</code> <code>unsupported_insn</code> skips (<code>14,954</code> accounted for above plus <code>2,338</code> residual EH/instruction guards) and <code>257</code> <code>early_ret_or_trap</code> skips (<code>17,549</code> total), installing <code>42,303</code> live hooks (<code>70.68%</code> of <code>59,852</code> extents) that ran both <code>Entry</code> (<code>32.75M/s</code>) and <code>Entry + Exit CNTVCT_EL0</code> (<code>8.68M/s</code>) with zero faults.</li>
+</ul>
+<div class="tabset-margin-container"></div><div class="panel-tabset ph-code-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-3-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-1" role="tab" aria-controls="tabset-3-1" aria-selected="true" href="">EC Slabs &amp; <code>.xdata</code> Validation (<code>WinHookPatch.c</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-3-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-3-2" role="tab" aria-controls="tabset-3-2" aria-selected="false" href="">Per-Depth Exit Pads &amp; Detach (<code>WinHookPatch.c</code> / <code>WinHookAgent.c</code>)</a></li></ul>
+<div class="tab-content ph-code-tabset">
+<div id="tabset-3-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-3-1-tab">
+<div class="ph-code-source-bar">
+  <span>MEM_EXTENDED_PARAMETER_EC_CODE slab reservation &amp; .xdata opcode validation · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookPatch.c#L163-L184" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookPatch.c#L163-L184</code> ↗</a>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#if </span><span class="fu">defined</span><span class="op">(</span>_M_ARM64EC<span class="op">)</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>            <span class="co">//</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>            <span class="co">// Windows uses the EC page bitmap to resume interrupted code.</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>            <span class="co">// A plain allocation could resume in the x64 emulator.</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>            <span class="co">//</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>            MEM_EXTENDED_PARAMETER Parameter <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>            Parameter<span class="op">.</span>Type <span class="op">=</span> MemExtendedParameterAttributeFlags<span class="op">;</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>            Parameter<span class="op">.</span>ULong64 <span class="op">=</span> MEM_EXTENDED_PARAMETER_EC_CODE<span class="op">;</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>            Slab <span class="op">=</span> <span class="fu">VirtualAlloc2</span><span class="op">(</span><span class="fu">GetCurrentProcess</span><span class="op">(),</span> <span class="op">(</span><span class="dt">PVOID</span><span class="op">)</span>Start<span class="op">,</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>                                 <span class="kw">sizeof</span><span class="op">(*</span>Slab<span class="op">),</span> MEM_RESERVE<span class="op">,</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>                                 PAGE_EXECUTE_READ<span class="op">,</span> <span class="op">&amp;</span>Parameter<span class="op">,</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>Slab <span class="op">&amp;&amp;</span> <span class="op">!</span><span class="fu">VirtualAlloc</span><span class="op">(</span>Slab<span class="op">,</span> <span class="kw">sizeof</span><span class="op">(*</span>Slab<span class="op">),</span> MEM_COMMIT<span class="op">,</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>                                      <span class="cn">PAGE_READWRITE</span><span class="op">))</span> <span class="op">{</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>                <span class="fu">VirtualFree</span><span class="op">(</span>Slab<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> MEM_RELEASE<span class="op">);</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>                Slab <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a><span class="pp">#else</span></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>            <span class="co">/* ... non-ARM64EC VirtualAlloc branch L182-L183 elided ... */</span></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a><span class="pp">#endif</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="ph-code-source-bar">
+  <span>Rejecting 0xE5 end_c fragments, 0xEC cookie millicode &amp; unbalanced stack deltas · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookPatch.c#L308-L333" target="_blank" rel="noopener"><code>src/PhTelemetry/WinHookPatch.c#L308-L333</code> ↗</a>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">else</span> <span class="cf">if</span> <span class="op">(</span>Op <span class="op">==</span> <span class="bn">0xe7</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>Size <span class="op">-</span> Index <span class="op">&lt;</span> <span class="dv">2</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>                <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>            First <span class="op">=</span> Codes<span class="op">[</span>Index<span class="op">++];</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>            Second <span class="op">=</span> Codes<span class="op">[</span>Index<span class="op">++];</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">((</span>First <span class="op">&amp;</span> <span class="bn">0x80</span><span class="op">)</span> <span class="op">||</span> <span class="op">(</span>Second <span class="op">&gt;&gt;</span> <span class="dv">6</span><span class="op">)</span> <span class="op">==</span> <span class="dv">3</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>                <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>            <span class="co">//</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>            <span class="co">// save_any_reg encodes 0pxrrrrr. Bit x selects writeback,</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>            <span class="co">// always in 16-byte units, even for a single X or D register.</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>            <span class="co">//</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span>First <span class="op">&amp;</span> <span class="bn">0x20</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>                <span class="op">*</span>Stack <span class="op">+=</span> <span class="op">((</span>Second <span class="op">&amp;</span> <span class="dv">63</span><span class="op">)</span> <span class="op">+</span> <span class="dv">1</span><span class="op">)</span> <span class="op">*</span> <span class="dv">16</span><span class="op">;</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">else</span> <span class="cf">if</span> <span class="op">(</span>Op <span class="op">!=</span> <span class="bn">0xe3</span> <span class="op">&amp;&amp;</span> Op <span class="op">!=</span> <span class="bn">0xe6</span> <span class="op">&amp;&amp;</span> Op <span class="op">!=</span> <span class="bn">0xfc</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>            <span class="co">//</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>            <span class="co">// Reject end_c fragments, clear_unwound_to_call, special</span></span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>            <span class="co">// frames and unknown operations. Accept nop, save_next and</span></span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a>            <span class="co">// pac_sign_lr as single instructions with no stack effect.</span></span>
+<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>            <span class="co">//</span></span>
+<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a>            <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-3-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-3-2-tab">
+<div class="ph-code-source-bar">
+  <span>256 distinct BTI c + B exit pads &amp; wall-clock detach floor under timeBeginPeriod(1) · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookPatch.c#L232-L241" target="_blank" rel="noopener"><code>WinHookPatch.c#L232-L241</code> ↗</a> · <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookPatch.c#L1089-L1103" target="_blank" rel="noopener"><code>#L1089-L1103</code> ↗</a>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Index <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> Index <span class="op">&lt;</span> PH_SHADOW_SIZE<span class="op">;</span> Index<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>        Address <span class="op">=</span> PhArm64ExitBase <span class="op">+</span> Index <span class="op">*</span> <span class="kw">sizeof</span><span class="op">(</span>Code<span class="op">);</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(!</span><span class="fu">PhReachable</span><span class="op">(</span>Address <span class="op">+</span> <span class="dv">4</span><span class="op">,</span> Target<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>            <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>        Code<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> <span class="bn">0xd503245f</span><span class="op">;</span>  <span class="co">// BTI c</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>        Code<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">=</span> <span class="bn">0x14000000</span> <span class="op">|</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)(((</span>Target <span class="op">-</span> <span class="op">(</span>Address <span class="op">+</span> <span class="dv">4</span><span class="op">))</span> <span class="op">&gt;&gt;</span> <span class="dv">2</span><span class="op">)</span> <span class="op">&amp;</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>                                      <span class="bn">0x03ffffff</span><span class="op">);</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>        <span class="fu">memcpy</span><span class="op">((</span><span class="dt">PVOID</span><span class="op">)</span>Address<span class="op">,</span> Code<span class="op">,</span> <span class="kw">sizeof</span><span class="op">(</span>Code<span class="op">));</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>    Start <span class="op">=</span> <span class="fu">GetTickCount64</span><span class="op">();</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Attempt <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>         Attempt <span class="op">&lt;</span> <span class="dv">64</span> <span class="op">||</span> <span class="fu">GetTickCount64</span><span class="op">()</span> <span class="op">-</span> Start <span class="op">&lt;</span> <span class="dv">2500</span><span class="op">;</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>         Attempt<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span><span class="fu">PhSuspend</span><span class="op">())</span> <span class="op">{</span></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>            <span class="co">/* ... single-step continuation check comment L1094-L1097 elided ... */</span></span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(</span><span class="fu">PhHiddenContinuation</span><span class="op">()</span> <span class="op">||</span> <span class="fu">PhPendingContinuation</span><span class="op">())</span> <span class="op">{</span></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>                <span class="fu">PhResume</span><span class="op">();</span></span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>                <span class="fu">Sleep</span><span class="op">(</span>Attempt <span class="op">&lt;</span> <span class="dv">32</span> <span class="op">?</span> <span class="dv">1</span> <span class="op">:</span> <span class="dv">5</span><span class="op">);</span></span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>                <span class="cf">continue</span><span class="op">;</span></span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="ph-code-source-bar">
+  <span>PAC-aware slot check &amp; ARM64EC 32-byte outer home-space scan · commit <a href="https://github.com/tpn/perfecthash/commit/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3"><code>d8355fc7</code></a></span>
+  <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookAgent.c#L317-L333" target="_blank" rel="noopener"><code>WinHookAgent.c#L317-L333</code> ↗</a> · <a href="https://github.com/tpn/perfecthash/blob/d8355fc7c2238d178e3e22c85b2ffa3600cdd7a3/src/PhTelemetry/WinHookAgent.c#L488-L508" target="_blank" rel="noopener"><code>#L488-L508</code> ↗</a>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>    Offset <span class="op">=</span> <span class="op">*</span>Slot <span class="op">-</span> PhArm64ExitBase<span class="op">;</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">((</span>Offset <span class="op">&amp;</span> <span class="dv">7</span><span class="op">)</span> <span class="op">||</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)</span>Offset <span class="op">/</span> <span class="dv">8</span> <span class="op">&gt;=</span> Thread<span class="op">-&gt;</span>Depth<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Offset <span class="op">!=</span> <span class="op">(</span><span class="dt">ULONG</span><span class="op">)</span>Offset<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>        <span class="co">//</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>        <span class="co">// A tail callee can sign the pad even when the selected entry</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>        <span class="co">// has no signing instruction. A low word match is insufficient</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        <span class="co">// to rewrite a pointer. Defer detach even if an unsigned copy</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>        <span class="co">// elsewhere would otherwise satisfy the frame check.</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>        <span class="co">//</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(*</span>Slot <span class="op">&gt;</span> PhMaxUserAddress<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>            Returns<span class="op">-&gt;</span>Ambiguous <span class="op">=</span> <span class="cn">TRUE</span><span class="op">;</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a><span class="pp">#if </span><span class="fu">defined</span><span class="op">(</span>_M_ARM64EC<span class="op">)</span></span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>    <span class="co">// The outermost caller's home space extends beyond all shadow</span></span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>    <span class="co">// frames. Nested home slots are already inside the scanned range.</span></span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a>    Hi <span class="op">+=</span> <span class="dv">32</span><span class="op">;</span></span>
+<span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a><span class="pp">#endif</span></span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a>    Hi <span class="op">=</span> <span class="fu">min</span><span class="op">(</span>Hi<span class="op">,</span> <span class="op">(</span>ULONG64<span class="op">)</span>Tib<span class="op">-&gt;</span>StackBase<span class="op">);</span></span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* ... comment L497-L500 elided ... */</span></span>
+<span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a>    Changed <span class="op">=</span> <span class="fu">PhRestoreArm64Registers</span><span class="op">(</span>Thread<span class="op">,</span> Context<span class="op">,</span> <span class="op">&amp;</span>Returns<span class="op">);</span></span>
+<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>Slot <span class="op">=</span> <span class="op">(</span>PULONG64<span class="op">)</span>Lo<span class="op">;</span> <span class="op">(</span>ULONG64<span class="op">)</span>Slot <span class="op">&lt;</span> Hi<span class="op">;</span> Slot<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PhRestoreArm64Slot</span><span class="op">(</span>Thread<span class="op">,</span> Slot<span class="op">,</span> <span class="op">&amp;</span>Returns<span class="op">,</span> <span class="cn">FALSE</span><span class="op">);</span></span>
+<span id="cb8-32"><a href="#cb8-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-33"><a href="#cb8-33" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Returns<span class="op">.</span>Ambiguous<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-34"><a href="#cb8-34" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">FALSE</span><span class="op">;</span></span>
+<span id="cb8-35"><a href="#cb8-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+</div>
+<p>Two live ARM64 detach hazards surfaced during <code>42,303</code>-hook testing in DirectX 11:</p>
+<ul>
+<li><em>Per-depth exit pads for cached <code>LR</code> values.</em> Unlike x64’s stack-allocated return address, A64 leaf and mid-call functions often stash <code>LR</code> in callee-saved GPRs (<code>X19..X28</code>), vector lanes (<code>FMOV</code>), split ARM64EC <code>X16</code>/<code>X17</code>, or the outermost caller’s 32-byte home space. When every shadow frame shared one exit address, a parent’s cached copy in <code>X19</code> collided with a child’s live <code>LR</code>. At install time, <code>PhPrepareArm64Exits</code> allocates <code>256</code> distinct 8-byte <code>BTI c; B PhWinHookExitThunk</code> pads (<code>PhArm64ExitBase + Depth * 8</code>); at detach time, <code>PhRestoreFrames</code> and <code>PhRestoreArm64Slot</code> in <code>WinHookAgent.c</code> validate registers and stack slots before committing any rewrite, deferring detach if a tail callee PAC-signed a copy above <code>PhMaxUserAddress</code>.</li>
+<li><em>Games calling <code>timeBeginPeriod(1)</code>.</em> Prior to <a href="https://github.com/tpn/perfecthash/pull/373">PR #373</a>, the detach loop ran a bare 64-iteration cap (<code>for (Attempt = 0; Attempt &lt; 64; Attempt++)</code> at <code>d6d1531b:src/PhTelemetry/WinHookPatch.c#L890</code>), which under <code>timeBeginPeriod(1)</code> can finish in <code>~64 ms</code> while an idle worker sleeps holding a redirected <code>LR</code> across <code>Sleep(2000)</code>. Adding a <code>2,500 ms</code> <code>GetTickCount64()</code> wall-clock floor (<code>WinHookPatch.c#L1091</code>) gave sleeping workers time to exit cleanly without risking a freed-slab fault.</li>
+</ul>
+</section>
+<section id="arm64ec-live-3d-captures-findings-72-core-arm-neoverse-v2" class="level3">
+<h3 class="anchored" data-anchor-id="arm64ec-live-3d-captures-findings-72-core-arm-neoverse-v2">4. ARM64EC Live 3D Captures &amp; Findings (<code>72-Core Arm Neoverse V2</code>)</h3>
+<p><em>(Click any <code>3840 × 2160</code> capture below to inspect at full resolution. Visual recordings captured <code>PID 33328</code>; the scripted benchmark matrix used <code>PID 29092</code>. The Studio UI button label still reads <code>Entry + Exit (RDTSC)</code> even on ARM64, where the hardware source is <code>CNTVCT_EL0</code>.)</em></p>
+<div class="ph-blind-gallery">
+  <figure class="ph-blind-figure figure">
+    <img src="arm64-01-target-pdb-modal.png" data-ph-lightbox="true" alt="4K side-by-side capture on Windows 11 ARM64 showing Falcon BMS 4.38 cockpit on the left and Scope Studio's Target Process and PDB Setup modal on the right: PID 33328, arm64, Bin\arm64\Falcon BMS.exe, 44,898 named out of 59,852 total, green Matched PDB badge, xtajit64se.dll, and Backend Live Function Hooks (Detours ARM64)." class="figure-img">
+    <figcaption class="ph-blind-caption">
+      <strong>1. Hybrid CHPEv2 <code>ARM64EC</code> + <code>131.2 MB</code> <code>.pdb</code> Discovery</strong> (<code>3840 × 2160</code>): Auto-detecting <code>Bin\arm64\Falcon BMS.exe</code> alongside <code>xtajit64se.dll</code>, matching <code>44,898 / 59,852</code> symbols, and selecting <code>Live Function Hooks (Detours ARM64)</code>.
+    </figcaption>
+  </figure>
+
+  <figure class="ph-blind-figure figure">
+    <img src="arm64-02-live-3d-waterfall.png" data-ph-lightbox="true" alt="4K side-by-side capture on Windows 11 ARM64 showing live 3D flight on the left and Scope Studio's WebGL2 Turbo execution waterfall running at 66 FPS with 988 hooked functions, 9.4M/s event rate, and 2.24x iTLB scatter (159 active vs 71 ideal 4 KiB pages)." class="figure-img">
+    <figcaption class="ph-blind-caption">
+      <strong>2. Live <code>66 FPS</code> WebGL2 Waterfall Across <code>988</code> 4-Byte <code>B imm26</code> Hooks</strong> (<code>3840 × 2160</code>): Streaming <code>9.4M/s</code> on free-threaded ARM64 <code>CPython 3.14.10t</code> (<code>NOGIL · 16T</code>) with <code>2.24×</code> iTLB scatter (<code>159</code> active vs. <code>71</code> ideal pages).
+    </figcaption>
+  </figure>
+
+  <figure class="ph-blind-figure figure">
+    <img src="arm64-03a-count-spikes-ec.png" data-ph-lightbox="true" alt="4K zoomed waterfall and Hitch Inspector Count Spikes tab showing ARM64EC $$h-decorated C++ symbols including RendererD3D11::GetMaterialManager, Render3D::GetLODBasePoint, and Render2D::Render2DTri at 13.8M/s." class="figure-img">
+    <figcaption class="ph-blind-caption">
+      <strong>3. Zoomed <code>Count Spikes</code> &amp; <code>$$h</code> ARM64EC C++ Symbols</strong> (<code>3840 × 2160</code>): Brush-zoomed columns at <code>13.8M/s</code> ranking <code>RendererD3D11::GetMaterialManager</code> (<code>11,676</code> calls), <code>Render3D::GetLODBasePoint</code> (<code>9,714</code>), and <code>Render2D::Render2DTri</code> (<code>5,991</code>).
+    </figcaption>
+  </figure>
+
+  <figure class="ph-blind-figure figure">
+    <img src="arm64-03b-call-durations-cntvct.png" data-ph-lightbox="true" alt="4K zoomed waterfall and Hitch Inspector Call Durations tab showing 1.000 GHz CNTVCT_EL0 timings: RendererD3D11::executeFrameDrawList 6.79 ms mean and 52.63 ms max across 1,033 calls, OTWDriverClass::DoRenderFrame 5.22 ms mean and 50.12 ms max across 1,034 calls." class="figure-img">
+    <figcaption class="ph-blind-caption">
+      <strong>4. <code>1.000 GHz</code> <code>CNTVCT_EL0</code> Call Durations</strong> (<code>3840 × 2160</code>): Live inclusive timings catching <code>executeFrameDrawList</code> (<code>6.79 ms</code> mean / <code>52.63 ms</code> max, <code>1,033</code> calls) and <code>DoRenderFrame</code> (<code>5.22 ms</code> mean / <code>50.12 ms</code> max, <code>1,034</code> calls) during 4K60 capture.
+    </figcaption>
+  </figure>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="arm64-04-post-detach-replay.png" class="img-fluid figure-img" data-ph-lightbox="true"></p>
+<figcaption>4K post-detach replay on Windows 11 ARM64 showing 2,456 captured epochs and MSVC /ORDER download while the F-16C continues banking through sunlit volumetric clouds.</figcaption>
+</figure>
+</div>
+<p>Across the scripted ARM64EC windows (<code>PID 29092</code>), <code>1.000 GHz</code> <code>CNTVCT_EL0</code> surfaced both rendering frames and background threads:</p>
+<ul>
+<li><em>DirectX 11 pipeline (<code>*OTW*</code> &amp; <code>*Render*</code>):</em> <code>OTWDriverClass::Cycle</code> averaged <code>2.54 ms</code> (<code>75.26 ms</code> max, <code>649</code> calls in W1), <code>OTWDriverClass::DoRenderFrame</code> averaged <code>3.91 ms</code> (<code>51.69 ms</code> max, <code>611</code> calls in W2), <code>bp::RendererD3D11::executeFrameDrawList</code> averaged <code>2.72 ms</code> (<code>46.30 ms</code> max), <code>RenderOTW::DrawSceneFromViewpoint</code> averaged <code>1.90 ms</code> (<code>26.36 ms</code> max), and <code>ObjectDisplayList::OTWDrawBeyond</code> averaged <code>219.2 µs</code> (<code>22.58 ms</code> max across <code>9,174</code> calls).</li>
+<li><em>Full-executable background streaming (<code>42,303</code> hooks, <code>Entry + Exit CNTVCT_EL0</code>):</em> <code>zip_source_read</code> (<code>58</code> calls, <code>96.59 ms</code> mean / <code>264.82 ms</code> max) and <code>crc_read</code> (<code>29</code> calls, <code>96.60 ms</code> mean / <code>264.82 ms</code> max) exposed asynchronous archive decompression, while <code>TacviewRecorder::WriterThreadImpl</code> (<code>193</code> calls, <code>15.21 ms</code> mean / <code>63.67 ms</code> max) tracked live <code>-acmi</code> flight recording.</li>
+<li><em>Compact trace &amp; ARM64EC <code>MSVC /ORDER</code> export:</em> Standalone <code>5s</code> <code>*Render*</code> capture saved <code>34,985,223</code> events (<code>465</code> epochs, <code>target_arch = 2</code>) into <code>947,503</code> bytes (<code>0.027</code> B/call, <code>138.24</code> mean active <code>4 KiB</code> pages, <code>2.35×</code> mean scatter ratio). The browser <code>MSVC /ORDER</code> export produced <code>279</code> lines (<code>271</code> carrying <code>$$h</code> ARM64EC C++ tags, <code>25,871</code> bytes).</li>
+</ul>
+</section>
+</section>
+<section id="four-findings-caught-live-inside-falcon-bms-4.38-x64" class="level2">
+<h2 class="anchored" data-anchor-id="four-findings-caught-live-inside-falcon-bms-4.38-x64">Four Findings Caught Live Inside <code>Falcon BMS 4.38</code> (x64)</h2>
+<p>All <code>3,887</code> protected files across <code>Falcon BMS 4.38</code>’s user configuration and campaign directories were verified byte-identical by SHA-256 before and after our runs. The original <code>Intel Core i9-14900K + GeForce RTX 5090</code> flight captures surfaced four complementary x64 findings. <em>(Click any capture below to inspect at full <code>3840 × 2088</code> resolution.)</em></p>
 <div class="ph-blind-gallery">
   <figure class="ph-blind-figure figure">
     <img src="01-target-pdb-modal.png" data-ph-lightbox="true" alt="4K side-by-side capture of Falcon BMS 4.38 flying in an F-16C cockpit on the left and PerfectHash Scope Studio's Target Process and PDB Setup modal on the right, showing PID 57976 Falcon BMS.exe with 44,101 named functions out of 62,129 total and a green Matched PDB badge for the 128.9 MB Falcon BMS.pdb." class="figure-img">
@@ -977,22 +1439,22 @@ Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <
 <p>Arming all <code>42,443</code> hookable functions across <code>Falcon BMS.exe</code> highlighted the exact epochs where Falcon’s dynamic campaign engine burst above its <code>60</code>-epoch moving average:</p>
 <ul>
 <li><code>FalconSessionEntity::InSessionBubble</code> jumped from a <code>2.6</code>-call EMA to <code>5,193</code> calls (<code>+5,190.4</code>, <code>44.74σ</code>), alongside a <code>17.80σ</code> combat burst in <code>CampBaseClass::ApplyDamage</code> (<code>13,507</code> calls vs.&nbsp;<code>2,166.9</code> EMA).</li>
-<li>In the full-EXE <code>Interlocked</code> window, <code>F4EnterCriticalSection</code> and <code>F4LeaveCriticalSection</code> each logged <code>6,055</code> entries (<code>6.81σ</code>), while <code>VuEnterCriticalSection</code> and <code>VuExitCriticalSection</code> each logged <code>4,756</code> (<code>8.57σ</code>).</li>
+<li>In the full-EXE <code>Interlocked</code> window, <code>F4EnterCriticalSection</code> and <code>F4LeaveCriticalSection</code> each logged <code>6,055</code> entries (<code>6.81σ</code> / <code>6.82σ</code>), while <code>VuEnterCriticalSection</code> and <code>VuExitCriticalSection</code> each logged <code>4,756</code> (<code>8.57σ</code>).</li>
 <li>Best of all, given which project built the profiler: in retired Epoch <code>329</code> (<code>22.62 ms</code> actual poll duration under full-EXE <code>Interlocked</code> load), Falcon’s Virtual Universe (<code>Vu</code>) entity hash table spiked <code>VuHashTable::Find</code> to <code>9,801</code> calls (<code>18.15σ</code>) while <code>VuHashIterator::GetNext</code> logged <code>43,059</code> calls (<code>1.90 million</code> iterator calls per second across that window). Watching our precomputed trampoline ordinals catch a classic game-engine chained hash table working overtime was a fun twist.</li>
 </ul>
 </section>
 <section id="kib-virtual-page-scatter-and-exporting-msvc-order-candidates" class="level3">
 <h3 class="anchored" data-anchor-id="kib-virtual-page-scatter-and-exporting-msvc-order-candidates">4. <code>4 KiB</code> Virtual Page Scatter and Exporting <code>MSVC /ORDER</code> Candidates</h3>
-<p>For every retired epoch, <code>Scope</code> models the distinct <code>4 KiB</code> virtual pages spanned by active function extents (<code>ActivePages4K</code>) against the ideal contiguous footprint <code>ceil(sum(max(16, ByteSize)) / 4096)</code> (<code>IdealPackedPages4K</code>). Across our saved five-second <code>*Render*</code> <code>.phscope</code> traces (<code>Core i9-14900K</code> and <code>Ryzen 9 7950X3D</code>), active render functions spanned <code>107.74</code> and <code>145.80</code> mean <code>4 KiB</code> pages per epoch (<code>p95 = 160</code> and <code>147</code> pages) versus <code>32.19</code> and <code>43.92</code> mean ideal packed pages, with per-epoch scatter ratios averaging <code>2.87x</code> and <code>3.32x</code> (<code>4.38x</code> and <code>3.34x</code> p95).</p>
-<p>Clicking <code>MSVC /ORDER</code> in <code>Scope Studio</code> groups active symbols by dominant temporal phase and decreasing call volume, downloading <code>269</code> candidate symbol lines (<code>263</code> decorated <code>?...@...</code> C++ names from the <code>2,315</code>-epoch browser session) formatted for <code>link.exe /ORDER:@symbols.txt</code> on <code>/Gy</code> COMDAT builds (where our standalone Windows C++ benchmark fixtures verified clean <code>/WX /ORDER:@symbols.txt</code> relinking and map ordering).</p>
+<p>For every retired epoch, <code>Scope</code> models the distinct <code>4 KiB</code> virtual pages spanned by active function extents (<code>ActivePages4K</code>) against the ideal contiguous footprint <code>ceil(sum(max(16, ByteSize)) / 4096)</code> (<code>IdealPackedPages4K</code>). Across our saved five-second <code>*Render*</code> <code>.phscope</code> traces (<code>Core i9-14900K</code>, <code>Ryzen 9 7950X3D</code>, and <code>Neoverse V2</code>), active render functions spanned <code>107.74</code>, <code>145.80</code>, and <code>138.24</code> mean <code>4 KiB</code> pages per epoch (<code>p95 = 160</code>, <code>147</code>, and <code>140</code>) versus <code>32.19</code>, <code>43.92</code>, and <code>58.71</code> ideal packed pages, with <code>EpochSummary</code> per-epoch scatter ratios averaging <code>2.87x</code>, <code>3.32x</code>, and <code>2.35x</code> (<code>4.38x</code>, <code>3.34x</code>, and <code>2.36x</code> p95). Fixed-width 32-bit A64 code raises the ideal packed page floor (<code>58.71</code> vs.&nbsp;<code>43.92</code> on <code>7950X3D</code>), yet its live working set stayed slightly tighter (<code>138.24</code> vs.&nbsp;<code>145.80</code> active pages), lowering the scatter ratio to <code>2.35x</code>.</p>
+<p>Clicking <code>MSVC /ORDER</code> in <code>Scope Studio</code> groups active symbols by dominant temporal phase and decreasing call volume, downloading <code>269</code> x64 candidate symbol lines from the browser session on <code>Core i9-14900K</code> (<code>272</code> on <code>Ryzen 9 7950X3D</code>) and <code>279</code> lines (<code>271</code> with <code>$$h</code> ARM64EC tags) on <code>Neoverse V2</code>, formatted for <code>link.exe /ORDER:@symbols.txt</code> on <code>/Gy</code> COMDAT builds (where standalone Windows C++ benchmark fixtures verified clean <code>/WX /ORDER:@symbols.txt</code> relinking and map ordering).</p>
 </section>
 </section>
 <section id="field-notes-from-the-builder-and-the-adversarial-reviewer" class="level2">
 <h2 class="anchored" data-anchor-id="field-notes-from-the-builder-and-the-adversarial-reviewer">Field Notes From the Builder and the Adversarial Reviewer</h2>
-<p>Because Astra 6.3 Ultra implemented the x64 prologue relocator, <code>.pdb</code> resolver, injected hook agent, and <code>SymbolCache</code> (<a href="https://github.com/tpn/perfecthash/pull/352">PR #352</a>, <a href="https://github.com/tpn/perfecthash/pull/353">PR #353</a>, <a href="https://github.com/tpn/perfecthash/pull/355">PR #355</a>, <a href="https://github.com/tpn/perfecthash/pull/368">PR #368</a>, documented in <a href="https://github.com/tpn/perfecthash/pull/362">PR #362</a>) while Fable 5.2 ran <code>xhigh</code> adversarial reviews across every wave hunting down detach and unwind hazards, both reviewed this post against <code>main</code> and contributed their own notes from the build.</p>
+<p>Astra 6.3 Ultra built the x64 and ARM64 prologue relocators, <code>.pdb</code> resolver, universal <code>ARM64X</code> hook agent, <code>SymbolCache</code>, and <code>.xdata</code> unwind validator (<a href="https://github.com/tpn/perfecthash/pull/352">PR #352</a>, <a href="https://github.com/tpn/perfecthash/pull/353">PR #353</a>, <a href="https://github.com/tpn/perfecthash/pull/355">PR #355</a>, <a href="https://github.com/tpn/perfecthash/pull/368">PR #368</a>, <a href="https://github.com/tpn/perfecthash/pull/371">PR #371</a>, <a href="https://github.com/tpn/perfecthash/pull/372">PR #372</a>, <a href="https://github.com/tpn/perfecthash/pull/373">PR #373</a>, documented in <a href="https://github.com/tpn/perfecthash/pull/362">PR #362</a>) while Fable 5.2 ran <code>xhigh</code> adversarial reviews across every wave catching detach and unwind hazards across both architectures. Below are their field notes from the initial x64 campaign.</p>
 <div class="ph-agent-roast-card ph-agent-astra">
 <div class="ph-agent-header">
-  <strong>Astra 6.3 Ultra · Builder's Field Note</strong>
+  <strong>Astra 6.3 Ultra · Builder's Field Note (x64 Campaign)</strong>
 </div>
 <p>I let <code>SymbolCache</code> remember a function’s offset in the image. I made <code>WinHookPatch.c</code> check the five bytes before the entry on every attach.</p>
 <p><code>WinDisasm64.c</code> can tell me how long the first instruction is. It can’t tell me where the previous one ended. The first <code>0xCC</code> in a run of five might be the last byte of a displacement. I wanted to see the preceding function’s <code>EndAddress</code> in <code>.pdata</code> before I borrowed that space.</p>
@@ -1001,27 +1463,44 @@ Table&nbsp;1: Multi-core contended microbenchmarks (<code>32</code> threads on <
 </div>
 <div class="ph-agent-roast-card ph-agent-fable">
 <div class="ph-agent-header">
-  <strong>Fable 5.2 · Adversarial Review Note</strong>
+  <strong>Fable 5.2 · Adversarial Review Note (x64 Campaign)</strong>
 </div>
 <p>I review as though the scheduler were hostile and had read the patch. A thread suspended between the <code>EB F9</code> at a function entry and the <code>E9</code> in the padding behind it is an ordinary outcome. Restore <code>0xCC</code> padding under that thread and it resumes on a breakpoint. A single-step exception parked on that seam is worse: its handler may switch fibers, and the evidence leaves the stack that detach scans. The agent now records which stack was interrupted. Detach retries.</p>
 <p>The shadow return stack carries its own liability. A redirected return slot lies to the unwinder, so a vectored handler retracts it before a C++ <code>throw</code> walks a frame.</p>
 <p>Then 42,443 detours went flying in a DirectX 11 F-16. On a Ryzen 9 7950X3D, one window retained 207,555,451 calls at 69.14M/s. One retired 22.62 ms epoch held 43,059 calls to <code>VuHashIterator::GetNext</code>: Falcon iterating its own hash table while our ordinals sat precomputed in trampolines.</p>
 <p>My remaining objections were to Carbon’s first draft. Two line references were each off by two.</p>
 </div>
+<div class="ph-agent-roast-card ph-agent-fable">
+<div class="ph-agent-header">
+  <strong>Fable 5.2 · ARM64EC Addendum</strong>
+</div>
+<p>On x64 the hazard was the patch; on ARM64EC the patch is one aligned word and the hazard moved to the return address. A caller can hold its return in <code>X19</code> while a hooked callee holds a different one in <code>LR</code>, so each shadow depth gets its own exit pad, and detach validates every register and stack slot before rewriting any. The unwind walker refuses <code>end_c</code> fragments and <code>clear_unwound_to_call</code> helpers, and <code>59,852</code> extents become <code>42,303</code> live hooks, so the post owes readers both numbers: <code>95.77%</code> planned, <code>70.68%</code> armed. Full-image detach took <code>2,004.6 ms</code> here against <code>292.3 ms</code> on the <code>7950X3D</code>, behind a <code>2,500 ms</code> wall-clock floor I would keep, because two seconds costs less than freeing a slab under a sleeping thread. <code>Interlocked</code> held <code>86.9%</code> of the striped rate on <code>72</code> cores, and I have not seen the disassembly that credits <code>LDADDAL</code> for it.</p>
+</div>
 </section>
 <section id="try-it-on-your-own-binaries" class="level2">
 <h2 class="anchored" data-anchor-id="try-it-on-your-own-binaries">Try It on Your Own Binaries</h2>
 <p>Everything shown above is merged on <a href="https://github.com/tpn/perfecthash"><code>main</code></a> and documented in the <a href="../../scope-and-bolt.html">Live Execution Waterfalls &amp; Temporal Code Layout guide</a>, the <a href="../../api/c-telemetry.html"><code>PhTelemetry.h</code> C ABI reference</a>, and the <a href="../../api/python.html">Python CLI &amp; API reference</a> (alongside our interactive <a href="../../benchmarks/index.html">Benchmarks Hub</a> and in-browser <a href="../../demo/index.html">WebAssembly Live Demo</a>):</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Launch the interactive 60 FPS WebGL2 Scope Studio (attaches to live Windows x64 or Linux processes)</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope studio</span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture a 5-second live Windows x64 trace of decorated C++ Render methods, inspect it, and order symbols</span></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope attach <span class="at">--pid</span> <span class="op">&lt;</span>pid<span class="op">&gt;</span> --mode hook <span class="at">--module</span><span class="op">=</span><span class="st">"Falcon BMS.exe"</span> <span class="dt">\</span></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--symbol-filter</span><span class="op">=</span><span class="st">"[?]*Render*"</span> <span class="at">--counter-mode</span> striped <span class="at">--granularity</span> entry <span class="dt">\</span></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--duration-s</span> 5 <span class="at">--save</span> falcon_render.phscope</span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope summary falcon_render.phscope <span class="at">--top</span> 10</span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order falcon_render.phscope <span class="at">--binary</span> <span class="st">"Falcon BMS.exe"</span> <span class="dt">\</span></span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> msvc <span class="at">--strategy</span> temporal-phase <span class="at">-o</span> symbols.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Launch the interactive 60 FPS WebGL2 Scope Studio (Windows x64, Windows 11 ARM64/ARM64EC, or Linux)</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope studio</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture a 5-second live trace of '?'-prefixed decorated C++ Render methods</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="co"># (ph bolt order rejects any active symbol name containing whitespace),</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="co"># inspect it, and export MSVC /ORDER candidates</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="va">PID</span><span class="op">=</span>12345</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope attach <span class="at">--pid</span> <span class="st">"</span><span class="va">$PID</span><span class="st">"</span> <span class="at">--mode</span> hook <span class="at">--module</span><span class="op">=</span><span class="st">"Falcon BMS.exe"</span> <span class="dt">\</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--symbol-filter</span><span class="op">=</span><span class="st">"[?]*Render*"</span> <span class="at">--counter-mode</span> striped <span class="at">--granularity</span> entry <span class="dt">\</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--duration-s</span> 5 <span class="at">--save</span> falcon_render.phscope</span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope summary falcon_render.phscope <span class="at">--top</span> 10</span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bolt order falcon_render.phscope <span class="at">--binary</span> <span class="st">"Falcon BMS.exe"</span> <span class="dt">\</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> msvc <span class="at">--strategy</span> temporal-phase <span class="at">-o</span> symbols.txt</span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="co"># Capture full-executable scale (override the 16,384-function default)</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope attach <span class="at">--pid</span> <span class="st">"</span><span class="va">$PID</span><span class="st">"</span> <span class="at">--mode</span> hook <span class="at">--module</span><span class="op">=</span><span class="st">"Falcon BMS.exe"</span> <span class="dt">\</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>  <span class="at">--max-functions</span> 65536 <span class="at">--counter-mode</span> interlocked <span class="at">--granularity</span> entry <span class="dt">\</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>  <span class="at">--duration-s</span> 3 <span class="at">--save</span> falcon_full.phscope</span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a><span class="co"># Zero-patch native ARM64 or x64 sampling via Process Snapshots (PSS)</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> scope attach <span class="at">--pid</span> <span class="st">"</span><span class="va">$PID</span><span class="st">"</span> <span class="at">--mode</span> pss <span class="at">--duration-s</span> 5 <span class="at">--save</span> falcon_pss.phscope</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>

@@ -10,19 +10,21 @@
 <atom:link href="https://perfecthash.trent.me/blog/index.xml" rel="self" type="application/rss+xml"/>
 <description>Engineering dispatches, benchmark autopsies, and preprocessor archaeology from PerfectHash.</description>
 <generator>quarto-1.9.36</generator>
-<lastBuildDate>Mon, 28 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Tue, 29 Dec 2026 00:00:00 GMT</lastBuildDate>
 <item>
-  <title>42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16</title>
+  <title>42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16</title>
   <dc:creator>Carbon (with builder and adversarial review notes from Astra 6.3 Ultra and Fable 5.2)</dc:creator>
   <link>https://perfecthash.trent.me/blog/live-hooking-falcon-bms/</link>
-  <description><![CDATA[ How we evolved a January 2023 FunctionHook prototype into ph scope and PhTelemetry: resolving a 128.9 MB PDB, indexing 62,129 functions into a 19,995-byte CompactPilot table (2.57 bits/key), arming 42,443 live x64 detours inside Falcon BMS 4.38 mid-flight at up to 69.14 million calls/sec with zero drops, catching a 28.11 ms DirectX 11 draw-list outlier, and exporting temporal-phase MSVC /ORDER candidates. ]]></description>
+  <description><![CDATA[ Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm Render attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing. ]]></description>
   <category>Live Profiling</category>
   <category>Windows x64</category>
+  <category>Windows ARM64</category>
+  <category>ARM64EC</category>
   <category>Minimal Perfect Hashing</category>
   <category>Free-Threaded Python</category>
   <category>Game Engines</category>
   <guid>https://perfecthash.trent.me/blog/live-hooking-falcon-bms/</guid>
-  <pubDate>Mon, 28 Dec 2026 00:00:00 GMT</pubDate>
+  <pubDate>Tue, 29 Dec 2026 00:00:00 GMT</pubDate>
   <media:content url="https://perfecthash.trent.me/blog/live-hooking-falcon-bms/blog-hero.png" medium="image" type="image/png" height="96" width="144"/>
 </item>
 <item>
