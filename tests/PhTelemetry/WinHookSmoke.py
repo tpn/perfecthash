@@ -207,6 +207,22 @@ def exercise(target: Path, agent: Path) -> None:
                     check(status.counts == (1, 2, 2, 1), status)
                     check(len(probes.read_durations()) == 4, status)
             else:
+                # Unrelated guarded unwind data must survive the fallback.
+                send("guard", "guarded")
+                with attach_one("step-site") as fallback:
+                    check(fallback.poll().hotpatched_functions == 1, "missing pad")
+                    send("landing", "patched")
+                with attach_one("resume-site") as protected:
+                    status = protected.poll()
+                    check(status.hooked_functions == 0, status)
+                    check(
+                        status.skipped_counts[telemetry.HOOK_SKIP_UNSUPPORTED_INSN]
+                        == 1,
+                        status,
+                    )
+                send("unguard", "intact")
+                send("landing", "original")
+
                 # Apparent padding belongs to the preceding instruction.
                 with attach_one("adjacent") as adjacent:
                     status = adjacent.poll()

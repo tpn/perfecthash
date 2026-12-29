@@ -209,8 +209,8 @@ PhNearSlab(
 
     //
     // Prefer the next allocation granule after the last arena. A new
-    // contiguous x64 arena has one sorted function table for up to 16
-    // slabs. Retain the original near search for fragmented address space.
+    // x64 arena holds up to 16 times the original 256 slots under
+    // one sorted function table. Retry with 256 on fragmented maps.
     //
 
     if (PhSlabs) {
@@ -301,7 +301,7 @@ static
 BOOL
 PhQueryRegion(
     _Inout_ PMEMORY_BASIC_INFORMATION Cache,
-    _In_ PVOID Address
+    _In_ const void *Address
     )
 {
     if ((ULONG_PTR)Address - (ULONG_PTR)Cache->BaseAddress <
@@ -311,6 +311,40 @@ PhQueryRegion(
     if (!VirtualQuery(Address, Cache, sizeof(*Cache))) {
         Cache->RegionSize = 0;
         return FALSE;
+    }
+    return TRUE;
+}
+
+//
+// Never probe a guard page by reading it. Doing so clears the guard
+// even if an exception handler catches the fault. A table can span
+// adjacent readable regions with different page protections.
+//
+
+static
+int
+PhMetadataReadable(
+    _Inout_ void *Context,
+    _In_ const void *Address,
+    _In_ size_t Size
+    )
+{
+    PMEMORY_BASIC_INFORMATION Cache = Context;
+    const BYTE *Cursor = Address;
+    SIZE_T Remaining;
+
+    while (Size) {
+        if (!PhQueryRegion(Cache, Cursor) || Cache->State != MEM_COMMIT ||
+            (Cache->Protect & (PAGE_GUARD | PAGE_NOACCESS | PAGE_EXECUTE))) {
+            return FALSE;
+        }
+        Remaining = Cache->RegionSize -
+                    ((ULONG_PTR)Cursor - (ULONG_PTR)Cache->BaseAddress);
+        if (Remaining >= Size) {
+            break;
+        }
+        Size -= Remaining;
+        Cursor += Remaining;
     }
     return TRUE;
 }
@@ -329,6 +363,8 @@ PhImageIndex(
 {
     PPH_IMAGE_INDEX Image;
     MODULEINFO Info;
+    MEMORY_BASIC_INFORMATION Cache = { 0 };
+    PH_PDATA_READER Reader = { PhMetadataReadable, &Cache };
     BOOL Built = FALSE;
 
     for (Image = Prepare->Images; Image; Image = Image->Next) {
@@ -346,7 +382,8 @@ PhImageIndex(
     if (GetModuleInformation(GetCurrentProcess(), (HMODULE)Base, &Info,
                              sizeof(Info))) {
         __try {
-            Built = PhBuildPdata(&Image->Pdata, Base, Info.SizeOfImage);
+            Built = PhBuildPdata(&Image->Pdata, Base, Info.SizeOfImage,
+                                 &Reader);
         } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
                     GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
                     EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
@@ -685,6 +722,19 @@ PhUnwindPrefix(
         return FALSE;
     }
     Data = (PBYTE)(Base + Function->UnwindData);
+    if (!Pdata) {
+        MEMORY_BASIC_INFORMATION Cache = { 0 };
+
+        //
+        // The guarded record that prevented indexing may belong to
+        // this very candidate. Never read it on the native path either.
+        //
+
+        if (!PhMetadataReadable(&Cache, Data, 4) ||
+            !PhMetadataReadable(&Cache, Data, 4 + Data[2] * 2)) {
+            return FALSE;
+        }
+    }
     if ((Data[0] & 7) != 1 || (Data[0] & 0x20) ||
         ((Data[0] & 0x18) && Stolen > Data[1])) {
         return FALSE;

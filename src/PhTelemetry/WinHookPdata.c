@@ -265,10 +265,22 @@ PhAddress(
 
 static
 int
+PhReadable(
+    _In_opt_ const PH_PDATA_READER *Reader,
+    _In_ const void *Address,
+    _In_ size_t Size
+    )
+{
+    return !Reader || Reader->Readable(Reader->Context, Address, Size);
+}
+
+static
+int
 PhReadDirectory(
     _Inout_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
-    _In_ size_t Size
+    _In_ size_t Size,
+    _In_opt_ const PH_PDATA_READER *Reader
     )
 {
     const uint8_t *Nt;
@@ -281,11 +293,12 @@ PhReadDirectory(
     uint32_t Directories;
     uint32_t Stride;
 
-    if (!Image || Size < 64 || (PhWord(Image) & 0xffff) != 0x5a4d) {
+    if (!Image || Size < 64 || !PhReadable(Reader, Image, 64) ||
+        (PhWord(Image) & 0xffff) != 0x5a4d) {
         return 0;
     }
     Offset = PhWord(Image + 60);
-    if (Offset > Size - 24) {
+    if (Offset > Size - 24 || !PhReadable(Reader, Image + Offset, 24)) {
         return 0;
     }
     Nt = Image + Offset;
@@ -296,6 +309,9 @@ PhReadDirectory(
         return 0;
     }
     Optional = Nt + 24;
+    if (!PhReadable(Reader, Optional, Length)) {
+        return 0;
+    }
     Index->Size = PhWord(Optional + 56);
     Directories = PhWord(Optional + 108);
     if ((PhWord(Optional) & 0xffff) != 0x20b || Index->Size > Size ||
@@ -325,7 +341,8 @@ PhReadDirectory(
             return 0;
         }
         if (Bytes >= 208) {
-            if (PhWord(Image + Offset) < 208) {
+            if (!PhReadable(Reader, Image + Offset, 208) ||
+                PhWord(Image + Offset) < 208) {
                 return 0;
             }
             Address = PhAddress(Image + Offset + 200);
@@ -334,7 +351,9 @@ PhReadDirectory(
                 if (Rva >= Index->Size) {
                     Rva = Address - PhAddress(Optional + 24);
                 }
-                if (Rva > Index->Size - 72 || PhWord(Image + Rva) != 2) {
+                if (Rva > Index->Size - 72 ||
+                    !PhReadable(Reader, Image + Rva, 72) ||
+                    PhWord(Image + Rva) != 2) {
                     return 0;
                 }
                 Directory = Image + Rva + 64;
@@ -347,7 +366,8 @@ PhReadDirectory(
     Stride = Index->Arm64 ? 8 : 12;
     if (!Offset || (Offset & 3) || !Bytes || Bytes % Stride ||
         Offset >= Index->Size || Bytes > Index->Size - Offset ||
-        Bytes / Stride > PH_MAX_KEYS) {
+        Bytes / Stride > PH_MAX_KEYS ||
+        !PhReadable(Reader, Image + Offset, Bytes)) {
         return 0;
     }
     Index->Records = Image + Offset;
@@ -370,7 +390,8 @@ int
 PhBuildPdata(
     _Out_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
-    _In_ size_t Size
+    _In_ size_t Size,
+    _In_opt_ const PH_PDATA_READER *Reader
     )
 {
     const uint8_t *Record;
@@ -384,7 +405,7 @@ PhBuildPdata(
     uint32_t Words;
 
     memset(Index, 0, sizeof(*Index));
-    if (!PhReadDirectory(Index, Image, Size)) {
+    if (!PhReadDirectory(Index, Image, Size, Reader)) {
         goto Error;
     }
     Limit = ((Index->Size - 1) >> 8) + 1;
@@ -408,7 +429,8 @@ PhBuildPdata(
             if (Data & 3) {
                 Words = (Data >> 2) & 0x7ff;
             } else {
-                if (!Data || Data > Index->Size - 4) {
+                if (!Data || Data > Index->Size - 4 ||
+                    !PhReadable(Reader, Image + Data, 4)) {
                     goto Error;
                 }
                 Words = PhWord(Image + Data) & 0x3ffff;
@@ -424,14 +446,16 @@ PhBuildPdata(
 
             End = PhWord(Record + 4);
             Data = PhWord(Record + 8);
-            if (!Data || (Data & 3) || Data > Index->Size - 4) {
+            if (!Data || (Data & 3) || Data > Index->Size - 4 ||
+                !PhReadable(Reader, Image + Data, 4)) {
                 goto Error;
             }
             Words = Image[Data + 2];
             if (Image[Data] & 0x20) {
                 Words = ((Words + 1) & ~1u) + 6;
             }
-            if (Words * 2 > Index->Size - Data - 4) {
+            if (Words * 2 > Index->Size - Data - 4 ||
+                (Words && !PhReadable(Reader, Image + Data, 4 + Words * 2))) {
                 goto Error;
             }
             Record += 12;

@@ -411,6 +411,51 @@ ReportFunction(
     printf(" %llx %llu", Entry, End - Entry);
 }
 
+#if !PH_A64
+//
+// Give one unrelated leaf a private page of valid, empty unwind data.
+// The index builder must leave its guard intact. Change only this test
+// process's copy of the record, before attach and after detach.
+//
+
+static
+bool
+GuardUnwind(
+    bool Enable
+    )
+{
+    alignas(4096) static BYTE Page[4096] = { 1 };
+    static DWORD Saved;
+    PRUNTIME_FUNCTION Function;
+    ULONG64 Base;
+    MEMORY_BASIC_INFORMATION Region;
+    DWORD Old;
+    DWORD Ignored;
+
+    Function = RtlLookupFunctionEntry((ULONG64)PhResume, &Base, nullptr);
+    if (!Function || Base + Function->BeginAddress != (ULONG64)PhResume) {
+        return false;
+    }
+    if (!Enable && (!VirtualQuery(Page, &Region, sizeof(Region)) ||
+                    !(Region.Protect & PAGE_GUARD))) {
+        return false;
+    }
+    if (!VirtualProtect(Page, sizeof(Page),
+                        Enable ? PAGE_READWRITE | PAGE_GUARD : PAGE_READWRITE,
+                        &Ignored) ||
+        !VirtualProtect(Function, sizeof(*Function), PAGE_READWRITE, &Old)) {
+        return false;
+    }
+    if (Enable) {
+        Saved = Function->UnwindData;
+        Function->UnwindData = (DWORD)((ULONG64)Page - Base);
+    } else {
+        Function->UnwindData = Saved;
+    }
+    return VirtualProtect(Function, sizeof(*Function), Old, &Ignored) != FALSE;
+}
+#endif
+
 int
 main(
     void
@@ -541,6 +586,10 @@ main(
                 Reply = "failed";
             }
 #else
+        } else if (!strcmp(Command, "guard")) {
+            Reply = GuardUnwind(true) ? "guarded" : "failed";
+        } else if (!strcmp(Command, "unguard")) {
+            Reply = GuardUnwind(false) ? "intact" : "failed";
         } else if (!strcmp(Command, "adjacent")) {
             printf("%llx 3\n", (ULONG_PTR)&PhAdjacent);
             Reply = nullptr;

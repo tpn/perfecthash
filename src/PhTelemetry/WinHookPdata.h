@@ -23,6 +23,7 @@ Abstract:
 #include <sal.h>
 #elif !defined(_In_)
 #define _In_
+#define _In_opt_
 #define _Inout_
 #define _Out_
 #define _In_reads_(Count)
@@ -62,6 +63,24 @@ PhFreePilot(
     _Inout_ PPH_PILOT_TABLE Table
     );
 
+//
+// A mapped PE can contain guarded or inaccessible pages. Supply a
+// cached range check for live images. Fully readable buffers omit it.
+//
+
+typedef
+int
+(*PPH_PDATA_READABLE)(
+    _Inout_ void *Context,
+    _In_ const void *Address,
+    _In_ size_t Size
+    );
+
+typedef struct _PH_PDATA_READER {
+    PPH_PDATA_READABLE Readable;
+    void *Context;
+} PH_PDATA_READER;
+
 typedef struct _PH_PDATA_INDEX {
     PH_PILOT_TABLE Starts;
     const uint8_t *Image;
@@ -77,7 +96,8 @@ int
 PhBuildPdata(
     _Out_ PPH_PDATA_INDEX Index,
     _In_reads_bytes_(Size) const uint8_t *Image,
-    _In_ size_t Size
+    _In_ size_t Size,
+    _In_opt_ const PH_PDATA_READER *Reader
     );
 
 const void *

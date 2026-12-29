@@ -74,6 +74,10 @@ TestPilot(
     Keys[1] = Keys[0];
     CHECK(!PhBuildPilot(&Table, Keys, 2));
     PhFreePilot(&Table);
+    Keys[0] = Keys[1] = 0x11000;
+    CHECK(!PhBuildPilot(&Table, Keys, 2));
+    CHECK(PhLookupPilot(&Table, Keys[0]) == UINT32_MAX);
+    PhFreePilot(&Table);
     free(Keys);
     return 0;
 }
@@ -213,7 +217,7 @@ TestX64(
         Put(Record + 8, Item ? XDATA : XDATA + 4);
         Image[Rva + 16 - Gap] = (Item & 1) ? 0xcc : 0x90;
     }
-    CHECK(PhBuildPdata(&Index, Image, sizeof(Image)));
+    CHECK(PhBuildPdata(&Index, Image, sizeof(Image), NULL));
     CHECK(!Index.Arm64 && Index.Count == KEY_COUNT + 1);
     CHECK(!PhLookupPdata(&Index, 0xfff));
     CHECK(!PhLookupPdata(&Index, UINT32_MAX));
@@ -296,7 +300,7 @@ TestArm64(
     Put(PDATA + 20, XDATA);
     Put(XDATA, (1u << 27) | 0x300);
     Put(XDATA + 4, 0xe4);
-    CHECK(PhBuildPdata(&Index, Image, sizeof(Image)));
+    CHECK(PhBuildPdata(&Index, Image, sizeof(Image), NULL));
     CHECK(Index.Arm64 && Index.Count == 3);
     for (Rva = 0x1000; Rva < 0x4100; Rva++) {
         Function = NULL;
@@ -311,25 +315,36 @@ TestArm64(
     }
     PhFreePdata(&Index);
     Put(PDATA + 16, 0x1101);
-    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image)));
+    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
     Put(PDATA + 16, 0x1100);
     Put(PDATA + 20, IMAGE_BYTES);
-    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image)));
+    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
     PhFreePdata(&Index);
     if (Hybrid) {
         Put(PDATA + 20, XDATA);
         Put(CONFIG, 200);
-        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image)));
+        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
         Put(CONFIG, 208);
         Put(METADATA + 68, 25);
-        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image)));
+        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
         PhFreePdata(&Index);
         Put(METADATA + 68, 24);
         Put(METADATA, 1);
-        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image)));
+        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
         PhFreePdata(&Index);
     }
     return 0;
+}
+
+static
+int
+CheckReadable(
+    _Inout_ void *Context,
+    _In_ const void *Address,
+    _In_ size_t Size
+    )
+{
+    return (uintptr_t)Context - (uintptr_t)Address >= Size;
 }
 
 static
@@ -355,6 +370,7 @@ TestInvalid(
         { PDATA + 20, IMAGE_BYTES - 8 }
     };
     PH_PDATA_INDEX Index = { 0 };
+    PH_PDATA_READER Reader = { CheckReadable, NULL };
     size_t Item;
     uint32_t Offset;
     uint8_t Saved[4];
@@ -369,13 +385,20 @@ TestInvalid(
     Put(XDATA, 1);
     Put(IMAGE_BYTES - 8, 0x21);           // Truncated chained record.
     Put(IMAGE_BYTES - 4, 1 | (2 << 16));  // Truncated unwind codes.
-    CHECK(PhBuildPdata(&Index, Image, sizeof(Image)));
+    CHECK(PhBuildPdata(&Index, Image, sizeof(Image), NULL));
+    PhFreePdata(&Index);
+    Reader.Context = Image + PDATA + 23;
+    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
+    Reader.Context = Image + XDATA + 3;
+    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
+    Reader.Context = Image + XDATA + 4;
+    CHECK(PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
     PhFreePdata(&Index);
     for (Item = 0; Item < sizeof(Invalid) / sizeof(Invalid[0]); Item++) {
         Offset = Invalid[Item][0];
         memcpy(Saved, Image + Offset, 4);
         Put(Offset, Invalid[Item][1]);
-        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image)));
+        CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
         PhFreePdata(&Index);
         memcpy(Image + Offset, Saved, 4);
     }
