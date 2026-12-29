@@ -19,6 +19,12 @@ from .build_research_catalog import (
     FORBIDDEN_PUBLIC_TERMS,
     sync_research_catalog_files,
 )
+from .hardware_catalog import (
+    CPU_PROFILES,
+    GPU_NAME_TO_ID,
+    GPU_PROFILES,
+    build_hardware_catalog,
+)
 
 REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
@@ -155,7 +161,12 @@ def _extract_cpu_run_breakdowns(
     repo: Path,
     leaderboard: list[dict[str, Any]],
     git_ref: str | None,
-) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+) -> tuple[
+    list[dict[str, Any]],
+    dict[str, Any],
+    dict[str, Any],
+    dict[str, dict[str, Any]],
+]:
     """Parse per-platform hardware metadata and results.csv breakdowns."""
     enriched_lb: list[dict[str, Any]] = []
     tier_rows: list[dict[str, Any]] = []
@@ -163,11 +174,18 @@ def _extract_cpu_run_breakdowns(
     compile_points: list[dict[str, Any]] = []
     simd_width_rows: list[dict[str, Any]] = []
     hashkeys_rows: list[dict[str, Any]] = []
+    hw_meta_by_slug: dict[str, dict[str, Any]] = {}
 
     for rank, entry in enumerate(leaderboard, start=1):
         rel_path = str(entry["rel_path"])
         hw_raw = _try_read_repo_json(repo, f"{rel_path}/hardware.json", git_ref)
         hw = hw_raw if isinstance(hw_raw, dict) else {}
+        slug = str(entry.get("platform_slug", ""))
+        if slug and (
+            slug not in hw_meta_by_slug or len(hw) > len(hw_meta_by_slug[slug])
+        ):
+            hw_meta_by_slug[slug] = hw
+        prof = CPU_PROFILES.get(slug, {})
         cpu_model = str(entry.get("cpu_model", ""))
         os_name = str(entry.get("os", ""))
         arch = str(entry.get("arch", ""))
@@ -183,9 +201,16 @@ def _extract_cpu_run_breakdowns(
 
         lb_row: dict[str, Any] = {
             "rank": rank,
-            "platform_slug": entry.get("platform_slug", ""),
+            "platform_slug": slug,
+            "hw_id": slug,
             "cpu_model": cpu_model,
-            "microarchitecture": hw.get("microarchitecture") or "",
+            "microarchitecture": (
+                prof.get("architecture") or hw.get("microarchitecture") or ""
+            ),
+            "release_year": prof.get("release_year"),
+            "msrp_usd": prof.get("msrp_usd"),
+            "msrp_label": prof.get("msrp_label") or "\u2014",
+            "msrp_scope": prof.get("msrp_scope") or "",
             "os": os_name,
             "arch": arch,
             "family": family,
@@ -337,9 +362,13 @@ def _extract_cpu_run_breakdowns(
         # Emit tier summary row for this platform
         if best_by_tier:
             tier_entry: dict[str, Any] = {
-                "platform_slug": entry.get("platform_slug", ""),
+                "platform_slug": slug,
+                "hw_id": slug,
                 "platform_label": plat_label,
                 "cpu_model": cpu_model,
+                "release_year": prof.get("release_year"),
+                "msrp_usd": prof.get("msrp_usd"),
+                "msrp_label": prof.get("msrp_label") or "\u2014",
                 "os": os_name,
                 "arch": arch,
                 "family": family,
@@ -450,8 +479,12 @@ def _extract_cpu_run_breakdowns(
                     }
             simd_width_rows.append(
                 {
+                    "hw_id": slug,
                     "platform_label": plat_label,
                     "cpu_model": cpu_model,
+                    "release_year": prof.get("release_year"),
+                    "msrp_usd": prof.get("msrp_usd"),
+                    "msrp_label": prof.get("msrp_label") or "\u2014",
                     "os": os_name,
                     "arch": arch,
                     "family": family,
@@ -504,8 +537,12 @@ def _extract_cpu_run_breakdowns(
                 )
                 hashkeys_rows.append(
                     {
+                        "hw_id": slug,
                         "platform_label": plat_label,
                         "cpu_model": cpu_model,
+                        "release_year": prof.get("release_year"),
+                        "msrp_usd": prof.get("msrp_usd"),
+                        "msrp_label": prof.get("msrp_label") or "\u2014",
                         "os": os_name,
                         "arch": arch,
                         "family": family,
@@ -546,7 +583,7 @@ def _extract_cpu_run_breakdowns(
         "width_scaling": simd_width_rows,
         "hashkeys": hashkeys_rows,
     }
-    return enriched_lb, scalar_jit, simd_vector
+    return enriched_lb, scalar_jit, simd_vector, hw_meta_by_slug
 
 
 def _extract_solving_and_gpu(
@@ -703,9 +740,18 @@ def _extract_solving_and_gpu(
                         )
                         if v is not None
                     )
+                    gid = GPU_NAME_TO_ID.get(
+                        gname, f"gpu-{gname.lower().replace(' ', '-')}"
+                    )
+                    gprof = GPU_PROFILES.get(gid, {})
                     gpu_fleet_pilot.append(
                         {
                             "gpu": gname,
+                            "hw_id": gid,
+                            "release_year": gprof.get("release_year"),
+                            "msrp_usd": gprof.get("msrp_usd"),
+                            "msrp_label": gprof.get("msrp_label") or "\u2014",
+                            "msrp_scope": gprof.get("msrp_scope") or "",
                             "n_keys": n_keys,
                             "build_mkeys_s": round(best_build, 1),
                             "build_scaling_mkeys_s": vals.get("build_scaling_mkeys_s"),
@@ -1447,7 +1493,7 @@ def sync_benchmarks_from_repo(
     all_runs_raw = _try_read_repo_json(repo, "data/all_runs.json", git_ref)
     run_count = len(all_runs_raw) if isinstance(all_runs_raw, list) else len(lb_raw)
 
-    enriched_lb, scalar_jit, simd_vector = _extract_cpu_run_breakdowns(
+    enriched_lb, scalar_jit, simd_vector, hw_meta_by_slug = _extract_cpu_run_breakdowns(
         repo, lb_raw, git_ref
     )
 
@@ -1461,30 +1507,29 @@ def sync_benchmarks_from_repo(
     sota_explorer, sota_matrix, boundaries = _load_research_sota()
     use_cases = _build_use_cases()
     repo_commit = _get_repo_commit(repo, git_ref)
+    hardware_catalog = build_hardware_catalog(
+        enriched_lb, hw_meta_by_slug, gpu.get("pilot_fleet", [])
+    )
 
     gpu_names = sorted({r["gpu"] for r in gpu.get("pilot_fleet", [])})
 
     payload: dict[str, Any] = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "meta": {
             "benchmarks_repo_url": BENCHMARKS_REPO_URL,
             "benchmarks_pages_url": BENCHMARKS_PAGES_URL,
             "benchmarks_repo_commit": repo_commit,
             "benchmarks_repo_short_commit": repo_commit[:8],
-            "paper1_companion_url": (
-                f"{BENCHMARKS_PAGES_URL}/companions/paper1-cpu.html"
-            ),
-            "paper2_companion_url": (
-                f"{BENCHMARKS_PAGES_URL}/companions/paper2-gpu.html"
-            ),
             "platform_count": len(enriched_lb),
             "run_count": run_count,
             "gpu_count": len(gpu_names),
+            "hardware_count": len(hardware_catalog),
             "sota_rows": len(sota_matrix),
             "boundary_count": len(boundaries),
             "usecase_count": len(use_cases),
         },
         "headline_kpis": _build_headline_kpis(enriched_lb, gpu, boundaries),
+        "hardware_catalog": hardware_catalog,
         "leaderboard": enriched_lb,
         "scalar_jit": scalar_jit,
         "simd_vector": simd_vector,
@@ -1509,10 +1554,28 @@ def sync_benchmarks_assets() -> tuple[Path, Path]:
         )
     payload = json.loads(BENCHMARKS_DATA_JSON_PATH.read_text(encoding="utf-8"))
     sota_explorer, sota_matrix, boundaries = _load_research_sota()
+    payload["schema_version"] = "1.1"
+    payload["meta"].pop("paper1_companion_url", None)
+    payload["meta"].pop("paper2_companion_url", None)
     payload["sota_explorer"] = sota_explorer
     payload["sota_matrix"] = sota_matrix
     payload["boundaries"] = boundaries
     payload["use_cases"] = _build_use_cases()
+    # Preserve any live observed cache/clock telemetry already in hardware_catalog
+    existing_hw = payload.get("hardware_catalog", {})
+    hw_meta_stub: dict[str, dict[str, Any]] = {}
+    hardware_catalog = build_hardware_catalog(
+        payload.get("leaderboard", []),
+        hw_meta_stub,
+        payload.get("gpu", {}).get("pilot_fleet", []),
+    )
+    for hid, rec in hardware_catalog.items():
+        prev = existing_hw.get(hid, {})
+        for obs_k in ("observed_cache", "observed_clock", "observed_memory"):
+            if not rec.get(obs_k) and prev.get(obs_k):
+                rec[obs_k] = prev[obs_k]
+    payload["hardware_catalog"] = hardware_catalog
+    payload["meta"]["hardware_count"] = len(hardware_catalog)
     payload["meta"]["sota_rows"] = len(sota_matrix)
     payload["meta"]["boundary_count"] = len(boundaries)
     payload["meta"]["usecase_count"] = len(payload["use_cases"])
@@ -1637,6 +1700,18 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "title": page_title,
             "section": "Use Cases (examples/) Competitor Matchups",
             "text": usecase_text,
+        },
+        {
+            "objectID": "benchmarks/index.html#tab-hardware",
+            "href": "benchmarks/index.html#tab-hardware",
+            "title": page_title,
+            "section": "Hardware Catalog (CPUs & GPUs: Year, MSRP, Specs & Notes)",
+            "text": " ".join(
+                f"{hw['name']} ({hw.get('release_year', '')}, "
+                f"{hw.get('msrp_label', '')}): {hw.get('architecture', '')} "
+                f"{hw.get('narrative', '')}"
+                for hw in data.get("hardware_catalog", {}).values()
+            ),
         },
     ]
 

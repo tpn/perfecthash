@@ -718,21 +718,31 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
 def test_benchmarks_data_snapshot_and_search_entries() -> None:
     from perfecthash.docs import build_benchmarks_data
 
-    data = json.loads(
-        build_benchmarks_data.BENCHMARKS_DATA_JSON_PATH.read_text(encoding="utf-8")
+    raw_text = build_benchmarks_data.BENCHMARKS_DATA_JSON_PATH.read_text(
+        encoding="utf-8"
     )
-    assert data["schema_version"] == "1.0"
+    assert "paper1" not in raw_text.lower()
+    assert "paper2" not in raw_text.lower()
+    assert "paper 1" not in raw_text.lower()
+    assert "paper 2" not in raw_text.lower()
+
+    data = json.loads(raw_text)
+    assert data["schema_version"] == "1.1"
     assert len(data["leaderboard"]) >= 18
     assert len(data["gpu"]["pilot_fleet"]) >= 12
     assert len(data["solving"]["b300_multigpu_chm02"]) == 4
     assert len(data["sota_matrix"]) >= 60
     assert len(data["boundaries"]) >= 7
+    hw_cat = data["hardware_catalog"]
+    assert len(hw_cat) >= 20
+    assert any(h["kind"] == "cpu" and h.get("release_year") for h in hw_cat.values())
+    assert any(h["kind"] == "gpu" and h.get("msrp_usd") for h in hw_cat.values())
     verdicts = {u["verdict"] for u in data["use_cases"]}
     assert verdicts == {"perfecthash-wins", "crossover", "competitor-wins"}
 
     entries = build_benchmarks_data.build_benchmarks_search_entries()
-    assert len(entries) == 7
-    assert entries[0]["href"] == "benchmarks/index.html"
+    assert len(entries) >= 8
+    assert all(e["href"].startswith("benchmarks/index.html") for e in entries)
     md = build_benchmarks_data.render_benchmarks_markdown_for_llms()
     assert "Top CPU 31K Lookup Leaderboard" in md
     assert "Competitor Wins" in md

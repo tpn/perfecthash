@@ -157,15 +157,15 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   border-radius: 9px 9px 0 0;
   background: transparent;
   color: rgba(226, 232, 240, 0.8);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: -0.01em;
-  padding: 0.52rem 0.72rem 0.58rem;
+  padding: 0.5rem 0.62rem 0.56rem;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 0.38rem;
+  gap: 0.34rem;
   position: relative;
   transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
 }
@@ -574,27 +574,29 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 .phb-svg {
   display: block;
   width: 100%;
+  max-width: 1180px;
   height: auto;
+  margin: 0 auto;
   font-family: inherit;
   user-select: none;
 }
 
 .phb-svg text {
   fill: var(--phb-muted);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .phb-svg .phb-svg-label {
   fill: var(--phb-text);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: 10.5px;
 }
 
 .phb-svg .phb-svg-val {
   fill: var(--phb-text);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .phb-svg .phb-grid-line {
@@ -622,15 +624,15 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   position: fixed;
   z-index: 9999;
   pointer-events: none;
-  background: rgba(15, 23, 42, 0.96);
+  background: rgba(15, 23, 42, 0.97);
   color: #f1f5f9;
   border: 1px solid rgba(56, 189, 248, 0.45);
-  border-radius: 9px;
-  padding: 0.55rem 0.78rem;
-  font-size: 0.78rem;
+  border-radius: 10px;
+  padding: 0.62rem 0.85rem;
+  font-size: 0.76rem;
   line-height: 1.42;
-  max-width: 310px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+  max-width: 390px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.12s ease, transform 0.12s ease;
@@ -644,22 +646,53 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 .phb-tooltip-title {
   font-weight: 750;
   color: #7dd3fc;
-  margin-bottom: 0.22rem;
+  margin-bottom: 0.14rem;
+  font-size: 0.82rem;
+}
+
+.phb-tooltip-sub {
+  font-size: 0.71rem;
+  color: #cbd5e1;
+  margin-bottom: 0.38rem;
+  padding-bottom: 0.34rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 .phb-tooltip-row {
   display: flex;
   justify-content: space-between;
-  gap: 0.8rem;
+  gap: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
 
 .phb-tooltip-row span:first-child {
   color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.phb-tooltip-row strong {
+  text-align: right;
+  font-weight: 600;
+}
+
+.phb-tooltip-narrative {
+  margin-top: 0.42rem;
+  padding-top: 0.38rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+.phb-tooltip-hint {
+  margin-top: 0.3rem;
+  font-size: 0.68rem;
+  color: #38bdf8;
+  opacity: 0.9;
 }
 
 /* ============================================================================
- * Rich Sortable Heat-Mapped Tables
+ * Rich Sortable Heat-Mapped Tables (Compact, High-Density Typography)
  * ============================================================================ */
 
 .phb-table-wrap {
@@ -673,7 +706,8 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 .phb-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.83rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
   margin: 0;
 }
@@ -684,10 +718,10 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   background: var(--phb-panel-alt);
   color: var(--phb-text);
   font-weight: 700;
-  font-size: 0.76rem;
+  font-size: 0.69rem;
   text-transform: uppercase;
-  letter-spacing: 0.035em;
-  padding: 0.62rem 0.72rem;
+  letter-spacing: 0.03em;
+  padding: 0.46rem 0.56rem;
   border-bottom: 1px solid var(--phb-border);
   text-align: left;
   white-space: nowrap;
@@ -709,9 +743,9 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 .phb-sort-ind {
   display: inline-block;
-  margin-left: 0.3rem;
+  margin-left: 0.24rem;
   opacity: 0.45;
-  font-size: 0.7rem;
+  font-size: 0.65rem;
 }
 
 .phb-table thead th.is-sorted .phb-sort-ind {
@@ -741,26 +775,53 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 }
 
 .phb-table tbody td {
-  padding: 0.56rem 0.72rem;
+  padding: 0.36rem 0.56rem;
   vertical-align: middle;
   color: var(--phb-text);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.phb-table tbody td code {
+  font-size: 0.72rem;
+  padding: 0.06rem 0.28rem;
 }
 
 .phb-cell-sub {
   display: block;
-  font-size: 0.73rem;
+  font-size: 0.67rem;
   color: var(--phb-muted);
-  margin-top: 0.1rem;
+  margin-top: 0.08rem;
   font-weight: 400;
+  line-height: 1.25;
 }
 
 .phb-heat {
-  border-radius: 6px;
-  padding: 0.18rem 0.45rem;
+  border-radius: 5px;
+  padding: 0.11rem 0.38rem;
   font-weight: 700;
+  font-size: 0.74rem;
   display: inline-block;
-  min-width: 3.6rem;
+  min-width: 2.95rem;
   text-align: right;
+}
+
+.phb-hw-link {
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 1px dotted var(--phb-accent);
+  padding: 0;
+  color: var(--phb-text);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.phb-hw-link:hover {
+  color: var(--phb-accent);
 }
 
 .phb-rank-badge {
@@ -1050,13 +1111,117 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   font-size: 0.9rem;
 }
 
+/* ============================================================================
+ * Dedicated Hardware Catalog Tab (CPUs & GPUs)
+ * ============================================================================ */
+
+.phb-hw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(370px, 1fr));
+  gap: 0.9rem;
+}
+
+.phb-hw-card {
+  background: var(--phb-panel-elev);
+  border: 1px solid var(--phb-border);
+  border-top: 3px solid var(--phb-accent);
+  border-radius: 11px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.phb-hw-card[data-kind="gpu"] {
+  border-top-color: var(--phb-highlight);
+}
+
+.phb-hw-card.is-focused {
+  border-color: var(--phb-accent);
+  box-shadow: 0 0 0 3px var(--phb-accent-soft), var(--phb-shadow);
+}
+
+.phb-hw-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.phb-hw-card-eyebrow {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: var(--phb-muted);
+}
+
+.phb-hw-card-title {
+  font-size: 0.96rem;
+  font-weight: 750;
+  margin: 0.08rem 0 0;
+  color: var(--phb-text);
+}
+
+.phb-hw-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.phb-hw-specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.65rem;
+  font-size: 0.74rem;
+  background: var(--phb-panel);
+  border: 1px solid var(--phb-border-soft);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+}
+
+.phb-hw-spec-item strong {
+  display: block;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--phb-muted);
+}
+
+.phb-hw-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.phb-hw-metric-chip {
+  background: var(--phb-accent-soft);
+  color: var(--phb-accent-strong);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 6px;
+  padding: 0.16rem 0.46rem;
+  font-weight: 700;
+}
+
+.phb-hw-narrative {
+  margin: 0;
+  font-size: 0.79rem;
+  color: var(--phb-muted);
+  line-height: 1.48;
+}
+
 @media (max-width: 768px) {
   .phb-subnav-links {
     display: none;
   }
 
   .phb-tab-btn {
-    padding: 0.5rem 0.72rem;
-    font-size: 0.8rem;
+    padding: 0.46rem 0.62rem;
+    font-size: 0.78rem;
   }
 }
