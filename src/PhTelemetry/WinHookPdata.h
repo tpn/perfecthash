@@ -80,7 +80,7 @@ int
 typedef struct _PH_PDATA_READER {
     PPH_PDATA_READABLE Readable;
     void *Context;
-    int DirectoryBlocked;     // Native lookup could touch these pages too.
+    int X64TableReadable;     // Only x64 stores the end in the table.
 } PH_PDATA_READER;
 
 typedef struct _PH_PDATA_INDEX {

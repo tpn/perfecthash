@@ -261,12 +261,24 @@ TestX64(
 
 static
 int
+CheckReadable(
+    _Inout_ void *Context,
+    _In_ const void *Address,
+    _In_ size_t Size
+    )
+{
+    return (uintptr_t)Context - (uintptr_t)Address >= Size;
+}
+
+static
+int
 TestArm64(
     _In_ int Hybrid,
     _In_ uint64_t Base
     )
 {
     PH_PDATA_INDEX Index = { 0 };
+    PH_PDATA_READER Reader = { CheckReadable, Image + XDATA, 0 };
     uint32_t Rva;
     const uint8_t *Function;
 
@@ -314,6 +326,8 @@ TestArm64(
         CHECK(PhLookupPdata(&Index, Rva) == Function);
     }
     PhFreePdata(&Index);
+    CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
+    CHECK(!Reader.X64TableReadable);
     Put(PDATA + 16, 0x1101);
     CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), NULL));
     Put(PDATA + 16, 0x1100);
@@ -334,17 +348,6 @@ TestArm64(
         PhFreePdata(&Index);
     }
     return 0;
-}
-
-static
-int
-CheckReadable(
-    _Inout_ void *Context,
-    _In_ const void *Address,
-    _In_ size_t Size
-    )
-{
-    return (uintptr_t)Context - (uintptr_t)Address >= Size;
 }
 
 static
@@ -389,10 +392,10 @@ TestInvalid(
     PhFreePdata(&Index);
     Reader.Context = Image + PDATA + 23;
     CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
-    CHECK(Reader.DirectoryBlocked);
+    CHECK(!Reader.X64TableReadable);
     Reader.Context = Image + XDATA + 3;
     CHECK(!PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
-    CHECK(!Reader.DirectoryBlocked);
+    CHECK(Reader.X64TableReadable);
     Reader.Context = Image + XDATA + 4;
     CHECK(PhBuildPdata(&Index, Image, sizeof(Image), &Reader));
     PhFreePdata(&Index);

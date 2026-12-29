@@ -364,7 +364,7 @@ PhImageIndex(
     )
 {
     PPH_IMAGE_INDEX Image;
-    MODULEINFO Info;
+    MODULEINFO Info = { 0 };
     MEMORY_BASIC_INFORMATION Cache = { 0 };
     PH_PDATA_READER Reader = { PhMetadataReadable, &Cache, 0 };
     BOOL Built = FALSE;
@@ -391,18 +391,23 @@ PhImageIndex(
         } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
                     GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
                     EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
-            Reader.DirectoryBlocked = 1;
+            Image->Blocked = TRUE;
         }
     }
     if (!Built || Image->Pdata.Arm64 != PH_HOOK_ARM64) {
         //
-        // Native lookup also searches the runtime function table. A
-        // guarded table precludes both paths. Guarded xdata only rules
-        // out indexing and candidates that need the unreadable data.
+        // On x64 a checked exception directory suffices. On Arm,
+        // native lookup may read the length from any unpacked xdata
+        // record. For Arm and unverified directories, only fall back
+        // if the entire image is readable. This walk only runs after
+        // indexing failed or returned the wrong record format.
         //
 
+        if (!Image->Blocked && (PH_HOOK_ARM64 || !Reader.X64TableReadable)) {
+            Image->Blocked = !Info.SizeOfImage ||
+                             !PhMetadataReadable(&Cache, Base, Info.SizeOfImage);
+        }
         PhFreePdata(&Image->Pdata);
-        Image->Blocked = Reader.DirectoryBlocked;
         return !Image->Blocked;
     }
     *Pdata = &Image->Pdata;
