@@ -50,7 +50,6 @@ SOURCES = [
             "cpp",
             "h",
             "hpp",
-            "cuh",
             "def",
             "mc",
             "man",
