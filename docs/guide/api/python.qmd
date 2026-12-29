@@ -13,8 +13,8 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Write or read a `.phwasm1` bundle | [`pack_wasm_bundle`](#sec-python-pack), [`inspect_wasm_bundle`](#sec-python-inspect) |
 | Generate C, C++ or Rust source from a key file | [`CreateRequest`, `BulkCreateRequest`](#sec-python-offline) |
 | Inspect free-threaded (`3.14t`/`3.15t`) state and run ordered parallel pools | [`perfecthash._freethreading`](#sec-python-freethreading) |
-| Read, stream or diff `.phscope` v1 traces in WebGL2 or a 60 Hz TUI | [`perfecthash.ui`](#sec-python-ui) |
-| Index function VAs, collect epoch rings or ingest `perf.data` natively | [`perfecthash._telemetry`](#sec-python-telemetry) |
+| Read, stream or diff `.phscope` v1 traces and drive Scope Studio target/`.pdb`/live-hook controls | [`perfecthash.ui`](#sec-python-ui) |
+| Index function VAs, plan x64 detours, resolve Windows `.pdb` symbols, drive live hooks or ingest `perf.data` | [`perfecthash._telemetry`](#sec-python-telemetry) |
 | Work from a shell (`create`, `advise`, `wasm`, `scope`, `bolt`, `dev`, `docs`) | [`ph`](#sec-python-cli) |
 
 : Python entry points by task. {#tbl-python-tasks}
@@ -846,48 +846,140 @@ Probes whether the active Python interpreter was built with `Py_GIL_DISABLED=1` 
 
 : `perfecthash._freethreading` exports. {#tbl-python-freethreading}
 
-### `perfecthash.ui` (`phscope_io`, `server`, `tui`) {#sec-python-ui}
+### `perfecthash.ui` (`controller`, `phscope_io`, `server`, `tui`) {#sec-python-ui}
 
-Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](c-telemetry.qmd#sec-phscope-v1-format) byte-for-byte, with 64-byte section alignment and 72-byte `EpochMeta` records) and serves dependency-free WebGL2 (`#version 300 es`) and 60 Hz ANSI/Braille displays.
+Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](c-telemetry.qmd#sec-phscope-v1-format) byte-for-byte, with 64-byte section alignment and 72-byte `EpochMeta` records), defines the platform-neutral `ScopeTargetController` protocol re-exported at top level from `perfecthash.ui`, and serves dependency-free WebGL2 (`#version 300 es`) and 60 Hz ANSI/Braille displays.
 
 | Module & symbol | Purpose |
 |:---|:---|
+| `ScopeTargetController` (`perfecthash.ui`) | `@runtime_checkable` `Protocol` decoupling `ScopeLiveServer` from OS-specific discovery and hooking. Methods: `.capabilities() -> dict[str, object]`, `.list_processes(query="") -> Sequence[ProcessSummary]`, `.list_modules(pid) -> Sequence[ModuleSummary]`, `.associate_pdb(pid, module_path, pdb_path, *, force=False) -> ModuleSummary`, `.start_capture(request, server) -> LiveCaptureStatus`, `.update_live_config(*, counter_mode=None, granularity=None) -> LiveCaptureStatus`, `.stop_capture() -> LiveCaptureStatus`, `.capture_status() -> LiveCaptureStatus`, and `.top_durations(limit=25) -> Sequence[DurationSpikeStat]`. |
+| `ProcessSummary`, `ModuleSummary` (`perfecthash.ui`) | Frozen dataclasses for process picker rows (`pid`, `name`, `exe_path`, `arch`, `parent_pid`, `session_id`, `is_self`, `attachable`, `hook_eligible`) and loaded image rows (`module_index`, `name`, `path`, `base_va`, `byte_size`, `build_id`, `codeview_guid`, `codeview_age`, `embedded_pdb_path`, `resolved_pdb_path`, `pdb_status` in `"none" \| "matched" \| "missing" \| "mismatch" \| "forced" \| "dwarf"`, `function_count`, `named_function_count`). |
+| `CaptureConfigRequest`, `LiveCaptureStatus`, `DurationSpikeStat` (`perfecthash.ui`) | Frozen dataclasses for `POST /api/capture/start` (`pid`, `capture_backend` in `"hook" \| "pss" \| "perf"`, `counter_mode` in `"interlocked" \| "striped" \| "ring_simd"`, `granularity` in `"entry" \| "entry_exit"`, `module_paths`, `symbol_filter`, `max_functions=16384`, `epoch_ms=10`), live HUD telemetry (`active`, `pid`, `target_name`, `platform`, `capture_backend`, `supports_live_toggle`, `counter_mode`, `granularity`, `candidate_functions`, `hooked_functions`, `hotpatched_functions`, `skipped_functions`, `skipped_reasons`, `total_events`, `ring_drops`, `last_drain_ns`, `message`, `registration_drops`, `saturated_counts`, `incomplete_tail`), and Hitch Inspector `Call Durations` rows (`ordinal`, `symbol`, `module`, `entry_va`, `call_count`, `total_ns`, `mean_ns`, `max_ns`). |
 | `phscope_io.ScopeArtifact(modules, functions, *, epoch_period_ns=10_000_000, flags=0, target_arch=0)` | Append-only in-memory capture or `ScopeArtifact.open(path)` read-only `mmap` context manager. Methods: `.append_epoch(counts, *, phase_id=0, start_ns=None, duration_ns=None, executor=None)`, `.meta(index) -> EpochMeta`, `.counts(index)`, `.spikes(index, top=25) -> tuple[Spike, ...]`, `.waterfall(rows=256, start=0, end=None, grouping="cluster", executor=None)` (`"cluster"` or `"hot"`), `.write(path, encoding=SPARSE_ORD_COUNT_U32)`, `.close()`. |
 | `phscope_io.ModuleRecord`, `FunctionRecord`, `EpochMeta`, `Spike` | Frozen dataclasses mirroring `PH_SCOPE_MODULE_RECORD` (`32` bytes), `PH_SCOPE_FUNCTION_RECORD` (`24` bytes), `PH_SCOPE_EPOCH_META` (`72` bytes, with `.scatter_ratio`), and 60-epoch EMA spike rankings (`count`, `prior_ema`, `delta`, `sigma`, `pages_4k`). |
 | `phscope_io.compute_epoch_metrics`, `diff_phscope`, `generate_synthetic_phscope` | Standalone epoch metric calculator, two-trace `(module, symbol)` aligner returning `ScopeDiffReport`, and deterministic 5-phase synthetic compiler trace generator. |
-| `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None)` (`"lld"`, `"msvc"`, `"fdata"`). Stop viewers before closing `artifact`. |
+| `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None, controller=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.reset_artifact(artifact, *, mode="live")` (swaps active trace, mints a fresh `X-Scope-Session` token, updates `cluster`/`hot` layouts, and broadcasts a WebSocket `reset` control frame), `.broadcast_control(payload)`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None, session=None)` (`"lld"`, `"msvc"`, `"fdata"`). When `controller` is provided, serves `/api/processes`, `/api/process/<pid>/modules`, `POST /api/process/<pid>/pdb`, `/api/capture/{start,config,stop,status}`, and `top_durations` in `/api/epoch/<idx>/spikes`. Stop viewers before closing `artifact` traces. |
 | `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`). `tui.render_tui_frame(snapshot: ScopeArtifact, ...)` renders a single deterministic ANSI frame string. |
 
 : `perfecthash.ui` classes and functions. {#tbl-python-ui}
 
 ```python
-from perfecthash.ui.phscope_io import diff_phscope, generate_synthetic_phscope
+from collections.abc import Sequence
+from contextlib import ExitStack
+
+from perfecthash.ui import (
+    CaptureConfigRequest,
+    DurationSpikeStat,
+    LiveCaptureStatus,
+    ModuleSummary,
+    ProcessSummary,
+    ScopeTargetController,
+)
+from perfecthash.ui.phscope_io import (
+    FunctionRecord,
+    ModuleRecord,
+    ScopeArtifact,
+    diff_phscope,
+    generate_synthetic_phscope,
+)
+from perfecthash.ui.server import ScopeLiveServer
 from perfecthash.ui.tui import render_tui_frame
 
-before = generate_synthetic_phscope(packed=False, epochs=60, functions=128)
-after = generate_synthetic_phscope(packed=True, epochs=60, functions=128)
+with (
+    generate_synthetic_phscope(packed=False, epochs=60, functions=128) as before,
+    generate_synthetic_phscope(packed=True, epochs=60, functions=128) as after,
+):
+    report = diff_phscope(before, after, rows=32)
+    print(report.matched_functions)                             # 128
+    print(round(report.before.mean_scatter_ratio, 2))           # 26.17
+    print(round(report.after.mean_scatter_ratio, 2))            # 1.5
+    print(before.spikes(36, top=1)[0].symbol)                   # Hitch_0077
+    print(len(render_tui_frame(before, width=80, height=18).splitlines()))  # 18
 
-report = diff_phscope(before, after, rows=32)
-print(report.matched_functions)                             # 128
-print(round(report.before.mean_scatter_ratio, 2))           # 26.17
-print(round(report.after.mean_scatter_ratio, 2))            # 1.5
-print(before.spikes(36, top=1)[0].symbol)                   # Hitch_0077
-print(len(render_tui_frame(before, width=80, height=18).splitlines()))  # 18
-before.close()
-after.close()
+
+class CustomController:
+    def __init__(self, stack: ExitStack) -> None:
+        self._stack = stack
+        self.status = LiveCaptureStatus(False, platform="win32")
+
+    def capabilities(self) -> dict[str, object]:
+        return {
+            "platform": "win32",
+            "backends": ["hook", "pss"],
+            "counter_modes": ["interlocked", "striped", "ring_simd"],
+            "granularities": ["entry", "entry_exit"],
+            "supports_pdb": True,
+        }
+
+    def list_processes(self, query: str = "") -> Sequence[ProcessSummary]:
+        return (ProcessSummary(4242, "engine.exe", r"C:\app\engine.exe"),)
+
+    def list_modules(self, pid: int) -> Sequence[ModuleSummary]:
+        return (ModuleSummary(0, "engine.exe", r"C:\app\engine.exe", 0x140000000, 65536),)
+
+    def associate_pdb(
+        self, pid: int, module_path: str, pdb_path: str, *, force: bool = False
+    ) -> ModuleSummary:
+        return self.list_modules(pid)[0]
+
+    def start_capture(
+        self, request: CaptureConfigRequest, server: ScopeLiveServer
+    ) -> LiveCaptureStatus:
+        trace = self._stack.enter_context(
+            ScopeArtifact(
+                [ModuleRecord(0x140000000, 65536, "engine.exe")],
+                [FunctionRecord(0x140001000, 64, 0, "?TickFrame@@YAXXZ")],
+                epoch_period_ns=request.epoch_ms * 1_000_000,
+            )
+        )
+        server.reset_artifact(trace, mode="live")
+        server.push_epoch({0: 250}, phase_id=0)
+        self.status = LiveCaptureStatus(
+            True, pid=request.pid, target_name="engine.exe", capture_backend="hook",
+            supports_live_toggle=True, counter_mode=request.counter_mode,
+            granularity=request.granularity, hooked_functions=1, total_events=250,
+        )
+        return self.status
+
+    def update_live_config(
+        self, *, counter_mode: str | None = None, granularity: str | None = None
+    ) -> LiveCaptureStatus:
+        return self.status
+
+    def stop_capture(self) -> LiveCaptureStatus:
+        self.status = LiveCaptureStatus(False, platform="win32", message="Detached")
+        return self.status
+
+    def capture_status(self) -> LiveCaptureStatus:
+        return self.status
+
+    def top_durations(self, limit: int = 25) -> Sequence[DurationSpikeStat]:
+        return ()
+
+
+with ExitStack() as stack:
+    empty = stack.enter_context(ScopeArtifact([], []))
+    ctrl = CustomController(stack)
+    assert isinstance(ctrl, ScopeTargetController)
+    srv = stack.enter_context(ScopeLiveServer(empty, controller=ctrl))
+    ctrl.start_capture(CaptureConfigRequest(pid=4242, counter_mode="striped"), srv)
+    print(srv.export("msvc").decode().splitlines())             # ['?TickFrame@@YAXXZ']
 ```
 
 ### `perfecthash._telemetry` {#sec-python-telemetry}
 
-GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `.dylib`, or `.dll`). Close dependent handles in `LinuxPerfCapture` $\to$ `TelemetrySession` $\to$ `TelemetryIndex` order.
+GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `.dylib`, or `.dll`) and Windows x64 `PerfectHashHookAgent.dll`. Close dependent session handles in `LinuxPerfCapture` $\to$ `TelemetrySession` $\to$ `TelemetryIndex` order; `WinLiveHookCapture` is standalone and detaches synchronously on context-manager exit or `.stop()`.
 
 | Symbol | Purpose |
 |:---|:---|
 | `TelemetryIndex(entry_vas, *, byte_sizes=None, module_indices=None, symbols=None, module_names=None, build_ids=None, build_id=None, cache_dir=None)` | Builds or loads a Build-ID-cached `.phtbl` `CompactPilot` index over strictly ascending 64-bit VAs (`.function_count`, `.cache_hit`, `.lookup(va)`, `.lookup_batch(vas)`, `.resolve_containing_function(pc)`). Unknown addresses return `INVALID_ORDINAL` (`0xFFFFFFFF`). |
-| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Flag constants: `LBR_SAMPLED`, `EXACT_HOOK`, `PMU_IP_SAMPLED`, `MULTI_MODULE_64`, `SYNTHETIC`, `PSS_SAMPLED`, `DURATION_RDTSC`. Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `plan_x64_prologue_hook(code, target_va, trampoline_body_va, *, pre_pad=b"") -> ProloguePlan` | Portable x64 prologue decoder and RIP-relative / branch relocator (compiled on all desktop hosts). Returns `ProloguePlan(stolen_bytes, uses_hotpatch_pre_pad, skip_reason, relocated_code)` with `.relocated_bytes` and `HOOK_SKIP_NONE` (`0`), `HOOK_SKIP_TOO_SMALL`, `HOOK_SKIP_EARLY_RET_OR_TRAP`, `HOOK_SKIP_INTERIOR_BRANCH`, `HOOK_SKIP_RIP_OUT_OF_RANGE`, `HOOK_SKIP_UNSUPPORTED_INSN`, `HOOK_SKIP_ACTIVE_THREAD_RIP`, `HOOK_SKIP_NO_SLAB`. |
+| `enum_processes() -> tuple[ProcessInfo, ...]`, `inspect_pe_debug_info(path) -> PeDebugInfo`, `resolve_module_symbols_win(module_path, base_va, *, pdb_path=None, force_load=False) -> ModuleSymbolResolution` | Windows process snapshot (`ProcessInfo` with `pid`, `parent_pid`, `session_id`, `target_arch`, `is_attachable`, `image_name`, `executable_path`), file-backed PE32+ `RSDS` reader (`PeDebugInfo` with `size_of_image`, `pdata_count`, `export_count`, `codeview_age`, `codeview_guid`, `build_id`, `embedded_pdb_path`), and serialized `DbgHelp` symbol resolver (`ModuleSymbolResolution` with `pdb_status` in `PDB_STATUS_NONE`, `PDB_STATUS_MATCHED`, `PDB_STATUS_MISSING`, `PDB_STATUS_MISMATCH`, `PDB_STATUS_FORCED`, `resolved_pdb_path`, and RVA-ordered `ResolvedSymbol(rva, byte_size, symbol_name)` records preserving raw decorated names for `MSVC /ORDER`). Raise `NotImplementedError` on non-Windows hosts. |
+| `WinLiveHookCapture`, `start_win_live_hook_capture(pid, functions, *, agent_path=None, counter_mode=WIN_COUNTER_INTERLOCKED, granularity=WIN_GRANULARITY_ENTRY_ONLY)` | Context-managed Windows x64 live detour session over `(entry_va, byte_size, ordinal)` tuples (`0 .. N - 1`). Methods: `.set_config(*, counter_mode=None, granularity=None)` (`WIN_COUNTER_INTERLOCKED`, `WIN_COUNTER_TEB_STRIPED`, `WIN_COUNTER_RING_SIMD`; `WIN_GRANULARITY_ENTRY_ONLY`, `WIN_GRANULARITY_ENTRY_EXIT`), `.poll() -> WinHookStatus` (per-window `counts`, `skipped_counts`, `active_threads_rings`, `saturated_functions` + cumulative `total_events`, `ring_drops`, `events_drained`, `registration_drops`, `last_drain_duration_ns`, `qpc_frequency`, `tsc_frequency`), `.read_durations() -> dict[int, FunctionDurationStat]` (`.call_count`, `.total_ns`, `.max_ns`, `.mean_ns`), and `.stop()` (retain handle for retry if `OSError` indicates a pending continuation). |
 | `start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)` | Opens Linux `perf_event_open` LBR or PMU cycle rings returning `LinuxPerfCapture` (`.flags`, `.poll() -> int`, `.close()`). |
 | `ingest_perf_data(session, path, *, module_path=None, workers=1)` | Parses seekable uncompressed `PERFILE2` `perf.data` with `1..64` C worker threads and returns a `PerfDataEdgeBatch` yielding `PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)`. |
-| `find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes and `build*` trees. |
+| `find_telemetry_library_path`, `find_win_hook_agent_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `PerfectHashHookAgent.dll` (Windows), `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes, wheels, and `build*` trees. |
 
 : `perfecthash._telemetry` exports. Full C contract: [`PhTelemetry.h`](c-telemetry.qmd#sec-api-c-telemetry). {#tbl-python-telemetry}
 
@@ -926,8 +1018,9 @@ ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
 
 | Command | Purpose |
 |:---|:---|
-| `ph scope run [OPTIONS] -- COMMAND [ARG ...]` | Launch a target under Linux LBR/PMU, `-finstrument-functions` `--mode hook`, or Windows x64 thread snapshots, streaming to `--tui`, `--web`, `--both` and `--save`. |
-| `ph scope attach --pid PID [OPTIONS]` | Sample a running process until exit, `Ctrl-C`, TUI `q` or `--duration-s`, leaving the process running. |
+| `ph scope studio [--host 127.0.0.1] [--port 8765] [--open-browser]` | Open Scope Studio in the browser (`--workers`, `--require-nogil`) to pick a running process, inspect loaded modules, associate `.pdb` files (`Force` optional), toggle Windows x64 live hook modes (`interlocked`, `striped`, `ring_simd`; `entry`, `entry_exit`), and retain the recording after `Unhook & Detach`. |
+| `ph scope run [OPTIONS] -- COMMAND [ARG ...]` | Launch a target under Windows x64 live detours (`--mode hook`), Windows thread snapshots (`auto`, `pss`), Linux LBR/PMU, or Linux `-finstrument-functions` `--mode hook`, accepting `--pdb [MODULE=]PATH`, `--force-pdb`, `--module`, `--symbol-filter`, `--max-functions`, `--counter-mode`, `--granularity`, `--tui`, `--web`, `--both`, `--epoch-ms`, `--banks`, `--save` and `--duration-s`. |
+| `ph scope attach [--pid PID] [OPTIONS]` | Attach Windows x64 live detours (`--mode hook`), Windows snapshots (`auto`, `pss`), or Linux `perf` sampling to a running process until exit, `Ctrl-C`, TUI `q`, browser detach or `--duration-s`, leaving the target running (omit `--pid` with `--web` to open the Studio picker). |
 | `ph scope view PATH [OPTIONS]` | Replay a `.phscope` v1 capture in the WebGL2 waterfall (`--web`, default) or 60 Hz terminal UI (`--tui`, `--both`). |
 | `ph scope diff BEFORE AFTER [OPTIONS]` | Print Markdown or JSON duration, `4 KiB` page and `ScatterRatio` deltas, and optionally open synchronized comparison (`--web`, `--tui`, `--both`). |
 | `ph scope summary PATH [--format {markdown,json}] [--top 20]` | Report phase spans, lowest adjacent-cosine transitions and top positive 60-epoch EMA hitch spikes. |
