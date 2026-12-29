@@ -225,13 +225,13 @@ def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
     )
     annotated, count = annotate_page_html(
         sample_html,
-        Path("api/c-online-jit.html"),
+        Path("api/c-online-jit/index.html"),
         index,
-        asset_prefix="../",
+        asset_prefix="../../",
     )
     assert count == 5
-    assert 'href="../assets/ph-code-viewer.css"' in annotated
-    assert 'data-ph-code-root="../assets/code-viewer"' in annotated
+    assert 'href="../../assets/ph-code-viewer.css"' in annotated
+    assert 'data-ph-code-root="../../assets/code-viewer"' in annotated
 
     # Protected elements must not be wrapped or produce nested anchors
     assert (
@@ -354,7 +354,7 @@ def test_non_git_archive_tree_indexing(
         "</main></body></html>"
     )
     out_html, cnt = annotate_page_html(
-        html_doc, Path("faqs.html"), idx, asset_prefix=""
+        html_doc, Path("faqs/index.html"), idx, asset_prefix="../"
     )
     assert cnt == 3
     expected_attr = (

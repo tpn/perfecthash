@@ -8,30 +8,30 @@ Every interface produces the same kind of object: a function that maps each key 
 
 | Interface | Entry point | Keys | Built | Nonmember keys | Needs at run time | Reference |
 |---|---|---|---|---|---|---|
-| C, minimal | `PerfectHashOnlineRawdog.h` | `uint32_t` | Run time | Unchecked | `PerfectHashOnlineCore` | [Rawdog](c-online-rawdog.qmd#sec-api-c-online-rawdog) |
-| C, full | `PerfectHashOnlineJit.h` | 32, 64 and 128 bits | Run time | Unchecked, or exact with `PhOnlineJitLookupExact32`, `PhOnlineJitFind64`, `PhOnlineJitFind128` | `PerfectHashOnlineCore` (LLVM and CUDA optional) | [OnlineJit](c-online-jit.qmd#sec-api-c-online-jit) |
-| C and C++17 dictionary | `PhDict.h`, `PhDict.hpp` | `uint32_t`, `uint64_t` | Run time, then persisted and memory-mapped | Exact: `UINT32_MAX` | `PerfectHash::PhDict` | [C](c-dict-and-string.qmd#sec-phdict), [C++17](cpp-and-cuda.qmd#sec-cpp-phdict) |
-| C and C++17 strings | `PhString.h`, `PhString.hpp` | Byte strings, exact and prefix | Run time | Exact: `UINT32_MAX` | `PerfectHash::PhString` | [C](c-dict-and-string.qmd#sec-phstring), [C++17](cpp-and-cuda.qmd#sec-cpp-phstring) |
-| C and Python telemetry | `PhTelemetry.h`, `perfecthash._telemetry`, `perfecthash.ui` | `uint32_t`, `uint64_t` entry VAs | Run time (64-bit cached by Build-ID `.phtbl`) | Exact: `PH_TELEMETRY_INVALID_ORDINAL` (`UINT32_MAX`) | `PerfectHash::PhTelemetry` | [PhTelemetry](c-telemetry.qmd#sec-api-c-telemetry) |
-| CUDA C++17 views | `PerfectHashCudaDeviceView.cuh` (`static_mphf_ref`, `device_view`) | 32, 64 and 128 bits | On the host or on the device | Unchecked `lookup`, exact `find` | CUDA toolkit. `PerfectHashCuda` for device builds | [CUDA views](cpp-and-cuda.qmd#sec-api-cuda-device-view) |
-| CUDA C++17 runtime | `PerfectHashOnlineJitCudaRuntime.cuh` (`Prepare`, `Launch`) | 32 and 64 bits | On the host | Unchecked, or exact with ordered keys | CUDA runtime | [CUDA runtime](cpp-and-cuda.qmd#sec-cuda-runtime) |
-| Generated C, C++17, Rust, SystemVerilog | `PerfectHashCreate` output, `CompiledPerfectHash.h` | 32 and 64 bits | Build time | Unchecked `Index`, checked `IndexBsearch` | Nothing | [Generated tables](c-compiled-and-com.qmd#sec-compiled) |
-| Python | `perfecthash` package | 32 and 64 bits | Run time | Unchecked `index`, exact `lookup_exact_many` | Native online library | [Python](python.qmd#sec-api-python) |
-| WebAssembly | `perfecthash-wasm.mjs`, `PerfectHashWasm.h` | 32 and 64 bits | In the browser or Node.js, or loaded from a `.phwasm1` bundle | Unchecked, or verified against bundled keys | `perfecthash-core.wasm` | [WebAssembly](wasm.qmd#sec-api-wasm) |
-| Rust | `perfecthash`, `perfecthash-sys` | `u32`, `u64` | Run time | Unchecked `index`, exact `lookup_one` | Bundled native build | [Rust](rust.qmd#sec-api-rust) |
-| Core COM | `PerfectHash.h` | 32 and 64 bits | Run time or from files | Unchecked | `PerfectHash` library | [COM ABI](c-compiled-and-com.qmd#sec-com) |
+| C, minimal | `PerfectHashOnlineRawdog.h` | `uint32_t` | Run time | Unchecked | `PerfectHashOnlineCore` | [Rawdog](c-online-rawdog/index.qmd#sec-api-c-online-rawdog) |
+| C, full | `PerfectHashOnlineJit.h` | 32, 64 and 128 bits | Run time | Unchecked, or exact with `PhOnlineJitLookupExact32`, `PhOnlineJitFind64`, `PhOnlineJitFind128` | `PerfectHashOnlineCore` (LLVM and CUDA optional) | [OnlineJit](c-online-jit/index.qmd#sec-api-c-online-jit) |
+| C and C++17 dictionary | `PhDict.h`, `PhDict.hpp` | `uint32_t`, `uint64_t` | Run time, then persisted and memory-mapped | Exact: `UINT32_MAX` | `PerfectHash::PhDict` | [C](c-dict-and-string/index.qmd#sec-phdict), [C++17](cpp-and-cuda/index.qmd#sec-cpp-phdict) |
+| C and C++17 strings | `PhString.h`, `PhString.hpp` | Byte strings, exact and prefix | Run time | Exact: `UINT32_MAX` | `PerfectHash::PhString` | [C](c-dict-and-string/index.qmd#sec-phstring), [C++17](cpp-and-cuda/index.qmd#sec-cpp-phstring) |
+| C and Python telemetry | `PhTelemetry.h`, `perfecthash._telemetry`, `perfecthash.ui` | `uint32_t`, `uint64_t` entry VAs | Run time (64-bit cached by Build-ID `.phtbl`) | Exact: `PH_TELEMETRY_INVALID_ORDINAL` (`UINT32_MAX`) | `PerfectHash::PhTelemetry` | [PhTelemetry](c-telemetry/index.qmd#sec-api-c-telemetry) |
+| CUDA C++17 views | `PerfectHashCudaDeviceView.cuh` (`static_mphf_ref`, `device_view`) | 32, 64 and 128 bits | On the host or on the device | Unchecked `lookup`, exact `find` | CUDA toolkit. `PerfectHashCuda` for device builds | [CUDA views](cpp-and-cuda/index.qmd#sec-api-cuda-device-view) |
+| CUDA C++17 runtime | `PerfectHashOnlineJitCudaRuntime.cuh` (`Prepare`, `Launch`) | 32 and 64 bits | On the host | Unchecked, or exact with ordered keys | CUDA runtime | [CUDA runtime](cpp-and-cuda/index.qmd#sec-cuda-runtime) |
+| Generated C, C++17, Rust, SystemVerilog | `PerfectHashCreate` output, `CompiledPerfectHash.h` | 32 and 64 bits | Build time | Unchecked `Index`, checked `IndexBsearch` | Nothing | [Generated tables](c-compiled-and-com/index.qmd#sec-compiled) |
+| Python | `perfecthash` package | 32 and 64 bits | Run time | Unchecked `index`, exact `lookup_exact_many` | Native online library | [Python](python/index.qmd#sec-api-python) |
+| WebAssembly | `perfecthash-wasm.mjs`, `PerfectHashWasm.h` | 32 and 64 bits | In the browser or Node.js, or loaded from a `.phwasm1` bundle | Unchecked, or verified against bundled keys | `perfecthash-core.wasm` | [WebAssembly](wasm/index.qmd#sec-api-wasm) |
+| Rust | `perfecthash`, `perfecthash-sys` | `u32`, `u64` | Run time | Unchecked `index`, exact `lookup_one` | Bundled native build | [Rust](rust/index.qmd#sec-api-rust) |
+| Core COM | `PerfectHash.h` | 32 and 64 bits | Run time or from files | Unchecked | `PerfectHash` library | [COM ABI](c-compiled-and-com/index.qmd#sec-com) |
 
 : Public interfaces. "Unchecked" means the result is defined only for keys in the build set. {#tbl-api-matrix}
 
 Three questions settle most choices.
 
-Start with when the key set is known. If you have it when you compile your program, generate a table offline and ship plain source with no library. See [generated tables](c-compiled-and-com.qmd#sec-compiled). If the keys arrive at run time, use an online interface.
+Start with when the key set is known. If you have it when you compile your program, generate a table offline and ship plain source with no library. See [generated tables](c-compiled-and-com/index.qmd#sec-compiled). If the keys arrive at run time, use an online interface.
 
-Next, decide whether a query can be a key that was never in the set. If it can, use an exact interface: `PhDict`, `PhString`, the exact calls in `PerfectHashOnlineJit.h`, `lookup_exact_many` in Python, `lookup_one` in Rust, `find` on the GPU. An [unchecked index]{.ph-term-tip data-ph-tip="unchecked-index"} returns some slot for every input. That slot is never evidence of membership. [Pure perfect hash vs. exact membership](../checked-lookups.qmd#sec-checked-lookups) explains the cost of each.
+Next, decide whether a query can be a key that was never in the set. If it can, use an exact interface: `PhDict`, `PhString`, the exact calls in `PerfectHashOnlineJit.h`, `lookup_exact_many` in Python, `lookup_one` in Rust, `find` on the GPU. An [unchecked index]{.ph-term-tip data-ph-tip="unchecked-index"} returns some slot for every input. That slot is never evidence of membership. [Pure perfect hash vs. exact membership](../user-guide/checked-lookups/index.qmd#sec-checked-lookups) explains the cost of each.
 
 The last question is where lookups run. For CPU code in C, C++, Python or Rust, everything goes through one native library. For GPU kernels, build on either side and read through a device view. For a browser, the WebAssembly module carries its own solver.
 
-Supporting references: the [flags guide](cli-flags.qmd#sec-cli-flags) for the command-line tools, and [status and error codes](errors.qmd#sec-errors) for every `PH_*` value.
+Supporting references: the [flags guide](cli-flags/index.qmd#sec-cli-flags) for the command-line tools, and [status and error codes](errors/index.qmd#sec-errors) for every `PH_*` value.
 
 ## Build and query a table in 15 lines {#sec-api-fifteen-lines}
 
@@ -68,7 +68,7 @@ int main(void)
 }
 ```
 
-CHM tables are [order-preserving]{.ph-term-tip data-ph-tip="order-preserving"}: by default a key's slot is its rank in ascending order. Full reference: [`PerfectHashOnlineJit.h`](c-online-jit.qmd#sec-api-c-online-jit).
+CHM tables are [order-preserving]{.ph-term-tip data-ph-tip="order-preserving"}: by default a key's slot is its rank in ascending order. Full reference: [`PerfectHashOnlineJit.h`](c-online-jit/index.qmd#sec-api-c-online-jit).
 
 ## C++17 (`PhDict`)
 
@@ -94,7 +94,7 @@ int main()
 }
 ```
 
-`PhDict` always builds a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} index and verifies the key on every query. It has no FastRange option. Full reference: [`perfect_hash::PhDict`](cpp-and-cuda.qmd#sec-cpp-phdict).
+`PhDict` always builds a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} index and verifies the key on every query. It has no FastRange option. Full reference: [`perfect_hash::PhDict`](cpp-and-cuda/index.qmd#sec-cpp-phdict).
 
 ## CUDA C++17
 
@@ -127,7 +127,7 @@ LookupOnGpu(PH_ONLINE_JIT_TABLE *Table, const void *DeviceTable,
 }
 ```
 
-The table is solved on the host. `Prepare` selects a precompiled kernel for its shape and `Launch` runs the batch. To build on the device and call lookups from your own kernels, use [`static_mphf_ref`](cpp-and-cuda.qmd#sec-cuda-static-mphf-ref).
+The table is solved on the host. `Prepare` selects a precompiled kernel for its shape and `Launch` runs the batch. To build on the device and call lookups from your own kernels, use [`static_mphf_ref`](cpp-and-cuda/index.qmd#sec-cuda-static-mphf-ref).
 
 ## Python
 
@@ -142,7 +142,7 @@ with build_table(keys, hash_function="MultiplyShiftR", fast_range=True) as table
     print(table.lookup_exact_many([42, 43]))    # [2, 4294967295]
 ```
 
-`build_table` calls the same native library as the C tab and compiles the lookup in memory. Full reference: [Python API](python.qmd#sec-api-python).
+`build_table` calls the same native library as the C tab and compiles the lookup in memory. Full reference: [Python API](python/index.qmd#sec-api-python).
 
 ## WebAssembly
 
@@ -167,7 +167,7 @@ const table = new DataView(memory.buffer).getUint32(outPtr, true);
 console.log(E.PhWasmLookup32(table, 42) >>> 0);   // 2
 ```
 
-The module solves inside its own linear memory. Nothing native is loaded. Full reference: [WebAssembly](wasm.qmd#sec-api-wasm).
+The module solves inside its own linear memory. Nothing native is loaded. Full reference: [WebAssembly](wasm/index.qmd#sec-api-wasm).
 
 ## Rust
 
@@ -188,7 +188,7 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-The default builder compiles a bipartite `Chm01` table, which accepts key `0`. The safe crate has no FastRange switch. Reach `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` through `perfecthash-sys`. Full reference: [Rust](rust.qmd#sec-api-rust).
+The default builder compiles a bipartite `Chm01` table, which accepts key `0`. The safe crate has no FastRange switch. Reach `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` through `perfecthash-sys`. Full reference: [Rust](rust/index.qmd#sec-api-rust).
 
 :::
 
@@ -234,7 +234,7 @@ A table has two kinds of operation.
 
 The reason is concrete: compiling replaces the executable code a reader may be running, and releasing frees it along with the table data. The library takes no reader lock, so the caller provides the exclusion.
 
-Create the table, compile it, then hand it to reader threads. A table published in that order needs no further synchronization. To change the key set, build and compile a new table, publish its pointer, wait until every reader that could hold the old pointer has finished, then release the old table. [Swapping tables under readers](../online-jit.qmd#sec-online-scalar-swap) shows the protocol.
+Create the table, compile it, then hand it to reader threads. A table published in that order needs no further synchronization. To change the key set, build and compile a new table, publish its pointer, wait until every reader that could hold the old pointer has finished, then release the old table. [Swapping tables under readers](../user-guide/online-jit/index.qmd#sec-online-scalar-swap) shows the protocol.
 
 Serialize compiles on one table, because two at once can return `PH_E_TABLE_LOCKED` (`0xE0040223`). Serialize option changes and creates on one context as well. Use one context per building thread when builds run in parallel.
 
@@ -299,7 +299,7 @@ Two rules cut across the table.
 
 A miss is a result. Exact lookups succeed and report absence with the sentinel `UINT32_MAX` (`PH_DICT_MISS`, `PH_STRING_MISS`, `MISS`). Reserve that value. Do not use it as a row or payload.
 
-Informational codes become failures in the online C headers. Solver outcomes such as `PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION` (`0x60040081`) are positive numbers inside the library. The online headers return them with the high bit set (`0xE0040081`), so `Result < 0` catches every failure. The core COM ABI returns them unchanged. [How the online API normalizes results](errors.qmd#sec-errors-online-normalization) has the full list.
+Informational codes become failures in the online C headers. Solver outcomes such as `PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION` (`0x60040081`) are positive numbers inside the library. The online headers return them with the high bit set (`0xE0040081`), so `Result < 0` catches every failure. The core COM ABI returns them unchanged. [How the online API normalizes results](errors/index.qmd#sec-errors-online-normalization) has the full list.
 
 ## Architecture across languages {#sec-api-architecture}
 

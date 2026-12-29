@@ -39,7 +39,7 @@ def test_catalog_integrates_real_repo_paths_and_hashes() -> None:
     for preset in catalog.presets:
         if HAS_REPO_TREE:
             doc, _, anchor = preset.doc_path.partition("#")
-            source = REPO_ROOT / "docs" / "guide" / Path(doc).with_suffix(".qmd")
+            source = REPO_ROOT / "docs" / "guide" / doc.rstrip("/") / "index.qmd"
             assert source.is_file(), f"Missing guide: {preset.doc_path}"
             if anchor:
                 assert f"{{#{anchor}}}" in source.read_text(encoding="utf-8")
@@ -1119,12 +1119,12 @@ def test_workload_fit_exit_ramps_and_cautions() -> None:
         assert rec_exit.fit_verdict == "prefer-alternative"
         assert len(rec_exit.better_alternatives) == 1
         assert rec_exit.better_alternatives[0].name == rule.alternative_name
-        assert rec_exit.relevant_docs[0] == "when-to-use.html"
+        assert rec_exit.relevant_docs[0] == "user-guide/when-to-use/"
         assert any(n.code == f"exit-ramp-{fit_key}" for n in rec_exit.notes)
 
     rec_gpu = advise_configuration(preset="gpu-columnar-join")
     assert rec_gpu.fit_verdict == "caution"
-    assert "when-to-use.html" in rec_gpu.relevant_docs
+    assert "user-guide/when-to-use/" in rec_gpu.relevant_docs
     assert any("cuco::static_map" in a.name for a in rec_gpu.better_alternatives)
 
     rec_kmer = advise_configuration(preset="hpc-kmer-sparse")

@@ -1,0 +1,56 @@
+# Choosing a graph solver in C {#sec-api-c-core}
+
+Use [`PERFECT_HASH_TABLE::Create`](../c-compiled-and-com/index.qmd#sec-com-table) to create a table for later loading or code generation. Choose `PerfectHashChm01AlgorithmId` for a CPU solve or `PerfectHashChm02AlgorithmId` for a CUDA solve. Both return the input ordinal for each member. A result for any other key needs a separate membership check.
+
+| Input or constraint | Selection |
+|---|---|
+| A CPU-only installation | Chm01. The CUDA plugin can be absent. |
+| A CUDA device and a table that must reload on the CPU | Chm02 with a supported hash and a positive `CuConcurrency`. The table uses the same assigned array format as Chm01. |
+| An existing CUDA stream and device buffers | [Link64](../c-cuda/index.qmd#sec-api-link64). The caller owns the seeds, buffers and stream. |
+| A fixed first multiplier search for classic `MultiplyShiftRX` | `UseFixedSeed1Contraction`. This selects the separate classic search. |
+
+## Selecting a bank layout {#sec-api-c-core-banks}
+
+Set `UseFastRange` or `UseBipartiteGraph` in `PERFECT_HASH_TABLE_CREATE_FLAGS` for two disjoint vertex banks. A key can be zero in either layout. In a classic graph, equal endpoints reject the draw. The [flag reference](../cli-flags/index.qmd#sec-cli-flags) describes the table size and seed controls.
+
+For a first-winner search, Chm02 normally tries two independent draws before it considers reusing a bank. Each subsequent draw still consumes one attempt. Save the winning seed words and both bank sizes to replay the winner. An attempt number alone cannot reconstruct a reused bank. Explicit seeds, raw draws, weighted masks, ranked searches and sharded searches keep their own schedules.
+
+A `TableCreateParameterKeysSubsetId` value in `PERFECT_HASH_TABLE_CREATE_PARAMETERS` supplies hot key **values** as an array of 32-bit words. Keep the array valid throughout creation. In a two-bank Link64 solve, each tree containing a requested first-bank vertex gives the smallest such vertex value zero. On the first eligible `MultiplyShiftRX` draw the solver also tries a monotone first multiplier. It retains the normal multiplier when the ordered keys would crowd too few buckets. Both choices preserve the stored hash function and member ordinals. A profiled assignment can have different bytes from an unprofiled one.
+
+For an unprofiled file-backed solve, Link64 chooses the same zero as Chm01 graph implementation 3. Compare the assigned payload with matching keys, layout, width, vertex counts and seeds. The metadata includes solver-specific timing. Ranked Link64 searches use the same roots with or without file output. An in-memory first-winner solve can use a different free root. [CUDA internals](../../developer-guide/cuda-internals/index.qmd#sec-cuda-link64) explains the selection and fallback paths.
+
+## Order-preserving algebraic tables {#sec-api-algebraic}
+
+Include `<PerfectHash/PerfectHashAlgebraic.h>` and link `PerfectHash::PerfectHashAlgebraic`. This static library works on a CPU-only installation. The family ID in `PH_ALGEBRAIC_BUILD` selects the solver. These builders return a table in memory. They do not write a Chm table file.
+
+| `PH_ALGEBRAIC_FAMILY` | `CellsPerKey` | Approximate bits per key | Table element |
+|---|---:|---:|---|
+| `PhAlgebraicFamilyRot31` | 2.10 | 67.2 | One 32-bit residue |
+| `PhAlgebraicFamilyTwoEq64` | 1.40 | 44.8 | Two residues in one 64-bit bucket |
+| `PhAlgebraicFamilyTwoEq64` with `PH_ALGEBRAIC_TWOEQ64_COMPACT_CELLS_PER_KEY` | 1.25 | 40.0 | The same bucket with fewer buckets per bank |
+
+Each cell costs 32 bits. The builder rounds up to equal banks with at least four elements each. Use `TableSizeInBytes` for the exact allocation. Smaller tables can take more attempts.
+
+### Build and verify {#sec-api-algebraic-build}
+
+1. Zero the descriptor. Set `SizeOfStruct`, `Family`, `Keys`, `NumberOfKeys` and `KeySizeInBytes`. Supply at least one distinct key, with all keys aligned to their width of four or eight bytes. Keep the input in the order you want to retrieve.
+2. Call `PhAlgebraicGetGeometry` or call `PhAlgebraicBuild` with `Table` set to null. Check for `PhAlgebraicSuccess`. The builder fills `Size1`, `Size2`, `TableSizeInBytes` and the defaults. A zero `CellsPerKey` selects the family default. An explicit ratio must fall between 0.25 and 64 inclusive. Both TwoEq64 layouts default to 16 slope bits and accept 1 through 16.
+3. Set `Table` to a separate eight-byte-aligned buffer with the reported capacity. Set `PH_ALGEBRAIC_BUILD_FLAG_VERIFY` in `Flags` to check all ordinals during construction. Call `PhAlgebraicBuild` again. It returns a `PH_ALGEBRAIC_STATUS` synchronously. The caller owns both buffers.
+4. After success, save the winning `Seed`, family, key count, key width, `CellsPerKey`, bank sizes and slope width with the table. `PhAlgebraicVerify` checks an existing descriptor against the input. The [CUDA builder](../c-cuda/index.qmd#sec-api-algebraic-cuda) uses the same layout.
+
+`PhAlgebraicSeedForAttempt` derives each seed from `BaseSeed` and a zero-based attempt number. A zero `MaxAttempts` permits 64 tries. `Attempts` includes the winning try. `FailedAttempts`, `Waves` and `PinnedCycles` describe the work. The last counter records Rot31 components whose cycles fixed a value.
+
+Discard the result on any failure. `PhAlgebraicInvalidArgument` covers invalid sizes, alignment, flags and capacity. `PhAlgebraicOutOfMemory` indicates allocation failure. On exhaustion the builder checks for repeated keys and distinguishes `PhAlgebraicDuplicateKeys` from `PhAlgebraicNoSolution`. Use `PhAlgebraicCheckDistinctKeys` for an earlier check on a sorted copy. `PhAlgebraicInvariantFailed` indicates a failed consistency check. `PhAlgebraicRuntimeError` covers device runtime failures.
+
+### Query a completed table {#sec-api-algebraic-view}
+
+Pass the descriptor and table address to `PhRot31MakeView` or `PhTwoEq64MakeView`. The returned `PH_ROT31_VIEW` or `PH_TWOEQ64_VIEW` borrows the table. For a member, `PhRot31Index` or `PhTwoEq64Index` returns its zero-based input position. A nonmember can return any residue below $2^{31}-1$, even one outside the array. Check membership before indexing another array.
+
+| Input | Scalar batches | Batches with prefetch |
+|---|---|---|
+| Rot31, 32-bit keys | `PhRot31IndexBatch32` | `PhRot31IndexBatchPrefetch32` |
+| Rot31, 64-bit keys | `PhRot31IndexBatch64` | `PhRot31IndexBatchPrefetch64` |
+| TwoEq64, 32-bit keys | `PhTwoEq64IndexBatch32` | `PhTwoEq64IndexBatchPrefetch32` |
+| TwoEq64, 64-bit keys | `PhTwoEq64IndexBatch64` | `PhTwoEq64IndexBatchPrefetch64` |
+
+Each batch takes a view, key array, count and separate output array of that many 32-bit indexes. Prefetch reads both banks for several keys before combining the results.

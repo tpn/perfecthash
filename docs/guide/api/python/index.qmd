@@ -1,0 +1,1106 @@
+# Python API and `ph` CLI Reference {#sec-api-python}
+
+The `perfecthash` package builds perfect hash tables inside a Python process, recommends configurations, packs tables for WebAssembly and drives the native command line tools. Every name on this page is imported from `perfecthash` unless the text gives another module.
+
+| Task | API |
+|:---|:---|
+| Build a table in memory and query it | [`build_table`](#sec-python-build-table), [`Table`](#sec-python-table) |
+| Check a UUID or other 128-bit integer | [`Table.find128`, `Table.get_downsize_plan128`](#sec-python-wide) |
+| Stream known 32-bit keys through unequal banks | [`Table.index_batch_streaming`](#sec-python-stream64) |
+| Query recommended CPU / CCD placement | [`query_recommended_cpu_affinity`](#sec-python-cpu-affinity), [`CpuAffinityRecommendation`](#sec-python-cpu-affinity) |
+| Choose an algorithm, hash and code generator | [`TableAlgorithm`](#sec-python-algorithm), [`GoodHashFunction`](#sec-python-hash), [`TableBackend`](#sec-python-backend) |
+| Get a configuration for a described workload | [`advise_configuration`](#sec-python-advise), [`load_advisor_catalog`](#sec-python-catalog) |
+| Write or read a `.phwasm1` bundle | [`pack_wasm_bundle`](#sec-python-pack), [`inspect_wasm_bundle`](#sec-python-inspect) |
+| Generate C, C++ or Rust source from a key file | [`CreateRequest`, `BulkCreateRequest`](#sec-python-offline) |
+| Inspect free-threaded (`3.14t`/`3.15t`) state and run ordered parallel pools | [`perfecthash._freethreading`](#sec-python-freethreading) |
+| Read, stream or diff `.phscope` v1 traces and drive Scope Studio target/`.pdb`/live-hook controls | [`perfecthash.ui`](#sec-python-ui) |
+| Index function VAs, plan x64 detours, resolve Windows `.pdb` symbols, drive live hooks or ingest `perf.data` | [`perfecthash._telemetry`](#sec-python-telemetry) |
+| Work from a shell (`create`, `bulk-create`, `build-online`, `advise`, `wasm`, `scope`, `bolt`) | [`ph`](#sec-python-cli) |
+
+: Python entry points by task. {#tbl-python-tasks}
+
+`__version__` and `ph --version` report the installed `tpn-perfecthash` version, including any release candidate suffix such as `1.0.0rc0`. The package ships type information (`py.typed`).
+
+## In-process online tables {#sec-python-online}
+
+[`build_table`](#sec-python-build-table) takes distinct unsigned integers, solves a table in native code and compiles a lookup function for it. The default is `Chm01` with `XorShiftMultiplyRX` and [FastRange]{.ph-term-tip data-ph-tip="fastrange"}. No C compiler runs. For installation and a guided tour, start with the [Python guide](../../user-guide/python-guide/index.qmd#sec-python-guide).
+
+```python
+from array import array
+
+from perfecthash import build_table
+
+with build_table([30, 10, 50, 20, 40]) as table:
+    print(table.index(30))                      # 2, the sorted rank
+    print(table.index_many([10, 20, 30]))       # [0, 1, 2]
+    print(table.lookup_exact_many([10, 11]))    # [0, 4294967295]
+
+    slots = array("I", [0]) * 2
+    count = table.index_into(array("I", [40, 50]), slots)
+    print(count, slots.tolist())                # 2 [3, 4]
+```
+
+There are two kinds of lookup. The [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} calls `index`, `index_many`, `index_batch_streaming` and `index_into` require every key to be in the build set. A key outside the set still returns some integer, which says nothing about membership. The [checked]{.ph-term-tip data-ph-tip="checked-lookup"} calls `find128` and `lookup_exact_many` compare the full original key and return `0xFFFFFFFF` for each absent key.
+
+### Choose an algorithm {#sec-python-algorithm}
+
+`TableAlgorithm` is a string enumeration. Use a member or its value in `BuildTableOptions`. The `build_table` function also recognizes the aliases below, ignoring case.
+
+| Property | `TableAlgorithm.Chm01` | `TableAlgorithm.PilotMphf` |
+|:---|:---|:---|
+| Value | `"chm01"` | `"pilot_mphf"` |
+| Aliases | `chm` | `pilot`, `ptrhash`, `pilot-mphf`, `pilotmphf`, `compact_pilot`, `compact-pilot`, `CompactPilot` |
+| Structure | [Acyclic graph]{.ph-term-tip data-ph-tip="chm01"} with two table reads per lookup | [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, one pilot byte per bucket plus a remap array |
+| Slot meaning | Sorted rank of the key, or its input position with `preserve_order=True` | A distinct slot in `range(key_count)` in an order chosen by the solver |
+| Index size, 300,000 32-bit keys | 67.40 [bits per key]{.ph-term-tip data-ph-tip="bpk"} by default, 111.85 with `fast_range=False` | 2.66 bits per key |
+| Literal key `0` | Accepted by default. For 32- and 64-bit keys with `fast_range=False`, pass `bipartite=True` to accept zero. | Accepted |
+| 64-bit keys | A mask of at most 32 bits must separate the whole set | Hashed at full width |
+| 128-bit keys | Projects to 32 bits and uses separate banks | Projects to 64 bits or uses both words directly with AES |
+| Unchecked nonmember | Can return a value of `key_count` or more | Returns some slot in `range(key_count)` |
+| Layout options | `bipartite`, `fast_range`, bank sizes, skew, `disable_odd_seeds` | None of these |
+| Hash selection | `hash_function` | Fixed mixer. `hash_function` has no effect. |
+| Backends | RawDog. LLVM for the classic layout only. | RawDog |
+
+: Algorithms accepted by `build_table`. Index sizes come from `Table.bits_per_key` and exclude exact lookup entries. {#tbl-python-algorithms}
+
+Start with `Chm01` for sets that fit in cache. Choose `PilotMphf` when index size matters or when 64-bit keys carry more than 32 bits of distinguishing information. See [Algorithms and Table Layouts](../../user-guide/algorithms/index.qmd#sec-algorithms) and [Key Widths and Injective Downsizing](../../user-guide/key-widths/index.qmd#sec-key-widths).
+
+### Choose a backend {#sec-python-backend}
+
+`TableBackend` selects the code generator for scalar and batch lookups.
+
+| Member | Value | Behavior |
+|:---|:---|:---|
+| `Auto` | `"auto"` | Tries RawDog. If compilation is unavailable, the table uses portable lookup code and still answers queries. |
+| `RawdogJit` | `"rawdog_jit"` | Uses prebuilt machine code patched for this table ([RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"}). `build_table` raises if it cannot compile. |
+| `LlvmJit` | `"llvm_jit"` | Selects classic power-of-two `Chm01`. Requires a library with LLVM support. Explicit FastRange, bipartite banks, 128-bit keys and CompactPilot are incompatible. |
+
+: `TableBackend` members. {#tbl-python-backends}
+
+Read `Table.backend` after construction. `TableBackend.Auto` in that attribute means the table fell back to portable code.
+
+### Choose a hash function {#sec-python-hash}
+
+`GoodHashFunction` lists the six curated `Chm01` hashes. `GOOD_HASH_FUNCTIONS` is a tuple of all six members in native ID order. The default for `build_table`, `BuildTableOptions`, `perfecthash.online.build_jit_table` and `perfecthash.online.build_rawdog_jit_table` is `GoodHashFunction.XorShiftMultiplyRX`.
+
+| Member | Multiplies per vertex | Mixing |
+|:---|:---|:---|
+| `MultiplyShiftR` | 1 | Shift and mask, or rotate under FastRange |
+| `MultiplyShiftRX` | 1 | Shift only, or none under FastRange |
+| `Mulshrolate2RX` | 1 | Rotate after the multiply |
+| `Mulshrolate4RX` | 2 | Rotate between the multiplies |
+| `XorShiftMultiplyRX` | 1 | XOR shift before the multiply |
+| `MultiplyXorShiftMultiplyRX` | 2 | XOR shift between the multiplies |
+
+: `GoodHashFunction` members. {#tbl-python-hashes}
+
+[Curated Hash Functions](../../user-guide/hash-functions/index.qmd#sec-hash-functions) gives the formulas and seed rules.
+
+### `build_table` {#sec-python-build-table}
+
+```python
+def build_table(
+    keys: Sequence[int] | Iterable[int] | Buffer,
+    *,
+    algorithm: TableAlgorithm | str = TableAlgorithm.Chm01,
+    hash_function: GoodHashFunction | str = GoodHashFunction.XorShiftMultiplyRX,
+    backend: TableBackend | str = TableBackend.Auto,
+    preserve_order: bool = False,
+    keys_are_sorted: bool = False,
+    bipartite: bool = False,
+    fast_range: bool | None = None,
+    bank1_ratio: float | None = None,
+    bank2_ratio: float | None = None,
+    asymmetry_preset: str | None = None,
+    cache_skew: bool | None = None,
+    disable_odd_seeds: bool = False,
+    prefetch: bool = False,
+    pilot_aes: bool = False,
+    pilot_try_low64: bool = False,
+    pilot_try_fold: bool = False,
+    large_pages: bool | None = None,
+    deep_prefetch_batch: bool = True,
+    exact: bool = True,
+    vector_width: int = 16,
+    key_size_bytes: Literal[4, 8, 16] = 4,
+    library_path: str | Path | None = None,
+) -> Table: ...
+```
+
+Solves a table for `keys`, compiles its lookup code and returns an open [`Table`](#sec-python-table).
+
+| Parameter | Meaning |
+|:---|:---|
+| `keys` | At least one key. Keys must be distinct and unsigned. Accepts a [native buffer](#sec-python-buffers) or an iterable of integers. |
+| `algorithm` | [`TableAlgorithm`](#sec-python-algorithm) member, value or alias. |
+| `hash_function` | [`GoodHashFunction`](#sec-python-hash) member or name. Applies to `Chm01`. |
+| `backend` | [`TableBackend`](#sec-python-backend) member or value. |
+| `preserve_order` | Return each key's input position. `Chm01` only. Cannot be combined with `keys_are_sorted`. |
+| `keys_are_sorted` | Skip the initial sort. The keys must already ascend. |
+| `bipartite` | Request separate [vertex banks]{.ph-term-tip data-ph-tip="bipartite"} with power-of-two sizing unless FastRange is also selected. |
+| `fast_range` | `None` selects the layout automatically. `True` requires FastRange, which implies separate banks. `False` turns FastRange off. |
+| `bank1_ratio`, `bank2_ratio` | Elements per key in each FastRange bank. The solver derives a missing ratio from the other. |
+| `asymmetry_preset` | `"Auto"`, `"L1"`, `"L2"` or `"L3"` bank sizing. Cannot be combined with a ratio. |
+| `cache_skew` | Offset the second bank to reduce cache set conflicts. `None` enables skew with a ratio or preset and on plain FastRange when Bank 1 exceeds 32 KiB. |
+| `disable_odd_seeds` | Draw raw random `Chm01` multipliers. The default forces them odd. |
+| `prefetch` | Request software prefetch in batch index calls. |
+| `pilot_aes` | Select the [CPU-only CompactPilot mapping](../c-online-jit/index.qmd#sec-jit-create-128) with two AES rounds. Requires `algorithm="pilot_mphf"`. The default uses SplitMix64. |
+| `pilot_try_low64` | Try the low 64 bits first for [128-bit CompactPilot](#sec-python-wide). |
+| `pilot_try_fold` | Try combining both 64-bit words first. Choose at most one of this option, `pilot_try_low64` and `pilot_aes`. |
+| `large_pages` | `None` keeps native policy. `True` requests large pages and `False` requests ordinary pages. 128-bit CompactPilot requires `None`. |
+| `deep_prefetch_batch` | Try a 32-key lookahead for CompactPilot batches when `vector_width` is 0 or 16. |
+| `exact` | Enable `lookup_exact_many` and, for 128-bit keys, `find128`. |
+| `vector_width` | Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16. |
+| `key_size_bytes` | Key width in bytes. For 4 or 8, use integers or native buffers. For 16, supply an iterable of unsigned Python integers. |
+| `library_path` | Native library to load instead of the [default search](#sec-python-library). |
+
+: `build_table` parameters. {#tbl-python-build-table}
+
+The high-level and JIT builders resolve an omitted `fast_range` from the other options. Read `table.fast_range` and `table.bipartite` on the returned `Table` or `OnlineJitTable` to check the result. With older libraries that lack extended constructors, the builders omit the default FastRange flag. An explicit `fast_range=True` then raises `NotImplementedError`.
+
+| Request | Effective layout |
+|:---|:---|
+| `build_table(keys)` | FastRange with two banks |
+| `fast_range=False` | Classic power of two for 32- and 64-bit inputs. The 128-bit CHM solver always uses separate banks. |
+| `bipartite=True` alone | Two power-of-two banks |
+| `backend="llvm_jit"` | Classic power of two |
+| `algorithm="pilot_mphf"` | CompactPilot with both CHM layout flags clear |
+
+: Layout selection in Python. {#tbl-python-layout-selection}
+
+The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts the same `fast_range=False` and `bipartite=True` choices. Older libraries without `PhOnlineRawdogCreateTable32Ex` support only classic sizing.
+
+Any bank ratio, an asymmetry preset or an explicit `cache_skew` value (including `False`) requires FastRange. Incompatible explicit requests, such as `fast_range=True` with `backend="llvm_jit"`, raise `ValueError`.
+
+For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
+
+On Linux and Windows the default policy tries large pages once the lookup buffer reaches the system large page size. `large_pages=True` sets `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` even for smaller buffers and allows FastRange bank sizing to account for large pages. Allocation is best effort. A successful build does not guarantee large-page residency. `large_pages=False` sets `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`.
+
+The solver stops after 4,096 `Chm01` attempts. To change that limit, call `perfecthash.online.jit.build_jit_table` with `max_solve_attempts`.
+
+| Exception | Cause |
+|:---|:---|
+| `ValueError` | Empty input, a key outside the selected width, an unsuitable buffer, an unknown name or an invalid option combination |
+| `TypeError` | A key that is not an integer. `bool` keys are rejected. |
+| `NotImplementedError` | The loaded native library lacks a requested feature |
+| `RuntimeError` | The native library was not found, or construction or compilation failed. Native failures include the [HRESULT]{.ph-term-tip data-ph-tip="hresult"}. |
+
+: Exceptions raised by `build_table`. {#tbl-python-build-errors}
+
+Three native failures are common:
+
+| Code | Name | Action |
+|:---|:---|:---|
+| `0xE0040211` | `PH_E_DUPLICATE_KEYS_DETECTED` | Remove duplicate keys. |
+| `0xE0040218` | `PH_E_KEYS_NOT_SORTED` | Sort the input or drop `keys_are_sorted`. |
+| `0xE004038F` | `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` | For a classic table containing key `0`, switch to the default FastRange layout or pass `bipartite=True`. |
+
+: Frequent construction failures. [Error Codes](../errors/index.qmd) lists every code. {#tbl-python-hresults}
+
+#### `BuildTableOptions` {#sec-python-build-options}
+
+`BuildTableOptions` is a frozen Pydantic model for the keyword arguments of `build_table`. It stores the resolved layout as a boolean. For example, `BuildTableOptions().fast_range` is `True`, while `BuildTableOptions(algorithm="pilot_mphf").fast_range` is `False`. Save a configuration as JSON and expand it with `model_dump()` when you build.
+
+```python
+from perfecthash import BuildTableOptions, build_table
+
+options = BuildTableOptions(algorithm="pilot_mphf", key_size_bytes=8)
+saved = options.model_dump_json()
+
+restored = BuildTableOptions.model_validate_json(saved)
+with build_table([1 << 40, 5, 0], **restored.model_dump()) as table:
+    print(sorted(table.index_many([0, 5, 1 << 40])))    # [0, 1, 2]
+```
+
+Use `BuildTableOptions(fast_range=False)` to save an explicit opt-out. When migrating a saved configuration with bank ratios, a preset or a cache skew setting, remove any old `"fast_range": false` field. Those options require FastRange. To keep automatic layout selection across different native libraries, save with `model_dump_json(exclude_unset=True)` and pass `model_dump(exclude_unset=True)` to the builder. A configuration with `preserve_order=True` and CompactPilot is invalid.
+
+### FastRange banks and cache skew {#sec-python-fastrange}
+
+Classic `Chm01` rounds its table up to a power of two. [FastRange]{.ph-term-tip data-ph-tip="fastrange"} maps each hash into a bank of any size with one widening multiply. By default the solver targets two equal banks holding about 2.10 elements per key in total. Automatic cache skew can add padding when the first bank exceeds 32 KiB. [Asymmetric banks]{.ph-term-tip data-ph-tip="asymmetric-fastrange"} make the first bank small enough to stay in a nearer cache and enlarge the second to keep the graph solvable.
+
+```python
+import numpy as np
+
+from perfecthash import build_table
+
+keys = np.random.default_rng(7).choice(2**31, size=300_000, replace=False)
+keys = keys.astype(np.uint32)
+
+layouts = {
+    "classic": {"fast_range": False},
+    "fast_range": {},
+    "no skew": {"cache_skew": False},
+    "preset L2": {"asymmetry_preset": "L2"},
+    "bank1_ratio": {"bank1_ratio": 0.5},
+    "pilot_mphf": {"algorithm": "pilot_mphf"},
+}
+for name, options in layouts.items():
+    with build_table(keys, exact=False, **options) as table:
+        print(f"{name:12} {table.bits_per_key:7.2f} bits/key")
+```
+
+```text
+classic       111.85 bits/key
+fast_range     67.40 bits/key
+no skew        67.20 bits/key
+preset L2      94.80 bits/key
+bank1_ratio    86.40 bits/key
+pilot_mphf      2.66 bits/key
+```
+
+Asymmetric banks cost memory. They can pay off when a symmetric table misses the L2 cache, so measure on the target machine. [Asymmetric FastRange](../../user-guide/algorithms/index.qmd#sec-asymmetric-fastrange) explains the presets and the 33-line skew.
+
+### `Table` {#sec-python-table}
+
+`Table` owns the native context, the solved data and the compiled code. Create it with `build_table`.
+
+| Member | Type | Meaning |
+|:---|:---|:---|
+| `algorithm` | `TableAlgorithm` | Construction algorithm |
+| `backend` | `TableBackend` | Backend in use. `Auto` means portable lookup code. |
+| `hash_function` | `GoodHashFunction` | Requested hash. CompactPilot does not use it. |
+| `key_count` | `int` | Number of build keys |
+| `table_size_bytes` | `int` | Index size, excluding exact lookup entries and code |
+| `bits_per_key` | `float` | `8 * table_size_bytes / key_count` |
+| `preserve_order` | `bool` | Whether slots follow input order |
+| `bipartite`, `fast_range` | `bool` | Effective layout |
+| `disable_odd_seeds`, `prefetch` | `bool` | Requested options |
+| `vector_width` | `int` | Effective logical batch width. A 16-wide batch can use narrower hardware vectors. |
+| `library_path` | `Path` | Native library that built the table |
+
+: `Table` attributes and properties. {#tbl-python-table}
+
+#### `index` {#sec-python-index}
+
+```python
+def index(self, key: int) -> int: ...
+```
+
+Returns the slot for one build key. Each call crosses from Python into native code, so prefer a batch call for more than a few keys.
+
+#### `index_many` and `index_into` {#sec-python-index-many}
+
+```python
+def index_many(self, keys, *, out: Buffer | None = None) -> list[int] | Buffer: ...
+def index_into(self, keys, out: Buffer) -> int: ...
+```
+
+Both write one unchecked slot per key in input order. `index_many` returns a list, or the `out` object itself if you supply one. `index_into` always writes to `out` and returns the number of keys. Elements of `out` past that count keep their old values.
+
+#### `index_batch_streaming` {#sec-python-stream64}
+
+```python
+def index_batch_streaming(self, keys, *, out: Buffer | None = None) -> list[int] | Buffer: ...
+```
+
+`Table.index_batch_streaming` calls `PhOnlineJitIndex32BatchStreaming` for known members. Stream64 prefetches only Bank 2, with a lead of 64 keys. Short batches use direct loads. The return value and buffer rules match `index_many`. Other calls keep their original prefetch policy.
+
+```python
+from perfecthash import build_table
+
+keys = list(range(4096))
+with build_table(keys, hash_function="XorShiftMultiplyRX", bank1_ratio=0.5,
+                 bank2_ratio=2.5, large_pages=False) as table:
+    assert table.index_batch_streaming(keys) == table.index_many(keys)
+```
+
+The method raises `ValueError` for keys wider than 32 bits and `NotImplementedError` for libraries without Stream64 or layouts other than asymmetric FastRange CHM. If the banks round to equal sizes, use `index_many` instead. See `test_index_batch_streaming` in `python/tests/test_table.py`.
+
+#### `find128` and `get_downsize_plan128` {#sec-python-wide}
+
+```python
+def find128(self, key: int) -> int: ...
+def get_downsize_plan128(self) -> DownsizePlan128 | None: ...
+```
+
+Pass `key_size_bytes=16` for integers from `0` through `2**128 - 1`, including `uuid.UUID.int`. Python packs each into a `PH_KEY128` pair with the low word first. Both `PhOnlineJitCreateTable128` and its flag-taking variant `PhOnlineJitCreateTable128Ex` retain the original keys in slot order. Use the automatic backend or RawDog. Explicit LLVM JIT is unavailable.
+
+```python
+from perfecthash import build_table
+
+keys = [(9 << 64) | 3, (1 << 64) | 5, (4 << 64) | 7]
+absent = (2 << 64) | 3
+with build_table(
+    keys, key_size_bytes=16, algorithm="pilot_mphf", pilot_try_low64=True
+) as table:
+    plan = table.get_downsize_plan128()
+    assert plan is not None and plan.mask == (1 << 64) - 1
+    slot = table.index(keys[0])
+    assert table.find128(absent) == 0xFFFFFFFF
+    assert table.lookup_exact_many([keys[0], absent]) == [slot, 0xFFFFFFFF]
+```
+
+The absent key shares its low word with a member. `Table.find128` and `lookup_exact_many` compare both words through `PhOnlineJitFind128` and `PhOnlineJitFind128Batch`. Both require `exact=True`.
+
+For one known member, `Table.index` passes both words by value to [`PhOnlineJitIndex128`](../c-online-jit/index.qmd#sec-jit-index128). This works for projected CHM and CompactPilot tables and for direct AES tables. With an older library that lacks the scalar entry point, Python submits a batch of one. `index_many` and `index_into` use `PhOnlineJitIndex128Batch`. All three methods skip the membership check and work with `exact=False`.
+
+For direct AES batches, `deep_prefetch_batch=False` leaves the choice of schedule to the backend. RawDog can still select [32-key lookahead](../c-online-jit/index.qmd#sec-jit-compile-pilot) on large tables with AVX-512 and VAES.
+
+For 128-bit CompactPilot, `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64` tries the low word and `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD` tries the low word XOR a multiple of the high word. If distinct keys collide, the planner retries with the full keys. Duplicate inputs still fail.
+
+`Table.get_downsize_plan128` calls `PhOnlineJitGetDownsizePlan128` and returns the successful [projection](../c-online-jit/index.qmd#sec-jit-create-128). The frozen `DownsizePlan128` holds the combined 128-bit `mask`, the fold `seed`, the number of selected low-word bits (`low_bits`) and the projected width (`output_bits`, 32 or 64). Direct AES hashing returns `None` unless a collision required a projection. Both methods in this section raise `ValueError` on narrower tables. See `test_wide_pilot_mapping` and `test_wide_pilot_collision_fallback` in `python/tests/test_table.py`.
+
+#### `lookup_exact_many` {#sec-python-lookup-exact}
+
+```python
+def lookup_exact_many(self, keys, *, out: Buffer | None = None) -> list[int] | Buffer: ...
+```
+
+Returns the slot for each member and `0xFFFFFFFF` for each absent key. Slots equal the result of `index_many` for members. The table must have been built with `exact=True`, the default. Otherwise the call raises `NotImplementedError`.
+
+Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit key or 16 bytes per 64-bit key. For CompactPilot that is most of the total: 2.66 bits per key for the index and 64 bits for exact entries of 32-bit keys. Pass `exact=False` if every query is a known member. For 128-bit tables this disables checked calls but the native table still stores 16 bytes per original key. [Pure Perfect Hash vs. Exact Membership](../../user-guide/checked-lookups/index.qmd#sec-checked-lookups) covers other ways to store keys.
+
+#### `close` and the context manager {#sec-python-close}
+
+A `with` block closes the table on exit. `close()` does the same and may be called more than once. Queries after that raise `RuntimeError`. Metadata such as `key_count` stays readable.
+
+#### `recommended_cpu_affinity` and `query_recommended_cpu_affinity` {#sec-python-cpu-affinity}
+
+```python
+def query_recommended_cpu_affinity(
+    working_set_bytes: int,
+    *,
+    library_path: Path | str | None = None,
+) -> CpuAffinityRecommendation: ...
+
+class Table:
+    def recommended_cpu_affinity(self) -> CpuAffinityRecommendation: ...
+```
+
+Both calls inspect cache topology and the caller's permitted CPUs without changing process or thread affinity. `Table.recommended_cpu_affinity()` evaluates `table.table_size_bytes`. On dual-CCD AMD 3D V-Cache processors, `CpuAffinityRecommendation.asymmetric_l3` is `True`; tables up to `l2_max_core_bytes` recommend the smaller higher-clocked Frequency CCD (`prefer_large_l3 == False`), while larger tables set `prefer_large_l3 == True` and recommend the larger 3D V-Cache CCD via `recommended_cpu_id` and `recommended_group_mask` (all permitted cores in `recommended_processor_group` sharing the chosen class and L3 slice capacity, counted across groups by `recommended_matching_cpu_count` out of `permitted_cpu_count`, alongside `l1_data_cache_bytes`, `l3_min_slice_bytes`, `l3_max_slice_bytes`, and `recommended_l3_bytes`). On platforms without per-CPU affinity discovery, `has_recommendation` is `False` and `recommended_cpu_id` is `None`.
+
+### Batch buffers and NumPy {#sec-python-buffers}
+
+Batch calls read keys and write slots in place when both sides are native buffers. NumPy arrays, `array.array` and `memoryview` objects qualify. Install `tpn-perfecthash[buffers]` for NumPy and PyArrow.
+
+Pass a raw PyArrow CPU buffer directly to use its packed bytes. Slice it to the intended values first. The binding interprets every 4 or 8 bytes as one input key, according to `key_size_bytes`, and every 4 bytes as one output slot. It ignores Arrow offsets and null bitmaps. Each element of a Python `bytes` object or byte-sized `memoryview` is one key.
+
+| Buffer | Requirements |
+|:---|:---|
+| `keys` | Native-endian unsigned integers of the table's width: `uint32` or `array('I')` for 4 bytes, `uint64` for 8 bytes. One-dimensional, contiguous and aligned. |
+| `out` | Writable `uint32`, at least as long as `keys`, with no overlap |
+
+: Buffer requirements. {#tbl-python-buffers}
+
+A signed, strided, two-dimensional or wrong-width array raises `ValueError`. Convert it once with `np.ascontiguousarray(values, dtype=np.uint32)`. Check the range first, since that conversion can wrap negative or large values. A list or other iterable is packed into a temporary buffer.
+
+This join attaches a price to each order without a Python loop:
+
+```python
+import numpy as np
+
+from perfecthash import build_table
+
+MISS = 0xFFFFFFFF
+item_ids = np.array([9001, 17, 420, 77], dtype=np.uint32)
+prices = np.array([4.50, 1.25, 9.99, 3.00])
+orders = np.array([420, 17, 555, 9001, 420], dtype=np.uint32)
+
+with build_table(item_ids, preserve_order=True) as table:
+    rows = np.empty(orders.size, dtype=np.uint32)
+    table.lookup_exact_many(orders, out=rows)
+
+hit = rows != MISS
+total = prices[rows[hit]].sum()
+print(rows.tolist())            # [2, 1, 4294967295, 0, 2]
+print(round(float(total), 2))   # 25.73
+```
+
+`preserve_order=True` makes each slot the row number in `item_ids`. Without it, or with CompactPilot, build a slot-to-row array once:
+
+```python
+import numpy as np
+
+from perfecthash import build_table
+
+keys = np.array([2**63, 5, 2**40, 0], dtype=np.uint64)
+with build_table(keys, algorithm="pilot_mphf", key_size_bytes=8) as table:
+    slot_to_row = np.empty(keys.size, dtype=np.uint32)
+    slot_to_row[table.index_many(keys)] = np.arange(keys.size, dtype=np.uint32)
+
+    slots = np.empty(2, dtype=np.uint32)
+    table.index_many(np.array([2**40, 2**63], dtype=np.uint64), out=slots)
+    print(slot_to_row[slots].tolist())      # [2, 0]
+```
+
+### Threads and free-threaded Python {#sec-python-threads}
+
+A finished table is immutable. Threads can perform lock-free native lookups on the same table with separate output buffers. Native calls release the GIL on standard CPython builds. On free-threaded CPython 3.14t, run the example with `python3.14t -X gil=0`. Do not modify the key buffer during a call. Join every query before you call `close()` or leave the `with` block, because closing frees the code and data.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+from perfecthash import build_table
+
+keys = np.arange(1, 200_001, dtype=np.uint32) * 7
+slots = np.empty_like(keys)
+
+with build_table(keys) as table:
+    chunks = np.array_split(np.arange(keys.size), 4)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [
+            pool.submit(
+                table.index_into, keys[c[0] : c[-1] + 1], slots[c[0] : c[-1] + 1]
+            )
+            for c in chunks
+        ]
+        print(sum(job.result() for job in jobs))    # 200000
+
+print(np.array_equal(slots, np.arange(keys.size)))  # True
+```
+
+The inner pool finishes before the table closes. `slots` equals the sorted rank because the keys ascend.
+
+### Native library discovery {#sec-python-library}
+
+`build_table` loads the online runtime from the first location that has it:
+
+1. The `library_path` argument.
+2. `PERFECTHASH_LIBRARY_PATH` or `PERFECTHASH_LIB_PATH`.
+3. The library bundled in a wheel.
+4. The install prefixes `PERFECTHASH_PREFIX`, `PERFECTHASH_INSTALL_PREFIX`, `CONDA_PREFIX` and `sys.prefix`.
+5. `build*/lib` directories in a source checkout.
+
+A failed search raises `OnlineLibraryNotFoundError`, a subclass of `RuntimeError`. The advisor and the WASM functions do not need this library.
+
+## Configuration advisor {#sec-python-advisor}
+
+The advisor maps a workload description to an algorithm, layout, hash function, size estimate and code snippets. It applies fixed rules to a packaged catalog. It reads no keys and runs no benchmark, so treat its choice as a starting point. The [interactive advisor](../../advisor/index.qmd) uses the same catalog.
+
+### `advise_configuration` {#sec-python-advise}
+
+```python
+def advise_configuration(
+    *,
+    preset: str | None = None,
+    answers: dict[str, str] | None = None,
+    key_count: int | None = None,
+) -> AdvisorRecommendation: ...
+```
+
+| Parameter | Meaning |
+|:---|:---|
+| `preset` | ID of a named workload from the [catalog](#sec-python-catalog). |
+| `answers` | [Question IDs](#sec-python-questions) mapped to choice values. These override the preset. |
+| `key_count` | Expected number of distinct keys, 1 to 4,294,967,295. Also sets `key_count_band` unless `answers` supplies it. |
+
+: `advise_configuration` parameters. {#tbl-python-advise}
+
+Catalog defaults fill anything left out, and `next_questions` in the result names the questions they answered. An unknown preset, question or value raises `ValueError`. So does a key count above the limit of the selected CHM layout.
+
+```python
+from perfecthash import advise_configuration, build_table
+
+rec = advise_configuration(
+    answers={
+        "lifecycle": "online-jit",
+        "membership": "checked-exact",
+        "key_domain": "u64-dense",
+        "priority": "memory-footprint",
+        "host_language": "python",
+    },
+    key_count=250_000,
+)
+print(rec.algorithm, rec.fit_verdict)   # CompactPilot caution
+print(rec.next_questions)               # ['workload_fit', 'platform', 'probe_pattern']
+for alternative in rec.better_alternatives:
+    print(alternative.name, "|", alternative.when_to_prefer)
+
+if rec.fit_verdict != "prefer-alternative" and rec.algorithm in {"Chm01", "CompactPilot"}:
+    keys = [(i * 0x9E3779B97F4A7C15) % 2**64 for i in range(1000)]
+    with build_table(
+        keys,
+        algorithm="pilot_mphf" if rec.compact_pilot else "chm01",
+        hash_function=rec.hash_function,
+        bipartite=rec.bipartite,
+        fast_range=rec.fast_range,
+        exact=rec.checked_membership,
+        key_size_bytes=8,
+    ) as table:
+        print(table.key_count)          # 1000
+```
+
+A recommendation can also name `Chm02`, `PhString` or `PhPrefix`. `build_table` implements none of them. Use the generated C or CUDA snippets for those.
+
+### Exit ramps {#sec-python-exit-ramps}
+
+A static perfect hash is the wrong tool for some workloads. The `workload_fit` answer covers those cases first. If the answer matches an `ExitRampRule`, the result has `fit_verdict == "prefer-alternative"` and names another data structure in `better_alternatives`. The remaining fields then describe a fallback.
+
+| `workload_fit` | Preferred alternative |
+|:---|:---|
+| `static-reused` | None. This is the default and the supported case. |
+| `mutable-dynamic` | SwissTable, `ankerl::unordered_dense` or `cuco::dynamic_map` |
+| `dense-contiguous` | Direct array indexing |
+| `ephemeral-oneshot` | Vectorized open-addressed hash table, or `cuco::static_map` on a GPU |
+| `boolean-filter-only` | Binary fuse, XOR or ribbon filter |
+| `cidr-hierarchical-lpm` | Multibit trie or DIR-24-8 |
+| `spatial-3d-grid` | NanoVDB, OpenVDB or a sparse brick octree |
+| `range-ordered-scan` | Sorted array, B-tree, ART or LeMonHash |
+
+: Exit ramps in the packaged catalog. {#tbl-python-exit-ramps}
+
+[When Not to Use PerfectHash](../../user-guide/when-to-use/index.qmd#sec-when-not-to-use) explains each case. A `caution` verdict means the configuration fits, but an alternative in `better_alternatives` may win under the stated condition.
+
+### `AdvisorRecommendation` {#sec-python-recommendation}
+
+| Field | Type | Meaning |
+|:---|:---|:---|
+| `schema_version` | `str` | Catalog schema version |
+| `preset_id` | `str \| None` | Preset used |
+| `fit_verdict` | `str` | `recommended`, `caution` or `prefer-alternative` |
+| `better_alternatives` | `list[AlternativeApproach]` | Other data structures to consider |
+| `headline`, `summary` | `str` | Text for people |
+| `answers` | `dict[str, str]` | Resolved answer to every question |
+| `answered_questions`, `next_questions` | `list[str]` | Questions you or the preset answered, and questions left at defaults |
+| `key_count` | `int` | Count used for sizing |
+| `algorithm`, `layout`, `hash_function`, `mask_function` | `str` | Selected configuration |
+| `bipartite`, `fast_range`, `compact_pilot`, `checked_membership` | `bool` | The same selection as flags |
+| `find_best_graph`, `best_coverage_type` | `bool`, `str \| None` | Offline graph ranking and its scoring rule |
+| `tune_best_graph`, `tune_best_graph_order` | `bool`, `str \| None` | Offline timing of finalists and its probe order |
+| `cmake_build_profile`, `use_cuda`, `primary_header` | `str`, `bool`, `str` | Build settings |
+| `active_pipeline` | `dict[str, str]` | Selected component for each pipeline stage |
+| `rationale` | `list[str]` | Reasons for the choice |
+| `notes` | `list[AdvisorNote]` | Messages with `severity`, `code` and `message` |
+| `footprints`, `selected_footprint` | `list[FootprintVariant]`, `FootprintVariant` | Estimated index, key and total bytes per layout |
+| `relevant_docs`, `relevant_examples` | `list[str]` | Guide pages and example directories |
+| `snippets` | `AdvisorSnippets` | Text for `c_cli`, `python_cli`, `cmake`, `c_cpp`, `python_api` and `cuda_cpp` |
+
+: `AdvisorRecommendation` fields. {#tbl-python-recommendation}
+
+`AlternativeApproach` has three string fields: `name`, `when_to_prefer` and `reason`. All advisor models are frozen Pydantic models.
+
+### Catalog {#sec-python-catalog}
+
+```python
+def load_advisor_catalog() -> AdvisorCatalog: ...
+```
+
+Returns the packaged catalog. The result is cached for the process, so treat its lists and dictionaries as read-only.
+
+| Class | Fields |
+|:---|:---|
+| `AdvisorCatalog` | `schema_version`, `title`, `summary`, `pipeline_stages`, `exit_ramps`, `caution_rules`, `questions`, `presets` |
+| `AdvisorQuestion` | `id`, `step`, `title`, `prompt`, `default`, `choices` |
+| `AdvisorPreset` | `id`, `title`, `category`, `summary`, `example_path`, `doc_path`, `key_count`, `answers` |
+| `ExitRampRule` | `headline_prefix`, `alternative_name`, `when_to_prefer`, `reason` |
+
+: Catalog models. {#tbl-python-catalog}
+
+```python
+from perfecthash import load_advisor_catalog
+
+catalog = load_advisor_catalog()
+for preset in catalog.presets:
+    print(preset.id, preset.key_count)
+
+membership = next(q for q in catalog.questions if q.id == "membership")
+print(membership.default, [choice.value for choice in membership.choices])
+# guaranteed-member ['guaranteed-member', 'checked-exact']
+```
+
+The catalog has 12 presets: `compiler-keywords`, `sqlite-dimension-join`, `gpu-columnar-join`, `llm-bpe-tokenizer`, `llm-inference-routing`, `ipv6-xdp-routing`, `hft-ticker-routing`, `fpga-verilog-router`, `hpc-kmer-sparse`, `game-engine-cook`, `persistent-columnar-elf` and `cache-optimal-offline`.
+
+### Questions and answers {#sec-python-questions}
+
+| Question ID | Values, default first |
+|:---|:---|
+| `workload_fit` | `static-reused`, then the values in @tbl-python-exit-ramps |
+| `lifecycle` | `online-jit`, `offline-codegen`, `persistent-mmap`, `gpu-device`, `hardware-rtl` |
+| `membership` | `guaranteed-member`, `checked-exact` |
+| `key_domain` | `u32-nonzero`, `u32-with-zero`, `u32-clustered`, `u64-sparse`, `u64-dense`, `u128-wide`, `byte-strings`, `string-prefixes` |
+| `key_count_band` | `small`, `tiny`, `medium`, `large` |
+| `priority` | `scalar-latency`, `memory-footprint`, `batch-throughput`, `cache-locality`, `fast-build` |
+| `platform` | `x86_64`, `arm64`, `cuda`, `portable` |
+| `probe_pattern` | `single-random`, `skewed-hotset`, `sequential-window`, `vector-batch` |
+| `host_language` | `c-cpp`, `python`, `cuda-cpp`, `rust`, `cli-only` |
+
+: Advisor questions. {#tbl-python-questions}
+
+### Automation and JSON {#sec-python-advisor-json}
+
+`model_dump_json()` serializes a recommendation. `model_validate_json()` reads it back. A script can store the result beside a build and reject workloads that need another structure:
+
+```python
+from pathlib import Path
+
+from perfecthash import AdvisorRecommendation, advise_configuration
+
+rec = advise_configuration(answers={"workload_fit": "mutable-dynamic"})
+Path("advisor.json").write_text(rec.model_dump_json(indent=2), encoding="utf-8")
+
+loaded = AdvisorRecommendation.model_validate_json(Path("advisor.json").read_bytes())
+if loaded.fit_verdict == "prefer-alternative":
+    print("Use instead:", loaded.better_alternatives[0].name)
+```
+
+From a shell, `ph advise --format json` writes the same fields and `ph advise --schema` writes the catalog. [Agent and Automation Integration](../agent-guide/index.qmd#sec-agent-guide) shows how to call it from tools.
+
+## WebAssembly bundles {#sec-python-wasm}
+
+A [`.phwasm1` bundle]{.ph-term-tip data-ph-tip="phwasm1"} is one little-endian file that holds a solved table and, by default, its keys. Python can create and check a bundle. Lookups run in the [WebAssembly runtime](../wasm/index.qmd). The format uses the magic bytes `PHW1`. File names usually end in `.phwasm`, and `.phwasm1` is accepted too.
+
+### `pack_wasm_bundle` {#sec-python-pack}
+
+```python
+def pack_wasm_bundle(
+    input_path: Path,
+    *,
+    algorithm: Literal["chm01", "compact_pilot"] = "chm01",
+    hash_function: GoodHashFunction = GoodHashFunction.XorShiftMultiplyRX,
+    layout: Literal["fastrange", "fastrange_skew", "classic", "bipartite"] = "fastrange",
+    key_size_bytes: Literal[4, 8] | None = None,
+    include_keys: bool = True,
+    max_solve_attempts: int | None = None,
+    rng_seed: int = 12345,
+) -> bytes: ...
+```
+
+Solves the keys in a file and returns the bundle as `bytes`.
+
+| Parameter | Meaning |
+|:---|:---|
+| `input_path` | A `.keys`, `.txt` or `.csv` key file, a generated `*_CppHeaderOnly.hpp` file, a `PerfectHashCreate` output directory or an existing bundle. Pass a `Path`. |
+| `algorithm` | `chm01` or `compact_pilot`. This spelling differs from `TableAlgorithm.PilotMphf`. |
+| `hash_function` | `Chm01` hash as a `GoodHashFunction` member. |
+| `layout` | `Chm01` layout. `classic` rejects key `0`. |
+| `key_size_bytes` | Input width. `None` infers it from text values or from a binary name ending in `64.keys`. |
+| `include_keys` | Embed the original keys. Readers need them for exact membership. |
+| `max_solve_attempts` | Attempt limit. `None` means 512 for the two XOR shift hashes and 4,096 for the others. |
+| `rng_seed` | Starting seed. The same input, options and solver give the same table. |
+
+: `pack_wasm_bundle` parameters. {#tbl-python-pack}
+
+`algorithm`, `hash_function`, `layout`, `max_solve_attempts` and `rng_seed` apply only when the input is a key file.
+
+Wheels include `perfecthash-core.wasm`. Node.js runs this module to solve raw keys. Set `PH_WASM_CORE_PATH` to override the module path and `PH_WASM_NODE` to select the Node executable. If either is missing, a slower Python solver handles 32-bit `chm01` input. CompactPilot and 64-bit keys then raise `RuntimeError`.
+
+`Chm01` slots in these bundles are input positions. That differs from `build_table`, which returns sorted ranks by default.
+
+### `pack_wasm_bundle_from_cpp_header` {#sec-python-pack-header}
+
+```python
+def pack_wasm_bundle_from_cpp_header(
+    header_path: Path, *, include_keys: bool = True
+) -> bytes: ...
+```
+
+Copies the seeds and table from a C++ header that `PerfectHashCreate` generated. It does not solve again, so slots match the generated C++ code. It raises `ValueError` if the header is incomplete or uses an unsupported algorithm, mask or hash. When the header contains keys and both Node.js and the core module are available, it also checks that every key gets a distinct slot.
+
+### `inspect_wasm_bundle` and `WasmBundleMetadata` {#sec-python-inspect}
+
+```python
+def inspect_wasm_bundle(
+    source: Path | bytes | bytearray | memoryview,
+) -> WasmBundleMetadata: ...
+```
+
+Validates the header and payload sizes and returns the decoded fields. It raises `ValueError` for a truncated or inconsistent bundle. It performs no lookups, so it cannot detect altered table contents. String paths are not accepted.
+
+| Fields | Meaning |
+|:---|:---|
+| `version`, `flags` | Format version and raw flag bits |
+| `algorithm_id`, `algorithm_name` | `1` and `Chm01`, or `2` and `CompactPilot` |
+| `hash_function_id`, `hash_function_name` | Hash in use |
+| `using_bipartite`, `using_fast_range`, `using_assigned16`, `using_cache_skew` | Decoded layout flags |
+| `has_embedded_keys`, `keys_64bit`, `keys_downsized` | Decoded key flags |
+| `key_size_bytes`, `original_key_size_bytes` | Width used by the table and width of the caller's keys |
+| `assigned_element_size_bytes` | Size of one table element |
+| `number_of_keys`, `number_of_table_elements` | Counts |
+| `bank1_elements`, `bank2_elements`, `hash_mask`, `index_mask`, `seeds` | `Chm01` geometry |
+| `solve_attempts`, `downsize_bitmap` | Attempts used and the 64-bit to 32-bit key mask |
+| `global_seed`, `num_parts`, `buckets_per_part`, `slots_per_part`, `remap_count` | CompactPilot geometry |
+| `table_bytes`, `bits_per_key` | Index size without padding or keys |
+| `table_payload_bytes`, `keys_payload_bytes`, `total_bundle_bytes` | Sizes of the payloads and the input |
+
+: `WasmBundleMetadata` fields. {#tbl-python-wasm-metadata}
+
+### Pack a table in CI and load it {#sec-python-wasm-ci}
+
+This script packs a key file, enforces a size limit and writes the bundle. Run it in the build job that publishes your site:
+
+```python
+from pathlib import Path
+
+from perfecthash import inspect_wasm_bundle, pack_wasm_bundle
+
+Path("routes.txt").write_text("30\n10\n50\n20\n40\n", encoding="utf-8")
+
+bundle = pack_wasm_bundle(Path("routes.txt"))
+meta = inspect_wasm_bundle(bundle)
+if meta.total_bundle_bytes > 64 * 1024:
+    raise SystemExit(f"Bundle is too large: {meta.total_bundle_bytes} bytes")
+
+Path("routes.phwasm").write_bytes(bundle)
+print(meta.algorithm_name, meta.number_of_keys, meta.has_embedded_keys)
+# Chm01 5 True
+```
+
+The same step from a shell:
+
+```bash
+ph wasm pack routes.txt -o routes.phwasm --emit-mjs
+ph wasm inspect routes.phwasm --format json
+```
+
+`--emit-mjs` also writes `routes.mjs`, an ES module with a `loadPackedTable()` function for pages and module workers. By default it imports the SDK and core from the project website. Pass `sdkUrl` and `coreWasmUrl` to use copies on your own origin.
+
+In Node.js, read the files yourself. Copy the SDK modules and `perfecthash-core.wasm` beside this script:
+
+```js
+import { readFile } from "node:fs/promises";
+import { PerfectHashWasmEngine } from "./perfecthash-wasm.mjs";
+
+const engine = await PerfectHashWasmEngine.create({
+  coreWasmSource: await readFile("perfecthash-core.wasm"),
+});
+const { E, memory } = engine;
+
+const bundle = await readFile("routes.phwasm");
+const bundlePtr = E.PhWasmAlloc(bundle.byteLength, 16);
+const outPtr = E.PhWasmAlloc(4, 8);
+new Uint8Array(memory.buffer, bundlePtr, bundle.byteLength).set(bundle);
+
+const status = E.PhWasmLoadBundle(bundlePtr, bundle.byteLength, outPtr, 0);
+if (status !== 0) throw new Error(`PhWasmLoadBundle returned ${status}`);
+const table = new DataView(memory.buffer).getUint32(outPtr, true);
+console.log(E.PhWasmLookup32(table, 50) >>> 0); // 2
+```
+
+This lookup is unchecked. The [bundle loading example](../wasm/index.qmd#sec-wasm-example-bundle) adds `fetch()` and exact membership.
+
+## Offline requests {#sec-python-offline}
+
+`CreateRequest` and `BulkCreateRequest` in `perfecthash.models` describe a run of the native `PerfectHashCreate` and `PerfectHashBulkCreate` programs. Both are frozen Pydantic models that reject unknown fields and conflicting options before any process starts. `ph create` and `ph bulk-create` use the same models.
+
+```python
+from pathlib import Path
+
+from perfecthash.c_cli import format_command, render_create_command
+from perfecthash.models import CreateRequest
+
+request = CreateRequest(
+    keys_path=Path.cwd() / "keys" / "input.keys",
+    output_dir=Path.cwd() / "out",
+    max_solve_attempts=4096,
+)
+print(format_command(render_create_command(request)))
+```
+
+This prints the command line without running it. Rendering first locates the native program and raises `CliBinaryNotFoundError` if it is not installed. `perfecthash.c_cli` provides the functions that act on a request:
+
+| Function | Result |
+|:---|:---|
+| `render_create_command(request, create_binary=None)` | Argument list, without running it |
+| `run_create_command(request)` | Runs `PerfectHashCreate` and returns the completed process. Call `check_returncode()` to raise on failure. |
+| `render_bulk_create_command(request, bulk_create_binary=None)` | Argument list for a directory of key files |
+| `run_bulk_create_command(request)` | Runs `PerfectHashBulkCreate` |
+| `format_command(command)` | Shell-quoted text for logs |
+
+: Request helpers in `perfecthash.c_cli`. {#tbl-python-c-cli}
+
+To choose the programs, pass `create_binary` or `bulk_create_binary`, or set `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY`.
+
+### `CreateRequest` {#sec-python-create-request}
+
+Requires `keys_path` and `output_dir`. It adds `keys_subset`, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. It also accepts `use_fixed_seed1_contraction=True` (default `False`). The remaining fields are shared with `BulkCreateRequest` and listed in @tbl-python-create-fields.
+
+For a difficult set of nonzero 32-bit solver keys, preview a CUDA first-winner search.
+
+```bash
+ph create "$PWD/keys/input.keys" "$PWD/out" --algorithm Chm02 \
+  --maximum-concurrency 1 --use-fixed-seed1-contraction --emit-c-argv
+```
+
+The translation includes `--UseFixedSeed1Contraction` and selects device 0. This search requires classic `Chm02 MultiplyShiftRX And` with odd seeds. Omit bipartite and FastRange layouts, graph ranking and tuning. To limit the search use `--max-solve-attempts` (1 through 4,294,967,294) or `--max-solve-time-in-seconds`. The native solver checks key values after loading and any downsizing.
+
+### `BulkCreateRequest` {#sec-python-bulk-create-request}
+
+Requires `keys_dir` and `output_dir`.
+
+| Field | Default | Meaning |
+|:---|:---|:---|
+| `text_keys` | `False` | Process text key files |
+| `quiet` | `False` | Reduce console output |
+| `omit_csv_row_if_table_create_failed` | `False` | Leave failed tables out of the CSV |
+| `omit_csv_row_if_table_create_succeeded` | `False` | Leave successful tables out of the CSV |
+
+: Fields found only on `BulkCreateRequest`. {#tbl-python-bulk-fields}
+
+### Shared fields {#sec-python-create-fields}
+
+Both request models default to `Chm01`, `XorShiftMultiplyRX` and FastRange. Use `use_fast_range=False` for classic power-of-two sizing or `use_bipartite_graph=True` alone for power-of-two banks. Graph implementations 1 and 2 use classic sizing. A fixed `table_elements` count must satisfy the [selected layout's alignment rules](../cli-flags/index.qmd#sec-flags-layout-combinations).
+
+For `use_key_delta_pre_filter=True` and for native 64-bit keys (`key_size_bytes=8, disable_implicit_key_downsizing=True`), the automatic choices are `MultiplyShiftRX` and classic sizing. You can explicitly select `MultiplyShiftR` or FastRange for these cases. The CLI chooses the hash before loading the keys. For 8-byte input and text of unknown width, it chooses `MultiplyShiftRX` in case the keys need more than 32 separating bits. FastRange stays enabled when implicit downsizing is allowed. Fixed-seed contraction on `CreateRequest` requires `MultiplyShiftRX` and classic sizing. Incompatible explicit choices fail validation.
+
+| Group | Fields |
+|:---|:---|
+| Algorithm | `algorithm` (`"Chm01"` or `"Chm02"`), `hash_function`, `mask_function` (`"And"`), `maximum_concurrency`, `graph_impl` (1 to 3) |
+| Keys | `key_size_bytes` (1, 2, 4 or 8), `disable_implicit_key_downsizing` |
+| Output | `compile`, `binary_only`, `index_only`, `skip_test_after_create`, `disable_csv_output_file`, `do_not_try_use_hash16_impl` |
+| Layout | `use_bipartite_graph`, `use_fast_range`, `disable_odd_seeds`, `table_elements` |
+| FastRange banks | `fast_range_asymmetry_preset`, `fast_range_bank1_ratio`, `fast_range_bank2_ratio`, `fast_range_bank1_elements`, `fast_range_bank2_elements`, `use_cache_skew`, `disable_cache_skew` |
+| Budget | `fixed_attempts`, `max_attempts`, `max_solve_attempts`, `max_solve_time_in_seconds` |
+| Graph ranking | `find_best_graph`, `best_coverage_type`, `best_coverage_attempts`, `best_coverage_target_value`, `best_coverage_dtlb_entries`, `max_number_of_equal_best_graphs`, `min_number_of_keys_for_find_best_graph`, `use_key_delta_pre_filter` |
+| Tuning | `tune_best_graph`, `tune_best_graph_with_score`, `tune_best_graph_order`, `best_graph_shortlist_count` |
+
+: Fields shared by both request models. {#tbl-python-create-fields}
+
+Each field corresponds to a native option described in the [CLI Flags Guide](../cli-flags/index.qmd).
+
+## Free-threaded runtime, `.phscope` UI and telemetry {#sec-python-scope-telemetry}
+
+These modules back [`ph scope` and `ph bolt`](../../user-guide/scope-and-bolt/index.qmd#sec-scope-and-bolt). Import them by their full module paths.
+
+### `perfecthash._freethreading` {#sec-python-freethreading}
+
+Probes whether the active Python interpreter was built with `Py_GIL_DISABLED=1` (`3.14t`/`3.15t`), checks `sys._is_gil_enabled()`, and runs ordered chunk reductions across OS threads.
+
+| Symbol | Signature / fields | Behavior |
+|:---|:---|:---|
+| `is_free_threaded_build` | `() -> bool` | `True` when `Py_GIL_DISABLED` is `1`. |
+| `is_gil_enabled` | `() -> bool` | `False` when `sys._is_gil_enabled()` reports the GIL disabled at run time. |
+| `require_free_threading` | `(context: str = "perfecthash server") -> None` | Raises `RuntimeError` unless `is_free_threaded_build()` is `True` and `is_gil_enabled()` is `False`. |
+| `default_worker_threads` | <code>(requested: int &#124; None = None) -&gt; int</code> | Returns `requested` when set (`>= 1`), `1` when the GIL is enabled, or `min(available_cores, 16)` without the GIL. |
+| `RuntimeThreadingInfo` | <code>.current(workers: int &#124; None = None) -&gt; RuntimeThreadingInfo</code> | Frozen Pydantic model with `python_version`, `abiflags`, `free_threaded_build`, `gil_enabled`, `worker_threads` and `badge_text`. |
+| `ParallelChunkExecutor` | <code>(workers: int &#124; None = None)</code> | Context-managed `ThreadPoolExecutor` wrapper whose `.map(fn, chunks)` returns results in input order. |
+
+: `perfecthash._freethreading` exports. {#tbl-python-freethreading}
+
+### `perfecthash.ui` (`controller`, `phscope_io`, `server`, `tui`) {#sec-python-ui}
+
+Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](../c-telemetry/index.qmd#sec-phscope-v1-format) byte-for-byte, with 64-byte section alignment and 72-byte `EpochMeta` records), defines the platform-neutral `ScopeTargetController` protocol re-exported at top level from `perfecthash.ui`, and serves dependency-free WebGL2 (`#version 300 es`) and 60 Hz ANSI/Braille displays.
+
+| Module & symbol | Purpose |
+|:---|:---|
+| `ScopeTargetController` (`perfecthash.ui`) | `@runtime_checkable` `Protocol` decoupling `ScopeLiveServer` from OS-specific discovery and hooking. Methods: `.capabilities() -> dict[str, object]`, `.list_processes(query="") -> Sequence[ProcessSummary]`, `.list_modules(pid) -> Sequence[ModuleSummary]`, `.associate_pdb(pid, module_path, pdb_path, *, force=False) -> ModuleSummary`, `.start_capture(request, server) -> LiveCaptureStatus`, `.update_live_config(*, counter_mode=None, granularity=None) -> LiveCaptureStatus`, `.stop_capture() -> LiveCaptureStatus`, `.capture_status() -> LiveCaptureStatus`, and `.top_durations(limit=25) -> Sequence[DurationSpikeStat]`. |
+| `ProcessSummary`, `ModuleSummary` (`perfecthash.ui`) | Frozen dataclasses for process picker rows (`pid`, `name`, `exe_path`, `arch`, `parent_pid`, `session_id`, `is_self`, `attachable`, `hook_eligible`) and loaded image rows (`module_index`, `name`, `path`, `base_va`, `byte_size`, `build_id`, `codeview_guid`, `codeview_age`, `embedded_pdb_path`, `resolved_pdb_path`, `pdb_status` in `{"none", "matched", "missing", "mismatch", "forced", "dwarf"}`, `function_count`, `named_function_count`). |
+| `CaptureConfigRequest`, `LiveCaptureStatus`, `DurationSpikeStat` (`perfecthash.ui`) | Frozen dataclasses for `POST /api/capture/start` (`pid`, `capture_backend` in `{"hook", "pss", "perf"}`, `counter_mode` in `{"interlocked", "striped", "ring_simd"}`, `granularity` in `{"entry", "entry_exit"}`, `module_paths`, `symbol_filter`, `max_functions=16384`, `epoch_ms=10`), live HUD telemetry (`active`, `pid`, `target_name`, `platform`, `capture_backend`, `supports_live_toggle`, `counter_mode`, `granularity`, `candidate_functions`, `hooked_functions`, `hotpatched_functions`, `skipped_functions`, `skipped_reasons`, `total_events`, `ring_drops`, `last_drain_ns`, `message`, `registration_drops`, `saturated_counts`, `incomplete_tail`), and Hitch Inspector `Call Durations` rows (`ordinal`, `symbol`, `module`, `entry_va`, `call_count`, `total_ns`, `mean_ns`, `max_ns`). |
+| `phscope_io.ScopeArtifact(modules, functions, *, epoch_period_ns=10_000_000, flags=0, target_arch=0)` | Append-only in-memory capture or `ScopeArtifact.open(path)` read-only `mmap` context manager. Methods: `.append_epoch(counts, *, phase_id=0, start_ns=None, duration_ns=None, executor=None)`, `.meta(index) -> EpochMeta`, `.counts(index)`, `.spikes(index, top=25) -> tuple[Spike, ...]`, `.waterfall(rows=256, start=0, end=None, grouping="cluster", executor=None)` (`"cluster"` or `"hot"`), `.write(path, encoding=SPARSE_ORD_COUNT_U32)`, `.close()`. |
+| `phscope_io.ModuleRecord`, `FunctionRecord`, `EpochMeta`, `Spike` | Frozen dataclasses mirroring `PH_SCOPE_MODULE_RECORD` (`32` bytes), `PH_SCOPE_FUNCTION_RECORD` (`24` bytes), `PH_SCOPE_EPOCH_META` (`72` bytes, with `.scatter_ratio`), and 60-epoch EMA spike rankings (`count`, `prior_ema`, `delta`, `sigma`, `pages_4k`). |
+| `phscope_io.compute_epoch_metrics`, `diff_phscope`, `generate_synthetic_phscope` | Standalone epoch metric calculator, two-trace `(module, symbol)` aligner returning `ScopeDiffReport`, and deterministic 5-phase synthetic compiler trace generator. |
+| `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None, controller=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.reset_artifact(artifact, *, mode="live")` (swaps active trace, mints a fresh `X-Scope-Session` token, updates `cluster`/`hot` layouts, and broadcasts a WebSocket `reset` control frame), `.broadcast_control(payload)`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None, session=None)` (`"lld"`, `"msvc"`, `"fdata"`). When `controller` is provided, serves `/api/processes`, `/api/process/<pid>/modules`, `POST /api/process/<pid>/pdb`, `/api/capture/{start,config,stop,status}`, and `top_durations` in `/api/epoch/<idx>/spikes`. Stop viewers before closing `artifact` traces. |
+| `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`; `[n]` cycles `qualified`, `signature` and `raw` C++ symbol modes). `tui.render_tui_frame(snapshot: ScopeArtifact, *, ..., symbols="qualified")` renders a single deterministic ANSI frame string. |
+
+: `perfecthash.ui` classes and functions. {#tbl-python-ui}
+
+```python
+from collections.abc import Sequence
+from contextlib import ExitStack
+
+from perfecthash.ui import (
+    CaptureConfigRequest,
+    DurationSpikeStat,
+    LiveCaptureStatus,
+    ModuleSummary,
+    ProcessSummary,
+    ScopeTargetController,
+)
+from perfecthash.ui.phscope_io import (
+    FunctionRecord,
+    ModuleRecord,
+    ScopeArtifact,
+    diff_phscope,
+    generate_synthetic_phscope,
+)
+from perfecthash.ui.server import ScopeLiveServer
+from perfecthash.ui.tui import render_tui_frame
+
+with (
+    generate_synthetic_phscope(packed=False, epochs=60, functions=128) as before,
+    generate_synthetic_phscope(packed=True, epochs=60, functions=128) as after,
+):
+    report = diff_phscope(before, after, rows=32)
+    print(report.matched_functions)                             # 128
+    print(round(report.before.mean_scatter_ratio, 2))           # 26.17
+    print(round(report.after.mean_scatter_ratio, 2))            # 1.5
+    print(before.spikes(36, top=1)[0].symbol)                   # Hitch_0077
+    print(len(render_tui_frame(before, width=80, height=18).splitlines()))  # 18
+
+
+class CustomController:
+    def __init__(self, stack: ExitStack) -> None:
+        self._stack = stack
+        self.status = LiveCaptureStatus(False, platform="win32")
+
+    def capabilities(self) -> dict[str, object]:
+        return {
+            "platform": "win32",
+            "backends": ["hook", "pss"],
+            "counter_modes": ["interlocked", "striped", "ring_simd"],
+            "granularities": ["entry", "entry_exit"],
+            "supports_pdb": True,
+        }
+
+    def list_processes(self, query: str = "") -> Sequence[ProcessSummary]:
+        return (ProcessSummary(4242, "engine.exe", r"C:\app\engine.exe"),)
+
+    def list_modules(self, pid: int) -> Sequence[ModuleSummary]:
+        return (ModuleSummary(0, "engine.exe", r"C:\app\engine.exe", 0x140000000, 65536),)
+
+    def associate_pdb(
+        self, pid: int, module_path: str, pdb_path: str, *, force: bool = False
+    ) -> ModuleSummary:
+        return self.list_modules(pid)[0]
+
+    def start_capture(
+        self, request: CaptureConfigRequest, server: ScopeLiveServer
+    ) -> LiveCaptureStatus:
+        trace = self._stack.enter_context(
+            ScopeArtifact(
+                [ModuleRecord(0x140000000, 65536, "engine.exe")],
+                [FunctionRecord(0x140001000, 64, 0, "?TickFrame@@YAXXZ")],
+                epoch_period_ns=request.epoch_ms * 1_000_000,
+            )
+        )
+        server.reset_artifact(trace, mode="live")
+        server.push_epoch({0: 250}, phase_id=0)
+        self.status = LiveCaptureStatus(
+            True, pid=request.pid, target_name="engine.exe", capture_backend="hook",
+            supports_live_toggle=True, counter_mode=request.counter_mode,
+            granularity=request.granularity, hooked_functions=1, total_events=250,
+        )
+        return self.status
+
+    def update_live_config(
+        self, *, counter_mode: str | None = None, granularity: str | None = None
+    ) -> LiveCaptureStatus:
+        return self.status
+
+    def stop_capture(self) -> LiveCaptureStatus:
+        self.status = LiveCaptureStatus(False, platform="win32", message="Detached")
+        return self.status
+
+    def capture_status(self) -> LiveCaptureStatus:
+        return self.status
+
+    def top_durations(self, limit: int = 25) -> Sequence[DurationSpikeStat]:
+        return ()
+
+
+with ExitStack() as traces:
+    empty = traces.enter_context(ScopeArtifact([], []))
+    ctrl = CustomController(traces)
+    assert isinstance(ctrl, ScopeTargetController)
+    # Nested server context stops and drains HTTP/WS requests before traces close
+    with ScopeLiveServer(empty, controller=ctrl) as srv:
+        ctrl.start_capture(CaptureConfigRequest(pid=4242, counter_mode="striped"), srv)
+        print(srv.export("msvc").decode().splitlines())         # ['?TickFrame@@YAXXZ']
+```
+
+### `perfecthash.scope.demangle` {#sec-python-scope-demangle}
+
+Zero-dependency MSVC, CHPEv2 `ARM64EC` (`$$h`, `#`) and Itanium (`_Z`, `__Z`) C++ demangler (`describe_symbol(symbol) -> SymbolDisplay`, `demangle_symbol(symbol, mode="qualified")`, `SYMBOL_MODES = ("qualified", "signature", "raw")`) used by Scope Studio, the TUI, `ph scope summary`, and `--symbol-filter` while leaving `.phscope` v1 records and linker exports untouched.
+
+### `perfecthash._telemetry` {#sec-python-telemetry}
+
+GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `.dylib`, or `.dll`) and Windows x64 `PerfectHashHookAgent.dll`. Close dependent session handles in `LinuxPerfCapture` $\to$ `TelemetrySession` $\to$ `TelemetryIndex` order; `WinLiveHookCapture` is standalone and detaches synchronously on context-manager exit or `.stop()`.
+
+| Symbol | Purpose |
+|:---|:---|
+| `TelemetryIndex(entry_vas, *, byte_sizes=None, module_indices=None, symbols=None, module_names=None, build_ids=None, build_id=None, cache_dir=None)` | Builds or loads a Build-ID-cached `.phtbl` `CompactPilot` index over strictly ascending 64-bit VAs (`.function_count`, `.cache_hit`, `.lookup(va)`, `.lookup_batch(vas)`, `.resolve_containing_function(pc)`). Unknown addresses return `INVALID_ORDINAL` (`0xFFFFFFFF`). |
+| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Flag constants: `LBR_SAMPLED`, `EXACT_HOOK`, `PMU_IP_SAMPLED`, `MULTI_MODULE_64`, `SYNTHETIC`, `PSS_SAMPLED`, `DURATION_RDTSC`. Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `plan_x64_prologue_hook(code, target_va, trampoline_body_va, *, pre_pad=b"") -> ProloguePlan` | Portable x64 prologue decoder and RIP-relative / branch relocator (compiled on all desktop hosts). Returns `ProloguePlan(stolen_bytes, uses_hotpatch_pre_pad, skip_reason, relocated_code)` with `.relocated_bytes` and `HOOK_SKIP_NONE` (`0`), `HOOK_SKIP_TOO_SMALL`, `HOOK_SKIP_EARLY_RET_OR_TRAP`, `HOOK_SKIP_INTERIOR_BRANCH`, `HOOK_SKIP_RIP_OUT_OF_RANGE`, `HOOK_SKIP_UNSUPPORTED_INSN`, `HOOK_SKIP_ACTIVE_THREAD_RIP`, `HOOK_SKIP_NO_SLAB`. |
+| `enum_processes() -> tuple[ProcessInfo, ...]`, `inspect_pe_debug_info(path) -> PeDebugInfo`, `resolve_module_symbols_win(module_path, base_va, *, pdb_path=None, force_load=False) -> ModuleSymbolResolution` | Windows process snapshot (`ProcessInfo` with `pid`, `parent_pid`, `session_id`, `target_arch`, `is_attachable`, `image_name`, `executable_path`), file-backed PE32+ `RSDS` reader (`PeDebugInfo` with `target_arch`, `size_of_image`, `pdata_count`, `export_count`, `codeview_age`, `codeview_guid`, `build_id`, `embedded_pdb_path`), and serialized `DbgHelp` symbol resolver (`ModuleSymbolResolution` with `pdb_status` in `PDB_STATUS_NONE`, `PDB_STATUS_MATCHED`, `PDB_STATUS_MISSING`, `PDB_STATUS_MISMATCH`, `PDB_STATUS_FORCED`, `resolved_pdb_path`, and RVA-ordered `ResolvedSymbol(rva, byte_size, symbol_name)` records preserving raw decorated names for `MSVC /ORDER`). Raise `NotImplementedError` on non-Windows hosts. |
+| `WinLiveHookCapture`, `start_win_live_hook_capture(pid, functions, *, agent_path=None, counter_mode=WIN_COUNTER_INTERLOCKED, granularity=WIN_GRANULARITY_ENTRY_ONLY)` | Context-managed Windows x64 live detour session over `(entry_va, byte_size, ordinal)` tuples (`0 .. N - 1`). Methods: `.set_config(*, counter_mode=None, granularity=None)` (`WIN_COUNTER_INTERLOCKED`, `WIN_COUNTER_TEB_STRIPED`, `WIN_COUNTER_RING_SIMD`; `WIN_GRANULARITY_ENTRY_ONLY`, `WIN_GRANULARITY_ENTRY_EXIT`), `.poll() -> WinHookStatus` (install summary `candidate_functions`, `hooked_functions`, `hotpatched_functions`, `skipped_counts`; per-window `counts` and `saturated_functions`; live ring-thread snapshot `active_threads_rings`; latest `last_drain_duration_ns`, `qpc_frequency`, `tsc_frequency`; and cumulative `total_events`, `ring_drops`, `events_drained`, `registration_drops`), `.read_durations() -> dict[int, FunctionDurationStat]` (`.call_count`, `.total_ns`, `.max_ns`, `.mean_ns`), and `.stop()` (retain handle for retry if `OSError` indicates a pending continuation). |
+| `start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)` | Opens Linux `perf_event_open` LBR or PMU cycle rings returning `LinuxPerfCapture` (`.flags`, `.poll() -> int`, `.close()`). |
+| `ingest_perf_data(session, path, *, module_path=None, workers=1)` | Parses seekable uncompressed `PERFILE2` `perf.data` with `1..64` C worker threads and returns a `PerfDataEdgeBatch` yielding `PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)`. |
+| `find_telemetry_library_path`, `find_win_hook_agent_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `PerfectHashHookAgent.dll` (Windows), `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes, wheels, and `build*` trees. |
+
+: `perfecthash._telemetry` exports. Full C contract: [`PhTelemetry.h`](../c-telemetry/index.qmd#sec-api-c-telemetry). {#tbl-python-telemetry}
+
+## The `ph` command {#sec-python-cli}
+
+Installing `tpn-perfecthash` adds `ph`, `tpn-perfecthash` and `perfecthash`. All three run the same CLI as `python -m perfecthash`. For a one-off command, try `uvx tpn-perfecthash advise`. Run `ph COMMAND --help` for the options of any command.
+
+### Tables and advice {#sec-python-cli-core}
+
+| Command | Purpose | Needs |
+|:---|:---|:---|
+| `ph create KEYS_PATH OUTPUT_DIR [--hash-function NAME]` | Generate source and table files for one key file | `PerfectHashCreate` |
+| `ph bulk-create KEYS_DIR OUTPUT_DIR [--hash-function NAME]` | Generate tables for every key file in a directory | `PerfectHashBulkCreate` |
+| `ph build-online KEYS_PATH` | Build and verify an online table from a binary key file | Online runtime library |
+| `ph advise` | Print a recommendation as Markdown or JSON | Nothing else |
+
+: Core commands. {#tbl-python-cli-core}
+
+`ph create` and `ph bulk-create` follow the [offline request defaults](#sec-python-create-fields). `ph build-online` starts with CompactPilot unless you select `--algorithm chm01` or supply a CHM option such as `--hash-function` or `--fast-range`. For CHM, all three commands use `XorShiftMultiplyRX` and FastRange by default. Use `--no-fast-range` or `--disable-fast-range` for power-of-two sizing. Either opt-out is harmless on CompactPilot.
+
+```bash
+ph advise --preset sqlite-dimension-join
+ph advise --key-domain u64-dense --key-count 250000 --format json
+ph build-online keys/input.keys
+ph build-online keys/input.keys --algorithm chm01 --no-fast-range
+ph create "$PWD/keys/input.keys" "$PWD/out"
+```
+
+### WebAssembly {#sec-python-cli-wasm}
+
+| Command | Purpose |
+|:---|:---|
+| `ph wasm pack INPUT_PATH -o OUTPUT` | Write a bundle from keys, a generated header or an output directory. `--emit-mjs` adds a loader module. |
+| `ph wasm inspect BUNDLE_PATH` | Print bundle metadata as Markdown or JSON |
+
+: WebAssembly commands. {#tbl-python-cli-wasm}
+
+When packing raw keys, `ph wasm pack` defaults to `chm01`, `XorShiftMultiplyRX` and `--layout fastrange`. Choose `--layout classic` (`--no-fast-range` or `--disable-fast-range`) for a classic table or `--layout bipartite` for two power-of-two banks. For CompactPilot use `--algorithm compact_pilot`.
+
+### Execution waterfalls (`ph scope`) {#sec-python-cli-scope}
+
+| Command | Purpose |
+|:---|:---|
+| `ph scope studio [--host 127.0.0.1] [--port 8765] [--no-open-browser]` | Open Scope Studio in the browser (`--open-browser` enabled by default; `--workers`, `--require-nogil`) to pick a running process, inspect loaded modules, associate `.pdb` files (`Force` optional), toggle Windows x64 live hook modes (`interlocked`, `striped`, `ring_simd`; `entry`, `entry_exit`), and retain the recording after `Unhook & Detach`. |
+| `ph scope run [OPTIONS] -- COMMAND [ARG ...]` | Launch a target under Windows x64 live detours (`--mode hook`), Windows thread snapshots (`auto`, `pss`), Linux LBR/PMU, or Linux `-finstrument-functions` `--mode hook`, accepting `--pdb [MODULE=]PATH`, `--force-pdb`, `--module`, `--symbol-filter`, `--max-functions`, `--counter-mode`, `--granularity`, `--tui`, `--web`, `--both`, `--epoch-ms`, `--banks`, `--save` and `--duration-s`. |
+| `ph scope attach [--pid PID] [OPTIONS]` | Attach Windows x64 live detours (`--mode hook`), Windows snapshots (`auto`, `pss`), or Linux `perf` sampling to a running process until exit, `Ctrl-C`, TUI `q`, `--duration-s` (or browser `Unhook & Detach` for Studio captures and Windows `--mode hook` sessions), leaving the target running (omit `--pid` with `--web` to open the Studio picker). |
+| `ph scope view PATH [OPTIONS]` | Replay a `.phscope` v1 capture in the WebGL2 waterfall (`--web`, default) or 60 Hz terminal UI (`--tui`, `--both`). |
+| `ph scope diff BEFORE AFTER [OPTIONS]` | Print Markdown or JSON duration, `4 KiB` page and `ScatterRatio` deltas, and optionally open synchronized comparison (`--web`, `--tui`, `--both`). |
+| `ph scope summary PATH [--format {markdown,json}] [--top 20] [--symbols {qualified,signature,raw}]` | Report phase spans, lowest adjacent-cosine transitions and top positive 60-epoch EMA hitch spikes (formatting C++ names as `qualified` by default). |
+
+: `ph scope` commands. Full walkthrough: [Live Execution Waterfalls & Temporal Code Layout](../../user-guide/scope-and-bolt/index.qmd#sec-scope-workflows). {#tbl-python-cli-scope}
+
+### Code layout and indirect-call training (`ph bolt`) {#sec-python-cli-bolt}
+
+| Command | Purpose |
+|:---|:---|
+| `ph bolt fdata [INPUT] --binary ELF -o OUT` | Convert uncompressed `perf.data` (`PERFILE2`) or `.phscope` to LLVM BOLT `.fdata` text across `--workers 1..64`. |
+| `ph bolt order SOURCE --binary BIN -o OUT` | Emit `--strategy temporal-phase` (default) or `frequency` linker ordering for `--format lld`, `msvc` or `gold`. |
+| `ph bolt optimize BINARY -o OUT` | Convert `--perf-data` or `--scope` (or record LBR with `--run`), run `llvm-bolt` (`-infer-fall-throughs` on LBR), and optionally run `--verify`. |
+| `ph bolt verify BEFORE AFTER` | Run paired `A/B/B/A` executable timings (`perf stat` `iTLB-load-misses:u` and `L1-icache-load-misses:u` on Linux) or compare two `.phscope` page footprints. |
+| `ph bolt icall-ldflags` | Print shell-quoted Clang link inputs (`IcallPgoAdapter.c`, `--wrap=__llvm_profile_instrument_target`, `libPerfectHashIcallPgo.so`). |
+| `ph bolt icall-run -- PROGRAM [ARG ...]` | Preload `libPerfectHashIcallPgo.so` (link static `compiler-rt` binaries with `icall-ldflags` first), run a `-fprofile-generate` workload and summarize updated `.profraw` indirect-call totals. |
+
+: `ph bolt` commands. Benchmarks and caveats: [Live Execution Waterfalls & Temporal Code Layout](../../user-guide/scope-and-bolt/index.qmd#sec-bolt-workflows). {#tbl-python-cli-bolt}
+
+### Contributor commands {#sec-python-cli-dev}
+
+Source checkouts register `ph dev` and `ph docs`. Installed wheels hide these groups by default. Setting `PERFECTHASH_DEV_CLI=1` exposes them, but commands that read the repository still need a checkout. The [Developer Guide](../../developer-guide/testing-and-release/index.qmd) explains when to run them.
+
+| Command | Purpose |
+|:---|:---|
+| `ph dev lint` | Run fast style, `tsa`, `raw-c-strings`, Python/JS/Rust and hygiene checks (`--fix` formats in place) |
+| `ph dev pre-commit` | Check staged files in the Git index before a commit |
+| `ph dev install-hooks` | Configure local Git `pre-commit` hooks for the checkout and worktrees |
+| `ph dev tsa` | Align continued `#define` lines in C, C++ and CUDA files or trees |
+| `ph dev raw-c-strings` | Regenerate or verify embedded `src/PerfectHash/*_RawCString.h` template headers |
+| `ph dev cfg-rvas` | Convert the GuardCF table of a local PE image to a key set |
+| `ph dev check-notices` | Verify license notices in archives or distribution trees |
+| `ph dev build-wasm` | Build the WASM modules, fixtures and JavaScript assets, then check parity |
+| `ph dev gen-message-table` | Embed a binary message table in C source |
+| `ph dev gen-rawdog-header` | Embed a RawDog machine code blob in a C header |
+| `ph docs build` | Sync assets, render the guide and check the result |
+| `ph docs check` | Check links, tooltips and API coverage in a rendered site |
+| `ph docs sync` | Regenerate advisor and research data without rendering |
+| `ph docs stage-assets` | Stage research PDFs, the PDF viewer and code exhibits |
+| `ph docs inventory` | List public declarations found in the source |
+| `ph docs check-api` | Report public symbols missing from the API chapters |
+
+: Contributor commands. {#tbl-python-cli-dev}
+
+## See also {#sec-python-see-also}
+
+- [Python guide](../../user-guide/python-guide/index.qmd#sec-python-guide) for installation and first steps
+- [Live Execution Waterfalls & Temporal Code Layout](../../user-guide/scope-and-bolt/index.qmd#sec-scope-and-bolt) and [`PhTelemetry.h`](../c-telemetry/index.qmd#sec-api-c-telemetry) for `ph scope`, `ph bolt`, `.phscope` v1 and free-threaded `3.14t`/`3.15t` telemetry
+- [Online Runtime](../../user-guide/online-jit/index.qmd#sec-online-jit) and the [C online API](../c-online-jit/index.qmd) for the library behind `build_table`
+- [WebAssembly Runtime](../wasm/index.qmd) for bundle lookups in JavaScript and other hosts
+- [CLI Flags Guide](../cli-flags/index.qmd) for native command line options

@@ -1,0 +1,644 @@
+# FileWork Code Generation and the RawDog JIT {#sec-dev-codegen}
+
+A solved table leaves the solver in one of two ways. Offline, the file work pipeline writes it to disk as a binary table plus generated C, C++, Rust, Python, CUDA and SystemVerilog sources. Online, a JIT backend compiles lookup functions for it in memory.
+
+This chapter covers both paths, the checklists for extending them, and the two formats that sit beside them: PhDict images and the SystemVerilog targets. For how to consume the outputs, see [Offline CLI and Generated Artifacts](../../user-guide/offline-codegen/index.qmd) and [Online Runtime and JIT](../../user-guide/online-jit/index.qmd).
+
+## Ahead-of-time and just-in-time paths {#sec-codegen-two-paths}
+
+| | Offline file work | Online JIT |
+|---|---|---|
+| Entry | `PerfectHashCreate`, `PerfectHashBulkCreate`, `Table->Vtbl->Create` without `NoFileIo` | `PhOnlineJitCreateTable32`/`64`, then `PhOnlineJitCompileTable` |
+| Output | Up to 51 files and streams per table | Executable code pages owned by the table |
+| Constants | Emitted as source literals | Encoded as instruction immediates |
+| Compiler needed at run time | No. The consumer compiles the sources later. | RawDog: none. LLVM: the optional `PerfectHashLLVM` library. |
+| Driver | `FileWorkCallbackChm01` in `Chm01FileWork.c` | `PerfectHashTableCompileJitRawDog` in `ChmOnline01RawDog.c`, `CompileChm01IndexJit` in `ChmOnline01.c` |
+
+Both paths read the same solved state: `TABLE_INFO_ON_DISK` and the `Assigned[]` array. See [the trade-off between the two]{.ph-term-tip data-ph-tip="aot-vs-jit"} in the user guide.
+
+## The file work pipeline {#sec-codegen-filework}
+
+### One table, three enums {#sec-codegen-table}
+
+`VERB_FILE_WORK_TABLE` in `src/PerfectHash/PerfectHashFileWork.h` is an X-macro with one entry per output. It is the [file work table]{.ph-term-tip data-ph-tip="file-work-table"}. Each entry has ten columns:
+
+| Column | Example (`PythonTestFile`) | Meaning |
+|---|---|---|
+| `Verb`, `VUpper` | `Prepare`, `PREPARE` | Supplied by the expansion: `Prepare`, `Save` or `Close`. |
+| `Name`, `Upper` | `PythonTestFile`, `PYTHON_TEST_FILE` | Identifier in both spellings. |
+| `EofType` | `EofInitTypeNumberOfKeysMultiplier` | How to size the file mapping before writing. |
+| `EofValue` | `8` | Parameter for `EofType`. |
+| `Suffix` | `SUFFIX(python)` | Appended to the table's base name. |
+| `Extension` | `&PythonFileExtension` | A `UNICODE_STRING` from `PerfectHashConstants.c`. |
+| `Stream` | `NO_STREAM_NAME` | NTFS stream name, for stream entries. |
+| `Base` | `NO_BASE_NAME` | Fixed base name for files not named after the table, such as `CMakeLists.txt`. |
+
+The table expands into:
+
+- `FILE_ID`: `File<Name>Id` for each entry, and `NUMBER_OF_FILES`.
+- `FILE_WORK_ID`: `FileWork<Verb><Name>Id` for each entry under each of the three verbs.
+- `FileCallbacks[]`, indexed by `FILE_WORK_ID`, holding `Prepare<Name>Chm01`, `Save<Name>Chm01` and the close routine.
+- One prepare event and one save event per file, checked by `C_ASSERT(NUMBER_OF_PREPARE_FILE_EVENTS == NUMBER_OF_FILES)`.
+- `EofInits[]`, file name suffixes, extensions and the `PH_E_ERROR_DURING_<VERB>_<UPPER>` codes used when a stage fails.
+
+The table has 51 entries today, from `TableFile` to `VCPropsCompiledPerfectHashFile`.
+
+::: {.callout-note}
+## Ordering rules are checked by `ph dev lint`
+
+Three ordering rules have no C `C_ASSERT` in the compiler, so `ph dev lint` verifies them statically against `src/PerfectHash/PerfectHashFileWork.h`:
+
+1. A stream entry follows the entry for the file that contains it. `TableInfoStream` follows `TableFile`.
+2. Visual Studio project entries (`VERB_VCPROJECT_FILE_WORK_TABLE`) are contiguous.
+3. Context files (`VERB_CONTEXT_FILE_WORK_TABLE`) and sub-Makefile entries (`VERB_SUBMAKEFILE_FILE_WORK_TABLE`) are contiguous.
+
+`AGENTS.md` also describes adding a `_2` enum group when a 64-bit file bitmap is exhausted. The current source has no such bitmap and no second group. With 51 entries the limit has not been reached. Treat that rule as guidance for when the count passes 64.
+:::
+
+### Sizing a file before writing {#sec-codegen-eof}
+
+Generated files are memory-mapped and written with pointer arithmetic. The mapping must be large enough before the first byte is written. `EofType` selects the size:
+
+| `EofType` | Initial size |
+|---|---|
+| `EofInitTypeDefault` | The system allocation granularity. |
+| `EofInitTypeAssignedSize` | `NumberOfTableElements * AssignedElementSizeInBytes`. Used by the `.pht1` table file. |
+| `EofInitTypeFixed` | `EofValue` bytes. Used by the `:Info` stream. |
+| `EofInitTypeNumberOfPages` | `EofValue` pages. |
+| `EofInitTypeNumberOfKeysMultiplier` | `NumberOfKeys * EofValue`, at least 64 KiB. |
+| `EofInitTypeNumberOfTableElementsMultiplier` | `NumberOfTableElements * EofValue`, at least 64 KiB. |
+
+Choose a multiplier that covers the longest line the file writes per key or per element. A writer that runs past the mapping faults. After writing, the save routine records `File->NumberOfBytesWritten`, and close truncates the file to that length.
+
+### Prepare, save, close {#sec-codegen-stages}
+
+{{< include ../../assets/diagrams/_codegen-filework.qmd >}}
+
+Prepare work is submitted before solving starts, so files are created and their fixed preambles written while the solver runs. Save work is submitted once a graph has won. Each save callback waits on its file's prepare event first, so a save never runs ahead of its prepare.
+
+`FileWorkCallbackChm01` receives a `FILE_WORK_ITEM` and dispatches on `Item->FileWorkId`:
+
+| Stage | Shared work in `Chm01FileWork.c` | Per-file routine |
+|---|---|---|
+| Prepare | Compute the end of file from `EofInits`, build the path with `PerfectHashTableCreatePath`, create and map the file (`PrepareFileChm01`). | `Prepare<Name>Chm01`, if not `NULL`. |
+| Save | Wait on the prepare event. | `Save<Name>Chm01`, if not `NULL`. Then `UnmapFileChm01`. |
+| Close | `CloseFileChm01`: truncate the file to `NumberOfBytesWritten`. If an earlier stage failed, the end of file is zero and the file is deleted. | None. |
+
+A file with nothing to write before solving defines its prepare routine as `NULL` in `Chm01FileWork.h`:
+
+```c
+#define PreparePythonTestFileChm01 NULL
+```
+
+Errors are recorded on the item (`NumberOfErrors`, `LastResult`) and checked by the main thread after it waits on the events.
+
+### Writing a file body {#sec-codegen-writers}
+
+A save routine writes through a cursor named `Output` using the macros in `RtlOutput.h`:
+
+```c
+_Use_decl_annotations_
+HRESULT
+SavePythonTestFileChm01(
+    PPERFECT_HASH_CONTEXT Context,
+    PFILE_WORK_ITEM Item
+    )
+{
+    PCHAR Base;
+    PCHAR Output;
+    PPERFECT_HASH_FILE File;
+
+    File = *Item->FilePointer;
+    Base = (PCHAR)File->BaseAddress;
+    Output = Base;
+
+    OUTPUT_RAW("# Auto-generated by Perfect Hash.\n");
+    OUTPUT_RAW("import importlib.util\n");
+
+    ...
+
+    File->NumberOfBytesWritten.QuadPart = RtlPointerToOffset(Base, Output);
+
+    return S_OK;
+}
+```
+
+`OUTPUT_RAW` copies a literal. `OUTPUT_STRING` copies a counted string. `OUTPUT_INT`, `OUTPUT_HEX` and `OUTPUT_HEX64` format numbers. None of them checks bounds, which is why the initial size matters.
+
+Large fixed bodies, such as the compiled-table support headers and each hash function's index routine, are stored as string constants in `*_RawCString.h` headers and copied with `OUTPUT_RAW`. There are 28 of these headers. Each is a C source file wrapped in a string literal.
+
+::: {.callout-note}
+## Syncing `*_RawCString.h` headers with `ph dev raw-c-strings`
+
+`uv run ph dev raw-c-strings` regenerates all 28 `src/PerfectHash/*_RawCString.h` headers deterministically from their templates under `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props`, and `no_sal2.h`). Pass `--check` to verify without writing; `ph dev lint` runs this check in pre-commit and CI (`ph dev lint --fix` updates both macro alignment and `*_RawCString.h` twins in one pass). `ph dev gen-rawdog-header` is a separate tool: it embeds RawDog machine-code blobs.
+:::
+
+### The binary table and its metadata {#sec-codegen-pht1}
+
+`TableFile` is the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} file: the raw `Assigned[]` array and nothing else. Its metadata lives in `TableInfoStream`, a `GRAPH_INFO_ON_DISK` structure whose first member is `TABLE_INFO_ON_DISK`.
+
+On NTFS the metadata is an [alternate data stream]{.ph-term-tip data-ph-tip="ads-info"} named `:Info` on the table file. On Linux and macOS it is a sibling file whose name ends in `.pht1:Info`, colon included. A table loads only when both parts are present, so copy them together.
+
+`TABLE_INFO_ON_DISK` (`PerfectHashPrivate.h`) holds everything a loader or code generator needs:
+
+| Group | Fields |
+|---|---|
+| Identity | `Magic`, `SizeOfStruct`, `Flags`, `AlgorithmId`, `HashFunctionId`, `MaskFunctionId` |
+| Keys | `KeySizeInBytes`, `OriginalKeySizeInBytes`, `NumberOfKeys` |
+| Shape | `NumberOfTableElements`, `HashSize`, `IndexSize`, `HashShift`, `IndexShift`, `HashMask`, `IndexMask`, `AssignedElementSizeInBytes` |
+| FastRange | `Bank1Elements` (shares storage with `SecondOffset`) and `Bank2Elements` (shares storage with `HashMask`) |
+| Seeds | `NumberOfSeeds`, `Seed1` to `Seed8` |
+| Provenance | `Concurrency`, `NumberOfAttempts`, `NumberOfFailedAttempts`, solve and verify cycles and microseconds |
+
+Add fields at the end and bump nothing that existing loaders read. A new flag bit must default to the old behavior when zero.
+
+## How to add a new generated output file {#sec-codegen-add-file}
+
+This playbook follows `skills/add-new-file/SKILL.md`.
+
+#### Define the entry and its writers
+
+1. Insert an `ENTRY(...)` in `VERB_FILE_WORK_TABLE` with the suffix, extension and end-of-file rule. Respect the three ordering rules. Do not insert before `TableFile` or after the last Visual Studio entry without updating the `FIRST_ENTRY` and `LAST_ENTRY` positions.
+2. If the extension is new, define a `UNICODE_STRING` for it in `PerfectHashConstants.c`, declare it in `PerfectHashConstants.h`, and reference it from the entry.
+3. Create `src/PerfectHash/Chm01FileWork<Name>.c` with the callbacks `Prepare<Name>Chm01` and `Save<Name>Chm01`. Define an unused stage as `NULL` in `Chm01FileWork.h`.
+4. Add the source file to `src/PerfectHash/CMakeLists.txt`, `PerfectHash.vcxproj` and `PerfectHash.vcxproj.filters`. Online-only profiles compile `Chm01FileWorkStub.c` in place of the writers, so nothing else is needed there.
+
+#### Connect it to paths, errors and tests
+
+5. A file with a fixed base name, a subdirectory or stream rules needs a case in the path code in `Chm01FileWork.c`. Other files need no path change.
+6. Append the three status codes `PH_E_ERROR_DURING_PREPARE_<UPPER>`, `..._SAVE_...` and `..._CLOSE_...` to `PerfectHashErrors.mc` and regenerate the header and message table. This step needs Windows. See [adding a status code](../nt-runtime-and-cnf/index.qmd#sec-cnf-add-error).
+7. If consumers should compile or run the file, update the generators for `CMakeLists.txt`, the makefiles and the Visual Studio projects (`Chm01FileWorkCMakeListsTextFile.c` and its siblings).
+8. Extend `tests/run_cli_codegen_test.cmake` to require the file and to build or run it. Run `ctest -R perfecthash.cli.codegen`.
+
+For SystemVerilog, keep the inline ROMs in `<TableName>.sv` and the Verilator scoreboard in `<TableName>_SvTest.cpp` in step with the C++ header-only index routine. Run `SvLint_<TableName>` and `SvTest_<TableName>` for both membership modes.
+
+A file that only applies to some tables returns `S_OK` early from its save routine and writes nothing. The SystemVerilog writers do this for 64-bit keys.
+
+## The RawDog JIT {#sec-rawdog}
+
+[RawDog]{.ph-term-tip data-ph-tip="rawdog-jit"} writes machine code for one table directly into memory. It has no intermediate representation, no optimizer and no dependency beyond the C runtime. A compile takes microseconds, and the result contains the table's seeds, shifts, masks and base addresses as immediates.
+
+### Two code sources {#sec-rawdog-sources}
+
+| | Direct emitter | Prebuilt blobs |
+|---|---|---|
+| Source | `ChmOnline01RawDogEmit.c` | `PerfectHashJitRawDog*_x64.h` and `*_arm64.h` |
+| How code is produced | C functions append encoded instructions: `X64Emit*`, `A64Emit*` over `RawDogEmitU8` | Hand-written assembly, assembled at build time and embedded as byte arrays with sentinel constants |
+| Specialization | Immediates are written as the instruction is emitted | `PatchRawDogSentinel` finds each sentinel, such as `RAWDOG_SENTINEL_SEED1` (`0xB1B1B1B1B1B1B1B1`), and overwrites it. Exactly one match is required. |
+| Used for | Scalar index, batch index, CompactPilot kernels, and vector kernels that blobs do not cover | Fixed-width vector kernels for the classic `And` layout |
+
+Scalar and batch kernels always come from the emitter. Vector kernels use blobs, except that bipartite and FastRange layouts and the two xorshift hash functions (`RawDogHashRequiresEmitter`) go through `CompileChm01VectorFallbackEmitRawDog`. Building with `PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF` removes the blobs and uses the emitter for everything.
+
+The blob build runs `nasm`, extracts the text section with `objcopy`, and converts it to a header:
+
+```sh
+uv run ph dev gen-rawdog-header kernel.bin PerfectHashJitRawDogKernel_x64.h \
+    --symbol PerfectHashJitRawDogKernel_x64
+```
+
+### What the emitter writes {#sec-rawdog-emit}
+
+`RawDogBuildEmitSpecFromTable` fills a `RAWDOG_EMIT_SPEC` from the table: hash function, seeds, shift bytes, masks, bank sizes, element width and the address of `Assigned[]`. The emit routines read only the spec.
+
+The x86-64 scalar kernel loads the table address once and then computes both vertices. This excerpt is from `X64EmitScalarVerticesToRegs`:
+
+```c
+X64EmitMovImm64(&Buf, X64_R10, Spec->AssignedBase);
+
+...
+
+X64EmitImulReg32Imm32(Buf, V2Reg, KeyReg, Spec->Seed2);
+X64EmitImulReg32Imm32(Buf, V1Reg, KeyReg, Spec->Seed1);
+
+if (Spec->HasRot2) {
+    X64EmitRorReg32Imm8(Buf, V2Reg, Spec->Rot2);
+}
+if (Spec->HasRot1) {
+    X64EmitRorReg32Imm8(Buf, V1Reg, Spec->Rot1);
+}
+```
+
+Each helper appends the opcode, ModRM and immediate bytes. The branches on `Spec` run at compile time, so the emitted code has none of them. The table's constants cost no loads at lookup time.
+
+### Kernels {#sec-rawdog-kernels}
+
+| Kernel | Emit routine | Called through |
+|---|---|---|
+| Scalar index | `RawDogEmitScalarIndex32` | `Jit->Index32Function` |
+| Fixed-width vector index, 4, 8 or 16 lanes | Blob, or `RawDogEmitVectorFixedPtrEx` | `Jit->Index32x4Function`, `x8`, `x16` and the pointer variants |
+| Batch index over an array | `RawDogEmitIndex32BatchEx` | `Jit->Index32BatchFunction` |
+| CompactPilot batch | `RawDogEmitPilotBatchEx` | The online table's pilot batch pointer |
+
+`PhOnlineJitCompileTableEx` tries vector widths 16, 8, 4 and then scalar unless the caller asks for strict width. Batch calls route as follows:
+
+- `PhOnlineJitIndex32Batch` on a CHM table calls the native batch kernel, or the portable prefetch pipeline when the table was compiled with `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH`. The portable pipeline prefetches 32 keys ahead (`PH_CHM_PREFETCH_DISTANCE`) and applies to batches of at least 64 keys.
+- On a CompactPilot table it calls the pilot kernel. `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` selects the [D32]{.ph-term-tip data-ph-tip="d32-prefetch"} variant, which keeps a 32-key ring of hashes in flight at vector width 16.
+
+### Instruction-set selection {#sec-rawdog-isa}
+
+The caller passes a cap (`PhOnlineJitMaxIsaAuto`, `Avx`, `Avx2`, `Avx512`, `Neon`, `Sve`, `Sve2`). RawDog then probes the host:
+
+| Probe | Checks |
+|---|---|
+| `RawDogHostHasAvx`, `RawDogGetXcr0` | CPUID and that the OS saves YMM state. |
+| `RawDogHostHasAvx2` | CPUID, then executes an AVX2 probe routine under an illegal-instruction handler. A host that reports AVX2 and faults on it falls back to a narrower kernel. |
+| `RawDogHostHasAvx512F`, `RawDogHostSupportsAvx512Kernel` | AVX-512F plus DQ, BW and VL. `Mulshrolate4RX` needs only F. |
+| `RawDogPilotIsa` (ARM64) | `getauxval` bits for SVE and SVE2. |
+
+The emitter covers x86-64 scalar, AVX, AVX2 and AVX-512, and ARM64 scalar and NEON. SVE2 code exists only for CompactPilot kernels (`A64EmitPilotSve2*`), and only when the caller requests SVE2 explicitly. Under `Auto`, ARM64 uses NEON. CHM tables have no SVE path.
+
+### CompactPilot AES kernels {#sec-rawdog-pilot-aes}
+
+The [CPU-only mapping](../solvers-and-locality/index.qmd#sec-solvers-pilot-aes) uses `PhAesHashSoftware` as its C reference. The scalar x86 path XORs the input with the first round key, then executes two `AESENC` instructions. Arm applies each key at the start of `AESE`, follows with `AESMC`, and applies the last key by XOR. Both paths fold the resulting halves together.
+
+An AVX2 host with AES-NI can run four independent XMM states and pack the four results into one YMM register for shard and bucket arithmetic. VAES allows two states per YMM or four per ZMM. The x64 leaf kernels keep vector temporaries in registers 0 through 5, preserving Windows nonvolatile registers.
+
+On Arm, the SVE2 kernel limits active work to two 64-bit keys when using 128-bit AdvSIMD AES instructions. It predicates the input loads for the final partial vector. After gathering pilot bytes, it computes odd coefficients in registers and uses `UMULH` for the high product. The overflow remap still needs a conditional load. `PilotGuardedPrefetchEntries` checks the compiled instructions and places inaccessible pages after the buffers.
+
+### Executable memory {#sec-rawdog-memory}
+
+`CreateRawDogCode` never maps memory writable and executable at once:
+
+1. Allocate read-write pages (`VirtualAlloc`, or `mmap` through the compat layer).
+2. Copy or emit the code and patch immediates.
+3. Change protection to read-execute (`VirtualProtect` with `PAGE_EXECUTE_READ`).
+4. Flush the instruction cache (`FlushInstructionCache` or `__builtin___clear_cache`). ARM64 requires this.
+
+On POSIX, CHM emitters, sentinel-patched template blobs, and CompactPilot kernels smaller than 17 runtime OS pages are mapped at rotating address hints across a shared 2,048-slot ring (clamping automatically to 64 slots under tight `RLIMIT_AS` caps) with a co-prime 17-page stride. The stride cycles the code address through all 16 page colors of a 16-page instruction-cache and branch-target-buffer index window (`64 KiB` on `4 KiB` pages, `256 KiB` on `16 KiB` pages, `1 MiB` on `64 KiB` pages), preventing recycled-VA frontend aliasing across rapid table rebuilds. The hint is never `MAP_FIXED`: the kernel relocates a colliding mapping and triggers an atomic window reprobe, while allocations of 17 or more pages omit the hint.
+
+On Windows, kernels that use stack space register unwind data with `RtlAddFunctionTable`, so a debugger or an exception can walk through JIT frames. `X64FinalizeWinExecutableCode` does this on x64 and `RegisterRawDogBatchUnwind` on ARM64. The allocation is rounded up to whole pages, and the table does not record the code's exact byte length.
+
+### The compile call chain {#sec-rawdog-chain}
+
+```
+PhOnlineJitCompileTable
+  PhOnlineJitCompileTableEx               backend and width fallback
+    PhCompileOnlineJitBackend
+      PerfectHashOnlineCompileTable
+        Table->Vtbl->Compile              PerfectHashTableCompileJitLocked
+          PerfectHashTableCompileJit
+            PerfectHashTableCompileJitRawDog
+              CompileChm01IndexJitRawDog          scalar
+              CompileChm01IndexVectorJitRawDog    x4, x8, x16
+              CompileChm01PointerBatchJitRawDog   batch
+```
+
+Set a breakpoint on `PerfectHashTableCompileJitRawDog` to watch a compile. See [the debugger walkthrough](../debugger-walkthrough/index.qmd#sec-dbg-rawdog).
+
+`PerfectHashOnlineRawdog.h` is a separate, minimal public API (`PhOnlineRawdogCompileTable`) for creating 32-bit tables online and compiling them with RawDog only.
+
+### The LLVM backend {#sec-rawdog-llvm}
+
+`ChmOnline01.c` builds LLVM IR for the same lookups and compiles it with MCJIT. The [LLVM backend]{.ph-term-tip data-ph-tip="llvm-jit"} lives in a separate shared library, loaded on demand by `PerfectHashLLVMLoader.c`: `PerfectHashLLVM.dll`, `libPerfectHashLLVM.so` or `libPerfectHashLLVM.dylib`. A process that never asks for LLVM never loads it.
+
+With `PhOnlineJitBackendAuto`, RawDog runs first. LLVM is tried only when RawDog returns `PH_E_NOT_IMPLEMENTED` or `PH_E_INVARIANT_CHECK_FAILED`. If the library is missing, the result is `PH_E_LLVM_BACKEND_NOT_FOUND`.
+
+| CMake option | Default | Effect |
+|---|---|---|
+| `PERFECTHASH_ENABLE_RAWDOG_JIT` | `ON` | Build RawDog. |
+| `PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS` | `ON` | Build and embed the assembly blobs. |
+| `PERFECTHASH_ENABLE_LLVM` | `ON` | Build the LLVM backend library. |
+| `PERFECTHASH_STATIC_LLVM` | `OFF` | Link LLVM statically into that library. |
+
+Set `PH_JIT_DUMP=<prefix>` in the environment to write the LLVM IR and assembly for each compile to `<prefix>.ll` and `<prefix>.s`.
+
+### CUDA PTX and source {#sec-rawdog-ptx}
+
+`PerfectHashCudaPtxEmit.c` applies the same idea to GPUs. `PhEmitCudaPtx` writes [PTX text]{.ph-term-tip data-ph-tip="ptx-emit"} for one table with its constants inlined. It makes no CUDA calls and needs no compiler, so a process without a GPU can produce PTX for another machine.
+
+The public entry point is `PhOnlineJitGetCudaPtxEx`. There is no variant without the `Ex` suffix. Release the buffer with `PhOnlineJitFreeCudaPtx`.
+
+| Emitted symbol | Purpose |
+|---|---|
+| `.func <prefix>_lookup` | Device function for one key. |
+| `.visible .entry <prefix>_index_kernel` | Kernel over an array of keys. |
+| `.visible .entry <prefix>_index_smem_kernel` | Kernel that stages the table in shared memory first. |
+
+The default prefix is `ph`. Targets from `sm_50` to `sm_121` are supported. Flags (`PH_ONLINE_JIT_CUDA_PTX_FLAG_*`) control the output: `OMIT_KERNELS`, `BAKE_DEVICE_POINTERS`, `STREAM_IO`, `CHECK_MEMBERSHIP`, `PARAMETERIZED`, `DIRECT_ONLY`. `PhOnlineJitGetCudaPtxSupportedFlags` reports which a table accepts.
+
+`PhOnlineJitGetCudaSourceEx` returns CUDA C++ source for the same table, for callers who compile with NVRTC. The [trade-off]{.ph-term-tip data-ph-tip="nvrtc-vs-ptx"} is compile time against the optimizer's freedom.
+
+### WebAssembly {#sec-rawdog-wasm}
+
+`wasm/js/rawdog-wasm-jit.mjs` is RawDog for WebAssembly, written in JavaScript. `compileRawDogWasmJit(tableDesc, memory, options)` assembles a module byte by byte: type, import, function, export and code sections. The module imports the caller's `env.memory`, so it reads the table where the core left it.
+
+| Export | Purpose |
+|---|---|
+| `lookup` | One key. |
+| `benchThroughput`, `benchLatency` | Scalar benchmark loops that run inside the module. |
+| `benchThroughputSimd128` | Four lanes with [WebAssembly SIMD]{.ph-term-tip data-ph-tip="wasm-simd128"}. Emitted for 32-bit keys when `supportsWasmSimd128()` is true. |
+
+64-bit keys are projected to 32 bits first by `emitDownsize64To32`. SIMD opcodes use the `0xfd` prefix (`OP_SIMD_PREFIX`).
+
+The solver side is `src/PerfectHashWasm/PerfectHashWasmCore.c`, a freestanding implementation described in [the runtime chapter](../nt-runtime-and-cnf/index.qmd#sec-cnf-cuda-wasm).
+
+## How to add or curate a hash function {#sec-codegen-add-hash}
+
+A hash function is defined once per execution target. Adding one touches every target. Missing a target produces a table that solves and then fails to load, compile or verify somewhere else.
+
+The set is deliberately small. Six functions are curated (`PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY`): `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX` and `MultiplyXorShiftMultiplyRX`. Only curated functions get seed normalization, SIMD hashing, JIT kernels, GPU kernels and bindings.
+
+### Registration {#sec-codegen-hash-register}
+
+| File | Change |
+|---|---|
+| `include/PerfectHash/PerfectHash.h` | Add `ENTRY(Name, NumberOfSeeds, SeedMasks)` to `PERFECT_HASH_HASH_FUNCTION_TABLE`. Append: the enum values are persisted in `.pht1` metadata. Add to the good-function table to curate it. Update `IsAndHashMaskRequired` if the function ends in its own shift. `MAX_NUMBER_OF_SEEDS` is 8. |
+| `src/PerfectHash/PerfectHashConstants.c` | The routine arrays expand from the table: `HashRoutines`, `SeededHashRoutines`, `HashExRoutines`, `SeededHashExRoutines`, `SeededHash16ExRoutines`, `HashRoutineNumberOfSeeds`, `HashRoutineSeedMasks`, and `IndexImplStringTuples` for code generation. |
+| `PerfectHashTableHash.c`, `PerfectHashTableHashEx.c`, `PerfectHashTableHash16Ex.c` | The scalar hash: the table method, the seeded form and the 16-bit form. |
+| `src/PerfectHash/PerfectHashErrors.mc` | The usage text lists hash functions. Regenerate on Windows. |
+
+### Solver {#sec-codegen-hash-solver}
+
+| File | Change |
+|---|---|
+| `GraphSolver.hpp`, `PerfectHashTableHashExCpp.hpp` | The shared host and device arithmetic. |
+| `GraphAvxHash.hpp`, `GraphAvx.cpp`, `GraphNeon.cpp` | AVX2, AVX-512 and NEON hash-all-keys routines. |
+| `Graph.c` | `PH_DECLARE_AVX_HASH_KEYS` and `PH_DISPATCH_X64_HASH_KEYS` entries, and any seed normalization rule. See [seeds](../solvers-and-locality/index.qmd#sec-solvers-seeds). |
+| `Chm01.h` | Layout helpers that switch on the function. |
+
+### Generated code {#sec-codegen-hash-generated}
+
+| File | Change |
+|---|---|
+| `src/CompiledPerfectHashTable/CompiledPerfectHashTableChm01Index<Name>And.c` | The C index routine that generated projects compile. |
+| The matching `_CSource_RawCString.h` | The same routine as a string, regenerated by `uv run ph dev raw-c-strings`. |
+| `CompiledPerfectHashTableIndexRoutines.h` | Registration. |
+| The C++ header-only, Rust, Python, CUDA and SystemVerilog writers under `Chm01FileWork*.c` | Each emits the hash expression in its own language. |
+
+### JIT, GPU and bindings {#sec-codegen-hash-targets}
+
+| Target | Files |
+|---|---|
+| RawDog | `ChmOnline01RawDogEmit.c` for all architectures. The function also needs either prebuilt blobs or an entry in `RawDogHashRequiresEmitter`. |
+| LLVM | `ChmOnline01.c`: the IR builder and `IsSupportedJitHashFunctionId`. |
+| Online API | `PH_ONLINE_JIT_HASH_FUNCTION` in `PerfectHashOnlineJit.h`, `PhMapOnlineJitHashFunction`, and `PerfectHashOnlineRawdog.h`. |
+| CUDA | `PerfectHashCuda/Graph.cu` (`EXPAND_AS_HASH_KERNEL`), `PerfectHashCudaDeviceView.cuh`, `PerfectHashOnlineJitCudaRuntime.cuh`, `PerfectHashCudaPtxEmit.c`. |
+| WebAssembly | `PerfectHashWasm.h`, `PerfectHashWasmCore.c`, and `PH_HASH_IDS` in `rawdog-wasm-jit.mjs`. |
+| Python | `python/perfecthash/hash_functions.py` (`GoodHashFunction`), `online/jit.py`, `online/rawdog_jit.py`. |
+| Rust | `rust/perfecthash-sys/src/lib.rs` and `rust/perfecthash/src/lib.rs`. |
+| UI | `ui/src/hashes.js`. |
+
+### Qualifying a candidate {#sec-codegen-hash-qualify}
+
+Measure a function before curating it. Start with its solve rate: bulk-create over `keys/` at the default table size and record attempts per table. A curated function should solve typical sets in a few attempts and should not need a larger table. Then test clustered key sets with repeated differences, such as sorted addresses. See [equal-sum 4-cycles](../solvers-and-locality/index.qmd#sec-solvers-4cycles).
+
+For latency, count the dependent-chain cycles of the scalar kernel with `llvm-mca` and measure with `perfecthash_benchmarks`. See [profiling](../debugger-walkthrough/index.qmd#sec-dbg-profiling).
+
+The last requirement is parity. Every target must return the same index for the same key and seeds. The CLI codegen tests, the online JIT tests, the WebAssembly parity check and the CUDA tests each cover one target.
+
+To retire a function, remove it from the good table first. Leave its enum value and scalar routine in place so existing `.pht1` files still load.
+
+## PhDict images {#sec-codegen-phdict}
+
+[PhDict]{.ph-term-tip data-ph-tip="phdict"} is an integer dictionary: a CompactPilot index plus the keys and row values needed to verify a hit, in one position-independent image. It is built once and then queried from a read-only mapping. The sources are `src/PhDict/PhDict.c`, `Lookup.c` and `File.c`. The C API is `include/PerfectHash/PhDict.h`, and `PhDict.hpp` adds a move-only C++17 owner.
+
+```cmake
+find_package(PerfectHash CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE PerfectHash::PhDict)
+target_compile_features(my_app PRIVATE cxx_std_17)
+```
+
+```cpp
+#include <PerfectHash/PhDict.hpp>
+
+int main()
+{
+    using perfect_hash::PhDict;
+    const uint64_t keys[] = {0, 42, UINT64_MAX};
+    const uint32_t rows[] = {12, 19, 35};
+    {
+        auto index = PhDict::Build(keys, 3, PH_DICT_LAYOUT_COMPACT12, rows);
+        index.WriteFile("items.phdict");
+    }
+
+    auto mapped = PhDict::OpenFile("items.phdict");
+    const uint64_t probes[] = {42, 7};
+    uint32_t results[2];
+    mapped.FindBatch(probes, 2, results);
+    return results[0] != 19 || results[1] != PhDict::Miss;
+}
+```
+
+Keys are distinct `uint32_t` or `uint64_t` values, and queries use the same type. A dictionary holds between 1 and `UINT32_MAX` entries. Omit rows to get zero-based input ordinals. Supplied rows may repeat. `UINT32_MAX` is reserved for a miss. Every hit requires exact key equality, including after a tag match.
+
+### API {#sec-codegen-phdict-api}
+
+| Routine | Purpose |
+|---|---|
+| `PhDictBuild32`, `PhDictBuild64` | Solve and build an owned image. |
+| `PhDictOpenBuffer` | Borrow an image in memory, aligned or not, such as an embedded blob. |
+| `PhDictOpenFile` | Map a file read-only. |
+| `PhDictWriteFile` | Write the current image to a path. |
+| `PhDictBytes` | Return the image span. |
+| `PhDictFind32`, `PhDictFind64`, `PhDictFindBatch32`, `PhDictFindBatch64` | Look up. |
+| `PhDictCompile` | Request a native batch probe from RawDog. |
+| `PhDictGetSplitView` | Expose Split sections and a CompactPilot descriptor for `perfecthash::cuda::device_view`. |
+| `PhDictClose` | Release. |
+
+### Image format {#sec-codegen-phdict-format}
+
+All integers are little endian. The image holds no pointers. New builds write version 2 for both key widths. The reader also accepts the original `PHDICT64` version 1 split format. `PhDictWriteFile` copies the current image as it is and preserves its version and layout.
+
+| Byte offset | Type | Meaning |
+|---|---|---|
+| 0 | 8 bytes | ASCII `PHDICT32` or `PHDICT64` |
+| 8 | u32 | Version |
+| 12 | u32 | Endian marker `0x01020304` |
+| 16 | u32 | Online hash ABI, 2 |
+| 20 | u32 | Count |
+| 24 | u32 | Parts |
+| 28 | u32 | Buckets per part |
+| 32 | u32 | Slots per part |
+| 36 | u32 | Remap count |
+| 40 | u64 | Global seed |
+| 48 | u64 | Total image bytes including padding |
+| 56 | u32 | Layout (version 2 only) |
+| 60 | 60 bytes | Zero (version 2 only) |
+| 120 (v2) or 56 (v1) | u64 | FNV-1a-64 over all preceding header bytes |
+
+The header is 128 bytes in version 2 and 64 bytes in version 1 (`PH_DICT_V1_SIZE`). The `u32` remaps follow it, then one [pilot byte]{.ph-term-tip data-ph-tip="pilot-byte"} per bucket with no padding between. Parts times buckets per part must be in `[1, UINT32_MAX]`. Parts times slots per part must equal count plus remap count. Each later section starts at a multiple of 64 bytes from the image base. All sections use CompactPilot slot order. The total length is rounded up to a multiple of 4,096 bytes.
+
+| ID | Layout | Verification sections | Bytes per key (32-bit / 64-bit keys) |
+|---:|---|---|---|
+| 1 | `PH_DICT_LAYOUT_SPLIT` | Keys, then `u32` rows | 8 / 12 |
+| 2 | `PH_DICT_LAYOUT_PACKED` | Key and row pairs, padded to twice the key width | 8 / 16 |
+| 3 | `PH_DICT_LAYOUT_COMPACT12` | Key and row pairs without padding | 8 / 12 |
+| 4 | `PH_DICT_LAYOUT_QUOTIENT_TAG8` | One-byte tags, then keys, then `u32` rows | 9 / 13 |
+
+Version 1 rows are ordinals below the count. A Packed pair fits in one 64-byte line on a line-aligned mapping. Compact12 saves 25% of the 64-bit Packed verification space before section padding. QuotientTag8 stores an [8-bit tag]{.ph-term-tip data-ph-tip="tag8-filter"}: the high byte of the low 64 bits of the key times `0x9E3779B97F4A7C15` (`PH_ONLINE_JIT_TAG8`). With independent uniform tags, a miss reaches the full key comparison once in 256 queries. Real rates depend on the queries.
+
+### Lifetimes and validation {#sec-codegen-phdict-lifetime}
+
+- `PhDictBytes` returns a span into an owned, borrowed or mapped image. For a borrowed buffer, keep the whole span valid and unchanged until `PhDictClose`.
+- `PhDictOpenFile` owns a read-only mapping. Never modify or truncate a mapped file in place.
+- `PhDictWriteFile` writes a sibling file and renames it over the destination. Use a parent directory you trust and can write. The rename does not guarantee durability across a crash.
+- On POSIX, an existing destination must be a regular file. A symlink or other type gives `PH_DICT_IO_ERROR`. The new file is owner-only (mode 0600, subject to umask). Change its mode afterward if others must read it.
+- On Windows, the staged file inherits permissions from the directory, and replacing a file that is open can fail.
+
+Open validates the header and the exact image size in constant time. It does not scan the payload, solve or compile. CPU probes bound remap values before they address verification data. A damaged image can still return wrong answers. Check the integrity of an image from an untrusted source yourself.
+
+Queries may run concurrently. The portable batch loop prefetches pilots and verification data 32 queries ahead. `PhDictCompile` imports the remaps and pilots, validates remap values, and asks RawDog for a deep-prefetch probe. If RawDog cannot provide one, the call fails and the portable path keeps working. A runtime error from the compiled probe retries the affected block portably. Scalar lookups always use the portable probe. Stop readers before compiling or closing.
+
+In C++, operations throw `PhDict::Error`, except that `Compile()` returns a boolean and `Find()` returns a miss for a key-width mismatch.
+
+`PhDictGetSplitView` exposes naturally aligned Split sections. To use them on a GPU, copy the table, ordered keys and rows to device memory. A CPU file mapping is not device-accessible.
+
+## SystemVerilog targets {#sec-codegen-sv}
+
+Three generators produce synthesizable lookup circuits. They differ in what they assume about the input.
+
+| Generator | Input | Membership check | Latency | Storage |
+|---|---|---|---|---|
+| Chm01 file work (`<Table>.sv`) | Any 32-bit key set | Optional (`CHECK_KEY`) | 2 to 4 cycles | Block RAM, or LUT RAM for a small Bank 1 |
+| `PerfectHashLut6` | Power-of-two count, 2 to 8,192 keys | None | 1 cycle | LUTs only |
+| `PerfectHashR11` | 1 to 32,440 keys plus an upstream hash | Yes | 12 cycles | Block RAM |
+
+### Chm01 modules {#sec-codegen-sv-chm01}
+
+`Chm01FileWorkSystemVerilogFile.c` writes `<TableName>.sv` and `Chm01FileWorkSystemVerilogTestFile.c` writes the Verilator scoreboard `<TableName>_SvTest.cpp`. Both are skipped for 64-bit keys.
+
+The two bipartite ROMs have independent address widths. FastRange maps each 32-bit hash into its own bank with the high half of a multiply by the bank size. Bank 2 starts at `Bank1Elements` in the solved array, and its first word goes to address zero of the second ROM. No padding from the first ROM enters that offset. For example, banks of 576 and 3,200 elements occupy 1,024 and 4,096 initialized ROM words. Rounding the combined 3,776 elements to 4,096 would drop 1,024 words. The module fills unused addresses with zeros. FastRange keeps the full 16-bit or 32-bit sum modulo the assignment width, while power-of-two indexing can discard bits above the index mask.
+
+#### Memory style {#sec-codegen-sv-memory}
+
+When Bank 1 is smaller than Bank 2 and has at most `LUTRAM_MAX_ELEMENTS` entries (default 1,024), the module requests [distributed storage]{.ph-term-tip data-ph-tip="systemverilog-lutram"} for it. Set the parameter to zero to request block RAM for both banks. Bank 2 and the optional key-tag ROM always request block RAM. Classic tables use one dual-port block ROM. Yosys 0.33 excludes read-only memories from its 7-series distributed RAM mappings, so the module requests `ram_style = "logic"` under `YOSYS` and `"distributed"` otherwise. Inspect the synthesized cells to see what the tool did with the hint.
+
+#### Membership checks {#sec-codegen-sv-membership}
+
+The pipeline accepts one key per clock. With `CHECK_KEY` enabled, a tag ROM holds the original keys and the module reports a miss for a nonmember. Disabling it removes the tag lookup and one cycle of latency, and every valid input then reports a hit.
+
+#### Xilinx 7-series estimates {#sec-codegen-sv-xc7}
+
+These Yosys 0.33 estimates use 1,280 distinct 32-bit keys, `MultiplyShiftRX`, one solver thread, Philox seed 12345 and the first solution. Each pair gives the checked count first and the unchecked count second. LUT totals sum `LUT1` through `LUT6`. All rows used zero `RAM32M` and `RAM64M` cells. The counts are mapped primitives before placement and routing. They give no clock frequency.
+
+To reproduce the 0.44/2.50 row, run this in an empty directory with Python 3.12, `PerfectHashCreate` and Yosys on the path:
+
+```sh
+python3 - <<'END'
+import random, struct
+from pathlib import Path
+keys = sorted(random.Random(42).sample(range(2**32), 1280))
+Path("Study.keys").write_bytes(struct.pack("<1280I", *keys))
+END
+PerfectHashCreate "$PWD/Study.keys" "$PWD" Chm01 MultiplyShiftRX And 1 \
+    --Quiet --SkipTestAfterCreate --Rng=Philox43210 --RngSeed=12345 \
+    --MaxSolveAttempts=4096 \
+    --FastRangeBank1Ratio=0.44 --FastRangeBank2Ratio=2.50
+
+top=Study_Chm01_MultiplyShiftRX_And
+yosys -p "read_verilog -sv $top/$top.sv
+          chparam -set CHECK_KEY 1 -set LUTRAM_MAX_ELEMENTS 1024 $top
+          synth_xilinx -family xc7 -top $top
+          stat
+          write_json xc7.json"
+```
+
+Change `LUTRAM_MAX_ELEMENTS` to zero for the block-only comparison or `CHECK_KEY` to zero for unchecked lookup. To compare layouts, replace both ratio flags with `--UseBipartiteGraph`, `--UseFastRange` or `--FastRangeAsymmetryPreset=L1`. Add `--DoNotTryUseHash16Impl` for 32-bit assignments. Use a fresh directory for each solve.
+
+| Layout | Bank sizes | Assigned bits to `DATA_BITS` | Bank 1 | LUTs | DSP48E1 | RAMB18E1 | RAMB36E1 |
+|---|---|---|---|---:|---:|---:|---:|
+| Bipartite `And` | 2048 + 2048 | 16 or 32 to 11 | block | 39 / 11 | 6 / 6 | 0 / 0 | 4 / 2 |
+| FastRange | 1360 + 1360 | 16 to 16 | block | 49 / 16 | 10 / 10 | 0 / 0 | 4 / 2 |
+| FastRange | 1360 + 1360 | 32 to 32 | block | 66 / 32 | 10 / 10 | 0 / 0 | 6 / 4 |
+| L1 preset | 1280 + 1408 | 16 to 16 | block | 49 / 16 | 10 / 10 | 0 / 0 | 4 / 2 |
+| L1 preset | 1280 + 1408 | 32 to 32 | block | 66 / 32 | 10 / 10 | 0 / 0 | 6 / 4 |
+| 0.44 / 2.50 | 576 + 3200 | 16 to 16 | block | 49 / 16 | 10 / 10 | 1 / 1 | 4 / 2 |
+| 0.44 / 2.50 | 576 + 3200 | 16 to 16 | LUTs | 179 / 148 | 10 / 10 | 0 / 0 | 4 / 2 |
+| 0.44 / 2.50 | 576 + 3200 | 32 to 32 | block | 66 / 32 | 10 / 10 | 0 / 0 | 7 / 5 |
+| 0.44 / 2.50 | 576 + 3200 | 32 to 32 | LUTs | 197 / 164 | 10 / 10 | 0 / 0 | 6 / 4 |
+
+At 16 bits with checking, moving the 576-word bank to LUTs saved one RAMB18E1 for 130 more LUTs. At 32 bits it saved one RAMB36E1 for 131 more LUTs. Compare styles on the same solve to isolate that trade. Changing the layout also changes address arithmetic and padding.
+
+#### Effect of a sparser graph on area {#sec-codegen-sv-sparse}
+
+Selecting a sparser graph did not save area. `--FindBestGraph --BestCoverageType=HighestNumberOfEmptyVertices` with `--FixedAttempts=256` selected the same table as the first solution for every bipartite layout above. The GraphImpl 3 CSV counter reported zero empty vertices, although counting untouched endpoints independently gave 2,209 for the 576 + 3,200 table. As a positive control, classic `--GraphImpl=1` with 32-bit assignments raised the empty count from 2,185 to 2,246 and selected attempt 55. Both checked designs used 39 LUTs, six DSP48E1, three RAMB18E1 and two RAMB36E1. Across Philox seeds 12345 to 12376, first solutions on the 16-bit asymmetric layout had 2,164 to 2,232 untouched vertices. Synthesizing the two extremes with Bank 1 in LUTs gave 183 LUTs each with checking, and 154 against 151 without.
+
+#### Comparison with the HFT example {#sec-codegen-sv-hft}
+
+`examples/hft-ticker-routing/` keeps one online solve behind a fixed five-cycle interface and supports reload over AXI4-Lite. Offline generation solves the supplied key file and embeds all ROMs in one module. A replay of that example's 10,000 equity symbols, 10,000 projection aliases and 20,000 extended-symbol misses sustained 40,000 consecutive results in simulation. The offline bipartite `And` module with `MultiplyShiftR` returned results three clocks after the input edge with checking and two without. With the same keys and hash, the 0.44/2.50 FastRange module used banks of 4,416 and 25,024 elements and took four cycles checked and three unchecked. Only the checked modules reject the misses. When you compare implementations, compare membership across them and compare each raw slot with its own software reference. Rebuild the slot-to-payload mapping if the solve or key order changes.
+
+### One-cycle known-member index (`PerfectHashLut6`) {#sec-codegen-sv-lut6}
+
+`PerfectHashLut6` (`src/PerfectHashLut6/`) builds a pure-LUT circuit that maps each of `N` known keys to a distinct slot in `0..N-1` in one register interval.
+
+::: {.callout-warning}
+## No membership test
+
+An unknown key selects some other key's slot with no indication. Use this tool only when the input stream contains known keys. If misses are possible, check membership separately or use the Chm01 module with `CHECK_KEY=1`.
+:::
+
+Build the `PerfectHashLut6` target with the full profile and `PERFECTHASH_BUILD_EXES=ON`. Generation needs no FPGA tools.
+
+```sh
+python3 - <<'PY'
+import random, struct, subprocess
+from pathlib import Path
+
+keys = random.Random(220).sample(range(1 << 32), 512)
+Path("sample.keys").write_bytes(struct.pack("<512I", *keys))
+subprocess.run(["PerfectHashLut6", "--known-members-only", "sample.keys",
+                "index.sv", "slots.txt"], check=True)
+slots = [int(line) for line in Path("slots.txt").read_text().splitlines()]
+assert sorted(slots) == list(range(len(keys)))
+PY
+```
+
+The input is a headerless array of distinct little-endian unsigned 32-bit keys in any order. The count must be a power of two from 2 to 8,192. Both output paths must be new. Line `i` of the slot file is the slot for input row `i`. Keep the two files together and rebuild the payload layout whenever the circuit changes.
+
+The generator first tries a balanced key bit, then bounded searches for LUT truth tables that halve every group sharing an output prefix. Later decisions can use earlier outputs as selectors. If the search fails, the generator compares against each group's median using LUTs. That fallback always makes progress for distinct keys and can produce a much larger and deeper circuit. The tool verifies every split and the complete permutation before writing. `--seed N` before the input path changes the search seed (default 220). `--fallback-only` skips the searches.
+
+`PerfectHashLut6Index` uses Xilinx 7-series `LUT6`, `MUXF7` and `MUXF8` primitives. Assert the synchronous active-high `reset` on a rising `clk` edge before the first request. With reset low, present `key_in` with `valid_in` high at edge *k* and sample `index_out` after edge *k+1* when `valid_out` is high. Requests are accepted every clock. The module has no tag, payload storage or backpressure.
+
+```sh
+yosys -p 'read_verilog -sv index.sv
+          synth_xilinx -family xc7 -flatten -noiopad -noclkbuf -top PerfectHashLut6Index
+          check -assert
+          stat'
+```
+
+Run the available checks with `ctest -R lut6`. Verilator 5.020 or later enables the cycle checks and Yosys enables the mapped-resource checks at configure time.
+
+### Two-lane R11 index (`PerfectHashR11`) {#sec-codegen-sv-r11}
+
+`PerfectHashR11` (`src/PerfectHashR11/`) exports a pilot-based index with a smaller logic footprint, for an FPGA design that already receives each key together with its seeded hash. It reads 1 to 32,440 distinct little-endian 32-bit keys. Zero is a valid key.
+
+```sh
+python3 -c 'import struct; open("input.keys","wb").write(struct.pack("<4I",7,0,9,42))'
+PerfectHashR11 input.keys image
+cd image
+verilator --lint-only -Wall --top-module R11 R11.sv
+```
+
+CPU construction is the default. With CUDA enabled, `--cuda` requests the GPU builder. The exporter checks the permutation on the host before writing. If CUDA is unavailable or the bounded solver fails, the command returns an error, and you can retry without `--cuda`. Different builders can assign different indices.
+
+Keep `R11.sv`, `R11Config.svh` and the four `R11*.hex` ROMs together. They are specific to this module and are not interchangeable with CompactPilot tables or with files from another export. Entry `i` of `R11Keys.hex` is the original key for payload index `i` for the first `PH_R11_COUNT` rows.
+
+#### Request interface {#sec-codegen-sv-r11-request}
+
+Assert the synchronous `Reset` for one rising edge before use. Drive `ValidIn` independently per lane. Lane zero occupies the low slice of every port. Each active lane takes a 32-bit `Keys` value and its 64-bit `Hash` on the same edge. Compute the hash upstream:
+
+```c
+uint64_t Hash = (uint64_t)Key ^ Seed;
+Hash = (Hash ^ (Hash >> 30)) * 0xbf58476d1ce4e5b9ULL;
+Hash = (Hash ^ (Hash >> 27)) * 0x94d049bb133111ebULL;
+Hash ^= Hash >> 31;
+```
+
+Use the `PH_R11_SEED` literal from the configuration. At edge N+12, `ValidOut` qualifies the 16-bit `Indexes` slice for the request at edge N. A hit returns an index in `[0, PH_R11_COUNT)`. A key mismatch returns `0xffff`. The module has no backpressure.
+
+#### Slot computation {#sec-codegen-sv-r11-slot}
+
+The bucket selects a pilot byte. The pilot addresses a 64-bit weight word and supplies a bias. Treat the weights and `Hash ^ (Hash << 32)` as unsigned bytes, low byte first, and compute the four-byte dot products `Low` and `High` on the two halves. The slot is the upper 15 bits of the low 32 bits of `(Pilot + Low + (High << 11)) * 0x9e3779b1`. A remap sends overflow slots into holes in the dense range before the key comparison.
+
+#### Storage and area {#sec-codegen-sv-r11-area}
+
+For 32,440 keys in 32,768 slots, each lane used 16,384 pilot bytes (9,012 live), 512 remap words of 15 bits, 32,768 ordered keys and 256 weight words: 1,203,712 logical ROM bits per lane including padding. Small sets still allocate the full key ROM.
+
+| Two lanes, 12 clocks | COMB | FF | DSP | EBR |
+|---|---:|---:|---:|---:|
+| CompactPilot fold with Karatsuba | 10,103 | 3,628 | 28 | 132 |
+| R11 | 5,528 | 2,588 | 28 | 132 |
+
+These are Yosys 0.33 and nextpnr-ecp5 0.6 estimates on an ECP5-85F (CABGA756, speed grade 8) with unpinned I/O. Both designs used the same keys, bucket geometry, valid signals, reset and exact comparison. With alternating run order across four matched seeds, the median paired frequency ratio was 1.005. Both passed 60 MHz on all four seeds and missed 90 MHz on all four. The comparison excludes upstream mixing, host construction and transfers.
+
+A related private target, `PerfectHashR11Cuda`, supports a known-member device lookup for exactly 32,768 distinct 64-bit keys. It has no SDK format or runtime dispatch. `tests/R11CudaTest.cu` is a working caller.

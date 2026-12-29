@@ -6,7 +6,7 @@ makes the next reader's first table easier to build. Review the whole diff,
 verify the result and tell us which platforms and tests you actually ran.
 
 Start with [AGENTS.md](AGENTS.md) for repository conventions. The
-[agent guide](https://perfecthash.trent.me/agent-guide.html) covers
+[agent guide](https://perfecthash.trent.me/api/agent-guide/) covers
 automation, and [llms.txt](https://perfecthash.trent.me/llms.txt) indexes
 the documentation for tools that can read it directly.
 
@@ -35,8 +35,8 @@ uv run ph docs check-api --strict
 
 Run the tests for the affected components. For guide changes, also run
 `uv run ph docs build` and `uv run ph docs check`. See the
-[Developer Guide](https://perfecthash.trent.me/dev/) for setup and
-[Testing and Release](https://perfecthash.trent.me/dev/testing-and-release.html)
+[Developer Guide](https://perfecthash.trent.me/developer-guide/) for setup and
+[Testing and Release](https://perfecthash.trent.me/developer-guide/testing-and-release/)
 for platform checks, test suites and the review process.
 
 ## Open a pull request

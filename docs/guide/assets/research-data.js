@@ -3697,7 +3697,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "perfecthash_links": [
         {
           "label": "Offline C/C++/Rust Codegen",
-          "href": "../offline-codegen.html"
+          "href": "../user-guide/offline-codegen/"
         }
       ],
       "summary_html": "<p>Generalized Cichelli's endpoint sum to user-selected or auto-discovered discriminative byte positions (<code>len + &sum; asso_values[key[pos_i]]</code>) and emitted self-contained C/C++ source code with an inlined string verification table, becoming the standard build-time keyword recognizer in GCC, Clang, glibc, and browser engines for small 20-to-500-keyword grammars.</p><p><strong>The catch:</strong> Non-minimal sparse tables explode to hundreds of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits/key</span> to avoid backtracking collisions and do not scale to tens of thousands or millions of binary keys.</p>",
@@ -4381,7 +4381,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "perfecthash_links": [
         {
           "label": "HPC & 3D Spatial Playbook",
-          "href": "../examples-hpc-systems.html"
+          "href": "../examples/hpc-systems/"
         }
       ],
       "summary_html": "<p>Pioneered branchless 2-texture GPU shader lookups for sparse 2D/3D surface and voxel grids: a small 3D offset table <code>&Phi;(p mod m1)</code> displaces integer coordinates into a compact hash grid <code>H[p + &Phi;]</code>, exploiting spatial coherence across adjacent pixel/voxel threads.</p>",
@@ -5184,7 +5184,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "perfecthash_links": [
         {
           "label": "Networking, IPv6 & XDP Playbook",
-          "href": "../examples-net-hft.html"
+          "href": "../examples/net-hft/"
         }
       ],
       "summary_html": "<p>Applied <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bipartite-graph\" aria-expanded=\"false\">bipartite</span> acyclic 2-graphs to FIB/SDN packet forwarding, combining the two vertex tables with bitwise <code>XOR</code> (<code>A[h1(k)] ^ B[h2(k)]</code>) instead of <code>CHM92</code>'s modular addition.</p><p>In our controlled Zen 4 comparison (<code>P4</code> benchmark, identical banks and seeds), scalar <code>+</code> and <code>^</code> tied within 0.4% to 2%, while PerfectHash's immediate-specialized <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rawdog-jit\" aria-expanded=\"false\">RawDog SIMD</span> emitter beat the runtime C++ Othello control by 1.4x to 1.9x (<code>1.05</code> vs. <code>2.04 ns/key</code> at 100K; <code>120.6</code> vs. <code>142.6 ns/step</code> 50M pointer chase).</p>",
@@ -6290,7 +6290,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "links": [
         {
           "label": "Algorithms & Table Layouts",
-          "href": "../algorithms.html",
+          "href": "../user-guide/algorithms/",
           "external": false
         }
       ],
@@ -6381,7 +6381,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "links": [
         {
           "label": "Hash Functions & Seeds Guide",
-          "href": "../hash-functions.html",
+          "href": "../user-guide/hash-functions/",
           "external": false
         }
       ],
@@ -6449,7 +6449,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "links": [
         {
           "label": "Checked Exact Membership Guide",
-          "href": "../checked-lookups.html",
+          "href": "../user-guide/checked-lookups/",
           "external": false
         }
       ],
@@ -6480,7 +6480,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "links": [
         {
           "label": "Online Runtime & JIT Guide",
-          "href": "../online-jit.html",
+          "href": "../user-guide/online-jit/",
           "external": false
         },
         {
@@ -7215,12 +7215,12 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "links": [
         {
           "label": "When & When Not to Use Guide",
-          "href": "../when-to-use.html",
+          "href": "../user-guide/when-to-use/",
           "external": false
         },
         {
           "label": "Interactive Configuration Advisor",
-          "href": "../advisor.html",
+          "href": "../advisor/",
           "external": false
         }
       ],
@@ -7268,7 +7268,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "label": "GPU Database Joins Playbook",
-          "href": "../examples-databases.html",
+          "href": "../examples/databases/",
           "external": false
         }
       ],
@@ -7473,7 +7473,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "links": [
         {
           "label": "When & When Not to Use Guide",
-          "href": "../when-to-use.html#sec-when-not-to-use",
+          "href": "../user-guide/when-to-use/#sec-when-not-to-use",
           "external": false
         },
         {

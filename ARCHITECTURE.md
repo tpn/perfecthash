@@ -37,8 +37,8 @@ Follow a creation request through [src/PerfectHash/](src/PerfectHash/).
 
 For solver changes, start with `Graph.c`, the implementations in `GraphImpl1.c`,
 `GraphImpl2.c` and `GraphImpl3.cpp`, and the locality scoring in
-`GraphCoverage.cpp`. See the [solver guide](docs/guide/dev/solvers-and-locality.qmd)
-and [CLI flags](docs/guide/api/cli-flags.qmd) for layout and key width limits.
+`GraphCoverage.cpp`. See the [solver guide](docs/guide/developer-guide/solvers-and-locality/index.qmd)
+and [CLI flags](docs/guide/api/cli-flags/index.qmd) for layout and key width limits.
 
 ## In-memory construction and lookup
 
@@ -55,7 +55,7 @@ implements table creation, compilation and lookup.
   32-bit keys or 64-bit keys that downsize to 32 bits.
 - For exact membership, use `PhOnlineJitLookupExact32` or
   `PhOnlineJitLookupExact64` with verification data, or `PhOnlineJitFind128Batch`
-  for 128-bit keys. The [online API guide](docs/guide/api/c-online-jit.qmd)
+  for 128-bit keys. The [online API guide](docs/guide/api/c-online-jit/index.qmd)
   covers buffer ownership, supported layouts and concurrent access.
 
 ## Native libraries and build

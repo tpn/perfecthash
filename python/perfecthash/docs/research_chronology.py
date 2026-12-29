@@ -393,7 +393,10 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "builds_upon": ["cichelli80"],
         "perfecthash_links": [
-            {"label": "Offline C/C++/Rust Codegen", "href": "../offline-codegen.html"},
+            {
+                "label": "Offline C/C++/Rust Codegen",
+                "href": "../user-guide/offline-codegen/",
+            },
         ],
         "summary_html": (
             "<p>Generalized Cichelli's endpoint sum to user-selected or"
@@ -1134,7 +1137,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "perfecthash_links": [
             {
                 "label": "HPC & 3D Spatial Playbook",
-                "href": "../examples-hpc-systems.html",
+                "href": "../examples/hpc-systems/",
             },
         ],
         "summary_html": (
@@ -1975,7 +1978,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "perfecthash_links": [
             {
                 "label": "Networking, IPv6 & XDP Playbook",
-                "href": "../examples-net-hft.html",
+                "href": "../examples/net-hft/",
             },
         ],
         "summary_html": (

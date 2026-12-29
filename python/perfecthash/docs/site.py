@@ -77,6 +77,17 @@ _DIAGRAM_INCLUDE_RE = re.compile(
     re.MULTILINE,
 )
 _REL_LINK_RE = re.compile(r"\]\(([\w./-]+)\.(?:qmd|html)([?#][^)]+)?\)")
+_REL_DIR_LINK_RE = re.compile(r"\]\(((?:\.\.?/)*[\w.-]+(?:/[\w.-]+)*/)([?#][^)]+)?\)")
+_REL_ASSET_LINK_RE = re.compile(
+    r"\]\(((?:\.\.?/)*[\w.-]+(?:/[\w.-]+)*\.(?:txt|json))([?#][^)]+)?\)"
+)
+
+
+def _clean_llm_url(base_url: str, rel_target: str, suffix: str) -> str:
+    resolved = urljoin(base_url + "/", rel_target + ".html")
+    if resolved.endswith("/index.html"):
+        resolved = resolved.removesuffix("index.html")
+    return f"{resolved}{suffix}"
 
 
 def _clean_qmd_for_llm(text: str, base_url: str) -> str:
@@ -91,7 +102,15 @@ def _clean_qmd_for_llm(text: str, base_url: str) -> str:
     )
     text = _QUARTO_DIV_RE.sub("", text)
     text = _REL_LINK_RE.sub(
-        lambda m: f"]({urljoin(base_url + '/', m[1] + '.html')}{m[2] or ''})",
+        lambda m: f"]({_clean_llm_url(base_url, m[1], m[2] or '')})",
+        text,
+    )
+    text = _REL_DIR_LINK_RE.sub(
+        lambda m: f"]({urljoin(base_url + '/', m[1])}{m[2] or ''})",
+        text,
+    )
+    text = _REL_ASSET_LINK_RE.sub(
+        lambda m: f"]({urljoin(base_url + '/', m[1])}{m[2] or ''})",
         text,
     )
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -101,40 +120,53 @@ def _clean_qmd_for_llm(text: str, base_url: str) -> str:
 # Preserve the original reading order and task-oriented labels.
 _CURATED_TITLES = {
     "index.qmd": "Home & Execution Model Overview",
-    "install.qmd": "Install and Build Profiles",
-    "quickstart.qmd": "Five-Minute Quickstart",
-    "advisor.qmd": "Interactive Configuration Advisor",
+    "install/index.qmd": "Install and Build Profiles",
+    "quickstart/index.qmd": "Five-Minute Quickstart",
+    "advisor/index.qmd": "Interactive Configuration Advisor",
     "benchmarks/index.qmd": "Benchmarks & SOTA Performance Explorer",
     "demo/index.qmd": (
         "Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)"
     ),
     "research/index.qmd": "Research, Lineage & Novel Contributions Hub (1960-2026)",
     "blog/index.qmd": "PerfectHash Engineering Blog",
-    "when-to-use.qmd": "When & When Not to Use PerfectHash (SOTA Wins & Alternatives)",
-    "algorithms.qmd": (
+    "user-guide/when-to-use/index.qmd": (
+        "When & When Not to Use PerfectHash (SOTA Wins & Alternatives)"
+    ),
+    "user-guide/algorithms/index.qmd": (
         "Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)"
     ),
-    "hash-functions.qmd": "Curated Hash Functions and Odd Seed Rules",
-    "key-widths.qmd": "Key Widths and Injective 64/128-bit Downsizing",
-    "checked-lookups.qmd": "Pure Perfect Hash vs. Exact Membership Verification",
-    "cache-locality.qmd": "Cache-Locality Search (--FindBestGraph)",
-    "offline-codegen.qmd": "Offline CLI and Generated C/C++17/Rust/Binary Artifacts",
-    "online-jit.qmd": "Online Runtime and RawDog / LLVM JIT (C & C++17)",
-    "python-guide.qmd": "Python CLI (ph) and Programmatic API (build_table)",
-    "cuda-gpu.qmd": "CUDA GPU Solving and Device Lookups",
-    "strings-and-prefixes.qmd": (
+    "user-guide/hash-functions/index.qmd": "Curated Hash Functions and Odd Seed Rules",
+    "user-guide/key-widths/index.qmd": "Key Widths and Injective 64/128-bit Downsizing",
+    "user-guide/checked-lookups/index.qmd": (
+        "Pure Perfect Hash vs. Exact Membership Verification"
+    ),
+    "user-guide/cache-locality/index.qmd": "Cache-Locality Search (--FindBestGraph)",
+    "user-guide/offline-codegen/index.qmd": (
+        "Offline CLI and Generated C/C++17/Rust/Binary Artifacts"
+    ),
+    "user-guide/online-jit/index.qmd": (
+        "Online Runtime and RawDog / LLVM JIT (C & C++17)"
+    ),
+    "user-guide/python-guide/index.qmd": (
+        "Python CLI (ph) and Programmatic API (build_table)"
+    ),
+    "user-guide/cuda-gpu/index.qmd": "CUDA GPU Solving and Device Lookups",
+    "user-guide/strings-and-prefixes/index.qmd": (
         "Byte Strings and Prefix Matching (PhString & PhPrefix)"
     ),
-    "playbooks.qmd": "Examples Overview & 18-Workload Matrix",
-    "examples-databases.qmd": "Examples: Databases & GPU Joins",
-    "examples-ai-llm.qmd": "Examples: LLM Tokenizers & Inference Kernels",
-    "examples-net-hft.qmd": "Examples: Networking (IPv6/XDP), HFT & FPGA RTL",
-    "examples-hpc-systems.qmd": (
+    "user-guide/scope-and-bolt/index.qmd": (
+        "Live Execution Waterfalls & Temporal Code Layout (ph scope & ph bolt)"
+    ),
+    "examples/index.qmd": "Examples Overview & 18-Workload Matrix",
+    "examples/databases/index.qmd": "Examples: Databases & GPU Joins",
+    "examples/ai-llm/index.qmd": "Examples: LLM Tokenizers & Inference Kernels",
+    "examples/net-hft/index.qmd": "Examples: Networking (IPv6/XDP), HFT & FPGA RTL",
+    "examples/hpc-systems/index.qmd": (
         "Examples: HPC Sparse/k-mers, Game Engines & Persistent Mmap"
     ),
-    "agent-guide.qmd": "Agent & Automation Integration",
-    "reference.qmd": "CLI Flag, Header, and Error Reference",
-    "glossary.qmd": "Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation",
+    "api/agent-guide/index.qmd": "Agent & Automation Integration",
+    "api/reference/index.qmd": "CLI Flag, Header, and Error Reference",
+    "glossary/index.qmd": "Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation",
 }
 
 
@@ -167,7 +199,9 @@ def _chapters() -> list[tuple[str, str, Path]]:
         source = sources[name]
         title = _CURATED_TITLES.get(name) or _chapter_title(source)
         href = Path(name).with_suffix(".html").as_posix()
-        if href.endswith("/index.html"):
+        if href == "index.html":
+            href = ""
+        elif href.endswith("/index.html"):
             href = href.removesuffix("index.html")
         chapters.append((href, title, source))
     return chapters
@@ -212,58 +246,58 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "- When & when not to use PerfectHash (SOTA wins, crossover K*, and "
             "exit-ramps for mutable sets, dense IDs, one-shot joins, IPv6 LPM, "
             "3D voxels, boolean filters): `ph advise --workload-fit ...` "
-            f"([When & When Not to Use PerfectHash]({base}/when-to-use.html))"
+            f"([When & When Not to Use PerfectHash]({base}/user-guide/when-to-use/))"
         ),
         (
             "- Ahead-of-time C/C++17/Rust/binary/RTL codegen: "
             "`PerfectHashCreate` / `ph create` "
-            f"([Offline CLI & Codegen]({base}/offline-codegen.html))"
+            f"([Offline CLI & Codegen]({base}/user-guide/offline-codegen/))"
         ),
         (
             "- Runtime in-memory x86-64/ARM64 RawDog or LLVM JIT: "
             "`PerfectHashOnlineJit.h` "
-            f"([Online Runtime & JIT]({base}/online-jit.html))"
+            f"([Online Runtime & JIT]({base}/user-guide/online-jit/))"
         ),
         (
             "- Python in-process native tables: `perfecthash.build_table()` "
-            f"([Python CLI & API]({base}/python-guide.html))"
+            f"([Python CLI & API]({base}/user-guide/python-guide/))"
         ),
         (
             "- ~2.68 bits/key minimal perfect hashing & full-entropy 64-bit keys: "
             "`CompactPilot` / `pilot_mphf` "
-            f"([Algorithms & Table Layouts]({base}/algorithms.html))"
+            f"([Algorithms & Table Layouts]({base}/user-guide/algorithms/))"
         ),
         (
             "- Smooth ~2.10N sizing without 4x power-of-two cliffs (zero-key safe): "
             "`--UseFastRange` "
-            f"([Algorithms & Table Layouts]({base}/algorithms.html))"
+            f"([Algorithms & Table Layouts]({base}/user-guide/algorithms/))"
         ),
         (
             "- Rejecting non-member queries (`UINT32_MAX` on miss): slot-ordered "
             "`OrderedKeys` & `PhOnlineJitLookupExact32/64` "
-            f"([Exact Membership]({base}/checked-lookups.html))"
+            f"([Exact Membership]({base}/user-guide/checked-lookups/))"
         ),
         (
             "- 64-bit & 128-bit UUID/IPv6/GUID projection: `PhDownsizeKeys128` "
-            f"([Key Widths & Downsizing]({base}/key-widths.html))"
+            f"([Key Widths & Downsizing]({base}/user-guide/key-widths/))"
         ),
         (
             "- Byte strings & longest-prefix BPE tokenizers: `PhString` / `PhPrefix` "
-            f"([Strings & Prefixes]({base}/strings-and-prefixes.html))"
+            f"([Strings & Prefixes]({base}/user-guide/strings-and-prefixes/))"
         ),
         (
             "- GPU solving (`Chm02`) & zero-copy CUDA device tables: "
             "`PerfectHashCudaDeviceView.cuh` "
-            f"([CUDA GPU Solving & Lookup]({base}/cuda-gpu.html))"
+            f"([CUDA GPU Solving & Lookup]({base}/user-guide/cuda-gpu/))"
         ),
         (
             "- Cache-line & GPU-sector graph search: `--FindBestGraph` "
-            f"([Cache-Locality Search]({base}/cache-locality.html))"
+            f"([Cache-Locality Search]({base}/user-guide/cache-locality/))"
         ),
         (
             "- Definitions of K* (break-even pass count), bpk, CHM peeling, "
             "CompactPilot, RawDog JIT, and SOTA baselines: "
-            f"[Glossary & Notation]({base}/glossary.html)"
+            f"[Glossary & Notation]({base}/glossary/)"
         ),
         (
             "- 1960-2026 perfect hashing & fast hash function literature, "
@@ -296,7 +330,7 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
     for p in catalog.presets:
         llms_lines.append(
             f"- `{p.id}` ({p.title}, ~{p.key_count:,} keys): {p.summary} "
-            f"[Preset link]({base}/advisor.html?preset={p.id})"
+            f"[Preset link]({base}/advisor/?preset={p.id})"
         )
 
     full_lines = [*llms_lines, "", "---", ""]
@@ -343,20 +377,41 @@ _NAV_DEMO_LINK_RE = re.compile(
 _NAV_DEMO_SELF_LINK_RE = re.compile(
     r'(<a\b[^>]*\bclass=["\'])'
     r"([^\"']*\bnav-link\b(?![^\"']*\bph-nav-live-demo\b)[^\"']*)"
-    r'(["\'][^>]*\bhref=["\'](?:\./)?index\.html["\'][^>]*>\s*'
+    r'(["\'][^>]*\bhref=["\'](?:\./(?:index\.html)?|index\.html)["\'][^>]*>\s*'
     r'<span\b[^>]*\bclass=["\']menu-text["\'][^>]*>Live Demo</span>)'
 )
+_INDEX_HTML_HREF_RE = re.compile(
+    r"""(\bhref=["'])(?!(?:[a-z][a-z0-9+.-]*:|//))"""
+    r"""([^"'?#]*?/)?index\.html([?#][^"']*)?(["'])""",
+    re.I,
+)
+_SITEMAP_INDEX_RE = re.compile(r"(?<=/)index\.html(?=</loc>)")
 _CALLOUT = '<div class="ph-agent-source-callout"'
 _EXCLUDED_CODE_VIEWER_PAGES = frozenset(
     {
         "index.html",
-        "advisor.html",
+        "advisor/index.html",
         "demo/index.html",
         "benchmarks/index.html",
         "research/index.html",
         "blog/index.html",
     }
 )
+
+
+def _clean_search_href(href: str) -> str:
+    path_part, sep, frag = href.partition("#")
+    if path_part == "index.html":
+        path_part = "./"
+    elif path_part.endswith("/index.html"):
+        path_part = path_part.removesuffix("index.html")
+    return f"{path_part}{sep}{frag}" if sep else path_part
+
+
+def _strip_index_html_href(match: re.Match[str]) -> str:
+    prefix = match.group(2) or "./"
+    suffix = match.group(3) or ""
+    return f"{match.group(1)}{prefix}{suffix}{match.group(4)}"
 
 
 def _is_guide_page(text: str, rel_html: Path) -> bool:
@@ -379,7 +434,7 @@ def _agent_callout_html(rel_posix: str, prefix: str, raw: str) -> str:
             f'<a href="{prefix}llms.txt"><code>llms.txt</code></a>, or '
             '<a href="catalog.json"><code>catalog.json</code></a>.\n'
         )
-    elif rel_posix == "advisor.html":
+    elif rel_posix == "advisor/index.html":
         body = (
             "  <strong>Agents:</strong> For a token-efficient structured version "
             "of this configuration advisor, fetch "
@@ -434,6 +489,7 @@ def _prepare_guide_html(text: str, rel_html: Path, site_url: str) -> str:
         return hdr
 
     text = _HEADER_RE.sub(_stamp_nav_demo, text, count=1)
+    text = _INDEX_HTML_HREF_RE.sub(_strip_index_html_href, text)
 
     raw = _raw_source_url(rel_html)
     base = html.escape(site_url.rstrip("/"), quote=True)
@@ -500,6 +556,8 @@ def _check_guide_html(text: str, rel_html: Path) -> None:
             raise RuntimeError(f"{rel_html} needs exactly one {rel} link.")
     if text.count(_CALLOUT) != 1:
         raise RuntimeError(f"{rel_html} needs exactly one ph-agent-source-callout.")
+    if _INDEX_HTML_HREF_RE.search(text):
+        raise RuntimeError(f"{rel_html} still contains an uncleaned index.html href.")
 
 
 def _check_search_index_and_widget(
@@ -528,7 +586,9 @@ def _check_search_index_and_widget(
         expected_chapters
         if expected_chapters is not None
         else {
-            source.relative_to(GUIDE_DIR).with_suffix(".html").as_posix()
+            _clean_search_href(
+                source.relative_to(GUIDE_DIR).with_suffix(".html").as_posix()
+            )
             for _, _, source in _chapters()
         }
     )
@@ -536,6 +596,11 @@ def _check_search_index_and_widget(
     if unindexed:
         raise RuntimeError(
             f"search.json is missing rendered guide chapters: {unindexed}"
+        )
+    uncleaned = sorted(p for p in indexed_pages if p.endswith("index.html"))
+    if uncleaned:
+        raise RuntimeError(
+            f"search.json contains uncleaned index.html hrefs: {uncleaned}"
         )
 
     for html_file in guide_pages:
@@ -580,37 +645,6 @@ def _tooltip_keys(*, benchmark: bool = False) -> set[str]:
             text = text.partition("const TERM_TOOLTIPS = {")[2].partition("\n  };")[0]
         keys.update(re.findall(r"""["']([\w.-]+)["']\s*:\s*\{""", text))
     return keys
-
-
-def _write_redirect_stub(dest: Path, target_rel: str, title: str) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    safe_target = html.escape(target_rel, quote=True)
-    safe_title = html.escape(title)
-    target_js = json.dumps(target_rel)
-    dest.write_text(
-        f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>Redirecting to {safe_title}</title>
-  <meta http-equiv="refresh" content="0; url={safe_target}" />
-  <link rel="canonical" href="{safe_target}" />
-  <script>
-    {{
-      const u = new URL({target_js}, location.href);
-      if (location.search && !u.search) u.search = location.search;
-      if (location.hash && !u.hash) u.hash = location.hash;
-      location.replace(u.href);
-    }}
-  </script>
-</head>
-<body>
-  <p>Redirecting to <a href="{safe_target}">{safe_title}</a>...</p>
-</body>
-</html>
-""",
-        encoding="utf-8",
-    )
 
 
 def _validate_safe_output_dir(output_abs: Path) -> None:
@@ -695,20 +729,26 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     (output_abs / "llms.txt").write_text(llms_txt, encoding="utf-8")
     (output_abs / "llms-full.txt").write_text(llms_full_txt, encoding="utf-8")
 
-    # Enrich Quarto search.json for /research/ and /benchmarks/ sections
+    # Enrich search.json for /research/ and /benchmarks/ with clean URLs
     search_json_path = output_abs / "search.json"
     if search_json_path.is_file():
         raw_entries = json.loads(search_json_path.read_text(encoding="utf-8"))
         if isinstance(raw_entries, list):
-            filtered_entries = [
-                entry
-                for entry in raw_entries
-                if not (
-                    isinstance(entry, dict)
-                    and str(entry.get("href", "")).split("#", 1)[0]
-                    in {"research/index.html", "benchmarks/index.html"}
-                )
-            ]
+            filtered_entries = []
+            for entry in raw_entries:
+                if not isinstance(entry, dict):
+                    continue
+                base_href = _clean_search_href(str(entry.get("href", ""))).split(
+                    "#", 1
+                )[0]
+                if base_href in {"research/", "benchmarks/"}:
+                    continue
+                cleaned = dict(entry)
+                if isinstance(cleaned.get("href"), str):
+                    cleaned["href"] = _clean_search_href(cleaned["href"])
+                if isinstance(cleaned.get("objectID"), str):
+                    cleaned["objectID"] = _clean_search_href(cleaned["objectID"])
+                filtered_entries.append(cleaned)
             filtered_entries.extend(build_research_search_entries())
             filtered_entries.extend(build_benchmarks_search_entries())
             search_json_path.write_text(
@@ -716,56 +756,37 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
                 encoding="utf-8",
             )
 
-    # GitHub Pages markers & legacy route redirects
+    # Clean trailing index.html from Quarto sitemap.xml and listings.json
+    sitemap_path = output_abs / "sitemap.xml"
+    if sitemap_path.is_file():
+        sitemap_text = sitemap_path.read_text(encoding="utf-8")
+        sitemap_clean = _SITEMAP_INDEX_RE.sub("", sitemap_text)
+        if sitemap_clean != sitemap_text:
+            sitemap_path.write_text(sitemap_clean, encoding="utf-8")
+
+    listings_path = output_abs / "listings.json"
+    if listings_path.is_file():
+        listings_raw = json.loads(listings_path.read_text(encoding="utf-8"))
+        if isinstance(listings_raw, list):
+            for entry in listings_raw:
+                if not isinstance(entry, dict):
+                    continue
+                if isinstance(entry.get("listing"), str):
+                    entry["listing"] = _clean_search_href(entry["listing"])
+                if isinstance(entry.get("items"), list):
+                    entry["items"] = [
+                        _clean_search_href(item) if isinstance(item, str) else item
+                        for item in entry["items"]
+                    ]
+            listings_path.write_text(
+                json.dumps(listings_raw, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
+    # GitHub Pages markers
     (output_abs / ".nojekyll").write_text("", encoding="utf-8")
     if cname:
         (output_abs / "CNAME").write_text(f"{cname.strip()}\n", encoding="utf-8")
-
-    _write_redirect_stub(
-        output_abs / "documentation" / "index.html",
-        "../index.html",
-        "PerfectHash User Guide",
-    )
-    _write_redirect_stub(
-        output_abs / "functions" / "index.html",
-        "../hash-functions.html",
-        "Curated Hash Functions",
-    )
-    _write_redirect_stub(
-        output_abs / "when-not-to-use.html",
-        "when-to-use.html#sec-when-not-to-use",
-        "When & When Not to Use PerfectHash",
-    )
-    _write_redirect_stub(
-        output_abs / "demo.html",
-        "demo/",
-        "Live Demo",
-    )
-    _write_redirect_stub(
-        output_abs / "benchmark.html",
-        "demo/",
-        "Live Demo",
-    )
-    _write_redirect_stub(
-        output_abs / "benchmark" / "index.html",
-        "../demo/",
-        "Live Demo",
-    )
-    _write_redirect_stub(
-        output_abs / "benchmarks.html",
-        "benchmarks/",
-        "Benchmarks & SOTA Performance Explorer",
-    )
-    _write_redirect_stub(
-        output_abs / "research.html",
-        "research/",
-        "Research, Lineage & Novel Contributions",
-    )
-    _write_redirect_stub(
-        output_abs / "blog.html",
-        "blog/",
-        "PerfectHash Engineering Blog",
-    )
 
     code_index = RepoCodeIndex(REPO_ROOT)
     for page in sorted(output_abs.rglob("*.html")):
@@ -866,9 +887,11 @@ def check_site(output_dir: Path) -> None:
         )
 
     # Validate advisor and Live Demo host mount markers
-    advisor_html = (output_abs / "advisor.html").read_text(encoding="utf-8")
+    advisor_html = (output_abs / "advisor" / "index.html").read_text(encoding="utf-8")
     if "data-ph-advisor" not in advisor_html:
-        raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
+        raise RuntimeError(
+            "advisor/index.html is missing data-ph-advisor mount container."
+        )
     demo_page_html = (output_abs / "demo" / "index.html").read_text(encoding="utf-8")
     if "data-ph-benchmark" not in demo_page_html:
         raise RuntimeError(
@@ -933,25 +956,6 @@ def check_site(output_dir: Path) -> None:
                 f"Standalone iframe exhibit {rel_ex} must not load tracker."
             )
 
-    redirect_files = {
-        (output_abs / "when-not-to-use.html").resolve(),
-        (output_abs / "demo.html").resolve(),
-        (output_abs / "benchmark.html").resolve(),
-        (output_abs / "benchmark" / "index.html").resolve(),
-        (output_abs / "benchmarks.html").resolve(),
-        (output_abs / "research.html").resolve(),
-        (output_abs / "blog.html").resolve(),
-        (output_abs / "documentation" / "index.html").resolve(),
-        (output_abs / "functions" / "index.html").resolve(),
-    }
-    for redir in sorted(redirect_files):
-        if not redir.is_file():
-            rel_redir = redir.relative_to(output_abs)
-            raise RuntimeError(f"Missing redirect stub: {rel_redir}")
-        if analytics_pattern.findall(redir.read_text(encoding="utf-8")):
-            rel_redir = redir.relative_to(output_abs)
-            raise RuntimeError(f"Redirect stub {rel_redir} must not load tracker.")
-
     # Fail on any unresolved Quarto cross-references and index HTML anchor IDs
     xref_pattern = re.compile(r"\?@(?:sec|tbl|fig|eq)-[A-Za-z0-9_-]+")
     id_pattern = re.compile(r'\bid="([^"]+)"')
@@ -974,9 +978,6 @@ def check_site(output_dir: Path) -> None:
             raise RuntimeError(
                 f"Unknown tooltip keys in {rel_html}: {sorted(missing_tips)}"
             )
-        if html_file in redirect_files:
-            link_pages.append(html_file)
-            continue
         if not _is_guide_page(text, rel_html):
             continue
         link_pages.append(html_file)
@@ -995,8 +996,14 @@ def check_site(output_dir: Path) -> None:
         sample = ", ".join(unresolved_xrefs[:10])
         raise RuntimeError(f"Unresolved Quarto cross-references: {sample}")
 
-    guide_html_pages = [p for p in link_pages if p not in redirect_files]
-    _check_search_index_and_widget(output_abs, guide_html_pages)
+    _check_search_index_and_widget(output_abs, link_pages)
+
+    # Verify sitemap.xml uses clean directory URLs
+    sitemap_path = output_abs / "sitemap.xml"
+    if sitemap_path.is_file() and _SITEMAP_INDEX_RE.search(
+        sitemap_path.read_text(encoding="utf-8")
+    ):
+        raise RuntimeError("sitemap.xml contains uncleaned index.html URLs.")
 
     # Check internal relative hrefs and #fragment targets across rendered HTML files
     href_pattern = re.compile(r'href="([^"]+)"')
@@ -1032,6 +1039,8 @@ def check_site(output_dir: Path) -> None:
             continue
         rel_path, _, frag = doc_path.partition("#")
         target = (output_abs / rel_path).resolve()
+        if target.is_dir():
+            target = (target / "index.html").resolve()
         if not target.is_file():
             broken.append(f"advisor-schema.json ({preset.get('id')}) -> {doc_path}")
         elif frag and target in html_ids and frag not in html_ids[target]:

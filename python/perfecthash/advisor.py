@@ -525,7 +525,7 @@ def advise_configuration(
 
     notes: list[AdvisorNote] = []
     rationale: list[str] = []
-    docs: list[str] = ["advisor.html"]
+    docs: list[str] = ["advisor/"]
     examples: list[str] = []
 
     if key_domain == "u128-wide" and membership == "guaranteed-member":
@@ -585,7 +585,7 @@ def advise_configuration(
         verification_id = "checked-span"
         primary_header = "PerfectHash/PhString.h"
         cmake_profile = "online-rawdog-jit"
-        docs.extend(["strings-and-prefixes.html", "playbooks.html"])
+        docs.extend(["user-guide/strings-and-prefixes/", "examples/"])
         examples.append(
             "examples/llm-tokenizer-perfecthash"
             if key_domain == "string-prefixes"
@@ -614,7 +614,7 @@ def advise_configuration(
         verification_id = "checked-keys" if checked else "unchecked-index"
         cmake_profile = "full"
         primary_header = "PerfectHash/CompiledPerfectHash.h"
-        docs.extend(["offline-codegen.html", "playbooks.html"])
+        docs.extend(["user-guide/offline-codegen/", "examples/"])
         examples.append("examples/hft-ticker-routing")
         rationale.append(
             "With fixed seeds, XorShiftMultiplyRX uses a wired right shift "
@@ -693,7 +693,7 @@ def advise_configuration(
                 runtime_id = "cuda-runtime"
                 primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
                 cmake_profile = "full"
-                docs.extend(["cuda-gpu.html", "checked-lookups.html"])
+                docs.extend(["user-guide/cuda-gpu/", "user-guide/checked-lookups/"])
                 examples.extend(
                     [
                         "examples/cpp-cuda-device-view-join-remap",
@@ -715,7 +715,7 @@ def advise_configuration(
                     else "PerfectHash/PerfectHashCudaDeviceView.cuh"
                 )
                 cmake_profile = "online-rawdog-jit"
-                docs.extend(["playbooks.html", "checked-lookups.html"])
+                docs.extend(["examples/", "user-guide/checked-lookups/"])
                 examples.append("examples/persistent-columnar-and-elf")
                 rationale.append(
                     "Writing the immutable CompactPilot descriptor + "
@@ -729,7 +729,7 @@ def advise_configuration(
                 )
                 primary_header = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh"
                 cmake_profile = "full"
-                docs.extend(["cuda-gpu.html", "algorithms.html"])
+                docs.extend(["user-guide/cuda-gpu/", "user-guide/algorithms/"])
                 examples.append("examples/cpp-console-online-cuda-nvrtc")
                 rationale.append(
                     "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots "
@@ -743,7 +743,7 @@ def advise_configuration(
                 )
                 primary_header = "PerfectHash/PerfectHashOnlineJit.h"
                 cmake_profile = "online-rawdog-jit"
-                docs.extend(["online-jit.html", "algorithms.html"])
+                docs.extend(["user-guide/online-jit/", "user-guide/algorithms/"])
                 examples.append(
                     "examples/hpc-sparse-and-kmer"
                     if effective_count >= 1_000_000
@@ -854,7 +854,7 @@ def advise_configuration(
                     _, _, primary_header = _native_c_files(hash_function)
                 else:
                     primary_header = "PerfectHash/CompiledPerfectHash.h"
-                docs.append("offline-codegen.html")
+                docs.append("user-guide/offline-codegen/")
                 examples.append(
                     "examples/networking-ipv6-xdp"
                     if key_domain == "u128-wide"
@@ -864,7 +864,7 @@ def advise_configuration(
                 runtime_id = "mmap-view"
                 cmake_profile = "full"
                 primary_header = "PerfectHash/PerfectHash.h"
-                docs.extend(["offline-codegen.html", "playbooks.html"])
+                docs.extend(["user-guide/offline-codegen/", "examples/"])
                 examples.append("examples/persistent-columnar-and-elf")
             elif is_cuda:
                 runtime_id = (
@@ -872,7 +872,7 @@ def advise_configuration(
                 )
                 cmake_profile = "full"
                 primary_header = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh"
-                docs.append("cuda-gpu.html")
+                docs.append("user-guide/cuda-gpu/")
                 examples.append("examples/cpp-console-online-cuda-nvrtc")
             elif platform == "portable":
                 runtime_id = "aot-compiled"
@@ -889,7 +889,7 @@ def advise_configuration(
                         ),
                     )
                 )
-                docs.append("online-jit.html")
+                docs.append("user-guide/online-jit/")
                 examples.append("examples/cpp-console-online-jit")
             else:
                 runtime_id = "rawdog-jit"
@@ -901,7 +901,7 @@ def advise_configuration(
                     and not use_gpu_solver
                     else "PerfectHash/PerfectHashOnlineJit.h"
                 )
-                docs.append("online-jit.html")
+                docs.append("user-guide/online-jit/")
                 examples.append(
                     "examples/sqlite-online-jit"
                     if probe_pattern == "vector-batch"
@@ -1003,7 +1003,7 @@ def advise_configuration(
                         "This objective scores software lookups only. "
                         "It does not predict FPGA block RAM timing."
                     )
-                docs.append("cache-locality.html")
+                docs.append("user-guide/cache-locality/")
 
         if (
             fast_range
@@ -1133,14 +1133,14 @@ def advise_configuration(
                 )
 
     if host_language == "python":
-        docs.append("python-guide.html")
-    if checked and "checked-lookups.html" not in docs:
-        docs.append("checked-lookups.html")
+        docs.append("user-guide/python-guide/")
+    if checked and "user-guide/checked-lookups/" not in docs:
+        docs.append("user-guide/checked-lookups/")
     if (
         key_domain in {"u64-sparse", "u64-dense", "u128-wide"}
-        and "key-widths.html" not in docs
+        and "user-guide/key-widths/" not in docs
     ):
-        docs.append("key-widths.html")
+        docs.append("user-guide/key-widths/")
     if selected_preset is not None:
         if selected_preset.doc_path not in docs:
             docs.insert(0, selected_preset.doc_path)
@@ -1170,7 +1170,7 @@ def advise_configuration(
                 ),
             ),
         )
-        docs.insert(0, "when-to-use.html")
+        docs.insert(0, "user-guide/when-to-use/")
     else:
         if is_cuda and lifecycle != "persistent-mmap":
             rule = catalog.caution_rules.get("gpu-amortization")
@@ -1192,7 +1192,7 @@ def advise_configuration(
                 better_alternatives.append(rule)
         if better_alternatives:
             fit_verdict = "caution"
-            docs.append("when-to-use.html")
+            docs.append("user-guide/when-to-use/")
 
     docs = list(dict.fromkeys(docs))
     examples = list(dict.fromkeys(examples))

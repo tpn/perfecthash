@@ -1,0 +1,295 @@
+# Developer Guide: Architecture and an End-to-End Table Build {#sec-dev-guide}
+
+PerfectHash turns a fixed set of integer keys into a lookup function with no collisions. The [Chm01]{.ph-term-tip data-ph-tip="chm01"} solver hashes each key to two vertices of a random graph, checks that the graph is [acyclic]{.ph-term-tip data-ph-tip="acyclic"}, and assigns one integer per vertex so that the two integers for a key add up to that key's index. A lookup is two multiplies, two table reads and one add.
+
+The implementation calls one seed draw plus one graph build an *attempt*. A *graph* is the per-worker scratch object that runs attempts. `Assigned` is the solved array of per-vertex integers, and it is the only table data a lookup reads. *File work* is the pipeline that writes a solved table as source code and binary files. *RawDog* is the in-memory code generator that writes a lookup routine with the table's constants baked in.
+
+This guide is for contributors. The [user guide](../user-guide/when-to-use/index.qmd) covers when to use the library, and the [algorithms chapter](../user-guide/algorithms/index.qmd) covers the theory. Here the HologramWorld key set shows how a build moves through the source and where to look when changing it.
+
+| Chapter | Read it when you are changing |
+|---|---|
+| [Cutler Normal Form and the NT runtime](nt-runtime-and-cnf/index.qmd) | Any C source. Coding style, the component model, the portability layer and error codes. |
+| [Solvers, seeds and locality](solvers-and-locality/index.qmd) | Graph implementations, seed rules, bank sizing, best-graph scoring, CompactPilot. |
+| [Codegen, file work and RawDog](codegen-and-rawdog/index.qmd) | Generated outputs, the JIT, hash function registration, PhDict, SystemVerilog. |
+| [CUDA internals](cuda-internals/index.qmd) | The `Chm02` GPU solver, GPU CompactPilot, device lookups, decompression. |
+| [Windows ETW tracing](windows-etw/index.qmd) | Solver events, capture recipes and trace analysis. |
+| [Debugger and profiling walkthrough](debugger-walkthrough/index.qmd) | A guided session through one build under a debugger, then hardware counters. |
+| [Devtools, testing and releases](testing-and-release/index.qmd) | `ph dev`, `ph docs`, the test matrix, reviews, packaging and release cutting. |
+
+## Following a 32-bit key set from `.keys` to a sub-nanosecond lookup {#sec-dev-trace}
+
+`keys/HologramWorld-31016.keys` holds 31,016 sorted 32-bit keys as a headerless little-endian array. The two commands below build the same kind of table by two routes.
+
+::: {.panel-tabset}
+
+## CLI
+
+```sh
+mkdir -p out
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+    Chm01 MultiplyShiftR And 0 --UseFastRange
+```
+
+The positional arguments are the key file, the output directory, the algorithm, the hash function, the mask function and the maximum concurrency. `0` uses every processor. The command writes a generated project under `out/` and appends a row to a CSV file.
+
+## C
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+PH_ONLINE_JIT_CONTEXT *Context;
+PH_ONLINE_JIT_TABLE *Table;
+uint32_t Indexes[4];
+
+PhOnlineJitOpen(&Context);
+PhOnlineJitCreateTable32(Context,
+                         PhOnlineJitHashMultiplyShiftR,
+                         Keys,
+                         NumberOfKeys,
+                         &Table);
+PhOnlineJitCompileTable(Context,
+                        Table,
+                        PhOnlineJitBackendAuto,
+                        16,
+                        PhOnlineJitMaxIsaAuto);
+PhOnlineJitIndex32Batch(Table, Keys, 4, Indexes);
+PhOnlineJitClose(Context);
+```
+
+Error checks are omitted. See the [C OnlineJit API](../api/c-online-jit/index.qmd) for the full contracts. Nothing is written to disk.
+
+:::
+
+Both routes share every step up to verification. They differ in what happens to the solved table.
+
+### 1. Entry and the component bootstrap {#sec-dev-trace-entry}
+
+`src/PerfectHashCreateExe/PerfectHashCreateExe.c` defines `mainCRTStartup` for Windows and `main` elsewhere. It calls `PerfectHashBootstrap` to load the library and obtain a class factory, then creates one `PERFECT_HASH_CONTEXT`. It then calls `Context->Vtbl->TableCreateArgvW` (Windows) or `TableCreateArgvA`.
+
+`PerfectHashContextTableCreateArgvW` in `PerfectHashContextTableCreate.c` parses the command line. `PerfectHashContextExtractTableCreateArgsFromArgvW` handles the positional arguments, and `ExtractArg.c` matches each `--Flag` and `--Parameter=Value`. Control then reaches `PerfectHashContextTableCreate`, which owns the rest of the run.
+
+Every object here is a [COM-style component]{.ph-term-tip data-ph-tip="com-vtbl"}: a struct whose first field is a `Vtbl` pointer. The [runtime chapter](nt-runtime-and-cnf/index.qmd#sec-cnf-components) explains the pattern.
+
+### 2. Load keys and gather statistics {#sec-dev-trace-keys}
+
+`PerfectHashContextTableCreate` creates a `PERFECT_HASH_KEYS` instance and calls `Keys->Vtbl->Load`, which is `PerfectHashKeysLoad` in `PerfectHashKeysLoad.c`.
+
+The loader memory-maps the file through a `PERFECT_HASH_FILE` component. `DecodeKeysFile` accepts the binary array, and `ParseTextKeys` accepts a text file of decimal or hexadecimal values.
+
+`PerfectHashKeysLoadStats32` then makes one pass over the keys. It rejects duplicates with `PH_E_DUPLICATE_KEYS_DETECTED` and fills `Keys->Stats`:
+
+- `MinValue` and `MaxValue`.
+- `KeysBitmap.Bitmap`: the OR of every key, with its leading zeros, trailing zeros and population count.
+- `BitCount[]` and `PopCount[]` histograms.
+- Whether zero is a key, and whether the keys form one contiguous range.
+
+For this file the keys are already sorted, so the loader takes the batched sorted path and reads the minimum and maximum from the ends of the array.
+
+64-bit keys go through `PerfectHashKeysLoadStats64` instead. When the bits that differ across the set fit in 32, it computes a projection mask, extracts those bits from every key with `PhDownsizeKeys64To32`, and stores the mask in `Keys->DownsizeBitmap`. The solver then sees 32-bit keys. `Downsize64.h` dispatches the extraction to BMI2 `PEXT`, SVE2 `BEXT` or portable C. The [key widths chapter](../user-guide/key-widths/index.qmd) covers the [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"} rules. A 32-bit key set such as this one skips the step.
+
+### 3. Create the table and choose a creation routine {#sec-dev-trace-create}
+
+`PerfectHashContextTableCreate` creates a `PERFECT_HASH_TABLE` and calls `Table->Vtbl->Create`, which is `PerfectHashTableCreate` in `PerfectHashTableCreate.c`.
+
+That routine validates the flag combination in `PerfectHashTableValidateCreateParameters`, applies defaults (graph implementation 3, the first-graph-wins stopping rule), and dispatches on the algorithm:
+
+```c
+Result = CreationRoutines[AlgorithmId](Table);
+```
+
+`CreationRoutines` in `PerfectHashConstants.c` is generated from `PERFECT_HASH_ALGORITHM_TABLE_ENTRY`. For `Chm01` the entry is `CreatePerfectHashTableImplChm01`. Windows compiles the version in `Chm01.c`. Linux and macOS compile the version in `Chm01Compat.c`. Both follow the same steps and share `Chm01Shared.c`.
+
+### 4. Size the graph {#sec-dev-trace-size}
+
+`PrepareGraphInfoChm01` in `Chm01Shared.c` fills a `GRAPH_INFO` structure: the number of vertices, the hash and index masks, and every allocation size a graph needs.
+
+With `--UseFastRange` the vertices split into two banks of about $1.05N$ entries each, and [FastRange]{.ph-term-tip data-ph-tip="fastrange"} maps a 32-bit hash into a bank with the high half of a multiply. `PhChm01InitializeFastRangeBanks` computes the bank sizes. For 31,016 keys the total is 65,152 vertices.
+
+The same routine decides the element width. The 16-bit solver applies with graph implementation 3 when the graph has at most 65,536 vertices and the set has at most 32,767 keys. This table qualifies, so the solver uses the 16-bit graph routines and the saved table stores `USHORT` values. `--DoNotTryUseHash16Impl` forces 32-bit entries.
+
+### 5. Start the solver workers {#sec-dev-trace-workers}
+
+`CreatePerfectHashTableImplChm01` creates one `GRAPH` component per worker with `Table->Vtbl->CreateInstance(..., &IID_PERFECT_HASH_GRAPH, ...)`. In a best-graph search it creates one more as the spare. Each graph gets the shared `GRAPH_INFO` through `Graph->Vtbl->SetInfo`, and each non-spare graph's `ListEntry` goes on the context's main work list.
+
+The two platforms then release the workers differently.
+
+On Windows, the context owns a native thread pool. `GetMainThreadpoolConcurrency` returns `MaximumConcurrency + 2`, and that value sets the pool's thread limits. The extra two threads serve the solve-timeout timer and the console callback, which would otherwise never run while every pool thread is solving. The creation routine calls `SubmitThreadpoolWork(Context->MainWork)` once per graph. Each submission runs `MainWorkCallback` in `PerfectHashContext.c`, which removes one entry from the guarded main work list and calls the registered `Context->MainWorkCallback`. For this algorithm that is `ProcessGraphCallbackChm01`.
+
+On Linux and macOS, `Chm01Compat.c` creates a `bsthreadpool` pool with `ThreadpoolInit(Concurrency)` and queues one `GraphCallbackChm01Compat` task per graph with `ThreadpoolTryAddWork`.
+
+Both callbacks recover the graph with `CONTAINING_RECORD(ListEntry, GRAPH, ListEntry)` and call `Graph->Vtbl->EnterSolvingLoop`.
+
+### 6. One attempt {#sec-dev-trace-attempt}
+
+`GraphEnterSolvingLoop` in `Graph.c` loads the graph info once, which allocates the graph's arrays, and then loops while `GraphShouldWeContinueTryingToSolve` holds:
+
+```c
+Result = Graph->Vtbl->Reset(Graph);
+Result = Graph->Vtbl->LoadNewSeeds(Graph);
+Result = Graph->Vtbl->Solve(Graph, &NewGraph);
+```
+
+`GraphLoadNewSeeds` draws random seed words and normalizes them. The [solver chapter](solvers-and-locality/index.qmd#sec-solvers-seeds) covers the rules.
+
+`GraphSolve` runs the attempt in three calls through the graph's vtbl:
+
+| Call | Routine for this table | What it does |
+|---|---|---|
+| `AddKeys` | `GraphHashKeysThenAdd16` | Hashes every key to a vertex pair, then adds each edge. Two keys that hash to the same pair end the attempt. |
+| `IsAcyclic` | `GraphIsAcyclic16` | Peels degree-one vertices until no edge remains or no degree-one vertex is left. |
+| `Assign` | `GraphAssign16` | Walks the peel order in reverse and writes one `Assigned` value per vertex. |
+
+For tables too large for 16-bit entries the routines are `GraphHashKeysThenAdd3`, `GraphIsAcyclic3` and `GraphAssign3`. All six are thin wrappers in `GraphImpl3.cpp` over three templates: `GraphPeel`, `GraphIsAcyclicImpl` and `GraphAssignImpl`.
+
+[Graph implementation 3]{.ph-term-tip data-ph-tip="graphimpl3"} keeps one small record per vertex: its degree and the XOR of the IDs of its incident edges. When a vertex has degree one, that XOR *is* the remaining edge. `GraphPeel` takes such a vertex, records the edge in the `Order` array, and removes the edge from the vertex at its other end with one decrement and one XOR. If that neighbor now has degree one, the loop continues with it directly. The graph is acyclic exactly when every edge was recorded.
+
+`GraphAssignLoop` then visits the recorded edges in reverse. Each edge has one endpoint that no later edge touches. The loop sets that endpoint's value so that the two endpoints sum to the edge's key index, modulo the table size.
+
+Failed attempts are normal. A random graph of this size is acyclic only some of the time, and clustered keys lower the odds further. A failed attempt returns a success-class status such as `PH_S_GRAPH_NOT_SOLVED`, the loop draws new seeds, and no error is raised.
+
+### 7. Register the solution and stop {#sec-dev-trace-register}
+
+In first-graph-wins mode the first worker to finish assignment sets the stop flag and pushes its graph on the finished list. Other workers see the flag at their next loop check and return. When the last worker leaves its loop, the callback signals `Context->SucceededEvent` if any graph finished and `Context->FailedEvent` otherwise.
+
+In a [best-graph search]{.ph-term-tip data-ph-tip="find-best-graph"} the worker calls `Graph->Vtbl->RegisterSolved` instead. `GraphRegisterSolved` in `GraphCoverage.cpp` scores the graph, compares it to the current best under a critical section, and swaps in the spare graph when the new one wins. The search ends on its attempt, solution or time budget.
+
+The main thread has been blocked in `WaitForMultipleObjects` on five events: succeeded, completed, shutdown, failed and low memory. It wakes, takes the winning graph, and calls `Graph->Vtbl->Verify`. `GraphVerify` recomputes every key's index from the finished `Assigned` array and sets one bit per index in a bitmap. A bit that is already set is a collision. The table passes when no collision occurred and the number of set bits equals the number of keys.
+
+### 8a. Offline: save the generated files {#sec-dev-trace-filework}
+
+When file I/O is enabled, the creation routine uses a second pool for [file work]{.ph-term-tip data-ph-tip="file-work-table"}. It submits a *prepare* item for every output file before the solver starts, so directories, file handles and mappings are ready while solving runs. After a graph wins it submits a *save* item for every file, verifies the table on the main thread while those run, waits for all save events, and then submits *close* items.
+
+`FileWorkCallbackChm01` in `Chm01FileWork.c` handles every item. It looks up the routine for the item's `FILE_WORK_ID` in a callback table and calls, for example, `SaveCHeaderFileChm01` or `SaveTableFileChm01`. One X-macro, `VERB_FILE_WORK_TABLE` in `PerfectHashFileWork.h`, defines every file, its extension and its stage functions.
+
+The save stage writes the `Assigned` array to a `.pht1` file and the table's metadata to its `:Info` stream as a `TABLE_INFO_ON_DISK` structure. It also writes C, C++, Rust, Python, CUDA and SystemVerilog sources, and project files for CMake, Make and Visual Studio. The [codegen chapter](codegen-and-rawdog/index.qmd#sec-codegen-filework) lists them.
+
+`PerfectHashContextTableCreate` then runs `Table->Vtbl->Test` unless `--SkipTestAfterCreate` is set, optionally compiles the generated project, and writes the CSV row.
+
+### 8b. Online: emit machine code {#sec-dev-trace-jit}
+
+`PhOnlineJitCreateTable32` reaches the same `PerfectHashTableCreate` through `PerfectHashOnlineCreateTableFromKeysWithConcurrency`, which sets `TableCreateFlags.NoFileIo` and loads keys with `PerfectHashKeysLoadFromArray`. No file work runs. The solved `Assigned` array stays in memory.
+
+`PhOnlineJitCompileTable` then builds the lookup routine:
+
+1. `PhOnlineJitCompileTableEx` tries the [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"} backend first and LLVM second.
+2. `PerfectHashOnlineCompileTable` calls `Table->Vtbl->Compile`, which reaches `PerfectHashTableCompileJitRawDog` in `ChmOnline01RawDog.c`.
+3. `RawDogBuildEmitSpecFromTable` copies the table's constants into a `RAWDOG_EMIT_SPEC`: the seeds, the shift counts from the bytes of `Seed3`, the masks or bank sizes, and the address of `Assigned`.
+4. `RawDogEmitScalarIndex32` in `ChmOnline01RawDogEmit.c` writes the instruction bytes for one lookup. `RawDogEmitIndex32BatchEx` writes a loop over an array of keys. Vector kernels come from the same emitter or from prebuilt assembly templates.
+5. `RawDogFinalizeExecutableCode` copies the bytes into fresh pages, switches the pages from read-write to read-execute, and flushes the instruction cache.
+
+The emitted routine has no table lookups for its own parameters. Each seed is an immediate operand of a multiply. Each shift count is an immediate. The table base is a 64-bit immediate loaded into a register.
+
+`PhOnlineJitIndex32Batch` calls the emitted batch function through `Table->Jit->Index32BatchFunction`. With the prefetch flag set it runs the portable 32-key-ahead prefetch loop instead. [Measured throughput](../user-guide/when-to-use/index.qmd) for L1 to L3 resident tables is below one nanosecond per key.
+
+The index is [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. A key outside the build set returns some in-range value. Use the exact-lookup entry points when queries can miss.
+
+## Phases and handoffs {#sec-dev-phases}
+
+Read each figure from top to bottom. The phase map shows the shared key-loading and solving stages and the two places where routes split: CPU (`Chm01`) versus GPU (`Chm02`) during solving, and memory-mapped file output versus in-memory JIT compilation once `GraphVerify` succeeds.
+
+{{< include ../assets/diagrams/_dev-phases.qmd >}}
+
+Select an execution route below to trace the actor handoffs across thread pools, memory-mapped file workers, RawDog JIT emission, and CUDA device kernels.
+
+::: {.panel-tabset}
+
+## Offline CLI
+
+The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search.
+
+{{< include ../assets/diagrams/_dev-swimlane-offline.qmd >}}
+
+## Online JIT
+
+The online route has no file pool. The caller decides when to compile, and machine-code emission runs directly on the caller's thread.
+
+{{< include ../assets/diagrams/_dev-swimlane-online.qmd >}}
+
+## Chm02 CUDA
+
+The CUDA route replaces the CPU solver workers. `CreatePerfectHashTableImplChm02` creates one solve context per GPU worker, and `SolveChm02Graph` runs hashing, peeling, assignment and verification as device kernels. `MaterializeChm02Winner` copies the winning arrays back to the host. From there the table goes through the same file work or the same JIT compile. For device-side lookups, the online API can instead return [PTX]{.ph-term-tip data-ph-tip="ptx-emit"} or CUDA C++ source for the solved table. See [CUDA internals](cuda-internals/index.qmd).
+
+{{< include ../assets/diagrams/_dev-swimlane-cuda.qmd >}}
+
+:::
+
+### What to inspect at each boundary {#sec-dev-boundaries}
+
+| Object | Defined in | What it tells you |
+|---|---|---|
+| `PERFECT_HASH_KEYS` | `PerfectHashKeys.h` | Key array address and width, `Stats`, `DownsizeBitmap`, load flags. |
+| `GRAPH_INFO` | `Graph.h` | Vertex and edge counts, masks, and every allocation size. Shared by all graphs of one table. |
+| `GRAPH` | `Graph.h` | One worker's state: `Seeds`, `Attempt`, `Order`, `Assigned` or `Assigned16`, the vertex arrays, and its coverage record. |
+| `PERFECT_HASH_CONTEXT` | `PerfectHashContext.h` | Thread pools, work lists, events, attempt counters, best-graph state. |
+| `TABLE_INFO_ON_DISK` | `PerfectHashPrivate.h` | The solved table's identity: algorithm, hash and mask IDs, key width, element counts, masks, seeds, attempt counts and timings. |
+| `PERFECT_HASH_TABLE_JIT` | `PerfectHashTable.h` | Pointers to the emitted scalar, vector and batch functions, and which backend produced them. |
+
+## Finding the implementation {#sec-dev-source-map}
+
+Paths are relative to the repository root. The first table maps directories. The second maps responsibilities inside `src/PerfectHash/`.
+
+| Directory | Responsibility | Start with |
+|---|---|---|
+| `include/PerfectHash/` | Public headers. | `PerfectHash.h` (core COM-style API), `PerfectHashOnlineJit.h` (C online API), `PerfectHashCompat.h` (non-Windows types), `PhDict.h`, `PerfectHashCudaDeviceView.cuh`, `PerfectHashOnlineJitCudaRuntime.cuh`, `PerfectHashWasm.h`. |
+| `src/PerfectHash/` | The core library: keys, solvers, file work, JIT, runtime. | See the next table. |
+| `src/PerfectHashCuda/` | CUDA kernels and GPU builders. | `Graph.cu` (Chm02 kernels), `Coverage.cuh` (locality scoring), `PilotMphfCuda.cu` (GPU CompactPilot), `Decompression.cu`. |
+| `src/CompiledPerfectHashTable/` | The C templates that generated projects compile. | `CompiledPerfectHashTableChm01Index<Hash>And.c` (one index routine per hash), `CompiledPerfectHashTableRoutines.c`, the benchmark and test templates. |
+| `src/PerfectHashWasm/` | The freestanding WebAssembly core. | `PerfectHashWasmCore.c`. |
+| `src/FunctionHook/` | The optional `_penter` function-entry hook for instrumented Windows builds. | `_penter_x64.asm`, `FunctionHook.c`. |
+| `src/PerfectHashCreateExe/`, `src/PerfectHashBulkCreateExe/` | The two CLI executables. | `PerfectHashCreateExe.c`. |
+| `src/PhDict/`, `src/PhString/` | The persistent integer dictionary and the string front end. | `PhDict.c`, `Lookup.c`, `File.c`, `PhString.cpp`. |
+| `src/PerfectHashLut6/`, `src/PerfectHashR11/` | Standalone FPGA index generators. | `Main.cpp` in each. |
+| `python/perfecthash/` | The `ph` CLI and the `ctypes` bindings. | `cli.py` (command tree), `c_argv.py` (CLI to native argv), `table.py` and `online/` (bindings), `discovery.py` (finding native binaries), `dev/` and `docs/` (developer tools). |
+| `wasm/js/` | The browser SDK and WebAssembly JIT. | `perfecthash-wasm.mjs`, `rawdog-wasm-jit.mjs`, `benchmark-worker.mjs`. |
+| `rust/` | The Rust crates. | `perfecthash-sys/` (FFI and vendored native build), `perfecthash/src/lib.rs` (safe wrappers), `scripts/stage-vendor.py`. |
+| `tests/` | CTest suites, GoogleTest sources, CLI check scripts, the benchmark executable. | `CMakeLists.txt`, `run_cli_codegen_test.cmake`, `PerfectHashBenchmarks.cpp`. |
+| `examples/` | Complete consumer programs. | `cpp-console-online-rawdog-jit/`, `cmake-fetchcontent-consumer/`. |
+| `docs/guide/` | This site's Quarto sources. | `_quarto.yml`. |
+
+| Responsibility in `src/PerfectHash/` | Files to edit |
+|---|---|
+| Command-line parsing | `ExtractArg.c`, `PerfectHashContextTableCreate.c`, `PerfectHashContextBulkCreate.c`. Update the help in `PerfectHashErrors.mc`. |
+| Key loading, statistics, downsizing | `PerfectHashKeysLoad.c`, `PerfectHashKeys.c`, `Downsize64.c`, `Downsize64Sve2.c`, `Downsize128.c`. |
+| Table lifecycle and parameter validation | `PerfectHashTableCreate.c`, `PerfectHashTableLoad.c`, `PerfectHashTableTest.c`, `PerfectHashTable.h`. |
+| Chm01 driver | `Chm01.c` (Windows), `Chm01Compat.c` (Linux, macOS), `Chm01Shared.c`, `Chm01.h` (bank sizing). |
+| Chm02 driver | `Chm02.c`, `Chm02Compat.c`, `Chm02Shared.c`, `GraphCu.c`, `PerfectHashCu.c`, `Cu.c`. |
+| Solving loop, seeds, vtbl routing | `Graph.c`, `Graph.h`. |
+| Graph implementations | `GraphImpl1.c`, `GraphImpl2.c`, `GraphImpl3.cpp`. |
+| Vectorized key hashing | `GraphAvx.cpp`, `GraphAvxHash.hpp`, `GraphNeon.cpp`. |
+| Best-graph scoring and tuning | `GraphCoverage.cpp`, `GraphKeyDelta.h`, `GraphTune.h`. |
+| CompactPilot | `PilotMphf.cpp`, `PilotMphf.h`, `PilotMphfHash.h`. |
+| Hash functions | `PerfectHashTableHashEx.c`, `PerfectHashTableHash16Ex.c`, `PerfectHashTableHashExCpp.hpp`, plus the table in `include/PerfectHash/PerfectHash.h`. |
+| Generated outputs | `PerfectHashFileWork.h`, `Chm01FileWork.c`, one `Chm01FileWork<Name>.c` per output. |
+| Online API | `PerfectHashOnlineJit.c`, `PerfectHashOnlineCreate.c`, `PerfectHashOnlineCompile.c`. |
+| RawDog JIT | `ChmOnline01RawDog.c`, `ChmOnline01RawDogEmit.c`, the `PerfectHashJitIndex*` assembly templates. |
+| LLVM JIT | `ChmOnline01.c`, `PerfectHashLLVMLoader.c`. |
+| PTX and CUDA source emission | `PerfectHashCudaPtxEmit.c`, `PerfectHashCudaSourceEmit.h`. |
+| Components, memory, files, paths | `Component.c`, `PerfectHashAllocator.c`, `PerfectHashFile.c`, `PerfectHashPath.c`, `PerfectHashDirectory.c`, `GuardedList.c`. |
+| Runtime library | `Rtl.c`, `RtlMemory.c`, `RtlLargePages.c`, `RtlRandom.c`, `RtlOutput.c`. |
+| Portability layer | `PerfectHashCompat.c`, `bsthreadpool.cpp`, and `include/PerfectHash/PerfectHashCompat.h`. |
+| Status codes and messages | `PerfectHashErrors.mc`, `PerfectHashErrorHandling.c`. |
+| ETW events | `PerfectHashEvents.man`, `PerfectHashEventsPrivate.h`. |
+| Random number generators | `Rng.c`, `RngPhilox4x32.c`. |
+
+## Working on a change {#sec-dev-working}
+
+Start from the smallest command that exercises the path. For a solver change that is one `PerfectHashCreate` run on the HologramWorld keys with `--NoFileIo`. For a generated-output change it is the same run with file I/O and a build of the output directory. For a JIT change it is one of the online examples.
+
+Check which platform file you are in before editing a driver. `Chm01.c` and `Chm01Compat.c` are separate copies, as are `Chm02.c` and `Chm02Compat.c`. A fix in one usually belongs in the other. Shared logic goes in `Chm01Shared.c` or `Chm02Shared.c`.
+
+Keep the public header, the Windows `.def` export list, the CMake source list and the Visual Studio project in step when you add a function or a file.
+
+Follow [Cutler Normal Form](nt-runtime-and-cnf/index.qmd) in C, C++ and CUDA sources. Install the local Git hook once with `uv run ph dev install-hooks`, and run `uv run ph dev lint` (or `uv run ph dev lint --fix`) to check macro alignment, `*_RawCString.h` template parity and Python/JS/Rust formatting.
+
+Then run the checks in [testing and releases](testing-and-release/index.qmd#sec-testing-matrix) that cover what you changed.
+
+## Keeping documentation in step {#sec-dev-docs-sync}
+
+Update the guide in the same change as the code.
+
+- Each contract is stated once, in the routine's `/*++ ... --*/` block and its SAL annotations. API chapters under `docs/guide/api/` restate it for callers. `ph docs check-api` reports public names that no API chapter mentions.
+- Keep the [CLI flags guide](../api/cli-flags/index.qmd) in sync with the usage messages in `PerfectHashErrors.mc`. The `perfecthash.cli.usage` test runs `PerfectHashCreate` without arguments. It checks the exit code and compares the embedded help, when available, with the message catalog.
+- A diagram in this guide names real functions. A rename needs a matching update in `python/perfecthash/docs/diagrams.py` followed by `uv run ph docs sync`.
+- Run `ph docs check` after rendering. It verifies links, anchors and tooltip keys.
+
+The eleven older notes under `docs/*.md` now point here. Their content lives in these chapters.

@@ -1,0 +1,871 @@
+---
+pagetitle: "Frequently Asked Questions"
+toc-location: left
+---
+
+:::::: {data-ph-filter-root="faqs"}
+
+# Frequently Asked Questions {#sec-faqs}
+
+Short answers to the questions PerfectHash users and contributors ask most, plus the quirks that surprise people who read the source. Each answer opens with a verdict, then gives the mechanism, the constants and a link to the full chapter. Every question has a permanent anchor. A filtered view is shareable too: `/faqs/?group=memory&q=dtlb` reopens with the same filter.
+
+Terms with a dotted underline have hover definitions. The [Glossary](../glossary/index.qmd) covers the rest.
+
+```{=html}
+<div class="ph-filter-bar" role="search" aria-label="Filter questions">
+  <input type="search" data-ph-filter-query placeholder="Filter questions, for example: zero key, rotr32, HRESULT, V-Cache" aria-label="Filter questions by text" autocomplete="off" spellcheck="false">
+  <button type="button" data-ph-filter-btn="group" data-ph-filter-val="all">All</button>
+  <button type="button" data-ph-filter-btn="group" data-ph-filter-val="solver">Solver</button>
+  <button type="button" data-ph-filter-btn="group" data-ph-filter-val="memory">Memory &amp; files</button>
+  <button type="button" data-ph-filter-btn="group" data-ph-filter-val="errors">Errors &amp; lore</button>
+  <button type="button" data-ph-filter-btn="group" data-ph-filter-val="runtime">Concurrency &amp; bindings</button>
+  <button type="button" data-ph-filter-btn="group" data-ph-filter-val="targets">CUDA, WASM &amp; hardware</button>
+  <span data-ph-filter-count aria-live="polite"></span>
+</div>
+```
+
+## Solver & Algorithm Quirks {#sec-faqs-solver}
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="graph implementation nbperf xor trick peeling GraphImpl1 GraphImpl2 GraphImpl3 history"}
+
+### Why `--GraphImpl=3`? Why not 1 or 2? {#faq-why-graphimpl-3}
+
+Because implementation 3 solves the same graphs with far less memory traffic, and it is the only one that supports every current layout. It is the default. You rarely need to type the flag.
+
+The number selects how the CPU solver tests a random graph for cycles and assigns its vertices:
+
+| `--GraphImpl` | Origin | Acyclic test | Assignment |
+|---|---|---|---|
+| `1` | 2018. A close port of the original CHM algorithm | Linked adjacency lists and cyclic edge deletion | Recursive graph traversal |
+| `2` | 2020. Follows the first NetBSD `nbperf` CHM code | Same as 1 | A loop over the deletion order in reverse |
+| `3` | 2021, reworked in 2026. Derived from the later `nbperf` `graph2.c` | [XOR-edge peeling]{.ph-term-tip data-ph-tip="xor-trick"} over flat arrays | Reverse peel order |
+
+The trick behind 3 is that a vertex never needs a list of its edges. It stores a degree and the XOR of its incident edge IDs:
+
+```c
+Vertex->Edges ^= Edge;
+++Vertex->Degree;
+```
+
+When the degree falls to 1, the XOR is the one remaining edge. The solver removes it, updates the vertex at the other end, and follows the chain if that vertex now has degree 1. No pointers are chased and no lists are allocated. Joerg Sonnenberger brought the technique to `nbperf`. Belazzougui, Boldi, Ottaviano, Venturini and Vigna had formalized it in 2014.
+
+The 2026 rework packs both fields into one 32-bit word, `(Degree8 << 24) | XorEdge24`, for sets below 2^24^ keys. It also adds a 16-bit solver state for small tables, a register-carried chain-following peel, and resets that touch only dirty state.
+
+Implementations 1 and 2 still earn their keep. Numbers 1 and 3 share no peeling code, which makes a good differential test. If they disagree about whether a graph is acyclic, one of them has a bug. Use the older two to:
+
+- cross-check a solver change against an older algorithm;
+- reproduce tables and timings from the project's early history;
+- read the CHM algorithm in its textbook form.
+
+Both have limits. They do not support bipartite layouts, native 64-bit keys or 16-bit solver state, and endpoint locality scoring with them needs `--HashAllKeysFirst`. An unsupported combination fails with a specific code such as `PH_E_NOT_IMPLEMENTED`.
+
+See [Solvers & Locality](../developer-guide/solvers-and-locality/index.qmd) for the code walk-through and the [Research Hub](../research/index.qmd) for the lineage and side-by-side source exhibits.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="zero key 0 self-loop bipartite fastrange Chm01 And"}
+
+### Why does classic `Chm01` reject the literal key `0`? {#faq-literal-zero-key}
+
+Because all six curated hashes send `0` to the same vertex on both legs, and an edge from a vertex to itself is a cycle no seed can break.
+
+For the multiplicative hashes the algebra is one line:
+
+```text
+0 * Seed1 == 0
+0 * Seed2 == 0      ->  edge (0, 0), a self-loop on every attempt
+```
+
+XOR-folding does not help, since `0 ^ (0 >> s)` is still `0`. The solver knows this. For a verified key file or an online key set it stops before the first attempt with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`).
+
+A [bipartite]{.ph-term-tip data-ph-tip="bipartite"} layout gives each leg its own bank of vertices. The same two zeros now land in different places:
+
+| Layout | Edge for key `0` | Result |
+|---|---|---|
+| Classic `And` | `(0, 0)` | Self-loop. Never solvable |
+| `--UseBipartiteGraph` | `(0, V/2)` | Ordinary edge |
+| `--UseFastRange` | `(0, B1)`, where `B1` is the Bank 1 size | Ordinary edge |
+
+::: {.panel-tabset}
+
+## CLI
+
+```bash
+PerfectHashCreate "$PWD/ids.keys" "$PWD/out" \
+  Chm01 MultiplyShiftRX And 1 --UseFastRange
+```
+
+## Python
+
+```python
+from perfecthash import build_table
+
+with build_table([0, 7, 42], algorithm="chm01", fast_range=True) as table:
+    print(table.index(0))
+```
+
+## C
+
+```c
+Hr = PhOnlineJitCreateTable32Ex(
+    Context, PhOnlineJitHashMultiplyShiftRX, Keys, Count,
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);
+```
+
+:::
+
+The CLI switches some inputs to the bipartite layout for you, including decoded text files and native 64-bit sets that contain a zero. `CompactPilot` has no graph and accepts `0` without any flag. A nonzero 64-bit key can also project to `0` after downsizing, so prefer an explicit layout flag when keys come from outside your control. See [Algorithms & Table Layouts](../user-guide/algorithms/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="odd seeds strided RVA DisableOddSeeds UseRawSeeds equal-sum four-cycle additive energy XorShiftMultiplyRX"}
+
+### Why are seeds forced odd, and why can clustered keys still fail? {#faq-odd-seeds-and-clustered-keys}
+
+Odd multipliers are bijections, so they lose no key bits. They are still linear, and clusters of aligned keys expose that linearity.
+
+Multiplying by an odd number modulo 2^32^ is reversible. Multiplying by an even number shifts the top bit of the key out of the product. Two keys that differ only in bit 31 then collide on that leg for every such seed. The solver sets the low bit of each multiplier to prevent it.
+
+One key resists even that rule. `0x80000000` maps to itself under every odd multiplier. In classic `And` mode some hashes would give it the same vertex on both legs, so even-numbered attempts make one unpinned multiplier singly even. After 64 failures, every fourth attempt (starting at 68) uses the raw random draw in case the rules themselves are in the way.
+
+Clustering is a separate problem. Take four keys where `a + d == b + c`. Arrays of fixed-size records and compiler-aligned [RVAs]{.ph-term-tip data-ph-tip="rva"} contain huge numbers of these. Multiplication preserves the relation:
+
+```text
+a*S + d*S == b*S + c*S   (mod 2^32), for every S
+```
+
+If the hash puts `a` with `b` on one leg, it tends to put `c` with `d` there as well. The same happens with `a`, `c` and `b`, `d` on the other leg. Those four edges close a four-cycle.
+
+| Four keys, `B` vertices per bank | Collisions that must happen by chance | Four-cycle probability |
+|---|---|---|
+| Unrelated keys | 4 | about `1/B^4` |
+| Equal-sum keys, linear hash | 2 | on the order of `1/B^2` |
+
+A clustered set multiplies that `1/B^2` by all of its equal-sum quadruples. The bundled `HologramWorld-31016` set packs 31,016 function addresses into 739,563 bytes and has hundreds of billions. The estimate is about 25 four-cycles per attempt at `B = 65,536`. One is enough to reject the graph.
+
+Regular spacing alone is no guarantee of trouble. 100,000 consecutive multiples of 7 solved in milliseconds with each of the four hashes we tried. Irregular clusters on an aligned grid are the hard case.
+
+The fix is to break the linearity before the multiply. [`XorShiftMultiplyRX`]{.ph-term-tip data-ph-tip="xorshift-multiply-rx"} folds `Key ^ (Key >> s)` first. In one measured FastRange run on that set it solved in 1 to 4 attempts at 2.1 vertices per key. `MultiplyShiftRX` needed 1,813 attempts at 4.25 vertices per key.
+
+`--DisableOddSeeds` (alias `--UseRawSeeds`) turns the seed rules off. Use it for A/B experiments only. [Hash Functions](../user-guide/hash-functions/index.qmd) has the full comparison.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="MultiplyShiftR FastRange rotate rotr32 mulhi32 Mulshrolate2RX high bits"}
+
+### Why does `>> R` become `rotr32` under FastRange? {#faq-multiplyshiftr-fastrange-rotr}
+
+Because FastRange reads the high bits of the hash, and a right shift fills exactly those bits with zeros.
+
+Classic `And` masks the low bits, so `(Key * Seed) >> R` moves the well-mixed high product bits down to where the mask looks. FastRange takes the high half of a multiply instead:
+
+$$
+v = \left\lfloor \frac{h \cdot B}{2^{32}} \right\rfloor
+$$
+
+After a shift by `R`, `h` is below `2^(32-R)`. Only about the first `B / 2^R` vertices would be reachable. With `B = 65,536` and `R = 6`, that is 1,024 vertices and an unsolvable graph.
+
+A rotate keeps all 32 bits and moves useful ones to the top. The FastRange form of `MultiplyShiftR` is:
+
+```c
+v1 = mulhi32(rotr32(Key * Seed1, R1), B1);
+v2 = mulhi32(rotr32(Key * Seed2, R2), B2) + B1;
+```
+
+That is the same formula `Mulshrolate2RX` uses. The two IDs differ only in which bytes of `Seed3` hold the rotate counts: bytes 1 and 2 for `MultiplyShiftR`, bytes 2 and 3 for `Mulshrolate2RX`. Pick either one. There is no speed reason to benchmark both.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="AES hardware AESENC VAES AESE AESMC Scratch pre-whitening PILOT_AES PH_STRING_CREATE_FLAG_AES SplitMix64 rotr64"}
+
+### Why did the old AES hash fail graph solving while `PILOT_AES` succeeds? {#faq-why-prewhitened-aes-works}
+
+Because the retired CHM `Scratch` hash XORed the seed *after* a single AES round without pre-whitening, whereas [`PILOT_AES`]{.ph-term-tip data-ph-tip="pilot-aes"} XORs a derived 128-bit key *before* two AES rounds and spreads narrow keys across both 64-bit halves.
+
+One x86 `AESENC(State, RoundKey)` instruction applies `SubBytes`, `ShiftRows`, and `MixColumns` to `State` first, and only XORs `RoundKey` at the end:
+
+```text
+Legacy Scratch:  AESENC(Key, Seed)  =  MixColumns(ShiftRows(SubBytes(Key))) ^ Seed
+PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)
+```
+
+Without `Block ^ K0` ahead of the S-box, drawing a new `Seed` merely post-XORed a constant into a fixed nonlinear permutation of `Key`, leaving retry graphs nearly isomorphic. Fixing pre-whitening exposed two subtler requirements during cross-platform testing:
+
+1. **Two rounds**: A single pre-whitened round does not diffuse a one-byte difference across all 16 state bytes, leaving thousands of excess collisions on structured 16-byte routes and 108-byte file paths. Two rounds eliminated those collisions and solved all 336 `CompactPilot` fleet builds on the first attempt.
+2. **Rotated high limb for 32/64-bit inputs**: Zero-extending a 64-bit key into the upper half of the 128-bit block failed at 50 million 4 KiB-strided virtual addresses (`0x7e0000000000 + 4096 * i`). Placing `rotr64(K, 32)` in the high 64-bit word solved the same 50M-key set on attempt 1.
+
+x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and `PH_STRING_CREATE_FLAG_AES` are opt-in CPU modes ([Online Runtime & JIT](../user-guide/online-jit/index.qmd#sec-online-pilot-aes)).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="non-member unknown key miss out of bounds unchecked Index C1 C2 C3 exact membership"}
+
+### What happens if I pass a non-build key to `Index()`? {#faq-non-member-unchecked-index}
+
+You get a plausible-looking wrong answer, and for `Chm01` it can be larger than `N - 1`. Never use it as an array subscript without a check.
+
+The lookup itself is memory safe. Every vertex and pilot read stays inside the table. The danger is the returned value:
+
+| Table | Range of the result for a non-member |
+|---|---|
+| `Chm01` with `And` or bipartite | `[0, IndexSize)`, where `IndexSize` is a power of two at or above `N` |
+| `Chm01` FastRange, 16-bit entries | Any value from 0 to 65,535 |
+| `Chm01` FastRange, 32-bit entries | Any `uint32_t` |
+| `CompactPilot` | A slot below `N` that belongs to some other key |
+
+In one four-key FastRange table, `Index32(12345678)` returned `65535`. So `Payloads[Index(q)]` is an out-of-bounds read waiting for its first stranger. The [Exact Membership](../user-guide/checked-lookups/index.qmd) chapter names the contracts:
+
+- C1 and C2: the [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"} contracts. C1 promises each build key a distinct slot. C2 promises the ID you prescribed. The caller guarantees that every probe is a build key.
+- C3: the [exact]{.ph-term-tip data-ph-tip="c3-checked"} contract. The lookup compares the full original key and returns `UINT32_MAX` on a miss.
+
+```c
+/* SlotKeys[Index(K)] == K for every build key K. */
+PH_ONLINE_JIT_VERIFY Verify = {0};
+Verify.SizeOfStruct = sizeof(Verify);
+Verify.NumberOfSlots = Count;
+Verify.Keys = SlotKeys;
+
+Hr = PhOnlineJitLookupExact32(Table, &Query, 1, &Verify, &Slot);
+if (Hr >= 0 && Slot != UINT32_MAX) {
+    Use(Payloads[Slot]);
+}
+```
+
+A miss is a normal answer. The function still returns success. Use unchecked calls when the key set is closed: an enum, a compiler-generated symbol table, or a dictionary-encoded column.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="CompactPilot PilotMphf CHM bits per key latency choose algorithm order preserving"}
+
+### `CompactPilot` uses 2.6 bits per key. Why not always use it? {#faq-chm01-vs-compact-pilot}
+
+Because smaller is only faster once the larger table has left cache, and `CompactPilot` picks the slot numbers for you.
+
+| | `Chm01` | `CompactPilot` |
+|---|---|---|
+| Index size | About 33.6 bits per key (16-bit entries) or 67.2 (32-bit), with FastRange | About 2.55 to 2.68 bits per key |
+| Loads per lookup | 2, independent | 1 pilot, plus a remap for some slots |
+| Slot numbers | The key's sorted position, or any order you prescribe | Chosen by the solver |
+| Batch, 100K `uint32_t` keys | 0.87 to 0.99 ns | 1.56 to 2.57 ns |
+| Dependent chain, same set | 12.4 to 17.9 ns | 15.6 to 17.5 ns |
+| 64-bit keys | At most 32 separating bits for the usual path | Any distinct 64-bit keys |
+
+Timings span one Zen 4, one Xeon Platinum 8570 and one Cortex-X925 core. On the dependent chain `CompactPilot` won on the Zen 4 and lost on the other two.
+
+Reach for `Chm01` when the table fits in L2, or when callers need prescribed IDs. `CompactPilot` can supply those through a `SlotToRowId` array, at 32 more bits per key and one more load. Reach for `CompactPilot` when the set is large, when keys carry full 64-bit entropy, or when the index must fit in [CUDA shared memory]{.ph-term-tip data-ph-tip="smem-staging"}. A million keys take about 327 KiB, where a `Chm01` table takes 8 MiB or more.
+
+The [Advisor](../advisor/index.qmd) applies these rules to your key count and target. The [Live Demo](../demo/index.qmd) measures both on your own machine.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="resize grow table attempts fixed size collision failure"}
+
+### Does a failed solve grow the table? {#faq-does-the-solver-grow}
+
+No. Table dimensions are fixed before the first attempt, and every attempt uses the same size.
+
+Each attempt draws new seeds. It never adds vertices. This keeps memory use predictable and makes a rerun with the same seeds comparable. If attempts run out, you get an explicit code and you decide what to change: the hash function, the layout, or the ratio. The [`XorShiftMultiplyRX` answer](#faq-odd-seeds-and-clustered-keys) is the usual first move for clustered keys. See [fixed sizing and solve limits](../api/reference/index.qmd#fixed-sizing-and-solve-limits).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="solver" data-search="insert delete mutable update add key dynamic SwissTable"}
+
+### Can I add a key to a solved table? {#faq-add-a-key}
+
+No. Adding or removing one key means solving again over the whole set.
+
+The table encodes one particular graph. A new key is a new edge, and it needs an entry sum that the existing assignments did not plan for. Rebuild and swap when changes come in batches. The [concurrency answer](#faq-concurrent-lookup-vs-compile) shows a safe swap. If single keys arrive continuously, use a mutable hash table such as SwissTable. [When & When Not to Use](../user-guide/when-to-use/index.qmd#sec-when-not-to-use) covers the boundary.
+
+::::
+
+## Memory Hierarchy, Layouts & File Formats {#sec-faqs-memory}
+
+:::: {data-ph-filter-item="" data-group="memory" data-search="cache skew 33 2112 bytes 4096 alias L1d set conflict uTag way predictor DisableCacheSkew"}
+
+### Why shift Bank 2 by exactly +33 cache lines? {#faq-plus-33-cache-line-skew}
+
+Because banks that sit a multiple of 4,096 bytes apart compete for the same L1 sets, and 33 lines moves Bank 2 half a ring away plus one.
+
+A common L1d has 64 sets of 64-byte lines, so addresses repeat their set every 4,096 bytes. Two banks with aligned starts send matching offsets to matching sets. [Cache skew]{.ph-term-tip data-ph-tip="cache-skew"} pads Bank 1 until Bank 2 starts at `2,112 mod 4,096`:
+
+```text
+33 lines * 64 bytes = 2,112 bytes
+33 = 32 + 1   half of the 64-set ring, plus one line so the offset is odd
+```
+
+The half-ring step puts equal offsets as far apart as they can get. The odd extra line avoids matching the next smaller power-of-two pattern.
+
+AMD's L1d [way predictor]{.ph-term-tip data-ph-tip="utag-way-predictor"} makes the penalty worse. On Zen 4 it picks a way from an 8-bit fold of the linear address. Two lines that share a set and a fold evict each other while the other ways sit empty. In a load microbenchmark, two such lines cost 25.0 cycles per load against 4.0 without the alias.
+
+The skew costs no instructions. The Bank 2 base address is a constant either way. It applies when Bank 1 exceeds 32 KiB:
+
+- on by default for `--UseFastRange`, asymmetric presets, and custom bank sizes (unless `--TableElements` fixes an exact symmetric count);
+- zero-overhead (no extra elements) when Bank 1 is at or below 32 KiB;
+- removable with `--DisableCacheSkew` for a control run.
+
+See [Asymmetric FastRange](../user-guide/algorithms/index.qmd#sec-asymmetric-fastrange).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="memory" data-search="8 MiB bank 2 DTLB reach huge pages 4 KiB asymmetric FastRange preset L2 L3 128 MiB"}
+
+### Why is Bank 2 capped at 8 MiB on 4 KiB pages? {#faq-bank2-8mib-dtlb-cap}
+
+Because a larger, colder bank stops paying for itself once its pages fall out of the second-level TLB.
+
+[Asymmetric FastRange]{.ph-term-tip data-ph-tip="asymmetric-fastrange"} shrinks Bank 1 to fit a cache level and grows Bank 2 to keep the graph solvable. Every random Bank 2 load also needs an address translation. The cap follows from the page size:
+
+| Resource | 4 KiB pages | 2 MiB pages |
+|---|---:|---:|
+| 64 first-level entries | 256 KiB | 128 MiB |
+| 2,048 second-level entries | 8 MiB | 4 GiB |
+
+Some cores have more. Zen 4 has 3,072 second-level entries, or 12 MiB. 8 MiB is the portable choice. Ignoring it is expensive: at 1M keys with 4 KiB pages, a 0.20/5.50 split took 123% more time per scalar lookup on Zen 4 than equal banks.
+
+The cap has a narrow scope. It applies to the `Auto`, `L1`, `L2` and `L3` presets, on 4 KiB base pages, when equal banks would each fit in 8 MiB. Explicit ratios and element counts bypass it.
+
+[Huge pages]{.ph-term-tip data-ph-tip="huge-pages"} remove the reason for the cap, so a request for them lifts it after a successful probe:
+
+- CLI: `--TryLargePagesForTableData`
+- C: `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`
+
+Online tables of 2 MiB and up try huge pages by default. That automatic attempt leaves bank sizes alone, so the same keys give the same geometry on every host. See [large pages](../user-guide/online-jit/index.qmd#sec-online-large-pages).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="memory" data-search="7950X3D X3D V-Cache frequency CCD pin-pcore ccd=auto benchmark steering L2 L3"}
+
+### On a Ryzen 9 7950X3D, which CCD should run my lookups? {#faq-x3d-ccd-crossover}
+
+The Frequency CCD while the table fits in L2, and the [3D V-Cache]{.ph-term-tip data-ph-tip="3d-vcache"} CCD once it does not.
+
+Both CCDs have 1 MiB of L2 per core. The V-Cache CCD has 96 MiB of L3 and lower clocks. The other has 32 MiB and higher clocks. A table that never leaves L2 sees only the clock difference.
+
+| Table size | Faster CCD | Measured |
+|---|---|---|
+| Up to 1 MiB | Frequency | 6% to 13% faster. At 31,016 keys: 0.721 against 0.795 ns |
+| 2.11 MiB | V-Cache | 1.22x |
+| 16.80 MiB | V-Cache | 2.50x (1.524 against 3.816 ns) |
+
+The rule in the code is one comparison: `TableDataBytes <= MaxL2Bytes` selects the Frequency CCD.
+
+```bash
+PerfectHashBenchmarks --pin-pcore --ccd=auto
+```
+
+Force a side with `--ccd=vcache` or `--ccd=freq`. `--pin-cpu=N` pins one logical CPU and cannot be combined with these. Always pin before comparing two tables on this part. An unpinned thread can migrate between CCDs mid-run and bury a real 10% difference. See [asymmetric L3](../user-guide/cache-locality/index.qmd#sec-asymmetric-l3-ccd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="memory" data-search="pht1 Info alternate data stream ADS NTFS Linux copy zip missing sidecar file"}
+
+### Why is my table's `:Info` missing after a copy? {#faq-ntfs-ads-vs-posix-streams}
+
+On Windows the metadata lives in an NTFS alternate data stream, and most archive formats and non-NTFS destinations drop those without a word.
+
+A saved table has two parts: the assignment data in [`<Table>.pht1`]{.ph-term-tip data-ph-tip="pht1"} and a fixed-size header in `<Table>.pht1:Info`. The header holds the seeds, key counts, masks and algorithm IDs needed to reload the data.
+
+| Platform | What `:Info` is | How to copy it |
+|---|---|---|
+| Windows, NTFS | An [alternate data stream]{.ph-term-tip data-ph-tip="ads-info"} attached to the `.pht1`. `dir` hides it. `dir /R` shows it | NTFS to NTFS with a stream-aware tool |
+| Linux, macOS | An ordinary second file whose name ends in `.pht1:Info` | Copy both files |
+
+The colon is legal in a POSIX file name, so the same code path yields a visible sidecar there. A FAT volume, most archives and a Git checkout keep only the main stream.
+
+The loader reports what it found. A truncated header gives `PH_E_INFO_FILE_SMALLER_THAN_HEADER`. The wrong key file gives `PH_E_NUM_KEYS_MISMATCH_BETWEEN_HEADER_AND_KEYS`.
+
+For something that travels as one file, use a [`PhDict`](../api/c-dict-and-string/index.qmd) image, a [`.phwasm1` bundle](../api/wasm/index.qmd), or generated source from [Offline Codegen](../user-guide/offline-codegen/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="memory" data-search="power of two cliff 65536 65537 memory jump Assigned16 Assigned32 32767"}
+
+### Why did one more key quadruple my table size? {#faq-power-of-two-cliff}
+
+You crossed a power of two and an entry-width boundary with the same key.
+
+Classic `And` rounds the edge count up to a power of two and doubles it to get vertices. Generated C also switches from 16-bit to 32-bit entries above 65,536 keys. Key number 65,537 triggers both:
+
+| Keys | Classic `And` | `--UseFastRange` |
+|---:|---:|---:|
+| 65,536 | 256 KiB | about 269 KiB |
+| 65,537 | 1,024 KiB | about 538 KiB |
+
+[FastRange]{.ph-term-tip data-ph-tip="fastrange"} sizes the table at about 2.10 vertices per key with no rounding, so only the entry width doubles. The in-memory `And` table switches width earlier, above 32,767 keys. See [power-of-two cliffs](../user-guide/algorithms/index.qmd).
+
+::::
+
+## Error Handling, Cutler Normal Form & Project Lore {#sec-faqs-errors}
+
+:::: {data-ph-filter-item="" data-group="errors" data-search="HRESULT error codes PH_E PH_S PH_I EINVAL errno 460 466 status diagnostics PH_ERROR"}
+
+### Why over 460 status codes when `-1` would do? {#faq-precise-hresult-error-discipline}
+
+Because the code is the diagnosis. `-1` tells you something went wrong. `0xE004034E` tells you that the `--KeysSubset` value was invalid, before you open a debugger.
+
+PerfectHash defines 466 distinct `PH_E_*`, `PH_S_*` and `PH_I_*` values. No two share a number. Compare what reaches your bug report:
+
+| A lesser library | PerfectHash | What you now know |
+|---|---|---|
+| `-1` | `PH_E_NUM_KEYS_MISMATCH_BETWEEN_HEADER_AND_KEYS` (`0xE0040206`) | This `.pht1` was built from a different `.keys` file |
+| `EINVAL` | `PH_E_INVALID_KEYS_SUBSET` (`0xE004034E`) | One argument, by name |
+| `EINVAL` | `PH_E_DUPLICATE_KEYS_DETECTED` (`0xE0040211`) | Deduplicate the input. No seed can help |
+| `false` | `PH_E_PROJECTION_EXHAUSTED` (`0xE004041F`) | The key projection search ran out of candidates |
+| `NULL` | `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` (`0x60040082`) | Nothing broke. The attempt budget ran out |
+
+Each value is an [HRESULT]{.ph-term-tip data-ph-tip="hresult"} with real structure:
+
+```text
+0xE004034E
+  E     severity 3 (failure) plus the customer bit
+  004   facility 4 (FACILITY_ITF: defined by this interface)
+  034E  the condition
+```
+
+You can triage a raw number from a crash dump or a log line by its first digit. You can search it on this site. You can branch on it in code without parsing English.
+
+The number names the condition. `PH_ERROR` supplies the place:
+
+```c
+Result = PH_E_INVARIANT_CHECK_FAILED;
+PH_ERROR(PrepareGraphInfoChm01_FewerEdgesThanKeys, Result);
+goto Error;
+```
+
+That logs the site name, `__FILE__`, `__LINE__`, the hex value and the message text. One rare failure in a thousand-table bulk run then identifies itself in a single log line, with no reproduction needed.
+
+The cost is one entry in `PerfectHashErrors.mc` per condition and the habit of writing it. The habit pays twice. An author who must name a failure has to decide what the failure is.
+
+All of them are listed, with values and messages, in the [`PH_(E|S|I)_*` Status & Error Code Reference](../api/errors/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="errors" data-search="PH_I informational SUCCEEDED FAILED 0x60040082 0xE0040082 S_OK positive result"}
+
+### Is a `PH_I_*` result a success? {#faq-informational-is-not-solved}
+
+Technically yes, and that is the trap. `SUCCEEDED(0x60040082)` is true, yet no table was solved.
+
+`SUCCEEDED()` tests only the sign bit. Informational codes have severity 1, so they are positive integers. `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` means the solver ran as asked and stopped at its limit. It does not mean a table exists.
+
+With the COM-level API, treat only `S_OK` as solved and handle `PH_I_*` explicitly.
+
+The online C API already does this for you. It converts these results to failures, so exhaustion arrives as `0xE0040082` and `Hr < 0` is a sufficient test. The public name is `PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED`.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="errors" data-search="Dave Cutler NT kernel PascalCase SAL Vtbl COM coding style compat shim threadpool nostdlib"}
+
+### Why does this code read like the Windows NT kernel? {#faq-why-cutler-normal-form}
+
+Because it was written on Windows, in homage to the engineer whose NT code set the standard for large C systems that people can still read decades later: Dave Cutler.
+
+The house style is called [Cutler Normal Form]{.ph-term-tip data-ph-tip="cutler-normal-form"}. The rules look severe for a day and then start doing work for you:
+
+| Rule | What it buys you |
+|---|---|
+| `PascalCase` names, spelled out | `NumberOfKeysWithMultipleEdgesByMaskedEdges` needs no comment |
+| Declarations at the top of the block | You see every local before any logic runs, and `goto Error` never jumps over an initializer |
+| One exit path through `Error:` and `End:` | Cleanup is written once |
+| "Supplies..." function headers | Arguments and return codes are stated before the first line of code |
+| [SAL annotations]{.ph-term-tip data-ph-tip="sal-annotations"} | `_In_reads_(Count)` is a comment the static analyzer can enforce |
+| [COM-style Vtbls]{.ph-term-tip data-ph-tip="com-vtbl"} | Polymorphism is a struct of function pointers, with no name mangling, exceptions or class layout in the binary interface. Any language with a C FFI can call it |
+| NT threadpool work and cleanup groups | Shutdown is one call that waits for every graph in flight |
+
+```c
+_Use_decl_annotations_
+HRESULT
+PerfectHashContextSetMaximumConcurrency(
+    PPERFECT_HASH_CONTEXT Context,
+    ULONG MaximumConcurrency
+    )
+/*++
+
+Routine Description:
+
+    Sets the maximum number of threads of the underlying main work threadpool
+    used by the perfect hash table context.  This controls how many parallel
+    worker threads will attempt to concurrently find a solution.
+
+Arguments:
+
+    Context - Supplies a pointer to the PERFECT_HASH_CONTEXT instance
+        for which the maximum concurrency is to be set.
+
+    MaximumConcurrency - Supplies the maximum concurrency.
+
+Return Value:
+
+    S_OK - Maximum concurrency was set successfully.
+
+    E_POINTER - Context parameter is NULL.
+
+    PH_E_CONTEXT_LOCKED - The context is locked.
+    ...
+```
+
+The surprise is that this runs nearly unchanged on Linux and macOS. [`PerfectHashCompat`]{.ph-term-tip data-ph-tip="perfecthash-compat"} supplies the Windows types, SAL macros, events, critical sections and threadpool over `pthreads`. The CUDA kernels include the same types. The WebAssembly core goes further and builds with `-nostdlib`: one C11 file, no imports, the same layout and comment style.
+
+New code follows the same rules. See [NT Runtime & Cutler Normal Form](../developer-guide/nt-runtime-and-cnf/index.qmd) before sending a patch.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="errors" data-search="RawDog JIT LLVM MCJIT machine code compile time microseconds SVE2 AVX-512 NEON PTX name"}
+
+### What is RawDog, and why not use LLVM? {#faq-what-is-rawdog-jit}
+
+RawDog is PerfectHash's own machine-code generator. It exists because a lookup is a couple of dozen instructions, and LLVM is a large dependency to carry for a couple of dozen instructions.
+
+No compiler or assembler runs at run time. RawDog writes the instruction bytes itself, from templates assembled when the library was built or from its own small instruction encoder. The table address, seeds, shifts and masks for your table go in as constants.
+
+| | [RawDog]{.ph-term-tip data-ph-tip="rawdog-jit"} | [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} |
+|---|---|---|
+| Compile time | 18 to 58 µs warm | About 1 to 6 ms |
+| Extra dependency | None | An LLVM build |
+| Targets | x86-64 (AVX2, AVX-512), ARM64 (NEON, opt-in SVE2), PTX | CPUs that your LLVM build supports |
+| Tables | `Chm01` (`And`, bipartite, FastRange) and `CompactPilot` | Classic `And`, non-bipartite, 32-bit or downsized 64-bit keys |
+
+A 100-microsecond build changes what is practical. You can compile a lookup for one query, one game level or one routing update.
+
+LLVM remains useful for one narrow job. On the classic `And` layout it gives an optimizing compiler's independent answer to compare with the hand-written code. It does not support FastRange, `CompactPilot` or 128-bit keys.
+
+`PhOnlineJitBackendAuto` chooses for you. See [Codegen & RawDog](../developer-guide/codegen-and-rawdog/index.qmd) and [Online Runtime & JIT](../user-guide/online-jit/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="errors" data-search="pinned seeds --Seeds MaxSolveAttempts 4096 attempts no solution proportionality hang"}
+
+### Why doesn't `--Seeds` prove that my seeds can work? {#faq-pinned-seeds-bounded-attempts}
+
+Because trying a few thousand graphs is cheaper than proving a theorem about them. `--Seeds` is an expert flag, and a bounded search is its safety net.
+
+Pinning can make a set unsolvable. `MultiplyShiftRX` under FastRange reads two seeds. Pin both and all 4,096 attempts build the same graph. A general answer would need an algebraic solver for six hash families, four layouts and several key widths. That solver would be larger and harder to trust than the code it protected.
+
+There is one narrow check. When a new 64-bit projection meets pinned seeds that would force a self-loop, creation switches to the bipartite layout. Everything else is handled by counting:
+
+- [Bipartite and FastRange]{.ph-term-tip data-ph-tip="bipartite-graph"} layouts stop after 4,096 attempts by default.
+- So do several riskier inputs with a seed override, including text keys and native 64-bit keys.
+- The online API uses 4,096 for every CPU solve and 128 for CUDA solves.
+- Classic `And` on a verified 32-bit binary `.keys` file keeps the historical limit of 4,294,967,295. Set your own limit here.
+
+```bash
+PerfectHashCreate "$PWD/a.keys" "$PWD/pinned" \
+  Chm01 MultiplyShiftRX And 0 \
+  --Seeds=0x9E3779B1,0,0 --MaxSolveAttempts=4096
+```
+
+A zero in the list leaves that position random. When the budget runs out the result is `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`: a definite answer in bounded time. See [solve limits](../api/reference/index.qmd#fixed-sizing-and-solve-limits).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="errors" data-search="bulk create exit code zero CSV TableCreateResult unsolved CI"}
+
+### Why did Bulk Create exit 0 with unsolved tables? {#faq-bulk-create-exit-code}
+
+Because the exit code reports on the run, and each table's outcome is a row in the CSV.
+
+A bulk run over a thousand key files should not abort because one set hit its attempt limit. In CI, check every row's `TableCreateResult` for `S_OK`:
+
+```python
+import csv
+import sys
+
+with open(sys.argv[1], newline="") as file:
+    bad = [row for row in csv.DictReader(file)
+           if row["TableCreateResult"] != "S_OK"]
+sys.exit(bool(bad))
+```
+
+See [Offline Codegen](../user-guide/offline-codegen/index.qmd#sec-offline-codegen).
+
+::::
+
+## Concurrency, Online Runtime & Bindings {#sec-faqs-runtime}
+
+:::: {data-ph-filter-item="" data-group="runtime" data-search="thread safe recompile RCU atomic pointer swap PH_E_TABLE_LOCKED hazard epoch reader"}
+
+### Can one thread recompile a table while others look up keys? {#faq-concurrent-lookup-vs-compile}
+
+No. Lookups may run concurrently with each other, and all of them must finish before you compile or release that table.
+
+Compiling replaces the table's code pointers and frees the old code. A reader inside that code would return into freed memory. Two compiles on one table are also exclusive, and the loser can get `PH_E_TABLE_LOCKED`. A failed recompile leaves the old code installed.
+
+Build a second table and swap a pointer:
+
+```cpp
+std::atomic<PH_ONLINE_JIT_TABLE *> Active;
+
+// Reader, inside an epoch or RCU read section.
+PH_ONLINE_JIT_TABLE *Table = Active.load(std::memory_order_acquire);
+Hr = PhOnlineJitIndex32(Table, Key, &Index);
+
+// Publisher. Next is already created and compiled.
+PH_ONLINE_JIT_TABLE *Old = Active.exchange(Next, std::memory_order_acq_rel);
+WaitForReaders();                  // Your epoch, RCU or hazard-pointer wait.
+PhOnlineJitReleaseTable(Old);
+```
+
+The atomic exchange is the easy half. `WaitForReaders()` is the half that people forget. A reader may have loaded `Old` one instruction before the exchange. The `adaptive-phase-tracer` example has each worker acknowledge the current table every 1,024 calls, which keeps the per-lookup cost near zero. See [scalar swap](../user-guide/online-jit/index.qmd#sec-online-scalar-swap).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="runtime" data-search="PhOnlineJitGetScalarIndex32Function borrowed pointer lifetime indirect call direct function"}
+
+### How long is the pointer from `PhOnlineJitGetScalarIndex32Function` valid? {#faq-borrowed-scalar-fn-lifetime}
+
+Until the table is recompiled or released, whichever comes first. You borrow it and never free it.
+
+The pointer is the address of the generated code itself. Calling it skips the argument checks and dispatch in `PhOnlineJitIndex32`, which matters for one-at-a-time lookups in a hot path:
+
+```c
+PH_ONLINE_JIT_INDEX32_FN Index32;      /* uint32_t (*)(uint32_t Key) */
+Hr = PhOnlineJitGetScalarIndex32Function(Table, &Index32);
+if (Hr < 0) {
+    return Hr;
+}
+Slot = Index32(Key);
+```
+
+Three rules:
+
+1. Fetch it again after each successful compile. A cached copy points at freed code.
+2. Keep the table alive as long as any thread can call it. Publish the pointer and its table together.
+3. It is an [unchecked index](#faq-non-member-unchecked-index). Pass build keys only.
+
+It works for compiled 32-bit CHM tables from either backend. Any other table returns `PH_E_NOT_IMPLEMENTED` and a `NULL` pointer. See the [Online JIT reference](../api/c-online-jit/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="runtime" data-search="Rust Factories first live mutex Arc Context drop component refcount FFI shutdown"}
+
+### Why does the Rust crate hold on to the first context you create? {#faq-rust-factory-retention}
+
+Because the first context owns shared runtime state that later contexts still use, so closing it early would break them.
+
+The native library initializes shared runtime and allocator components on the first open and tears them down when that same opener closes. In C the caller manages this by closing the first context last. Rust drops values in whatever order scopes end, so the crate enforces the order:
+
+```rust
+struct Factories {
+    first: Option<NonNull<sys::PH_ONLINE_JIT_CONTEXT>>,
+    live: usize,
+}
+```
+
+- Dropping a later context closes it at once and decrements `live`.
+- Dropping the first context parks its handle.
+- When `live` reaches zero, the parked handle is closed.
+
+Each `Table` holds an `Arc` to its context, so `let table = Context::new()?.builder().compile(&keys)?;` is sound even though the context looks like a temporary. A mutex covers construction and teardown. Lookups never take it. See the [Rust API](../api/rust/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="runtime" data-search="RawDog mmap virtual address ring 17 pages BTB VIPT icache page color RLIMIT_AS POSIX"}
+
+### Why does RawDog step executable pages by 17 pages on POSIX? {#faq-rawdog-17-page-va-ring}
+
+To cycle consecutive JIT compiles through all 16 virtual page colors of common instruction-cache and branch-target-buffer windows instead of hammering one recycled address.
+
+When an application repeatedly compiles and releases short-lived tables in a loop, the kernel's `mmap` allocator often returns the exact page that `munmap` just freed. Putting freshly emitted lookup code at the same virtual address disturbs branch-target-buffer predictions and concentrates code lines into one set of a virtually indexed instruction cache.
+
+On Linux and macOS, RawDog maps CHM kernels, sentinel-patched template blobs, and `CompactPilot` kernels smaller than 17 runtime OS pages using non-fixed address hints across a shared [2,048-slot ring]{.ph-term-tip data-ph-tip="va-hint-ring"} (clamped to 64 slots under restrictive `RLIMIT_AS` caps) with a stride of 17 pages:
+
+```text
+gcd(17, 16) == 1  ->  visits all 16 page colors before repeating
+  4 KiB pages:  64 KiB window    16 KiB pages: 256 KiB window    64 KiB pages: 1 MiB window
+```
+
+The hint never sets `MAP_FIXED`. If another mapping occupies the hinted range, the kernel chooses a free address and RawDog atomically reprobes a fresh ring base. Kernels of 17 or more pages omit the hint. See [Codegen & RawDog](../developer-guide/codegen-and-rawdog/index.qmd#sec-rawdog-memory).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="runtime" data-search="Python NumPy index_many out buffer zero copy ctypes memoryview uint32 speed list"}
+
+### Why is my Python lookup loop slow? {#faq-python-zero-copy-batch}
+
+You are paying for one Python-to-C call per key. Pass the whole array with `index_many(keys, out=...)` and pay for one call in total.
+
+```python
+import numpy as np
+from perfecthash import build_table
+
+keys = np.arange(0, 700_000, 7, dtype=np.uint32)
+with build_table(keys, algorithm="chm01", fast_range=True) as table:
+    out = np.empty(len(keys), dtype=np.uint32)
+    table.index_many(keys, out=out)       # One native call. No copies.
+```
+
+With `out=`, the native loop reads your buffer and writes your buffer. Without it, results come back as a Python list, which allocates an object for most entries.
+
+The buffer rules are strict, so a mistake raises an error instead of making a silent copy:
+
+- Input arrays must be one-dimensional, contiguous, aligned and in native byte order. Use `uint32` or `uint64`, matching the table's key width. `int64` arrays, NumPy's usual default, need `.astype(np.uint32)`.
+- The `out` array must be writable `uint32`, hold at least one element per probe and not overlap the input.
+
+Use `lookup_exact_many(..., out=out)` when some probes may miss. Misses become `0xFFFFFFFF`. See the [Python Guide](../user-guide/python-guide/index.qmd) and [Python API](../api/python/index.qmd).
+
+::::
+
+## CUDA, WebAssembly, Strings & Hardware Targets {#sec-faqs-targets}
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="CPU build GPU query CUDA solve host lookup descriptor PTX static_mphf_ref import"}
+
+### Can I solve on the CPU and look up on the GPU, or the reverse? {#faq-cross-device-cpu-gpu}
+
+Yes, both ways. A table is a set of parameters and one or two arrays, and nothing in it records which processor found it.
+
+| Solve on | Look up on | Use |
+|---|---|---|
+| CPU | CUDA, precompiled kernel | `perfecthash::cuda::Prepare` and `Launch` |
+| CPU | CUDA, your kernel | [`static_mphf_ref`]{.ph-term-tip data-ph-tip="static-mphf-ref"} (`CompactPilot` only) |
+| CPU | CUDA, runtime codegen | `PhOnlineJitGetCudaSourceEx` with [NVRTC]{.ph-term-tip data-ph-tip="nvrtc"}, or `PhOnlineJitGetCudaPtxEx` for direct PTX |
+| CUDA, CHM | CPU | `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The result is an ordinary host table |
+| CUDA, `CompactPilot` | CPU | Copy the table bytes to the host and call `PhOnlineJitImportCompactPilot` |
+
+`PhOnlineJitGetCudaTableDescriptor` and `PhOnlineJitGetCudaTableData` return the raw pieces if you want to upload them yourself. The PTX emitter needs neither a CUDA toolkit nor a driver, so a build machine without a GPU can run it. See [CUDA Solving & Lookup](../user-guide/cuda-gpu/index.qmd) and the [C++ & CUDA API](../api/cpp-and-cuda/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="CuAttemptShard multi GPU MPI Philox seed deterministic distributed search rank world"}
+
+### How do several GPUs search one graph space without overlapping? {#faq-cuda-attempt-sharding}
+
+Give each process the same `--RngSeed` and its own `--CuAttemptShard=R,W`. The attempt numbers interleave, so no two processes test the same seeds.
+
+[Philox]{.ph-term-tip data-ph-tip="philox"} is a counter-based generator. Attempt number `n` always yields the same seeds, wherever it runs. Rank `R` of `W` takes every `W`-th attempt:
+
+```text
+global attempt = 1 + R + (L - 1) * W      L = 1, 2, 3, ... on that rank
+
+W = 4:   rank 0 -> 1, 5, 9, ...     rank 1 -> 2, 6, 10, ...
+         rank 2 -> 3, 7, 11, ...    rank 3 -> 4, 8, 12, ...
+```
+
+No communication is needed. Any launcher works, including MPI, Slurm arrays or a shell loop. Each process may drive any number of GPUs.
+
+Details that matter:
+
+- Each rank stops at its own first winner. To name the earliest global winner, let the ranks finish every earlier position and compare.
+- Use the same keys, hash, layout, `--Rng=Philox43210` and `--RngSeed` on every rank.
+- Sharding needs GPU-only solving (`--CuConcurrency` equal to the maximum concurrency), `--SkipMemoryCoverageInFirstGraphWinsMode` and an explicit `--MaxSolveAttempts`. It rejects pinned seeds.
+
+A full command is in [CUDA Solving & Lookup](../user-guide/cuda-gpu/index.qmd#sec-cuda-gpu).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="WebAssembly WASM iOS Safari JIT mmap PROT_EXEC v128 SIMD Emscripten module"}
+
+### How can RawDog JIT inside a browser, even on iOS? {#faq-wasm-freestanding-simd128-jit}
+
+It emits WebAssembly bytecode and hands it to the engine, which is the one component allowed to make native code.
+
+A web page cannot map executable memory. It can build a `Uint8Array` and compile it as a module. `compileRawDogWasmJit()` writes such a module byte by byte: a type section, one memory import, the functions, the exports and the code. The result is roughly 500 to 950 bytes, with your table's seeds, shifts, masks and array offsets baked in as constants.
+
+```js
+import { compileRawDogWasmJit, readTableDescriptor } from "./perfecthash-wasm.mjs";
+
+const descriptor = readTableDescriptor(memory.buffer, descriptorPtr);
+const jit = compileRawDogWasmJit(descriptor, memory);
+const slot = jit.exports.lookup(key) >>> 0;
+```
+
+The browser's compiler then turns it into native code, usually in 200 to 900 µs from start to finish. Where [`v128`]{.ph-term-tip data-ph-tip="wasm-simd128"} is supported, 32-bit keys also get a SIMD batch loop. The new module imports the solver's memory, so the table is never copied.
+
+The solver itself is freestanding C11, built by Clang for `wasm32-unknown-unknown` with `-nostdlib`. It has zero imports and needs no Emscripten or WASI. This JIT covers `Chm01`. `CompactPilot` runs in the precompiled core. See the [WebAssembly API](../api/wasm/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="Live Demo Benchmark Lab browser timer resolution AB BA thermal Safari performance.now noise"}
+
+### Can a browser benchmark measure a sub-nanosecond lookup? {#faq-wasm-interleaved-abba-timers}
+
+Yes, by timing millions of lookups at once and by alternating the order of the contestants.
+
+Two things corrupt a naive browser benchmark:
+
+1. Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The [Live Demo](../demo/index.qmd) sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.
+2. Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The demo reverses the running order on every other pass, so slow drift falls on both sides about equally.
+
+| Preset | Passes | Time per trial | Warm-up |
+|---|---:|---:|---:|
+| Quick | 5 | 35 ms | 200 ms |
+| Standard | 7 | 55 ms | 240 ms |
+| Thorough | 9 | 80 ms | 360 ms |
+
+All contenders run inside the same WebAssembly engine on the same keys, so the ratio is the number to trust. Absolute times include WebAssembly overhead. Use [`PerfectHashBenchmarks`](../user-guide/cache-locality/index.qmd#sec-asymmetric-l3-ccd) for native ones.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="string keys PhString PhPrefix collision variable length byte projection longest prefix match"}
+
+### How do 32-bit tables handle whole strings without false hits? {#faq-phstring-and-phprefix}
+
+[`PhString`]{.ph-term-tip data-ph-tip="phstring"} hashes a short projection of each string, then compares every byte before reporting a hit.
+
+For exact strings, the builder picks up to eight byte positions that separate your set well and mixes them with the length into a 32-bit code. A CHM table maps codes to slots. If two strings share a code, they share a slot, and the slot holds a short row range. The final full-length comparison decides. A collision costs one extra compare and never a wrong answer. A miss returns `PH_STRING_MISS` (`UINT32_MAX`).
+
+For prefixes, [`PhPrefix`]{.ph-term-tip data-ph-tip="phprefix"} answers "which stored key is the longest (or shortest) prefix of this text?" It groups keys by length. Lengths 0 to 2 use direct tables. For the rest, up to eight 256-entry columns of 64-bit masks (2 KiB each) rule out most lengths with a few loads and ANDs. The survivors are probed, several at a time with SIMD, and verified byte for byte.
+
+```c
+PH_STRING_VIEW Query = { Text, Length };
+Row = PhStringFind(Dictionary, Query);
+Row = PhPrefixLongest(Prefixes, Query);
+```
+
+For nested network prefixes such as IPv6 routes, a multibit trie is a better structure. See [Strings & Prefixes](../user-guide/strings-and-prefixes/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="FPGA RTL Verilog LUTRAM BRAM distributed RAM asymmetric II=1 synthesis Vivado Yosys"}
+
+### Does asymmetric FastRange help on an FPGA? {#faq-systemverilog-asymmetric-lutram-bram}
+
+It can save block RAM. The speed is the same: either layout accepts one key per clock.
+
+The generated module gives each bank its own ROM and reads both in the same cycle. Bank 1 of an asymmetric table can be small enough for distributed RAM:
+
+```systemverilog
+localparam USE_LUTRAM = BANK1_ELEMENTS < BANK2_ELEMENTS &&
+                        BANK1_ELEMENTS <= LUTRAM_MAX_ELEMENTS;   // default 1024
+```
+
+When that holds, Bank 1 requests `ram_style = "distributed"`. Bank 2 and any tag ROM stay in block RAM. With 1,280 keys at 0.44/2.50, the banks are 576 and 3,200 entries. The checked 16-bit build traded one `RAMB18E1` for 130 LUTs.
+
+The attribute is a request, and the synthesis tool has the last word. Set `LUTRAM_MAX_ELEMENTS` to `0` to keep both banks in block RAM. Set `CHECK_KEY = 1` if any input can be a non-member. [One result per clock]{.ph-term-tip data-ph-tip="ii1-bram"} holds in every configuration. See [Networking, HFT & FPGA RTL](../examples/net-hft/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="FindBestGraph minimum keys 512 ignored small table MinNumberOfKeysForFindBestGraph TuneBestGraph"}
+
+### Why does `--FindBestGraph` ignore my 300-key table? {#faq-findbestgraph-min-keys}
+
+The CLI does not rank graphs below 512 keys by default. It keeps the first solution.
+
+A table that small already fits in a few KiB of L1. Extra attempts rarely buy a measurable gain, and the threshold keeps bulk runs over thousands of tiny key files quick. If you also pass `--FixedAttempts`, all of those attempts still run. They just cannot change the winner.
+
+Lower the threshold when you mean it, and choose a predicate that can tell small tables apart:
+
+```bash
+PerfectHashCreate "$PWD/small.keys" "$PWD/best" \
+  Chm01 MultiplyShiftRX And 0 \
+  --FindBestGraph --FixedAttempts=256 \
+  --BestCoverageType=HighestEndpointReadConcentration \
+  --MinNumberOfKeysForFindBestGraph=1
+```
+
+`--TuneBestGraph` lowers the threshold to 1 by itself. The online functions `PhOnlineJitSetBestGraphOptions32` and `PhOnlineJitSetBestGraphOptions64` search for a table of any size. See [Cache-Locality Search](../user-guide/cache-locality/index.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="targets" data-search="BestCoverageAttempts hang never finishes FixedAttempts budget improvement count"}
+
+### Why does `--BestCoverageAttempts=64` never finish? {#faq-best-coverage-attempts}
+
+Because it counts improvements, not attempts. The run stops at the 64th new best graph, and there may never be one.
+
+Each improvement is harder to find than the last. On a small table there may be none at all. With 300 random keys in a 2 KiB table, `LowestWindowedEndpointCacheLines` scored every graph the same: 32 lines, the whole table. The first graph stayed the best forever, and the command ran until it was killed.
+
+Use `--FixedAttempts=N` for a run that ends after `N` graphs. The online API always bounds both counts. See [Cache-Locality Search](../user-guide/cache-locality/index.qmd).
+
+::::
+
+::::::

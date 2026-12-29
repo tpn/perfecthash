@@ -1504,7 +1504,7 @@ def _build_foundations() -> list[dict[str, Any]]:
             "links": [
                 {
                     "label": "Algorithms & Table Layouts",
-                    "href": "../algorithms.html",
+                    "href": "../user-guide/algorithms/",
                     "external": False,
                 },
             ],
@@ -1662,7 +1662,7 @@ def _build_foundations() -> list[dict[str, Any]]:
             "links": [
                 {
                     "label": "Hash Functions & Seeds Guide",
-                    "href": "../hash-functions.html",
+                    "href": "../user-guide/hash-functions/",
                     "external": False,
                 },
             ],
@@ -1755,7 +1755,7 @@ def _build_foundations() -> list[dict[str, Any]]:
             "links": [
                 {
                     "label": "Checked Exact Membership Guide",
-                    "href": "../checked-lookups.html",
+                    "href": "../user-guide/checked-lookups/",
                     "external": False,
                 },
             ],
@@ -1801,7 +1801,7 @@ def _build_foundations() -> list[dict[str, Any]]:
             "links": [
                 {
                     "label": "Online Runtime & JIT Guide",
-                    "href": "../online-jit.html",
+                    "href": "../user-guide/online-jit/",
                     "external": False,
                 },
                 {
@@ -3660,12 +3660,12 @@ def _build_boundaries() -> list[dict[str, Any]]:
             "links": [
                 {
                     "label": "When & When Not to Use Guide",
-                    "href": "../when-to-use.html",
+                    "href": "../user-guide/when-to-use/",
                     "external": False,
                 },
                 {
                     "label": "Interactive Configuration Advisor",
-                    "href": "../advisor.html",
+                    "href": "../advisor/",
                     "external": False,
                 },
             ],
@@ -3747,7 +3747,7 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 },
                 {
                     "label": "GPU Database Joins Playbook",
-                    "href": "../examples-databases.html",
+                    "href": "../examples/databases/",
                     "external": False,
                 },
             ],
@@ -4159,7 +4159,7 @@ def _build_boundaries() -> list[dict[str, Any]]:
             "links": [
                 {
                     "label": "When & When Not to Use Guide",
-                    "href": "../when-to-use.html#sec-when-not-to-use",
+                    "href": "../user-guide/when-to-use/#sec-when-not-to-use",
                     "external": False,
                 },
                 {
@@ -4794,36 +4794,36 @@ def build_research_search_entries() -> list[dict[str, Any]]:
 
     return [
         {
-            "objectID": "research/index.html",
-            "href": "research/index.html",
+            "objectID": "research/",
+            "href": "research/",
             "title": page_title,
             "section": "Chronological Progression (1960-2026)",
             "text": chron_text,
         },
         {
-            "objectID": "research/index.html#lineage-citation-graph",
-            "href": "research/index.html#lineage-citation-graph",
+            "objectID": "research/#lineage-citation-graph",
+            "href": "research/#lineage-citation-graph",
             "title": page_title,
             "section": "OpenAlex Lineage & Citation Graph",
             "text": graph_text,
         },
         {
-            "objectID": "research/index.html#sota-cross-hardware-matrix",
-            "href": "research/index.html#sota-cross-hardware-matrix",
+            "objectID": "research/#sota-cross-hardware-matrix",
+            "href": "research/#sota-cross-hardware-matrix",
             "title": page_title,
             "section": "What We Build Upon & SOTA Benchmark Explorer",
             "text": foundations_text,
         },
         {
-            "objectID": "research/index.html#novel-cat-algorithmic",
-            "href": "research/index.html#novel-cat-algorithmic",
+            "objectID": "research/#novel-cat-algorithmic",
+            "href": "research/#novel-cat-algorithmic",
             "title": page_title,
             "section": "Novel Contributions (15 Algorithmic & Systems Advances)",
             "text": novel_text,
         },
         {
-            "objectID": "research/index.html#section-boundaries",
-            "href": "research/index.html#section-boundaries",
+            "objectID": "research/#section-boundaries",
+            "href": "research/#section-boundaries",
             "title": page_title,
             "section": "Boundaries & Where Current SOTA Wins",
             "text": boundaries_text,

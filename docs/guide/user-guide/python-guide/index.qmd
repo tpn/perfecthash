@@ -1,0 +1,217 @@
+# Python CLI and Programmatic API {#sec-python-guide}
+
+Install `tpn-perfecthash` on Python 3.12 or later and import it as `perfecthash`. Platform wheels include the native libraries, offline executables and WebAssembly core. Add the `buffers` extra for NumPy and PyArrow.
+
+```bash
+# Standard install
+pip install tpn-perfecthash
+# Or include NumPy and PyArrow
+pip install 'tpn-perfecthash[buffers]'
+```
+
+For the CLI alone, use `uv tool install tpn-perfecthash`. The scripts `ph`, `perfecthash` and `tpn-perfecthash` all run the same commands as `python -m perfecthash`. Try a one-off recommendation without installing a tool.
+
+```bash
+uvx tpn-perfecthash advise --preset sqlite-dimension-join
+```
+
+| Track | Entry points | What it does |
+|:---|:---|:---|
+| In-process native tables | `perfecthash.build_table`, `BuildTableOptions`, `ph build-online` | Solves `chm01` or `pilot_mphf` ([CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}) tables in memory and runs scalar or zero-copy batch queries. |
+| Configuration advisor & WASM | `advise_configuration`, `pack_wasm_bundle`, `ph advise`, `ph wasm` | Recommends algorithms and layouts from workload descriptions and packs `.phwasm1` bundles. |
+| Offline codegen wrappers | `CreateRequest`, `BulkCreateRequest`, `ph create`, `ph bulk-create` | Validates native solver options and drives `PerfectHashCreate` and `PerfectHashBulkCreate`. |
+| Live execution waterfalls & code layout | `ph scope`, `perfecthash.ui`, `perfecthash._telemetry`, `ph bolt` | Streams `10 ms` `.phscope` v1 epochs to WebGL2 (`ph scope studio` process/`.pdb` picker + live Windows x64 function hook toggles) and a 60 Hz TUI, converts LBR profiles for `llvm-bolt`, emits temporal linker orders, and folds Clang indirect-call PGO counters. |
+
+: Four tracks in the `perfecthash` Python package. Full symbol reference: [Python API Reference](../../api/python/index.qmd#sec-api-python). {#tbl-python-guide-tracks}
+
+## Programmatic API (`perfecthash.build_table`) {#sec-python-guide-api}
+
+Start with a fixed set of distinct unsigned integers. The default `Chm01` solver uses `XorShiftMultiplyRX` and [FastRange]{.ph-term-tip data-ph-tip="fastrange"}, which splits the graph into two banks and accepts zero. Slots are sorted ranks. Set `preserve_order=True` to return original row numbers instead.
+
+```python
+from array import array
+from perfecthash import build_table
+
+keys = array("I", [35, 0, 10, 20, 99, 1024, 65535])
+
+with build_table(keys) as table:
+    assert table.hash_function == "XorShiftMultiplyRX"
+    assert table.fast_range and table.bipartite
+    assert table.index(35) == 3
+    assert table.index_many(keys) == [3, 0, 1, 2, 4, 5, 6]
+
+    probes = memoryview(array("I", [35, 36]))
+    out = array("I", [0]) * len(probes)
+    table.lookup_exact_many(probes, out=out)
+    assert out.tolist() == [3, 0xFFFFFFFF]
+```
+
+Use `index`, `index_many` and `index_into` only when every probe belongs to the build set. An unknown key can map to a member's slot. Use `lookup_exact_many` when probes can miss. It checks the stored key and returns `0xFFFFFFFF` on a miss.
+
+For zero-copy batches, pass aligned, one-dimensional contiguous buffers in native byte order. Match the table's key width with `uint32` or `uint64` and supply a separate writable `uint32` buffer as `out=` with at least one element per probe. NumPy arrays, `memoryview` objects and raw PyArrow CPU buffers all work. See [batch buffer details](../../api/python/index.qmd#sec-python-buffers).
+
+Use `fast_range=False` for a classic power-of-two table over nonzero 32- or 64-bit keys. Use `bipartite=True` alone for two power-of-two banks that accept zero. The LLVM backend (`backend="llvm_jit"`) selects classic sizing automatically. CompactPilot omits both CHM layout flags. Explicitly forcing FastRange in either case raises `ValueError`.
+
+The same choices apply to `BuildTableOptions` and `perfecthash.online.jit.build_jit_table`. To change the CHM limit of 4,096 attempts, call `build_jit_table(keys, max_solve_attempts=8192)` and close the returned table after use.
+
+### Choosing `chm01` vs. `pilot_mphf` in Python {#sec-python-guide-choose}
+
+| Parameter | `algorithm="chm01"` | `algorithm="pilot_mphf"` (`CompactPilot`) |
+|:---|:---|:---|
+| Typical index memory | ~33-68 bits/key (`fast_range=True`) | ~2.65-2.68 bits/key |
+| 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | Full 64-bit entropy supported |
+| 128-bit integers (`key_size_bytes=16`) | Projects to 32 bits | Projects to 64 bits or hashes both words with AES |
+| Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
+| Best fit | Lowest scalar point-lookup latency on small or medium sets | Large tables ($\ge 250\text{K}$ keys) and arbitrary 64-bit hashes |
+
+: Comparing `chm01` and `pilot_mphf` in `build_table`. {#tbl-python-guide-algorithms}
+
+The figures in @tbl-python-guide-algorithms and the `table_size_bytes` and `bits_per_key` properties measure the index alone. By default Python also stores packed verification entries for `lookup_exact_many`: budget an extra 8 bytes per `uint32` key or 16 bytes per `uint64` key, or pass `exact=False` when all queries are guaranteed members.
+
+For CPU-only `pilot_mphf` tables on ARM64 or AVX2-only x86-64 hosts, pass `pilot_aes=True` to `build_table` (or `compact_pilot=True, pilot_aes=True` to `perfecthash.online.jit.build_jit_table`) to enable [two-round AES hashing]{.ph-term-tip data-ph-tip="pilot-aes"} and arithmetic pilot coefficients (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`):
+
+```python
+import numpy as np
+from perfecthash import build_table
+
+keys64 = np.arange(1, 200_001, dtype=np.uint64) * np.uint64(0x9E3779B97F4A7C15)
+with build_table(
+    keys64,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    pilot_aes=True,
+) as table:
+    out = np.empty(len(keys64), dtype=np.uint32)
+    table.index_many(keys64, out=out)
+```
+
+`pilot_aes=True` raises `ValueError` unless `algorithm="pilot_mphf"`, changes the `[0, key_count)` slot permutation relative to the default `SplitMix64` mapping, and stays portable to CPUs without hardware AES through a bit-identical software fallback.
+
+For UUIDs, pass the integer values to `build_table` with `key_size_bytes=16`. With CompactPilot you can also try `pilot_try_low64=True` or `pilot_try_fold=True` in place of AES. The native table retains both words even with `exact=False`. See the [128-bit lookup example](../../api/python/index.qmd#sec-python-wide) for a miss that shares a projected value with a member.
+
+### Table metadata properties {#sec-python-guide-metadata}
+
+| Property | Type | Meaning |
+|:---|:---|:---|
+| `table.algorithm` | `TableAlgorithm` | `TableAlgorithm.Chm01` or `TableAlgorithm.PilotMphf` |
+| `table.backend` | `TableBackend` | Active lookup backend (`Auto` indicates portable fallback) |
+| `table.hash_function` | `GoodHashFunction` | Selected `Chm01` hash function. CompactPilot uses its own mixer. |
+| `table.fast_range`, `table.bipartite` | `bool` | Effective CHM layout flags |
+| `table.key_count` | `int` | Number of distinct build keys |
+| `table.table_size_bytes`, `table.bits_per_key` | `int`, `float` | Solved index byte footprint and bits per key |
+| `table.vector_width`, `table.library_path` | `int`, `Path` | Effective logical batch width and loaded native library path |
+
+: Metadata properties on an open `Table`. {#tbl-python-guide-props}
+
+## Free-threaded waterfalls, `perfecthash.ui` and `ph bolt` {#sec-python-guide-scope-bolt}
+
+Threads can share one immutable table for lock-free native lookups. Keep input buffers stable, write to separate outputs and join all workers before leaving the table context. See the [parallel lookup example](../../api/python/index.qmd#sec-python-threads).
+
+On free-threaded CPython `3.14t` and `3.15t` (`-X gil=0`), `perfecthash._freethreading` scales parallel epoch reductions, WebGL2 + RFC 6455 WebSocket streaming (`ScopeLiveServer`), 60 Hz ANSI/Braille rendering (`ScopeTuiRunner`), `perf.data` LBR ingestion (`perfecthash._telemetry`), and linker ordering across up to 16 worker threads by default (and up to 64 explicit `--workers` in `ph bolt`). Pass `--require-nogil` to assert at startup that the GIL is disabled.
+
+```python
+from perfecthash.ui.phscope_io import diff_phscope, generate_synthetic_phscope
+
+with (
+    generate_synthetic_phscope(packed=False, epochs=60, functions=128) as before,
+    generate_synthetic_phscope(packed=True, epochs=60, functions=128) as after,
+):
+    report = diff_phscope(before, after, rows=32)
+    top = before.spikes(36, top=1)[0]
+    print(f"{top.symbol}: delta={top.delta:.1f}, scatter {report.before.mean_scatter_ratio:.2f}x -> {report.after.mean_scatter_ratio:.2f}x")
+    # Hitch_0077: delta=50000.0, scatter 26.17x -> 1.50x
+```
+
+See [Live Execution Waterfalls & Temporal Code Layout](../scope-and-bolt/index.qmd#sec-scope-and-bolt) for end-to-end architecture diagrams, `ph scope` and `ph bolt` workflows, and benchmark caveats, and [`PhTelemetry.h`](../../api/c-telemetry/index.qmd#sec-api-c-telemetry) for the underlying C ABI and `.phscope` v1 binary format.
+
+## Python CLI (`ph`) {#sec-python-guide-cli}
+
+For 32-bit binary files or text with `--key-size-bytes 4`, `ph create` and `ph bulk-create` use the same `Chm01`, `XorShiftMultiplyRX` and FastRange defaults as `build_table`. `ph build-online` chooses CompactPilot unless you select CHM or pass a CHM option. Use `--algorithm chm01` to compare the layouts.
+
+To disable FastRange, use `--no-fast-range` or its alias `--disable-fast-range`. Either leaves CompactPilot unchanged. See [Python CLI defaults](../../api/cli-flags/index.qmd#sec-flags-python-defaults) for the automatic choices with native 64-bit keys, key-delta filtering and fixed-seed contraction.
+
+If native offline executables live outside the active installation or standard build directories, point `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY` at their paths (`--dry-run` also resolves the binary path).
+
+::: {.panel-tabset}
+
+## `ph advise`
+
+```bash
+# List all 12 workload presets
+ph advise --list-presets
+
+# Get Markdown or JSON configuration advice
+ph advise --preset hpc-kmer-sparse --key-count 10000000
+ph advise --lifecycle online-jit --key-domain u64-dense --format json
+```
+
+## `ph build-online`
+
+```bash
+# Write four sorted unsigned 32-bit keys in little-endian order.
+python - <<'PYTHON'
+import struct
+from pathlib import Path
+Path("Items.keys").write_bytes(struct.pack("<4I", 17, 77, 420, 9001))
+PYTHON
+
+# Compare CompactPilot, FastRange and classic CHM.
+ph build-online Items.keys
+ph build-online Items.keys --algorithm chm01
+ph build-online Items.keys --algorithm chm01 --no-fast-range
+```
+
+## `ph create` & `ph bulk-create`
+
+```bash
+# Preview the translated native command, then generate a table.
+mkdir -p inputs
+printf '%s\n' 17 77 420 9001 > inputs/Items.txt
+ph create "$PWD/inputs/Items.txt" "$PWD/tables" --key-size-bytes 4 --emit-c-argv
+ph create "$PWD/inputs/Items.txt" "$PWD/tables" --key-size-bytes 4
+
+# Generate a classic table for each text file in the same directory.
+ph bulk-create "$PWD/inputs" "$PWD/classic" --text-keys --disable-fast-range
+```
+
+## `ph wasm`
+
+```bash
+printf '%s\n' 17 77 420 9001 > Items.txt
+ph wasm pack Items.txt -o Items.phwasm --emit-mjs
+ph wasm inspect Items.phwasm --format json
+```
+
+Node.js runs the bundled `perfecthash-core.wasm` to pack raw keys. The default is `Chm01` with `XorShiftMultiplyRX` and FastRange. Without Node.js, a Python fallback supports 32-bit `Chm01` input. See [WebAssembly bundles](../../api/python/index.qmd#sec-python-wasm).
+
+## `ph scope` & `ph bolt`
+
+```bash
+# Open Scope Studio in the browser to pick a process, associate .pdb files,
+# and toggle Windows x64 live function hook counter/RDTSC modes at run time
+PYTHON_GIL=0 ph scope studio --port 8765 --require-nogil
+
+# Capture 10 ms LBR epochs on free-threaded Python and stream both TUI + WebGL2
+python3.14t -X gil=0 -m perfecthash scope run \
+  --mode auto --both --require-nogil --save run.phscope -- ./my_app
+
+# Emit a temporal-phase linker symbol order or convert perf.data to BOLT .fdata
+ph bolt order run.phscope \
+  --binary ./my_app -o symbols.order --strategy temporal-phase --format lld
+uv run --python 3.14t python -X gil=0 -m perfecthash bolt fdata perf.data \
+  --binary ./my_app -o my_app.fdata --workers 16 --require-nogil
+```
+
+:::
+
+## Native binary and library discovery order {#sec-python-guide-discovery}
+
+When resolving `PerfectHashOnlineCore`, `PerfectHashCreate`, or `PerfectHashBulkCreate`, `perfecthash.discovery` searches five locations in deterministic installation-first order:
+
+1. Explicit environment overrides (`PERFECTHASH_LIBRARY_PATH`, `PERFECTHASH_LIB_PATH`, `PERFECTHASH_CREATE_BINARY`, `PERFECTHASH_BULK_CREATE_BINARY`).
+2. Wheel-bundled native directories under `perfecthash/_native/`.
+3. Explicit prefix overrides `PERFECTHASH_PREFIX` and `PERFECTHASH_INSTALL_PREFIX`.
+4. Active Python or Conda environment prefixes (`sys.prefix`, `CONDA_PREFIX`).
+5. Source-checkout build trees (`build*/lib`, `build*/bin`, `build/`; Windows also checks `src/x64/Release`).
+
+`perfecthash._telemetry` (`find_telemetry_library_path`, `find_win_hook_agent_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, and `find_icall_pgo_adapter_path`) resolves `PerfectHashTelemetry`, `PerfectHashHookAgent.dll` (Windows x64), the Linux ELF shims, and `IcallPgoAdapter.c` through steps 2 through 4 (`installed_binary_dirs()`, `installed_library_dirs()`, and `install_prefixes()`) followed by `build*/lib` or `build*/bin` (and `src/PhTelemetry` for `IcallPgoAdapter.c`); `PERFECTHASH_LIBRARY_PATH` applies to `PerfectHashOnlineCore` rather than `PerfectHashTelemetry`.

@@ -880,7 +880,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "domain": "Databases",
             "workload": "SQLite Embedded Dimension Join",
             "example_dir": "examples/sqlite-online-jit",
-            "guide_href": "../examples-databases.html",
+            "guide_href": "../examples/databases/",
             "advisor_preset": "sqlite-dimension-join",
             "ph_mode": "Online RawDog JIT (Chm01 x1..x16)",
             "competitor": "SQLite B-Tree Join & Index Scan",
@@ -903,7 +903,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "domain": "Databases & GPU",
             "workload": "GPU Columnar Dimension Join & Dictionary Remap (24M-250M)",
             "example_dir": "examples/cpp-cuda-device-view-join-remap",
-            "guide_href": "../examples-databases.html",
+            "guide_href": "../examples/databases/",
             "advisor_preset": "gpu-columnar-join",
             "ph_mode": "Device CompactPilot (~2.68 bpk, SMEM / Persist L2)",
             "competitor": "NVIDIA cuco::static_map & Dynamic Linear Probing",
@@ -936,7 +936,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "domain": "Databases & Storage",
             "workload": "Persistent Columnar Sidecars (Parquet / Arrow mmap)",
             "example_dir": "examples/persistent-columnar-and-elf",
-            "guide_href": "../examples-hpc-systems.html",
+            "guide_href": "../examples/hpc-systems/",
             "advisor_preset": "persistent-columnar",
             "ph_mode": (
                 "Serialized CompactPilot + OrderedKeys (mmap, T_build_reader = 0)"
@@ -966,7 +966,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
                 "LLM Serving Block Tables, Prefix Cache & Draft Trees (GPU SMEM)"
             ),
             "example_dir": "examples/llm-inference-kernels",
-            "guide_href": "../examples-ai-llm.html",
+            "guide_href": "../examples/ai-llm/",
             "advisor_preset": "llm-smem-routing",
             "ph_mode": "CompactPilot staging::table / staging::pilots (~2.68 bpk)",
             "competitor": "HBM Global cuco::static_map / Open Addressing",
@@ -996,7 +996,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
                 "Prefixes)"
             ),
             "example_dir": "examples/string-prefix-perfecthash",
-            "guide_href": "../examples-ai-llm.html",
+            "guide_href": "../examples/ai-llm/",
             "advisor_preset": "string-prefix-table",
             "ph_mode": "PhString / PhPrefix (16 KiB PrefixRoots bitmap + shared Chm01)",
             "competitor": "Rust ZeroTrie & C++ libphonenumber std::map",
@@ -1028,7 +1028,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "domain": "AI & LLM",
             "workload": "End-to-End BPE Tokenization (cl100k_base / o200k_base)",
             "example_dir": "examples/llm-tokenizer-perfecthash",
-            "guide_href": "../examples-ai-llm.html",
+            "guide_href": "../examples/ai-llm/",
             "advisor_preset": "llm-tokenizer",
             "ph_mode": "PhPrefixLongest + Chm01 (exact tiktoken parity)",
             "competitor": "Rust tiktoken (regex pre-split + BPE merge engine)",
@@ -1062,7 +1062,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
                 "Match"
             ),
             "example_dir": "examples/networking-ipv6-xdp",
-            "guide_href": "../examples-net-hft.html",
+            "guide_href": "../examples/net-hft/",
             "advisor_preset": "ipv6-xdp-exact",
             "ph_mode": "PhDownsizeKeys128 + CompactPilot / eBPF XDP RCU Snapshot",
             "competitor": (
@@ -1096,7 +1096,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "domain": "Networking & HFT",
             "workload": "HFT Options/Equity Ticker Routing & Synthesizable FPGA RTL",
             "example_dir": "examples/hft-ticker-routing",
-            "guide_href": "../examples-net-hft.html",
+            "guide_href": "../examples/net-hft/",
             "advisor_preset": "hft-ticker-routing",
             "ph_mode": "RawDog Checked 64-bit Lookup & 2-Bank SystemVerilog router.sv",
             "competitor": "Robin Hood Open-Addressed Hash Map / CAM",
@@ -1127,7 +1127,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "domain": "HPC & Games",
             "workload": "Game Engine Cook-Time 128-Bit Asset GUIDs & ECS Archetypes",
             "example_dir": "examples/game-engine-lookups",
-            "guide_href": "../examples-hpc-systems.html",
+            "guide_href": "../examples/hpc-systems/",
             "advisor_preset": "game-asset-guids",
             "ph_mode": "Offline PhDownsizeKeys128 + RawDog Online JIT",
             "competitor": "absl::flat_hash_map / Runtime Load-Time Hash Table",
@@ -1158,7 +1158,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
                 "10M+ Sparse FEM Assembly vs. Biological de Bruijn k-mers & 3D Voxels"
             ),
             "example_dir": "examples/hpc-sparse-and-kmer",
-            "guide_href": "../examples-hpc-systems.html",
+            "guide_href": "../examples/hpc-systems/",
             "advisor_preset": "hpc-sparse-assembly",
             "ph_mode": (
                 "CompactPilot D32 Prefetch Batch (~2.68 bpk index + 64-bit "
@@ -1200,7 +1200,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
                 "Startup"
             ),
             "example_dir": "examples/persistent-columnar-and-elf",
-            "guide_href": "../examples-hpc-systems.html",
+            "guide_href": "../examples/hpc-systems/",
             "advisor_preset": "elf-symbol-table",
             "ph_mode": ".ph.hash (PhString static perfect hash section)",
             "competitor": "Standard ELF .gnu.hash (Bloom filter + chain)",
@@ -1232,7 +1232,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
                 "ph bolt)"
             ),
             "example_dir": "python/perfecthash/bolt",
-            "guide_href": "../scope-and-bolt.html",
+            "guide_href": "../user-guide/scope-and-bolt/",
             "advisor_preset": "scope-bolt-layout",
             "ph_mode": (
                 "Build-ID CompactPilot Function-Address Index + N-Buffered 10 ms "
@@ -1268,8 +1268,8 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "workload": (
                 "Mutable Key Sets, Streaming Inserts & Low-Reuse Tables (K < K*)"
             ),
-            "example_dir": "docs/guide/when-to-use.qmd",
-            "guide_href": "../when-to-use.html#sec-when-not-to-use",
+            "example_dir": "docs/guide/user-guide/when-to-use/index.qmd",
+            "guide_href": "../user-guide/when-to-use/#sec-when-not-to-use",
             "advisor_preset": "",
             "ph_mode": (
                 "Static CHM / CompactPilot (requires full rebuild on key change)"
@@ -1304,8 +1304,8 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "id": "boolean-filters-and-archival",
             "domain": "Filters & Compression",
             "workload": "Approximate Yes/No Filters & Sub-2.1-Bit Archival MPHFs",
-            "example_dir": "docs/guide/when-to-use.qmd",
-            "guide_href": "../when-to-use.html#sec-when-not-to-use",
+            "example_dir": "docs/guide/user-guide/when-to-use/index.qmd",
+            "guide_href": "../user-guide/when-to-use/#sec-when-not-to-use",
             "advisor_preset": "",
             "ph_mode": (
                 "Exact Checked CompactPilot (~66.7 bpk) / Unchecked Pilot (~2.55-2.68 "
@@ -1625,8 +1625,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
     )
     return [
         {
-            "objectID": "benchmarks/index.html",
-            "href": "benchmarks/index.html",
+            "objectID": "benchmarks/",
+            "href": "benchmarks/",
             "title": page_title,
             "section": "Overview & 20-Platform Hardware Leaderboard",
             "text": (
@@ -1635,8 +1635,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             ),
         },
         {
-            "objectID": "benchmarks/index.html#tab-scalar",
-            "href": "benchmarks/index.html#tab-scalar",
+            "objectID": "benchmarks/#tab-scalar",
+            "href": "benchmarks/#tab-scalar",
             "title": page_title,
             "section": "Scalar & Online JIT Lookup Latency",
             "text": (
@@ -1648,8 +1648,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             ),
         },
         {
-            "objectID": "benchmarks/index.html#tab-simd",
-            "href": "benchmarks/index.html#tab-simd",
+            "objectID": "benchmarks/#tab-simd",
+            "href": "benchmarks/#tab-simd",
             "title": page_title,
             "section": "Vector / SIMD Scaling & HashKeys Speed-of-Light",
             "text": (
@@ -1660,8 +1660,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             ),
         },
         {
-            "objectID": "benchmarks/index.html#tab-solving",
-            "href": "benchmarks/index.html#tab-solving",
+            "objectID": "benchmarks/#tab-solving",
+            "href": "benchmarks/#tab-solving",
             "title": page_title,
             "section": "Solving & Construction Scaling (CPU & Multi-GPU)",
             "text": (
@@ -1673,8 +1673,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             ),
         },
         {
-            "objectID": "benchmarks/index.html#tab-gpu",
-            "href": "benchmarks/index.html#tab-gpu",
+            "objectID": "benchmarks/#tab-gpu",
+            "href": "benchmarks/#tab-gpu",
             "title": page_title,
             "section": "GPU CUDA, Shared Memory & cuco::static_map Crossover",
             "text": (
@@ -1688,22 +1688,22 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             ),
         },
         {
-            "objectID": "benchmarks/index.html#tab-sota",
-            "href": "benchmarks/index.html#tab-sota",
+            "objectID": "benchmarks/#tab-sota",
+            "href": "benchmarks/#tab-sota",
             "title": page_title,
             "section": "SOTA Competitors & Candid Engineering Boundaries",
             "text": sota_text,
         },
         {
-            "objectID": "benchmarks/index.html#tab-usecases",
-            "href": "benchmarks/index.html#tab-usecases",
+            "objectID": "benchmarks/#tab-usecases",
+            "href": "benchmarks/#tab-usecases",
             "title": page_title,
             "section": "Use Cases (examples/) Competitor Matchups",
             "text": usecase_text,
         },
         {
-            "objectID": "benchmarks/index.html#tab-hardware",
-            "href": "benchmarks/index.html#tab-hardware",
+            "objectID": "benchmarks/#tab-hardware",
+            "href": "benchmarks/#tab-hardware",
             "title": page_title,
             "section": "Hardware Catalog (CPUs & GPUs: Year, MSRP, Specs & Notes)",
             "text": " ".join(
