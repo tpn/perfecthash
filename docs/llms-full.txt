@@ -22,6 +22,7 @@
 - Cache-line & GPU-sector graph search: `--FindBestGraph` ([Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html))
 - Definitions of K* (break-even pass count), bpk, CHM peeling, CompactPilot, RawDog JIT, and SOTA baselines: [Glossary & Notation](https://perfecthash.trent.me/glossary.html)
 - 1960-2026 perfect hashing & fast hash function literature, 80 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash contributions, and candid SOTA engineering boundaries: [Research, Lineage & Novel Contributions](https://perfecthash.trent.me/research/)
+- Cross-architecture CPU leaderboards (20 platforms), SIMD/HashKeys scaling, multi-core & multi-GPU solving, 8-GPU CUDA CompactPilot vs. cuco::static_map crossovers, head-to-head SOTA matrices, candid engineering boundaries, and 14 real-world examples/ competitor matchups: [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
 - Engineering dispatches, deep-dive autopsies, and multi-agent retrospectives: [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 
 ## Guide Chapters
@@ -29,6 +30,7 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
 - [Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)](https://perfecthash.trent.me/demo/)
 - [Research, Lineage & Novel Contributions Hub (1960-2026)](https://perfecthash.trent.me/research/)
 - [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
@@ -442,6 +444,48 @@ Probe a persistent `uint64` dictionary with the C++ or Python example after expo
 Share a recommendation by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](https://perfecthash.trent.me/agent-guide.html).
 
 FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
+
+---
+
+# Benchmarks & SOTA Performance Explorer (https://perfecthash.trent.me/benchmarks/)
+
+## Benchmarks & SOTA Performance Summary (`/benchmarks/`)
+
+Primed from `tpn/perfecthash-benchmarks` (`105a95df`, 20 CPU platform/OS profiles, 8 NVIDIA GPUs) and the canonical PerfectHash SOTA & Use-Case dataset.
+
+### Top CPU 31K Lookup Leaderboard (128 KiB Table)
+
+| Rank | CPU / Platform | OS | Best ns/key | Gkeys/s | Winning Tier | HashKeys Gkeys/s | CompactPilot 31K ns |
+|---|---|---|---:|---:|---|---:|---:|
+| 1 | AMD EPYC 9575F | Linux | 0.417 | 2.40 | RawDog_SIMD (MultiplyShiftRX) | 24.18 | 1.322 |
+| 2 | Intel Core i9-14900K | Windows | 0.426 | 2.35 | AOT_CPP_Native_Scalar (Mulshrolate2RX) | 9.87 | 1.524 |
+| 3 | Apple M1 | macOS | 0.472 | 2.12 | RawDog_SIMD (MultiplyShiftRX) | 9.25 | 2.555 |
+| 4 | ARM Cortex-X925 (GB10) | Linux | 0.504 | 1.98 | RawDog_SIMD (MultiplyShiftRX) | 12.67 | 2.394 |
+| 5 | Intel Xeon Platinum 8570 | Linux | 0.587 | 1.70 | AOT_Rust_Inline (MultiplyXorShiftMultiplyRX) | 10.91 | 2.165 |
+| 6 | Intel Xeon Platinum 8568CXL | Linux | 0.620 | 1.61 | RawDog_SIMD (MultiplyShiftRX) | 8.48 | 2.155 |
+| 7 | AMD Ryzen Threadripper PRO 7975WX | Windows | 0.622 | 1.61 | RawDog_SIMD (MultiplyXorShiftMultiplyRX) | 17.63 | 1.268 |
+| 8 | Intel Xeon 6980P | Linux | 0.640 | 1.56 | RawDog_SIMD (MultiplyShiftRX) | 7.19 | 2.029 |
+| 9 | NVIDIA Grace (ARM Neoverse-V2) | Linux | 0.664 | 1.51 | RawDog_SIMD (MultiplyShiftRX) | 7.72 | 2.868 |
+| 10 | NVIDIA Grace (ARM Neoverse-V2) | WSL2 | 0.676 | 1.48 | RawDog_SIMD (MultiplyShiftRX) | 6.05 | 3.145 |
+| 11 | NVIDIA Grace (ARM Neoverse-V2) | Windows | 0.676 | 1.48 | RawDog_SIMD (MultiplyShiftRX) | 5.94 | 3.426 |
+| 12 | AMD Ryzen Threadripper PRO 7975WX | Linux | 0.723 | 1.38 | RawDog_SIMD (MultiplyXorShiftMultiplyRX) | 15.65 | 1.506 |
+
+### Use Cases (`examples/`) Competitor Matchups (Including Where Others Win)
+
+- **SQLite Embedded Dimension Join** (`examples/sqlite-online-jit`) vs. SQLite B-Tree Join & Index Scan — **PerfectHash Wins**: 3.14x faster sparse joins; < 60 us JIT compile. Caveat: If dimension keys are dense contiguous integers [min, max], a direct array (DuckDB perfect_ht_threshold style) beats hashing.
+- **GPU Columnar Dimension Join & Dictionary Remap (24M-250M)** (`examples/cpp-cuda-device-view-join-remap`) vs. NVIDIA cuco::static_map & Dynamic Linear Probing — **Crossover (K* >= 24-800)**: 1.54x-1.88x faster probes & 46.3 vs 30.1 Gprobes/s on GB300; cuco wins one-shot/dynamic. Caveat: Use cuco::static_map, BGHT, or WarpSpeed for one-shot joins (K=1), streaming inserts, or duplicate multi-maps.
+- **Persistent Columnar Sidecars (Parquet / Arrow mmap)** (`examples/persistent-columnar-and-elf`) vs. Runtime-built Hash Map / cuco per Query — **PerfectHash Wins (K = 1)**: 4.02x faster one-shot warm CPU lookup (9.99 vs 40.15 ms @ 1M); wins 9/10 one-shot GPU streams. Caveat: Only applies to immutable segments (Parquet row groups, SSTables, cooked assets); mutable tables need dynamic indexes.
+- **LLM Serving Block Tables, Prefix Cache & Draft Trees (GPU SMEM)** (`examples/llm-inference-kernels`) vs. HBM Global cuco::static_map / Open Addressing — **PerfectHash Wins**: 32K-400K 64-bit entries pack into per-block CUDA SMEM (~11-135 KiB). Caveat: If KV-cache block IDs mutate every single token step, use a dynamic GPU map or paged direct array.
+- **Static Byte Strings & Flat Prefix Tables (250K prefixes, Phone Prefixes)** (`examples/string-prefix-perfecthash`) vs. Rust ZeroTrie & C++ libphonenumber std::map — **PerfectHash Wins**: 2.78x-3.20x faster than ZeroTrie (95% miss); 3.0x-3.4x faster than libphonenumber. Caveat: ZeroTrie uses far less RAM for deeply shared string prefixes; for full BPE tokenization pipelines see below.
+- **End-to-End BPE Tokenization (cl100k_base / o200k_base)** (`examples/llm-tokenizer-perfecthash`) vs. Rust tiktoken (regex pre-split + BPE merge engine) — **Competitor Wins (End-to-End)**: Matches tiktoken token-for-token, but regex pre-splitting + pair merges dominate wall time. Caveat: Candid boundary: dictionary lookup is only one fraction of end-to-end CPU BPE tokenization.
+- **IPv6 /128 Exact Host Tables vs. Hierarchical CIDR Longest-Prefix Match** (`examples/networking-ipv6-xdp`) vs. absl::flat_hash_map + XXH3 (exact) & 8-4-4 Multibit Trie (CIDR LPM) — **Wins /128 Exact · Loses CIDR LPM**: 1.42x faster & 2.06x smaller on 5M /128 exact hits; 8-4-4 Trie beats PhPrefix 6.6x on CIDR LPM. Caveat: Do NOT use PerfectHash for hierarchical IPv4/IPv6 CIDR longest-prefix match or 100%-miss flow caches.
+- **HFT Options/Equity Ticker Routing & Synthesizable FPGA RTL** (`examples/hft-ticker-routing`) vs. Robin Hood Open-Addressed Hash Map / CAM — **PerfectHash Wins**: 4.1x smaller HFT options book (23.4 vs 96.0 MiB); deterministic II=1 60+ MHz FPGA LUT6/BRAM. Caveat: Intraday symbol additions require epoch swap (double-buffered table pointer) rather than in-place insert.
+- **Game Engine Cook-Time 128-Bit Asset GUIDs & ECS Archetypes** (`examples/game-engine-lookups`) vs. absl::flat_hash_map / Runtime Load-Time Hash Table — **PerfectHash Wins**: 15.3 vs 25.0 ns ECS transitions; zero load-time rehash stalls on cooked 128-bit GUIDs. Caveat: Dynamic runtime-spawned entity maps that insert/delete every frame should stay in SwissTable / sparse sets.
+- **10M+ Sparse FEM Assembly vs. Biological de Bruijn k-mers & 3D Voxels** (`examples/hpc-sparse-and-kmer`) vs. absl::flat_hash_map (FEM) · SSHash/Fulgor (k-mers) · Morton/Octrees (3D Voxels) — **Wins FEM · Loses k-mers & Voxels**: 3.2 MiB L3-resident index for 10M FEM coords; SSHash (6-10 bpk) & Spatial Trees win domain-structured data. Caveat: Candid boundary: NEVER use hashing for 3D ray-marching voxels (destroys spatial locality) or overlapping genomics k-mers (use SSHash/Fulgor).
+- **ELF Symbol Lookup (.ph.hash): Resident Late-Scope vs. Cold Process Startup** (`examples/persistent-columnar-and-elf`) vs. Standard ELF .gnu.hash (Bloom filter + chain) — **Wins Resident · Loses Cold Startup**: 1.36x faster resident 150-DSO C++ lookup (434 vs 590 ns); .gnu.hash wins 8/8 cold execve. Caveat: Candid boundary: standard .gnu.hash stays strictly better for cold single-pass process startup relocations.
+- **Live Execution Profiling & LLVM BOLT LBR Profile Folding (ph scope & ph bolt)** (`python/perfecthash/bolt`) vs. LLVM 19.1.7 perf2bolt & Default Linker Layout — **PerfectHash Wins**: 7.12x-7.16x faster LBR folding & 2.05x lower RSS than perf2bolt; 6,850x fewer iTLB misses. Caveat: Applies to static/AOT ELF/PE binaries; JIT-churned anonymous code pages fall outside Build-ID symbol maps.
+- **Mutable Key Sets, Streaming Inserts & Low-Reuse Tables (K < K*)** (`docs/guide/when-to-use.qmd`) vs. SwissTable (absl::flat_hash_map / boost::unordered_flat_map) — **Competitor Wins**: SwissTable wins all mutable workloads, 100%-miss short queries, and K < K* tables. Caveat: Default to absl::flat_hash_map or boost::unordered_flat_map unless static reuse K >= K* or memory/latency requires MPHF.
+- **Approximate Yes/No Filters & Sub-2.1-Bit Archival MPHFs** (`docs/guide/when-to-use.qmd`) vs. Binary Fuse8 / Xor8 (~8.6 bpk) & PtrHash / PHastR / Consensus (1.44-2.1 bpk) — **Competitor Wins**: Binary Fuse8 beats exact maps by 7.5x RAM for boolean filters; PtrHash/PHastR/ShockHash win archival CPU slots. Caveat: PerfectHash leads on caller-chosen order-preserving IDs (Chm01), <60 us RawDog JIT, and GPU-native build+SMEM probes.
 
 ---
 

@@ -22,6 +22,7 @@
 - Cache-line & GPU-sector graph search: `--FindBestGraph` ([Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html))
 - Definitions of K* (break-even pass count), bpk, CHM peeling, CompactPilot, RawDog JIT, and SOTA baselines: [Glossary & Notation](https://perfecthash.trent.me/glossary.html)
 - 1960-2026 perfect hashing & fast hash function literature, 80 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash contributions, and candid SOTA engineering boundaries: [Research, Lineage & Novel Contributions](https://perfecthash.trent.me/research/)
+- Cross-architecture CPU leaderboards (20 platforms), SIMD/HashKeys scaling, multi-core & multi-GPU solving, 8-GPU CUDA CompactPilot vs. cuco::static_map crossovers, head-to-head SOTA matrices, candid engineering boundaries, and 14 real-world examples/ competitor matchups: [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
 - Engineering dispatches, deep-dive autopsies, and multi-agent retrospectives: [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 
 ## Guide Chapters
@@ -29,6 +30,7 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
 - [Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)](https://perfecthash.trent.me/demo/)
 - [Research, Lineage & Novel Contributions Hub (1960-2026)](https://perfecthash.trent.me/research/)
 - [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
