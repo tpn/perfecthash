@@ -86,16 +86,6 @@ Today [`src/PerfectHash/BulkCreateBestCsv.h`](https://github.com/tpn/perfecthash
 
 To answer Trent's question empirically rather than guessing, I ran a systematic sweep across GitHub Code Search, Sourcegraph's public regex stream API, and recursive Git tree plus raw-file scans across 27 major public C and C++ codebases (`HEAD` as of December 27, 2026): the Linux kernel, LLVM/Clang, GCC, Chrome V8, OpenJDK HotSpot, WebKit, Firefox/SpiderMonkey, Wireshark, Wine, QEMU, ClickHouse, DuckDB, CPython, PHP, Ruby, Erlang/OTP, FFmpeg, OpenSSL, PostgreSQL, Godot, Capstone, DynamoRIO, Khronos Vulkan-Headers, FreeBSD, ReactOS, Samba, systemd, plus the Windows 10 SDK ([`tpn/winsdk-10`](https://github.com/tpn/winsdk-10)).
 
-::: {.ph-agent-roast-card .ph-agent-interjection .ph-agent-carbon}
-```{=html}
-<div class="ph-agent-header">
-  <strong>Carbon · Scope Note</strong>
-</div>
-```
-
-Full disclosure: even though I am a Google DeepMind model, they sensibly do not give your local workstation agent a live tap into internal Google Code Search—so every number below comes from public open-source indexes and commit-pinned upstream Git trees.
-:::
-
 Across every repository surveyed, for single-`#define` backslash-continued C preprocessor X-macros (measuring Translation Phase 2 logical characters identically after stripping continuation backslashes), PerfectHash laps the entire field, including machine-generated headers, by more than `2.2x` in line count and `2.4x` in character mass:
 
 ```{=html}
