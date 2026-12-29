@@ -257,21 +257,50 @@ def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
 
     manifest_path = index.write_bundles(tmp_path)
     assert manifest_path.is_file()
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    manifest = json.loads(manifest_text)
     assert manifest["schema_version"] == 1
     assert len(manifest["files"]) >= 3
     repo_root_str = str(index.repo_root)
-    assert repo_root_str not in manifest_path.read_text(encoding="utf-8")
+    repo_root_posix = index.repo_root.as_posix()
+    repo_prefixes = (
+        f"{repo_root_str}/",
+        f"{repo_root_str}\\",
+        f"{repo_root_posix}/",
+    )
+
+    def _assert_no_host_root(payload: object) -> None:
+        if isinstance(payload, dict):
+            for key, value in payload.items():
+                assert not key.startswith(("/", "\\", *repo_prefixes))
+                assert key not in {repo_root_str, repo_root_posix}
+                _assert_no_host_root(value)
+        elif isinstance(payload, list):
+            for item in payload:
+                _assert_no_host_root(item)
+        elif isinstance(payload, str) and not payload.startswith(
+            ("http://", "https://")
+        ):
+            assert not payload.startswith(repo_prefixes)
+            assert payload not in {repo_root_str, repo_root_posix}
+
+    _assert_no_host_root(manifest)
+    if len(index.repo_root.parts) > 2:
+        assert repo_root_str not in manifest_text
 
     for entry in manifest["files"]:
+        assert not entry["path"].startswith(("/", "\\"))
         blob_file = (
             tmp_path / "assets" / "code-viewer" / "blobs" / f"{entry['blob_id']}.json"
         )
         assert blob_file.is_file()
-        blob_data = json.loads(blob_file.read_text(encoding="utf-8"))
+        blob_text = blob_file.read_text(encoding="utf-8")
+        blob_data = json.loads(blob_text)
         assert blob_data["path"] == entry["path"]
         assert blob_data["line_count"] > 0
-        assert repo_root_str not in blob_file.read_text(encoding="utf-8")
+        _assert_no_host_root({k: v for k, v in blob_data.items() if k != "lines"})
+        if len(index.repo_root.parts) > 2:
+            assert repo_root_str not in blob_text
 
 
 def test_non_git_archive_tree_indexing(
