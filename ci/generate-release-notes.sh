@@ -1,39 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir="$(
-  cd "$(dirname "${BASH_SOURCE[0]}")"
-  pwd
-)"
-root_dir="$(
-  cd "${script_dir}/.."
-  pwd
-)"
+# Count bytes as a conservative limit for UTF-8 release bodies.
+export LC_ALL=C
+# shellcheck source=ci/release-common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/release-common.sh"
 
 usage() {
   cat <<'USAGE'
 Usage: ci/generate-release-notes.sh [options]
 
 Options:
-  --tag <vX.Y.Z>        Release tag to use as HEAD of the notes range.
-  --version <X.Y.Z>     Release version (converted to tag form vX.Y.Z).
-  --output <path>       Output markdown file (default: ./release-notes.generated.md).
-  -h, --help            Show this help.
+  --tag <vX.Y.Z[rcN]>     Release tag, or a preview at HEAD for a new tag.
+  --version <X.Y.Z[rcN]>  Release version (converted to tag form vX.Y.Z[rcN]).
+  --output <path>         Output file (default: ./release-notes.generated.md).
+  -h, --help              Show this help.
 USAGE
 }
 
 release_tag=""
-release_version=""
-output_path="${root_dir}/release-notes.generated.md"
+output_path="$PH_ROOT_DIR/release-notes.generated.md"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --tag)
+    --tag|--version)
       release_tag="$2"
-      shift 2
-      ;;
-    --version)
-      release_version="$2"
       shift 2
       ;;
     --output)
@@ -45,120 +36,118 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     *)
-      printf 'error: unknown argument: %s\n' "$1" >&2
-      exit 1
+      ph_die "unknown argument: $1"
       ;;
   esac
 done
 
-if [ -z "$release_tag" ] && [ -n "$release_version" ]; then
-  release_tag="v${release_version#v}"
+ph_require_cmd git
+if [[ -z "$release_tag" && "${GITHUB_REF_NAME:-}" == v[0-9]* ]]; then
+  release_tag="$GITHUB_REF_NAME"
 fi
-
-if [ -z "$release_tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
-  case "${GITHUB_REF_NAME}" in
-    v*)
-      release_tag="${GITHUB_REF_NAME}"
-      ;;
-  esac
-fi
-
-if [ -z "$release_tag" ] && command -v git >/dev/null 2>&1; then
-  release_tag="$(
-    git -C "$root_dir" describe --tags --exact-match --match 'v[0-9]*' \
-      2>/dev/null || true
-  )"
-fi
-
 if [ -z "$release_tag" ]; then
-  release_tag="v$(
-    git -C "$root_dir" describe --tags --abbrev=0 --match 'v[0-9]*' \
-      2>/dev/null || echo 0.0.0
-  )"
-  release_tag="${release_tag#vv}"
+  release_tag="$(git -C "$PH_ROOT_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' \
+    2>/dev/null || echo v0.0.0)"
 fi
+parse_release_version "$release_tag"
+release_tag="v$version"
 
-if ! command -v git >/dev/null 2>&1; then
-  printf 'error: git is required\n' >&2
-  exit 1
-fi
-
-mapfile -t tags < <(git -C "$root_dir" tag --list 'v[0-9]*' --sort=version:refname)
-
-release_tag_exists=0
-previous_tag=""
-for i in "${!tags[@]}"; do
-  if [ "${tags[$i]}" = "$release_tag" ]; then
-    release_tag_exists=1
-    if [ "$i" -gt 0 ]; then
-      previous_tag="${tags[$((i - 1))]}"
+# A preview runs before the new tag exists. Exclude newer releases even
+# when previewing a maintenance version on a branch that contains them.
+older_stable() {
+  local i
+  local -a candidate requested
+  IFS=. read -r -a candidate <<< "${1#v}"
+  IFS=. read -r -a requested <<< "${version%rc*}"
+  for i in 0 1 2 3; do
+    if [[ "${candidate[i]:--1}" != "${requested[i]:--1}" ]]; then
+      [[ "${candidate[i]:--1}" -lt "${requested[i]:--1}" ]]
+      return
     fi
-    break
-  fi
-done
-
-if [ "$release_tag_exists" -eq 0 ] && [ "${#tags[@]}" -gt 0 ]; then
-  previous_tag="${tags[$(( ${#tags[@]} - 1 ))]}"
-fi
-
-range=""
-if [ -n "$previous_tag" ]; then
-  if [ "$release_tag_exists" -eq 1 ]; then
-    range="${previous_tag}..${release_tag}"
-  else
-    range="${previous_tag}..HEAD"
-  fi
-elif [ "$release_tag_exists" -eq 1 ]; then
-  range="$release_tag"
-else
-  range="HEAD"
-fi
-
-extract_section() {
-  local heading="$1"
-  local file="$2"
-  awk -v heading="$heading" '
-    $0 == heading { in_section = 1; next }
-    in_section && /^## / { exit }
-    in_section { print }
-  ' "$file"
+  done
+  return 1
 }
 
-curated_notes=""
-notes_file="${root_dir}/RELEASE-NOTES.md"
-if [ -f "$notes_file" ]; then
-  curated_notes="$(extract_section "## ${release_tag}" "$notes_file")"
-  if [ -z "$curated_notes" ]; then
-    curated_notes="$(extract_section "## Unreleased" "$notes_file")"
+target=HEAD
+if git -C "$PH_ROOT_DIR" show-ref --verify --quiet "refs/tags/$release_tag"; then
+  target="refs/tags/$release_tag"
+fi
+tags="$(git -C "$PH_ROOT_DIR" -c versionsort.suffix=-rc -c versionsort.suffix=rc \
+  tag --list 'v[0-9]*' --merged "$target" --sort=version:refname)"
+stable=""
+previous_rc=""
+while IFS= read -r tag; do
+  [[ "$tag" =~ $PH_VERSION_PATTERN ]] || continue
+  if [[ "$tag" != *rc* ]]; then
+    if older_stable "$tag"; then
+      stable="$tag"
+    fi
+  elif [[ "$is_prerelease" == true && "${tag%rc*}" == "${release_tag%rc*}" &&
+          "${tag##*rc}" -lt "${release_tag##*rc}" ]]; then
+    previous_rc="$tag"
+  fi
+done <<< "$tags"
+
+previous_tag="${previous_rc:-$stable}"
+range="$target"
+if [ -n "$previous_tag" ]; then
+  range="refs/tags/$previous_tag..$target"
+fi
+commit_count="$(git -C "$PH_ROOT_DIR" rev-list --count "$range")"
+non_merges="$(git -C "$PH_ROOT_DIR" rev-list --no-merges --count "$range")"
+repo_url="https://github.com/${GITHUB_REPOSITORY:-tpn/perfecthash}"
+
+extract_section() {
+  awk -v tag="$release_tag" '
+    { sub(/\r$/, "") }
+    /^##[[:space:]]/ {
+      section = $2
+      if ("v" section == tag) section = tag
+      next
+    }
+    section == tag && (curated != "" || NF) { curated = curated $0 ORS }
+    section == "Unreleased" && (fallback != "" || NF) { fallback = fallback $0 ORS }
+    END { printf "%s", curated != "" ? curated : fallback }
+  ' "$1"
+}
+
+summary="$(
+  printf '## Commit Summary\n\n'
+  printf -- '- Commits: %s (%s excluding merges)\n' "$commit_count" "$non_merges"
+  if [ -n "$previous_tag" ]; then
+    printf -- '- [Changes since %s](%s/compare/%s...%s)\n' \
+      "$previous_tag" "$repo_url" "$previous_tag" "$release_tag"
+  fi
+  if [ -n "$previous_rc" ] && [ -n "$stable" ]; then
+    printf -- '- [Cumulative changes since %s](%s/compare/%s...%s)\n' \
+      "$stable" "$repo_url" "$stable" "$release_tag"
+  fi
+)"
+
+header="# PerfectHash $release_tag"
+curated=""
+if [ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]; then
+  curated="$(extract_section "$PH_ROOT_DIR/RELEASE-NOTES.md")"
+fi
+body="$header"
+if [ -n "$curated" ]; then
+  body+=$'\n\n## Curated Notes\n\n'"$curated"
+fi
+body+=$'\n\n'"$summary"
+
+# Keep the count and compare links even when the curated section alone
+# exceeds the budget. Leave room for the final newline.
+if (( ${#body} + 1 >= 60000 )); then
+  body="$header"$'\n\n'"[Curated notes]($repo_url/blob/$release_tag/RELEASE-NOTES.md)"
+  body+=$'\n\n'"$summary"
+elif (( non_merges > 0 && commit_count <= 75 )); then
+  lines="$(git -C "$PH_ROOT_DIR" log --no-merges --pretty='- %h %s (%an)' "$range")"
+  if (( ${#body} + ${#lines} + 3 < 60000 )); then
+    body+=$'\n\n'"$lines"
   fi
 fi
-
-commit_lines="$(git -C "$root_dir" log --no-merges --pretty='- %h %s (%an)' $range 2>/dev/null || true)"
+(( ${#body} + 1 < 60000 )) || ph_die "release summary exceeds size limit"
 
 mkdir -p "$(dirname "$output_path")"
-
-{
-  printf '# PerfectHash %s\n\n' "$release_tag"
-  printf '_Generated by `ci/generate-release-notes.sh`._\n\n'
-
-  if [ -n "$curated_notes" ]; then
-    printf '## Curated Notes\n\n'
-    printf '%s\n\n' "$curated_notes"
-  fi
-
-  printf '## Commit Summary\n\n'
-  if [ -n "$previous_tag" ]; then
-    printf -- '- Range: `%s`\n' "$range"
-  else
-    printf -- '- Range: `%s` (no prior release tag found)\n' "$range"
-  fi
-  printf '\n'
-
-  if [ -n "$commit_lines" ]; then
-    printf '%s\n' "$commit_lines"
-  else
-    printf -- '- No commits found in range.\n'
-  fi
-} > "$output_path"
-
+printf '%s\n' "$body" > "$output_path"
 printf 'Wrote release notes: %s\n' "$output_path"

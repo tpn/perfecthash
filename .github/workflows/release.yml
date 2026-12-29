@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version for this manual build (vX.Y.Z or X.Y.Z)"
+        description: "Release version for this manual build (e.g. 1.0.0rc0 or v1.0.0)"
         required: true
         type: string
       profile:
@@ -26,21 +26,48 @@ permissions:
 
 jobs:
   version:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
-      number: ${{ steps.validate.outputs.number }}
+      version: ${{ steps.validate.outputs.version }}
+      cmake_version: ${{ steps.validate.outputs.cmake_version }}
+      semver: ${{ steps.validate.outputs.semver }}
+      is_prerelease: ${{ steps.validate.outputs.is_prerelease }}
+      conda_label: ${{ steps.validate.outputs.conda_label }}
     steps:
-      - name: Validate release version
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release version and source branch
         id: validate
         env:
           REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
         run: |
-          number="${REQUESTED#v}"
-          if [[ ! "$number" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$ ]]; then
-            echo "::error::Expected a numeric release version such as v1.2.3"
-            exit 1
+          source ci/release-common.sh
+          parse_release_version "$REQUESTED"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$(git rev-parse --verify "refs/tags/v$version^{commit}")" = "$GITHUB_SHA"
+            verify_release_ancestry "$version" "$GITHUB_SHA"
           fi
-          echo "number=$number" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "cmake_version=$cmake_version"
+            echo "semver=$semver"
+            echo "is_prerelease=$is_prerelease"
+            echo "conda_label=$conda_label"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes before publishing
+        run: ci/generate-release-notes.sh --version "${{ steps.validate.outputs.version }}" --output release-notes.generated.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.generated.md
+          if-no-files-found: error
+          overwrite: true
 
   linux:
     needs: version
@@ -59,7 +86,8 @@ jobs:
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm
     env:
-      RELEASE_VERSION: ${{ needs.version.outputs.number }}
+      PERFECTHASH_ENABLE_NATIVE_ARCH: "OFF"
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -79,6 +107,8 @@ jobs:
       - name: Build release
         shell: bash -l {0}
         run: |
+          set -euo pipefail
+          micromamba run -n "${{ matrix.env_name }}" python -m pip install patchelf
           micromamba run -n "${{ matrix.env_name }}" ci/release-linux.sh --profile "${{ env.RELEASE_PROFILE }}" --clean
 
       - name: Build and test manylinux_2_28 Python wheel
@@ -102,6 +132,7 @@ jobs:
         with:
           name: release-${{ env.RELEASE_PROFILE }}-linux-${{ matrix.arch }}
           path: out/release/**/dist/*
+          if-no-files-found: error
 
   macos:
     needs: version
@@ -122,7 +153,7 @@ jobs:
     env:
       PERFECTHASH_ENABLE_NATIVE_ARCH: "OFF"
       WHEEL_MACOS_TARGET: "14.0"
-      RELEASE_VERSION: ${{ needs.version.outputs.number }}
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -175,13 +206,14 @@ jobs:
         with:
           name: release-${{ env.RELEASE_PROFILE }}-macos-${{ matrix.arch }}
           path: out/release/**/dist/*
+          if-no-files-found: error
 
   windows:
     needs: version
     name: windows-x86_64-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: windows-latest
     env:
-      RELEASE_VERSION: ${{ needs.version.outputs.number }}
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -206,10 +238,10 @@ jobs:
           arch: x64
           vsversion: "2022"
 
-      - name: Build release
+      - name: Build release and smoke-test the packaged CLI (full profile)
         shell: pwsh
         run: |
-          pwsh -File ci/release-windows.ps1 -ReleaseVersion $env:RELEASE_VERSION -BuildProfile $env:RELEASE_PROFILE -Clean -SkipTests
+          pwsh -File ci/release-windows.ps1 -ReleaseVersion $env:RELEASE_VERSION -BuildProfile $env:RELEASE_PROFILE -Clean -SkipTests -SmokeTest
 
       - name: Install Python build tooling
         if: env.RELEASE_PROFILE == 'full'
@@ -240,40 +272,13 @@ jobs:
         with:
           name: release-${{ env.RELEASE_PROFILE }}-windows-x86_64
           path: out/release/**/dist/*
-
-  github_release:
-    name: github-release
-    runs-on: ubuntu-24.04
-    needs: [linux, macos, windows]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Generate release notes
-        run: |
-          ci/generate-release-notes.sh --tag "${{ github.ref_name }}" --output release-notes.generated.md
-
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/**/*
-          body_path: release-notes.generated.md
+          if-no-files-found: error
 
   publish_testpypi:
     name: publish-testpypi
     runs-on: ubuntu-24.04
     needs: [linux, macos, windows]
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'full')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'full')
     environment:
       name: testpypi
       url: https://test.pypi.org/project/tpn-perfecthash/
@@ -321,7 +326,7 @@ jobs:
     name: publish-pypi
     runs-on: ubuntu-24.04
     needs: [publish_testpypi]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     environment:
       name: pypi
       url: https://pypi.org/project/tpn-perfecthash/
@@ -362,3 +367,24 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: python-dist/
+
+  github_release:
+    name: github-release
+    runs-on: ubuntu-24.04
+    needs: [version, publish_pypi]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ needs.version.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ needs.version.outputs.is_prerelease == 'true' && 'false' || 'true' }}
+          files: artifacts/release-full-*/**/*
+          fail_on_unmatched_files: true
+          body_path: artifacts/release-notes/release-notes.generated.md

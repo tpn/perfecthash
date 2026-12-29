@@ -5,7 +5,7 @@ name: docs
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
     paths:
       - ".github/workflows/docs.yml"
       - "docs/guide/**"
@@ -24,7 +24,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
   push:
-    branches: [main]
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
     paths:
       - ".github/workflows/docs.yml"
       - "docs/guide/**"
@@ -87,7 +87,7 @@ jobs:
       - name: Install Quarto
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/quarto.deb" \
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 --output "$RUNNER_TEMP/quarto.deb" \
             https://github.com/quarto-dev/quarto-cli/releases/download/v1.9.36/quarto-1.9.36-linux-amd64.deb
           printf '%s  %s\n' \
             8c47762e78fe58642246a94d18f67eb332c1778b711e5bef991ef3c15490d83a \
@@ -128,7 +128,7 @@ jobs:
     needs: build
     if: >-
       github.repository == 'tpn/perfecthash' &&
-      github.event_name != 'pull_request' &&
+      github.event_name == 'push' &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -222,6 +222,7 @@ jobs:
   deploy:
     name: deploy complete site to GitHub Pages
     needs: archive
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

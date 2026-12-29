@@ -44,10 +44,61 @@ ph_rm_rf() {
   ph_run rm -rf "$path"
 }
 
+PH_VERSION_PATTERN='^v?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$'
+
+# Set the shared release fields for scripts and GitHub job outputs.
+# shellcheck disable=SC2034 # The callers consume different subsets of these fields.
+parse_release_version() {
+  local major minor patch revision
+  if [[ ! "$1" =~ $PH_VERSION_PATTERN ]]; then
+    ph_die "invalid version '$1' (expected X.Y[.Z[.W]][rcN] without leading zeros)"
+  fi
+  version="${1#v}"
+  IFS=. read -r major minor patch revision <<< "${version%rc*}"
+  cmake_version="$major.$minor.${patch:-0}"
+  semver="$cmake_version"
+  is_prerelease=false
+  conda_label=main
+  if [[ "$version" == *rc* ]]; then
+    semver+="-rc.${version##*rc}"
+    is_prerelease=true
+    conda_label=rc
+  fi
+  # SemVer admits only three numeric components.
+  if [ -n "$revision" ]; then
+    semver+="+rev.$revision"
+  fi
+}
+
+# Callers fetch the remote's branches with full history before checking.
+verify_release_ancestry() {
+  local major minor _ series branch ref
+  local remote="${3:-origin}" requested="${4:-}"
+  IFS=. read -r major minor _ <<< "${1%rc*}"
+  series="$major.$minor.x"
+  for branch in main "$series" "release/$series"; do
+    if [ -n "$requested" ] && [ "$requested" != "$branch" ]; then
+      continue
+    fi
+    ref="refs/remotes/$remote/$branch"
+    if git -C "$PH_ROOT_DIR" show-ref --verify --quiet "$ref" &&
+       git -C "$PH_ROOT_DIR" merge-base --is-ancestor "$2" "$ref"; then
+      ph_info "Verified $2 is on $remote/$branch"
+      return 0
+    fi
+  done
+  if [ -n "$requested" ]; then
+    printf 'error: cannot release %s from %s/%s at %s\n' "$1" "$remote" "$requested" "$2" >&2
+  fi
+  printf 'Expected %s on %s/main, %s/%s or %s/release/%s\n' \
+    "$2" "$remote" "$remote" "$series" "$remote" "$series" >&2
+  return 1
+}
+
 ph_guess_version() {
   local version=""
   if [ -n "${RELEASE_VERSION:-}" ]; then
-    echo "${RELEASE_VERSION#v}"
+    echo "$RELEASE_VERSION"
     return 0
   fi
 
@@ -66,7 +117,7 @@ ph_guess_version() {
 
   if [ -z "$version" ]; then
     version="$(
-      awk 'match($0, /^[[:space:]]*VERSION[[:space:]]+[0-9]/) { print $2; exit }' \
+      awk -F'"' '/^set\(PERFECTHASH_FALLBACK_VERSION / { print $2; exit }' \
         "$PH_ROOT_DIR/CMakeLists.txt" 2>/dev/null || true
     )"
   fi
@@ -89,7 +140,6 @@ ph_platform_label() {
   case "$arch" in
     x86_64|amd64) arch="x86_64" ;;
     aarch64|arm64) arch="arm64" ;;
-    *) arch="$arch" ;;
   esac
   printf '%s-%s\n' "$os" "$arch"
 }
@@ -97,11 +147,11 @@ ph_platform_label() {
 ph_default_generator() {
   local cmake_help
   cmake_help="$(cmake --help 2>/dev/null || true)"
-  if printf '%s\n' "$cmake_help" | grep -q "Ninja Multi-Config"; then
+  if grep -q "Ninja Multi-Config" <<< "$cmake_help"; then
     printf '%s\n' "Ninja Multi-Config"
     return 0
   fi
-  if printf '%s\n' "$cmake_help" | grep -q "^  Ninja$"; then
+  if grep -q "^  Ninja$" <<< "$cmake_help"; then
     printf '%s\n' "Ninja"
     return 0
   fi
@@ -120,17 +170,36 @@ ph_copy_docs() {
   done
 }
 
+# Exercise the staged runtime paths in a fresh extraction, outside the build.
+ph_smoke_test_archive() (
+  local tarball="$1" smoke_dir
+  smoke_dir="$(mktemp -d)"
+  trap 'rm -rf "$smoke_dir"' EXIT
+  tar -xzf "$tarball" -C "$smoke_dir"
+  unset LD_LIBRARY_PATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+  cmake "-DTEST_EXE=$smoke_dir/$(basename "$tarball" .tar.gz)/bin/PerfectHashCreate" \
+    "-DTEST_KEYS=$PH_ROOT_DIR/keys/HologramWorld-31016.keys" \
+    "-DTEST_OUTPUT=$smoke_dir/output" \
+    "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1" \
+    "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10" \
+    -P "$PH_ROOT_DIR/tests/run_cli_test.cmake"
+)
+
 ph_write_sha256() {
   local file="$1"
   if [ "${DRY_RUN:-0}" = "1" ]; then
     ph_info "dry-run: would write checksum for $file"
     return 0
   fi
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$file" > "${file}.sha256"
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$file" > "${file}.sha256"
-  else
-    ph_die "missing sha256sum or shasum for checksum generation"
-  fi
+  (
+    cd "$(dirname "$file")"
+    file="$(basename "$file")"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "$file" > "$file.sha256"
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 "$file" > "$file.sha256"
+    else
+      ph_die "missing sha256sum or shasum for checksum generation"
+    fi
+  )
 }

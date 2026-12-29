@@ -9,6 +9,7 @@ root_dir="$(
   cd "${script_dir}/../../.."
   pwd
 )"
+source "${root_dir}/ci/release-common.sh"
 
 usage() {
   cat <<'EOF'
@@ -24,6 +25,7 @@ Options:
   --upload              Upload built artifacts to anaconda.org
   --remote-test         Smoke test install from remote org channel
   --user <name>         Upload/channel user (default: $ANACONDA_UPLOAD_USER or perfecthash)
+  --label <rc|main>     Upload and test label (must match rcN or stable version)
   --dry-run             Print commands without executing them
   -h, --help            Show this help
 EOF
@@ -81,13 +83,14 @@ upload=0
 remote_test=0
 dry_run=0
 upload_user="${ANACONDA_UPLOAD_USER:-perfecthash}"
+requested_label="${CONDA_UPLOAD_LABEL:-}"
 local_prefix=""
 remote_prefix=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --version)
-      version="$2"
+      version="${2:?--version requires a package version}"
       shift 2
       ;;
     --output-folder)
@@ -114,6 +117,10 @@ while [ $# -gt 0 ]; do
       upload_user="$2"
       shift 2
       ;;
+    --label)
+      requested_label="${2:?--label requires rc or main}"
+      shift 2
+      ;;
     --dry-run)
       dry_run=1
       shift
@@ -129,17 +136,13 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "${version}" ]; then
-  tag="$(git -C "${root_dir}" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
-  if [ -n "${tag}" ]; then
-    version="${tag#v}"
-  else
-    version="0.0.0"
-  fi
+  version="$(git -C "${root_dir}" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo 0.0.0)"
 fi
 
-case "${version}" in
-  v*) version="${version#v}" ;;
-esac
+parse_release_version "${version}"
+if [ -n "${requested_label}" ] && [ "${requested_label}" != "${conda_label}" ]; then
+  die "version ${version} requires --label ${conda_label}"
+fi
 
 case "${output_folder}" in
   /*) abs_output_folder="${output_folder}" ;;
@@ -178,7 +181,8 @@ if [ "${skip_local_test}" != "1" ]; then
   local_prefix="$(make_temp_prefix "conda-local-test")"
   local_channel="file://${abs_output_folder}"
   run conda index "${abs_output_folder}"
-  run "${solver}" create -y -p "${local_prefix}" -c "${local_channel}" -c conda-forge perfecthash
+  run "${solver}" create -y -p "${local_prefix}" --override-channels \
+    -c "${local_channel}" -c conda-forge "perfecthash==${version}"
   run conda run -p "${local_prefix}" bash -lc \
     'test -f "$CONDA_PREFIX/include/PerfectHash/PerfectHash.h" && test -f "$CONDA_PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake"'
 fi
@@ -186,25 +190,30 @@ fi
 if [ "${upload}" = "1" ]; then
   if [ "${dry_run}" = "1" ]; then
     artifacts=(
-      "${abs_output_folder}/linux-64/perfecthash-0.0.0-0.conda"
-      "${abs_output_folder}/linux-64/perfecthash-full-0.0.0-0.conda"
+      "${abs_output_folder}/linux-64/perfecthash-${version}-0.conda"
+      "${abs_output_folder}/linux-64/perfecthash-full-${version}-0.conda"
     )
   else
-    mapfile -t artifacts < <(find "${abs_output_folder}" -type f \( -name '*.conda' -o -name '*.tar.bz2' \) | sort)
+    # A reused output folder may also contain other releases or RCs.
+    shopt -s nullglob
+    artifacts=("${abs_output_folder}"/*/perfecthash{,-*}-"${version}"-*.{conda,tar.bz2})
     if [ "${#artifacts[@]}" -eq 0 ]; then
-      die "no conda artifacts found under ${abs_output_folder}"
+      die "no conda artifacts for ${version} under ${abs_output_folder}"
     fi
   fi
-  run anaconda -t "${ANACONDA_API_TOKEN:-}" upload \
+  # Let anaconda-client read ANACONDA_API_TOKEN from the environment.
+  unset BINSTAR_API_TOKEN
+  run anaconda upload \
     --user "${upload_user}" \
-    --label main \
+    --label "${conda_label}" \
     --skip-existing \
     "${artifacts[@]}"
 fi
 
 if [ "${remote_test}" = "1" ]; then
   remote_prefix="$(make_temp_prefix "conda-remote-test")"
-  run "${solver}" create -y -p "${remote_prefix}" -c "${upload_user}" -c conda-forge perfecthash
+  run "${solver}" create -y -p "${remote_prefix}" --override-channels \
+    -c "${upload_user}/label/${conda_label}" -c conda-forge "perfecthash==${version}"
   run conda run -p "${remote_prefix}" bash -lc \
     'test -f "$CONDA_PREFIX/include/PerfectHash/PerfectHash.h" && test -f "$CONDA_PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake"'
 fi

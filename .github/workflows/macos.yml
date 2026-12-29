@@ -2,7 +2,7 @@ name: macos
 
 on:
   push:
-    branches: [main]
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
     paths:
       - "**"
       - "!**/*.md"
@@ -30,11 +30,13 @@ on:
       - "THIRD-PARTY-NOTICES.md"
       - "README-python.md"
       - "rust/perfecthash-sys/tests/Philox.c"
+  pull_request:
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
   workflow_dispatch:
 
 concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: false
+  group: macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:

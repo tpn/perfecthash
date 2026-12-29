@@ -22,7 +22,7 @@ on:
       - "cmake/**"
       - ".github/workflows/ui.yml"
   push:
-    branches: [main]
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
     paths:
       - "ui/**"
       - "docs/guide/assets/advisor-data.js"
