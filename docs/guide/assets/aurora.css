@@ -364,9 +364,15 @@ main div.sourceCode pre, main pre code { background:transparent; color:var(--cod
 #quarto-search-results .aa-Panel .aa-Item { border-color:var(--rim); }
 
 /* Frosted gradient header tables on inner docs pages (never clip text) */
+main figure.quarto-float-tbl > div[aria-describedby],
+main .callout-body {
+  max-width:100%;
+  overflow-x:auto;
+}
 main table.table {
-  display:table !important;
-  width:100% !important;
+  display:table;
+  width:100%;
+  max-width:100%;
   table-layout:auto;
   border-collapse:separate;
   border-spacing:0;
@@ -379,8 +385,14 @@ main table.table {
 }
 main table.table th,
 main table.table td {
-  overflow-wrap:anywhere;
+  overflow-wrap:break-word;
   word-break:normal;
+}
+main table.table code:not(.sourceCode) {
+  white-space:normal;
+  overflow-wrap:break-word;
+  box-decoration-break:clone;
+  -webkit-box-decoration-break:clone;
 }
 main table.table thead tr {
   background:linear-gradient(92deg, rgba(43,248,255,.16) 0%, rgba(59,130,246,.17) 52%, rgba(168,85,247,.19) 100%);
