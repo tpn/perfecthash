@@ -95,39 +95,47 @@ function(perfecthash_resolve_version)
                 set(_ph_git_dirty ON)
             endif()
 
-            # --long always appends a distance and hash, including at a tag.
-            # Ignore unrelated numeric tags without hiding a reachable release.
-            set(_exclude_tags)
-            while(TRUE)
+            # Match only release refs. An annotated tag can report its old
+            # name after a rename, so retrying with --exclude can loop.
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
+                        tag --list "v[0-9]*.[0-9]*" "[0-9]*.[0-9]*"
+                OUTPUT_VARIABLE _tags
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET
+            )
+            string(REPLACE "\n" ";" _tags "${_tags}")
+            set(_matches)
+            foreach(_tag IN LISTS _tags)
+                perfecthash_normalize_version("${_tag}" _tag_version)
+                if(_tag_version)
+                    list(APPEND _matches "--match=${_tag}")
+                endif()
+            endforeach()
+
+            if(_matches)
+                # --long includes the distance and hash even at an exact tag.
                 execute_process(
                     COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
-                            describe --tags --long --match "v[0-9]*.[0-9]*"
-                            --match "[0-9]*.[0-9]*" ${_exclude_tags}
+                            describe --tags --long ${_matches}
                     RESULT_VARIABLE _ph_describe_result
                     OUTPUT_VARIABLE _ph_describe
                     OUTPUT_STRIP_TRAILING_WHITESPACE
                     ERROR_QUIET
                 )
-                if(NOT _ph_describe_result EQUAL 0 OR
-                   NOT _ph_describe MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
-                    break()
-                endif()
-                set(_tag "${CMAKE_MATCH_1}")
-                set(_distance "${CMAKE_MATCH_2}")
-                perfecthash_normalize_version("${_tag}" _tag_version)
-                if(_tag_version)
-                    set(_ph_candidate "${_tag}")
-                    set(_ph_git_tag "${_tag}")
-                    if(_distance EQUAL 0)
-                        set(_ph_source "git-exact-tag")
-                    else()
-                        set(_ph_source "git-latest-tag")
+                if(_ph_describe_result EQUAL 0 AND
+                   _ph_describe MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
+                    if("--match=${CMAKE_MATCH_1}" IN_LIST _matches)
+                        set(_ph_candidate "${CMAKE_MATCH_1}")
+                        set(_ph_git_tag "${CMAKE_MATCH_1}")
+                        if(CMAKE_MATCH_2 EQUAL 0)
+                            set(_ph_source "git-exact-tag")
+                        else()
+                            set(_ph_source "git-latest-tag")
+                        endif()
                     endif()
-                    break()
                 endif()
-                string(REPLACE ";" "\;" _escaped_tag "${_tag}")
-                list(APPEND _exclude_tags "--exclude=${_escaped_tag}")
-            endwhile()
+            endif()
         endif()
     endif()
 
