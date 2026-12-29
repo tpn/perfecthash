@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from perfecthash import _telemetry as native
@@ -48,7 +49,7 @@ def test_studio_cli(monkeypatch: pytest.MonkeyPatch, args: list[str]) -> None:
 @pytest.mark.parametrize("args", [[], ["--tui"], ["--ui", "both"]])
 def test_attach_needs_target(args: list[str]) -> None:
     result = runner.invoke(app, ["scope", "attach", *args])
-    assert result.exit_code == 2 and "--pid" in result.output
+    assert result.exit_code == 2 and "--pid" in Text.from_ansi(result.output).plain
 
 
 @pytest.mark.parametrize(
@@ -59,7 +60,7 @@ def test_picker_rejects_fixed_capture_options(
 ) -> None:
     monkeypatch.setattr(cli, "serve", Mock())
     result = runner.invoke(app, ["scope", "attach", "--web", *args])
-    assert result.exit_code == 2 and "--pid" in result.output
+    assert result.exit_code == 2 and "--pid" in Text.from_ansi(result.output).plain
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux shim")
