@@ -105,6 +105,8 @@ def generate_mca_input(
     lines = input_path.read_text(encoding="utf-8").splitlines(keepends=True)
     out_lines = insert_mca_markers(lines, function)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    # This Mach-O linker directive crashes llvm-mca 21's assembly parser.
+    out_lines = [s for s in out_lines if s.strip() != ".subsections_via_symbols"]
     output_path.write_text("".join(out_lines), encoding="utf-8")
 
 
@@ -146,7 +148,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--function", help="Function label to analyze")
     parser.add_argument("--llvm-bin", help="Path to LLVM bin directory")
     parser.add_argument(
-        "--mtriple", default=default_mtriple(), help="Target triple (default: host)"
+        "--mtriple",
+        help="Target triple (default: host for --input, Windows x64 for presets)",
     )
     parser.add_argument("--mattr", help="Target features, e.g. +avx2")
     parser.add_argument("--mcpu", help="Target CPU, e.g. haswell or skylake-avx512")
@@ -158,7 +161,11 @@ def parse_args() -> argparse.Namespace:
         default=[],
         help="Extra llvm-mca args (repeatable)",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.mtriple is None:
+        # The bundled presets describe x86 dumps with Windows assembler directives.
+        args.mtriple = "x86_64-pc-windows-msvc" if args.preset else default_mtriple()
+    return args
 
 
 def main() -> int:
