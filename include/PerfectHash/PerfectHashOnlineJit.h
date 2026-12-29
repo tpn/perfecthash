@@ -615,9 +615,10 @@ PhOnlineJitFind128Batch(
 // architecture selects the integer probe. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
-// PREFETCH_BATCH requests software prefetch for PhOnlineJitIndex32Batch
-// and PhOnlineJitIndex64Batch. CHM tables use the portable prefetch
-// pipeline when requested and supported.
+// PREFETCH_BATCH requests software prefetch for PhOnlineJitIndex32Batch,
+// PhOnlineJitIndex64Batch and PhOnlineJitIndex128Batch. Projected 128-bit
+// keys follow the prefetch policy for their 32- or 64-bit projection.
+// CHM tables use the portable prefetch pipeline when requested and supported.
 //
 // Large CompactPilot tables also request prefetch automatically. For
 // prefetch requests (including BatchPrefetch calls) of 64 or more 32-

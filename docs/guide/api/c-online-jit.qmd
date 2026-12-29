@@ -467,7 +467,7 @@ int32_t PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *Context,
 | Flag | Bit | Effect |
 |---|---|---|
 | `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` | `1u << 0` | Fail when the requested width cannot be installed. |
-| `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` | `1u << 1` | Request software prefetch for `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch` and direct AES `PhOnlineJitIndex128Batch` probes. |
+| `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` | `1u << 1` | Request software prefetch for `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch` and `PhOnlineJitIndex128Batch`. Projected 128-bit keys follow the prefetch policy for their 32- or 64-bit projection. |
 | `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` | `1u << 2` | CompactPilot only. Install a 32-key prefetch ring ([D32]{.ph-term-tip data-ph-tip="d32-prefetch"}). Implies `PREFETCH_BATCH`. |
 
 : Compile flags. {#tbl-jit-compile-flags}
