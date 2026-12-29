@@ -1,9 +1,101 @@
-<!-- Copyright (c) 2026 Trent Nelson <trent@trent.me> -->
-<!-- SPDX-License-Identifier: Apache-2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <title>PerfectHash</title>
-  <rect width="32" height="32" rx="7" fill="#0b1120"/>
-  <path stroke="#38bdf8" stroke-width="3" stroke-linecap="round"
-        d="M13 6 9 26M23 6 19 26M7 12H26M6 20H25"/>
-  <rect x="13.5" y="13.5" width="5" height="5" rx="1" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="PerfectHash">
+<!-- Copyright (c) 2026 Trent Nelson. SPDX-License-Identifier: Apache-2.0 -->
+<defs>
+  <linearGradient id="ph-lens" x1=".1" y1=".1" x2=".8" y2="1">
+    <stop stop-color="#72faff" stop-opacity=".66"/>
+    <stop offset=".12" stop-color="#009bdf" stop-opacity=".48"/>
+    <stop offset=".35" stop-color="#115c9c" stop-opacity=".62"/>
+    <stop offset=".6" stop-color="#0a1949" stop-opacity=".6"/>
+    <stop offset=".84" stop-color="#523cbc" stop-opacity=".6"/>
+    <stop offset="1" stop-color="#c475ff" stop-opacity=".75"/>
+  </linearGradient>
+  <radialGradient id="ph-glass">
+    <stop offset=".58" stop-color="#060f24" stop-opacity="0"/>
+    <stop offset=".84" stop-color="#060f24" stop-opacity=".46"/>
+    <stop offset="1" stop-color="#060f24" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="ph-rim" x1=".15" y1=".1" x2=".8" y2="1">
+    <stop stop-color="#edffff"/>
+    <stop offset=".17" stop-color="#2bf8ff" stop-opacity=".82"/>
+    <stop offset=".46" stop-color="#3b82f6" stop-opacity=".36"/>
+    <stop offset=".85" stop-color="#a855f7" stop-opacity=".95"/>
+    <stop offset=".96" stop-color="#f9edff"/>
+    <stop offset="1" stop-color="#df87ff"/>
+  </linearGradient>
+  <linearGradient id="ph-cyan" x1="0" y1="1" x2=".9" y2="0">
+    <stop stop-color="#159bff"/>
+    <stop offset=".36" stop-color="#2bf8ff"/>
+    <stop offset=".75" stop-color="#8bffff"/>
+    <stop offset="1" stop-color="#00c9f0"/>
+  </linearGradient>
+  <linearGradient id="ph-azure" x1="0" y1="1" x2="1" y2="0">
+    <stop stop-color="#3b82f6"/>
+    <stop offset=".43" stop-color="#2797ff"/>
+    <stop offset=".8" stop-color="#52cdff"/>
+    <stop offset="1" stop-color="#3b82f6"/>
+  </linearGradient>
+  <linearGradient id="ph-violet" x1="0" y1="1" x2="1" y2="0">
+    <stop stop-color="#594aff"/>
+    <stop offset=".33" stop-color="#8a5cff"/>
+    <stop offset=".76" stop-color="#cf93ff"/>
+    <stop offset="1" stop-color="#a855f7"/>
+  </linearGradient>
+  <linearGradient id="ph-glint" x1=".15" y1=".8" x2=".84" y2="0">
+    <stop stop-color="#f9ffff" stop-opacity="0"/>
+    <stop offset=".68" stop-color="#fcffff" stop-opacity=".62"/>
+    <stop offset="1" stop-color="#f9ffff" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="ph-glow">
+    <stop stop-color="#ffffff"/>
+    <stop offset=".14" stop-color="#dff9ff" stop-opacity=".65"/>
+    <stop offset=".45" stop-color="#ace8ff" stop-opacity=".2"/>
+    <stop offset="1" stop-color="#88eaff" stop-opacity="0"/>
+  </radialGradient>
+
+  <radialGradient id="ph-depth" cx=".3" cy=".15" r=".9">
+    <stop stop-color="#103660"/>
+    <stop offset=".61" stop-color="#060f24"/>
+    <stop offset="1" stop-color="#100d2f"/>
+  </radialGradient>
+  <linearGradient id="ph-lip" x1=".22" y1="0" x2=".86" y2="1">
+    <stop stop-color="#89eeff" stop-opacity=".55"/>
+    <stop offset=".47" stop-color="#7090ff" stop-opacity=".1"/>
+    <stop offset="1" stop-color="#a855f7" stop-opacity=".46"/>
+  </linearGradient>
+</defs>
+<rect width="256" height="256" rx="56" fill="url(#ph-depth)"/>
+<rect x="1" y="1" width="254" height="254" rx="55" fill="none" stroke="url(#ph-lip)" stroke-width="2"/>
+<style>
+  #ph-small { display:none }
+  @media (max-width: 24px) {
+    #ph-small { display:inline }
+    #ph-optic, #ph-ribbons { display:none }
+  }
+</style>
+<g id="ph-optic">
+  <circle cx="128" cy="128" r="92" fill="#060f24" opacity=".88"/>
+  <circle cx="128" cy="128" r="92" fill="url(#ph-lens)"/>
+  <circle cx="128" cy="128" r="92" fill="url(#ph-glass)" stroke="url(#ph-rim)" stroke-width="3"/>
+  <path d="M41 118A88 88 0 0 1 149 43Q69 43 41 118Z" fill="#c3faff" opacity=".48"/>
+  <path d="M215 139A88 88 0 0 1 106 213Q189 212 215 139Z" fill="#d29bff" opacity=".52"/>
+  <ellipse cx="79" cy="50" rx="32" ry="13" transform="rotate(-33 79 50)" fill="url(#ph-glow)"/>
+  <ellipse cx="182" cy="202" rx="23" ry="10" transform="rotate(-36 182 202)" fill="url(#ph-glow)"/>
+</g>
+<g id="ph-ribbons">
+  <path fill="url(#ph-cyan)" d="M15 137C76 137 86 33 169 50C187 54 200 57 220 49C184 92 145 39 97 102C69 138 45 164 15 137Z"/>
+  <path fill="url(#ph-azure)" d="M24 171C85 171 95 67 178 84C196 88 209 91 229 83C193 126 154 73 106 136C78 172 54 198 24 171Z"/>
+  <path fill="url(#ph-violet)" d="M33 205C94 205 104 101 187 118C205 122 218 125 238 117C202 160 163 107 115 170C87 206 63 232 33 205Z"/>
+  <g fill="url(#ph-glint)">
+    <path d="M15 137C76 137 86 33 169 50C88 41 83 141 15 137Z"/>
+    <path d="M24 171C85 171 95 67 178 84C97 75 92 175 24 171Z"/>
+    <path d="M33 205C94 205 104 101 187 118C106 109 101 209 33 205Z"/>
+  </g>
+</g>
+
+<g id="ph-small" transform="scale(16)">
+  <circle cx="8" cy="8" r="5.9" fill="#061332" stroke="url(#ph-rim)" stroke-width=".4"/>
+  <path fill="url(#ph-cyan)" d="M.45 8C4.4 8 5 1.8 10.6 2.3Q12 2.6 13.6 2Q12.5 4 10 4C5.6 4 4 11.1 .45 8Z"/>
+  <path fill="url(#ph-azure)" d="M1.45 10.8C5.4 10.8 6 4.6 11.6 5.1Q13 5.4 14.6 4.8Q13.5 6.8 11 6.8C6.6 6.8 5 13.9 1.45 10.8Z"/>
+  <path fill="url(#ph-violet)" d="M2.45 13.6C6.4 13.6 7 7.4 12.6 7.9Q14 8.2 15.6 7.6Q14.5 9.6 12 9.6C7.6 9.6 6 16.7 2.45 13.6Z"/>
+</g>
 </svg>

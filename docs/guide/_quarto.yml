@@ -23,6 +23,8 @@ website:
     show-item-context: true
   navbar:
     title: "PerfectHash"
+    logo: assets/logo-mark.svg
+    logo-alt: ""
     background: dark
     pinned: true
     left:
@@ -224,13 +226,13 @@ execute:
 format:
   html:
     grid:
-      sidebar-width: 330px
-      body-width: 900px
-      margin-width: 250px
-      gutter-width: 1.5rem
+      sidebar-width: 310px
+      body-width: 1200px
+      margin-width: 280px
+      gutter-width: 1.75rem
     theme:
-      dark: [darkly, perfecthash.scss, theme-dark.scss]
-      light: [flatly, perfecthash.scss, theme-light.scss]
+      dark: [darkly, perfecthash.scss, theme-dark.scss, _bitplane.scss]
+      light: [flatly, perfecthash.scss, theme-light.scss, _bitplane.scss]
     syntax-definitions:
       - syntax/c.xml
       - syntax/masm.xml
@@ -240,14 +242,23 @@ format:
       light: syntax/code-light.theme
     css:
       - assets/comic-mono.css
+      - assets/bitplane-fonts.css
       - assets/ph-tooltips.css
+      - assets/aurora.css
     toc: true
+    html-math-method: mathml
     toc-depth: 3
     number-sections: false
     code-copy: true
     code-overflow: wrap
     # A list lets pages add header scripts without replacing these site-wide ones.
     include-in-header:
+      - text: |
+          <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+          <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+          <link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+          <script src="assets/bitplane.js"></script>
+          <script src="assets/aurora.js" defer></script>
       - text: <script src="assets/site-analytics.js" defer></script>
       - text: <script src="assets/ph-tooltips.js" defer></script>
       - text: <script src="assets/ph-glossary-tips.js" defer></script>

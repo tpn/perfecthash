@@ -4,37 +4,37 @@
       "Copyright (c) 2026 Trent Nelson <trent@trent.me>",
       "SPDX-License-Identifier: Apache-2.0"
     ],
-    "name": "PerfectHash Dark",
-    "revision": 1
+    "name": "PerfectHash Dark — Glacier Rose · Apricot & Iris",
+    "revision": 2
   },
   "editor-colors": {
-    "BackgroundColor": "#131922",
+    "BackgroundColor": "#000000",
     "BracketMatching": "#1e3a5f",
     "CodeFolding": "#1e293b",
     "CurrentLine": "#192230",
-    "CurrentLineNumber": "#94a3b8",
-    "IconBorder": "#131922",
+    "CurrentLineNumber": "#8fa3bf",
+    "IconBorder": "#000000",
     "IndentationLine": "#1e293b",
-    "LineNumbers": "#64748b",
+    "LineNumbers": "#8fa3bf",
     "MarkBookmark": "#38bdf8",
-    "MarkBreakpointActive": "#ef4444",
+    "MarkBreakpointActive": "#fb7185",
     "MarkBreakpointDisabled": "#94a3b8",
-    "MarkBreakpointReached": "#f59e0b",
-    "MarkError": "#ef4444",
+    "MarkBreakpointReached": "#f2da95",
+    "MarkError": "#fb7185",
     "MarkExecution": "#38bdf8",
-    "MarkWarning": "#f59e0b",
-    "ModifiedLines": "#f59e0b",
+    "MarkWarning": "#f2da95",
+    "ModifiedLines": "#f2da95",
     "ReplaceHighlight": "#14532d",
     "SavedLines": "#22c55e",
     "SearchHighlight": "#1e3a8a",
-    "Separator": "#263244",
-    "SpellChecking": "#ef4444",
+    "Separator": "#242c3d",
+    "SpellChecking": "#fb7185",
     "TabMarker": "#334155",
     "TemplateBackground": "#192230",
     "TemplateFocusedPlaceholder": "#14532d",
     "TemplatePlaceholder": "#1e293b",
     "TemplateReadOnlyPlaceholder": "#3b1d2a",
-    "WordWrapMarker": "#263244"
+    "WordWrapMarker": "#242c3d"
   },
   "text-styles": {
     "Alert": {
@@ -43,163 +43,163 @@
       "bold": true
     },
     "Annotation": {
-      "text-color": "#c084fc",
-      "selected-text-color": "#c084fc"
+      "text-color": "#dfa8e6",
+      "selected-text-color": "#dfa8e6"
     },
     "Attribute": {
-      "text-color": "#c084fc",
-      "selected-text-color": "#c084fc"
+      "text-color": "#dfa8e6",
+      "selected-text-color": "#dfa8e6"
     },
     "BaseN": {
-      "text-color": "#f97316",
-      "selected-text-color": "#f97316"
+      "text-color": "#e89c8a",
+      "selected-text-color": "#e89c8a"
     },
     "BuiltIn": {
-      "text-color": "#5eead4",
-      "selected-text-color": "#5eead4"
+      "text-color": "#9de0b5",
+      "selected-text-color": "#9de0b5"
     },
     "Char": {
-      "text-color": "#86efac",
-      "selected-text-color": "#86efac"
+      "text-color": "#f4bc98",
+      "selected-text-color": "#f4bc98"
     },
     "Comment": {
-      "text-color": "#7b8ba1",
-      "selected-text-color": "#7b8ba1",
+      "text-color": "#8ce0e0",
+      "selected-text-color": "#8ce0e0",
       "italic": true
     },
     "CommentVar": {
-      "text-color": "#94a3b8",
-      "selected-text-color": "#94a3b8"
+      "text-color": "#8ce0e0",
+      "selected-text-color": "#8ce0e0"
     },
     "Constant": {
-      "text-color": "#f59e0b",
-      "selected-text-color": "#f59e0b",
+      "text-color": "#e89c8a",
+      "selected-text-color": "#e89c8a",
       "bold": true
     },
     "ControlFlow": {
-      "text-color": "#a3e635",
-      "selected-text-color": "#a3e635",
+      "text-color": "#f0a1b8",
+      "selected-text-color": "#f0a1b8",
       "bold": true
     },
     "DataType": {
-      "text-color": "#2dd4bf",
-      "selected-text-color": "#2dd4bf"
+      "text-color": "#a7baf9",
+      "selected-text-color": "#a7baf9"
     },
     "DecVal": {
-      "text-color": "#f59e0b",
-      "selected-text-color": "#f59e0b"
+      "text-color": "#f2da95",
+      "selected-text-color": "#f2da95"
     },
     "Documentation": {
-      "text-color": "#94a3b8",
-      "selected-text-color": "#94a3b8"
+      "text-color": "#8ce0e0",
+      "selected-text-color": "#8ce0e0"
     },
     "Error": {
-      "text-color": "#ef4444",
-      "selected-text-color": "#ef4444",
+      "text-color": "#fb7185",
+      "selected-text-color": "#fb7185",
       "underline": true
     },
     "Extension": {
-      "text-color": "#4ade80",
-      "selected-text-color": "#4ade80"
+      "text-color": "#9de0b5",
+      "selected-text-color": "#9de0b5"
     },
     "Float": {
-      "text-color": "#f59e0b",
-      "selected-text-color": "#f59e0b"
+      "text-color": "#f2da95",
+      "selected-text-color": "#f2da95"
     },
     "Function": {
       "text-color": "#38bdf8",
       "selected-text-color": "#38bdf8"
     },
     "Import": {
-      "text-color": "#86efac",
-      "selected-text-color": "#86efac"
+      "text-color": "#c4b0f9",
+      "selected-text-color": "#c4b0f9"
     },
     "Information": {
-      "text-color": "#64748b",
-      "selected-text-color": "#64748b"
+      "text-color": "#8ce0e0",
+      "selected-text-color": "#8ce0e0"
     },
     "Keyword": {
-      "text-color": "#a3e635",
-      "selected-text-color": "#a3e635",
+      "text-color": "#f0a1b8",
+      "selected-text-color": "#f0a1b8",
       "bold": true
     },
     "Normal": {
-      "text-color": "#e2e8f0",
-      "selected-text-color": "#e2e8f0"
+      "text-color": "#e4ecf7",
+      "selected-text-color": "#e4ecf7"
     },
     "Operator": {
-      "text-color": "#94a3b8",
-      "selected-text-color": "#94a3b8"
+      "text-color": "#8fa3bf",
+      "selected-text-color": "#8fa3bf"
     },
     "Other": {
-      "text-color": "#4ade80",
-      "selected-text-color": "#4ade80"
+      "text-color": "#9de0b5",
+      "selected-text-color": "#9de0b5"
     },
     "Others": {
-      "text-color": "#4ade80",
-      "selected-text-color": "#4ade80"
+      "text-color": "#9de0b5",
+      "selected-text-color": "#9de0b5"
     },
     "Preprocessor": {
-      "text-color": "#fbbf24",
-      "selected-text-color": "#fbbf24",
+      "text-color": "#dfa8e6",
+      "selected-text-color": "#dfa8e6",
       "bold": true
     },
     "RegionMarker": {
-      "text-color": "#2dd4bf",
-      "selected-text-color": "#2dd4bf"
+      "text-color": "#a7baf9",
+      "selected-text-color": "#a7baf9"
     },
     "SpecialChar": {
-      "text-color": "#f97316",
-      "selected-text-color": "#f97316"
+      "text-color": "#f4bc98",
+      "selected-text-color": "#f4bc98"
     },
     "SpecialString": {
-      "text-color": "#86efac",
-      "selected-text-color": "#86efac"
+      "text-color": "#f4bc98",
+      "selected-text-color": "#f4bc98"
     },
     "String": {
-      "text-color": "#86efac",
-      "selected-text-color": "#86efac"
+      "text-color": "#f4bc98",
+      "selected-text-color": "#f4bc98"
     },
     "Variable": {
-      "text-color": "#7dd3fc",
-      "selected-text-color": "#7dd3fc"
+      "text-color": "#dce6f4",
+      "selected-text-color": "#dce6f4"
     },
     "VerbatimString": {
-      "text-color": "#86efac",
-      "selected-text-color": "#86efac"
+      "text-color": "#f4bc98",
+      "selected-text-color": "#f4bc98"
     },
     "Warning": {
-      "text-color": "#fbbf24",
-      "selected-text-color": "#fbbf24"
+      "text-color": "#f2da95",
+      "selected-text-color": "#f2da95"
     }
   },
   "custom-styles": {
     "C": {
       "Continuation": {
-        "text-color": "#64748b",
-        "selected-text-color": "#64748b"
+        "text-color": "#8fa3bf",
+        "selected-text-color": "#8fa3bf"
       },
       "Macro Definition": {
-        "text-color": "#fbbf24",
-        "selected-text-color": "#fbbf24",
+        "text-color": "#dfa8e6",
+        "selected-text-color": "#dfa8e6",
         "bold": true
       },
       "Macro Operator": {
-        "text-color": "#fb7185",
-        "selected-text-color": "#fb7185",
+        "text-color": "#8fa3bf",
+        "selected-text-color": "#8fa3bf",
         "bold": true
       },
       "PH Macros": {
-        "text-color": "#4ade80",
-        "selected-text-color": "#4ade80"
+        "text-color": "#9de0b5",
+        "selected-text-color": "#9de0b5"
       },
       "PH Types": {
-        "text-color": "#5eead4",
-        "selected-text-color": "#5eead4"
+        "text-color": "#a7baf9",
+        "selected-text-color": "#a7baf9"
       },
       "SAL": {
-        "text-color": "#c084fc",
-        "selected-text-color": "#c084fc"
+        "text-color": "#dfa8e6",
+        "selected-text-color": "#dfa8e6"
       },
       "XMacro Visitor": {
         "text-color": "#38bdf8",
@@ -209,8 +209,8 @@
     },
     "MASM": {
       "Branch": {
-        "text-color": "#a3e635",
-        "selected-text-color": "#a3e635",
+        "text-color": "#f0a1b8",
+        "selected-text-color": "#f0a1b8",
         "bold": true
       },
       "Instruction": {
@@ -219,28 +219,28 @@
         "bold": true
       },
       "Label": {
-        "text-color": "#4ade80",
-        "selected-text-color": "#4ade80",
+        "text-color": "#9de0b5",
+        "selected-text-color": "#9de0b5",
         "bold": true
       },
       "Registers": {
-        "text-color": "#f97316",
-        "selected-text-color": "#f97316"
+        "text-color": "#e89c8a",
+        "selected-text-color": "#e89c8a"
       }
     },
     "objdump": {
       "Address": {
-        "text-color": "#64748b",
-        "selected-text-color": "#64748b"
+        "text-color": "#8fa3bf",
+        "selected-text-color": "#8fa3bf"
       },
       "Branch": {
-        "text-color": "#a3e635",
-        "selected-text-color": "#a3e635",
+        "text-color": "#f0a1b8",
+        "selected-text-color": "#f0a1b8",
         "bold": true
       },
       "Immediate": {
-        "text-color": "#f59e0b",
-        "selected-text-color": "#f59e0b"
+        "text-color": "#f2da95",
+        "selected-text-color": "#f2da95"
       },
       "Instruction": {
         "text-color": "#38bdf8",
@@ -248,26 +248,26 @@
         "bold": true
       },
       "Machine Bytes": {
-        "text-color": "#526277",
-        "selected-text-color": "#526277"
+        "text-color": "#8fa3bf",
+        "selected-text-color": "#8fa3bf"
       },
       "PLT Target": {
-        "text-color": "#fb7185",
-        "selected-text-color": "#fb7185",
+        "text-color": "#c4b0f9",
+        "selected-text-color": "#c4b0f9",
         "bold": true
       },
       "Registers": {
-        "text-color": "#f97316",
-        "selected-text-color": "#f97316"
+        "text-color": "#e89c8a",
+        "selected-text-color": "#e89c8a"
       },
       "Symbol Header": {
-        "text-color": "#4ade80",
-        "selected-text-color": "#4ade80",
+        "text-color": "#9de0b5",
+        "selected-text-color": "#9de0b5",
         "bold": true
       },
       "Symbol Target": {
-        "text-color": "#2dd4bf",
-        "selected-text-color": "#2dd4bf"
+        "text-color": "#a7baf9",
+        "selected-text-color": "#a7baf9"
       }
     }
   }

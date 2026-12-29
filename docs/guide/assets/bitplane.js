@@ -1,0 +1,114 @@
+// Copyright (c) 2026 Trent Nelson
+// SPDX-License-Identifier: Apache-2.0
+(() => {
+  const root = document.documentElement;
+  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  const key = "ph-calm-mode";
+  let saved;
+  try { saved = localStorage.getItem(key); } catch { /* Storage is optional. */ }
+  function setCalm(on) {
+    root.classList.toggle("ph-calm", on);
+    root.dataset.phCalm = String(on);
+    document.querySelector(".ph-calm-toggle")?.setAttribute("aria-pressed", String(on));
+    document.querySelector(".ph-optics")?.removeAttribute("style");
+  }
+  setCalm(saved == null ? preference.matches : saved === "true");
+  preference.addEventListener("change", () => {
+    if (saved == null) setCalm(preference.matches);
+  });
+
+  const serifKey = "ph-body-serif";
+  let savedSerif;
+  try { savedSerif = localStorage.getItem(serifKey); } catch { /* optional */ }
+  function updateSerifTooltip(on) {
+    const btn = document.querySelector(".ph-serif-toggle");
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", String(on));
+    const tip = on
+      ? "Body font: Serif (EB Garamond) — click to switch to Sans (Inter)"
+      : "Body font: Sans (Inter) — click to switch to Serif (EB Garamond)";
+    btn.title = tip;
+    btn.setAttribute("aria-label", tip);
+  }
+  function setSerif(on) {
+    root.classList.toggle("ph-serif", on);
+    root.dataset.phSerif = String(on);
+    updateSerifTooltip(on);
+  }
+  setSerif(savedSerif == null ? true : savedSerif === "true");
+
+  // Set the preference before first paint, then enhance Quarto's controls.
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelector(".navbar-brand-logo")?.setAttribute("aria-label", "PerfectHash home");
+    const theme = document.querySelector(".quarto-color-scheme-toggle");
+    const calm = document.createElement("button");
+    calm.className = "ph-calm-toggle";
+    calm.type = "button";
+    calm.title = "Toggle visual effects (Calm / Reduced Motion Mode)";
+    calm.setAttribute("aria-label", "Calm mode");
+    calm.setAttribute("aria-pressed", root.dataset.phCalm);
+    calm.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 8C6 8 6 4 10 4s4 4 8 4q2 0 4-2M2 14c4 0 4-4 8-4s4 4 8 4q2 0 4-2M2 20c4 0 4-4 8-4s4 4 8 4q2 0 4-2"/>
+      <path class="ph-still" d="M3 3l18 18"/>
+    </svg>`;
+    calm.addEventListener("click", () => {
+      saved = String(!root.classList.contains("ph-calm"));
+      setCalm(saved === "true");
+      try { localStorage.setItem(key, saved); } catch { /* Keep the tab setting. */ }
+    });
+    const serifBtn = document.createElement("button");
+    serifBtn.className = "ph-serif-toggle";
+    serifBtn.type = "button";
+    serifBtn.innerHTML = `<span style="font-family:'EB Garamond',Georgia,serif;font-size:17px;font-weight:600;line-height:1;letter-spacing:-0.02em">Aa</span>`;
+    serifBtn.addEventListener("click", () => {
+      savedSerif = String(!root.classList.contains("ph-serif"));
+      setSerif(savedSerif === "true");
+      try { localStorage.setItem(serifKey, savedSerif); } catch { /* optional */ }
+    });
+    if (theme) {
+      theme.before(serifBtn, calm);
+      updateSerifTooltip(root.classList.contains("ph-serif"));
+    }
+
+    // Move the actual links so mobile, compact and wide views share one tab order.
+    const links = document.querySelector("#navbarCollapse > ul");
+    if (links) {
+      const items = [...links.children];
+      const more = document.createElement("li");
+      more.className = "nav-item dropdown";
+      more.innerHTML = `<button type="button" class="nav-link dropdown-toggle"
+        data-bs-toggle="dropdown" aria-expanded="false">More</button>
+        <ul class="dropdown-menu"></ul>`;
+      const menu = more.lastElementChild;
+      const compact = matchMedia("(min-width: 992px) and (max-width: 1259px)");
+      const narrow = matchMedia("(max-width: 1099px)");
+      function layout() {
+        const limit = compact.matches ? (narrow.matches ? 5 : 7) : items.length;
+        items.forEach((item, i) => {
+          item.firstElementChild.classList.toggle("nav-link", i < limit);
+          item.firstElementChild.classList.toggle("dropdown-item", i >= limit);
+          (i < limit ? links : menu).append(item);
+        });
+        if (menu.childElementCount) links.append(more);
+        else more.remove();
+      }
+      compact.addEventListener("change", layout);
+      narrow.addEventListener("change", layout);
+      layout();
+    }
+
+    const art = document.querySelector(".ph-optics");
+    if (!art) return;
+    new IntersectionObserver(([entry]) => {
+      art.classList.toggle("in-frame", entry.isIntersecting);
+    }).observe(art);
+    art.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "touch" || root.classList.contains("ph-calm")) return;
+      const rect = art.getBoundingClientRect();
+      art.style.setProperty("--dx", 18 * ((event.clientX - rect.left) / rect.width - 0.5) + "px");
+      art.style.setProperty("--dy", 12 * ((event.clientY - rect.top) / rect.height - 0.5) + "px");
+    });
+    art.addEventListener("pointerleave", () => art.removeAttribute("style"));
+  });
+})();
