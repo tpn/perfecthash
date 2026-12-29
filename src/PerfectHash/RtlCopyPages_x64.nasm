@@ -1,3 +1,6 @@
+; Copyright (c) 2026 Trent Nelson <trent@trent.me>
+; SPDX-License-Identifier: Apache-2.0
+
 ; RtlCopyPages x64 assembly routines (NASM).
 
 %include "PerfectHashNasm.inc"

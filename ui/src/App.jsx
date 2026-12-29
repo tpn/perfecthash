@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
 import { Link, matchPath, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import UserCreate from "./pages/user/Create.jsx";
 import DeveloperEnvironment from "./pages/developer/Environment.jsx";

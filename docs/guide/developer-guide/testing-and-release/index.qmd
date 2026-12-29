@@ -40,6 +40,8 @@ uv run ph dev install-hooks [--check] [--force]
 - `ruff`, `black` and strict `mypy` on the Python package and helper scripts, plus Python syntax checks across `tests/` and `examples/`.
 - JavaScript/ESM syntax checks (`node --check`), `cargo fmt --check` when Cargo and `rustfmt` are installed, JSON/YAML config validation, Conda staged-recipe script parity, and merge-conflict or removed-header hygiene checks.
 
+First-party source files use `Apache-2.0`. The hygiene check flags obsolete BSD SPDX headers. Keep third-party notices intact.
+
 Pass `--fix` to apply `tsa`, `raw-c-strings`, `ruff --fix`, `black` and `cargo fmt` updates in one pass. `ph dev install-hooks` points `core.hooksPath` at `.githooks` and installs a common `.git/hooks/pre-commit` fallback shim so every worktree runs `ph dev pre-commit` on staged index blobs before committing. In CI, `.github/actions/preflight` runs `ph dev lint` and `ph docs check-api --strict` on `ubuntu-24.04` before starting the heavy Linux, Windows, macOS, Rust and Conda build jobs.
 
 ### `ph dev tsa` {#sec-dev-tsa}
@@ -368,7 +370,15 @@ alone does not establish that a package was uploaded.
 
 #### conda-forge submission {#sec-testing-conda-forge}
 
-`conda/staged-recipes/recipes/perfecthash/` is a self-contained snapshot for the conda-forge staged-recipes submission. It targets the released `v0.74.0` archive. That archive uses AVX2 and CRC intrinsics without guards, so the staged Linux x86-64 recipe selects `x86_64-microarch-level 3`. Remove that requirement when the snapshot moves to a release with a generic x86-64 build. Before updating the submission, refresh the version and SHA-256, build the staged recipe with the same variant file, and keep the six output names and the `perfecthash` feedstock name stable. After the feedstock exists, releases arrive as bot pull requests there, and feedstock CI publishes independently of the Anaconda.org token.
+The staged recipe in `conda/staged-recipes/recipes/perfecthash/` targets
+1.0.0. Both recipes use the checkout for local tests. To test the staged
+recipe against a GitHub release archive, set `PERFECTHASH_CONDA_VERSION`
+and `PERFECTHASH_CONDA_SOURCE_SHA256` to its version and verified digest.
+Before submitting to conda-forge, pin the released version, archive URL
+and verified SHA-256 in the staged recipe in place of the environment
+settings and local path. Build it with the same variant file and keep the
+six output names and the `perfecthash` feedstock name stable. Subsequent
+releases use the feedstock's own CI.
 
 ### Wheels {#sec-testing-wheels}
 

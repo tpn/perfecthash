@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
 // Pack the sixteen incoming 32-bit keys into contiguous local storage.
 // Darwin packs stack arguments at natural alignment. AAPCS64 and Windows
 // allocate an eight-byte stack slot for each of the final eight keys.

@@ -106,7 +106,7 @@ target_link_libraries(sensor_lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
 - [NVIDIA CUDA](https://perfecthash.trent.me/user-guide/cuda-gpu/) supports GPU construction and device views for lookups inside your own kernels.
 - [Scope and Bolt](https://perfecthash.trent.me/user-guide/scope-and-bolt/) apply perfect hashing to profiling. Follow live execution with `ph scope` and generate code layout inputs with `ph bolt`.
 
-[What's new in PerfectHash 1.0](https://perfecthash.trent.me/blog/perfecthash-1-0/) · [Release notes](RELEASE-NOTES.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md) · [License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[What's new in PerfectHash 1.0](https://perfecthash.trent.me/blog/perfecthash-1-0/) · [Release notes](RELEASE-NOTES.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 ## Citing PerfectHash
 

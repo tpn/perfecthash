@@ -91,3 +91,8 @@ guide core checked into `npm/prebuilt/`. No compiler is needed to pack.
 After a core change, run `uv run ph dev build-wasm` at the repository
 root, then `npm run build -- --from-guide` in `npm/` to refresh the copy
 from `docs/guide/assets/wasm/perfecthash-core.wasm`.
+
+## License
+
+The package includes the [Apache-2.0 license](https://github.com/tpn/perfecthash/blob/main/LICENSE)
+and [third-party notices](https://github.com/tpn/perfecthash/blob/main/THIRD-PARTY-NOTICES.md).

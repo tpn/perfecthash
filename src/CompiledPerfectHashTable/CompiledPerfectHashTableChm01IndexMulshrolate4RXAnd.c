@@ -1,3 +1,10 @@
+/*++
+
+Copyright (c) 2024 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+--*/
+
 
 DECLARE_INDEX_ROUTINE()
 {

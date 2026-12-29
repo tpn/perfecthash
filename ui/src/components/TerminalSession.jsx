@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useRef, useState } from "react";
 import { formatPrerequisites } from "../command.js";
 import { useRunningCommand } from "../useRunningCommand.js";

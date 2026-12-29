@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Collision-free perfect hash tables, runtime SIMD/CUDA JIT, and code generation for static key sets."
 readme = "README-python.md"
 requires-python = ">=3.12"
-license = "BSD-3-Clause"
+license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [
   { name = "Trent Nelson" },

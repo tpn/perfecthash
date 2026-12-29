@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify a retained Chm02 winner after later attempts reuse the other GPU graph."""
 
 import argparse

@@ -12,6 +12,7 @@ const CHAR CompiledPerfectHashCHeaderRawCStr[] =
     "/*++\n"
     "\n"
     "Copyright (c) 2018-2026 Trent Nelson <trent@trent.me>\n"
+    "SPDX-License-Identifier: Apache-2.0\n"
     "\n"
     "Module Name:\n"
     "\n"

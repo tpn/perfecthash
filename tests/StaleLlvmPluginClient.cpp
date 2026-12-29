@@ -1,3 +1,10 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+--*/
+
 // Ask for the LLVM backend twice and print each result. Tests run this where
 // the PerfectHashLLVM plugin it loads lacks entry points, is absent, or cannot
 // load LLVM.

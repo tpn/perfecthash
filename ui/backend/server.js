@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
 import express from "express";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";

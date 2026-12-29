@@ -63,5 +63,6 @@ Starting with 1.0, the stable public interfaces follow
 - A minor release (`1.Y.0`) adds features and other backward-compatible user-visible functionality.
 - A major release (`2.0.0`) is required for breaking changes to the stable API or ABI.
 
-Review [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-Preserve existing notices and follow the license in each file's header.
+Use [Apache-2.0](LICENSE) for new project code. Add a copyright notice
+and an Apache-2.0 SPDX header. Preserve [third-party notices](THIRD-PARTY-NOTICES.md)
+and follow the terms in each imported file.

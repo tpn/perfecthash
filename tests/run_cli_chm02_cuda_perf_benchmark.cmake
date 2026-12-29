@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 if(NOT DEFINED TEST_EXE)
   message(FATAL_ERROR "TEST_EXE is required")
 endif()

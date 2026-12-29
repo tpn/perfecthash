@@ -427,6 +427,29 @@ def test_repo_filework_order_and_raw_cstrings_clean() -> None:
     assert checked == 25 and changed == []
 
 
+def test_lint_first_party_spdx(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    header = tmp_path / "example.h"
+    vendored = tmp_path / "examples/sqlite-online-jit/sqlite/sqlite3.h"
+    vendored.parent.mkdir(parents=True)
+    tag = "SPDX-License-Identifier:"
+    vendored.write_text(f"// {tag} BSD-3-Clause\n", encoding="utf-8")
+    for license_id in ("BSD-3-Clause", "BSD-3-Clause OR Apache-2.0"):
+        header.write_text(f"/*++\n{tag} {license_id}\n--*/\n", encoding="utf-8")
+        report = lint.run_lint(tmp_path, paths=[header, vendored])
+        assert not report.ok
+        assert any(
+            "example.h:2: BSD-3-Clause" in detail
+            for item in report.checks
+            for detail in item.details
+        )
+
+    subprocess.run(["git", "-C", str(tmp_path), "add", "example.h"], check=True)
+    header.write_text(f"// {tag} Apache-2.0\n", encoding="utf-8")
+    assert lint.run_lint(tmp_path, paths=[header, vendored]).ok
+    assert not lint.run_lint(tmp_path, staged=True).ok
+
+
 def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

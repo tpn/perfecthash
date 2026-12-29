@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 add_test(NAME perfecthash.cmake.version
     COMMAND "${CMAKE_COMMAND}" -P "${PERFECTHASH_ROOT_DIR}/cmake/TestPerfectHashVersion.cmake")
 set_tests_properties(perfecthash.cmake.version PROPERTIES LABELS fast)

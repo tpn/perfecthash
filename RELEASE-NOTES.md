@@ -215,6 +215,12 @@ as `main.c`. Keep the full SDK directory intact when relocating it.
 
  ## Upgrading from 0.74.0
 
+- PerfectHash licenses new releases and generated lookup code under
+  [Apache-2.0](https://github.com/tpn/perfecthash/blob/main/LICENSE).
+  Earlier releases keep their original terms. See the
+  [third-party notices](https://github.com/tpn/perfecthash/blob/main/THIRD-PARTY-NOTICES.md)
+  for bundled libraries and assets.
+
 **Keep the original keys and regenerate your tables.** Install 1.0 in
 a separate prefix, rebuild clients and check both a hit and a miss before
 switching readers. Keep the previous table and runtime together if you

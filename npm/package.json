@@ -5,7 +5,7 @@
   "type": "module",
   "sideEffects": false,
   "engines": { "node": ">=20" },
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tpn/perfecthash.git",

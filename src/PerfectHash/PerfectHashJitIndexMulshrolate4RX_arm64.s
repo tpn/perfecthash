@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
 //
 // Mulshrolate4RX RawDog index for 4, 8, or 16 keys.  The batched entry
 // points receive all keys by value, followed by one output pointer per key.

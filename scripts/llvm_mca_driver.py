@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """
 Generate LLVM-MCA-ready assembly inputs and run llvm-mca on selected functions.
 """

@@ -4,8 +4,7 @@ description = "Native PerfectHash OnlineJit bindings and bundled RawDog JIT"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# This field describes the Rust bindings. The package also includes
-# Apache-2.0 and other native code under the terms in licenses/.
+# See licenses/THIRD-PARTY.txt for the bundled native source notices.
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -20,50 +19,6 @@ include = [
 
 [package.metadata.perfecthash]
 bundled-source-notices = "licenses/THIRD-PARTY.txt"
-apache-2-0-files = [
-    "vendor/cmake/PhStringConfig.cmake.in",
-    "vendor/include/PerfectHash/FunctionHook.h",
-    "vendor/include/PerfectHash/PerfectHashAlgebraic.h",
-    "vendor/include/PerfectHash/PerfectHashAlgebraicCuda.h",
-    "vendor/include/PerfectHash/PerfectHashCudaDecompression.h",
-    "vendor/include/PerfectHash/PerfectHashCudaDeviceView.cuh",
-    "vendor/include/PerfectHash/PerfectHashCudaLink64.h",
-    "vendor/include/PerfectHash/PerfectHashCudaLink64Contraction.h",
-    "vendor/include/PerfectHash/PerfectHashCudaLocality.h",
-    "vendor/include/PerfectHash/PerfectHashGf2Retrieval.cuh",
-    "vendor/include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh",
-    "vendor/include/PerfectHash/PerfectHashWasm.h",
-    "vendor/include/PerfectHash/PhDict.h",
-    "vendor/include/PerfectHash/PhDict.hpp",
-    "vendor/include/PerfectHash/PhString.h",
-    "vendor/include/PerfectHash/PhString.hpp",
-    "vendor/include/PerfectHash/PhTelemetry.h",
-    "vendor/src/PerfectHash/Chm01FileWorkCSourceUnityFile.c",
-    "vendor/src/PerfectHash/Chm01FileWorkSystemVerilogFile.c",
-    "vendor/src/PerfectHash/Chm01FileWorkSystemVerilogTestFile.c",
-    "vendor/src/PerfectHash/ChmOnline01RawDogEmit.c",
-    "vendor/src/PerfectHash/CuLocality.h",
-    "vendor/src/PerfectHash/Downsize128.c",
-    "vendor/src/PerfectHash/GraphAvx.cpp",
-    "vendor/src/PerfectHash/GraphAvxHash.hpp",
-    "vendor/src/PerfectHash/GraphCoverage.cpp",
-    "vendor/src/PerfectHash/GraphKeyDelta.h",
-    "vendor/src/PerfectHash/GraphNeon.cpp",
-    "vendor/src/PerfectHash/GraphSolver.hpp",
-    "vendor/src/PerfectHash/GraphTune.h",
-    "vendor/src/PerfectHash/PerfectHashCompatView.h",
-    "vendor/src/PerfectHash/PerfectHashCudaPtxEmit.c",
-    "vendor/src/PerfectHash/PerfectHashCudaPtxEmit.h",
-    "vendor/src/PerfectHash/PhAes.h",
-    "vendor/src/PerfectHash/PilotMphfHash.h",
-    "vendor/src/PhDict/CMakeLists.txt",
-    "vendor/src/PhDict/File.c",
-    "vendor/src/PhDict/Lookup.c",
-    "vendor/src/PhDict/PhDict.c",
-    "vendor/src/PhDict/PhDictInternal.h",
-    "vendor/src/PhString/CMakeLists.txt",
-    "vendor/src/PhString/PhString.cpp",
-]
 
 [build-dependencies]
 cmake = "0.1"

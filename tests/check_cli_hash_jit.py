@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Solve with --TryUseJitHashFunction and require that the hash JIT was used.
 
 Every solver graph hashes with the table's JIT-compiled routines, each

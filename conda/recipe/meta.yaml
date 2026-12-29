@@ -244,7 +244,8 @@ about:
   description: |
     PerfectHash builds fast perfect hash table generation/runtime libraries with
     profile-aware native outputs and a separate Python CLI/runtime layer.
-  license: BSD-3-Clause
+  license: Apache-2.0
+  license_family: APACHE
   license_file:
     - LICENSE
     - THIRD-PARTY-NOTICES.md

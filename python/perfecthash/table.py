@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Build perfect hash tables in process and look up keys through native code."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 # CMake package roots form an ordered list. The project root names one checkout or SDK.
 set(_ph_sdk_roots "${PerfectHashOnlineJit_ROOT}")
 list(FILTER _ph_sdk_roots EXCLUDE REGEX "^$")

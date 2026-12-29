@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Check Linux CUDA driver lookup independently of the host's installed driver."""
 
 import os
