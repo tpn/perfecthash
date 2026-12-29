@@ -6,7 +6,7 @@ const demoWasmCommit = "f60b4f5d2862e554b1044d946a28110a7249755f";
 
 // Public deployment values. Never put OAuth or Turnstile secrets here.
 if (typeof window !== "undefined") {
-  let enabled = true;
+  let enabled = location.origin === "https://perfecthash.trent.me";
   let workerOrigin = "https://perfecthash-demo-submit.agents-007.workers.dev";
   let turnstileSiteKey = "0x4AAAAAAHIenA_c73LhpR2-";
 
