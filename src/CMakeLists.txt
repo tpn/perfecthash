@@ -80,8 +80,10 @@ add_subdirectory(PerfectHash)
 if(MSVC)
     # The DLL's SEH trampoline has no destination until RtlInitialize.
     # A static client must use its own CRT even before opening a context.
-    target_compile_definitions(PerfectHashOnlineCoreStatic PRIVATE
-        __C_specific_handler=PerfectHashCoreSpecificHandler)
+    foreach(archive IN ITEMS PerfectHashOnlineStatic PerfectHashOnlineCoreStatic)
+        target_compile_definitions(${archive} PRIVATE
+            __C_specific_handler=${archive}SpecificHandler)
+    endforeach()
 endif()
 perfecthash_add_sdk_subdirectory(PhString)
 perfecthash_add_sdk_subdirectory(PhDict)
@@ -123,6 +125,10 @@ endif()
 
 if(PERFECTHASH_HAS_CUDA)
     add_subdirectory(PerfectHashCuda)
+    if(PERFECTHASH_ENABLE_COVERAGE)
+        # Link instrumented host objects with the C++ compiler's runtime.
+        set_property(TARGET PerfectHashCuda PROPERTY LINKER_LANGUAGE CXX)
+    endif()
 endif()
 
 if(WIN32)

@@ -96,15 +96,22 @@ function(perfecthash_resolve_version)
             endif()
 
             # --long always appends a distance and hash, including at a tag.
-            execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
-                        describe --tags --long --match "v[0-9]*" --match "[0-9]*"
-                RESULT_VARIABLE _ph_describe_result
-                OUTPUT_VARIABLE _ph_describe
-                OUTPUT_STRIP_TRAILING_WHITESPACE
-                ERROR_QUIET
-            )
-            if(_ph_describe_result EQUAL 0 AND _ph_describe MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
+            # Ignore unrelated numeric tags without hiding a reachable release.
+            set(_exclude_tags)
+            while(TRUE)
+                execute_process(
+                    COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
+                            describe --tags --long --match "v[0-9]*.[0-9]*"
+                            --match "[0-9]*.[0-9]*" ${_exclude_tags}
+                    RESULT_VARIABLE _ph_describe_result
+                    OUTPUT_VARIABLE _ph_describe
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET
+                )
+                if(NOT _ph_describe_result EQUAL 0 OR
+                   NOT _ph_describe MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
+                    break()
+                endif()
                 set(_tag "${CMAKE_MATCH_1}")
                 set(_distance "${CMAKE_MATCH_2}")
                 perfecthash_normalize_version("${_tag}" _tag_version)
@@ -116,8 +123,11 @@ function(perfecthash_resolve_version)
                     else()
                         set(_ph_source "git-latest-tag")
                     endif()
+                    break()
                 endif()
-            endif()
+                string(REPLACE ";" "\;" _escaped_tag "${_tag}")
+                list(APPEND _exclude_tags "--exclude=${_escaped_tag}")
+            endwhile()
         endif()
     endif()
 

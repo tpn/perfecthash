@@ -55,12 +55,16 @@ if(PERFECTHASH_ENABLE_COVERAGE)
         message(FATAL_ERROR "PerfectHash coverage and PGO are mutually exclusive.")
     endif()
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        set(PERFECTHASH_COVERAGE_FLAGS --coverage)
+        set(_ph_coverage_compile_flags --coverage)
+        set(_ph_coverage_link_flags --coverage)
         set(PERFECTHASH_COVERAGE_LINK_FLAGS
             "$<$<LINK_LANGUAGE:CUDA>:$<HOST_LINK:--coverage>>")
     elseif(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
            AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
-        set(PERFECTHASH_COVERAGE_FLAGS -fprofile-instr-generate -fcoverage-mapping)
+        # Parallel test processes and shared libraries need distinct files.
+        set(_ph_coverage_compile_flags
+            -fprofile-instr-generate=perfecthash-%p-%m.profraw -fcoverage-mapping)
+        set(_ph_coverage_link_flags -fprofile-instr-generate -fcoverage-mapping)
         set(PERFECTHASH_COVERAGE_LINK_FLAGS "")
     else()
         message(FATAL_ERROR
@@ -68,9 +72,9 @@ if(PERFECTHASH_ENABLE_COVERAGE)
     endif()
     set(_ph_skip_coverage "$<BOOL:$<TARGET_PROPERTY:PERFECTHASH_SKIP_COVERAGE>>")
     add_compile_options(
-        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${_ph_skip_coverage}>>:${PERFECTHASH_COVERAGE_FLAGS}>")
+        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${_ph_skip_coverage}>>:${_ph_coverage_compile_flags}>")
     list(APPEND PERFECTHASH_COVERAGE_LINK_FLAGS
-        "$<$<LINK_LANGUAGE:C,CXX>:${PERFECTHASH_COVERAGE_FLAGS}>")
+        "$<$<LINK_LANGUAGE:C,CXX>:${_ph_coverage_link_flags}>")
     add_link_options("$<$<NOT:${_ph_skip_coverage}>:${PERFECTHASH_COVERAGE_LINK_FLAGS}>")
 endif()
 

@@ -62,6 +62,8 @@ if(Git_FOUND)
     execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${repo}" rev-parse --short=12 HEAD
         OUTPUT_VARIABLE sha OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     check_version("" 1.0.0 1.0.0rc0 "1.0.0-rc.0.dev+g${sha}" ON git-latest-tag)
+    run_git(tag 2026.12-snapshot)
+    check_version("" 1.0.0 1.0.0rc0 "1.0.0-rc.0.dev+g${sha}" ON git-latest-tag)
     run_git(tag v1.0.0)
     check_version("" 1.0.0 1.0.0 1.0.0 OFF git-exact-tag)
 endif()

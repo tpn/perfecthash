@@ -116,6 +116,11 @@ endif()
 add_executable(static-core SharedCore.c)
 target_link_libraries(static-core PRIVATE PerfectHash::PerfectHashOnlineCoreStatic)
 add_test(NAME static-core COMMAND static-core)
+if(MSVC AND TARGET PerfectHash::PerfectHashOnlineStatic)
+    add_executable(static-online SharedCore.c)
+    target_link_libraries(static-online PRIVATE PerfectHash::PerfectHashOnlineStatic)
+    add_test(NAME static-online COMMAND static-online)
+endif()
 
 # Reuse the API tests with only the installed include and link interfaces.
 foreach(sdk PhString PhDict)

@@ -171,8 +171,8 @@ if(PERFECTHASH_ENABLE_INSTALL)
     endif()
     set(ph_config_only PhString PhDict PhTelemetry)
     if(MSVC AND NOT PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "full")
-        # Keep the online SDK's existing DLL search paths unambiguous. The
-        # CRT-free archive overrides SEH and is unsuitable for Rust clients.
+        # Preserve the online SDK's DLL search paths for Rust clients.
+        # The static assembly companion still replaces the CRT memset.
         list(APPEND ph_config_only PerfectHashOnlineCoreStatic)
     endif()
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
