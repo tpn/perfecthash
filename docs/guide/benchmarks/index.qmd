@@ -1,0 +1,32 @@
+---
+pagetitle: "Benchmarks & SOTA Performance Explorer | PerfectHash"
+title-block-style: none
+sidebar: false
+toc: false
+page-layout: full
+format:
+  html:
+    include-in-header:
+      - text: |
+          <link rel="stylesheet" href="../assets/ph-benchmarks.css" />
+          <script src="../assets/benchmarks-data.js" defer></script>
+          <script src="../assets/ph-benchmarks.js" defer></script>
+---
+
+```{=html}
+<div class="ph-benchhub-page-wrap column-screen">
+  <div data-ph-benchmarks-hub></div>
+  <noscript>
+    <div class="ph-benchhub-noscript" style="max-width:72rem;margin:1.5rem auto;padding:1.25rem;border:1px solid rgba(128,128,128,0.3);border-radius:12px;">
+      <p><strong>PerfectHash Benchmarks &amp; SOTA Performance Explorer</strong></p>
+      <p>Enable JavaScript to explore interactive cross-architecture CPU leaderboards (20 platform/OS profiles primed from <code>tpn/perfecthash-benchmarks</code>), scalar and microsecond RawDog online-JIT latency charts, AVX-512/AVX2/NEON/SVE2 SIMD scaling, CPU &amp; 8-GPU Blackwell solving curves, CUDA shared-memory &amp; <code>cuco::static_map</code> crossover plots, head-to-head SOTA comparisons, candid engineering boundaries where competitors win, and 14 real-world <code>examples/</code> workload matchups.</p>
+      <ul>
+        <li><a href="data.json"><code>benchmarks/data.json</code></a> provides the full machine-readable benchmark dataset.</li>
+        <li><a href="../llms-full.txt"><code>llms-full.txt</code></a> includes a plain-text summary of the CPU leaderboard and competitor matchups.</li>
+        <li><a href="https://tpn.github.io/perfecthash-benchmarks/"><code>perfecthash-benchmarks</code></a> hosts the raw community submissions and reproducible benchmark harness.</li>
+        <li><a href="../when-to-use.html">When &amp; When Not to Use PerfectHash</a> documents SOTA wins and candid boundaries in prose.</li>
+      </ul>
+    </div>
+  </noscript>
+</div>
+```

@@ -286,6 +286,11 @@ def test_check_api_enforces_complete_identifiers(tmp_path: Path) -> None:
         ("dev/tools/index.html", "../../", "<p>body</p>"),
         ("advisor.html", "", '<div class="ph-landing"><p>body</p></div>'),
         ("research/index.html", "../", "<div data-ph-research></div><p>body</p>"),
+        (
+            "benchmarks/index.html",
+            "../",
+            "<div data-ph-benchmarks-hub></div><p>body</p>",
+        ),
         ("demo/index.html", "../", "<p>body</p>"),
     ],
 )
@@ -325,6 +330,13 @@ def test_html_depth_source_and_idempotence(
         assert 'href="catalog.json"' in actual
         assert (
             actual.index("<div data-ph-research>")
+            < actual.index("ph-agent-source-callout")
+            < actual.index("<p>")
+        )
+    elif page == "benchmarks/index.html":
+        assert 'href="data.json"' in actual
+        assert (
+            actual.index("<div data-ph-benchmarks-hub>")
             < actual.index("ph-agent-source-callout")
             < actual.index("<p>")
         )
@@ -572,7 +584,7 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
     guide_dir = ROOT / "docs" / "guide"
     assert (guide_dir / "demo" / "index.qmd").is_file()
     assert not (guide_dir / "benchmark").exists()
-    assert not (guide_dir / "benchmarks").exists()
+    assert (guide_dir / "benchmarks" / "index.qmd").is_file()
 
     quarto_text = (guide_dir / "_quarto.yml").read_text(encoding="utf-8")
     left_match = re.search(
@@ -701,3 +713,36 @@ def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
                 text=True,
             )
             assert proc.stdout == expected_url
+
+
+def test_benchmarks_data_snapshot_and_search_entries() -> None:
+    from perfecthash.docs import build_benchmarks_data
+
+    raw_text = build_benchmarks_data.BENCHMARKS_DATA_JSON_PATH.read_text(
+        encoding="utf-8"
+    )
+    assert "paper1" not in raw_text.lower()
+    assert "paper2" not in raw_text.lower()
+    assert "paper 1" not in raw_text.lower()
+    assert "paper 2" not in raw_text.lower()
+
+    data = json.loads(raw_text)
+    assert data["schema_version"] == "1.1"
+    assert len(data["leaderboard"]) >= 18
+    assert len(data["gpu"]["pilot_fleet"]) >= 12
+    assert len(data["solving"]["b300_multigpu_chm02"]) == 4
+    assert len(data["sota_matrix"]) >= 60
+    assert len(data["boundaries"]) >= 7
+    hw_cat = data["hardware_catalog"]
+    assert len(hw_cat) >= 20
+    assert any(h["kind"] == "cpu" and h.get("release_year") for h in hw_cat.values())
+    assert any(h["kind"] == "gpu" and h.get("msrp_usd") for h in hw_cat.values())
+    verdicts = {u["verdict"] for u in data["use_cases"]}
+    assert verdicts == {"perfecthash-wins", "crossover", "competitor-wins"}
+
+    entries = build_benchmarks_data.build_benchmarks_search_entries()
+    assert len(entries) >= 8
+    assert all(e["href"].startswith("benchmarks/index.html") for e in entries)
+    md = build_benchmarks_data.render_benchmarks_markdown_for_llms()
+    assert "Top CPU 31K Lookup Leaderboard" in md
+    assert "Competitor Wins" in md

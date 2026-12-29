@@ -5,6 +5,7 @@ project:
   type: website
   resources:
     - assets/**
+    - benchmarks/data.json
 
 website:
   title: "PerfectHash"
@@ -42,6 +43,8 @@ website:
         href: faqs.qmd
       - text: "Advisor"
         href: advisor.qmd
+      - text: "Benchmarks"
+        href: benchmarks/index.qmd
       - text: "Research"
         href: research/index.qmd
       - text: "Blog"
@@ -205,6 +208,8 @@ website:
         href: glossary.qmd
       - text: "Configuration Advisor"
         href: advisor.qmd
+      - text: "Benchmarks & SOTA"
+        href: benchmarks/index.qmd
       - text: "Live Demo"
         href: demo/index.qmd
       - text: "Research Hub"
