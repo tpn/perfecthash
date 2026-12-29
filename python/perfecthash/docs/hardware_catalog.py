@@ -8,10 +8,15 @@ from typing import Any
 
 GPU_NAME_TO_ID: dict[str, str] = {
     "V100": "nvidia-v100",
+    "RTX A2000 Laptop": "nvidia-rtx-a2000-laptop",
     "RTX A6000": "nvidia-rtx-a6000",
     "GB10": "nvidia-gb10",
     "DGX Spark GB10": "nvidia-gb10",
+    "RTX Spark N1X": "nvidia-n1x-gpu",
+    "N1X": "nvidia-n1x-gpu",
+    "RTX 5070": "nvidia-rtx-5070",
     "RTX 5080": "nvidia-rtx-5080",
+    "RTX 5090": "nvidia-rtx-5090",
     "B200": "nvidia-b200",
     "B300": "nvidia-b300",
     "GB200": "nvidia-gb200",
@@ -114,6 +119,31 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
             "128 KiB L1d holds the entire 31,016-key (128 KiB) table 100% resident "
             "in L1 cache, hitting 0.472 ns/key (2.12 Gkeys/s) and the fleet's "
             "fastest RawDog JIT compile (15.4 us warm) on a 2020 $699 Mac mini."
+        ),
+    },
+    "arm-cortex-x925-n1x": {
+        "name": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "short_name": "RTX Spark N1X",
+        "vendor": "NVIDIA / Arm",
+        "family": "ARM64",
+        "segment": "AI Laptop SoC (Windows ARM64)",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "msrp_scope": "Est. N1X Creator Laptop MSRP",
+        "architecture": "ARMv9.2 Cortex-X925 (10P + 10E)",
+        "process_node": "TSMC 3nm",
+        "cores_spec": "20C (10x X925 P + 10x A725 E)",
+        "clock_spec": "Up to 4.00 GHz",
+        "cache_spec": "64 KiB L1d · 2 MiB L2/core · 8 MiB L3",
+        "isa_spec": "ARMv9.2 NEON + SVE2 (128-bit)",
+        "memory_tdp": "128 GiB LPDDR5X-9400 UMA · 45-80W laptop SoC",
+        "narrative": (
+            "10-wide Cortex-X925 cores on native Windows 11 ARM64 reach "
+            "0.492 ns/key (2.03 Gkeys/s, #4 overall), 7.65 Gkeys/s NEON "
+            "HashKeys, and 2.170 ns/key CompactPilot 31K while sharing 128 GiB "
+            "LPDDR5X-9400 unified memory with its integrated 48-SM Blackwell "
+            "RTX GPU."
         ),
     },
     "arm-cortex-x925-gb10": {
@@ -239,22 +269,24 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "short_name": "Core i9-11950H",
         "vendor": "Intel",
         "family": "Intel x86-64",
-        "segment": "Mobile Workstation",
+        "segment": "Mobile Workstation Laptop",
         "release_year": 2021,
         "msrp_usd": 556,
         "msrp_label": "~$556",
         "msrp_scope": "1KU Mobile CPU MSRP",
         "architecture": "Tiger Lake-H (Willow Cove)",
         "process_node": "Intel 10nm SuperFin",
-        "cores_spec": "8C / 16T",
+        "cores_spec": "8C / 16T (paired w/ RTX A2000 Laptop GPU)",
         "clock_spec": "2.60 GHz base · 5.00 GHz boost",
         "cache_spec": "48 KiB L1d · 1.25 MiB L2/core · 24 MiB L3",
         "isa_spec": "AVX-512, AVX2, BMI2, VAES",
         "memory_tdp": "DDR4-3200 · 45W TDP",
         "narrative": (
-            "One of the rare Intel mobile chips with AVX-512 enabled. Under Linux "
-            "powersave EPP it lands at 1.462 ns/key (3.47 Gkeys/s HashKeys), "
-            "illustrating mobile thermal/EPP throttling vs. unlocked desktops."
+            "Tiger Lake-H mobile workstation laptop CPU (paired with RTX A2000 "
+            "Laptop GPU) and one of the rare Intel mobile chips with AVX-512 "
+            "enabled. Under Linux powersave EPP it lands at 1.462 ns/key "
+            "(3.47 Gkeys/s HashKeys), illustrating mobile thermal/EPP "
+            "throttling vs. unlocked desktops."
         ),
     },
     "intel-core-i9-14900k": {
@@ -449,6 +481,31 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
             "build speedup and 5.2x probe leap over eight years to Blackwell B300."
         ),
     },
+    "nvidia-rtx-a2000-laptop": {
+        "name": "NVIDIA RTX A2000 Laptop GPU",
+        "short_name": "RTX A2000 Laptop",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "Mobile Workstation Laptop GPU (Ampere)",
+        "release_year": 2021,
+        "msrp_usd": 1799,
+        "msrp_label": "~$1,799",
+        "msrp_scope": "Est. Mobile Workstation Laptop MSRP",
+        "architecture": "Ampere Mobile (GA107 · SM 8.6)",
+        "process_node": "Samsung 8nm",
+        "cores_spec": "20 SMs · 2,560 CUDA Cores (paired w/ Core i9-11950H)",
+        "clock_spec": "1.36 GHz boost",
+        "cache_spec": "128 KiB L1/SMEM per SM · 2 MiB L2",
+        "isa_spec": "PTX / SASS SM 8.6",
+        "memory_tdp": "4 GB GDDR6 (192 GB/s) · 35-95W Laptop",
+        "narrative": (
+            "At 1M 64-bit keys (~326 KiB packed index), CompactPilot stays 100% "
+            "resident inside the mobile GPU's 2 MiB L2 at 66.9 Mkeys/s build "
+            "and 11.65 Gprobes/s lookup—and still builds 50M 64-bit keys "
+            "(15.9 MiB at 2.67 bpk) at 45.6 Mkeys/s inside a 4 GB laptop VRAM "
+            "budget."
+        ),
+    },
     "nvidia-rtx-a6000": {
         "name": "NVIDIA RTX A6000",
         "short_name": "RTX A6000",
@@ -496,6 +553,55 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
             "Gprobes/s—making SMEM/L2 compression essential."
         ),
     },
+    "nvidia-n1x-gpu": {
+        "name": "NVIDIA RTX Spark N1X Laptop GPU",
+        "short_name": "RTX Spark N1X",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "AI Laptop UMA GPU (Blackwell)",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "msrp_scope": "Est. N1X Creator Laptop MSRP",
+        "architecture": "Blackwell Integrated Laptop (SM 12.1)",
+        "process_node": "TSMC 3nm",
+        "cores_spec": "48 SMs · 6,144 CUDA Cores (paired w/ 20C Arm CPU)",
+        "clock_spec": "~2.4 GHz boost",
+        "cache_spec": "Blackwell SMEM · 24 MiB L2 · 128 GiB Coherent UMA",
+        "isa_spec": "PTX / SASS SM 12.1 · Windows 11 ARM64 UMA",
+        "memory_tdp": "128 GiB LPDDR5X-9400 UMA · 45-80W laptop SoC",
+        "narrative": (
+            "Integrated 48-SM Blackwell laptop GPU sharing 128 GiB "
+            "LPDDR5X-9400 unified memory on native Windows 11 ARM64: reaches "
+            "172.1 Mkeys/s CompactPilot construction at 50M 64-bit keys and "
+            "28.19 Gprobes/s L2-resident lookup at 1M keys inside a thin "
+            "mobile envelope."
+        ),
+    },
+    "nvidia-rtx-5070": {
+        "name": "NVIDIA GeForce RTX 5070",
+        "short_name": "RTX 5070",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "Mid-Range Consumer GPU (Blackwell)",
+        "release_year": 2025,
+        "msrp_usd": 549,
+        "msrp_label": "~$549",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "architecture": "Blackwell (GB205 · SM 12.0)",
+        "process_node": "TSMC 4NP",
+        "cores_spec": "48 SMs · 6,144 CUDA Cores",
+        "clock_spec": "2.51 GHz boost",
+        "cache_spec": "128 KiB L1/SMEM per SM · 48 MiB L2",
+        "isa_spec": "PTX / SASS SM 12.0",
+        "memory_tdp": "12 GB GDDR7 (672 GB/s) · 250W",
+        "narrative": (
+            "Entry-point desktop Blackwell ($549 MSRP) with a generous 48 MiB "
+            "L2 cache: holds the entire 10M-key CompactPilot table (~3.3 MiB) "
+            "in L2 at 49.36 Gprobes/s resident lookup while reaching "
+            "298.3 Mkeys/s device construction at 50M 64-bit keys."
+        ),
+    },
     "nvidia-rtx-5080": {
         "name": "NVIDIA GeForce RTX 5080",
         "short_name": "RTX 5080",
@@ -518,6 +624,30 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
             "50M 64-bit CompactPilot keys at 611 Mkeys/s, probes at 99.9 Gprobes/s "
             "checked (143.6 Gprobes/s via 0.148 ms RawDog PTX), and demonstrates "
             "our full K* crossover curve against cuco::static_map."
+        ),
+    },
+    "nvidia-rtx-5090": {
+        "name": "NVIDIA GeForce RTX 5090",
+        "short_name": "RTX 5090",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "Consumer Halo GPU (Blackwell)",
+        "release_year": 2025,
+        "msrp_usd": 1999,
+        "msrp_label": "~$1,999",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "architecture": "Blackwell (GB202 · SM 12.0)",
+        "process_node": "TSMC 4NP",
+        "cores_spec": "170 SMs · 21,760 CUDA Cores",
+        "clock_spec": "2.41 GHz boost",
+        "cache_spec": "128 KiB L1/SMEM per SM · 96 MiB L2",
+        "isa_spec": "PTX / SASS SM 12.0",
+        "memory_tdp": "32 GB GDDR7 (1,792 GB/s) · 575W",
+        "narrative": (
+            "170 Blackwell SMs, 96 MiB L2, and 1.79 TB/s GDDR7 drive "
+            "573.1 Mkeys/s device CompactPilot construction and 97.37 Gprobes/s "
+            "resident lookup at 50M 64-bit keys (90.24 Gprobes/s at 10M), plus "
+            "6.49 ms warm 10M Chm02 solving on desktop PCIe."
         ),
     },
     "nvidia-b200": {

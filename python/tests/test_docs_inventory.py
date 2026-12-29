@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -690,13 +691,28 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
 
     data = json.loads(raw_text)
     assert data["schema_version"] == "1.1"
-    assert len(data["leaderboard"]) >= 18
-    assert len(data["gpu"]["pilot_fleet"]) >= 12
+    assert len(data["leaderboard"]) >= 21
+    assert data["meta"]["gpu_count"] >= 12
+    assert len(data["gpu"]["pilot_fleet"]) >= 32
+    assert {
+        "RTX 5090",
+        "RTX 5070",
+        "RTX A2000 Laptop",
+        "RTX Spark N1X",
+    } <= {r["gpu"] for r in data["gpu"]["pilot_fleet"]}
     assert len(data["solving"]["b300_multigpu_chm02"]) == 4
     assert len(data["sota_matrix"]) >= 60
     assert len(data["boundaries"]) >= 7
     hw_cat = data["hardware_catalog"]
-    assert len(hw_cat) >= 20
+    assert len(hw_cat) >= 30
+    assert {
+        "arm-cortex-x925-n1x",
+        "intel-core-i9-11950h",
+        "nvidia-rtx-5090",
+        "nvidia-rtx-5070",
+        "nvidia-rtx-a2000-laptop",
+        "nvidia-n1x-gpu",
+    } <= set(hw_cat)
     assert any(h["kind"] == "cpu" and h.get("release_year") for h in hw_cat.values())
     assert any(h["kind"] == "gpu" and h.get("msrp_usd") for h in hw_cat.values())
     verdicts = {u["verdict"] for u in data["use_cases"]}
@@ -708,3 +724,162 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
     md = build_benchmarks_data.render_benchmarks_markdown_for_llms()
     assert "Top CPU 31K Lookup Leaderboard" in md
     assert "Competitor Wins" in md
+
+    # Every SOTA category machine filter must match >=1 sota_matrix row by machine_id
+    for cat in data["sota_explorer"]["categories"]:
+        cat_rows = [r for r in data["sota_matrix"] if r["category_id"] == cat["id"]]
+        assert cat_rows
+        for mach in cat.get("machines", []):
+            matched = [r for r in cat_rows if r.get("machine_id") == mach["id"]]
+            assert matched, f"No sota_matrix rows for {cat['id']}:{mach['id']}"
+
+    # Tier pilot_31k_ns and rawdog_scalar_ns must stay consistent across tabs
+    lb_pilot = {
+        (r["platform_slug"], r["os"]): r["pilot_31k_ns"]
+        for r in data["leaderboard"]
+        if r.get("pilot_31k_ns") is not None
+    }
+    width_x1 = {
+        (w["hw_id"], w["os"]): w["rawdog_x1_ns"]
+        for w in data["simd_vector"]["width_scaling"]
+        if w.get("rawdog_x1_ns") is not None
+    }
+    for t in data["scalar_jit"]["tiers"]:
+        key = (t["platform_slug"], t["os"])
+        if key in lb_pilot and t.get("pilot_31k_ns") is not None:
+            assert t["pilot_31k_ns"] == lb_pilot[key], (
+                f"Inconsistent pilot_31k_ns for {key}: "
+                f"{t['pilot_31k_ns']} vs {lb_pilot[key]}"
+            )
+        if key in width_x1 and t.get("rawdog_scalar_ns") is not None:
+            assert t["rawdog_scalar_ns"] == width_x1[key], (
+                f"Inconsistent rawdog_scalar_ns for {key}: "
+                f"{t['rawdog_scalar_ns']} vs {width_x1[key]}"
+            )
+
+    # Supplemental GPU merge must give imported rows precedence and collapse aliases
+    merged = build_benchmarks_data._merge_supplemental_gpu_pilot_fleet(
+        [
+            {
+                "gpu": "N1X",
+                "n_keys": 1_000_000,
+                "build_mkeys_s": 199.9,
+                "probe_gprobes_s": 31.25,
+            }
+        ],
+        supplemental=(
+            {
+                "gpu": "RTX Spark N1X",
+                "n_keys": 1_000_000,
+                "build_mkeys_s": 134.9,
+                "probe_gprobes_s": 28.19,
+            },
+            {
+                "gpu": "RTX 5070",
+                "n_keys": 1_000_000,
+                "build_mkeys_s": 245.1,
+                "probe_gprobes_s": 47.67,
+            },
+        ),
+    )
+    assert len(merged) == 2
+    by_id = {r["hw_id"]: r for r in merged}
+    assert by_id["nvidia-n1x-gpu"]["build_mkeys_s"] == 199.9
+    assert by_id["nvidia-n1x-gpu"]["gpu"] == "RTX Spark N1X"
+    assert by_id["nvidia-rtx-5070"]["build_mkeys_s"] == 245.1
+
+    # llms.txt intro must reflect snapshot platform & GPU counts
+    llms_idx, _ = site._build_llms_txt("https://example.org")
+    assert f"({data['meta']['platform_count']} platforms)" in llms_idx
+    assert f"{data['meta']['gpu_count']}-GPU CUDA CompactPilot" in llms_idx
+
+    # Node behavioral check (passed via stdin to avoid Windows 32K CLI limit)
+    node = shutil.which("node")
+    if node:
+        js_src = (ROOT / "docs/guide/assets/ph-benchmarks.js").read_text(
+            encoding="utf-8"
+        )
+        body_match = re.search(
+            r"\(function \(\) \{\s*\"use strict\";([\s\S]*?)"
+            r"document\.addEventListener\(",
+            js_src,
+        )
+        assert body_match is not None
+        script = (
+            f"const hw = {json.dumps(hw_cat)};\n"
+            f"{body_match[1]}\n"
+            "const barExplicit = renderHorizontalBarChart([\n"
+            "  { label: 'RTX 5090', hwId: 'nvidia-rtx-5090',\n"
+            "    value: 512.4, valueLabel: '512 Mkeys/s' }\n"
+            "], { width: 820, padL: 150 });\n"
+            "const barLong = renderHorizontalBarChart([\n"
+            "  { label: 'NVIDIA Grace V2 (Linux \\u00b7 NEON)',\n"
+            "    hwId: 'nvidia-grace-neoverse-v2',\n"
+            "    value: 7.72, valueLabel: '7.72 Gk/s' }\n"
+            "], { width: 860 });\n"
+            "const grouped = renderGroupedBarChart([\n"
+            "  { label: 'Cortex-X925 (GB10)',\n"
+            "    subLabel: 'Linux \\u00b7 ARM64',\n"
+            "    hwId: 'arm-cortex-x925-gb10',\n"
+            "    values: { x1: 0.56, x4: 0.5 } }\n"
+            "], [\n"
+            "  { key: 'x1', label: 'x1', color: '#888' },\n"
+            "  { key: 'x4', label: 'x4', color: '#0bf' }\n"
+            "], { width: 900 });\n"
+            "const scatter = renderScatterChart([\n"
+            "  { x: 2.68, y: 12.0, color: '#0bf',\n"
+            "    annotate: 'CompactPilot (AMD Zen 4)',\n"
+            "    hwId: 'amd-threadripper-pro-7975wx' },\n"
+            "  { x: 2.68, y: 12.1, color: '#0bf',\n"
+            "    annotate: 'CompactPilot (Cortex-X925)',\n"
+            "    hwId: 'arm-cortex-x925-gb10' },\n"
+            "  { x: 2.68, y: 12.2, color: '#0bf',\n"
+            "    annotate: 'CompactPilot (Xeon 8570)',\n"
+            "    hwId: 'intel-xeon-platinum-8570' }\n"
+            "], { width: 780, height: 265 });\n"
+            'const reY = /class="phb-svg-label phb-svg-hw-label"'
+            '[^>]*y="([0-9.]+)"/g;\n'
+            "const ys = [...scatter.matchAll(reY)].map(m => Number(m[1]));\n"
+            'const reBar = /class="phb-bar" x="([0-9.]+)"/;\n'
+            "const out = {\n"
+            "  n1xCpu: resolveSotaHwId('RTX Spark N1X', hw, 'cpu'),\n"
+            "  n1xGpu: resolveSotaHwId('RTX Spark N1X', hw, 'gpu'),\n"
+            "  gb10Cpu: resolveSotaHwId('Cortex-X925 (GB10)', hw, 'cpu'),\n"
+            "  gb10Gpu: resolveSotaHwId('DGX Spark GB10', hw, 'gpu'),\n"
+            "  m1: resolveSotaHwId('Apple M1', hw, 'cpu'),\n"
+            "  m1FalsePos: resolveSotaHwId('system10', hw, 'cpu'),\n"
+            "  orinGpu: resolveSotaHwId('Jetson Orin', hw, 'gpu'),\n"
+            "  orinCpu: resolveSotaHwId('Jetson Orin', hw, 'cpu'),\n"
+            "  explicitPadX: Number((barExplicit.match(reBar) || [])[1]),\n"
+            "  longPadX: Number((barLong.match(reBar) || [])[1]),\n"
+            "  hasBarHwJump: barExplicit.includes(\n"
+            "    'data-hw-jump=\"nvidia-rtx-5090\"'),\n"
+            "  hasGroupHwJump: grouped.includes(\n"
+            "    'data-hw-jump=\"arm-cortex-x925-gb10\"'),\n"
+            "  scatterYs: ys,\n"
+            "};\n"
+            "process.stdout.write(JSON.stringify(out));"
+        )
+        proc = subprocess.run(
+            [node, "-"],
+            input=script,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        res = json.loads(proc.stdout)
+        assert res["n1xCpu"] == "arm-cortex-x925-n1x"
+        assert res["n1xGpu"] == "nvidia-n1x-gpu"
+        assert res["gb10Cpu"] == "arm-cortex-x925-gb10"
+        assert res["gb10Gpu"] == "nvidia-gb10"
+        assert res["m1"] == "apple-m1"
+        assert res["m1FalsePos"] == ""
+        assert res["orinGpu"] == ""
+        assert res["orinCpu"] == "arm-cortex-a78ae-orin"
+        assert res["explicitPadX"] == 150
+        assert res["longPadX"] >= 205
+        assert res["hasBarHwJump"] is True
+        assert res["hasGroupHwJump"] is True
+        assert len(res["scatterYs"]) == 3
+        ys_sorted = sorted(res["scatterYs"])
+        assert min(ys_sorted[1] - ys_sorted[0], ys_sorted[2] - ys_sorted[1]) >= 10.0

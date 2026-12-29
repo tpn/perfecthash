@@ -3,12 +3,12 @@
   "meta": {
     "benchmarks_repo_url": "https://github.com/tpn/perfecthash-benchmarks",
     "benchmarks_pages_url": "https://tpn.github.io/perfecthash-benchmarks",
-    "benchmarks_repo_commit": "105a95dfd4341cbdbcf46af59c835b8178fee45d",
-    "benchmarks_repo_short_commit": "105a95df",
-    "platform_count": 20,
-    "run_count": 47,
-    "gpu_count": 8,
-    "hardware_count": 25,
+    "benchmarks_repo_commit": "0749ebba104f2922a55e58bb4c2343fd4377004b",
+    "benchmarks_repo_short_commit": "0749ebba",
+    "platform_count": 21,
+    "run_count": 48,
+    "gpu_count": 12,
+    "hardware_count": 30,
     "sota_rows": 66,
     "boundary_count": 7,
     "usecase_count": 14
@@ -31,7 +31,7 @@
     {
       "label": "RawDog Zero-Dep Online JIT",
       "value": "15.4 us",
-      "sub": "Warm machine-code emit on Apple M1 (24x-154x faster than LLVM)",
+      "sub": "Warm machine-code emit on Apple M1 (5x-312x faster than LLVM)",
       "tone": "accent",
       "tab": "scalar"
     },
@@ -162,6 +162,41 @@
       "hk_best_gkeys_s": 9.25,
       "hk_best_isa": "NEON",
       "pilot_31k_ns": 2.555
+    },
+    "arm-cortex-x925-n1x": {
+      "id": "arm-cortex-x925-n1x",
+      "kind": "cpu",
+      "name": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+      "short_name": "RTX Spark N1X",
+      "vendor": "NVIDIA / Arm",
+      "family": "ARM64",
+      "segment": "AI Laptop SoC (Windows ARM64)",
+      "release_year": 2026,
+      "msrp_usd": 2499,
+      "msrp_label": "~$2,499",
+      "msrp_scope": "Est. N1X Creator Laptop MSRP",
+      "architecture": "ARMv9.2 Cortex-X925 (10P + 10E)",
+      "process_node": "TSMC 3nm",
+      "cores_spec": "20C (10x X925 P + 10x A725 E)",
+      "clock_spec": "Up to 4.00 GHz",
+      "cache_spec": "64 KiB L1d · 2 MiB L2/core · 8 MiB L3",
+      "observed_cache": "64 KiB L1d · 2 MiB L2 · 8 MiB L3",
+      "observed_clock": "4.00 GHz observed",
+      "observed_memory": "",
+      "isa_spec": "ARMv9.2 NEON + SVE2 (128-bit)",
+      "memory_tdp": "128 GiB LPDDR5X-9400 UMA · 45-80W laptop SoC",
+      "tested_oses": [
+        "Windows"
+      ],
+      "narrative": "10-wide Cortex-X925 cores on native Windows 11 ARM64 reach 0.492 ns/key (2.03 Gkeys/s, #4 overall), 7.65 Gkeys/s NEON HashKeys, and 2.170 ns/key CompactPilot 31K while sharing 128 GiB LPDDR5X-9400 unified memory with its integrated 48-SM Blackwell RTX GPU.",
+      "best_ns": 0.492,
+      "best_gkeys_s": 2.03,
+      "best_tier": "AOT_CPP_Portable_Scalar",
+      "best_hash": "MultiplyShiftRX",
+      "jit_warm_us": 133.2,
+      "hk_best_gkeys_s": 7.65,
+      "hk_best_isa": "NEON",
+      "pilot_31k_ns": 2.17
     },
     "arm-cortex-x925-gb10": {
       "id": "arm-cortex-x925-gb10",
@@ -488,14 +523,14 @@
       "short_name": "Core i9-11950H",
       "vendor": "Intel",
       "family": "Intel x86-64",
-      "segment": "Mobile Workstation",
+      "segment": "Mobile Workstation Laptop",
       "release_year": 2021,
       "msrp_usd": 556,
       "msrp_label": "~$556",
       "msrp_scope": "1KU Mobile CPU MSRP",
       "architecture": "Tiger Lake-H (Willow Cove)",
       "process_node": "Intel 10nm SuperFin",
-      "cores_spec": "8C / 16T",
+      "cores_spec": "8C / 16T (paired w/ RTX A2000 Laptop GPU)",
       "clock_spec": "2.60 GHz base · 5.00 GHz boost",
       "cache_spec": "48 KiB L1d · 1.25 MiB L2/core · 24 MiB L3",
       "observed_cache": "48 KiB L1d · 1.2 MiB L2 · 24 MiB L3",
@@ -506,7 +541,7 @@
       "tested_oses": [
         "Linux"
       ],
-      "narrative": "One of the rare Intel mobile chips with AVX-512 enabled. Under Linux powersave EPP it lands at 1.462 ns/key (3.47 Gkeys/s HashKeys), illustrating mobile thermal/EPP throttling vs. unlocked desktops.",
+      "narrative": "Tiger Lake-H mobile workstation laptop CPU (paired with RTX A2000 Laptop GPU) and one of the rare Intel mobile chips with AVX-512 enabled. Under Linux powersave EPP it lands at 1.462 ns/key (3.47 Gkeys/s HashKeys), illustrating mobile thermal/EPP throttling vs. unlocked desktops.",
       "best_ns": 1.462,
       "best_gkeys_s": 0.68,
       "best_tier": "RawDog_SIMD",
@@ -679,6 +714,29 @@
       "best_build_mkeys_s": 161.3,
       "best_probe_gprobes_s": 42.46
     },
+    "nvidia-rtx-a2000-laptop": {
+      "id": "nvidia-rtx-a2000-laptop",
+      "kind": "gpu",
+      "name": "NVIDIA RTX A2000 Laptop GPU",
+      "short_name": "RTX A2000 Laptop",
+      "vendor": "NVIDIA",
+      "family": "NVIDIA GPU",
+      "segment": "Mobile Workstation Laptop GPU (Ampere)",
+      "release_year": 2021,
+      "msrp_usd": 1799,
+      "msrp_label": "~$1,799",
+      "msrp_scope": "Est. Mobile Workstation Laptop MSRP",
+      "architecture": "Ampere Mobile (GA107 · SM 8.6)",
+      "process_node": "Samsung 8nm",
+      "cores_spec": "20 SMs · 2,560 CUDA Cores (paired w/ Core i9-11950H)",
+      "clock_spec": "1.36 GHz boost",
+      "cache_spec": "128 KiB L1/SMEM per SM · 2 MiB L2",
+      "isa_spec": "PTX / SASS SM 8.6",
+      "memory_tdp": "4 GB GDDR6 (192 GB/s) · 35-95W Laptop",
+      "narrative": "At 1M 64-bit keys (~326 KiB packed index), CompactPilot stays 100% resident inside the mobile GPU's 2 MiB L2 at 66.9 Mkeys/s build and 11.65 Gprobes/s lookup—and still builds 50M 64-bit keys (15.9 MiB at 2.67 bpk) at 45.6 Mkeys/s inside a 4 GB laptop VRAM budget.",
+      "best_build_mkeys_s": 66.9,
+      "best_probe_gprobes_s": 11.65
+    },
     "nvidia-rtx-a6000": {
       "id": "nvidia-rtx-a6000",
       "kind": "gpu",
@@ -725,6 +783,52 @@
       "best_build_mkeys_s": 258.4,
       "best_probe_gprobes_s": 33.64
     },
+    "nvidia-n1x-gpu": {
+      "id": "nvidia-n1x-gpu",
+      "kind": "gpu",
+      "name": "NVIDIA RTX Spark N1X Laptop GPU",
+      "short_name": "RTX Spark N1X",
+      "vendor": "NVIDIA",
+      "family": "NVIDIA GPU",
+      "segment": "AI Laptop UMA GPU (Blackwell)",
+      "release_year": 2026,
+      "msrp_usd": 2499,
+      "msrp_label": "~$2,499",
+      "msrp_scope": "Est. N1X Creator Laptop MSRP",
+      "architecture": "Blackwell Integrated Laptop (SM 12.1)",
+      "process_node": "TSMC 3nm",
+      "cores_spec": "48 SMs · 6,144 CUDA Cores (paired w/ 20C Arm CPU)",
+      "clock_spec": "~2.4 GHz boost",
+      "cache_spec": "Blackwell SMEM · 24 MiB L2 · 128 GiB Coherent UMA",
+      "isa_spec": "PTX / SASS SM 12.1 · Windows 11 ARM64 UMA",
+      "memory_tdp": "128 GiB LPDDR5X-9400 UMA · 45-80W laptop SoC",
+      "narrative": "Integrated 48-SM Blackwell laptop GPU sharing 128 GiB LPDDR5X-9400 unified memory on native Windows 11 ARM64: reaches 172.1 Mkeys/s CompactPilot construction at 50M 64-bit keys and 28.19 Gprobes/s L2-resident lookup at 1M keys inside a thin mobile envelope.",
+      "best_build_mkeys_s": 172.1,
+      "best_probe_gprobes_s": 28.19
+    },
+    "nvidia-rtx-5070": {
+      "id": "nvidia-rtx-5070",
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 5070",
+      "short_name": "RTX 5070",
+      "vendor": "NVIDIA",
+      "family": "NVIDIA GPU",
+      "segment": "Mid-Range Consumer GPU (Blackwell)",
+      "release_year": 2025,
+      "msrp_usd": 549,
+      "msrp_label": "~$549",
+      "msrp_scope": "Founders Edition GPU MSRP",
+      "architecture": "Blackwell (GB205 · SM 12.0)",
+      "process_node": "TSMC 4NP",
+      "cores_spec": "48 SMs · 6,144 CUDA Cores",
+      "clock_spec": "2.51 GHz boost",
+      "cache_spec": "128 KiB L1/SMEM per SM · 48 MiB L2",
+      "isa_spec": "PTX / SASS SM 12.0",
+      "memory_tdp": "12 GB GDDR7 (672 GB/s) · 250W",
+      "narrative": "Entry-point desktop Blackwell ($549 MSRP) with a generous 48 MiB L2 cache: holds the entire 10M-key CompactPilot table (~3.3 MiB) in L2 at 49.36 Gprobes/s resident lookup while reaching 298.3 Mkeys/s device construction at 50M 64-bit keys.",
+      "best_build_mkeys_s": 298.3,
+      "best_probe_gprobes_s": 49.36
+    },
     "nvidia-rtx-5080": {
       "id": "nvidia-rtx-5080",
       "kind": "gpu",
@@ -747,6 +851,29 @@
       "narrative": "The value monster of the GPU fleet: at $999 MSRP, RTX 5080 builds 50M 64-bit CompactPilot keys at 611 Mkeys/s, probes at 99.9 Gprobes/s checked (143.6 Gprobes/s via 0.148 ms RawDog PTX), and demonstrates our full K* crossover curve against cuco::static_map.",
       "best_build_mkeys_s": 610.8,
       "best_probe_gprobes_s": 66.86
+    },
+    "nvidia-rtx-5090": {
+      "id": "nvidia-rtx-5090",
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 5090",
+      "short_name": "RTX 5090",
+      "vendor": "NVIDIA",
+      "family": "NVIDIA GPU",
+      "segment": "Consumer Halo GPU (Blackwell)",
+      "release_year": 2025,
+      "msrp_usd": 1999,
+      "msrp_label": "~$1,999",
+      "msrp_scope": "Founders Edition GPU MSRP",
+      "architecture": "Blackwell (GB202 · SM 12.0)",
+      "process_node": "TSMC 4NP",
+      "cores_spec": "170 SMs · 21,760 CUDA Cores",
+      "clock_spec": "2.41 GHz boost",
+      "cache_spec": "128 KiB L1/SMEM per SM · 96 MiB L2",
+      "isa_spec": "PTX / SASS SM 12.0",
+      "memory_tdp": "32 GB GDDR7 (1,792 GB/s) · 575W",
+      "narrative": "170 Blackwell SMs, 96 MiB L2, and 1.79 TB/s GDDR7 drive 573.1 Mkeys/s device CompactPilot construction and 97.37 Gprobes/s resident lookup at 50M 64-bit keys (90.24 Gprobes/s at 10M), plus 6.49 ms warm 10M Chm02 solving on desktop PCIe.",
+      "best_build_mkeys_s": 573.1,
+      "best_probe_gprobes_s": 97.37
     },
     "nvidia-b200": {
       "id": "nvidia-b200",
@@ -1006,6 +1133,60 @@
     },
     {
       "rank": 4,
+      "platform_slug": "arm-cortex-x925-n1x",
+      "hw_id": "arm-cortex-x925-n1x",
+      "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+      "microarchitecture": "ARMv9.2 Cortex-X925 (10P + 10E)",
+      "release_year": 2026,
+      "msrp_usd": 2499,
+      "msrp_label": "~$2,499",
+      "msrp_scope": "Est. N1X Creator Laptop MSRP",
+      "os": "Windows",
+      "arch": "arm64",
+      "family": "ARM64",
+      "logical_cpus": 20,
+      "physical_cpus": 20,
+      "memory_summary": "",
+      "best_ns": 0.492,
+      "best_gkeys_s": 2.03,
+      "best_hash": "MultiplyShiftRX",
+      "best_tier": "AOT_CPP_Portable_Scalar",
+      "best_isa": "portable",
+      "winning_compiler": "Clang 23.1.6",
+      "jit_best_ns": 0.516,
+      "jit_best_hash": "MultiplyShiftR",
+      "jit_best_tier": "RawDog_SIMD",
+      "jit_warm_us": 133.2,
+      "hk_best_ns": 0.1307,
+      "hk_best_gkeys_s": 7.65,
+      "hk_best_isa": "NEON",
+      "hk_best_dispatch": "unknown",
+      "pilot_31k_ns": 2.17,
+      "pilot_31k_tier": "CompactPilot_C_Prefetch",
+      "pilot_31k_isa": "Scalar",
+      "hashes_best_ns": {
+        "MultiplyShiftRX": 0.492,
+        "MultiplyShiftR": 0.498,
+        "XorShiftMultiplyRX": 0.534,
+        "Mulshrolate2RX": 0.518,
+        "MultiplyXorShiftMultiplyRX": 0.535,
+        "Mulshrolate4RX": 0.559
+      },
+      "hashes_jit_ns": {
+        "MultiplyShiftRX": 0.519,
+        "MultiplyShiftR": 0.516,
+        "XorShiftMultiplyRX": 0.553,
+        "Mulshrolate2RX": 0.563,
+        "MultiplyXorShiftMultiplyRX": 0.535,
+        "Mulshrolate4RX": 0.559
+      },
+      "perfecthash_short_commit": "4b9f128a",
+      "run_id": "20261225-windows-arm64-4b9f128a",
+      "rel_path": "data/arm-cortex-x925-n1x/tpn/20261225-windows-arm64-4b9f128a",
+      "github_user": "tpn"
+    },
+    {
+      "rank": 5,
       "platform_slug": "arm-cortex-x925-gb10",
       "hw_id": "arm-cortex-x925-gb10",
       "cpu_model": "ARM Cortex-X925 (GB10)",
@@ -1059,7 +1240,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 5,
+      "rank": 6,
       "platform_slug": "intel-xeon-platinum-8570",
       "hw_id": "intel-xeon-platinum-8570",
       "cpu_model": "Intel Xeon Platinum 8570",
@@ -1113,7 +1294,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 6,
+      "rank": 7,
       "platform_slug": "intel-xeon-platinum-8568cxl",
       "hw_id": "intel-xeon-platinum-8568cxl",
       "cpu_model": "Intel Xeon Platinum 8568CXL",
@@ -1167,7 +1348,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 7,
+      "rank": 8,
       "platform_slug": "amd-threadripper-pro-7975wx",
       "hw_id": "amd-threadripper-pro-7975wx",
       "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
@@ -1221,7 +1402,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 8,
+      "rank": 9,
       "platform_slug": "intel-xeon-6980p",
       "hw_id": "intel-xeon-6980p",
       "cpu_model": "Intel Xeon 6980P",
@@ -1275,7 +1456,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 9,
+      "rank": 10,
       "platform_slug": "nvidia-grace-neoverse-v2",
       "hw_id": "nvidia-grace-neoverse-v2",
       "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
@@ -1329,7 +1510,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 10,
+      "rank": 11,
       "platform_slug": "nvidia-grace-neoverse-v2",
       "hw_id": "nvidia-grace-neoverse-v2",
       "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
@@ -1383,7 +1564,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 11,
+      "rank": 12,
       "platform_slug": "nvidia-grace-neoverse-v2",
       "hw_id": "nvidia-grace-neoverse-v2",
       "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
@@ -1437,7 +1618,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 12,
+      "rank": 13,
       "platform_slug": "amd-threadripper-pro-7975wx",
       "hw_id": "amd-threadripper-pro-7975wx",
       "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
@@ -1491,7 +1672,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 13,
+      "rank": 14,
       "platform_slug": "intel-xeon-w-2275",
       "hw_id": "intel-xeon-w-2275",
       "cpu_model": "Intel Xeon W-2275",
@@ -1545,7 +1726,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 14,
+      "rank": 15,
       "platform_slug": "amd-epyc-9754",
       "hw_id": "amd-epyc-9754",
       "cpu_model": "AMD EPYC 9754",
@@ -1599,7 +1780,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 15,
+      "rank": 16,
       "platform_slug": "arm-cortex-a725-gb10",
       "hw_id": "arm-cortex-a725-gb10",
       "cpu_model": "ARM Cortex-A725 (GB10)",
@@ -1653,7 +1834,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 16,
+      "rank": 17,
       "platform_slug": "intel-core-i9-11950h",
       "hw_id": "intel-core-i9-11950h",
       "cpu_model": "Intel Core i9-11950H",
@@ -1707,7 +1888,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 17,
+      "rank": 18,
       "platform_slug": "intel-xeon-e5-2698-v4",
       "hw_id": "intel-xeon-e5-2698-v4",
       "cpu_model": "Intel Xeon E5-2698 v4",
@@ -1761,7 +1942,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 18,
+      "rank": 19,
       "platform_slug": "arm-cortex-a76-rpi5",
       "hw_id": "arm-cortex-a76-rpi5",
       "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
@@ -1815,7 +1996,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 19,
+      "rank": 20,
       "platform_slug": "arm-cortex-a76-bcm2712",
       "hw_id": "arm-cortex-a76-bcm2712",
       "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
@@ -1869,7 +2050,7 @@
       "github_user": "tpn"
     },
     {
-      "rank": 20,
+      "rank": 21,
       "platform_slug": "arm-cortex-a78ae-orin",
       "hw_id": "arm-cortex-a78ae-orin",
       "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
@@ -1989,7 +2170,29 @@
         "llvm_batch_ns": 1.297,
         "llvm_warm_us": 2867.7,
         "c_portable_ns": 4.068,
-        "pilot_31k_ns": 2.851
+        "pilot_31k_ns": 2.555
+      },
+      {
+        "platform_slug": "arm-cortex-x925-n1x",
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "os": "Windows",
+        "arch": "arm64",
+        "family": "ARM64",
+        "aot_native_scalar_ns": 0.497,
+        "aot_native_batch_ns": 0.642,
+        "aot_c_shared_ns": 0.757,
+        "rawdog_scalar_ns": 0.565,
+        "rawdog_simd_ns": 0.516,
+        "rawdog_warm_us": 133.2,
+        "llvm_batch_ns": 1.053,
+        "llvm_warm_us": 3334.8,
+        "c_portable_ns": 3.804,
+        "pilot_31k_ns": 2.17
       },
       {
         "platform_slug": "arm-cortex-x925-gb10",
@@ -2011,7 +2214,7 @@
         "llvm_batch_ns": 0.928,
         "llvm_warm_us": 4037.3,
         "c_portable_ns": 3.475,
-        "pilot_31k_ns": 2.556
+        "pilot_31k_ns": 2.394
       },
       {
         "platform_slug": "intel-xeon-platinum-8570",
@@ -2121,7 +2324,7 @@
         "llvm_batch_ns": 1.267,
         "llvm_warm_us": 6236.5,
         "c_portable_ns": 4.933,
-        "pilot_31k_ns": 3.519
+        "pilot_31k_ns": 2.868
       },
       {
         "platform_slug": "nvidia-grace-neoverse-v2",
@@ -2143,7 +2346,7 @@
         "llvm_batch_ns": 1.31,
         "llvm_warm_us": 6811.0,
         "c_portable_ns": 5.114,
-        "pilot_31k_ns": 3.541
+        "pilot_31k_ns": 3.145
       },
       {
         "platform_slug": "nvidia-grace-neoverse-v2",
@@ -2165,7 +2368,7 @@
         "llvm_batch_ns": 1.48,
         "llvm_warm_us": 2753.5,
         "c_portable_ns": 4.613,
-        "pilot_31k_ns": 3.516
+        "pilot_31k_ns": 3.426
       },
       {
         "platform_slug": "amd-threadripper-pro-7975wx",
@@ -2253,7 +2456,7 @@
         "llvm_batch_ns": 1.718,
         "llvm_warm_us": 7827.5,
         "c_portable_ns": 6.947,
-        "pilot_31k_ns": 5.053
+        "pilot_31k_ns": 4.207
       },
       {
         "platform_slug": "intel-core-i9-11950h",
@@ -2319,7 +2522,7 @@
         "llvm_batch_ns": null,
         "llvm_warm_us": null,
         "c_portable_ns": 11.712,
-        "pilot_31k_ns": 11.07
+        "pilot_31k_ns": 8.746
       },
       {
         "platform_slug": "arm-cortex-a76-bcm2712",
@@ -2363,11 +2566,12 @@
         "llvm_batch_ns": null,
         "llvm_warm_us": null,
         "c_portable_ns": 17.787,
-        "pilot_31k_ns": 10.037
+        "pilot_31k_ns": 9.407
       }
     ],
     "scale_ladder": [
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2379,6 +2583,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2390,6 +2595,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2401,6 +2607,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2412,6 +2619,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2423,6 +2631,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2434,6 +2643,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2445,6 +2655,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -2456,6 +2667,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2467,6 +2679,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2478,6 +2691,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2489,6 +2703,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2500,6 +2715,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2511,6 +2727,7 @@
         "isa": "AVX128"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2522,6 +2739,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2533,6 +2751,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -2544,6 +2763,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2555,6 +2775,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2566,6 +2787,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2577,6 +2799,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2588,6 +2811,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2599,6 +2823,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2610,6 +2835,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2621,6 +2847,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -2632,6 +2859,103 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 31016,
+        "mode": "Chm01 AOT Native",
+        "ns_per_key": 0.497,
+        "tier": "AOT_CPP_Native_Scalar",
+        "hash": "MultiplyShiftRX",
+        "isa": "native"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 31016,
+        "mode": "Chm01 RawDog JIT",
+        "ns_per_key": 0.516,
+        "tier": "RawDog_SIMD",
+        "hash": "MultiplyShiftR",
+        "isa": "NEON"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 31016,
+        "mode": "CompactPilot",
+        "ns_per_key": 2.17,
+        "tier": "CompactPilot_C_Prefetch",
+        "hash": "CompactPilot",
+        "isa": "Scalar"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 100000,
+        "mode": "Chm01 AOT Native",
+        "ns_per_key": 0.854,
+        "tier": "AOT_CPP_Native_Scalar",
+        "hash": "MultiplyShiftRX",
+        "isa": "native"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 100000,
+        "mode": "Chm01 RawDog JIT",
+        "ns_per_key": 0.849,
+        "tier": "RawDog_SIMD",
+        "hash": "Mulshrolate4RX",
+        "isa": "NEON"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 100000,
+        "mode": "CompactPilot",
+        "ns_per_key": 2.166,
+        "tier": "CompactPilot_C_Prefetch",
+        "hash": "CompactPilot",
+        "isa": "Scalar"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 1000000,
+        "mode": "CompactPilot",
+        "ns_per_key": 2.571,
+        "tier": "CompactPilot_RawDog",
+        "hash": "CompactPilot",
+        "isa": "SVE2"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "n_keys": 10000000,
+        "mode": "CompactPilot",
+        "ns_per_key": 3.116,
+        "tier": "CompactPilot_RawDog",
+        "hash": "CompactPilot",
+        "isa": "NEON-staging"
+      },
+      {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2643,6 +2967,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2654,6 +2979,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2665,6 +2991,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2676,6 +3003,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2687,6 +3015,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2698,6 +3027,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2709,6 +3039,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -2720,6 +3051,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2731,6 +3063,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2742,6 +3075,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2753,6 +3087,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2764,6 +3099,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2775,6 +3111,7 @@
         "isa": "AVX128"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2786,6 +3123,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2797,6 +3135,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -2808,6 +3147,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2819,6 +3159,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2830,6 +3171,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2841,6 +3183,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2852,6 +3195,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2863,6 +3207,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2874,6 +3219,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2885,6 +3231,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -2896,6 +3243,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2907,6 +3255,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2918,6 +3267,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2929,6 +3279,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2940,6 +3291,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2951,6 +3303,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2962,6 +3315,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2973,6 +3327,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -2984,6 +3339,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -2995,6 +3351,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3006,6 +3363,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3017,6 +3375,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3028,6 +3387,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3039,6 +3399,7 @@
         "isa": "AVX512"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3050,6 +3411,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3061,6 +3423,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -3072,6 +3435,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3083,6 +3447,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3094,6 +3459,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3105,6 +3471,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3116,6 +3483,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3127,6 +3495,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3138,6 +3507,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3149,6 +3519,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3160,6 +3531,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3171,6 +3543,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3182,6 +3555,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3193,6 +3567,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3204,6 +3579,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3215,6 +3591,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3226,6 +3603,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3237,6 +3615,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3248,6 +3627,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3259,6 +3639,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3270,6 +3651,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3281,6 +3663,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3292,6 +3675,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3303,6 +3687,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3314,6 +3699,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3325,6 +3711,7 @@
         "isa": "NEON-staging"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -3336,6 +3723,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3347,6 +3735,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3358,6 +3747,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3369,6 +3759,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3380,6 +3771,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3391,6 +3783,7 @@
         "isa": "AVX512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3402,6 +3795,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3413,6 +3807,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -3424,6 +3819,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3435,6 +3831,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3446,6 +3843,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3457,6 +3855,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3468,6 +3867,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3479,6 +3879,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3490,6 +3891,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3501,6 +3903,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -3512,6 +3915,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3523,6 +3927,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3534,6 +3939,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3545,6 +3951,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3556,6 +3963,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3567,6 +3975,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3578,6 +3987,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3589,6 +3999,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -3600,6 +4011,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3611,6 +4023,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3622,6 +4035,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3633,6 +4047,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3644,6 +4059,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3655,6 +4071,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3666,6 +4083,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3677,6 +4095,7 @@
         "isa": "NEON-staging"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -3688,6 +4107,7 @@
         "isa": "NEON-staging"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3699,6 +4119,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3710,6 +4131,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3721,6 +4143,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3732,6 +4155,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3743,6 +4167,7 @@
         "isa": "AVX512"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3754,6 +4179,7 @@
         "isa": "AVX-512"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3765,6 +4191,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -3776,6 +4203,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3787,6 +4215,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3798,6 +4227,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3809,6 +4239,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3820,6 +4251,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3831,6 +4263,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3842,6 +4275,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3853,6 +4287,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -3864,6 +4299,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3875,6 +4311,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3886,6 +4323,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3897,6 +4335,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3908,6 +4347,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3919,6 +4359,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3930,6 +4371,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3941,6 +4383,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -3952,6 +4395,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -3963,6 +4407,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -3974,6 +4419,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -3985,6 +4431,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -3996,6 +4443,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -4007,6 +4455,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -4018,6 +4467,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4029,6 +4479,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4040,6 +4491,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4051,6 +4503,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4062,6 +4515,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4073,6 +4527,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4084,6 +4539,7 @@
         "isa": "Scalar"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4095,6 +4551,7 @@
         "isa": "NEON-staging"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -4108,6 +4565,7 @@
     ],
     "compile_pareto": [
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -4119,6 +4577,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -4130,6 +4589,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -4141,6 +4601,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -4152,6 +4613,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9575f",
         "platform_label": "AMD EPYC 9575F (Linux)",
         "cpu_model": "AMD EPYC 9575F",
         "family": "AMD x86-64",
@@ -4163,6 +4625,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -4174,6 +4637,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -4185,6 +4649,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -4196,6 +4661,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -4207,6 +4673,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-14900k",
         "platform_label": "Intel Core i9-14900K (Windows)",
         "cpu_model": "Intel Core i9-14900K",
         "family": "Intel x86-64",
@@ -4218,6 +4685,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -4229,6 +4697,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -4240,6 +4709,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -4251,6 +4721,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -4262,6 +4733,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "apple-m1",
         "platform_label": "Apple M1 (macOS)",
         "cpu_model": "Apple M1",
         "family": "Apple Silicon",
@@ -4273,6 +4745,67 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "tier": "RawDog_SIMD",
+        "engine": "RawDog JIT",
+        "compile_us": 133.2,
+        "ns_per_key": 0.516,
+        "hash": "MultiplyShiftR",
+        "isa": "NEON"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "tier": "RawDog_Emitted_Scalar_Batch",
+        "engine": "RawDog Scalar",
+        "compile_us": 87.4,
+        "ns_per_key": 0.565,
+        "hash": "MultiplyShiftR",
+        "isa": "scalar"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "tier": "LLVM_MCJIT_Batch",
+        "engine": "LLVM MCJIT",
+        "compile_us": 3334.8,
+        "ns_per_key": 1.053,
+        "hash": "MultiplyShiftRX",
+        "isa": "LLVM"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "tier": "AOT_CPP_Native_Scalar",
+        "engine": "AOT C++17 (cc)",
+        "compile_us": 11551594.3,
+        "ns_per_key": 0.497,
+        "hash": "MultiplyShiftRX",
+        "isa": "native"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "family": "ARM64",
+        "tier": "AOT_C_Shared",
+        "engine": "AOT C11 DSO (cc)",
+        "compile_us": 692195.3,
+        "ns_per_key": 0.757,
+        "hash": "MultiplyShiftRX",
+        "isa": "native"
+      },
+      {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -4284,6 +4817,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -4295,6 +4829,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -4306,6 +4841,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -4317,6 +4853,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-x925-gb10",
         "platform_label": "ARM Cortex-X925 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-X925 (GB10)",
         "family": "ARM64",
@@ -4328,6 +4865,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -4339,6 +4877,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -4350,6 +4889,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -4361,6 +4901,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -4372,6 +4913,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8570",
         "platform_label": "Intel Xeon Platinum 8570 (Linux)",
         "cpu_model": "Intel Xeon Platinum 8570",
         "family": "Intel x86-64",
@@ -4383,6 +4925,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -4394,6 +4937,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -4405,6 +4949,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -4416,6 +4961,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -4427,6 +4973,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-platinum-8568cxl",
         "platform_label": "Intel Xeon Platinum 8568CXL (Linux)",
         "cpu_model": "Intel Xeon Platinum 8568CXL",
         "family": "Intel x86-64",
@@ -4438,6 +4985,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4449,6 +4997,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4460,6 +5009,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4471,6 +5021,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4482,6 +5033,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Windows)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4493,6 +5045,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -4504,6 +5057,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -4515,6 +5069,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -4526,6 +5081,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -4537,6 +5093,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-6980p",
         "platform_label": "Intel Xeon 6980P (Linux)",
         "cpu_model": "Intel Xeon 6980P",
         "family": "Intel x86-64",
@@ -4548,6 +5105,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4559,6 +5117,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4570,6 +5129,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4581,6 +5141,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4592,6 +5153,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Linux)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4603,6 +5165,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4614,6 +5177,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4625,6 +5189,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4636,6 +5201,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4647,6 +5213,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (WSL2)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4658,6 +5225,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4669,6 +5237,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4680,6 +5249,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4691,6 +5261,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4702,6 +5273,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "nvidia-grace-neoverse-v2",
         "platform_label": "NVIDIA Grace (ARM Neoverse-V2) (Windows)",
         "cpu_model": "NVIDIA Grace (ARM Neoverse-V2)",
         "family": "ARM64",
@@ -4713,6 +5285,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4724,6 +5297,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4735,6 +5309,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4746,6 +5321,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4757,6 +5333,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-threadripper-pro-7975wx",
         "platform_label": "AMD Ryzen Threadripper PRO 7975WX (Linux)",
         "cpu_model": "AMD Ryzen Threadripper PRO 7975WX",
         "family": "AMD x86-64",
@@ -4768,6 +5345,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -4779,6 +5357,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -4790,6 +5369,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -4801,6 +5381,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -4812,6 +5393,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-w-2275",
         "platform_label": "Intel Xeon W-2275 (Linux)",
         "cpu_model": "Intel Xeon W-2275",
         "family": "Intel x86-64",
@@ -4823,6 +5405,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -4834,6 +5417,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -4845,6 +5429,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -4856,6 +5441,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -4867,6 +5453,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "amd-epyc-9754",
         "platform_label": "AMD EPYC 9754 (Linux)",
         "cpu_model": "AMD EPYC 9754",
         "family": "AMD x86-64",
@@ -4878,6 +5465,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -4889,6 +5477,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -4900,6 +5489,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -4911,6 +5501,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -4922,6 +5513,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a725-gb10",
         "platform_label": "ARM Cortex-A725 (GB10) (Linux)",
         "cpu_model": "ARM Cortex-A725 (GB10)",
         "family": "ARM64",
@@ -4933,6 +5525,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -4944,6 +5537,7 @@
         "isa": "AVX2"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -4955,6 +5549,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -4966,6 +5561,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -4977,6 +5573,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-core-i9-11950h",
         "platform_label": "Intel Core i9-11950H (Linux)",
         "cpu_model": "Intel Core i9-11950H",
         "family": "Intel x86-64",
@@ -4988,6 +5585,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -4999,6 +5597,7 @@
         "isa": "AVX128"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -5010,6 +5609,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -5021,6 +5621,7 @@
         "isa": "LLVM"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -5032,6 +5633,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "intel-xeon-e5-2698-v4",
         "platform_label": "Intel Xeon E5-2698 v4 (Linux)",
         "cpu_model": "Intel Xeon E5-2698 v4",
         "family": "Intel x86-64",
@@ -5043,6 +5645,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -5054,6 +5657,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -5065,6 +5669,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -5076,6 +5681,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-rpi5",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76)",
         "family": "ARM64",
@@ -5087,6 +5693,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -5098,6 +5705,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a76-bcm2712",
         "platform_label": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5) (Linux)",
         "cpu_model": "Broadcom BCM2712 (ARM Cortex-A76, Pi 5)",
         "family": "ARM64",
@@ -5109,6 +5717,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -5120,6 +5729,7 @@
         "isa": "NEON"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -5131,6 +5741,7 @@
         "isa": "scalar"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -5142,6 +5753,7 @@
         "isa": "native"
       },
       {
+        "hw_id": "arm-cortex-a78ae-orin",
         "platform_label": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE) (Linux)",
         "cpu_model": "NVIDIA Jetson Orin Nano (ARM Cortex-A78AE)",
         "family": "ARM64",
@@ -5211,6 +5823,25 @@
         "rawdog_x8_ns": 0.472,
         "rawdog_x8_isa": "NEON",
         "rawdog_x16_ns": 0.531,
+        "rawdog_x16_isa": "NEON"
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "os": "Windows",
+        "arch": "arm64",
+        "family": "ARM64",
+        "aot_scalar_ns": 0.497,
+        "rawdog_x1_ns": 0.565,
+        "rawdog_x4_ns": 0.553,
+        "rawdog_x4_isa": "NEON",
+        "rawdog_x8_ns": 0.518,
+        "rawdog_x8_isa": "NEON",
+        "rawdog_x16_ns": 0.516,
         "rawdog_x16_isa": "NEON"
       },
       {
@@ -5551,9 +6182,9 @@
         "best_isa": "AVX-512",
         "best_hash": "MultiplyShiftRX",
         "best_ns": 0.0414,
-        "best_gkeys_s": 24.15,
+        "best_gkeys_s": 24.18,
         "scalar_ns": 0.7527,
-        "simd_speedup_x": 18.18,
+        "simd_speedup_x": 18.2,
         "per_hash_best_isa_ns": {
           "MultiplyShiftRX": 0.0414,
           "MultiplyShiftR": 0.0415,
@@ -5576,7 +6207,7 @@
         "best_isa": "AVX2",
         "best_hash": "MultiplyShiftRX",
         "best_ns": 0.0567,
-        "best_gkeys_s": 17.64,
+        "best_gkeys_s": 17.63,
         "scalar_ns": 0.7933,
         "simd_speedup_x": 13.99,
         "per_hash_best_isa_ns": {
@@ -5626,7 +6257,7 @@
         "best_isa": "NEON",
         "best_hash": "MultiplyShiftRX",
         "best_ns": 0.079,
-        "best_gkeys_s": 12.66,
+        "best_gkeys_s": 12.67,
         "scalar_ns": 0.1584,
         "simd_speedup_x": 2.01,
         "per_hash_best_isa_ns": {
@@ -5653,7 +6284,7 @@
         "best_ns": 0.0917,
         "best_gkeys_s": 10.91,
         "scalar_ns": 0.3388,
-        "simd_speedup_x": 3.69,
+        "simd_speedup_x": 3.7,
         "per_hash_best_isa_ns": {
           "MultiplyShiftRX": 0.0917,
           "MultiplyShiftR": 0.1085,
@@ -5749,9 +6380,9 @@
         "arch": "x86_64",
         "family": "Intel x86-64",
         "best_isa": "AVX-512",
-        "best_hash": "MultiplyShiftR",
+        "best_hash": "MultiplyShiftRX",
         "best_ns": 0.118,
-        "best_gkeys_s": 8.47,
+        "best_gkeys_s": 8.48,
         "scalar_ns": 1.0072,
         "simd_speedup_x": 8.54,
         "per_hash_best_isa_ns": {
@@ -5774,7 +6405,7 @@
         "arch": "aarch64",
         "family": "ARM64",
         "best_isa": "NEON",
-        "best_hash": "MultiplyShiftR",
+        "best_hash": "MultiplyShiftRX",
         "best_ns": 0.1295,
         "best_gkeys_s": 7.72,
         "scalar_ns": 0.3769,
@@ -5786,6 +6417,31 @@
           "Mulshrolate2RX": 0.2177,
           "MultiplyXorShiftMultiplyRX": 0.2996,
           "Mulshrolate4RX": 0.3019
+        }
+      },
+      {
+        "hw_id": "arm-cortex-x925-n1x",
+        "platform_label": "NVIDIA RTX Spark N1X (ARM Cortex-X925) (Windows)",
+        "cpu_model": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "os": "Windows",
+        "arch": "arm64",
+        "family": "ARM64",
+        "best_isa": "NEON",
+        "best_hash": "MultiplyShiftR",
+        "best_ns": 0.1307,
+        "best_gkeys_s": 7.65,
+        "scalar_ns": 0.6133,
+        "simd_speedup_x": 4.69,
+        "per_hash_best_isa_ns": {
+          "MultiplyShiftRX": 0.1314,
+          "MultiplyShiftR": 0.1307,
+          "XorShiftMultiplyRX": 0.1318,
+          "Mulshrolate2RX": 0.14,
+          "MultiplyXorShiftMultiplyRX": 0.1718,
+          "Mulshrolate4RX": 0.1944
         }
       },
       {
@@ -5801,7 +6457,7 @@
         "best_isa": "AVX-512",
         "best_hash": "MultiplyShiftRX",
         "best_ns": 0.1392,
-        "best_gkeys_s": 7.18,
+        "best_gkeys_s": 7.19,
         "scalar_ns": 1.0274,
         "simd_speedup_x": 7.38,
         "per_hash_best_isa_ns": {
@@ -5999,7 +6655,7 @@
         "arch": "aarch64",
         "family": "ARM64",
         "best_isa": "NEON",
-        "best_hash": "MultiplyShiftR",
+        "best_hash": "MultiplyShiftRX",
         "best_ns": 0.6912,
         "best_gkeys_s": 1.45,
         "scalar_ns": 3.3153,
@@ -8133,7 +8789,7 @@
         "release_year": 2025,
         "msrp_usd": 75000,
         "msrp_label": "~$75,000",
-        "msrp_scope": "Est. Superchip Module (2× B300 + Grace)",
+        "msrp_scope": "Est. Superchip Module (2x B300 + Grace)",
         "n_keys": 10000000,
         "build_mkeys_s": 993.0,
         "build_scaling_mkeys_s": 993.0,
@@ -8141,7 +8797,7 @@
         "probe_gprobes_s": 219.79
       },
       {
-        "gpu": "GB10",
+        "gpu": "DGX Spark GB10",
         "hw_id": "nvidia-gb10",
         "release_year": 2025,
         "msrp_usd": 3999,
@@ -8172,7 +8828,7 @@
         "release_year": 2024,
         "msrp_usd": 65000,
         "msrp_label": "~$65,000",
-        "msrp_scope": "Est. Superchip Module (2× B200 + Grace)",
+        "msrp_scope": "Est. Superchip Module (2x B200 + Grace)",
         "n_keys": 10000000,
         "build_mkeys_s": 671.7,
         "build_scaling_mkeys_s": null,
@@ -8237,7 +8893,7 @@
         "release_year": 2025,
         "msrp_usd": 75000,
         "msrp_label": "~$75,000",
-        "msrp_scope": "Est. Superchip Module (2× B300 + Grace)",
+        "msrp_scope": "Est. Superchip Module (2x B300 + Grace)",
         "n_keys": 50000000,
         "build_mkeys_s": 905.0,
         "build_scaling_mkeys_s": 905.0,
@@ -8245,7 +8901,7 @@
         "probe_gprobes_s": null
       },
       {
-        "gpu": "GB10",
+        "gpu": "DGX Spark GB10",
         "hw_id": "nvidia-gb10",
         "release_year": 2025,
         "msrp_usd": 3999,
@@ -8289,7 +8945,7 @@
         "release_year": 2025,
         "msrp_usd": 75000,
         "msrp_label": "~$75,000",
-        "msrp_scope": "Est. Superchip Module (2× B300 + Grace)",
+        "msrp_scope": "Est. Superchip Module (2x B300 + Grace)",
         "n_keys": 1000000,
         "build_mkeys_s": 408.4,
         "build_scaling_mkeys_s": 408.4,
@@ -8297,7 +8953,7 @@
         "probe_gprobes_s": 121.04
       },
       {
-        "gpu": "GB10",
+        "gpu": "DGX Spark GB10",
         "hw_id": "nvidia-gb10",
         "release_year": 2025,
         "msrp_usd": 3999,
@@ -8328,7 +8984,7 @@
         "release_year": 2024,
         "msrp_usd": 65000,
         "msrp_label": "~$65,000",
-        "msrp_scope": "Est. Superchip Module (2× B200 + Grace)",
+        "msrp_scope": "Est. Superchip Module (2x B200 + Grace)",
         "n_keys": 1000000,
         "build_mkeys_s": 272.8,
         "build_scaling_mkeys_s": null,
@@ -8360,6 +9016,162 @@
         "build_scaling_mkeys_s": null,
         "build_fixed_mkeys_s": 151.6,
         "probe_gprobes_s": 36.67
+      },
+      {
+        "gpu": "RTX 5090",
+        "hw_id": "nvidia-rtx-5090",
+        "release_year": 2025,
+        "msrp_usd": 1999,
+        "msrp_label": "~$1,999",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "n_keys": 1000000,
+        "build_mkeys_s": 305.4,
+        "build_scaling_mkeys_s": 305.4,
+        "build_fixed_mkeys_s": 219.9,
+        "probe_gprobes_s": 67.36
+      },
+      {
+        "gpu": "RTX 5090",
+        "hw_id": "nvidia-rtx-5090",
+        "release_year": 2025,
+        "msrp_usd": 1999,
+        "msrp_label": "~$1,999",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "n_keys": 10000000,
+        "build_mkeys_s": 512.4,
+        "build_scaling_mkeys_s": 512.4,
+        "build_fixed_mkeys_s": 416.6,
+        "probe_gprobes_s": 90.24
+      },
+      {
+        "gpu": "RTX 5090",
+        "hw_id": "nvidia-rtx-5090",
+        "release_year": 2025,
+        "msrp_usd": 1999,
+        "msrp_label": "~$1,999",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "n_keys": 50000000,
+        "build_mkeys_s": 573.1,
+        "build_scaling_mkeys_s": 573.1,
+        "build_fixed_mkeys_s": 511.1,
+        "probe_gprobes_s": 97.37
+      },
+      {
+        "gpu": "RTX 5070",
+        "hw_id": "nvidia-rtx-5070",
+        "release_year": 2025,
+        "msrp_usd": 549,
+        "msrp_label": "~$549",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "n_keys": 1000000,
+        "build_mkeys_s": 245.1,
+        "build_scaling_mkeys_s": 245.1,
+        "build_fixed_mkeys_s": 196.4,
+        "probe_gprobes_s": 47.67
+      },
+      {
+        "gpu": "RTX 5070",
+        "hw_id": "nvidia-rtx-5070",
+        "release_year": 2025,
+        "msrp_usd": 549,
+        "msrp_label": "~$549",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "n_keys": 10000000,
+        "build_mkeys_s": 245.5,
+        "build_scaling_mkeys_s": 245.5,
+        "build_fixed_mkeys_s": 233.7,
+        "probe_gprobes_s": 49.36
+      },
+      {
+        "gpu": "RTX 5070",
+        "hw_id": "nvidia-rtx-5070",
+        "release_year": 2025,
+        "msrp_usd": 549,
+        "msrp_label": "~$549",
+        "msrp_scope": "Founders Edition GPU MSRP",
+        "n_keys": 50000000,
+        "build_mkeys_s": 298.3,
+        "build_scaling_mkeys_s": 298.3,
+        "build_fixed_mkeys_s": 281.8,
+        "probe_gprobes_s": 36.6
+      },
+      {
+        "gpu": "RTX Spark N1X",
+        "hw_id": "nvidia-n1x-gpu",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "msrp_scope": "Est. N1X Creator Laptop MSRP",
+        "n_keys": 1000000,
+        "build_mkeys_s": 134.9,
+        "build_scaling_mkeys_s": 134.9,
+        "build_fixed_mkeys_s": 109.8,
+        "probe_gprobes_s": 28.19
+      },
+      {
+        "gpu": "RTX Spark N1X",
+        "hw_id": "nvidia-n1x-gpu",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "msrp_scope": "Est. N1X Creator Laptop MSRP",
+        "n_keys": 10000000,
+        "build_mkeys_s": 118.8,
+        "build_scaling_mkeys_s": 118.8,
+        "build_fixed_mkeys_s": 116.7,
+        "probe_gprobes_s": 20.69
+      },
+      {
+        "gpu": "RTX Spark N1X",
+        "hw_id": "nvidia-n1x-gpu",
+        "release_year": 2026,
+        "msrp_usd": 2499,
+        "msrp_label": "~$2,499",
+        "msrp_scope": "Est. N1X Creator Laptop MSRP",
+        "n_keys": 50000000,
+        "build_mkeys_s": 172.1,
+        "build_scaling_mkeys_s": 172.1,
+        "build_fixed_mkeys_s": 155.8,
+        "probe_gprobes_s": 17.71
+      },
+      {
+        "gpu": "RTX A2000 Laptop",
+        "hw_id": "nvidia-rtx-a2000-laptop",
+        "release_year": 2021,
+        "msrp_usd": 1799,
+        "msrp_label": "~$1,799",
+        "msrp_scope": "Est. Mobile Workstation Laptop MSRP",
+        "n_keys": 1000000,
+        "build_mkeys_s": 66.9,
+        "build_scaling_mkeys_s": 66.9,
+        "build_fixed_mkeys_s": 65.8,
+        "probe_gprobes_s": 11.65
+      },
+      {
+        "gpu": "RTX A2000 Laptop",
+        "hw_id": "nvidia-rtx-a2000-laptop",
+        "release_year": 2021,
+        "msrp_usd": 1799,
+        "msrp_label": "~$1,799",
+        "msrp_scope": "Est. Mobile Workstation Laptop MSRP",
+        "n_keys": 10000000,
+        "build_mkeys_s": 37.3,
+        "build_scaling_mkeys_s": 37.3,
+        "build_fixed_mkeys_s": 35.6,
+        "probe_gprobes_s": 4.6
+      },
+      {
+        "gpu": "RTX A2000 Laptop",
+        "hw_id": "nvidia-rtx-a2000-laptop",
+        "release_year": 2021,
+        "msrp_usd": 1799,
+        "msrp_label": "~$1,799",
+        "msrp_scope": "Est. Mobile Workstation Laptop MSRP",
+        "n_keys": 50000000,
+        "build_mkeys_s": 45.6,
+        "build_scaling_mkeys_s": 45.6,
+        "build_fixed_mkeys_s": 45.1,
+        "probe_gprobes_s": 1.67
       }
     ],
     "gb300_join_vs_cuco": [
@@ -10065,6 +10877,7 @@
   "sota_matrix": [
     {
       "category_id": "caller_id_100k",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01</code>",
       "bpk": 67.21,
@@ -10072,11 +10885,14 @@
       "batch_ns": 0.993,
       "chain_ns": 17.865,
       "cycles": 4.4,
+      "ipc": null,
       "build_mkeys_s": 9.04,
+      "fpr_pct": null,
       "notes_html": "2 parallel array loads, zero branches, zero divisions; sub-34 bpk when N &le; 65,536 (<code>0.42 ns</code> on Zen 5)."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "xeon",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01</code>",
       "bpk": 67.21,
@@ -10084,11 +10900,14 @@
       "batch_ns": 0.988,
       "chain_ns": 14.557,
       "cycles": 3.9,
+      "ipc": null,
       "build_mkeys_s": 7.33,
+      "fpr_pct": null,
       "notes_html": "2 parallel array loads, zero branches, zero divisions; sub-34 bpk when N &le; 65,536 (<code>0.42 ns</code> on Zen 5)."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "x925",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01</code>",
       "bpk": 67.21,
@@ -10096,11 +10915,14 @@
       "batch_ns": 0.871,
       "chain_ns": 12.395,
       "cycles": 3.4,
+      "ipc": null,
       "build_mkeys_s": 11.23,
+      "fpr_pct": null,
       "notes_html": "2 parallel array loads, zero branches, zero divisions; sub-34 bpk when N &le; 65,536 (<code>0.42 ns</code> on Zen 5)."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "NetBSD <code>nbperf CHM</code>",
       "bpk": 67.2,
@@ -10108,11 +10930,14 @@
       "batch_ns": 3.126,
       "chain_ns": 20.228,
       "cycles": 14.0,
+      "ipc": null,
       "build_mkeys_s": 1.2,
+      "fpr_pct": null,
       "notes_html": "Required local <code>int32_t -&gt; uint32_t</code> sign-extension fix; build rate includes C emission."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "NetBSD <code>nbperf CHM</code>",
       "bpk": 67.2,
@@ -10120,11 +10945,14 @@
       "batch_ns": 2.568,
       "chain_ns": 17.444,
       "cycles": 10.2,
+      "ipc": null,
       "build_mkeys_s": 1.14,
+      "fpr_pct": null,
       "notes_html": "Required local <code>int32_t -&gt; uint32_t</code> sign-extension fix; build rate includes C emission."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "NetBSD <code>nbperf CHM</code>",
       "bpk": 67.2,
@@ -10132,11 +10960,14 @@
       "batch_ns": 1.924,
       "chain_ns": 11.668,
       "cycles": 7.5,
+      "ipc": null,
       "build_mkeys_s": 1.72,
+      "fpr_pct": null,
       "notes_html": "Required local <code>int32_t -&gt; uint32_t</code> sign-extension fix; build rate includes C emission."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs VFunc</code> (Vigna 2026)",
       "bpk": 35.39,
@@ -10144,11 +10975,14 @@
       "batch_ns": 3.579,
       "chain_ns": 18.562,
       "cycles": 15.9,
+      "ipc": null,
       "build_mkeys_s": 13.14,
+      "fpr_pct": null,
       "notes_html": "Uses 3 XORed vertex loads (~half the RAM of a 32-bit 2-graph past 65K keys)."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs VFunc</code> (Vigna 2026)",
       "bpk": 35.39,
@@ -10156,11 +10990,14 @@
       "batch_ns": 3.195,
       "chain_ns": 17.639,
       "cycles": 12.6,
+      "ipc": null,
       "build_mkeys_s": 11.09,
+      "fpr_pct": null,
       "notes_html": "Uses 3 XORed vertex loads (~half the RAM of a 32-bit 2-graph past 65K keys)."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs VFunc</code> (Vigna 2026)",
       "bpk": 35.39,
@@ -10168,11 +11005,14 @@
       "batch_ns": 2.256,
       "chain_ns": 13.755,
       "cycles": 8.8,
+      "ipc": null,
       "build_mkeys_s": 17.89,
+      "fpr_pct": null,
       "notes_html": "Uses 3 XORed vertex loads (~half the RAM of a 32-bit 2-graph past 65K keys)."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs MWHC</code>",
       "bpk": 39.36,
@@ -10180,11 +11020,14 @@
       "batch_ns": 3.79,
       "chain_ns": 19.531,
       "cycles": 16.9,
+      "ipc": null,
       "build_mkeys_s": 22.87,
+      "fpr_pct": null,
       "notes_html": "Linear-time <code>1.23N</code> 3-hypergraph peeling without Gaussian elimination."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs MWHC</code>",
       "bpk": 39.36,
@@ -10192,11 +11035,14 @@
       "batch_ns": 3.179,
       "chain_ns": 18.008,
       "cycles": 12.6,
+      "ipc": null,
       "build_mkeys_s": 16.46,
+      "fpr_pct": null,
       "notes_html": "Linear-time <code>1.23N</code> 3-hypergraph peeling without Gaussian elimination."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs MWHC</code>",
       "bpk": 39.36,
@@ -10204,11 +11050,14 @@
       "batch_ns": 2.226,
       "chain_ns": 14.154,
       "cycles": 8.6,
+      "ipc": null,
       "build_mkeys_s": 26.38,
+      "fpr_pct": null,
       "notes_html": "Linear-time <code>1.23N</code> 3-hypergraph peeling without Gaussian elimination."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs PHunc</code> (2026)",
       "bpk": 34.07,
@@ -10216,11 +11065,14 @@
       "batch_ns": 4.346,
       "chain_ns": 22.42,
       "cycles": 19.3,
+      "ipc": null,
       "build_mkeys_s": 17.02,
+      "fpr_pct": null,
       "notes_html": "Smallest caller-ID footprint (<code>2.07 bpk</code> MPHF + <code>32 bpk</code> values), at the cost of a two-hop read."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs PHunc</code> (2026)",
       "bpk": 34.07,
@@ -10228,11 +11080,14 @@
       "batch_ns": 3.722,
       "chain_ns": 20.835,
       "cycles": 14.8,
+      "ipc": null,
       "build_mkeys_s": 17.54,
+      "fpr_pct": null,
       "notes_html": "Smallest caller-ID footprint (<code>2.07 bpk</code> MPHF + <code>32 bpk</code> values), at the cost of a two-hop read."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs PHunc</code> (2026)",
       "bpk": 34.07,
@@ -10240,11 +11095,14 @@
       "batch_ns": 3.494,
       "chain_ns": 15.816,
       "cycles": 13.5,
+      "ipc": null,
       "build_mkeys_s": 27.88,
+      "fpr_pct": null,
       "notes_html": "Smallest caller-ID footprint (<code>2.07 bpk</code> MPHF + <code>32 bpk</code> values), at the cost of a two-hop read."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 CHM</code>",
       "bpk": 66.88,
@@ -10252,11 +11110,14 @@
       "batch_ns": 16.342,
       "chain_ns": 30.455,
       "cycles": 72.7,
+      "ipc": null,
       "build_mkeys_s": 3.08,
+      "fpr_pct": null,
       "notes_html": "Executes 2 byte-wise Jenkins loops + 3 integer <code>div</code> instructions per query."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 CHM</code>",
       "bpk": 66.88,
@@ -10264,11 +11125,14 @@
       "batch_ns": 15.124,
       "chain_ns": 30.332,
       "cycles": 60.0,
+      "ipc": null,
       "build_mkeys_s": 2.56,
+      "fpr_pct": null,
       "notes_html": "Executes 2 byte-wise Jenkins loops + 3 integer <code>div</code> instructions per query."
     },
     {
       "category_id": "caller_id_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 CHM</code>",
       "bpk": 66.88,
@@ -10276,11 +11140,14 @@
       "batch_ns": 9.698,
       "chain_ns": 27.061,
       "cycles": 37.7,
+      "ipc": null,
       "build_mkeys_s": 3.59,
+      "fpr_pct": null,
       "notes_html": "Executes 2 byte-wise Jenkins loops + 3 integer <code>div</code> instructions per query."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>CompactPilot</code>",
       "bpk": 2.55,
@@ -10288,11 +11155,14 @@
       "batch_ns": 1.563,
       "chain_ns": 15.604,
       "cycles": 7.0,
+      "ipc": null,
       "build_mkeys_s": 8.69,
+      "fpr_pct": null,
       "notes_html": "Portable pure-integer layout shared across CPU SIMD, 40 KiB WASM, and CUDA <code>device_view</code>."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "xeon",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>CompactPilot</code>",
       "bpk": 2.55,
@@ -10300,11 +11170,14 @@
       "batch_ns": 2.187,
       "chain_ns": 17.516,
       "cycles": 8.7,
+      "ipc": null,
       "build_mkeys_s": 7.74,
+      "fpr_pct": null,
       "notes_html": "Portable pure-integer layout shared across CPU SIMD, 40 KiB WASM, and CUDA <code>device_view</code>."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "x925",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>CompactPilot</code>",
       "bpk": 2.55,
@@ -10312,11 +11185,14 @@
       "batch_ns": 2.572,
       "chain_ns": 16.271,
       "cycles": 10.0,
+      "ipc": null,
       "build_mkeys_s": 11.4,
+      "fpr_pct": null,
       "notes_html": "Portable pure-integer layout shared across CPU SIMD, 40 KiB WASM, and CUDA <code>device_view</code>."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>PtrHash</code> (Groot Koerkamp 2025)",
       "bpk": 2.78,
@@ -10324,11 +11200,14 @@
       "batch_ns": 2.54,
       "chain_ns": 11.214,
       "cycles": 11.3,
+      "ipc": null,
       "build_mkeys_s": 17.04,
+      "fpr_pct": null,
       "notes_html": "32-ahead pilot prefetching + single-round hardware AES <code>GxHash</code> drives top Xeon/Arm &amp; chain speed."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>PtrHash</code> (Groot Koerkamp 2025)",
       "bpk": 2.78,
@@ -10336,11 +11215,14 @@
       "batch_ns": 1.902,
       "chain_ns": 12.387,
       "cycles": 7.5,
+      "ipc": null,
       "build_mkeys_s": 15.69,
+      "fpr_pct": null,
       "notes_html": "32-ahead pilot prefetching + single-round hardware AES <code>GxHash</code> drives top Xeon/Arm &amp; chain speed."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>PtrHash</code> (Groot Koerkamp 2025)",
       "bpk": 2.78,
@@ -10348,11 +11230,14 @@
       "batch_ns": 1.395,
       "chain_ns": 8.716,
       "cycles": 5.4,
+      "ipc": null,
       "build_mkeys_s": 22.77,
+      "fpr_pct": null,
       "notes_html": "32-ahead pilot prefetching + single-round hardware AES <code>GxHash</code> drives top Xeon/Arm &amp; chain speed."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs PHastR</code> (Vigna Oct 2026)",
       "bpk": 2.06,
@@ -10360,11 +11245,14 @@
       "batch_ns": 3.182,
       "chain_ns": 14.426,
       "cycles": 14.2,
+      "ipc": null,
       "build_mkeys_s": 18.94,
+      "fpr_pct": null,
       "notes_html": "0.5 to 0.7 bpk smaller than uncompressed pilot cuckooing with cuckoo-free bit-parallel builds."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs PHastR</code> (Vigna Oct 2026)",
       "bpk": 2.06,
@@ -10372,11 +11260,14 @@
       "batch_ns": 2.968,
       "chain_ns": 14.549,
       "cycles": 11.8,
+      "ipc": null,
       "build_mkeys_s": 19.2,
+      "fpr_pct": null,
       "notes_html": "0.5 to 0.7 bpk smaller than uncompressed pilot cuckooing with cuckoo-free bit-parallel builds."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs PHastR</code> (Vigna Oct 2026)",
       "bpk": 2.06,
@@ -10384,11 +11275,14 @@
       "batch_ns": 2.87,
       "chain_ns": 10.998,
       "cycles": 11.2,
+      "ipc": null,
       "build_mkeys_s": 31.99,
+      "fpr_pct": null,
       "notes_html": "0.5 to 0.7 bpk smaller than uncompressed pilot cuckooing with cuckoo-free bit-parallel builds."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 BMZ</code>",
       "bpk": 36.8,
@@ -10396,11 +11290,14 @@
       "batch_ns": 13.34,
       "chain_ns": 25.666,
       "cycles": 59.4,
+      "ipc": null,
       "build_mkeys_s": 5.75,
+      "fpr_pct": null,
       "notes_html": "Stores 32-bit vertex weights (~1.15N vertices) queried with Jenkins byte loops and modulus."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 BMZ</code>",
       "bpk": 36.8,
@@ -10408,11 +11305,14 @@
       "batch_ns": 12.793,
       "chain_ns": 25.647,
       "cycles": 50.8,
+      "ipc": null,
       "build_mkeys_s": 4.94,
+      "fpr_pct": null,
       "notes_html": "Stores 32-bit vertex weights (~1.15N vertices) queried with Jenkins byte loops and modulus."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 BMZ</code>",
       "bpk": 36.8,
@@ -10420,11 +11320,14 @@
       "batch_ns": 8.233,
       "chain_ns": 22.023,
       "cycles": 32.0,
+      "ipc": null,
       "build_mkeys_s": 6.98,
+      "fpr_pct": null,
       "notes_html": "Stores 32-bit vertex weights (~1.15N vertices) queried with Jenkins byte loops and modulus."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 CHD</code>",
       "bpk": 4.24,
@@ -10432,11 +11335,14 @@
       "batch_ns": 69.347,
       "chain_ns": 69.705,
       "cycles": 309.8,
+      "ipc": null,
       "build_mkeys_s": 17.1,
+      "fpr_pct": null,
       "notes_html": "Variable-length compressed seed decoding + rank checkpoints cost ~250-310 cycles per lookup."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 CHD</code>",
       "bpk": 4.24,
@@ -10444,11 +11350,14 @@
       "batch_ns": 84.353,
       "chain_ns": 85.123,
       "cycles": 334.7,
+      "ipc": null,
       "build_mkeys_s": 15.11,
+      "fpr_pct": null,
       "notes_html": "Variable-length compressed seed decoding + rank checkpoints cost ~250-310 cycles per lookup."
     },
     {
       "category_id": "minimal_slot_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>CMPH 2.0.2 CHD</code>",
       "bpk": 4.24,
@@ -10456,11 +11365,14 @@
       "batch_ns": 64.006,
       "chain_ns": 64.546,
       "cycles": 249.1,
+      "ipc": null,
       "build_mkeys_s": 20.01,
+      "fpr_pct": null,
       "notes_html": "Variable-length compressed seed decoding + rank checkpoints cost ~250-310 cycles per lookup."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 Exact</code>",
       "bpk": 99.21,
@@ -10468,11 +11380,14 @@
       "batch_ns": 2.928,
       "chain_ns": 21.603,
       "cycles": 13.1,
+      "ipc": null,
       "build_mkeys_s": 9.03,
+      "fpr_pct": null,
       "notes_html": "Verifies <code>OrderedKeys[id] == key</code> directly with zero separate <code>Rows[]</code> array; zero probe loops."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "xeon",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 Exact</code>",
       "bpk": 99.21,
@@ -10480,11 +11395,14 @@
       "batch_ns": 2.854,
       "chain_ns": 17.571,
       "cycles": 11.1,
+      "ipc": null,
       "build_mkeys_s": 7.33,
+      "fpr_pct": null,
       "notes_html": "Verifies <code>OrderedKeys[id] == key</code> directly with zero separate <code>Rows[]</code> array; zero probe loops."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "x925",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 Exact</code>",
       "bpk": 99.21,
@@ -10492,11 +11410,14 @@
       "batch_ns": 2.092,
       "chain_ns": 15.87,
       "cycles": 8.1,
+      "ipc": null,
       "build_mkeys_s": 11.22,
+      "fpr_pct": null,
       "notes_html": "Verifies <code>OrderedKeys[id] == key</code> directly with zero separate <code>Rows[]</code> array; zero probe loops."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>absl::flat_hash_map</code>",
       "bpk": 94.37,
@@ -10504,11 +11425,14 @@
       "batch_ns": 3.402,
       "chain_ns": 24.708,
       "cycles": 15.1,
+      "ipc": null,
       "build_mkeys_s": 137.79,
+      "fpr_pct": null,
       "notes_html": "16-way SIMD H2 tag probing; preferred whenever keys mutate or query reuse is below break-even <code>K*</code>."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>absl::flat_hash_map</code>",
       "bpk": 94.37,
@@ -10516,11 +11440,14 @@
       "batch_ns": 3.407,
       "chain_ns": 24.945,
       "cycles": 13.5,
+      "ipc": null,
       "build_mkeys_s": 162.25,
+      "fpr_pct": null,
       "notes_html": "16-way SIMD H2 tag probing; preferred whenever keys mutate or query reuse is below break-even <code>K*</code>."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>absl::flat_hash_map</code>",
       "bpk": 94.37,
@@ -10528,11 +11455,14 @@
       "batch_ns": 2.93,
       "chain_ns": 20.54,
       "cycles": 11.4,
+      "ipc": null,
       "build_mkeys_s": 200.42,
+      "fpr_pct": null,
       "notes_html": "16-way SIMD H2 tag probing; preferred whenever keys mutate or query reuse is below break-even <code>K*</code>."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>ankerl::unordered_dense</code>",
       "bpk": 121.67,
@@ -10540,11 +11470,14 @@
       "batch_ns": 6.136,
       "chain_ns": 33.102,
       "cycles": 27.3,
+      "ipc": null,
       "build_mkeys_s": 124.85,
+      "fpr_pct": null,
       "notes_html": "Fast contiguous iteration and dynamic insertion, with an extra bucket-to-vector indirection on random lookups."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>ankerl::unordered_dense</code>",
       "bpk": 121.67,
@@ -10552,11 +11485,14 @@
       "batch_ns": 5.114,
       "chain_ns": 33.818,
       "cycles": 20.2,
+      "ipc": null,
       "build_mkeys_s": 137.48,
+      "fpr_pct": null,
       "notes_html": "Fast contiguous iteration and dynamic insertion, with an extra bucket-to-vector indirection on random lookups."
     },
     {
       "category_id": "verified_exact_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>ankerl::unordered_dense</code>",
       "bpk": 121.67,
@@ -10564,11 +11500,14 @@
       "batch_ns": 4.195,
       "chain_ns": 29.15,
       "cycles": 16.3,
+      "ipc": null,
       "build_mkeys_s": 146.09,
+      "fpr_pct": null,
       "notes_html": "Fast contiguous iteration and dynamic insertion, with an extra bucket-to-vector indirection on random lookups."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>Binary Fuse8</code> (Graf &amp; Lemire 2022)",
       "bpk": 9.51,
@@ -10576,11 +11515,14 @@
       "batch_ns": 2.471,
       "chain_ns": null,
       "cycles": 11.0,
+      "ipc": null,
       "build_mkeys_s": 46.0,
+      "fpr_pct": null,
       "notes_html": "0.380% measured false-positive rate; returns <code>bool</code> only (no slot index)."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>Binary Fuse8</code> (Graf &amp; Lemire 2022)",
       "bpk": 9.51,
@@ -10588,11 +11530,14 @@
       "batch_ns": 2.347,
       "chain_ns": null,
       "cycles": 9.3,
+      "ipc": null,
       "build_mkeys_s": 45.04,
+      "fpr_pct": null,
       "notes_html": "0.380% measured false-positive rate; returns <code>bool</code> only (no slot index)."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>Binary Fuse8</code> (Graf &amp; Lemire 2022)",
       "bpk": 9.51,
@@ -10600,11 +11545,14 @@
       "batch_ns": 1.614,
       "chain_ns": null,
       "cycles": 6.3,
+      "ipc": null,
       "build_mkeys_s": 73.47,
+      "fpr_pct": null,
       "notes_html": "0.380% measured false-positive rate; returns <code>bool</code> only (no slot index)."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>Xor8 Filter</code> (Graf &amp; Lemire 2020)",
       "bpk": 9.84,
@@ -10612,11 +11560,14 @@
       "batch_ns": 2.762,
       "chain_ns": null,
       "cycles": 12.3,
+      "ipc": null,
       "build_mkeys_s": 50.33,
+      "fpr_pct": null,
       "notes_html": "0.425% measured false-positive rate; 3 parallel byte loads."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "xeon",
       "is_perfecthash": false,
       "system_html": "<code>Xor8 Filter</code> (Graf &amp; Lemire 2020)",
       "bpk": 9.84,
@@ -10624,11 +11575,14 @@
       "batch_ns": 2.531,
       "chain_ns": null,
       "cycles": 10.0,
+      "ipc": null,
       "build_mkeys_s": 41.27,
+      "fpr_pct": null,
       "notes_html": "0.425% measured false-positive rate; 3 parallel byte loads."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>Xor8 Filter</code> (Graf &amp; Lemire 2020)",
       "bpk": 9.84,
@@ -10636,11 +11590,14 @@
       "batch_ns": 1.814,
       "chain_ns": null,
       "cycles": 7.0,
+      "ipc": null,
       "build_mkeys_s": 70.36,
+      "fpr_pct": null,
       "notes_html": "0.425% measured false-positive rate; 3 parallel byte loads."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 + Tag8</code>",
       "bpk": 75.21,
@@ -10648,11 +11605,14 @@
       "batch_ns": 3.307,
       "chain_ns": null,
       "cycles": 14.8,
+      "ipc": null,
       "build_mkeys_s": 8.98,
+      "fpr_pct": null,
       "notes_html": "0.253% false-positive rate while <em>also</em> returning the caller's 32-bit ID (overkill if ID is unused)."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "xeon",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 + Tag8</code>",
       "bpk": 75.21,
@@ -10660,11 +11620,14 @@
       "batch_ns": 2.783,
       "chain_ns": null,
       "cycles": 11.0,
+      "ipc": null,
       "build_mkeys_s": 7.29,
+      "fpr_pct": null,
       "notes_html": "0.253% false-positive rate while <em>also</em> returning the caller's 32-bit ID (overkill if ID is unused)."
     },
     {
       "category_id": "boolean_filter_100k",
+      "machine_id": "x925",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 + Tag8</code>",
       "bpk": 75.21,
@@ -10672,11 +11635,14 @@
       "batch_ns": 2.201,
       "chain_ns": null,
       "cycles": 8.5,
+      "ipc": null,
       "build_mkeys_s": 11.19,
+      "fpr_pct": null,
       "notes_html": "0.253% false-positive rate while <em>also</em> returning the caller's 32-bit ID (overkill if ID is unused)."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>PtrHash DefaultFast</code> (50M Slot)",
       "bpk": 2.99,
@@ -10684,11 +11650,14 @@
       "batch_ns": 2.947,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "18.7 MiB index stays inside L3 cache; 32-ahead streaming pilot prefetch."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>CompactPilot</code> (50M Slot)",
       "bpk": 2.67,
@@ -10696,11 +11665,14 @@
       "batch_ns": 3.678,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "16.7 MiB flat <code>[Remap | Pilots]</code> index fits inside L3 cache."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm01 RawDog x8</code> (50M ID)",
       "bpk": 67.2,
@@ -10708,11 +11680,14 @@
       "batch_ns": 10.039,
       "chain_ns": 149.85,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "Both vertex loads issue in parallel (1 DRAM turnaround instead of 2 on serial chains)."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>PtrHash + Perm[slot]</code> (50M ID)",
       "bpk": 34.78,
@@ -10720,11 +11695,14 @@
       "batch_ns": 9.45,
       "chain_ns": 230.27,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "Half the RAM of <code>Chm01</code>, slightly faster batch, ~80 ns slower on serial pointer chains."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>sux-rs VFunc</code> (50M ID)",
       "bpk": 35.4,
@@ -10732,11 +11710,14 @@
       "batch_ns": 34.166,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "3 random DRAM loads per query once the ~221 MiB array exceeds L3 cache."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>CompactPilot D32</code> (50M Exact)",
       "bpk": 66.67,
@@ -10744,11 +11725,14 @@
       "batch_ns": 10.2,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "Prefetches both L3 pilots and DRAM <code>OrderedKeys[slot]</code>; 1.86x faster than stock PtrHash on Arm X925."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "x925",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>CompactPilot D32</code> (50M Exact)",
       "bpk": 66.67,
@@ -10756,11 +11740,14 @@
       "batch_ns": 8.96,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "Prefetches both L3 pilots and DRAM <code>OrderedKeys[slot]</code>; 1.86x faster than stock PtrHash on Arm X925."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "zen4",
       "is_perfecthash": false,
       "system_html": "<code>absl::flat_hash_map</code> (50M Exact)",
       "bpk": 144.0,
@@ -10768,11 +11755,14 @@
       "batch_ns": 28.4,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "2.1x larger footprint in DRAM; unprefetched cache-line probes stall on MSHR saturation."
     },
     {
       "category_id": "scale_50m_dram",
+      "machine_id": "x925",
       "is_perfecthash": false,
       "system_html": "<code>absl::flat_hash_map</code> (50M Exact)",
       "bpk": 144.0,
@@ -10780,11 +11770,14 @@
       "batch_ns": 24.9,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": null,
+      "fpr_pct": null,
       "notes_html": "2.1x larger footprint in DRAM; unprefetched cache-line probes stall on MSHR saturation."
     },
     {
       "category_id": "gpu_50m_and_probe",
+      "machine_id": "rtx5080",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>PilotMphfCuda</code>",
       "bpk": 2.67,
@@ -10792,11 +11785,14 @@
       "batch_ns": 0.0149,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": 430.4,
+      "fpr_pct": null,
       "notes_html": "116.2 ms on RTX 5080 (52.5 ms on B300); header-only <code>device_view</code> drives 46.3 Gprobes/s GB300 joins."
     },
     {
       "category_id": "gpu_50m_and_probe",
+      "machine_id": "b300",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>PilotMphfCuda</code>",
       "bpk": 2.67,
@@ -10804,11 +11800,14 @@
       "batch_ns": 0.0216,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": 948.0,
+      "fpr_pct": null,
       "notes_html": "116.2 ms on RTX 5080 (52.5 ms on B300); header-only <code>device_view</code> drives 46.3 Gprobes/s GB300 joins."
     },
     {
       "category_id": "gpu_50m_and_probe",
+      "machine_id": "rtx5080",
       "is_perfecthash": false,
       "system_html": "<code>PHOBIC-GPU</code> (Hermann et al. 2024)",
       "bpk": 2.81,
@@ -10816,11 +11815,14 @@
       "batch_ns": null,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": 86.3,
+      "fpr_pct": null,
       "notes_html": "579.4 ms build on the same RTX 5080 host; GPU-assisted construction with CPU query structure."
     },
     {
       "category_id": "gpu_50m_and_probe",
+      "machine_id": "rtx5080",
       "is_perfecthash": false,
       "system_html": "<code>GpuRecSplit</code> (Bez et al. 2023)",
       "bpk": 1.81,
@@ -10828,11 +11830,14 @@
       "batch_ns": null,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": 33.5,
+      "fpr_pct": null,
       "notes_html": "Compact 1.81 bpk tree representation; 1,493.2 ms RTX 5080 build time, variable-depth tree queries."
     },
     {
       "category_id": "gpu_50m_and_probe",
+      "machine_id": "rtx5080",
       "is_perfecthash": true,
       "system_html": "PerfectHash <code>Chm02 Exact</code>",
       "bpk": 99.22,
@@ -10840,11 +11845,14 @@
       "batch_ns": 0.0342,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": 868.0,
+      "fpr_pct": null,
       "notes_html": "Branchless 2-load exact lookup with zero sentinel key reservation (29.2 Gprobes/s on RTX 5080)."
     },
     {
       "category_id": "gpu_50m_and_probe",
+      "machine_id": "rtx5080",
       "is_perfecthash": false,
       "system_html": "NVIDIA <code>cuco::static_map</code>",
       "bpk": 128.0,
@@ -10852,7 +11860,9 @@
       "batch_ns": 0.0549,
       "chain_ns": null,
       "cycles": null,
+      "ipc": null,
       "build_mkeys_s": 2400.0,
+      "fpr_pct": null,
       "notes_html": "Multi-billion keys/s single-pass CAS build; requires sentinel key and probes 1.60x slower once resident."
     }
   ],
