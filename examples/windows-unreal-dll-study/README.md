@@ -88,11 +88,13 @@ becomes visible again when its child ends.
 | `ntdll-rtl-lookup-null`, `ntdll-rtl-lookup-history` | Call the Windows export with NULL or a private, initially zeroed `UNWIND_HISTORY_TABLE` per worker and pass. Check the returned image and convert the function pointer to an ordinal. |
 | `ph-callsite-ret-pilot` | Hash the full return VA. Select the stored ordinal by exact tag comparison. A tag miss invokes the block index, including on batch lanes. |
 | `ph-block256-simd` | Hash `pc >> 8`. Verify the block tag and compare RVAs against eight half-open intervals per 64-byte leaf using two SSE2 or NEON vectors, or one AVX2 vector. Carry spanning records into later blocks with their original ordinals. Dense blocks use more leaves. |
-| `ph-hotpatch-boundary` | Given the image and entry RVA, use one MultiplyShiftR FastRange lookup, verify the start and check the preceding end and pad bytes. Identical layouts share one RVA index. |
+| `ph-hotpatch-boundary` | Given the image and entry RVA, use one XorShiftMultiplyRX FastRange lookup, verify the start and check the preceding end and pad bytes. Identical layouts share one RVA index. |
 | `ph-jitslab-64k` | Hash `pc >> 16`, check the granule tag and search the selected slab's sorted records. The directory is immutable while readers run. |
 
-The three VA indexes require CompactPilot and RawDog JIT with the strict
-D32 prefetch pipeline. Batch rows include key conversion, `Index64Batch`
+The three VA indexes require CompactPilot and RawDog JIT. If the strict
+D32 prefetch pipeline is unsupported, the study requests the standard
+RawDog schedule and reports `pilot_schedule=standard`. The SSE2 leaf
+works without AVX2. Batch rows include key conversion, `Index64Batch`
 in chunks of up to 256 and result resolution. The benchmark fails if a
 required compiled probe is unavailable. AVX2 is isolated in its own
 translation unit and runs only after a CPU capability check.
@@ -112,8 +114,9 @@ translation unit and runs only after a CPU capability check.
   deletion and memory release. `--threads N` adds interior runs at 1, 8
   and 16 workers below N, then runs N (default 1, maximum 32).
 * `hotpatch` compares complete decisions on shuffled known entries.
-  The input models x64 pad bytes on all architectures, using 0xCC and
-  alternating the last five bytes between 0xCC and 0x90. A valid gap is
+  Windows reads the actual pads from x64 DLLs and from slabs on either
+  ISA. The other inputs model x64 pads with 0xCC and alternate the last
+  five bytes between 0xCC and 0x90. A valid gap is
   5–15 bytes with a preceding end hit within 16 probes. `pad16-and-hit`
   times individual PCs in image gaps at least 16 bytes wide, probing
   entry minus 1 through 16 and then the preceding record's last byte.
@@ -132,10 +135,10 @@ limits](RESULTS.md#containing-unwind-ranges) for the other processors.
 
 | Workload | Native NULL | Native history | PerfectHash scalar / batch |
 | --- | ---: | ---: | ---: |
-| 600 DLLs, shuffled returns | 149.27 | 150.48 | 8.89 / 2.87 |
-| 600 DLLs, interior, AVX2 leaf | 148.70 | 151.00 | 18.25 / 8.19 |
-| 2,048 slabs, 1 worker | 100.02 | 100.40 | 55.22 / 41.33 |
-| 2,048 slabs, 32 workers | 46.26 | 46.95 | 3.13 / 2.58 |
+| 600 DLLs, shuffled returns | 149.48 | 150.79 | 8.85 / 2.75 |
+| 600 DLLs, interior, AVX2 leaf | 152.63 | 149.09 | 17.91 / 7.82 |
+| 2,048 slabs, 1 worker | 99.83 | 100.23 | 55.62 / 42.50 |
+| 2,048 slabs, 32 workers | 41.75 | 43.17 | 2.63 / 2.62 |
 
 ## Extract private data
 

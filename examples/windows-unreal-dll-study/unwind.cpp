@@ -397,6 +397,22 @@ void run(const Study& study, uint64_t gap)
             Pad pad{id, begin, {}};
             pad.bytes.fill(0xcc);
             if (i % 2) std::fill_n(pad.bytes.begin(), 5, 0x90);
+#ifdef _WIN32
+            // The patch byte test is specific to x64. For native Arm
+            // instructions keep the modeled bytes, but read the actual
+            // pad in our non-executable slabs on both architectures.
+            bool mapped = config.slabs;
+#if defined(__x86_64__) || defined(_M_X64)
+            mapped = study.native != nullptr;
+#endif
+            if (mapped) {
+                if (begin < pad.bytes.size()) {
+                    throw std::runtime_error("fixture entry too close to base");
+                }
+                const auto address = reinterpret_cast<const uint8_t*>(entry);
+                std::reverse_copy(address - pad.bytes.size(), address, pad.bytes.begin());
+            }
+#endif
             pads.push_back(pad);
             if (config.verify) {
                 pad.bytes[0] = 0x41;

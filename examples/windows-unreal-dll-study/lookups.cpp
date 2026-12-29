@@ -7,6 +7,7 @@
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
 #include <algorithm>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #if defined(_MSC_VER) && defined(_M_X64)
@@ -151,8 +152,7 @@ struct Builder {
     }
 
     template<class T>
-    Handle build(const std::vector<T>& keys, const std::vector<T>& subset,
-                 PH_ONLINE_JIT_HASH_FUNCTION hash = hash_id) {
+    Handle build(const std::vector<T>& keys, const std::vector<T>& subset) {
         Table* raw = nullptr;
         auto* ctx = context.get();
         check(PhOnlineJitClearBestGraphOptions(ctx), "ClearBestGraph");
@@ -165,7 +165,7 @@ struct Builder {
                         "BestGraph32");
                 }
                 result = PhOnlineJitCreateTable32Ex(
-                    ctx, hash, keys.data(), keys.size(), flags, &raw);
+                    ctx, hash_id, keys.data(), keys.size(), flags, &raw);
             } else {
                 if (!subset.empty()) {
                     check(PhOnlineJitSetBestGraphOptions64(
@@ -173,7 +173,7 @@ struct Builder {
                         "BestGraph64");
                 }
                 result = PhOnlineJitCreateTable64Ex(
-                    ctx, hash, keys.data(), keys.size(), flags, &raw);
+                    ctx, hash_id, keys.data(), keys.size(), flags, &raw);
                 if (static_cast<uint32_t>(result) == unsupported) {
                     return Handle(nullptr, PhOnlineJitReleaseTable);
                 }
@@ -471,8 +471,16 @@ unwind::Hash unwind::pilot(const std::vector<uint64_t>& keys)
 {
     Builder builder(true, 1, false);
     auto table = builder.build(keys, {});
-    if (!table || builder.portable) {
-        throw std::runtime_error("RawDog CompactPilot required");
+    if (!table) {
+        throw std::runtime_error("CompactPilot required");
+    }
+    if (builder.portable) {
+        // The deep prefetch schedule requires AVX2 on x64. Keep the
+        // ordinary JIT and the SSE2 leaf available on older processors.
+        check(PhOnlineJitCompileTable(builder.context.get(), table.get(),
+                                      PhOnlineJitBackendRawDogJit, 16,
+                                      PhOnlineJitMaxIsaAuto), "RawDog pilot");
+        std::cout << "pilot_schedule=standard keys=" << keys.size() << '\n';
     }
     return table;
 }
@@ -480,7 +488,7 @@ unwind::Hash unwind::pilot(const std::vector<uint64_t>& keys)
 unwind::Hash unwind::fast_range(const std::vector<uint32_t>& keys)
 {
     Builder builder(false, 1, false);
-    auto table = builder.build(keys, {}, PhOnlineJitHashMultiplyShiftR);
+    auto table = builder.build(keys, {});
     if (builder.portable) {
         throw std::runtime_error("RawDog FastRange required");
     }
