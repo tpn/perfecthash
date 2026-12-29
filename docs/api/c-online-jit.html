@@ -665,7 +665,7 @@ Table&nbsp;1: Every exported function, grouped by capability.
 </tr>
 <tr class="even">
 <td><a href="#sec-jit-lookup">Unchecked lookups</a></td>
-<td><code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex64</code>, <code>PhOnlineJitIndex32x2</code>, <code>PhOnlineJitIndex32x4</code>, <code>PhOnlineJitIndex32x8</code>, <code>PhOnlineJitIndex32x16</code>, <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code>, <code>PhOnlineJitIndex128Batch</code>, <code>PhOnlineJitIndex32BatchPrefetch</code>, <code>PhOnlineJitIndex64BatchPrefetch</code>, <code>PhOnlineJitIndex32BatchStreaming</code>, <code>PhOnlineJitGetScalarIndex32Function</code></td>
+<td><code>PhOnlineJitIndex32</code>, <code>PhOnlineJitIndex64</code>, <code>PhOnlineJitIndex128</code>, <code>PhOnlineJitIndex32x2</code>, <code>PhOnlineJitIndex32x4</code>, <code>PhOnlineJitIndex32x8</code>, <code>PhOnlineJitIndex32x16</code>, <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code>, <code>PhOnlineJitIndex128Batch</code>, <code>PhOnlineJitIndex32BatchPrefetch</code>, <code>PhOnlineJitIndex64BatchPrefetch</code>, <code>PhOnlineJitIndex32BatchStreaming</code>, <code>PhOnlineJitGetScalarIndex32Function</code></td>
 </tr>
 <tr class="odd">
 <td><a href="#sec-jit-exact">Exact membership</a></td>
@@ -1704,7 +1704,7 @@ Table&nbsp;17: 128-bit table layouts.
 </div>
 </figure>
 </div>
-<p>With <code>PILOT_AES</code>, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns <code>PH_E_NOT_IMPLEMENTED</code> from <code>PhOnlineJitGetDownsizePlan128</code>. All 128-bit tables verify membership against both original limbs.</p>
+<p>With <code>PILOT_AES</code>, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns <code>PH_E_NOT_IMPLEMENTED</code> from <code>PhOnlineJitGetDownsizePlan128</code>. Both <a href="#sec-jit-find128">checked calls</a> verify the original limbs on every 128-bit layout.</p>
 <p>Both layouts return <code>PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED</code> when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. For portable tables, <code>PhOnlineJitCompileTable</code>, <code>PhOnlineJitGetTableInfo</code> and the CUDA source and PTX exports act on the inner projected table.</p>
 <p><code>PhOnlineJitGetDownsizePlan128</code> reports the projection that succeeded. It returns <code>E_INVALIDARG</code> for a table that was not created from 128-bit keys.</p>
 <p>A projection is injective on the build set only. Two different nonmembers, or a nonmember and a member, can share a projected word. Use <code>PhOnlineJitFind128</code> for <span class="ph-term-tip" data-ph-tip="checked-lookup">checked lookups</span>.</p>
@@ -1826,7 +1826,7 @@ Table&nbsp;19: Compile flags.
 <tr class="even">
 <td><code>PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH</code></td>
 <td><code>1u &lt;&lt; 1</code></td>
-<td>Add software prefetch to <code>PhOnlineJitIndex32Batch</code> and <code>PhOnlineJitIndex64Batch</code>.</td>
+<td>Request software prefetch for <code>PhOnlineJitIndex32Batch</code>, <code>PhOnlineJitIndex64Batch</code> and <code>PhOnlineJitIndex128Batch</code>. Projected 128-bit keys follow the prefetch policy for their 32- or 64-bit projection.</td>
 </tr>
 <tr class="odd">
 <td><code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code></td>
@@ -1884,6 +1884,8 @@ Table&nbsp;20: Width selection.
 <h4 class="anchored" data-anchor-id="sec-jit-compile-pilot">CompactPilot compilation</h4>
 <p>CompactPilot lookup works without compilation. <code>Auto</code> can select portable lookup when RawDog was omitted from the build or executable memory is unavailable, on a table with no installed code. It then reports <code>PhOnlineJitBackendAuto</code> and width <code>1</code>, or returns <code>PH_E_NOT_IMPLEMENTED</code> when the request was strict with a width above 1. LLVM returns <code>PH_E_NOT_IMPLEMENTED</code>.</p>
 <p><code>DEEP_PREFETCH_BATCH</code> requires width <code>16</code> or <code>0</code> and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For 32- and 64-bit prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. With the short SVE2 lead, SplitMix64 also uses the portable pipeline. AES keeps the SVE2 probe. Direct 128-bit AES tables always use the installed probe when present. D32 keeps its native 32-key lookahead.</p>
+<p>At logical width 16, RawDog selects D32 automatically for direct 128-bit AES tables when the pilot and remap arrays together occupy at least 256 KiB and the selected ISA supports VAES with AVX-512. This applies with no compile flags or with <code>PREFETCH_BATCH</code>. An AVX2 cap keeps the ordinary schedule unless you request D32 explicitly.</p>
+<p>On AVX2 with AES-NI and no VAES, the four-lane probe for direct 128-bit keys computes each shard’s slot base while preparing the prefetch block. Resolving a slot then needs only an addition for the shard offset.</p>
 </section>
 <section id="sec-jit-compile-failures" class="level4">
 <h4 class="anchored" data-anchor-id="sec-jit-compile-failures">Compile failures</h4>
@@ -1932,7 +1934,9 @@ Table&nbsp;21: Compile failures.
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> <span class="fu">PhOnlineJitIndex32</span><span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint32_t</span> Key<span class="op">,</span></span>
 <span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>                           <span class="dt">uint32_t</span> <span class="op">*</span>Index<span class="op">);</span></span>
 <span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> <span class="fu">PhOnlineJitIndex64</span><span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span> <span class="dt">uint64_t</span> Key<span class="op">,</span></span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>                           <span class="dt">uint32_t</span> <span class="op">*</span>Index<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>                           <span class="dt">uint32_t</span> <span class="op">*</span>Index<span class="op">);</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> <span class="fu">PhOnlineJitIndex128</span><span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span> PH_KEY128 Key<span class="op">,</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>                            <span class="dt">uint32_t</span> <span class="op">*</span>Index<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div id="tbl-jit-scalar" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-scalar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1940,11 +1944,6 @@ Table&nbsp;22: Scalar lookup support.
 </figcaption>
 <div aria-describedby="tbl-jit-scalar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>Call</th>
@@ -1963,12 +1962,68 @@ Table&nbsp;22: Scalar lookup support.
 <td>64-bit CompactPilot, and downsized 64-bit CHM.</td>
 <td><code>PH_E_NOT_IMPLEMENTED</code> for 32-bit tables.</td>
 </tr>
+<tr class="odd">
+<td><a href="#sec-jit-index128"><code>PhOnlineJitIndex128</code></a></td>
+<td>CHM or CompactPilot built from 128-bit keys, before or after compilation.</td>
+<td><code>E_INVALIDARG</code> for other tables.</td>
+</tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
 <p><code>Index</code> is <code>_Out_</code>. Null arguments return <code>E_INVALIDARG</code>. On CHM, <code>PhOnlineJitIndex32</code> runs the compiled scalar entry when one exists and the portable routine otherwise.</p>
+<section id="sec-jit-index128" class="level4">
+<h4 class="anchored" data-anchor-id="sec-jit-index128">One known 128-bit member</h4>
+<p>Pass the original key by value to <code>PhOnlineJitIndex128</code>. For a member, the call returns zero and writes the same slot as <a href="#sec-jit-lookup-batch"><code>PhOnlineJitIndex128Batch</code></a>.</p>
+<div id="tbl-jit-index128" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-index128-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;23: <code>PhOnlineJitIndex128</code> parameters.
+</figcaption>
+<div aria-describedby="tbl-jit-index128-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Parameter</th>
+<th>Type</th>
+<th>Direction</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Table</code></td>
+<td><code>PH_ONLINE_JIT_TABLE *</code></td>
+<td>In</td>
+<td>One live table from <code>PhOnlineJitCreateTable128</code> or <code>PhOnlineJitCreateTable128Ex</code>. Required.</td>
+</tr>
+<tr class="even">
+<td><code>Key</code></td>
+<td><code>PH_KEY128</code></td>
+<td>In</td>
+<td>One member of the build set, with numeric limbs <code>Low</code> and <code>High</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>Index</code></td>
+<td><code>uint32_t *</code></td>
+<td>Out</td>
+<td>Writable storage for one slot. Required.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The table applies its own 32-bit CHM or 64-bit CompactPilot projection. A direct AES table hashes both limbs with the scalar routine, even after batch compilation. That routine uses hardware AES where available and produces identical slots in software.</p>
+<p>A successful call says nothing about membership. A different key can project to the same word. Use <a href="#sec-jit-find128"><code>PhOnlineJitFind128</code></a> to check both limbs when a probe might miss. The <a href="#sec-jit-example-uuid">identifier example</a> shows both cases. See <code>WideKeyMembership</code> and <code>PilotAesStructuredInputs</code> in <code>tests/PerfectHashOnlineJitTests.cpp</code> for scalar and batch comparisons.</p>
+</section>
 </section>
 <section id="sec-jit-lookup-fixed" class="level3">
 <h3 class="anchored" data-anchor-id="sec-jit-lookup-fixed">Fixed-width groups</h3>
@@ -2004,7 +2059,7 @@ Table&nbsp;22: Scalar lookup support.
 <div id="tbl-jit-batch" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-batch-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;23: Batch parameters.
+Table&nbsp;24: Batch parameters.
 </figcaption>
 <div aria-describedby="tbl-jit-batch-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2054,7 +2109,7 @@ Table&nbsp;23: Batch parameters.
 <div id="tbl-jit-batch-streaming" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-batch-streaming-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;24: Streaming batch parameters.
+Table&nbsp;25: Streaming batch parameters.
 </figcaption>
 <div aria-describedby="tbl-jit-batch-streaming-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2113,7 +2168,7 @@ Table&nbsp;24: Streaming batch parameters.
 <div id="tbl-jit-fnptr" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-fnptr-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;25: Function pointer failures. On failure a supplied output receives <code>NULL</code>.
+Table&nbsp;26: Function pointer failures. On failure a supplied output receives <code>NULL</code>.
 </figcaption>
 <div aria-describedby="tbl-jit-fnptr-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2172,7 +2227,7 @@ Table&nbsp;25: Function pointer failures. On failure a supplied output receives 
 <span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> <span class="fu">PhOnlineJitFind128Batch</span><span class="op">(</span>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">,</span></span>
 <span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>                                <span class="dt">const</span> PH_KEY128 <span class="op">*</span>Keys<span class="op">,</span> <span class="dt">size_t</span> NumberOfKeys<span class="op">,</span></span>
 <span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>                                <span class="dt">uint32_t</span> <span class="op">*</span>Indexes<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Checked probes for 128-bit tables. The table holds its own ordered keys, so the caller supplies none. <code>PhOnlineJitFind128</code> is a batch of one. Both return <code>E_INVALIDARG</code> for a table that was not created from 128-bit keys.</p>
+<p>These calls compare both original limbs with the key in the candidate slot. The table holds the ordered keys. A miss writes <code>UINT32_MAX</code> and returns zero. Both calls return <code>E_INVALIDARG</code> for a table created from a different key width.</p>
 </section>
 <section id="sec-jit-lookup-exact" class="level3">
 <h3 class="anchored" data-anchor-id="sec-jit-lookup-exact">Pipelined exact batches</h3>
@@ -2231,7 +2286,7 @@ Table&nbsp;25: Function pointer failures. On failure a supplied output receives 
 <div id="tbl-jit-verify" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-verify-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;26: Verification layouts. Every array spans <code>NumberOfSlots</code> elements.
+Table&nbsp;27: Verification layouts. Every array spans <code>NumberOfSlots</code> elements.
 </figcaption>
 <div aria-describedby="tbl-jit-verify-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2271,7 +2326,7 @@ Table&nbsp;26: Verification layouts. Every array spans <code>NumberOfSlots</code
 <div id="tbl-jit-verify-rules" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-verify-rules-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;27: Verification array rules.
+Table&nbsp;28: Verification array rules.
 </figcaption>
 <div aria-describedby="tbl-jit-verify-rules-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2419,7 +2474,7 @@ Table&nbsp;27: Verification array rules.
 <div id="tbl-jit-cuda-paths" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-cuda-paths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;28: GPU lookup paths.
+Table&nbsp;29: GPU lookup paths.
 </figcaption>
 <div aria-describedby="tbl-jit-cuda-paths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2482,7 +2537,7 @@ Table&nbsp;28: GPU lookup paths.
 <div id="tbl-jit-cuda-payload" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-cuda-payload-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;29: Payload layout.
+Table&nbsp;30: Payload layout.
 </figcaption>
 <div aria-describedby="tbl-jit-cuda-payload-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2534,7 +2589,7 @@ Table&nbsp;29: Payload layout.
 <div id="tbl-jit-descriptor" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-descriptor-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;30: Descriptor fields.
+Table&nbsp;31: Descriptor fields.
 </figcaption>
 <div aria-describedby="tbl-jit-descriptor-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2592,7 +2647,7 @@ Table&nbsp;30: Descriptor fields.
 <div id="tbl-jit-source-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-source-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;31: Source flags. Unknown bits return <code>E_INVALIDARG</code>.
+Table&nbsp;32: Source flags. Unknown bits return <code>E_INVALIDARG</code>.
 </figcaption>
 <div aria-describedby="tbl-jit-source-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2628,7 +2683,7 @@ Table&nbsp;31: Source flags. Unknown bits return <code>E_INVALIDARG</code>.
 <div id="tbl-jit-source-symbols" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-source-symbols-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;32: Generated symbols.
+Table&nbsp;33: Generated symbols.
 </figcaption>
 <div aria-describedby="tbl-jit-source-symbols-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2697,7 +2752,7 @@ Table&nbsp;32: Generated symbols.
 <div id="tbl-jit-ptx-options" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-ptx-options-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;33: PTX options.
+Table&nbsp;34: PTX options.
 </figcaption>
 <div aria-describedby="tbl-jit-ptx-options-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2742,7 +2797,7 @@ Table&nbsp;33: PTX options.
 <div id="tbl-jit-ptx-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-ptx-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;34: PTX flags.
+Table&nbsp;35: PTX flags.
 </figcaption>
 <div aria-describedby="tbl-jit-ptx-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2798,7 +2853,7 @@ Table&nbsp;34: PTX flags.
 <div id="tbl-jit-ptx-args" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-ptx-args-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;35: Kernel arguments. Arrays must not overlap.
+Table&nbsp;36: Kernel arguments. Arrays must not overlap.
 </figcaption>
 <div aria-describedby="tbl-jit-ptx-args-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2913,7 +2968,7 @@ Table&nbsp;35: Kernel arguments. Arrays must not overlap.
 <div id="tbl-jit-device-build" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-device-build-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;36: Device build parameters.
+Table&nbsp;37: Device build parameters.
 </figcaption>
 <div aria-describedby="tbl-jit-device-build-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2963,7 +3018,7 @@ Table&nbsp;36: Device build parameters.
 <div id="tbl-jit-build-options" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-build-options-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;37: Build options.
+Table&nbsp;38: Build options.
 </figcaption>
 <div aria-describedby="tbl-jit-build-options-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -3018,7 +3073,7 @@ Table&nbsp;37: Build options.
 <div id="tbl-jit-cuda-status" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-jit-cuda-status-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;38: Device build statuses. After any release error other than <code>E_RELEASE</code>, the handle is still valid and the release can be retried.
+Table&nbsp;39: Device build statuses. After any release error other than <code>E_RELEASE</code>, the handle is still valid and the release can be retried.
 </figcaption>
 <div aria-describedby="tbl-jit-cuda-status-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -3332,7 +3387,7 @@ Table&nbsp;38: Device build statuses. After any release error other than <code>E
 </section>
 <section id="sec-jit-example-uuid" class="level3">
 <h3 class="anchored" data-anchor-id="sec-jit-example-uuid">128-bit UUIDs with <code>PhOnlineJitCreateTable128Ex</code> and <code>PhOnlineJitFind128Batch</code></h3>
-<p>A service resolves 128-bit object identifiers to dense rows. The table stores the keys itself, so one call both indexes and verifies.</p>
+<p>A service resolves 128-bit object identifiers to dense rows. It can use <code>PhOnlineJitIndex128</code> for an identifier from the build set. It checks external probes with <code>PhOnlineJitFind128Batch</code>.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdint.h&gt;</span></span>
 <span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span></span>
 <span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineJit.h&gt;</span></span>
@@ -3358,90 +3413,100 @@ Table&nbsp;38: Device build statuses. After any release error other than <code>E
 <span id="cb34-23"><a href="#cb34-23" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> <span class="cn">NULL</span><span class="op">;</span></span>
 <span id="cb34-24"><a href="#cb34-24" aria-hidden="true" tabindex="-1"></a>    PH_DOWNSIZE_PLAN128 Plan <span class="op">=</span> <span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
 <span id="cb34-25"><a href="#cb34-25" aria-hidden="true" tabindex="-1"></a>    PH_KEY128 Probe<span class="op">[</span><span class="dv">2</span><span class="op">];</span></span>
-<span id="cb34-26"><a href="#cb34-26" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Found<span class="op">[</span><span class="dv">2</span><span class="op">];</span></span>
-<span id="cb34-27"><a href="#cb34-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Result<span class="op">;</span></span>
-<span id="cb34-28"><a href="#cb34-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Failed <span class="op">=</span> <span class="dv">1</span><span class="op">;</span></span>
-<span id="cb34-29"><a href="#cb34-29" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-30"><a href="#cb34-30" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-31"><a href="#cb34-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Random-looking identifiers.  Limbs are numeric, low word first.</span></span>
-<span id="cb34-32"><a href="#cb34-32" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-33"><a href="#cb34-33" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-34"><a href="#cb34-34" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">uint64_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> KEY_COUNT<span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
-<span id="cb34-35"><a href="#cb34-35" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">[</span>i<span class="op">].</span>Low <span class="op">=</span> <span class="fu">Mix64</span><span class="op">(</span><span class="dv">2</span> <span class="op">*</span> i<span class="op">);</span></span>
-<span id="cb34-36"><a href="#cb34-36" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">[</span>i<span class="op">].</span>High <span class="op">=</span> <span class="fu">Mix64</span><span class="op">(</span><span class="dv">2</span> <span class="op">*</span> i <span class="op">+</span> <span class="dv">1</span><span class="op">);</span></span>
-<span id="cb34-37"><a href="#cb34-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-38"><a href="#cb34-38" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-39"><a href="#cb34-39" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhOnlineJitOpen</span><span class="op">(&amp;</span>Context<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-40"><a href="#cb34-40" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
-<span id="cb34-41"><a href="#cb34-41" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-42"><a href="#cb34-42" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-43"><a href="#cb34-43" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable128Ex</span><span class="op">(</span></span>
-<span id="cb34-44"><a href="#cb34-44" aria-hidden="true" tabindex="-1"></a>        Context<span class="op">,</span></span>
-<span id="cb34-45"><a href="#cb34-45" aria-hidden="true" tabindex="-1"></a>        PhOnlineJitHashMultiplyShiftRX<span class="op">,</span></span>
-<span id="cb34-46"><a href="#cb34-46" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">,</span></span>
-<span id="cb34-47"><a href="#cb34-47" aria-hidden="true" tabindex="-1"></a>        KEY_COUNT<span class="op">,</span></span>
-<span id="cb34-48"><a href="#cb34-48" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT<span class="op">,</span></span>
-<span id="cb34-49"><a href="#cb34-49" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>Table<span class="op">);</span></span>
-<span id="cb34-50"><a href="#cb34-50" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">==</span> PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-51"><a href="#cb34-51" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"no injective projection for this key set</span><span class="sc">\n</span><span class="st">"</span><span class="op">);</span></span>
-<span id="cb34-52"><a href="#cb34-52" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
-<span id="cb34-53"><a href="#cb34-53" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-54"><a href="#cb34-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-55"><a href="#cb34-55" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
-<span id="cb34-56"><a href="#cb34-56" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
-<span id="cb34-57"><a href="#cb34-57" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-58"><a href="#cb34-58" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-59"><a href="#cb34-59" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-60"><a href="#cb34-60" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Optional: native code for the inner projected table.</span></span>
-<span id="cb34-61"><a href="#cb34-61" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-62"><a href="#cb34-62" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-63"><a href="#cb34-63" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitCompileTable</span><span class="op">(</span>Context<span class="op">,</span> Table<span class="op">,</span></span>
-<span id="cb34-64"><a href="#cb34-64" aria-hidden="true" tabindex="-1"></a>                                     PhOnlineJitBackendRawDogJit<span class="op">,</span> <span class="dv">1</span><span class="op">,</span></span>
-<span id="cb34-65"><a href="#cb34-65" aria-hidden="true" tabindex="-1"></a>                                     PhOnlineJitMaxIsaAuto<span class="op">);</span></span>
-<span id="cb34-66"><a href="#cb34-66" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-67"><a href="#cb34-67" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"compile skipped: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
-<span id="cb34-68"><a href="#cb34-68" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-69"><a href="#cb34-69" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-70"><a href="#cb34-70" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-71"><a href="#cb34-71" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Members map to a permutation of 0..KEY_COUNT-1.</span></span>
-<span id="cb34-72"><a href="#cb34-72" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-73"><a href="#cb34-73" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-74"><a href="#cb34-74" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitFind128Batch</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> KEY_COUNT<span class="op">,</span> Slots<span class="op">);</span></span>
-<span id="cb34-75"><a href="#cb34-75" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-76"><a href="#cb34-76" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
-<span id="cb34-77"><a href="#cb34-77" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-78"><a href="#cb34-78" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">uint32_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> KEY_COUNT<span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
-<span id="cb34-79"><a href="#cb34-79" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Slots<span class="op">[</span>i<span class="op">]</span> <span class="op">&gt;=</span> KEY_COUNT <span class="op">||</span> Seen<span class="op">[</span>Slots<span class="op">[</span>i<span class="op">]]++)</span> <span class="op">{</span></span>
-<span id="cb34-80"><a href="#cb34-80" aria-hidden="true" tabindex="-1"></a>            <span class="cf">goto</span> End<span class="op">;</span></span>
-<span id="cb34-81"><a href="#cb34-81" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb34-82"><a href="#cb34-82" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-83"><a href="#cb34-83" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-84"><a href="#cb34-84" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-85"><a href="#cb34-85" aria-hidden="true" tabindex="-1"></a>    <span class="co">// A member, and the same key with one high bit flipped.</span></span>
-<span id="cb34-86"><a href="#cb34-86" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
-<span id="cb34-87"><a href="#cb34-87" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-88"><a href="#cb34-88" aria-hidden="true" tabindex="-1"></a>    Probe<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> Keys<span class="op">[</span><span class="dv">7</span><span class="op">];</span></span>
-<span id="cb34-89"><a href="#cb34-89" aria-hidden="true" tabindex="-1"></a>    Probe<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">=</span> Keys<span class="op">[</span><span class="dv">7</span><span class="op">];</span></span>
-<span id="cb34-90"><a href="#cb34-90" aria-hidden="true" tabindex="-1"></a>    Probe<span class="op">[</span><span class="dv">1</span><span class="op">].</span>High <span class="op">^=</span> <span class="dv">1ULL</span> <span class="op">&lt;&lt;</span> <span class="dv">63</span><span class="op">;</span></span>
-<span id="cb34-91"><a href="#cb34-91" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-92"><a href="#cb34-92" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitFind128Batch</span><span class="op">(</span>Table<span class="op">,</span> Probe<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> Found<span class="op">);</span></span>
-<span id="cb34-93"><a href="#cb34-93" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">||</span> Found<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">!=</span> Slots<span class="op">[</span><span class="dv">7</span><span class="op">]</span> <span class="op">||</span> Found<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">!=</span> UINT32_MAX<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-94"><a href="#cb34-94" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
-<span id="cb34-95"><a href="#cb34-95" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-96"><a href="#cb34-96" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-97"><a href="#cb34-97" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitGetDownsizePlan128</span><span class="op">(</span>Table<span class="op">,</span> <span class="op">&amp;</span>Plan<span class="op">);</span></span>
-<span id="cb34-98"><a href="#cb34-98" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb34-99"><a href="#cb34-99" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
-<span id="cb34-100"><a href="#cb34-100" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb34-101"><a href="#cb34-101" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"projection: </span><span class="sc">%u</span><span class="st"> bits, </span><span class="sc">%u</span><span class="st"> from the low limb</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span></span>
-<span id="cb34-102"><a href="#cb34-102" aria-hidden="true" tabindex="-1"></a>           Plan<span class="op">.</span>OutputBits<span class="op">,</span> Plan<span class="op">.</span>LowBits<span class="op">);</span></span>
-<span id="cb34-103"><a href="#cb34-103" aria-hidden="true" tabindex="-1"></a>    Failed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
-<span id="cb34-104"><a href="#cb34-104" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb34-105"><a href="#cb34-105" aria-hidden="true" tabindex="-1"></a>End<span class="op">:</span></span>
-<span id="cb34-106"><a href="#cb34-106" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
-<span id="cb34-107"><a href="#cb34-107" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitClose</span><span class="op">(</span>Context<span class="op">);</span></span>
-<span id="cb34-108"><a href="#cb34-108" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Failed<span class="op">;</span></span>
-<span id="cb34-109"><a href="#cb34-109" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb34-26"><a href="#cb34-26" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> MemberSlot<span class="op">;</span></span>
+<span id="cb34-27"><a href="#cb34-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Found<span class="op">[</span><span class="dv">2</span><span class="op">];</span></span>
+<span id="cb34-28"><a href="#cb34-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int32_t</span> Result<span class="op">;</span></span>
+<span id="cb34-29"><a href="#cb34-29" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Failed <span class="op">=</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb34-30"><a href="#cb34-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-31"><a href="#cb34-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-32"><a href="#cb34-32" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Random-looking identifiers.  Limbs are numeric, low word first.</span></span>
+<span id="cb34-33"><a href="#cb34-33" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-34"><a href="#cb34-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-35"><a href="#cb34-35" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">uint64_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> KEY_COUNT<span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb34-36"><a href="#cb34-36" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">[</span>i<span class="op">].</span>Low <span class="op">=</span> <span class="fu">Mix64</span><span class="op">(</span><span class="dv">2</span> <span class="op">*</span> i<span class="op">);</span></span>
+<span id="cb34-37"><a href="#cb34-37" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">[</span>i<span class="op">].</span>High <span class="op">=</span> <span class="fu">Mix64</span><span class="op">(</span><span class="dv">2</span> <span class="op">*</span> i <span class="op">+</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb34-38"><a href="#cb34-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-39"><a href="#cb34-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-40"><a href="#cb34-40" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="fu">PhOnlineJitOpen</span><span class="op">(&amp;</span>Context<span class="op">)</span> <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-41"><a href="#cb34-41" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb34-42"><a href="#cb34-42" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-43"><a href="#cb34-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-44"><a href="#cb34-44" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable128Ex</span><span class="op">(</span></span>
+<span id="cb34-45"><a href="#cb34-45" aria-hidden="true" tabindex="-1"></a>        Context<span class="op">,</span></span>
+<span id="cb34-46"><a href="#cb34-46" aria-hidden="true" tabindex="-1"></a>        PhOnlineJitHashMultiplyShiftRX<span class="op">,</span></span>
+<span id="cb34-47"><a href="#cb34-47" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">,</span></span>
+<span id="cb34-48"><a href="#cb34-48" aria-hidden="true" tabindex="-1"></a>        KEY_COUNT<span class="op">,</span></span>
+<span id="cb34-49"><a href="#cb34-49" aria-hidden="true" tabindex="-1"></a>        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT<span class="op">,</span></span>
+<span id="cb34-50"><a href="#cb34-50" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>Table<span class="op">);</span></span>
+<span id="cb34-51"><a href="#cb34-51" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">==</span> PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-52"><a href="#cb34-52" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"no injective projection for this key set</span><span class="sc">\n</span><span class="st">"</span><span class="op">);</span></span>
+<span id="cb34-53"><a href="#cb34-53" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-54"><a href="#cb34-54" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-55"><a href="#cb34-55" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-56"><a href="#cb34-56" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb34-57"><a href="#cb34-57" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-58"><a href="#cb34-58" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-59"><a href="#cb34-59" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-60"><a href="#cb34-60" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-61"><a href="#cb34-61" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Optional: native code for the inner projected table.</span></span>
+<span id="cb34-62"><a href="#cb34-62" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-63"><a href="#cb34-63" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-64"><a href="#cb34-64" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitCompileTable</span><span class="op">(</span>Context<span class="op">,</span> Table<span class="op">,</span></span>
+<span id="cb34-65"><a href="#cb34-65" aria-hidden="true" tabindex="-1"></a>                                     PhOnlineJitBackendRawDogJit<span class="op">,</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb34-66"><a href="#cb34-66" aria-hidden="true" tabindex="-1"></a>                                     PhOnlineJitMaxIsaAuto<span class="op">);</span></span>
+<span id="cb34-67"><a href="#cb34-67" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-68"><a href="#cb34-68" aria-hidden="true" tabindex="-1"></a>        <span class="fu">fprintf</span><span class="op">(</span>stderr<span class="op">,</span> <span class="st">"compile skipped: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb34-69"><a href="#cb34-69" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-70"><a href="#cb34-70" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-71"><a href="#cb34-71" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-72"><a href="#cb34-72" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Members map to a permutation of 0..KEY_COUNT-1.</span></span>
+<span id="cb34-73"><a href="#cb34-73" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-74"><a href="#cb34-74" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-75"><a href="#cb34-75" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitFind128Batch</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> KEY_COUNT<span class="op">,</span> Slots<span class="op">);</span></span>
+<span id="cb34-76"><a href="#cb34-76" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-77"><a href="#cb34-77" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-78"><a href="#cb34-78" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-79"><a href="#cb34-79" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">uint32_t</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> KEY_COUNT<span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb34-80"><a href="#cb34-80" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>Slots<span class="op">[</span>i<span class="op">]</span> <span class="op">&gt;=</span> KEY_COUNT <span class="op">||</span> Seen<span class="op">[</span>Slots<span class="op">[</span>i<span class="op">]]++)</span> <span class="op">{</span></span>
+<span id="cb34-81"><a href="#cb34-81" aria-hidden="true" tabindex="-1"></a>            <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-82"><a href="#cb34-82" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb34-83"><a href="#cb34-83" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-84"><a href="#cb34-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-85"><a href="#cb34-85" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-86"><a href="#cb34-86" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Keys[7] was in the build set. Its slot is already known.</span></span>
+<span id="cb34-87"><a href="#cb34-87" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-88"><a href="#cb34-88" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-89"><a href="#cb34-89" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitIndex128</span><span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">[</span><span class="dv">7</span><span class="op">],</span> <span class="op">&amp;</span>MemberSlot<span class="op">);</span></span>
+<span id="cb34-90"><a href="#cb34-90" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">||</span> MemberSlot <span class="op">!=</span> Slots<span class="op">[</span><span class="dv">7</span><span class="op">])</span> <span class="op">{</span></span>
+<span id="cb34-91"><a href="#cb34-91" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-92"><a href="#cb34-92" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-93"><a href="#cb34-93" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-94"><a href="#cb34-94" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-95"><a href="#cb34-95" aria-hidden="true" tabindex="-1"></a>    <span class="co">// A member, and the same key with one high bit flipped.</span></span>
+<span id="cb34-96"><a href="#cb34-96" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb34-97"><a href="#cb34-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-98"><a href="#cb34-98" aria-hidden="true" tabindex="-1"></a>    Probe<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> Keys<span class="op">[</span><span class="dv">7</span><span class="op">];</span></span>
+<span id="cb34-99"><a href="#cb34-99" aria-hidden="true" tabindex="-1"></a>    Probe<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">=</span> Keys<span class="op">[</span><span class="dv">7</span><span class="op">];</span></span>
+<span id="cb34-100"><a href="#cb34-100" aria-hidden="true" tabindex="-1"></a>    Probe<span class="op">[</span><span class="dv">1</span><span class="op">].</span>High <span class="op">^=</span> <span class="dv">1ULL</span> <span class="op">&lt;&lt;</span> <span class="dv">63</span><span class="op">;</span></span>
+<span id="cb34-101"><a href="#cb34-101" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-102"><a href="#cb34-102" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitFind128Batch</span><span class="op">(</span>Table<span class="op">,</span> Probe<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> Found<span class="op">);</span></span>
+<span id="cb34-103"><a href="#cb34-103" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span> <span class="op">||</span> Found<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">!=</span> Slots<span class="op">[</span><span class="dv">7</span><span class="op">]</span> <span class="op">||</span> Found<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">!=</span> UINT32_MAX<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-104"><a href="#cb34-104" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-105"><a href="#cb34-105" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-106"><a href="#cb34-106" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-107"><a href="#cb34-107" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> <span class="fu">PhOnlineJitGetDownsizePlan128</span><span class="op">(</span>Table<span class="op">,</span> <span class="op">&amp;</span>Plan<span class="op">);</span></span>
+<span id="cb34-108"><a href="#cb34-108" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb34-109"><a href="#cb34-109" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb34-110"><a href="#cb34-110" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb34-111"><a href="#cb34-111" aria-hidden="true" tabindex="-1"></a>    <span class="fu">printf</span><span class="op">(</span><span class="st">"projection: </span><span class="sc">%u</span><span class="st"> bits, </span><span class="sc">%u</span><span class="st"> from the low limb</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span></span>
+<span id="cb34-112"><a href="#cb34-112" aria-hidden="true" tabindex="-1"></a>           Plan<span class="op">.</span>OutputBits<span class="op">,</span> Plan<span class="op">.</span>LowBits<span class="op">);</span></span>
+<span id="cb34-113"><a href="#cb34-113" aria-hidden="true" tabindex="-1"></a>    Failed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb34-114"><a href="#cb34-114" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-115"><a href="#cb34-115" aria-hidden="true" tabindex="-1"></a>End<span class="op">:</span></span>
+<span id="cb34-116"><a href="#cb34-116" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitReleaseTable</span><span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb34-117"><a href="#cb34-117" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitClose</span><span class="op">(</span>Context<span class="op">);</span></span>
+<span id="cb34-118"><a href="#cb34-118" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Failed<span class="op">;</span></span>
+<span id="cb34-119"><a href="#cb34-119" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Drop <code>COMPACT_PILOT</code> to build CHM on a 32-bit projection. <code>Slots[i]</code> is then the ascending <code>(High, Low)</code> rank of <code>Keys[i]</code>, or <code>i</code> with <code>PRESERVE_KEY_ORDER</code>.</p>
 </section>
 <section id="sec-jit-example-ptx" class="level3">
