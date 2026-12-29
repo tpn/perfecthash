@@ -1670,7 +1670,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tbody>
 <tr class="odd">
 <td>Command-line parsing</td>
-<td><code>ExtractArg.c</code>, <code>PerfectHashContextTableCreate.c</code>, <code>PerfectHashContextBulkCreate.c</code>. Update <code>USAGE.txt</code>.</td>
+<td><code>ExtractArg.c</code>, <code>PerfectHashContextTableCreate.c</code>, <code>PerfectHashContextBulkCreate.c</code>. Update the help in <code>PerfectHashErrors.mc</code>.</td>
 </tr>
 <tr class="even">
 <td>Key loading, statistics, downsizing</td>
@@ -1772,7 +1772,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Update the guide in the same change as the code.</p>
 <ul>
 <li>Each contract is stated once, in the routine’s <code>/*++ ... --*/</code> block and its SAL annotations. API chapters under <code>docs/guide/api/</code> restate it for callers. <code>ph docs check-api</code> reports public names that no API chapter mentions.</li>
-<li>Flags are documented in <code>USAGE.txt</code>, which the CLI embeds. The <code>perfecthash.cli.usage-in-sync</code> test fails when the two differ.</li>
+<li>Keep the <a href="../api/cli-flags.html">CLI flags guide</a> in sync with the usage messages in <code>PerfectHashErrors.mc</code>. The <code>perfecthash.cli.usage</code> test runs <code>PerfectHashCreate</code> without arguments. It checks the exit code and compares the embedded help, when available, with the message catalog.</li>
 <li>A diagram in this guide names real functions. A rename needs a matching update in <code>python/perfecthash/docs/diagrams.py</code> followed by <code>uv run ph docs sync</code>.</li>
 <li>Run <code>ph docs check</code> after rendering. It verifies links, anchors and tooltip keys.</li>
 </ul>

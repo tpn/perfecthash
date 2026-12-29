@@ -3568,7 +3568,7 @@ This page is a one-screen summary of the flags, online flag bits, progress marke
 | You need | Go to |
 |---|---|
 | When to use each command-line flag, when not to, and which combinations are valid | [CLI and Create Flags Guide](https://perfecthash.trent.me/api/cli-flags.html) |
-| A searchable table of all 157 flags and parameters | [Flag finder](https://perfecthash.trent.me/api/cli-flags.html#sec-flags-finder) |
+| A searchable table of flags and parameters | [Flag finder](https://perfecthash.trent.me/api/cli-flags.html#sec-flags-finder) |
 | The meaning of an `HRESULT` such as `0xE0040211`, with a cause and a fix | [Status and Error Codes](https://perfecthash.trent.me/api/errors.html) |
 | Every `PH_S_*`, `PH_I_*` and `PH_E_*` symbol with a durable anchor | [Error code catalog](https://perfecthash.trent.me/api/errors.html#sec-errors-catalog) |
 | C, C++, Python, Rust and WebAssembly interfaces | [API Reference](https://perfecthash.trent.me/api/index.html) |
@@ -3636,7 +3636,7 @@ Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts` and `--
 
 The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in `LUTRAM_MAX_ELEMENTS` (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.
 
-For the in-source text of every flag, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt). To assemble a command interactively, use the [CLI Flag Builder](https://perfecthash.trent.me/create/).
+Run `PerfectHashCreate` without arguments to read the built-in help. To assemble a command interactively, use the [CLI Flag Builder](https://perfecthash.trent.me/create/).
 
 ## Online C/C++ flags (`PerfectHashOnlineJit.h`) {#online-cc-flags-perfecthashonlinejit.h}
 
@@ -3695,7 +3695,7 @@ Without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate` print one st
 | `x` | The first-winner attempt budget was used up with no solution. See `t` for a timeout. |
 | `F` | A fixed or bounded attempt budget ended with no solution. |
 | `t` | `--MaxSolveTimeInSeconds` expired before a solution was found. |
-| `*`, `!`, `L` | Not every worker could allocate its graph (`*`), an allocation failed (`!`), or `--MonitorLowMemory` stopped the table (`L`). |
+| `*`, `!`, `L` | No worker could allocate its graph (`*`), an allocation failed (`!`), or `--MonitorLowMemory` stopped the table (`L`). |
 | `V` | The graph solved, and the values array for the post-create test could not be allocated. Pass `--SkipTestAfterCreate`. |
 | `T` | Reserved for a table element count that is too large. No current code path prints it. |
 | `S` | A shutdown event was received. |
@@ -3736,14 +3736,16 @@ Link to any code by symbol or by lowercase hexadecimal value: [`api/errors.qmd#P
 
 ## Engineering notes in `docs/` {#deep-dive-engineering-notes-in-docs}
 
-The [Developer Guide](https://perfecthash.trent.me/dev/index.html) is the maintained description of the internals. The standalone notes below record design decisions and benchmark methodology.
+Start with the [architecture overview](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md) to locate a component, then follow the [Developer Guide](https://perfecthash.trent.me/dev/index.html) through its implementation. The following notes cover solver design and benchmarks.
 
-- [`ARCHITECTURE.md`](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md): component layout across `src/PerfectHash`, `src/PerfectHashCuda`, `src/CompiledPerfectHashTable` and `python/`.
 - [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md): asymmetric FastRange sizing under the ratio product and DTLB reach constraints, the 33 cache line skew, and cold-leg-first benchmarks.
 - [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs` and `--CuAttemptShard=R,W` semantics.
 - [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): deterministic `--FindBestGraph` GPU sector and device endpoint-locality experiments on `Chm01` and `Chm02`.
 - [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): fixed-attempt throughput benchmarking methodology.
 - [`docs/cuda-decompression.md`](https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md): compressed GPU table container checkpoints and verified device block decompression.
+
+For generated tables, bindings and distribution, see these notes.
+
 - [`docs/phdict.md`](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md): the persistent memory-mapped integer dictionary format and its C and C++ usage.
 - [`docs/systemverilog-synthesis.md`](https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md): synthesizable SystemVerilog tables for `Chm01`, asymmetric banks, LUT6, reloadable block RAM and CompactPilot.
 - [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): design notes on the `ph` CLI and the `perfecthash` Python package.
@@ -9411,7 +9413,7 @@ def collect_parallel_batches(
 
 # CLI and Create Flags Guide {#sec-cli-flags}
 
-`PerfectHashCreate` and `PerfectHashBulkCreate` accept 157 flags and parameters. [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) documents what each one does. This page documents when to reach for each one, when to leave it alone, and which combinations the validator accepts or rejects.
+Run `PerfectHashCreate` or `PerfectHashBulkCreate` without arguments to print the built-in help. This guide explains how to choose flags and which combinations the tools accept.
 
 The page has three parts.
 
@@ -9435,7 +9437,7 @@ PerfectHashCreate ./keys/Ids.keys ./out \
     --UseFastRange --MaxSolveAttempts=4096
 ```
 
-One keys file in, one table out. The output lands in `./out/Ids_Chm01_MultiplyShiftRX_And/`. This is the only form that accepts `--KeysSubset` and `--KeysSubsetFile`.
+One keys file in, one table out. The output lands in `./out/Ids_Chm01_MultiplyShiftRX_And/`.
 
 ## PerfectHashBulkCreate
 
@@ -9538,6 +9540,8 @@ Both native tools take six positional arguments, in this order, before any flag.
 | 5 | `MaskFunction` | `And` | Always `And`. With `--UseFastRange` the generated lookup uses a multiply-high range reduction, and the argument is still spelled `And`. |
 | 6 | `MaximumConcurrency` | `0` or a positive integer | The number of solver threads. `0` uses every logical processor. With `Chm02` this total is split between GPU workers and CPU threads by `--CuConcurrency`. |
 
+Positions 3 through 5 also accept decimal IDs. Use 1 for `Chm01`, 2 for `Chm02`, 1 through 6 for the hash functions in the order shown, and 2 for `And`.
+
 The hash function is the positional argument with the most effect. `MultiplyShiftR` and `MultiplyShiftRX` are the only functions the offline C output supports for native 64-bit keys. When a key set fails to solve within the attempt limit, the message for `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` recommends `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX`, which do more mixing per key. Clustered keys in a tight table are the usual cause, and the tool prints that advice before it suggests a larger attempt limit.
 
 `MaximumConcurrency` interacts with three flags. `--CuConcurrency` must not exceed it. `--TryUsePredictedAttemptsToLimitMaxConcurrency` can lower it for one table. `--CuAttemptShard` requires `--CuConcurrency` to equal it.
@@ -9556,7 +9560,7 @@ Names are matched exactly, including capitalization. The parser reports three ki
 | A parameter with no value | [`PH_E_COMMANDLINE_ARG_MISSING_VALUE`](https://perfecthash.trent.me/api/errors.html#PH_E_COMMANDLINE_ARG_MISSING_VALUE) (`0xE004035F`) |
 | A parameter supplied twice, where `--KeysSubset` and `--KeysSubsetFile` count as the same parameter | [`PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED`](https://perfecthash.trent.me/api/errors.html#PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED) (`0xE00403C0`) |
 
-The whole command line is limited to 32,766 UTF-16 code units on Windows or 32,766 bytes on POSIX, including the program name. On POSIX each option is limited to 16,382 bytes. Move long probe lists into a file with `--KeysSubsetFile`.
+Keep the saved command on one line. Including the program name, the limit is 32,766 UTF-16 code units on Windows or 32,766 bytes on POSIX. On POSIX each option can use up to 16,382 bytes, including the leading dashes and the name. System path limits also apply. Move long probe lists into a file with `--KeysSubsetFile`.
 
 The parser recognizes five groups. The group decides which structure in `PerfectHash.h` receives the value.
 
@@ -9726,7 +9730,7 @@ Each attempt draws seeds, hashes every key to a vertex pair, and tests whether t
 | Classic graph with a nonzero `--Seeds` value, or weighted `--Seed3Byte1MaskCounts` or `--Seed3Byte2MaskCounts`, for a byte the hash reads | 4,096 attempts |
 | Online API | 4,096 attempts (`PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS`) |
 
-: Default first-winner attempt limits. The seed-override row covers text files, binary files with `--SkipKeysVerification`, 1-byte and 2-byte keys, native 64-bit keys, and the projected 64-bit cases listed in `USAGE.txt`. {#tbl-flags-attempt-defaults}
+: Default first-winner attempt limits. The seed override applies to all text files and to binary files loaded with `--SkipKeysVerification`. For verified binary files it covers 1-byte, 2-byte and native 64-bit keys. It also covers 64-bit keys projected to 32 bits if no original key is zero and the bitwise OR of the original keys has more than 32 bits set. {#tbl-flags-attempt-defaults}
 
 A search that reaches the limit reports [`PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`](https://perfecthash.trent.me/api/errors.html#PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED) (`0x60040082`) and prints `x`.
 
@@ -9866,7 +9870,11 @@ The other budgets stop on progress, on a target or on time:
 
 #### Scoring a hot subset
 
-When a small set of keys carries most of the traffic, name it with [`--KeysSubset`]{.ph-term-tip data-ph-tip="keys-subset"}. The endpoint predicates then score only those probes, in the order given, while the table is still built over every key. Probes that are absent from the key set are allowed, which models lookups that miss. A long list belongs in a file: `--KeysSubset=@hot.keys` or `--KeysSubsetFile=hot.keys`. `PerfectHashCreate` accepts a subset. `PerfectHashBulkCreate` does not.
+When a small set of keys carries most of the traffic, name it with [`--KeysSubset`]{.ph-term-tip data-ph-tip="keys-subset"}. The endpoint predicates then score only those probes, in the order given, while the table is still built over every key. Probes that are absent from the key set are allowed, which models lookups that miss. Supply distinct keys in ascending order.
+
+The built-in help and flag finder list subsets for `PerfectHashCreate` only. The current `PerfectHashBulkCreate` parser also accepts `--KeysSubset` and `--KeysSubsetFile` and applies the same probes to each table. A table that keeps native 64-bit keys rejects a subset with [`PH_E_NOT_IMPLEMENTED`](https://perfecthash.trent.me/api/errors.html#PH_E_NOT_IMPLEMENTED).
+
+For long lists use `--KeysSubset=@hot.keys` or `--KeysSubsetFile=hot.keys`. A `.keys` file (case insensitive) contains little-endian unsigned 32-bit integers. In other files, separate unsigned 32-bit decimal or hexadecimal (`0x` or `0X`) values with commas or whitespace. A `#` starts a comment that runs to the end of the line.
 
 #### Timing the finalists
 
@@ -9879,9 +9887,9 @@ With no budget, tuning uses `--MaxAttempts=256`. The default primary rule is `Lo
 | Situation | Probe order under `Auto` |
 |---|---|
 | A key subset is supplied | Replays the subset |
-| Windowed and simulated-TLB primaries | Sorted probes |
+| An explicit windowed or simulated-TLB primary | Sorted probes |
 | `HighestScore`, `HighestRank`, `HighestEndpointReadConcentration` and `LowestNumberOfEndpointUsedCacheLines` primaries | Random probes |
-| Anything else | A mix of both |
+| Any other primary, or none specified | Equal parts sorted and random probes |
 
 : Probe order chosen by `--TuneBestGraphOrder=Auto`. {#tbl-flags-tune-order}
 
@@ -9997,7 +10005,7 @@ These 46 score the finished table by where its nonzero values sit. They predate 
 
 #### Assigned-table subset predicates
 
-These 16 require `--KeysSubset`, so they apply to `PerfectHashCreate` only.
+These 16 require a [probe subset](#sec-flags-search-when) supplied inline or in a file.
 
 | Predicate pair | What it scores |
 |---|---|
@@ -10030,7 +10038,7 @@ The online C API exposes 13 of the 79 predicates through `PH_ONLINE_JIT_BEST_COV
 The loader reads the keys, decides their width, checks them and, for 64-bit input, tries to project them to 32 bits.
 
 - A binary `.keys` file is a packed array of little-endian unsigned integers, sorted ascending with no repeats. The default width is 4 bytes.
-- A text `.txt` file has one decimal or `0x` hexadecimal value per line. A UTF-8 byte order mark, blank lines, spaces, tabs and `#` or `//` comments are allowed. Text keys are sorted on load. The width defaults to 4 bytes, or 8 if any value exceeds 4,294,967,295.
+- A text file has one unsigned decimal or `0x` hexadecimal value per line. Leading zeroes keep the value decimal. The loader accepts a UTF-8 byte order mark, LF or CRLF, blank lines, spaces, tabs and `#` or `//` comments. It sorts the keys and rejects duplicates and overflow. The width defaults to 4 bytes, or 8 if any value exceeds 4,294,967,295.
 
 ### Describing the key files {#sec-flags-keys-when}
 
@@ -10038,7 +10046,7 @@ Binary files that are not 32-bit need `--KeySizeInBytes=N`. Valid widths are 1, 
 
 A bulk run over a directory of mixed widths can use `--TryInferKeySizeFromKeysFilename`. For binary files it reads the final number in the base name as a bit width when that number is 8, 16, 32 or 64. `Ids64.keys` selects 64 bits. Any other number, such as the count in `Keys-31016.keys`, selects the 32-bit default. It overrides `--KeySizeInBytes` for binary input.
 
-`PerfectHashBulkCreate` scans one kind of file per run. Pass `--TextKeys` to process `.txt` files. Without the flag it reads `.keys` files and ignores text files in the same directory. `PerfectHashCreate` needs no flag, because it detects text input from the `.txt` extension.
+`PerfectHashBulkCreate` scans one kind of file per run. Pass `--TextKeys` to process `.txt` files. Without the flag it reads `.keys` files and ignores text files in the same directory. `PerfectHashCreate` needs no flag, because it matches the `.txt` extension regardless of case.
 
 #### Implicit downsizing
 
@@ -10091,7 +10099,7 @@ To measure solving alone, `--NoFileIo` writes nothing for the table. Add `--Disa
 
 | Flag | Effect | Typical reason |
 |---|---|---|
-| `--IndexOnly` | The generated C library defines `CPH_INDEX_ONLY` and omits the values array and the `Insert`, `Lookup` and `Delete` routines. `Index()` remains. | Your application owns the values. This is the usual choice for a table that maps keys to offsets in your own arrays. |
+| `--IndexOnly` | The generated C library defines `CPH_INDEX_ONLY` and omits the values array and the `Insert`, `Lookup` and `Delete` routines. `Index()`, `Test` and `BenchmarkIndex` remain. The build omits `BenchmarkFull`. | Your application owns the values. This is the usual choice for a table that maps keys to offsets in your own arrays. |
 | `--ValueSizeInBytes=8` | Widens each value from the default of 4 bytes | `Insert()` must store 64-bit values |
 | `--DoNotUseRwsSectionForTableValues` | Gives each process its own values array. By default (`--UseRwsSectionForTableValues`) the Windows DLL places the array in a shared read-write section, so every process that loads the DLL sees one array. | Processes must not share values |
 | `--DoNotIncludeKeysInCompiledDll` | Omits the embedded keys and `IndexBsearch()`, which uses them to confirm membership | The keys are private or large |
@@ -10391,7 +10399,7 @@ Without `--Silent`, the tools print one character per table. In a bulk run the r
 | `x` | [`PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`](https://perfecthash.trent.me/api/errors.html#PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED) | A first-winner search used its whole attempt budget. | Try `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX`, raise `--MaxSolveAttempts`, or choose a larger layout. |
 | `F` | [`PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION`](https://perfecthash.trent.me/api/errors.html#PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION) | A fixed or bounded budget ended with no solution. | Raise `--FixedAttempts` or `--MaxAttempts`, or change the hash function. |
 | `t` | [`PH_I_SOLVE_TIMEOUT_EXPIRED`](https://perfecthash.trent.me/api/errors.html#PH_I_SOLVE_TIMEOUT_EXPIRED) | `--MaxSolveTimeInSeconds` expired first. | Raise the time limit or lower the difficulty. |
-| `*` | [`PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS`](https://perfecthash.trent.me/api/errors.html#PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS) | Not every worker could allocate its graph. | Lower `MaximumConcurrency`. |
+| `*` | [`PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS`](https://perfecthash.trent.me/api/errors.html#PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS) | No worker could allocate its graph. | Lower `MaximumConcurrency`. |
 | `!` | [`PH_I_OUT_OF_MEMORY`](https://perfecthash.trent.me/api/errors.html#PH_I_OUT_OF_MEMORY) | An allocation failed during creation. | Lower `MaximumConcurrency`, or run on a host with more memory. |
 | `L` | [`PH_I_LOW_MEMORY`](https://perfecthash.trent.me/api/errors.html#PH_I_LOW_MEMORY) | `--MonitorLowMemory` stopped the table. | Free memory or lower `MaximumConcurrency`. |
 | `V` | [`PH_I_TABLE_CREATED_BUT_VALUES_ARRAY_ALLOC_FAILED`](https://perfecthash.trent.me/api/errors.html#PH_I_TABLE_CREATED_BUT_VALUES_ARRAY_ALLOC_FAILED) | The table solved, and the values array for the post-create test could not be allocated. | Pass `--SkipTestAfterCreate`. |
@@ -10458,7 +10466,7 @@ Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` th
 
 Every `HRESULT` named on this page has an entry in [Status and error codes](https://perfecthash.trent.me/api/errors.html). The [Quick Reference](https://perfecthash.trent.me/reference.html) is a one-page summary of the most used flags, the online flag bits and the public headers, and the [API overview](https://perfecthash.trent.me/api/index.html) covers the C, C++, Python, Rust and WebAssembly interfaces.
 
-For background, [Cache Locality](https://perfecthash.trent.me/cache-locality.html) has the measurements behind the ranked search recommendations. The [Developer Guide](https://perfecthash.trent.me/dev/index.html) explains how the parser, the solver and the code generators are organized. [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) holds the complete in-source text of every flag.
+[Cache Locality](https://perfecthash.trent.me/cache-locality.html) gives the measurements behind the ranked search recommendations. The [Developer Guide](https://perfecthash.trent.me/dev/index.html) describes the parser, solver and code generators. The command-line help comes from [`PerfectHashErrors.mc`](https://github.com/tpn/perfecthash/blob/main/src/PerfectHash/PerfectHashErrors.mc).
 
 ---
 
@@ -19313,7 +19321,7 @@ Paths are relative to the repository root. The first table maps directories. The
 
 | Responsibility in `src/PerfectHash/` | Files to edit |
 |---|---|
-| Command-line parsing | `ExtractArg.c`, `PerfectHashContextTableCreate.c`, `PerfectHashContextBulkCreate.c`. Update `USAGE.txt`. |
+| Command-line parsing | `ExtractArg.c`, `PerfectHashContextTableCreate.c`, `PerfectHashContextBulkCreate.c`. Update the help in `PerfectHashErrors.mc`. |
 | Key loading, statistics, downsizing | `PerfectHashKeysLoad.c`, `PerfectHashKeys.c`, `Downsize64.c`, `Downsize64Sve2.c`, `Downsize128.c`. |
 | Table lifecycle and parameter validation | `PerfectHashTableCreate.c`, `PerfectHashTableLoad.c`, `PerfectHashTableTest.c`, `PerfectHashTable.h`. |
 | Chm01 driver | `Chm01.c` (Windows), `Chm01Compat.c` (Linux, macOS), `Chm01Shared.c`, `Chm01.h` (bank sizing). |
@@ -19353,7 +19361,7 @@ Then run the checks in [testing and releases](https://perfecthash.trent.me/dev/t
 Update the guide in the same change as the code.
 
 - Each contract is stated once, in the routine's `/*++ ... --*/` block and its SAL annotations. API chapters under `docs/guide/api/` restate it for callers. `ph docs check-api` reports public names that no API chapter mentions.
-- Flags are documented in `USAGE.txt`, which the CLI embeds. The `perfecthash.cli.usage-in-sync` test fails when the two differ.
+- Keep the [CLI flags guide](https://perfecthash.trent.me/api/cli-flags.html) in sync with the usage messages in `PerfectHashErrors.mc`. The `perfecthash.cli.usage` test runs `PerfectHashCreate` without arguments. It checks the exit code and compares the embedded help, when available, with the message catalog.
 - A diagram in this guide names real functions. A rename needs a matching update in `python/perfecthash/docs/diagrams.py` followed by `uv run ph docs sync`.
 - Run `ph docs check` after rendering. It verifies links, anchors and tooltip keys.
 
@@ -20357,7 +20365,7 @@ To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CU
 | Suite | Runner | Command | Covers |
 |---|---|---|---|
 | Fast unit tests | CTest label `fast` | `ctest --preset ctest-fast-release` | GoogleTest binary `perfecthash_unit_tests` and other quick checks. Run this on every change. |
-| CLI tests | CTest `perfecthash.cli.*` | `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]'` | Exit codes, `--NoFileIo`, regeneration, usage text in sync with the message file, the hash JIT. |
+| CLI tests | CTest `perfecthash.cli.*` | `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]'` | Exit codes, `--NoFileIo`, regeneration, built-in help on a bare invocation, the hash JIT. |
 | Code generation | CTest `perfecthash.cli.codegen*` | `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]codegen'` | Creates tables, then configures, builds and runs the generated C, C++, Rust, Python and SystemVerilog projects. Needs `cargo`. SystemVerilog checks need Verilator. |
 | Everything | CTest | `ctest --test-dir build -C Release --output-on-failure --timeout 300` | All of the above plus solver, parity and benchmark smoke tests. |
 | CUDA | CTest label `cuda` | `ctest --test-dir build-cuda -C Release -L cuda` | See [CUDA tests](https://perfecthash.trent.me/dev/cuda-internals.html#sec-cuda-tests). Tests hold a resource lock and skip with exit code 77 when no device is present. |
@@ -20449,7 +20457,7 @@ The project uses Roborev for automated review. Two layers run:
 
 For each contained piece of work:
 
-1. Read `ROBOREV-CONTEXT.md` and `AGENTS.md`.
+1. Read `AGENTS.md` and `agents/ROBOREV-CONTEXT.md`.
 2. Implement the change and run targeted validation.
 3. Commit locally.
 4. Wait for the automatic review and read it:

@@ -852,7 +852,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td>CLI tests</td>
 <td>CTest <code>perfecthash.cli.*</code></td>
 <td><code>ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]'</code></td>
-<td>Exit codes, <code>--NoFileIo</code>, regeneration, usage text in sync with the message file, the hash JIT.</td>
+<td>Exit codes, <code>--NoFileIo</code>, regeneration, built-in help on a bare invocation, the hash JIT.</td>
 </tr>
 <tr class="odd">
 <td>Code generation</td>
@@ -1031,7 +1031,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ul>
 <p>For each contained piece of work:</p>
 <ol type="1">
-<li><p>Read <code>ROBOREV-CONTEXT.md</code> and <code>AGENTS.md</code>.</p></li>
+<li><p>Read <code>AGENTS.md</code> and <code>agents/ROBOREV-CONTEXT.md</code>.</p></li>
 <li><p>Implement the change and run targeted validation.</p></li>
 <li><p>Commit locally.</p></li>
 <li><p>Wait for the automatic review and read it:</p>

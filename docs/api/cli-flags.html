@@ -644,7 +644,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-cli-flags" class="level1">
 <h1>CLI and Create Flags Guide</h1>
-<p><code>PerfectHashCreate</code> and <code>PerfectHashBulkCreate</code> accept 157 flags and parameters. <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> documents what each one does. This page documents when to reach for each one, when to leave it alone, and which combinations the validator accepts or rejects.</p>
+<p>Run <code>PerfectHashCreate</code> or <code>PerfectHashBulkCreate</code> without arguments to print the built-in help. This guide explains how to choose flags and which combinations the tools accept.</p>
 <p>The page has three parts.</p>
 <ol type="1">
 <li><a href="#sec-flags-command-forms">Command forms</a> shows the same request as a <code>PerfectHashCreate</code> command, a <code>PerfectHashBulkCreate</code> command, a <code>ph</code> command and a C program that uses the online API.</li>
@@ -663,7 +663,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> ./keys/Ids.keys ./out <span class="dt">\</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    Chm01 MultiplyShiftRX And 0 <span class="dt">\</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--UseFastRange</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>4096</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>One keys file in, one table out. The output lands in <code>./out/Ids_Chm01_MultiplyShiftRX_And/</code>. This is the only form that accepts <code>--KeysSubset</code> and <code>--KeysSubsetFile</code>.</p>
+<p>One keys file in, one table out. The output lands in <code>./out/Ids_Chm01_MultiplyShiftRX_And/</code>.</p>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashBulkCreate</span> ./keys ./out <span class="dt">\</span></span>
@@ -794,6 +794,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+<p>Positions 3 through 5 also accept decimal IDs. Use 1 for <code>Chm01</code>, 2 for <code>Chm02</code>, 1 through 6 for the hash functions in the order shown, and 2 for <code>And</code>.</p>
 <p>The hash function is the positional argument with the most effect. <code>MultiplyShiftR</code> and <code>MultiplyShiftRX</code> are the only functions the offline C output supports for native 64-bit keys. When a key set fails to solve within the attempt limit, the message for <code>PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code> recommends <code>XorShiftMultiplyRX</code> or <code>MultiplyXorShiftMultiplyRX</code>, which do more mixing per key. Clustered keys in a tight table are the usual cause, and the tool prints that advice before it suggests a larger attempt limit.</p>
 <p><code>MaximumConcurrency</code> interacts with three flags. <code>--CuConcurrency</code> must not exceed it. <code>--TryUsePredictedAttemptsToLimitMaxConcurrency</code> can lower it for one table. <code>--CuAttemptShard</code> requires <code>--CuConcurrency</code> to equal it.</p>
 </section>
@@ -824,7 +825,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
-<p>The whole command line is limited to 32,766 UTF-16 code units on Windows or 32,766 bytes on POSIX, including the program name. On POSIX each option is limited to 16,382 bytes. Move long probe lists into a file with <code>--KeysSubsetFile</code>.</p>
+<p>Keep the saved command on one line. Including the program name, the limit is 32,766 UTF-16 code units on Windows or 32,766 bytes on POSIX. On POSIX each option can use up to 16,382 bytes, including the leading dashes and the name. System path limits also apply. Move long probe lists into a file with <code>--KeysSubsetFile</code>.</p>
 <p>The parser recognizes five groups. The group decides which structure in <code>PerfectHash.h</code> receives the value.</p>
 <div id="tbl-flags-groups" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
@@ -1296,7 +1297,7 @@ Table&nbsp;6: How the validator treats layout combinations.
 <div id="tbl-flags-attempt-defaults" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-attempt-defaults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;7: Default first-winner attempt limits. The seed-override row covers text files, binary files with <code>--SkipKeysVerification</code>, 1-byte and 2-byte keys, native 64-bit keys, and the projected 64-bit cases listed in <code>USAGE.txt</code>.
+Table&nbsp;7: Default first-winner attempt limits. The seed override applies to all text files and to binary files loaded with <code>--SkipKeysVerification</code>. For verified binary files it covers 1-byte, 2-byte and native 64-bit keys. It also covers 64-bit keys projected to 32 bits if no original key is zero and the bitwise OR of the original keys has more than 32 bits set.
 </figcaption>
 <div aria-describedby="tbl-flags-attempt-defaults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1699,7 +1700,9 @@ Table&nbsp;12: Budgets that end a ranked search early.
 </section>
 <section id="scoring-a-hot-subset" class="level4">
 <h4 class="anchored" data-anchor-id="scoring-a-hot-subset">Scoring a hot subset</h4>
-<p>When a small set of keys carries most of the traffic, name it with <span class="ph-term-tip" data-ph-tip="keys-subset"><code>--KeysSubset</code></span>. The endpoint predicates then score only those probes, in the order given, while the table is still built over every key. Probes that are absent from the key set are allowed, which models lookups that miss. A long list belongs in a file: <code>--KeysSubset=@hot.keys</code> or <code>--KeysSubsetFile=hot.keys</code>. <code>PerfectHashCreate</code> accepts a subset. <code>PerfectHashBulkCreate</code> does not.</p>
+<p>When a small set of keys carries most of the traffic, name it with <span class="ph-term-tip" data-ph-tip="keys-subset"><code>--KeysSubset</code></span>. The endpoint predicates then score only those probes, in the order given, while the table is still built over every key. Probes that are absent from the key set are allowed, which models lookups that miss. Supply distinct keys in ascending order.</p>
+<p>The built-in help and flag finder list subsets for <code>PerfectHashCreate</code> only. The current <code>PerfectHashBulkCreate</code> parser also accepts <code>--KeysSubset</code> and <code>--KeysSubsetFile</code> and applies the same probes to each table. A table that keeps native 64-bit keys rejects a subset with <a href="../api/errors.html#PH_E_NOT_IMPLEMENTED"><code>PH_E_NOT_IMPLEMENTED</code></a>.</p>
+<p>For long lists use <code>--KeysSubset=@hot.keys</code> or <code>--KeysSubsetFile=hot.keys</code>. A <code>.keys</code> file (case insensitive) contains little-endian unsigned 32-bit integers. In other files, separate unsigned 32-bit decimal or hexadecimal (<code>0x</code> or <code>0X</code>) values with commas or whitespace. A <code>#</code> starts a comment that runs to the end of the line.</p>
 </section>
 <section id="timing-the-finalists" class="level4">
 <h4 class="anchored" data-anchor-id="timing-the-finalists">Timing the finalists</h4>
@@ -1729,7 +1732,7 @@ Table&nbsp;13: Probe order chosen by <code>--TuneBestGraphOrder=Auto</code>.
 <td>Replays the subset</td>
 </tr>
 <tr class="even">
-<td>Windowed and simulated-TLB primaries</td>
+<td>An explicit windowed or simulated-TLB primary</td>
 <td>Sorted probes</td>
 </tr>
 <tr class="odd">
@@ -1737,8 +1740,8 @@ Table&nbsp;13: Probe order chosen by <code>--TuneBestGraphOrder=Auto</code>.
 <td>Random probes</td>
 </tr>
 <tr class="even">
-<td>Anything else</td>
-<td>A mix of both</td>
+<td>Any other primary, or none specified</td>
+<td>Equal parts sorted and random probes</td>
 </tr>
 </tbody>
 </table>
@@ -2070,7 +2073,7 @@ Table&nbsp;16: Assigned-table predicates.
 </section>
 <section id="assigned-table-subset-predicates" class="level4">
 <h4 class="anchored" data-anchor-id="assigned-table-subset-predicates">Assigned-table subset predicates</h4>
-<p>These 16 require <code>--KeysSubset</code>, so they apply to <code>PerfectHashCreate</code> only.</p>
+<p>These 16 require a <a href="#sec-flags-search-when">probe subset</a> supplied inline or in a file.</p>
 <div id="tbl-flags-predicates-subset" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-predicates-subset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -2177,13 +2180,13 @@ Table&nbsp;18: Online enumerators whose names differ from the command-line spell
 <p>The loader reads the keys, decides their width, checks them and, for 64-bit input, tries to project them to 32 bits.</p>
 <ul>
 <li>A binary <code>.keys</code> file is a packed array of little-endian unsigned integers, sorted ascending with no repeats. The default width is 4 bytes.</li>
-<li>A text <code>.txt</code> file has one decimal or <code>0x</code> hexadecimal value per line. A UTF-8 byte order mark, blank lines, spaces, tabs and <code>#</code> or <code>//</code> comments are allowed. Text keys are sorted on load. The width defaults to 4 bytes, or 8 if any value exceeds 4,294,967,295.</li>
+<li>A text file has one unsigned decimal or <code>0x</code> hexadecimal value per line. Leading zeroes keep the value decimal. The loader accepts a UTF-8 byte order mark, LF or CRLF, blank lines, spaces, tabs and <code>#</code> or <code>//</code> comments. It sorts the keys and rejects duplicates and overflow. The width defaults to 4 bytes, or 8 if any value exceeds 4,294,967,295.</li>
 </ul>
 <section id="sec-flags-keys-when" class="level3">
 <h3 class="anchored" data-anchor-id="sec-flags-keys-when">Describing the key files</h3>
 <p>Binary files that are not 32-bit need <code>--KeySizeInBytes=N</code>. Valid widths are 1, 2, 4 and 8. Chm01 handles 1-byte and 2-byte keys through a 32-bit graph key. The same parameter holds a text file to a width: it limits every text value to that unsigned range, which catches out-of-range input early.</p>
 <p>A bulk run over a directory of mixed widths can use <code>--TryInferKeySizeFromKeysFilename</code>. For binary files it reads the final number in the base name as a bit width when that number is 8, 16, 32 or 64. <code>Ids64.keys</code> selects 64 bits. Any other number, such as the count in <code>Keys-31016.keys</code>, selects the 32-bit default. It overrides <code>--KeySizeInBytes</code> for binary input.</p>
-<p><code>PerfectHashBulkCreate</code> scans one kind of file per run. Pass <code>--TextKeys</code> to process <code>.txt</code> files. Without the flag it reads <code>.keys</code> files and ignores text files in the same directory. <code>PerfectHashCreate</code> needs no flag, because it detects text input from the <code>.txt</code> extension.</p>
+<p><code>PerfectHashBulkCreate</code> scans one kind of file per run. Pass <code>--TextKeys</code> to process <code>.txt</code> files. Without the flag it reads <code>.keys</code> files and ignores text files in the same directory. <code>PerfectHashCreate</code> needs no flag, because it matches the <code>.txt</code> extension regardless of case.</p>
 <section id="implicit-downsizing" class="level4">
 <h4 class="anchored" data-anchor-id="implicit-downsizing">Implicit downsizing</h4>
 <p>When 64-bit keys can be told apart by at most 32 of their bits, the loader extracts those bits and solves a 32-bit problem, which is faster and makes every hash function and output format available. The generated lookup applies the same extraction. Leave this on in most cases.</p>
@@ -2288,7 +2291,7 @@ Table&nbsp;20: Flags that change the generated library.
 <tbody>
 <tr class="odd">
 <td><code>--IndexOnly</code></td>
-<td>The generated C library defines <code>CPH_INDEX_ONLY</code> and omits the values array and the <code>Insert</code>, <code>Lookup</code> and <code>Delete</code> routines. <code>Index()</code> remains.</td>
+<td>The generated C library defines <code>CPH_INDEX_ONLY</code> and omits the values array and the <code>Insert</code>, <code>Lookup</code> and <code>Delete</code> routines. <code>Index()</code>, <code>Test</code> and <code>BenchmarkIndex</code> remain. The build omits <code>BenchmarkFull</code>.</td>
 <td>Your application owns the values. This is the usual choice for a table that maps keys to offsets in your own arrays.</td>
 </tr>
 <tr class="even">
@@ -3019,7 +3022,7 @@ Table&nbsp;32: Console progress markers.
 <tr class="odd">
 <td><code>*</code></td>
 <td><a href="../api/errors.html#PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS"><code>PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS</code></a></td>
-<td>Not every worker could allocate its graph.</td>
+<td>No worker could allocate its graph.</td>
 <td>Lower <code>MaximumConcurrency</code>.</td>
 </tr>
 <tr class="even">
@@ -4371,7 +4374,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <section id="sec-flags-see-also" class="level2">
 <h2 class="anchored" data-anchor-id="sec-flags-see-also">See also</h2>
 <p>Every <code>HRESULT</code> named on this page has an entry in <a href="../api/errors.html">Status and error codes</a>. The <a href="../reference.html">Quick Reference</a> is a one-page summary of the most used flags, the online flag bits and the public headers, and the <a href="../api/index.html">API overview</a> covers the C, C++, Python, Rust and WebAssembly interfaces.</p>
-<p>For background, <a href="../cache-locality.html">Cache Locality</a> has the measurements behind the ranked search recommendations. The <a href="../dev/index.html">Developer Guide</a> explains how the parser, the solver and the code generators are organized. <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> holds the complete in-source text of every flag.</p>
+<p><a href="../cache-locality.html">Cache Locality</a> gives the measurements behind the ranked search recommendations. The <a href="../dev/index.html">Developer Guide</a> describes the parser, solver and code generators. The command-line help comes from <a href="https://github.com/tpn/perfecthash/blob/main/src/PerfectHash/PerfectHashErrors.mc"><code>PerfectHashErrors.mc</code></a>.</p>
 
 
 </section>

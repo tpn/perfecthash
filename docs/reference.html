@@ -577,7 +577,7 @@ Table&nbsp;1: Where to find the full reference chapters.
 <td><a href="./api/cli-flags.html">CLI and Create Flags Guide</a></td>
 </tr>
 <tr class="even">
-<td>A searchable table of all 157 flags and parameters</td>
+<td>A searchable table of flags and parameters</td>
 <td><a href="./api/cli-flags.html#sec-flags-finder">Flag finder</a></td>
 </tr>
 <tr class="odd">
@@ -850,7 +850,7 @@ Table&nbsp;2: The flags used most often. The <a href="./api/cli-flags.html#sec-f
 <p>Keep <code>--MaxSolveAttempts</code> separate from <code>--MinAttempts</code>, <code>--MaxAttempts</code> and <code>--FixedAttempts</code>. For a ranked Chm01 search, replace the first-winner limit with <code>--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128</code>. To limit improvements as well as attempts, replace <code>--FixedAttempts=128</code> with <code>--BestCoverageAttempts=8 --MaxAttempts=4096</code>. Ranked searches reject <code>--MinAttempts</code>. The full rules are in <a href="./api/cli-flags.html#sec-flags-solver-combinations">solver combinations</a> and <a href="./api/cli-flags.html#sec-flags-search-combinations">search combinations</a>.</p>
 <p><code>--UseFastRange</code>, explicit bank sizes, and active presets enable skew by default unless <code>--TableElements</code> or <code>--DisableCacheSkew</code> is passed. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure an explicit split with <code>PhOnlineJitSetFastRangeOptions</code>.</p>
 <p>The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in <code>LUTRAM_MAX_ELEMENTS</code> (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.</p>
-<p>For the in-source text of every flag, see <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a>. To assemble a command interactively, use the <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
+<p>Run <code>PerfectHashCreate</code> without arguments to read the built-in help. To assemble a command interactively, use the <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
 </section>
 </section>
 <section id="online-cc-flags-perfecthashonlinejit.h" class="level2">
@@ -1073,7 +1073,7 @@ Table&nbsp;6: Progress markers.
 </tr>
 <tr class="odd">
 <td><code>*</code>, <code>!</code>, <code>L</code></td>
-<td>Not every worker could allocate its graph (<code>*</code>), an allocation failed (<code>!</code>), or <code>--MonitorLowMemory</code> stopped the table (<code>L</code>).</td>
+<td>No worker could allocate its graph (<code>*</code>), an allocation failed (<code>!</code>), or <code>--MonitorLowMemory</code> stopped the table (<code>L</code>).</td>
 </tr>
 <tr class="even">
 <td><code>V</code></td>
@@ -1210,14 +1210,16 @@ Table&nbsp;8: Public headers. The <a href="./api/index.html">API Reference</a> d
 </section>
 <section id="deep-dive-engineering-notes-in-docs" class="level2">
 <h2 class="anchored" data-anchor-id="deep-dive-engineering-notes-in-docs">Engineering notes in <code>docs/</code></h2>
-<p>The <a href="./dev/index.html">Developer Guide</a> is the maintained description of the internals. The standalone notes below record design decisions and benchmark methodology.</p>
+<p>Start with the <a href="https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md">architecture overview</a> to locate a component, then follow the <a href="./dev/index.html">Developer Guide</a> through its implementation. The following notes cover solver design and benchmarks.</p>
 <ul>
-<li><a href="https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md"><code>ARCHITECTURE.md</code></a>: component layout across <code>src/PerfectHash</code>, <code>src/PerfectHashCuda</code>, <code>src/CompiledPerfectHashTable</code> and <code>python/</code>.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md"><code>docs/asymmetric-bipartite-sizing.md</code></a>: asymmetric FastRange sizing under the ratio product and DTLB reach constraints, the 33 cache line skew, and cold-leg-first benchmarks.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md"><code>docs/chm02-cuda-mainline.md</code></a>: device Philox screening waves, scratch growth, <code>--CompareGpuAndCpuGraphs</code> and <code>--CuAttemptShard=R,W</code> semantics.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>: deterministic <code>--FindBestGraph</code> GPU sector and device endpoint-locality experiments on <code>Chm01</code> and <code>Chm02</code>.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md"><code>docs/chm02-fixed-benchmark.md</code></a>: fixed-attempt throughput benchmarking methodology.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md"><code>docs/cuda-decompression.md</code></a>: compressed GPU table container checkpoints and verified device block decompression.</li>
+</ul>
+<p>For generated tables, bindings and distribution, see these notes.</p>
+<ul>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/phdict.md"><code>docs/phdict.md</code></a>: the persistent memory-mapped integer dictionary format and its C and C++ usage.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md"><code>docs/systemverilog-synthesis.md</code></a>: synthesizable SystemVerilog tables for <code>Chm01</code>, asymmetric banks, LUT6, reloadable block RAM and CompactPilot.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md"><code>docs/python-cli-and-api.md</code></a>: design notes on the <code>ph</code> CLI and the <code>perfecthash</code> Python package.</li>
