@@ -28,11 +28,15 @@ _TOKEN = re.compile(
     rf"|{_COMMENT}(?:\n[ \t]*{_COMMENT})*|/\*.*?(?:\*/|\Z)"
     r"|#[ \t]*(?:(define[ \t]+\w+(?:\([\w \t,.]*\))?)"
     r"|(if|ifdef|ifndef|elif|else|endif)\b)"
-    r"|\\\n|\{|\}|if\s*\(|for\s*\(|while\s*\(|switch\s*\(|else\b|do\b",
+    r"|\{|\}|if\s*\(|for\s*\(|while\s*\(|switch\s*\(|else\b|do\b",
     re.S,
 )
 _POINTER = re.compile(r"const\s+([A-Z][A-Z0-9_]*)\s*\*")
-_ALIAS = re.compile(r"\s*(PC\w+)\s*;")
+_ALIAS = re.compile(r"\s*(PC\w+)\s*[,;]")
+_DIRECTIVE = re.compile(
+    r"#[ \t]*(?:if(?:n?def)?|elif|else|endif|error|warning|include|pragma|line|undef)"
+    r"\b(?:[^\n]*\\\n)*[^\n]*"
+)
 _PAREN = re.compile(r"[()]")
 _BODY = re.compile(r"\S")
 _DEFINE = re.compile(r"^[ \t]*#[ \t]*define\b")
@@ -55,8 +59,6 @@ def _line_starts(lines: list[str], issues: list[Violation]) -> list[int]:
         width = len(line)
         offset += width + 1
         starts.append(offset)
-        if "\t" in line:
-            width = len(line.expandtabs())
         if width <= 80:
             continue
         number = len(starts) - 1
@@ -70,7 +72,7 @@ def _line_starts(lines: list[str], issues: list[Violation]) -> list[int]:
             macro_end = end
             aligned = False
             if end < len(lines) and _DEFINE.match(lines[start]):
-                macro = "\n".join(lines[start : end + 1]).expandtabs()
+                macro = "\n".join(lines[start : end + 1])
                 aligned = tsa.align_trailing_slashes(macro) == macro
         if number <= macro_end and aligned:
             continue
@@ -106,24 +108,41 @@ def _check_layout(
     code: str, starts: list[int], tokens: list[re.Match[str]], issues: list[Violation]
 ) -> None:
     blocks: list[str] = []
-    branches: list[list[str]] = []
+    branches: list[tuple[list[str], bool]] = []
     control = ""
     top = 0
     do_close = -1
     macro_end = 0
+    outer: list[str] = []
     for match in tokens:
         pos = match.start()
         token = match[0]
+        if macro_end and pos >= macro_end:
+            # A replacement list can intentionally supply only one brace.
+            blocks = outer
+            top = macro_end
+            macro_end = 0
+            do_close = -1
+            control = ""
         if token[0] == "#":
             # Each alternative can close the same block opened before #if.
             if match[1]:
                 macro_end = _macro_end(match.string, pos)
-            elif match[2].startswith("if"):
-                branches.append(blocks.copy())
+                outer, blocks = blocks, []
+                do_close = -1
+                continue
+            # A shared closing brace can also precede alternative tails.
+            tail = do_close >= 0 and not code[do_close:pos].strip()
+            if match[2].startswith("if"):
+                branches.append((blocks.copy(), tail))
             elif branches and match[2] == "endif":
                 branches.pop()
             elif branches:
-                blocks = branches[-1].copy()
+                previous, tail = branches[-1]
+                blocks = previous.copy()
+            do_close = _macro_end(match.string, pos) if tail else -1
+            continue
+        if code[pos] == " ":
             continue
         if token == "}":
             do_close = match.end() if blocks and blocks.pop() == "do" else -1
@@ -185,6 +204,8 @@ def check_source(text: str) -> list[Violation]:
     text = text.removeprefix("\ufeff")
     if "\r" in text:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if "\t" in text:
+        text = text.expandtabs()
     lines = text.split("\n")
     issues: list[Violation] = []
     end = text.find("*/")
@@ -210,15 +231,13 @@ def check_source(text: str) -> list[Violation]:
     def mask(match: re.Match[str]) -> str:
         token = match[0]
         pos = match.start()
-        if token[0] not in ("/", "#", "'", '"', "\\"):
+        if token[0] not in ("/", "#", "'", '"'):
             layout.append(match)
             return token
         if token[0] == "#":
             layout.append(match)
             # Keep macro bodies but separate them from their parameter lists.
-            return (";" if match[1] else " ") + " " * (len(token) - 1)
-        if token[0] == "\\":
-            return " \n"
+            return ";" + " " * (len(token) - 1) if match[1] else token
         if token.startswith("//"):
             line = bisect_right(starts, pos)
             if text[starts[line - 1] : pos].strip():
@@ -242,7 +261,12 @@ def check_source(text: str) -> list[Violation]:
             # Structured routine banners also feed the API documentation.
             if pos == 0 and token.startswith("/*++") and token.endswith("--*/"):
                 return " " * len(token)
-            if not (pos and text[pos - 1] == "\n" and _ROUTINE.fullmatch(token)):
+            if not (
+                pos
+                and text[pos - 1] == "\n"
+                and _ROUTINE.fullmatch(token)
+                and text[:pos].rstrip().removesuffix(";").rstrip().endswith(")")
+            ):
                 issues.append(
                     Violation(
                         bisect_right(starts, pos),
@@ -256,6 +280,12 @@ def check_source(text: str) -> list[Violation]:
         return " " * len(token)
 
     code = _TOKEN.sub(mask, text)
+    # Strip directive text after recognizing literals and checking comments.
+    # Preserve offsets so diagnostics still point to physical source lines.
+    if "#" in code:
+        code = _DIRECTIVE.sub(lambda m: " " * len(m[0]), code)
+    if "\\" in code:
+        code = code.replace("\\\n", " \n")
     for pointer in _POINTER.finditer(code):
         pos = pointer.start()
         if pos and (code[pos - 1].isalnum() or code[pos - 1] == "_"):
@@ -420,14 +450,9 @@ _VENDOR_DIRS = frozenset(
 
 def is_source(path: str) -> bool:
     """Accept C files and headers except generated or third-party sources."""
-    # External targets stay absolute for diagnostics. Their ancestor names
-    # are unrelated to the repository. The walk prunes nested vendor trees.
-    if not path.endswith((".c", ".h")):
-        return False
-    if Path(path).is_absolute():
-        path = Path(path).name
     return (
-        not path.startswith("examples/")
+        path.endswith((".c", ".h"))
+        and not path.startswith("examples/")
         and not path.endswith("RawCString.h")
         and path
         not in {
@@ -446,6 +471,15 @@ def is_strict(rel: str, *, added: bool = False) -> bool:
     return rel.startswith("tests/PhTelemetry/") and rel.endswith(".c")
 
 
+def pruned(rel: str) -> bool:
+    """Keep source paths named target, while skipping Rust output and caches."""
+    source = rel.startswith(("include/", "src/", "tests/PhTelemetry/"))
+    return any(
+        name in tsa.PRUNED_DIR_NAMES and not (source and name == "target")
+        for name in rel.split("/")
+    )
+
+
 def sources(path: Path, repo: Path) -> Iterator[Path]:
     """Walk an explicit directory without descending into build or vendor trees."""
     if not path.is_dir():
@@ -456,12 +490,14 @@ def sources(path: Path, repo: Path) -> Iterator[Path]:
     roots = (repo / "include", repo / "src", repo / "tests/PhTelemetry")
     for parent, directories, names in path.walk():
         # A source directory such as src/target is not a Rust build tree.
-        in_source = any(parent.is_relative_to(root) for root in roots)
         directories[:] = [
             name
             for name in directories
             if name.lower() not in _VENDOR_DIRS
-            and (in_source or not tsa._should_prune_dir(parent / name, path))
+            and (
+                not tsa._should_prune_dir(parent / name, path)
+                or (name == "target" and any(parent.is_relative_to(r) for r in roots))
+            )
         ]
         for name in names:
             if name.endswith((".c", ".h")):

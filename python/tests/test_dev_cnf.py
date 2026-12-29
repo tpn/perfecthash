@@ -44,6 +44,7 @@ Example(
 
 def test_clean_source_and_literals() -> None:
     assert cnf.check_source(CLEAN) == []
+    assert not cnf.check_source(BANNER + "typedef const PH_FOO *PCPH_FOO, **PPCPH_FOO;")
     assert cnf.check_source("\ufeff" + CLEAN.replace("\n", "\r\n")) == []
     assert cnf.check_source(BANNER + 'char *Text = "start\\\n/* // end";') == []
     for primitive in ("char", "void", "uint8_t", "uint32_t", "uint64_t", "size_t"):
@@ -79,6 +80,7 @@ def test_file_banner(text: str) -> None:
         ("#define BAD(X /* inline */) X", "no-c-block-comments"),
         ("#if USE == 1\nint Example(void) { }\n#endif", "function-layout"),
         ("A" * 81, "line-length"),
+        ("\t" + "A" * 73, "line-length"),
         ("const PH_FOO *Item;", "pc-pointer-typedef"),
         ("return (const IMAGE_32*)Address;", "pc-pointer-typedef"),
         ("const PH_FOO\n    *Item;", "pc-pointer-typedef"),
@@ -87,6 +89,7 @@ def test_file_banner(text: str) -> None:
         ("for (I = 0; I < Count; ++I) Run();", "braced-control-flow"),
         ("while (Next()) Run();", "braced-control-flow"),
         ("int Example(void) { return 0; }", "function-layout"),
+        ("#define ENTER {\nint Example(void) { return 0; }", "function-layout"),
         ('extern "C" {\nint Example(void) { return 0; }\n}', "function-layout"),
         ("if (Ready) { Run(); } else Skip();", "braced-control-flow"),
         ("typedef const FOO *WrongName;", "pc-pointer-typedef"),
@@ -315,6 +318,12 @@ Return Value:
 }
 """
     assert not cnf.check_source(BANNER + source)
+    declaration = source.replace("    )\n/*++", "    );\n/*++")
+    assert not cnf.check_source(BANNER + declaration)
+    misplaced = source.replace("    )\n/*++", "    );\nint Unrelated;\n/*++")
+    assert [v.rule for v in cnf.check_source(BANNER + misplaced)] == [
+        "no-c-block-comments"
+    ]
     bad = source.replace("Return Value:", "Other:")
     assert [v.rule for v in cnf.check_source(BANNER + bad)] == ["no-c-block-comments"]
 
@@ -333,8 +342,12 @@ def test_target_source_directory_without_git(
     _write(tmp_path, "include/PerfectHash/PhTelemetry.h", CLEAN)
     monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(tmp_path))
     _write(tmp_path, "src/target/Platform.h", "int Bad;\n")
+    _write(tmp_path, "src/build-debug/CMakeFiles/CompilerIdC.c", "int Probe;\n")
+    _write(tmp_path, "src/.venv/include/Library.h", "int Library;\n")
+    monkeypatch.setenv("PATH", "")
     for result in (lint.run_cnf(), lint.run_cnf([tmp_path / "src"])):
         assert not result.ok
+        assert len(result.details) == 1
         assert result.details[0].startswith("src/target/Platform.h:1: [file-banner]")
 
 
@@ -344,3 +357,43 @@ def test_external_audit_ignores_ancestor_names(tmp_path: Path) -> None:
         result = lint.run_cnf([path])
         assert not result.ok
         assert "Example.c:1: [file-banner]" in result.details[0]
+
+
+def test_shared_do_close_before_alternative_tails() -> None:
+    source = """
+do { Run(); }
+#if FEATURE
+while (More());
+#else
+while (Next());
+#endif
+"""
+    assert cnf.check_source(BANNER + source) == []
+
+
+def test_other_checkout_exclusions(tmp_path: Path) -> None:
+    root = tmp_path / "vendor" / "other"
+    _write(root, "pyproject.toml", "")
+    _write(root, "LICENSE", "")
+    _write(root, "include/PerfectHash/PerfectHashEvents.h", "generated")
+    _write(root, "include/PerfectHash/debugbreak.h", "vendored")
+    _write(root, "examples/sqlite-online-jit/sqlite/sqlite3.c", "vendored")
+    _write(root, "src/New.h", "int Value;")
+    result = lint.run_cnf([root])
+    assert not result.ok
+    assert len(result.details) == 1
+    assert "src/New.h:1: [file-banner]" in result.details[0]
+
+
+def test_preprocessor_text_is_not_control_flow() -> None:
+    source = """
+#error Please do not include this header directly.
+#pragma message("/* //")
+if (Ready) { Run(); } else
+#ifdef FEATURE
+{ Next(); }
+#else
+{ Stop(); }
+#endif
+"""
+    assert not cnf.check_source(BANNER + source)

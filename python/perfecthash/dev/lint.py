@@ -188,33 +188,28 @@ def _tool_cmd(tool: str, module: str | None = None) -> list[str] | None:
 
 
 def _git_tracked_files(root: Path) -> list[str]:
-    proc = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if proc.returncode == 0:
-        candidates = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
-    else:
+    try:
+        tracked = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ],
+            stderr=subprocess.DEVNULL,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
         candidates = [path.relative_to(root).as_posix() for path in root.rglob("*")]
+    else:
+        candidates = tracked.decode("utf-8", errors="surrogateescape").split("\0")
     return sorted(
         item
         for item in candidates
-        if item
-        and (
-            not any(part in tsa.PRUNED_DIR_NAMES for part in Path(item).parts)
-            or (cnf.is_strict(item) and cnf.is_source(item))
-        )
-        and (root / item).is_file()
+        if item and not cnf.pruned(item) and (root / item).is_file()
     )
 
 
@@ -573,9 +568,9 @@ def _check_cnf(
     details: list[str] = []
     count = 0
     for rel in rel_paths:
-        if not cnf.is_source(rel):
-            continue
-        if not audit and not cnf.is_strict(rel, added=rel in added):
+        if not audit and not (
+            cnf.is_source(rel) and cnf.is_strict(rel, added=rel in added)
+        ):
             continue
         raw = read_bytes(rel)
         if raw is None:
@@ -598,11 +593,18 @@ def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
         sources = set()
         for target in paths:
             root = target.resolve()
-            in_repo = root.is_relative_to(repo)
-            for source in cnf.sources(root, repo):
-                if in_repo:
-                    source = source.relative_to(repo)
-                sources.add(source.as_posix())
+            # Match exclusions within the target checkout, never against
+            # unrelated ancestors of an external file or directory.
+            base = repo
+            if not root.is_relative_to(repo):
+                base = next(
+                    (p for p in (root, *root.parents) if _is_repo_root(p)),
+                    root if root.is_dir() else root.parent,
+                )
+            for source in cnf.sources(root, base):
+                rel = source.relative_to(base).as_posix()
+                if cnf.is_source(rel):
+                    sources.add(rel if base == repo else source.as_posix())
         return _check_cnf(
             sorted(sources), lambda rel: (repo / rel).read_bytes(), audit=True
         )
