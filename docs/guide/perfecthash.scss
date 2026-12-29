@@ -1338,17 +1338,15 @@ html[data-bs-theme="dark"] .ph-blog-stat-card {
 .ph-nb-note {
   display: grid;
   grid-template-columns: auto 1fr;
-  column-gap: 0.55rem;
+  column-gap: 0.45rem;
   align-items: baseline;
   margin: -0.35rem 1.25rem 1.55rem;
-  font-size: 0.84rem;
-  line-height: 1.58;
+  font-size: 0.78rem;
+  line-height: 1.54;
   color: $ph-muted;
 
   .ph-nb-prefix {
-    font-family: $font-family-monospace;
     font-weight: 700;
-    letter-spacing: 0.01em;
     color: $link-color;
     white-space: nowrap;
   }
