@@ -57,7 +57,7 @@
   let captionHidden = false;
   let returnFocusEl = null;
   let activeInlineVideo = null;
-  let activeInlineWasPlaying = false;
+  let pendingVideoMetaHandler = null;
   let dragState = null;
   let backdropPressed = false;
 
@@ -72,6 +72,60 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
+  }
+
+  function namespaceSvgIds(svgRoot) {
+    const idMap = new Map();
+    for (const node of svgRoot.querySelectorAll("[id]")) {
+      const oldId = node.getAttribute("id");
+      if (!oldId) continue;
+      const newId = `${oldId}-lb`;
+      idMap.set(oldId, newId);
+      node.setAttribute("id", newId);
+    }
+    if (!idMap.size) return;
+
+    const rewriteTokenList = function (el, attr) {
+      const val = el.getAttribute(attr);
+      if (!val) return;
+      const updated = val
+        .trim()
+        .split(/\s+/)
+        .map(function (tok) {
+          return idMap.get(tok) || tok;
+        })
+        .join(" ");
+      el.setAttribute(attr, updated);
+    };
+
+    const allNodes = [svgRoot].concat(
+      Array.from(svgRoot.querySelectorAll("*"))
+    );
+    for (const el of allNodes) {
+      rewriteTokenList(el, "aria-labelledby");
+      rewriteTokenList(el, "aria-describedby");
+      for (const hrefAttr of ["href", "xlink:href"]) {
+        const hv = el.getAttribute(hrefAttr);
+        if (hv && hv.startsWith("#")) {
+          const mapped = idMap.get(hv.slice(1));
+          if (mapped) el.setAttribute(hrefAttr, `#${mapped}`);
+        }
+      }
+      for (const attr of Array.from(el.attributes || [])) {
+        if (attr.value && attr.value.includes("url(#")) {
+          const replaced = attr.value.replace(
+            /url\(#([^)\s]+)\)/g,
+            function (full, refId) {
+              const mapped = idMap.get(refId);
+              return mapped ? `url(#${mapped})` : full;
+            }
+          );
+          if (replaced !== attr.value) {
+            el.setAttribute(attr.name, replaced);
+          }
+        }
+      }
+    }
   }
 
   function parseSvgDimensions(svg) {
@@ -436,8 +490,11 @@
 
   function releaseActiveVideo() {
     if (!videoEl) return;
+    if (pendingVideoMetaHandler) {
+      videoEl.removeEventListener("loadedmetadata", pendingVideoMetaHandler);
+      pendingVideoMetaHandler = null;
+    }
     const closedTime = videoEl.currentTime;
-    const wasModalPlaying = !videoEl.paused && !videoEl.ended;
     videoEl.pause();
     videoEl.removeAttribute("src");
     videoEl.load();
@@ -448,14 +505,10 @@
         if (Number.isFinite(closedTime) && closedTime > 0) {
           activeInlineVideo.currentTime = closedTime;
         }
-        if (activeInlineWasPlaying || wasModalPlaying) {
-          // Keep inline paused when closing modal so audio/GPU stays quiet unless user resumes.
-        }
       } catch (_) {
         // Ignore seek errors on unloaded media.
       }
       activeInlineVideo = null;
-      activeInlineWasPlaying = false;
     }
   }
 
@@ -489,7 +542,16 @@
       }
       ev.preventDefault();
       closeLightbox();
-    } else if (ev.key === "ArrowLeft" && zoomMode === "fit" && items.length > 1) {
+      return;
+    }
+    if (ev.key === "Tab") {
+      trapFocus(ev);
+      return;
+    }
+    // Preserve modified browser shortcuts (Ctrl+C copy, Ctrl+F find, Ctrl+/-/0 zoom, Alt+Arrow).
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+    if (ev.key === "ArrowLeft" && zoomMode === "fit" && items.length > 1) {
       if (document.activeElement === videoEl) return;
       ev.preventDefault();
       step(-1);
@@ -510,8 +572,6 @@
       ev.preventDefault();
       captionHidden = !captionHidden;
       syncCardGeometry();
-    } else if (ev.key === "Tab") {
-      trapFocus(ev);
     }
   }
 
@@ -782,7 +842,6 @@
       const inlineVid = item.el;
       const vSrc = getVideoSrc(inlineVid);
       activeInlineVideo = inlineVid;
-      activeInlineWasPlaying = !inlineVid.paused && !inlineVid.ended;
       const resumeAt = inlineVid.currentTime || 0;
       const rate = inlineVid.playbackRate || 1;
       const muted = inlineVid.muted;
@@ -791,7 +850,7 @@
 
       nativeWidth = inlineVid.videoWidth || 2560;
       nativeHeight = inlineVid.videoHeight || 1440;
-      dimsEl.textContent = `${nativeWidth} × ${nativeHeight} · 60 FPS`;
+      dimsEl.textContent = `${nativeWidth} × ${nativeHeight} px`;
       dimsEl.hidden = false;
 
       videoEl.hidden = false;
@@ -805,19 +864,19 @@
       rawLink.href = vSrc;
       rawLink.hidden = !vSrc;
 
-      videoEl.addEventListener(
-        "loadedmetadata",
-        function () {
-          if (resumeAt > 0 && resumeAt < (videoEl.duration || Infinity)) {
-            try {
-              videoEl.currentTime = resumeAt;
-            } catch (_) {}
-          }
-          updateVideoDimensions();
-          videoEl.play().catch(function () {});
-        },
-        { once: true }
-      );
+      pendingVideoMetaHandler = function () {
+        pendingVideoMetaHandler = null;
+        if (resumeAt > 0 && resumeAt < (videoEl.duration || Infinity)) {
+          try {
+            videoEl.currentTime = resumeAt;
+          } catch (_) {}
+        }
+        updateVideoDimensions();
+        videoEl.play().catch(function () {});
+      };
+      videoEl.addEventListener("loadedmetadata", pendingVideoMetaHandler, {
+        once: true,
+      });
       syncCardGeometry();
     } else if (item.kind === "svg") {
       const dims = parseSvgDimensions(item.svg);
@@ -828,6 +887,7 @@
       rawLink.hidden = true;
 
       const cloned = item.svg.cloneNode(true);
+      namespaceSvgIds(cloned);
       cloned.removeAttribute("width");
       cloned.removeAttribute("height");
       cloned.style.width = "100%";
