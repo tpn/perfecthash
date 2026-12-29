@@ -566,6 +566,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#sec-flags-command-forms" id="toc-sec-flags-command-forms" class="nav-link" data-scroll-target="#sec-flags-command-forms">Command forms and positional arguments</a>
   <ul class="collapse">
+  <li><a href="#sec-flags-python-defaults" id="toc-sec-flags-python-defaults" class="nav-link" data-scroll-target="#sec-flags-python-defaults">Choosing defaults with <code>ph</code></a></li>
   <li><a href="#sec-flags-positional" id="toc-sec-flags-positional" class="nav-link" data-scroll-target="#sec-flags-positional">Positional arguments</a></li>
   <li><a href="#sec-flags-parsing" id="toc-sec-flags-parsing" class="nav-link" data-scroll-target="#sec-flags-parsing">How flags are parsed</a></li>
   <li><a href="#sec-flags-equivalents" id="toc-sec-flags-equivalents" class="nav-link" data-scroll-target="#sec-flags-equivalents">Equivalents across the four surfaces</a></li>
@@ -653,7 +654,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Eight subsystem sections each explain what a group of flags controls, how to choose among them and what to avoid, then tabulate the combinations the validator accepts or rejects.</li>
 <li>The <a href="#sec-flags-finder">flag finder</a> lists every flag in one filterable table. The filter state lives in the URL, so a filtered view can be bookmarked or shared.</li>
 </ol>
-<p>Most tables need no flags at all. <code>PerfectHashCreate &lt;keys&gt; &lt;out&gt; Chm01 MultiplyShiftRX And 0</code> picks the dimensions, solves in parallel on every logical processor, verifies the result, writes the generated sources and tests them. Start there and add a flag only when a section below gives you a reason.</p>
+<p>Start with <code>ph create &lt;keys&gt; &lt;out&gt;</code> to generate a table with the Python defaults. The equivalent native command is <code>PerfectHashCreate &lt;keys&gt; &lt;out&gt; Chm01 XorShiftMultiplyRX And 0 --UseFastRange</code>. It picks the dimensions, solves in parallel on every logical processor, verifies the result, writes the generated sources and tests them.</p>
+<p>The native tools still select the classic power-of-two layout when you omit layout flags. The online C API does the same for a zero CHM flag mask. Use <code>--no-fast-range</code> or <code>--disable-fast-range</code> with <code>ph</code> to make that choice explicit.</p>
 <p>Each rejected combination names the <code>HRESULT</code> the tool prints. Every code links to its row in the <a href="../api/errors.html">status and error code catalog</a>.</p>
 <section id="sec-flags-command-forms" class="level2">
 <h2 class="anchored" data-anchor-id="sec-flags-command-forms">Command forms and positional arguments</h2>
@@ -663,27 +665,24 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> ./keys/Ids.keys ./out <span class="dt">\</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    Chm01 MultiplyShiftRX And 0 <span class="dt">\</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    Chm01 XorShiftMultiplyRX And 0 <span class="dt">\</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--UseFastRange</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>4096</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>One keys file in, one table out. The output lands in <code>./out/Ids_Chm01_MultiplyShiftRX_And/</code>.</p>
+<p>One keys file in, one table out. The output lands in <code>./out/Ids_Chm01_XorShiftMultiplyRX_And/</code>.</p>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashBulkCreate</span> ./keys ./out <span class="dt">\</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    Chm01 MultiplyShiftRX And 0 <span class="dt">\</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    Chm01 XorShiftMultiplyRX And 0 <span class="dt">\</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--UseFastRange</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>4096 <span class="dt">\</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--SkipTestAfterCreate</span> <span class="at">--Quiet</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The first argument is a directory. The tool creates one table for each <code>.keys</code> file in it, or each <code>.txt</code> file with <code>--TextKeys</code>, and prints one progress marker per table. Every flag applies to every table, so prefer flags whose meaning does not depend on the key count.</p>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create ./keys/Ids.keys ./out <span class="dt">\</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> MultiplyShiftRX <span class="dt">\</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--fast-range</span> <span class="at">--max-solve-attempts</span> 4096</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Print the native command line without running it.</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create ./keys/Ids.keys ./out <span class="dt">\</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> MultiplyShiftRX <span class="dt">\</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="at">--fast-range</span> <span class="at">--max-solve-attempts</span> 4096 <span class="at">--emit-c-argv</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>ph create</code> and <code>ph bulk-create</code> validate the request, then run the native binary. <code>--algorithm</code> defaults to <code>Chm01</code>, <code>--maximum-concurrency</code> defaults to <code>0</code> and the mask is always <code>And</code>. <code>--emit-c-argv</code> prints the native argument vector, quoted for a shell, and exits. <code>--dry-run</code> prints the command the wrapper would run. The wrapper exposes the common flags in lowercase with hyphens. Flags it does not expose are available only through the native tools. See the <a href="../api/python.html#sec-python-cli"><code>ph</code> reference</a>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/Ids.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="at">--max-solve-attempts</span> 4096</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Print the native command without running it.</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/Ids.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="at">--max-solve-attempts</span> 4096 <span class="at">--emit-c-argv</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>ph create</code> and <code>ph bulk-create</code> validate the request, then run the native binary. Both default to <code>--algorithm Chm01</code>, <code>--hash-function XorShiftMultiplyRX</code>, <code>--fast-range</code> and <code>--maximum-concurrency 0</code>. The mask is always <code>And</code>.</p>
+<p>Use <code>--emit-c-argv</code> to print the translated arguments or <code>--dry-run</code> to include the resolved executable path. Run the native tools directly for flags outside the <a href="../api/python.html#sec-python-cli">Python CLI</a>.</p>
 </div>
 <div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineJit.h&gt;</span></span>
@@ -712,10 +711,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> <span class="fu">PhOnlineJitSetMaxSolveAttempts</span><span class="op">(</span>Context<span class="op">,</span> <span class="dv">4096</span><span class="op">);</span></span>
 <span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* Chm01 MultiplyShiftRX And --UseFastRange */</span></span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* Chm01 XorShiftMultiplyRX And --UseFastRange */</span></span>
 <span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Result <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
 <span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> <span class="fu">PhOnlineJitCreateTable32Ex</span><span class="op">(</span>Context<span class="op">,</span></span>
-<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>                                            PhOnlineJitHashMultiplyShiftRX<span class="op">,</span></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>                                            PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span></span>
 <span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>                                            Keys<span class="op">,</span></span>
 <span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>                                            NumberOfKeys<span class="op">,</span></span>
 <span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>                                            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span></span>
@@ -741,10 +740,76 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-53"><a href="#cb4-53" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PhOnlineJitClose</span><span class="op">(</span>Context<span class="op">);</span></span>
 <span id="cb4-54"><a href="#cb4-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Result<span class="op">;</span></span>
 <span id="cb4-55"><a href="#cb4-55" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>The online API has no command line. Each flag family maps to a <code>PhOnlineJitSet*</code> call on the context or to a bit in the <code>Flags</code> argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L3203-L3221" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="3203-3221" data-ph-code-symbol="PhOnlineJitCreateTable32Ex" data-ph-code-kind="function" title="PhOnlineJitCreateTable32Ex · src/PerfectHash/PerfectHashOnlineJit.c:L3203-L3221 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitCreateTable32Ex</code></a>. Nothing is written to disk. Failures are normalized to failure <code>HRESULT</code> values, as described in <a href="../api/errors.html#sec-errors-online-normalization">how the online API normalizes results</a>.</p>
+<p>The online API has no command line. Each flag family maps to a <code>PhOnlineJitSet*</code> call on the context or to a bit in the <code>Flags</code> argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L3203-L3221" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="3203-3221" data-ph-code-symbol="PhOnlineJitCreateTable32Ex" data-ph-code-kind="function" title="PhOnlineJitCreateTable32Ex · src/PerfectHash/PerfectHashOnlineJit.c:L3203-L3221 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitCreateTable32Ex</code></a>. Nothing is written to disk. Failures are normalized to failure <code>HRESULT</code> values, as described in <a href="../api/errors.html#sec-errors-online-normalization">how the online API normalizes results</a>.</p>
 </div>
 </div>
 </div>
+<section id="sec-flags-python-defaults" class="level3">
+<h3 class="anchored" data-anchor-id="sec-flags-python-defaults">Choosing defaults with <code>ph</code></h3>
+<p>The Python CLI adjusts the default hash and layout to fit the selected solver. It rejects incompatible explicit options. For example, fixed-seed contraction selects classic sizing and rejects <code>--fast-range</code>.</p>
+<div id="tbl-flags-python-defaults" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-python-defaults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Python offline defaults.
+</figcaption>
+<div aria-describedby="tbl-flags-python-defaults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Options for <code>ph create</code> or <code>ph bulk-create</code></th>
+<th>Hash when omitted</th>
+<th>Layout when omitted</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Binary input with no options or text with <code>--key-size-bytes 4</code></td>
+<td><code>XorShiftMultiplyRX</code></td>
+<td>FastRange</td>
+</tr>
+<tr class="even">
+<td><code>--key-size-bytes 8</code> or text of unknown width</td>
+<td><code>MultiplyShiftRX</code></td>
+<td>FastRange</td>
+</tr>
+<tr class="odd">
+<td><code>--no-fast-range</code> or <code>--disable-fast-range</code></td>
+<td><code>XorShiftMultiplyRX</code></td>
+<td>Classic power of two</td>
+</tr>
+<tr class="even">
+<td><code>--bipartite</code> alone</td>
+<td><code>XorShiftMultiplyRX</code></td>
+<td>Bipartite power of two</td>
+</tr>
+<tr class="odd">
+<td><code>--graph-impl 1</code> or <code>--graph-impl 2</code></td>
+<td><code>XorShiftMultiplyRX</code></td>
+<td>Classic power of two</td>
+</tr>
+<tr class="even">
+<td>8-byte or auto-width text input with <code>--disable-implicit-key-downsizing</code></td>
+<td><code>MultiplyShiftRX</code></td>
+<td>Classic power of two</td>
+</tr>
+<tr class="odd">
+<td><code>--use-key-delta-pre-filter</code> with <a href="#sec-flags-search-when">windowed ranking</a></td>
+<td><code>MultiplyShiftRX</code></td>
+<td>Classic power of two</td>
+</tr>
+<tr class="even">
+<td><code>--algorithm Chm02 --use-fixed-seed1-contraction</code> (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/python/perfecthash/cli.py#L343-L562" data-ph-code-blob="76cdb590fd61fb35" data-ph-code-path="python/perfecthash/cli.py" data-ph-code-rev="8efbc25d" data-ph-code-lines="343-562" data-ph-code-symbol="create" data-ph-code-kind="function" title="create · python/perfecthash/cli.py:L343-L562 (@8efbc25d) · Click to inspect in Code Viewer"><code>create</code></a> only)</td>
+<td><code>MultiplyShiftRX</code></td>
+<td>Classic power of two</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>ph build-online</code> verifies an in-memory table. With no algorithm or CHM options it chooses CompactPilot (<code>--algorithm pilot_mphf</code>). Either FastRange opt-out leaves CompactPilot unchanged. Use <code>--algorithm chm01</code> to get <code>XorShiftMultiplyRX</code> and FastRange, or <code>--algorithm chm01 --no-fast-range</code> for classic sizing.</p>
+<p>For raw keys, <code>ph wasm pack</code> uses the same CHM defaults. Select <code>--layout classic</code>, <code>--no-fast-range</code> or <code>--disable-fast-range</code> for classic sizing. See <a href="../api/python.html#sec-python-wasm">WebAssembly bundles</a> for the other layouts and input formats.</p>
+</section>
 <section id="sec-flags-positional" class="level3">
 <h3 class="anchored" data-anchor-id="sec-flags-positional">Positional arguments</h3>
 <p>Both native tools take six positional arguments, in this order, before any flag.</p>
@@ -797,7 +862,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>Positions 3 through 5 also accept decimal IDs. Use 1 for <code>Chm01</code>, 2 for <code>Chm02</code>, 1 through 6 for the hash functions in the order shown, and 2 for <code>And</code>.</p>
-<p>The hash function is the positional argument with the most effect. <code>MultiplyShiftR</code> and <code>MultiplyShiftRX</code> are the only functions the offline C output supports for native 64-bit keys. When a key set fails to solve within the attempt limit, the message for <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L217" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="217-217" data-ph-code-symbol="PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED" data-ph-code-kind="macro" title="PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED · include/PerfectHash/PerfectHashErrors.h:L217 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code></a> recommends <code>XorShiftMultiplyRX</code> or <code>MultiplyXorShiftMultiplyRX</code>, which do more mixing per key. Clustered keys in a tight table are the usual cause, and the tool prints that advice before it suggests a larger attempt limit.</p>
+<p>The hash function is the positional argument with the most effect. <code>MultiplyShiftR</code> and <code>MultiplyShiftRX</code> are the only functions the offline C output supports for native 64-bit keys. When a key set fails to solve within the attempt limit, the message for <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L217" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="217-217" data-ph-code-symbol="PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED" data-ph-code-kind="macro" title="PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED · include/PerfectHash/PerfectHashErrors.h:L217 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code></a> recommends <code>XorShiftMultiplyRX</code> or <code>MultiplyXorShiftMultiplyRX</code>, which do more mixing per key. Clustered keys in a tight table are the usual cause, and the tool prints that advice before it suggests a larger attempt limit.</p>
 <p><code>MaximumConcurrency</code> interacts with three flags. <code>--CuConcurrency</code> must not exceed it. <code>--TryUsePredictedAttemptsToLimitMaxConcurrency</code> can lower it for one table. <code>--CuAttemptShard</code> requires <code>--CuConcurrency</code> to equal it.</p>
 </section>
 <section id="sec-flags-parsing" class="level3">
@@ -828,11 +893,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>Keep the saved command on one line. Including the program name, the limit is 32,766 UTF-16 code units on Windows or 32,766 bytes on POSIX. On POSIX each option can use up to 16,382 bytes, including the leading dashes and the name. System path limits also apply. Move long probe lists into a file with <code>--KeysSubsetFile</code>.</p>
-<p>The parser recognizes five groups. The group decides which structure in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHash.h" data-ph-code-blob="781d75e6bed394b8" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="b7b01e95" data-ph-code-kind="file" title="include/PerfectHash/PerfectHash.h (@b7b01e95) · Click to inspect in Code Viewer"><code>PerfectHash.h</code></a> receives the value.</p>
+<p>The parser recognizes five groups. The group decides which structure in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHash.h" data-ph-code-blob="1b173445f847df1f" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="8efbc25d" data-ph-code-kind="file" title="include/PerfectHash/PerfectHash.h (@8efbc25d) · Click to inspect in Code Viewer"><code>PerfectHash.h</code></a> receives the value.</p>
 <div id="tbl-flags-groups" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-groups-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Flag groups in the inventory generated from <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHash.h" data-ph-code-blob="781d75e6bed394b8" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="b7b01e95" data-ph-code-kind="file" title="include/PerfectHash/PerfectHash.h (@b7b01e95) · Click to inspect in Code Viewer"><code>PerfectHash.h</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/ExtractArg.c" data-ph-code-blob="4ca91827f94574a2" data-ph-code-path="src/PerfectHash/ExtractArg.c" data-ph-code-rev="b7b01e95" data-ph-code-kind="file" title="src/PerfectHash/ExtractArg.c (@b7b01e95) · Click to inspect in Code Viewer"><code>ExtractArg.c</code></a>.
+Table&nbsp;2: Flag groups in the inventory generated from <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHash.h" data-ph-code-blob="1b173445f847df1f" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="8efbc25d" data-ph-code-kind="file" title="include/PerfectHash/PerfectHash.h (@8efbc25d) · Click to inspect in Code Viewer"><code>PerfectHash.h</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/ExtractArg.c" data-ph-code-blob="50f07a7dbb78405e" data-ph-code-path="src/PerfectHash/ExtractArg.c" data-ph-code-rev="8efbc25d" data-ph-code-kind="file" title="src/PerfectHash/ExtractArg.c (@8efbc25d) · Click to inspect in Code Viewer"><code>ExtractArg.c</code></a>.
 </figcaption>
 <div aria-describedby="tbl-flags-groups-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -883,7 +948,7 @@ Table&nbsp;1: Flag groups in the inventory generated from <a class="ph-code-ref"
 <div id="tbl-flags-aliases" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-aliases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;2: Aliases and implied flags.
+Table&nbsp;3: Aliases and implied flags.
 </figcaption>
 <div aria-describedby="tbl-flags-aliases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -957,7 +1022,7 @@ Table&nbsp;2: Aliases and implied flags.
 <div id="tbl-flags-equivalents" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-equivalents-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;3: The same request on each surface. The <a href="../reference.html#tbl-online-jit-flags">Quick Reference</a> lists every online flag bit.
+Table&nbsp;4: The same request on each surface. The <a href="../reference.html#tbl-online-jit-flags">Quick Reference</a> lists every online flag bit.
 </figcaption>
 <div aria-describedby="tbl-flags-equivalents-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -977,82 +1042,87 @@ Table&nbsp;3: The same request on each surface. The <a href="../reference.html#t
 <tr class="odd">
 <td><code>MaximumConcurrency</code></td>
 <td><code>--maximum-concurrency</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L2685-L2698" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="2685-2698" data-ph-code-symbol="PhOnlineJitSetMaxConcurrency" data-ph-code-kind="function" title="PhOnlineJitSetMaxConcurrency · src/PerfectHash/PerfectHashOnlineJit.c:L2685-L2698 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitSetMaxConcurrency</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L2685-L2698" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="2685-2698" data-ph-code-symbol="PhOnlineJitSetMaxConcurrency" data-ph-code-kind="function" title="PhOnlineJitSetMaxConcurrency · src/PerfectHash/PerfectHashOnlineJit.c:L2685-L2698 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitSetMaxConcurrency</code></a></td>
 </tr>
 <tr class="even">
 <td><code>--UseBipartiteGraph</code></td>
 <td><code>--bipartite</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L108" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="108-108" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE · include/PerfectHash/PerfectHashOnlineJit.h:L108 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L108" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="108-108" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE · include/PerfectHash/PerfectHashOnlineJit.h:L108 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE</code></a></td>
 </tr>
 <tr class="odd">
 <td><code>--UseFastRange</code></td>
-<td><code>--fast-range</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L109" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="109-109" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE · include/PerfectHash/PerfectHashOnlineJit.h:L109 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></a></td>
+<td><code>--fast-range</code> (CHM default)</td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L109" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="109-109" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE · include/PerfectHash/PerfectHashOnlineJit.h:L109 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></a></td>
 </tr>
 <tr class="even">
+<td>Omit both layout flags</td>
+<td><code>--no-fast-range</code> or <code>--disable-fast-range</code> alone</td>
+<td>Clear both CHM layout bits</td>
+</tr>
+<tr class="odd">
 <td><code>--FastRangeBank1Ratio</code>, <code>--FastRangeBank2Ratio</code>, <code>--FastRangeAsymmetryPreset</code></td>
 <td><code>--fast-range-bank1-ratio</code>, <code>--fast-range-bank2-ratio</code>, <code>--fast-range-asymmetry-preset</code></td>
 <td><code>PhOnlineJitSetFastRangeOptions(Context, Bank1Ratio, Bank2Ratio, Preset)</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--UseCacheSkew</code>, <code>--DisableCacheSkew</code></td>
 <td><code>--use-cache-skew</code>, <code>--disable-cache-skew</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L129" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="129-129" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW · include/PerfectHash/PerfectHashOnlineJit.h:L129 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L130" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="130-130" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW · include/PerfectHash/PerfectHashOnlineJit.h:L130 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW</code></a></td>
-</tr>
-<tr class="even">
-<td><code>--MaxSolveAttempts</code></td>
-<td><code>--max-solve-attempts</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L2700-L2713" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="2700-2713" data-ph-code-symbol="PhOnlineJitSetMaxSolveAttempts" data-ph-code-kind="function" title="PhOnlineJitSetMaxSolveAttempts · src/PerfectHash/PerfectHashOnlineJit.c:L2700-L2713 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitSetMaxSolveAttempts</code></a> (default 4,096)</td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L129" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="129-129" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW · include/PerfectHash/PerfectHashOnlineJit.h:L129 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L130" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="130-130" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW · include/PerfectHash/PerfectHashOnlineJit.h:L130 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW</code></a></td>
 </tr>
 <tr class="odd">
-<td><code>--DisableOddSeeds</code></td>
-<td><code>--disable-odd-seeds</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L111" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="111-111" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS · include/PerfectHash/PerfectHashOnlineJit.h:L111 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS</code></a></td>
+<td><code>--MaxSolveAttempts</code></td>
+<td><code>--max-solve-attempts</code></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L2700-L2713" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="2700-2713" data-ph-code-symbol="PhOnlineJitSetMaxSolveAttempts" data-ph-code-kind="function" title="PhOnlineJitSetMaxSolveAttempts · src/PerfectHash/PerfectHashOnlineJit.c:L2700-L2713 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitSetMaxSolveAttempts</code></a> (default 4,096)</td>
 </tr>
 <tr class="even">
+<td><code>--DisableOddSeeds</code></td>
+<td><code>--disable-odd-seeds</code></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L111" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="111-111" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS · include/PerfectHash/PerfectHashOnlineJit.h:L111 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS</code></a></td>
+</tr>
+<tr class="odd">
 <td><code>--RngSeed</code></td>
 <td>Not exposed</td>
 <td><code>PhOnlineJitSetDeterministicRngSeed(Context, RngSeed, Enabled)</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--Seeds</code></td>
 <td>Not exposed</td>
 <td><code>PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--FindBestGraph</code>, <code>--BestCoverageType</code>, <code>--FixedAttempts</code>, <code>--KeysSubset</code></td>
 <td><code>--find-best-graph</code>, <code>--best-coverage-type</code>, <code>--fixed-attempts</code>, <code>--keys-subset</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L2888-L2906" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="2888-2906" data-ph-code-symbol="PhOnlineJitSetBestGraphOptions32" data-ph-code-kind="function" title="PhOnlineJitSetBestGraphOptions32 · src/PerfectHash/PerfectHashOnlineJit.c:L2888-L2906 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitSetBestGraphOptions32</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L2908-L2926" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="2908-2926" data-ph-code-symbol="PhOnlineJitSetBestGraphOptions64" data-ph-code-kind="function" title="PhOnlineJitSetBestGraphOptions64 · src/PerfectHash/PerfectHashOnlineJit.c:L2908-L2926 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitSetBestGraphOptions64</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L2888-L2906" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="2888-2906" data-ph-code-symbol="PhOnlineJitSetBestGraphOptions32" data-ph-code-kind="function" title="PhOnlineJitSetBestGraphOptions32 · src/PerfectHash/PerfectHashOnlineJit.c:L2888-L2906 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitSetBestGraphOptions32</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L2908-L2926" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="2908-2926" data-ph-code-symbol="PhOnlineJitSetBestGraphOptions64" data-ph-code-kind="function" title="PhOnlineJitSetBestGraphOptions64 · src/PerfectHash/PerfectHashOnlineJit.c:L2908-L2926 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitSetBestGraphOptions64</code></a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--TuneBestGraph</code>, <code>--TuneBestGraphWithScore</code>, <code>--BestGraphShortlistCount=5</code></td>
 <td><code>--tune-best-graph</code>, <code>--tune-best-graph-with-score</code>, <code>--best-graph-shortlist-count</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L304" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="304-304" data-ph-code-symbol="PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH" data-ph-code-kind="macro" title="PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH · include/PerfectHash/PerfectHashOnlineJit.h:L304 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH</code></a>, <code>_TUNE_WITH_SCORE</code>, <code>_SHORTLIST_5</code></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L304" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="304-304" data-ph-code-symbol="PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH" data-ph-code-kind="macro" title="PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH · include/PerfectHash/PerfectHashOnlineJit.h:L304 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH</code></a>, <code>_TUNE_WITH_SCORE</code>, <code>_SHORTLIST_5</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>Chm02</code> with <code>--CuConcurrency</code>, <code>--CuDevices</code></td>
 <td><code>--algorithm Chm02</code> (emits <code>--CuConcurrency=1 --CuDevices=0</code>)</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L120" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="120-120" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE · include/PerfectHash/PerfectHashOnlineJit.h:L120 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L2715-L2736" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="2715-2736" data-ph-code-symbol="PhOnlineJitSetCudaSolveOptions" data-ph-code-kind="function" title="PhOnlineJitSetCudaSolveOptions · src/PerfectHash/PerfectHashOnlineJit.c:L2715-L2736 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitSetCudaSolveOptions</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L120" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="120-120" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE · include/PerfectHash/PerfectHashOnlineJit.h:L120 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L2715-L2736" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="2715-2736" data-ph-code-symbol="PhOnlineJitSetCudaSolveOptions" data-ph-code-kind="function" title="PhOnlineJitSetCudaSolveOptions · src/PerfectHash/PerfectHashOnlineJit.c:L2715-L2736 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitSetCudaSolveOptions</code></a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--JitRawDog</code>, <code>--Jit</code></td>
 <td>Not exposed</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L90" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="90-90" data-ph-code-symbol="PhOnlineJitBackendRawDogJit" data-ph-code-kind="enum" title="PhOnlineJitBackendRawDogJit · include/PerfectHash/PerfectHashOnlineJit.h:L90 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendRawDogJit</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L91" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="91-91" data-ph-code-symbol="PhOnlineJitBackendLlvmJit" data-ph-code-kind="enum" title="PhOnlineJitBackendLlvmJit · include/PerfectHash/PerfectHashOnlineJit.h:L91 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendLlvmJit</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L89" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="89-89" data-ph-code-symbol="PhOnlineJitBackendAuto" data-ph-code-kind="enum" title="PhOnlineJitBackendAuto · include/PerfectHash/PerfectHashOnlineJit.h:L89 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendAuto</code></a></td>
-</tr>
-<tr class="even">
-<td><code>--JitIndex32x2</code> through <code>--JitIndex32x16</code></td>
-<td>Not exposed</td>
-<td>The <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/rust/perfecthash/src/lib.rs#L241-L249" data-ph-code-blob="bb7f8fe23428dd31" data-ph-code-path="rust/perfecthash/src/lib.rs" data-ph-code-rev="b7b01e95" data-ph-code-lines="241-249" data-ph-code-symbol="VectorWidth" data-ph-code-kind="enum" title="VectorWidth · rust/perfecthash/src/lib.rs:L241-L249 (@b7b01e95) · Click to inspect in Code Viewer"><code>VectorWidth</code></a> argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L90" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="90-90" data-ph-code-symbol="PhOnlineJitBackendRawDogJit" data-ph-code-kind="enum" title="PhOnlineJitBackendRawDogJit · include/PerfectHash/PerfectHashOnlineJit.h:L90 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendRawDogJit</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L91" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="91-91" data-ph-code-symbol="PhOnlineJitBackendLlvmJit" data-ph-code-kind="enum" title="PhOnlineJitBackendLlvmJit · include/PerfectHash/PerfectHashOnlineJit.h:L91 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendLlvmJit</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L89" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="89-89" data-ph-code-symbol="PhOnlineJitBackendAuto" data-ph-code-kind="enum" title="PhOnlineJitBackendAuto · include/PerfectHash/PerfectHashOnlineJit.h:L89 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendAuto</code></a></td>
 </tr>
 <tr class="odd">
-<td><code>--JitMaxIsa</code></td>
+<td><code>--JitIndex32x2</code> through <code>--JitIndex32x16</code></td>
 <td>Not exposed</td>
-<td>The <code>JitMaxIsa</code> argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a></td>
+<td>The <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/rust/perfecthash/src/lib.rs#L241-L249" data-ph-code-blob="70af1780f2f4f321" data-ph-code-path="rust/perfecthash/src/lib.rs" data-ph-code-rev="8efbc25d" data-ph-code-lines="241-249" data-ph-code-symbol="VectorWidth" data-ph-code-kind="enum" title="VectorWidth · rust/perfecthash/src/lib.rs:L241-L249 (@8efbc25d) · Click to inspect in Code Viewer"><code>VectorWidth</code></a> argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a></td>
 </tr>
 <tr class="even">
+<td><code>--JitMaxIsa</code></td>
+<td>Not exposed</td>
+<td>The <code>JitMaxIsa</code> argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a></td>
+</tr>
+<tr class="odd">
 <td>Key order (binary files must be sorted)</td>
 <td>Not applicable</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L104" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="104-104" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS · include/PerfectHash/PerfectHashOnlineJit.h:L104 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code></a>, <code>_PRESERVE_KEY_ORDER</code>, <code>_KEYS_ARE_SORTED</code></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L104" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="104-104" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS · include/PerfectHash/PerfectHashOnlineJit.h:L104 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code></a>, <code>_PRESERVE_KEY_ORDER</code>, <code>_KEYS_ARE_SORTED</code></td>
 </tr>
 </tbody>
 </table>
@@ -1067,7 +1137,7 @@ Table&nbsp;3: The same request on each surface. The <a href="../reference.html#t
 <div id="tbl-flags-layouts" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-layouts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;4: Layouts and the flags that select them.
+Table&nbsp;5: Layouts and the native flags that select them.
 </figcaption>
 <div aria-describedby="tbl-flags-layouts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1123,7 +1193,7 @@ Table&nbsp;4: Layouts and the flags that select them.
 </div>
 <section id="sec-flags-layout-when" class="level3">
 <h3 class="anchored" data-anchor-id="sec-flags-layout-when">Choosing a layout</h3>
-<p>Small static tables need no layout flag. Up to about 16,384 nonzero keys the whole classic table sits in the first cache levels, and a power-of-two mask gives the lowest scalar latency.</p>
+<p>For a small static table, try the classic layout by omitting native layout flags or passing <code>--no-fast-range</code> to <code>ph create</code>. Up to about 16,384 nonzero keys the whole classic table sits in the first cache levels, and a power-of-two mask gives the lowest scalar latency.</p>
 <p>Above about 16,384 keys, and whenever the key count sits just above a power of two, <span class="ph-term-tip" data-ph-tip="fastrange"><code>--UseFastRange</code></span> is the general choice. A classic table for 65,537 keys needs 262,144 vertices of 4 bytes each, which is 1,024 KiB. One key fewer needs 256 KiB. FastRange grows smoothly at about 2.10 vertices per key, keeps 16-bit entries up to 65,536 keys, and holds 65,537 keys in about 538 KiB.</p>
 <p><span class="ph-term-tip" data-ph-tip="bipartite-graph"><code>--UseBipartiteGraph</code></span> keeps the power-of-two masks and suits key sets that contain zero, or solves where self-loops are costing attempts. Each key maps to one vertex in each half, so its two vertices can never be equal. When a key set contains a literal zero and the hash is one of the curated six, the tool turns the bipartite graph on for you.</p>
 <section id="asymmetric-presets" class="level4">
@@ -1132,7 +1202,7 @@ Table&nbsp;4: Layouts and the flags that select them.
 <div id="tbl-flags-layout-auto" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-layout-auto-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;5: How <code>Auto</code> picks a cache target.
+Table&nbsp;6: How <code>Auto</code> picks a cache target.
 </figcaption>
 <div aria-describedby="tbl-flags-layout-auto-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1183,6 +1253,7 @@ Table&nbsp;5: How <code>Auto</code> picks a cache target.
 <section id="a-fixed-vertex-count" class="level4">
 <h4 class="anchored" data-anchor-id="a-fixed-vertex-count">A fixed vertex count</h4>
 <p><code>--TableElements=V</code> matches the vertex count of a prior table, for example to compare two hash functions at identical dimensions. It can also enlarge a table for a clustered key set that solves slowly. When a search fails on such a key set, the tool suggests this itself: a larger power of two for the classic layout, a larger <code>--TableElements</code> for symmetric FastRange, or larger banks for an explicit split.</p>
+<p>To fix the size of a classic table with <code>ph create</code>, pass a power of two such as <code>--table-elements 65536 --no-fast-range</code>. For a count of 16, or 32 with 16-bit entries enabled, the Python CLI automatically selects classic sizing. With FastRange, the <a href="#sec-flags-layout-combinations">bank alignment rules</a> apply even when the supplied count is a power of two.</p>
 <p>Two flags help when you sweep sizes. <code>--ClampNumberOfEdges</code> keeps the edge count at the next power of two that covers the keys while the vertex count grows. <code>--IncludeNumberOfTableElementsInOutputPath</code> keeps outputs for different sizes in separate directories.</p>
 </section>
 </section>
@@ -1198,7 +1269,7 @@ Table&nbsp;5: How <code>Auto</code> picks a cache target.
 <div id="tbl-flags-layout-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-layout-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;6: How the validator treats layout combinations.
+Table&nbsp;7: How the validator treats layout combinations.
 </figcaption>
 <div aria-describedby="tbl-flags-layout-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1239,11 +1310,11 @@ Table&nbsp;6: How the validator treats layout combinations.
 </tr>
 <tr class="even">
 <td>A preset other than <code>None</code> with any explicit bank ratio or count</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L3683" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="3683-3683" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_PARAMETERS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_PARAMETERS · include/PerfectHash/PerfectHashErrors.h:L3683 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L3683" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="3683-3683" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_PARAMETERS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_PARAMETERS · include/PerfectHash/PerfectHashErrors.h:L3683 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a></td>
 </tr>
 <tr class="odd">
 <td><code>--TableElements</code> with a preset, an explicit bank size or <code>--UseCacheSkew</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L3683" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="3683-3683" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_PARAMETERS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_PARAMETERS · include/PerfectHash/PerfectHashErrors.h:L3683 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L3683" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="3683-3683" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_PARAMETERS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_PARAMETERS · include/PerfectHash/PerfectHashErrors.h:L3683 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a></td>
 </tr>
 <tr class="even">
 <td><code>--UseCacheSkew</code> with neither FastRange nor explicit bank sizes</td>
@@ -1251,7 +1322,7 @@ Table&nbsp;6: How the validator treats layout combinations.
 </tr>
 <tr class="odd">
 <td><code>--UseCacheSkew --DisableCacheSkew</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L2232" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="2232-2232" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_FLAGS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_FLAGS · include/PerfectHash/PerfectHashErrors.h:L2232 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L2232" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="2232-2232" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_FLAGS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_FLAGS · include/PerfectHash/PerfectHashErrors.h:L2232 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></a></td>
 </tr>
 <tr class="even">
 <td>A ratio that is zero, negative or above 4,294,967,295</td>
@@ -1263,7 +1334,7 @@ Table&nbsp;6: How the validator treats layout combinations.
 </tr>
 <tr class="even">
 <td>Classic or bipartite <code>--TableElements</code> that is not a power of two, or is below twice the larger of the key count and 8</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L3683" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="3683-3683" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_PARAMETERS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_PARAMETERS · include/PerfectHash/PerfectHashErrors.h:L3683 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L3683" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="3683-3683" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_PARAMETERS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_PARAMETERS · include/PerfectHash/PerfectHashErrors.h:L3683 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a></td>
 </tr>
 <tr class="odd">
 <td>Symmetric FastRange <code>--TableElements</code> that is odd, that does not exceed the key count, or that gives a bank fewer than 16 elements</td>
@@ -1299,7 +1370,7 @@ Table&nbsp;6: How the validator treats layout combinations.
 <div id="tbl-flags-attempt-defaults" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-attempt-defaults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;7: Default first-winner attempt limits. The seed override applies to all text files and to binary files loaded with <code>--SkipKeysVerification</code>. For verified binary files it covers 1-byte, 2-byte and native 64-bit keys. It also covers 64-bit keys projected to 32 bits if no original key is zero and the bitwise OR of the original keys has more than 32 bits set.
+Table&nbsp;8: Default first-winner attempt limits. The seed override applies to all text files and to binary files loaded with <code>--SkipKeysVerification</code>. For verified binary files it covers 1-byte, 2-byte and native 64-bit keys. It also covers 64-bit keys projected to 32 bits if no original key is zero and the bitwise OR of the original keys has more than 32 bits set.
 </figcaption>
 <div aria-describedby="tbl-flags-attempt-defaults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1328,7 +1399,7 @@ Table&nbsp;7: Default first-winner attempt limits. The seed override applies to 
 </tr>
 <tr class="even">
 <td>Online API</td>
-<td>4,096 attempts (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L233" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="233-233" data-ph-code-symbol="PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS · include/PerfectHash/PerfectHashOnlineJit.h:L233 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS</code></a>)</td>
+<td>4,096 attempts (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L233" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="233-233" data-ph-code-symbol="PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS · include/PerfectHash/PerfectHashOnlineJit.h:L233 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS</code></a>)</td>
 </tr>
 </tbody>
 </table>
@@ -1344,7 +1415,7 @@ Table&nbsp;7: Default first-winner attempt limits. The seed override applies to 
 <div id="tbl-flags-rng" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-rng-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;8: Options that select or move the random stream.
+Table&nbsp;9: Options that select or move the random stream.
 </figcaption>
 <div aria-describedby="tbl-flags-rng-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1405,7 +1476,7 @@ Table&nbsp;8: Options that select or move the random stream.
 <div id="tbl-flags-hashing" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-hashing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;9: Key hashing flags.
+Table&nbsp;10: Key hashing flags.
 </figcaption>
 <div aria-describedby="tbl-flags-hashing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1486,7 +1557,7 @@ Table&nbsp;9: Key hashing flags.
 <div id="tbl-flags-solver-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-solver-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;10: Solver settings that conflict, with the status each reports.
+Table&nbsp;11: Solver settings that conflict, with the status each reports.
 </figcaption>
 <div aria-describedby="tbl-flags-solver-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1593,7 +1664,7 @@ Table&nbsp;10: Solver settings that conflict, with the status each reports.
 <div id="tbl-flags-predicate-choice" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-predicate-choice-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;11: Which predicate to start with.
+Table&nbsp;12: Which predicate to start with.
 </figcaption>
 <div aria-describedby="tbl-flags-predicate-choice-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1657,7 +1728,7 @@ Table&nbsp;11: Which predicate to start with.
 <div id="tbl-flags-search-budgets" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-search-budgets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;12: Budgets that end a ranked search early.
+Table&nbsp;13: Budgets that end a ranked search early.
 </figcaption>
 <div aria-describedby="tbl-flags-search-budgets-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1714,7 +1785,7 @@ Table&nbsp;12: Budgets that end a ranked search early.
 <div id="tbl-flags-tune-order" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-tune-order-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;13: Probe order chosen by <code>--TuneBestGraphOrder=Auto</code>.
+Table&nbsp;14: Probe order chosen by <code>--TuneBestGraphOrder=Auto</code>.
 </figcaption>
 <div aria-describedby="tbl-flags-tune-order-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1771,7 +1842,7 @@ Table&nbsp;13: Probe order chosen by <code>--TuneBestGraphOrder=Auto</code>.
 <div id="tbl-flags-search-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-search-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;14: What the tools do with each ranked search combination.
+Table&nbsp;15: What the tools do with each ranked search combination.
 </figcaption>
 <div aria-describedby="tbl-flags-search-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1886,7 +1957,7 @@ Table&nbsp;14: What the tools do with each ranked search combination.
 <div id="tbl-flags-predicates-endpoint" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-predicates-endpoint-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;15: Endpoint predicates.
+Table&nbsp;16: Endpoint predicates.
 </figcaption>
 <div aria-describedby="tbl-flags-predicates-endpoint-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -1960,7 +2031,7 @@ Table&nbsp;15: Endpoint predicates.
 <div id="tbl-flags-predicates-assigned" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-predicates-assigned-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;16: Assigned-table predicates.
+Table&nbsp;17: Assigned-table predicates.
 </figcaption>
 <div aria-describedby="tbl-flags-predicates-assigned-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2079,7 +2150,7 @@ Table&nbsp;16: Assigned-table predicates.
 <div id="tbl-flags-predicates-subset" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-predicates-subset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;17: Assigned-table predicates that require a key subset.
+Table&nbsp;18: Assigned-table predicates that require a key subset.
 </figcaption>
 <div aria-describedby="tbl-flags-predicates-subset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2134,11 +2205,11 @@ Table&nbsp;17: Assigned-table predicates that require a key subset.
 </section>
 <section id="online-enumerator-names" class="level4">
 <h4 class="anchored" data-anchor-id="online-enumerator-names">Online enumerator names</h4>
-<p>The online C API exposes 13 of the 79 predicates through <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L286-L301" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="286-301" data-ph-code-symbol="PH_ONLINE_JIT_BEST_COVERAGE_TYPE" data-ph-code-kind="enum" title="PH_ONLINE_JIT_BEST_COVERAGE_TYPE · include/PerfectHash/PerfectHashOnlineJit.h:L286-L301 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_BEST_COVERAGE_TYPE</code></a>, and four of its enumerators shorten the name.</p>
+<p>The online C API exposes 13 of the 79 predicates through <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L286-L301" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="286-301" data-ph-code-symbol="PH_ONLINE_JIT_BEST_COVERAGE_TYPE" data-ph-code-kind="enum" title="PH_ONLINE_JIT_BEST_COVERAGE_TYPE · include/PerfectHash/PerfectHashOnlineJit.h:L286-L301 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_BEST_COVERAGE_TYPE</code></a>, and four of its enumerators shorten the name.</p>
 <div id="tbl-flags-predicates-online" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-predicates-online-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;18: Online enumerators whose names differ from the command-line spelling.
+Table&nbsp;19: Online enumerators whose names differ from the command-line spelling.
 </figcaption>
 <div aria-describedby="tbl-flags-predicates-online-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2154,19 +2225,19 @@ Table&nbsp;18: Online enumerators whose names differ from the command-line spell
 </thead>
 <tbody>
 <tr class="odd">
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L290" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="290-290" data-ph-code-symbol="PhOnlineJitBestCoverageLowestEndpointUsedCacheLines" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageLowestEndpointUsedCacheLines · include/PerfectHash/PerfectHashOnlineJit.h:L290 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageLowestEndpointUsedCacheLines</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L290" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="290-290" data-ph-code-symbol="PhOnlineJitBestCoverageLowestEndpointUsedCacheLines" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageLowestEndpointUsedCacheLines · include/PerfectHash/PerfectHashOnlineJit.h:L290 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageLowestEndpointUsedCacheLines</code></a></td>
 <td><code>LowestNumberOfEndpointUsedCacheLines</code></td>
 </tr>
 <tr class="even">
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L296" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="296-296" data-ph-code-symbol="PhOnlineJitBestCoverageHighestSameCacheLineKeys" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageHighestSameCacheLineKeys · include/PerfectHash/PerfectHashOnlineJit.h:L296 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageHighestSameCacheLineKeys</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L296" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="296-296" data-ph-code-symbol="PhOnlineJitBestCoverageHighestSameCacheLineKeys" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageHighestSameCacheLineKeys · include/PerfectHash/PerfectHashOnlineJit.h:L296 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageHighestSameCacheLineKeys</code></a></td>
 <td><code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code></td>
 </tr>
 <tr class="odd">
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L299" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="299-299" data-ph-code-symbol="PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset · include/PerfectHash/PerfectHashOnlineJit.h:L299 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L299" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="299-299" data-ph-code-symbol="PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset · include/PerfectHash/PerfectHashOnlineJit.h:L299 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset</code></a></td>
 <td><code>LowestNumberOfCacheLinesUsedByKeysSubset</code></td>
 </tr>
 <tr class="even">
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L300" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="300-300" data-ph-code-symbol="PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset · include/PerfectHash/PerfectHashOnlineJit.h:L300 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L300" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="300-300" data-ph-code-symbol="PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset" data-ph-code-kind="enum" title="PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset · include/PerfectHash/PerfectHashOnlineJit.h:L300 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset</code></a></td>
 <td><code>LowestNumberOfGpuSectorsUsedByKeysSubset</code></td>
 </tr>
 </tbody>
@@ -2197,7 +2268,7 @@ Table&nbsp;18: Online enumerators whose names differ from the command-line spell
 <section id="trusted-input-and-in-memory-arrays" class="level4">
 <h4 class="anchored" data-anchor-id="trusted-input-and-in-memory-arrays">Trusted input and in-memory arrays</h4>
 <p><code>--SkipKeysVerification</code> suits very large binary files that you know are sorted and unique, such as files your own pipeline just wrote. It skips the order check and the keys bitmap. The loader still scans for a zero key.</p>
-<p>In-memory arrays passed through the C API use the key-load flags <code>SortKeys</code>, <code>KeysAreSorted</code> and <code>PreserveKeyOrder</code>. They have no command-line spelling, because key files are either binary and already sorted or text and sorted on load. The online API exposes the same choices as <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L104" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="104-104" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS · include/PerfectHash/PerfectHashOnlineJit.h:L104 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L106" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="106-106" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED · include/PerfectHash/PerfectHashOnlineJit.h:L106 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L105" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="105-105" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER · include/PerfectHash/PerfectHashOnlineJit.h:L105 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER</code></a>.</p>
+<p>In-memory arrays passed through the C API use the key-load flags <code>SortKeys</code>, <code>KeysAreSorted</code> and <code>PreserveKeyOrder</code>. They have no command-line spelling, because key files are either binary and already sorted or text and sorted on load. The online API exposes the same choices as <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L104" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="104-104" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS · include/PerfectHash/PerfectHashOnlineJit.h:L104 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L106" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="106-106" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED · include/PerfectHash/PerfectHashOnlineJit.h:L106 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED</code></a> and <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L105" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="105-105" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER · include/PerfectHash/PerfectHashOnlineJit.h:L105 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER</code></a>.</p>
 </section>
 </section>
 <section id="sec-flags-keys-when-not" class="level3">
@@ -2211,7 +2282,7 @@ Table&nbsp;18: Online enumerators whose names differ from the command-line spell
 <div id="tbl-flags-keys-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-keys-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;19: Key inputs and flags that the loader accepts or rejects.
+Table&nbsp;20: Key inputs and flags that the loader accepts or rejects.
 </figcaption>
 <div aria-describedby="tbl-flags-keys-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2274,7 +2345,7 @@ Table&nbsp;19: Key inputs and flags that the loader accepts or rejects.
 <div id="tbl-flags-output-library" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-output-library-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;20: Flags that change the generated library.
+Table&nbsp;21: Flags that change the generated library.
 </figcaption>
 <div aria-describedby="tbl-flags-output-library-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2341,7 +2412,7 @@ Table&nbsp;20: Flags that change the generated library.
 <div id="tbl-flags-output-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-output-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;21: Output flags used together, and the resulting status.
+Table&nbsp;22: Output flags used together, and the resulting status.
 </figcaption>
 <div aria-describedby="tbl-flags-output-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2378,11 +2449,11 @@ Table&nbsp;21: Output flags used together, and the resulting status.
 </tr>
 <tr class="odd">
 <td><code>--CreateOnly</code> without <code>--SkipTestAfterCreate</code></td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L2232" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="2232-2232" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_FLAGS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_FLAGS · include/PerfectHash/PerfectHashErrors.h:L2232 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L2232" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="2232-2232" data-ph-code-symbol="PH_E_INVALID_TABLE_CREATE_FLAGS" data-ph-code-kind="macro" title="PH_E_INVALID_TABLE_CREATE_FLAGS · include/PerfectHash/PerfectHashErrors.h:L2232 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></a></td>
 </tr>
 <tr class="even">
 <td><code>--Compile</code> with no JIT flag on Linux or macOS</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L1836" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="1836-1836" data-ph-code-symbol="PH_E_NOT_IMPLEMENTED" data-ph-code-kind="macro" title="PH_E_NOT_IMPLEMENTED · include/PerfectHash/PerfectHashErrors.h:L1836 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_NOT_IMPLEMENTED</code></a></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L1836" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="1836-1836" data-ph-code-symbol="PH_E_NOT_IMPLEMENTED" data-ph-code-kind="macro" title="PH_E_NOT_IMPLEMENTED · include/PerfectHash/PerfectHashErrors.h:L1836 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_NOT_IMPLEMENTED</code></a></td>
 </tr>
 <tr class="odd">
 <td><code>--Silent --Quiet</code></td>
@@ -2410,12 +2481,12 @@ Table&nbsp;21: Output flags used together, and the resulting status.
 </section>
 <section id="sec-flags-jit" class="level2">
 <h2 class="anchored" data-anchor-id="sec-flags-jit">JIT compilation flags</h2>
-<p>The table compile flags ask the create tools to compile lookup routines for the new table in memory, immediately after creation. Their main use is benchmarking a table without a compiler toolchain. Applications that want JIT lookups at run time should call the online API, which exposes the same backends through <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a>.</p>
+<p>The table compile flags ask the create tools to compile lookup routines for the new table in memory, immediately after creation. Their main use is benchmarking a table without a compiler toolchain. Applications that want JIT lookups at run time should call the online API, which exposes the same backends through <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a>.</p>
 <p>All of these flags take effect only with <code>--Compile</code>. Every one of them also sets <code>--Jit</code>.</p>
 <div id="tbl-flags-jit" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-jit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;22: Table compile flags.
+Table&nbsp;23: Table compile flags.
 </figcaption>
 <div aria-describedby="tbl-flags-jit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2492,7 +2563,7 @@ Table&nbsp;22: Table compile flags.
 <div id="tbl-flags-jit-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-jit-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;23: Accepted and rejected JIT requests.
+Table&nbsp;24: Accepted and rejected JIT requests.
 </figcaption>
 <div aria-describedby="tbl-flags-jit-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2548,7 +2619,7 @@ Table&nbsp;23: Accepted and rejected JIT requests.
 <div id="tbl-flags-cuda-geometry" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-cuda-geometry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;24: Per-device launch geometry.
+Table&nbsp;25: Per-device launch geometry.
 </figcaption>
 <div aria-describedby="tbl-flags-cuda-geometry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2608,7 +2679,7 @@ Table&nbsp;24: Per-device launch geometry.
 <div id="tbl-flags-cuda-avoid" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-cuda-avoid-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;25: CUDA options with narrow uses.
+Table&nbsp;26: CUDA options with narrow uses.
 </figcaption>
 <div aria-describedby="tbl-flags-cuda-avoid-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2656,7 +2727,7 @@ Table&nbsp;25: CUDA options with narrow uses.
 <div id="tbl-flags-cuda-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-cuda-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;26: CUDA settings that conflict, and their status codes.
+Table&nbsp;27: CUDA settings that conflict, and their status codes.
 </figcaption>
 <div aria-describedby="tbl-flags-cuda-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2736,7 +2807,7 @@ Table&nbsp;26: CUDA settings that conflict, and their status codes.
 <div id="tbl-flags-cuda-shard" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-cuda-shard-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;27: Requirements for <code>--CuAttemptShard</code>.
+Table&nbsp;28: Requirements for <code>--CuAttemptShard</code>.
 </figcaption>
 <div aria-describedby="tbl-flags-cuda-shard-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2793,7 +2864,7 @@ Table&nbsp;27: Requirements for <code>--CuAttemptShard</code>.
 <div id="tbl-flags-large-pages" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-large-pages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;28: Large page flags.
+Table&nbsp;29: Large page flags.
 </figcaption>
 <div aria-describedby="tbl-flags-large-pages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2861,7 +2932,7 @@ Table&nbsp;28: Large page flags.
 <div id="tbl-flags-memory-combinations" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-memory-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;29: Dependencies among the memory flags.
+Table&nbsp;30: Dependencies among the memory flags.
 </figcaption>
 <div aria-describedby="tbl-flags-memory-combinations-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2904,7 +2975,7 @@ Table&nbsp;29: Dependencies among the memory flags.
 <div id="tbl-flags-function-hook" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-function-hook-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;30: Function hook parameters.
+Table&nbsp;31: Function hook parameters.
 </figcaption>
 <div aria-describedby="tbl-flags-function-hook-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2945,7 +3016,7 @@ Table&nbsp;30: Function hook parameters.
 <div id="tbl-flags-function-hook-errors" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-function-hook-errors-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;31: Function hook installation failures.
+Table&nbsp;32: Function hook installation failures.
 </figcaption>
 <div aria-describedby="tbl-flags-function-hook-errors-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2984,7 +3055,7 @@ Table&nbsp;31: Function hook installation failures.
 <div id="tbl-flags-console-markers" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-console-markers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;32: Console progress markers.
+Table&nbsp;33: Console progress markers.
 </figcaption>
 <div aria-describedby="tbl-flags-console-markers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -3076,7 +3147,7 @@ Table&nbsp;32: Console progress markers.
 <div id="tbl-flags-benchmarks" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-benchmarks-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;33: Placement flags in <code>PerfectHashBenchmarks</code>.
+Table&nbsp;34: Placement flags in <code>PerfectHashBenchmarks</code>.
 </figcaption>
 <div aria-describedby="tbl-flags-benchmarks-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -3120,11 +3191,11 @@ Table&nbsp;33: Placement flags in <code>PerfectHashBenchmarks</code>.
 </section>
 <section id="sec-flags-not-flags" class="level2">
 <h2 class="anchored" data-anchor-id="sec-flags-not-flags">Names that are not flags</h2>
-<p>Some names appear in older notes, in issue threads or in the C API and are easy to mistake for command-line flags. Passing one of the <code>--</code> names below returns <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L3665" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="3665-3665" data-ph-code-symbol="PH_E_INVALID_COMMANDLINE_ARG" data-ph-code-kind="macro" title="PH_E_INVALID_COMMANDLINE_ARG · include/PerfectHash/PerfectHashErrors.h:L3665 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_E_INVALID_COMMANDLINE_ARG</code></a>.</p>
+<p>Some names appear in older notes, in issue threads or in the C API and are easy to mistake for command-line flags. Passing one of the <code>--</code> names below returns <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L3665" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="3665-3665" data-ph-code-symbol="PH_E_INVALID_COMMANDLINE_ARG" data-ph-code-kind="macro" title="PH_E_INVALID_COMMANDLINE_ARG · include/PerfectHash/PerfectHashErrors.h:L3665 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_E_INVALID_COMMANDLINE_ARG</code></a>.</p>
 <div id="tbl-flags-not-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-flags-not-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;34: Names that the command-line parser does not accept.
+Table&nbsp;35: Names that the command-line parser does not accept.
 </figcaption>
 <div aria-describedby="tbl-flags-not-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -3149,11 +3220,11 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <tr class="odd">
 <td><code>--JitBackend=RawDog</code>, <code>--JitBackend=Llvm</code>, <code>--JitBackend=Auto</code></td>
 <td>Never a command-line parameter.</td>
-<td><code>--JitRawDog</code> or <code>--Jit</code>. In C, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L90" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="90-90" data-ph-code-symbol="PhOnlineJitBackendRawDogJit" data-ph-code-kind="enum" title="PhOnlineJitBackendRawDogJit · include/PerfectHash/PerfectHashOnlineJit.h:L90 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendRawDogJit</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L91" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="91-91" data-ph-code-symbol="PhOnlineJitBackendLlvmJit" data-ph-code-kind="enum" title="PhOnlineJitBackendLlvmJit · include/PerfectHash/PerfectHashOnlineJit.h:L91 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendLlvmJit</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L89" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="89-89" data-ph-code-symbol="PhOnlineJitBackendAuto" data-ph-code-kind="enum" title="PhOnlineJitBackendAuto · include/PerfectHash/PerfectHashOnlineJit.h:L89 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendAuto</code></a>.</td>
+<td><code>--JitRawDog</code> or <code>--Jit</code>. In C, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L90" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="90-90" data-ph-code-symbol="PhOnlineJitBackendRawDogJit" data-ph-code-kind="enum" title="PhOnlineJitBackendRawDogJit · include/PerfectHash/PerfectHashOnlineJit.h:L90 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendRawDogJit</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L91" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="91-91" data-ph-code-symbol="PhOnlineJitBackendLlvmJit" data-ph-code-kind="enum" title="PhOnlineJitBackendLlvmJit · include/PerfectHash/PerfectHashOnlineJit.h:L91 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendLlvmJit</code></a> or <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L89" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="89-89" data-ph-code-symbol="PhOnlineJitBackendAuto" data-ph-code-kind="enum" title="PhOnlineJitBackendAuto · include/PerfectHash/PerfectHashOnlineJit.h:L89 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitBackendAuto</code></a>.</td>
 </tr>
 <tr class="even">
 <td><code>--VectorWidth=N</code></td>
-<td>An argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="1ec047ea2febb1f1" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="b7b01e95" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@b7b01e95) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a> and of the Python and Rust builders.</td>
+<td>An argument of <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/src/PerfectHash/PerfectHashOnlineJit.c#L3308-L3326" data-ph-code-blob="ba36f113cd8d01f6" data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c" data-ph-code-rev="8efbc25d" data-ph-code-lines="3308-3326" data-ph-code-symbol="PhOnlineJitCompileTable" data-ph-code-kind="function" title="PhOnlineJitCompileTable · src/PerfectHash/PerfectHashOnlineJit.c:L3308-L3326 (@8efbc25d) · Click to inspect in Code Viewer"><code>PhOnlineJitCompileTable</code></a> and of the Python and Rust builders.</td>
 <td><code>--JitIndex32x2</code>, <code>--JitIndex32x4</code>, <code>--JitIndex32x8</code> or <code>--JitIndex32x16</code></td>
 </tr>
 <tr class="odd">
@@ -3179,7 +3250,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <tr class="odd">
 <td><code>--SortKeys</code>, <code>--KeysAreSorted</code>, <code>--PreserveKeyOrder</code></td>
 <td>C API key-load flags with no command-line spelling.</td>
-<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashOnlineJit.h#L104" data-ph-code-blob="6424b07803510de8" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="104-104" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS · include/PerfectHash/PerfectHashOnlineJit.h:L104 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code></a>, <code>_KEYS_ARE_SORTED</code>, <code>_PRESERVE_KEY_ORDER</code></td>
+<td><a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashOnlineJit.h#L104" data-ph-code-blob="4d5c396672150ad2" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJit.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="104-104" data-ph-code-symbol="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" data-ph-code-kind="macro" title="PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS · include/PerfectHash/PerfectHashOnlineJit.h:L104 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code></a>, <code>_KEYS_ARE_SORTED</code>, <code>_PRESERVE_KEY_ORDER</code></td>
 </tr>
 <tr class="even">
 <td><code>HighestSameCacheLineKeys</code>, <code>LowestEndpointUsedCacheLines</code>, <code>LowestCacheLinesForKeysSubset</code>, <code>LowestGpuSectorsForKeysSubset</code></td>
@@ -3200,7 +3271,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <section id="sec-flags-finder" class="level2">
 <h2 class="anchored" data-anchor-id="sec-flags-finder">Flag finder</h2>
 <p>The table lists all 157 flags and parameters from the inventory, plus the four <code>PerfectHashBenchmarks</code> placement flags. Type in the box to match on names and descriptions. Choose a category or a surface to narrow the list. The address bar updates as you filter, for example <code>cli-flags.html?q=large+pages&amp;group=Memory</code>, and each row has a permalink such as <code>cli-flags.html#flag-UseFastRange</code>.</p>
-<p>Rows marked “C API only” are fields of the flag structures in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHash.h" data-ph-code-blob="781d75e6bed394b8" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="b7b01e95" data-ph-code-kind="file" title="include/PerfectHash/PerfectHash.h (@b7b01e95) · Click to inspect in Code Viewer"><code>PerfectHash.h</code></a> that the command-line parser does not accept.</p>
+<p>Rows marked “C API only” are fields of the flag structures in <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHash.h" data-ph-code-blob="1b173445f847df1f" data-ph-code-path="include/PerfectHash/PerfectHash.h" data-ph-code-rev="8efbc25d" data-ph-code-kind="file" title="include/PerfectHash/PerfectHash.h (@8efbc25d) · Click to inspect in Code Viewer"><code>PerfectHash.h</code></a> that the command-line parser does not accept.</p>
 <!-- BEGIN GENERATED: flags-table (gen_flags_table.py; do not edit by hand) -->
 <div data-ph-filter-root="flags">
 <div class="ph-filter-bar">
@@ -3432,7 +3503,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <td><code>--MaxSolveTimeInSeconds=&lt;Seconds&gt;</code><a href="#flag-MaxSolveTimeInSeconds" class="ph-anchor-link" aria-label="Permalink to --MaxSolveTimeInSeconds">#</a></td>
 <td>Solver, RNG and seeds</td>
 <td>Parameter</td>
-<td>Bounds the wall-clock solve time for one table. An expired search reports <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L271" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="271-271" data-ph-code-symbol="PH_I_SOLVE_TIMEOUT_EXPIRED" data-ph-code-kind="macro" title="PH_I_SOLVE_TIMEOUT_EXPIRED · include/PerfectHash/PerfectHashErrors.h:L271 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_I_SOLVE_TIMEOUT_EXPIRED</code></a> and prints <code>t</code>.</td>
+<td>Bounds the wall-clock solve time for one table. An expired search reports <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L271" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="271-271" data-ph-code-symbol="PH_I_SOLVE_TIMEOUT_EXPIRED" data-ph-code-kind="macro" title="PH_I_SOLVE_TIMEOUT_EXPIRED · include/PerfectHash/PerfectHashErrors.h:L271 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_I_SOLVE_TIMEOUT_EXPIRED</code></a> and prints <code>t</code>.</td>
 <td><a href="#sec-flags-solver">Solver and seeds</a></td>
 </tr>
 <tr id="flag-Paranoid" class="odd" data-ph-filter-item="" data-group="Solver" data-surface="cli" data-search="Paranoid TABLE_CREATE_FLAGS">
@@ -4251,7 +4322,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <td><code>--MonitorLowMemory</code><a href="#flag-MonitorLowMemory" class="ph-anchor-link" aria-label="Permalink to --MonitorLowMemory">#</a></td>
 <td>Memory backing</td>
 <td>Flag</td>
-<td>Windows only. Stops the table in progress when the system signals low memory and reports <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/b7b01e950321679591db449814ee737b8c8d9eb6/include/PerfectHash/PerfectHashErrors.h#L244" data-ph-code-blob="151254ed7ce60e47" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="b7b01e95" data-ph-code-lines="244-244" data-ph-code-symbol="PH_I_LOW_MEMORY" data-ph-code-kind="macro" title="PH_I_LOW_MEMORY · include/PerfectHash/PerfectHashErrors.h:L244 (@b7b01e95) · Click to inspect in Code Viewer"><code>PH_I_LOW_MEMORY</code></a> (<code>L</code>).</td>
+<td>Windows only. Stops the table in progress when the system signals low memory and reports <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/8efbc25d9073b0c6356d4b0fd9a4e5271261e124/include/PerfectHash/PerfectHashErrors.h#L244" data-ph-code-blob="56687f7d798b4e7a" data-ph-code-path="include/PerfectHash/PerfectHashErrors.h" data-ph-code-rev="8efbc25d" data-ph-code-lines="244-244" data-ph-code-symbol="PH_I_LOW_MEMORY" data-ph-code-kind="macro" title="PH_I_LOW_MEMORY · include/PerfectHash/PerfectHashErrors.h:L244 (@8efbc25d) · Click to inspect in Code Viewer"><code>PH_I_LOW_MEMORY</code></a> (<code>L</code>).</td>
 <td><a href="#sec-flags-memory">Memory backing</a></td>
 </tr>
 <tr id="flag-RemoveWriteCombineAfterSuccessfulHashKeys" class="even" data-ph-filter-item="" data-group="Memory" data-surface="cli" data-search="RemoveWriteCombineAfterSuccessfulHashKeys TABLE_CREATE_FLAGS">
@@ -4376,7 +4447,7 @@ Table&nbsp;34: Names that the command-line parser does not accept.
 <section id="sec-flags-see-also" class="level2">
 <h2 class="anchored" data-anchor-id="sec-flags-see-also">See also</h2>
 <p>Every <code>HRESULT</code> named on this page has an entry in <a href="../api/errors.html">Status and error codes</a>. The <a href="../reference.html">Quick Reference</a> is a one-page summary of the most used flags, the online flag bits and the public headers, and the <a href="../api/index.html">API overview</a> covers the C, C++, Python, Rust and WebAssembly interfaces.</p>
-<p><a href="../cache-locality.html">Cache Locality</a> gives the measurements behind the ranked search recommendations. The <a href="../dev/index.html">Developer Guide</a> describes the parser, solver and code generators. The command-line help comes from <a href="https://github.com/tpn/perfecthash/blob/main/src/PerfectHash/PerfectHashErrors.mc" class="ph-code-link" data-ph-code-blob="acc93524d8a61519" data-ph-code-path="src/PerfectHash/PerfectHashErrors.mc" data-ph-code-rev="b7b01e95" title="src/PerfectHash/PerfectHashErrors.mc (@b7b01e95) · Click to inspect in Code Viewer"><code>PerfectHashErrors.mc</code></a>.</p>
+<p><a href="../cache-locality.html">Cache Locality</a> gives the measurements behind the ranked search recommendations. The <a href="../dev/index.html">Developer Guide</a> describes the parser, solver and code generators. The command-line help comes from <a href="https://github.com/tpn/perfecthash/blob/main/src/PerfectHash/PerfectHashErrors.mc" class="ph-code-link" data-ph-code-blob="c588f4bb7915befe" data-ph-code-path="src/PerfectHash/PerfectHashErrors.mc" data-ph-code-rev="8efbc25d" title="src/PerfectHash/PerfectHashErrors.mc (@8efbc25d) · Click to inspect in Code Viewer"><code>PerfectHashErrors.mc</code></a>.</p>
 
 
 </section>
