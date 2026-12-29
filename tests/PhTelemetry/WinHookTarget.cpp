@@ -151,6 +151,35 @@ CheckUnwind(
     return false;
 }
 
+//
+// Time first-chance dispatch and C++ unwinding inside the child so the
+// measurement excludes the command pipe. Check every exception payload.
+//
+
+static
+ULONGLONG
+SampleThrows(
+    void
+    )
+{
+    const ULONG Count = 128;
+    LARGE_INTEGER Frequency;
+    LARGE_INTEGER Start;
+    LARGE_INTEGER End;
+    ULONG Index;
+
+    QueryPerformanceFrequency(&Frequency);
+    QueryPerformanceCounter(&Start);
+    for (Index = 0; Index < Count; Index++) {
+        if (!CheckUnwind()) {
+            return 0;
+        }
+    }
+    QueryPerformanceCounter(&End);
+    return (ULONGLONG)(1.0e9 * (End.QuadPart - Start.QuadPart) /
+                       Frequency.QuadPart / Count);
+}
+
 static
 void
 CheckFunctions(
@@ -388,13 +417,19 @@ main(
     )
 {
     std::thread Held;
-#if !PH_A64
+#if PH_A64
+    const BYTE *Landing = (const BYTE *)PhHot;
+    BYTE OriginalLanding[8];
+#else
     PVOID Handler = nullptr;
+    const BYTE *Landing = (const BYTE *)((ULONG_PTR)PhHot - 5);
+    BYTE OriginalLanding[7];
 #endif
     PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY Policy = { 0 };
     char Command[32];
     const char *Reply;
 
+    memcpy(OriginalLanding, Landing, sizeof(OriginalLanding));
     printf("%llx", reinterpret_cast<ULONG_PTR>(GetModuleHandleW(nullptr)));
     ReportFunction((ULONG_PTR)PhRip, (ULONG_PTR)&PhRipEnd);
     ReportFunction((ULONG_PTR)PhBranch, (ULONG_PTR)&PhBranchEnd);
@@ -505,11 +540,6 @@ main(
                 !CheckRegisters(!strcmp(Command, "timed"))) {
                 Reply = "failed";
             }
-        } else if (!strcmp(Command, "landing")) {
-            const ULONG *Code = (const ULONG *)PhHot;
-
-            Reply = Code[0] == 0xd503245f &&
-                    (Code[1] & 0xfc000000) == 0x14000000 ? "patched" : "other";
 #else
         } else if (!strcmp(Command, "adjacent")) {
             printf("%llx 3\n", (ULONG_PTR)&PhAdjacent);
@@ -547,8 +577,26 @@ main(
             Reply = nullptr;
         } else if (!strcmp(Command, "fault")) {
             Reply = PhHandled(nullptr) == 42 ? "handled" : "failed";
+        } else if (!strcmp(Command, "landing")) {
+            if (!memcmp(Landing, OriginalLanding, sizeof(OriginalLanding))) {
+                Reply = "original";
+#if PH_A64
+            } else if (*(const ULONG *)Landing == 0xd503245f &&
+                       (*(const ULONG *)(Landing + 4) & 0xfc000000) ==
+                       0x14000000) {
+#else
+            } else if (Landing[0] == 0xe9 && Landing[5] == 0xeb &&
+                       Landing[6] == 0xf9) {
+#endif
+                Reply = "patched";
+            } else {
+                Reply = "other";
+            }
         } else if (!strcmp(Command, "throw")) {
             Reply = CheckUnwind() ? "caught" : "failed";
+        } else if (!strcmp(Command, "throw-ns")) {
+            printf("%llu\n", SampleThrows());
+            Reply = nullptr;
         } else if (!strcmp(Command, "hold") && !Held.joinable()) {
             InterlockedExchange(&Gate, 0);
             Held = std::thread(Hold);

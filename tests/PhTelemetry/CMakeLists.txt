@@ -5,6 +5,21 @@ if(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Werror=declaration-after-statement)
 endif()
 
+function(ph_add_pdata_test target)
+    add_executable(${target} WinHookPdataTests.c
+        ../../src/PhTelemetry/WinHookPdata.c)
+    target_include_directories(${target} PRIVATE
+        "${PERFECTHASH_ROOT_DIR}/src/PhTelemetry")
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES LABELS fast)
+endfunction()
+ph_add_pdata_test(PhTelemetryWinHookPdataTests)
+if(TARGET PerfectHashHookAgentObjArm64Ec)
+    ph_add_pdata_test(PhTelemetryWinHookPdataTestsEc)
+    target_compile_options(PhTelemetryWinHookPdataTestsEc PRIVATE /arm64EC)
+    target_link_options(PhTelemetryWinHookPdataTestsEc PRIVATE /MACHINE:ARM64EC)
+endif()
+
 add_executable(PhTelemetryWinDisasmTests WinDisasmTests.c)
 target_link_libraries(PhTelemetryWinDisasmTests PRIVATE PerfectHash::PhTelemetry)
 add_test(NAME PhTelemetryWinDisasmTests COMMAND PhTelemetryWinDisasmTests)
