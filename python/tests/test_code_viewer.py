@@ -75,6 +75,28 @@ def test_multi_language_symbol_resolution(repo_code_index: RepoCodeIndex) -> Non
     )
     assert dict_span is not None
     assert dict_span.path == "include/PerfectHash/PhDict.hpp"
+    assert (dict_span.end_line - dict_span.line) <= 6
+
+    # Forward declaration vs implementation in same C file must prefer implementation
+    compat_rec = repo_code_index.get_file_record(
+        "HEAD", "src/PerfectHash/Chm01Compat.c"
+    )
+    assert compat_rec is not None
+    c_l1, c_l2, c_item = repo_code_index.lookup_symbol_at_rev(
+        compat_rec, "GraphCallbackChm01Compat"
+    )
+    assert c_item is not None
+    assert c_item["is_definition"] is True
+    assert c_l1 > 500 and c_l2 >= c_l1
+
+    # Unresolvable explicit historical commit SHA returns None instead of HEAD
+    assert (
+        repo_code_index.get_file_record(
+            "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            "include/PerfectHash/PerfectHash.h",
+        )
+        is None
+    )
 
     # MASM procedure
     asm_proc = repo_code_index.resolve_symbol(
@@ -227,7 +249,9 @@ def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
         assert repo_root_str not in blob_file.read_text(encoding="utf-8")
 
 
-def test_non_git_archive_tree_indexing(tmp_path: Path) -> None:
+def test_non_git_archive_tree_indexing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (tmp_path / "pyproject.toml").write_text("[project]\nname='ph'\n", encoding="utf-8")
     (tmp_path / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
     inc = tmp_path / "include" / "PerfectHash"
@@ -243,8 +267,45 @@ def test_non_git_archive_tree_indexing(tmp_path: Path) -> None:
         "{\n    return (int32_t)Key;\n}\n",
         encoding="utf-8",
     )
+    (src / "Other.c").write_text(
+        "int32_t\nPhOtherLookup(\n    uint32_t Key\n    )\n"
+        "{\n    return (int32_t)Key;\n}\n",
+        encoding="utf-8",
+    )
+
+    # Simulate missing `git` executable (`FileNotFoundError`)
+    import subprocess as _sp
+
+    def _no_git(*_args: object, **_kwargs: object) -> object:
+        raise FileNotFoundError("git not installed")
+
+    monkeypatch.setattr(_sp, "run", _no_git)
+
     idx = RepoCodeIndex(tmp_path)
     sym = idx.resolve_symbol("PhDemoLookup", ("include/PerfectHash/", "src/"))
     assert sym is not None
     assert sym.path == "src/PerfectHash/Demo.c"
     assert sym.decl_path == "include/PerfectHash/Demo.h"
+
+    # Intervening bare `#L1-L4` between two linked files must bind to the FIRST file,
+    # and Markdown GitHub blob links must remain ordinary links.
+    first_url = f"{GITHUB_REPO_URL}/blob/main/include/PerfectHash/Demo.h"
+    later_url = f"{GITHUB_REPO_URL}/blob/main/src/PerfectHash/Other.c"
+    md_url = f"{GITHUB_REPO_URL}/blob/main/README.md"
+    html_doc = (
+        "<html><head></head><body><main>"
+        f'<p><a href="{first_url}">Demo.h</a> then <code>#L1-L4</code> '
+        f'before <a href="{later_url}">Other.c</a> and '
+        f'<a href="{md_url}">README</a>.</p>'
+        "</main></body></html>"
+    )
+    out_html, cnt = annotate_page_html(
+        html_doc, Path("faqs.html"), idx, asset_prefix=""
+    )
+    assert cnt == 3
+    expected_attr = (
+        'data-ph-code-path="include/PerfectHash/Demo.h" '
+        'data-ph-code-rev="main" data-ph-code-lines="1-4"'
+    )
+    assert expected_attr in out_html
+    assert f'<a href="{md_url}">README</a>' in out_html

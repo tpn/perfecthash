@@ -437,7 +437,7 @@ body.ph-cv-open #quarto-margin-sidebar {
   html
     body.ph-cv-open:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
     #quarto-content.page-columns {
-    --ph-cv-size: 46%;
+    --ph-cv-size: var(--ph-cv-user-size, 46%);
     --ph-cv-sticky-top: calc(var(--ph-top-nav-h, 64px) + 0.6rem);
     display: grid !important;
     grid-template-columns:
@@ -558,7 +558,7 @@ body.ph-cv-open #quarto-margin-sidebar {
   html
     body.ph-cv-open:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
     #quarto-content.page-columns {
-    --ph-cv-size: 52%;
+    --ph-cv-size: var(--ph-cv-user-size, 52%);
     --ph-cv-sticky-top: calc(var(--ph-top-nav-h, 62px) + 0.3rem);
     grid-template-columns:
       [screen-start page-start body-start body-content-start]
@@ -574,7 +574,7 @@ body.ph-cv-open #quarto-margin-sidebar {
   html
     body.ph-cv-open.ph-cv-landscape-wide:not(.ph-cv-disabled):not(.ph-cv-off):not(.ph-cv-none)
     #quarto-content.page-columns {
-    --ph-cv-size: 74%;
+    --ph-cv-size: 74% !important;
   }
 
   body.ph-cv-open .ph-cv-pane {
@@ -1013,7 +1013,7 @@ body.ph-cv-open #quarto-margin-sidebar {
 
 .ph-cv-chunk {
   content-visibility: auto;
-  contain-intrinsic-size: auto 486px;
+  contain-intrinsic-size: auto calc(200 * 1.56em);
 }
 
 .ph-cv-chunk.is-focus-chunk {
@@ -1083,7 +1083,7 @@ body.ph-cv-open #quarto-margin-sidebar {
   box-shadow: inset 0 -1px 0 rgba(56, 189, 248, 0.35);
 }
 
-/* Cutler /*++ ... --*/ Banner Lines */
+/* Cutler file and routine banner lines */
 .cv-line.is-banner {
   background: var(--phcv-tok-banner-bg);
 }

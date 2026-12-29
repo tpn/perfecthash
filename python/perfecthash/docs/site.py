@@ -773,14 +773,21 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         text = page.read_text(encoding="utf-8")
         updated = _prepare_guide_html(text, rel_html, site_url)
         rel_posix = rel_html.as_posix()
-        if (
-            _is_guide_page(updated, rel_html)
-            and rel_posix not in _EXCLUDED_CODE_VIEWER_PAGES
-        ):
+        if _is_guide_page(updated, rel_html):
             prefix = "../" * (len(rel_html.parts) - 1)
-            updated, _ = annotate_page_html(
-                updated, rel_html, code_index, asset_prefix=prefix
-            )
+            if rel_posix not in _EXCLUDED_CODE_VIEWER_PAGES:
+                updated, _ = annotate_page_html(
+                    updated, rel_html, code_index, asset_prefix=prefix
+                )
+            elif rel_posix == "blog/index.html":
+                css_tag = (
+                    f'<link rel="stylesheet" '
+                    f'href="{prefix}assets/ph-code-viewer.css" />'
+                )
+                if "ph-code-viewer.css" not in updated:
+                    h_pre, h_sep, h_tail = updated.partition("</head>")
+                    if h_sep:
+                        updated = f"{h_pre}{css_tag}\n{h_sep}{h_tail}"
         if updated != text:
             page.write_text(updated, encoding="utf-8")
 

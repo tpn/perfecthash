@@ -741,7 +741,7 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                                 nm_nested.group(1),
                                 nm_nested.group(2),
                                 j + 1,
-                                min(n, j + 12),
+                                _find_brace_end(lines, j),
                                 cur.strip(),
                             )
                         )
@@ -761,7 +761,7 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                                     "function",
                                     mm.group(1),
                                     j + 1,
-                                    min(n, j + 18),
+                                    _find_brace_end(lines, j),
                                     cur.strip(),
                                 )
                             )
@@ -1396,8 +1396,8 @@ class RepoCodeIndex:
 
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root.resolve()
-        self._rev_cache: dict[str, str] = {}
-        self.head_full = self._git_rev_parse("HEAD")
+        self._rev_cache: dict[str, str | None] = {}
+        self.head_full = self._probe_head_rev()
         self.head_short = self.head_full[:8]
         self._rev_cache.update(
             {
@@ -1416,21 +1416,35 @@ class RepoCodeIndex:
         self._used_blobs: dict[str, FileRecord] = {}
         self._build_head_index()
 
-    def _git_rev_parse(self, rev: str) -> str:
-        cached = self._rev_cache.get(rev)
-        if cached is not None:
-            return cached
-        query = "HEAD" if rev in {"main", "HEAD", ""} else rev
-        res = subprocess.run(
-            ["git", "-C", str(self.repo_root), "rev-parse", f"{query}^{{commit}}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0:
-            resolved = res.stdout.strip()
-        else:
-            resolved = self.head_full if hasattr(self, "head_full") else "main"
+    def _probe_head_rev(self) -> str:
+        try:
+            res = subprocess.run(
+                ["git", "-C", str(self.repo_root), "rev-parse", "HEAD^{commit}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            return "main"
+        return res.stdout.strip() if res.returncode == 0 else "main"
+
+    def _git_rev_parse(self, rev: str) -> str | None:
+        if rev in self._rev_cache:
+            return self._rev_cache[rev]
+        if rev in {"main", "HEAD", ""}:
+            self._rev_cache[rev] = self.head_full
+            return self.head_full
+        try:
+            res = subprocess.run(
+                ["git", "-C", str(self.repo_root), "rev-parse", f"{rev}^{{commit}}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            self._rev_cache[rev] = None
+            return None
+        resolved = res.stdout.strip() if res.returncode == 0 else None
         self._rev_cache[rev] = resolved
         return resolved
 
@@ -1439,17 +1453,24 @@ class RepoCodeIndex:
             disk = self.repo_root / rel_path
             if disk.is_file():
                 return disk.read_text(encoding="utf-8", errors="replace")
-        res = subprocess.run(
-            ["git", "-C", str(self.repo_root), "show", f"{rev_full}:{rel_path}"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
+        try:
+            res = subprocess.run(
+                ["git", "-C", str(self.repo_root), "show", f"{rev_full}:{rel_path}"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+        except FileNotFoundError:
+            return None
         if res.returncode != 0:
             return None
         return res.stdout
+
+    def _is_viewable_github_path(self, rel_path: str) -> bool:
+        p = Path(rel_path)
+        return p.name == "CMakeLists.txt" or p.suffix.lower() in _SOURCE_EXTENSIONS
 
     def _is_indexable_path(self, rel_path: str) -> bool:
         p = Path(rel_path)
@@ -1462,13 +1483,16 @@ class RepoCodeIndex:
         return rel_path.startswith(_SOURCE_PREFIXES)
 
     def _list_repo_files(self) -> list[str]:
-        res = subprocess.run(
-            ["git", "-C", str(self.repo_root), "ls-files"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0:
+        try:
+            res = subprocess.run(
+                ["git", "-C", str(self.repo_root), "ls-files"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            res = None
+        if res is not None and res.returncode == 0:
             return res.stdout.splitlines()
         # Fallback for `git archive` or source-tarball trees without `.git`
         found: list[str] = []
@@ -1577,6 +1601,8 @@ class RepoCodeIndex:
         self, rev: str, rel_path: str, *, mark_used: bool = False
     ) -> FileRecord | None:
         rev_full = self._git_rev_parse(rev)
+        if rev_full is None:
+            return None
         key = (rev_full, rel_path)
         cached = self._file_cache.get(key)
         if cached is not None:
@@ -1585,9 +1611,6 @@ class RepoCodeIndex:
             return cached
 
         text = self._read_git_file(rev_full, rel_path)
-        if text is None and rev_full != self.head_full:
-            rev_full = self.head_full
-            text = self._read_git_file(rev_full, rel_path)
         if text is None:
             return None
 
@@ -1777,38 +1800,61 @@ class RepoCodeIndex:
     def lookup_symbol_at_rev(
         self, rec: FileRecord, name: str
     ) -> tuple[int, int, dict[str, Any] | None]:
-        candidates = {name, name.split(".")[-1], name.split("::")[-1]}
-        for item in rec.outline:
-            item_names = {item["name"], *item.get("aliases", [])}
-            if candidates & item_names:
-                same = [
-                    it
-                    for it in rec.outline
-                    if candidates & {it["name"], *it.get("aliases", [])}
-                ]
-                lo = min(it["line"] for it in same)
-                hi = max(it["end_line"] for it in same)
-                if len(same) > 1 and hi - lo <= 120:
-                    return lo, hi, item
-                return item["line"], item["end_line"], item
-        return 0, 0, None
+        short = name.split("::")[-1].split(".")[-1]
+        exact_matches = [
+            it for it in rec.outline if name in {it["name"], *it.get("aliases", [])}
+        ]
+        matches = exact_matches or [
+            it for it in rec.outline if short in {it["name"], *it.get("aliases", [])}
+        ]
+        if not matches:
+            return 0, 0, None
+        defs = [it for it in matches if it.get("is_definition", True)]
+        chosen = defs if defs else matches
+        primary = chosen[0]
+        if len(chosen) > 1:
+            lo = min(it["line"] for it in chosen)
+            hi = max(it["end_line"] for it in chosen)
+            if hi - lo <= 120:
+                return lo, hi, primary
+        return primary["line"], primary["end_line"], primary
 
     def write_bundles(self, site_out: Path) -> Path:
         out_dir = site_out / "assets" / "code-viewer"
         blobs_dir = out_dir / "blobs"
         blobs_dir.mkdir(parents=True, exist_ok=True)
 
-        used_paths = {rec.path: rec for rec in self._used_blobs.values()}
+        used_by_rev_path: dict[tuple[str, str], FileRecord] = {
+            (rec.rev_full, rec.path): rec for rec in self._used_blobs.values()
+        }
+        used_by_path: dict[str, list[FileRecord]] = {}
+        for rec in sorted(
+            self._used_blobs.values(),
+            key=lambda r: (0 if r.rev_full == self.head_full else 1, r.rev_full),
+        ):
+            used_by_path.setdefault(rec.path, []).append(rec)
+
         symbol_jump: dict[str, dict[str, Any]] = {}
-        for rec in self._used_blobs.values():
+        for rec in sorted(
+            self._used_blobs.values(),
+            key=lambda r: (0 if r.rev_full == self.head_full else 1, r.path),
+        ):
             for item in rec.outline:
                 names = [item["name"], *item.get("aliases", [])]
                 for nm in names:
                     if len(nm) < 4 or nm in NO_AUTOLINK_SYMBOLS:
                         continue
                     prev = symbol_jump.get(nm)
-                    if prev is None or (
-                        item.get("is_definition", True) and not prev.get("is_def", True)
+                    is_def = bool(item.get("is_definition", True))
+                    is_head = rec.rev_full == self.head_full
+                    if (
+                        prev is None
+                        or (is_def and not prev["is_def"])
+                        or (
+                            is_def == prev["is_def"]
+                            and is_head
+                            and not prev.get("is_head", False)
+                        )
                     ):
                         symbol_jump[nm] = {
                             "blob": rec.blob_id,
@@ -1816,7 +1862,8 @@ class RepoCodeIndex:
                             "line": item["line"],
                             "end": item["end_line"],
                             "kind": item["kind"],
-                            "is_def": bool(item.get("is_definition", True)),
+                            "is_def": is_def,
+                            "is_head": is_head,
                         }
 
         for blob_id, rec in sorted(self._used_blobs.items()):
@@ -1829,17 +1876,25 @@ class RepoCodeIndex:
                 for cand in peer_list:
                     if (
                         cand.path != rec.path
-                        and cand.path in used_paths
+                        and cand.path in used_by_path
                         and cand.path not in seen_peer_paths
                     ):
                         seen_peer_paths.add(cand.path)
-                        peer_rec = used_paths[cand.path]
+                        peer_rec = (
+                            used_by_rev_path.get((rec.rev_full, cand.path))
+                            or used_by_path[cand.path][0]
+                        )
+                        p_l1, p_l2, p_item = self.lookup_symbol_at_rev(
+                            peer_rec, item["name"]
+                        )
+                        if p_item is None:
+                            continue
                         peers.append(
                             {
                                 "blob": peer_rec.blob_id,
                                 "path": peer_rec.path,
-                                "line": cand.line,
-                                "end_line": cand.end_line,
+                                "line": p_l1,
+                                "end_line": p_l2,
                                 "label": (
                                     f"Header ({Path(peer_rec.path).name})"
                                     if peer_rec.path.endswith((".h", ".hpp", ".cuh"))
@@ -2051,8 +2106,18 @@ def annotate_page_html(
 
     edits: list[tuple[int, int, str]] = []
     ref_count = 0
-    last_seen_path: str | None = None
-    last_seen_rev: str = default_rev
+    seen_file_refs: list[tuple[int, str, str]] = []
+
+    def _nearest_preceding_file(pos: int) -> tuple[str | None, str]:
+        best_pos = -1
+        best_path: str | None = None
+        best_rev = default_rev
+        for f_pos, f_path, f_rev in seen_file_refs:
+            if best_pos < f_pos < pos:
+                best_pos = f_pos
+                best_path = f_path
+                best_rev = f_rev
+        return best_path, best_rev
 
     # Pass 1: Upgrade existing GitHub blob/tree links to `tpn/perfecthash`
     for m in _ANCHOR_TAG_RE.finditer(main_body):
@@ -2082,14 +2147,15 @@ def annotate_page_html(
                 else index.example_primary.get(repo_path, repo_path)
             )
         )
-        if not resolved_repo_path:
+        if not resolved_repo_path or not index._is_viewable_github_path(
+            resolved_repo_path
+        ):
             continue
         rec = index.get_file_record(rev_str, resolved_repo_path, mark_used=True)
         if rec is None:
             continue
 
-        last_seen_path = rec.path
-        last_seen_rev = rec.rev_full
+        seen_file_refs.append((a_start, rec.path, rec.rev_full))
 
         l1 = int(l1_str) if l1_str else 0
         l2 = int(l2_str) if l2_str else l1
@@ -2143,6 +2209,7 @@ def annotate_page_html(
         sym_kind = ""
 
         # Case A: `[rev:]path/or/File.ext[#L123[-L456]]` or `examples/<slug>`
+        prev_path, prev_rev = _nearest_preceding_file(c_start)
         path_m = _REV_PATH_LINE_RE.match(raw_token)
         if path_m:
             explicit_rev, raw_p, s_l1, s_l2 = path_m.groups()
@@ -2152,20 +2219,23 @@ def annotate_page_html(
                 target_rec = index.get_file_record(
                     use_rev, resolved_path, mark_used=True
                 )
+                if target_rec is None and not explicit_rev and default_rev != "HEAD":
+                    target_rec = index.get_file_record(
+                        "HEAD", resolved_path, mark_used=True
+                    )
                 if target_rec is not None:
                     l1 = int(s_l1) if s_l1 else 0
                     l2 = int(s_l2) if s_l2 else l1
                     sym_kind = "file"
-                    last_seen_path = target_rec.path
-                    last_seen_rev = target_rec.rev_full
+                    seen_file_refs.append(
+                        (c_start, target_rec.path, target_rec.rev_full)
+                    )
 
         # Case B: Bare `#L123-L456` immediately following a file reference
-        if target_rec is None and last_seen_path:
+        if target_rec is None and prev_path:
             lo_m = _LINE_ONLY_REF_RE.match(raw_token)
             if lo_m:
-                target_rec = index.get_file_record(
-                    last_seen_rev, last_seen_path, mark_used=True
-                )
+                target_rec = index.get_file_record(prev_rev, prev_path, mark_used=True)
                 if target_rec is not None:
                     l1 = int(lo_m.group(1))
                     l2 = int(lo_m.group(2)) if lo_m.group(2) else l1
@@ -2173,9 +2243,7 @@ def annotate_page_html(
 
         # Case C: PerfectHash function, struct, union, enum, class, trait, or macro
         if target_rec is None and _IDENT_OR_QUAL_RE.match(raw_token):
-            sym = index.resolve_symbol(
-                raw_token, affinity, preferred_path=last_seen_path
-            )
+            sym = index.resolve_symbol(raw_token, affinity, preferred_path=prev_path)
             if sym is not None:
                 target_rec = index.get_file_record(
                     default_rev, sym.path, mark_used=True
@@ -2240,7 +2308,18 @@ def annotate_page_html(
         edits.append((c_start, c_end, replacement))
         ref_count += 1
 
+    css_tag = (
+        f'<link rel="stylesheet" href="{asset_prefix}assets/ph-code-viewer.css" />'
+    )
+    js_tag = (
+        f'<script src="{asset_prefix}assets/ph-code-viewer.js" '
+        f'data-ph-code-root="{asset_prefix}assets/code-viewer" defer></script>'
+    )
     if not edits:
+        if "ph-code-viewer.css" not in page_html:
+            head_pre, sep, tail = page_html.partition("</head>")
+            if sep:
+                return f"{head_pre}{css_tag}\n{sep}{tail}", 0
         return page_html, 0
 
     edits.sort(key=lambda e: e[0], reverse=True)
@@ -2250,13 +2329,6 @@ def annotate_page_html(
 
     assembled = page_html[: main_open.end()] + patched_main + page_html[main_close_idx:]
 
-    css_tag = (
-        f'<link rel="stylesheet" href="{asset_prefix}assets/ph-code-viewer.css" />'
-    )
-    js_tag = (
-        f'<script src="{asset_prefix}assets/ph-code-viewer.js" '
-        f'data-ph-code-root="{asset_prefix}assets/code-viewer" defer></script>'
-    )
     if "ph-code-viewer.js" not in assembled:
         head_pre, sep, tail = assembled.partition("</head>")
         if sep:

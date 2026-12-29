@@ -490,6 +490,9 @@
 
     const blobCache = new Map();
     const renderedHighlightCache = new Map();
+    let highlightCacheHasSymbols = false;
+    let activeLineEls = [];
+    let focusedRowEls = [];
     let manifest = null;
     let manifestPromise = null;
 
@@ -497,12 +500,21 @@
       if (manifest) return Promise.resolve(manifest);
       if (!manifestPromise) {
         manifestPromise = fetch(new URL("manifest.json", rootUrl).toString())
-          .then((r) => (r.ok ? r.json() : null))
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+          })
           .then((data) => {
             manifest = data;
+            if (!highlightCacheHasSymbols && renderedHighlightCache.size > 0) {
+              renderedHighlightCache.clear();
+            }
             return data;
           })
-          .catch(() => null);
+          .catch(() => {
+            manifestPromise = null;
+            return null;
+          });
       }
       return manifestPromise;
     }
@@ -848,12 +860,19 @@
     els.toastClose.addEventListener("click", () => {
       toast.hidden = true;
       clearTimeout(toastTimer);
+      state.pendingPortraitTarget = null;
+      setActiveProseLink(null);
     });
 
     function syncUrlState() {
       const url = new URL(window.location.href);
       if (state.open && state.activePath) {
         url.searchParams.set("code", state.activePath);
+        if (state.activeBlobId) {
+          url.searchParams.set("blob", state.activeBlobId);
+        } else {
+          url.searchParams.delete("blob");
+        }
         if (state.focusStart > 0) {
           const range =
             state.focusEnd > state.focusStart
@@ -870,6 +889,7 @@
         }
       } else {
         url.searchParams.delete("code");
+        url.searchParams.delete("blob");
         url.searchParams.delete("lines");
         url.searchParams.delete("symbol");
       }
@@ -886,7 +906,10 @@
     function setViewerWidth(pct, persistUrl = true) {
       const clamped = Math.max(30, Math.min(68, Number(pct) || 46));
       state.widthPct = clamped;
-      quartoContent.style.setProperty("--ph-cv-size", `${clamped.toFixed(1)}%`);
+      quartoContent.style.setProperty(
+        "--ph-cv-user-size",
+        `${clamped.toFixed(1)}%`
+      );
       if (persistUrl) syncUrlState();
     }
 
@@ -915,6 +938,7 @@
       state.open = open;
       document.body.classList.toggle("ph-cv-open", open);
       if (!open) {
+        state.openReqSeq += 1;
         setActiveProseLink(null);
         closeDrawer();
       }
@@ -951,9 +975,11 @@
     }
 
     function openDirectoryView() {
+      const dirSeq = ++state.openReqSeq;
       setViewerOpen(true, null);
       state.activeBlobId = "";
       state.activePath = "";
+      state.activeRev = "";
       state.focusStart = 0;
       state.focusEnd = 0;
       state.activeSymbol = "";
@@ -969,8 +995,10 @@
       els.findbar.hidden = true;
       els.scroll.hidden = true;
       els.directory.hidden = false;
+      els.ghOpen.href = "https://github.com/tpn/perfecthash";
 
       loadManifest().then((mf) => {
+        if (dirSeq !== state.openReqSeq) return;
         const metaByBlob = new Map();
         for (const f of (mf && mf.files) || []) {
           metaByBlob.set(f.blob_id, f);
@@ -1024,14 +1052,21 @@
       const outline = blobData.outline || [];
       if (symbolName) {
         const shortName = symbolName.split("::").pop().split(".").pop();
-        const exact = outline.find(
+        const matches = outline.filter(
           (it) =>
             it.name === symbolName ||
             (it.aliases && it.aliases.includes(symbolName)) ||
             it.name === shortName ||
             (it.aliases && it.aliases.includes(shortName))
         );
-        if (exact) return exact;
+        if (matches.length === 1) return matches[0];
+        if (matches.length > 1) {
+          const byLine =
+            sLine > 0 &&
+            matches.find((it) => it.line <= sLine && it.end_line >= sLine);
+          if (byLine) return byLine;
+          return matches.find((it) => it.is_definition !== false) || matches[0];
+        }
       }
       if (sLine > 0) {
         // Find narrowest enclosing symbol definition
@@ -1057,7 +1092,12 @@
     }
 
     async function openTarget(target, opts = {}) {
-      const { pushHistory = true, anchorEl = null } = opts;
+      const {
+        pushHistory = true,
+        anchorEl = null,
+        scrollIntoView = true,
+        preserveShiftAnchor = false,
+      } = opts;
       if (!target || !target.blobId) return;
 
       if (isPortraitMobile()) {
@@ -1074,13 +1114,36 @@
         blobData = await loadBlob(target.blobId);
       } catch (_err) {
         if (reqId !== state.openReqSeq) return;
+        const fallbackGh =
+          target.ghHref ||
+          (target.path
+            ? `https://github.com/tpn/perfecthash/blob/${
+                target.rev || "main"
+              }/${target.path}`
+            : "https://github.com/tpn/perfecthash");
+        state.activeBlobId = "";
+        state.activePath = "";
+        state.activeRev = "";
+        state.focusStart = 0;
+        state.focusEnd = 0;
+        state.activeSymbol = "";
         els.badge.textContent = "Load Error";
+        els.rev.textContent = "";
+        els.stats.textContent = "";
         els.breadcrumb.textContent = target.path || "Unavailable source bundle";
+        els.linesPill.hidden = true;
+        els.symbolsBtn.hidden = true;
+        els.findToggle.hidden = true;
+        els.wrapToggle.hidden = true;
+        els.symCard.hidden = true;
+        els.findbar.hidden = true;
+        els.ghOpen.href = fallbackGh;
         els.directory.hidden = false;
         els.scroll.hidden = true;
         els.directory.innerHTML = `<p class="ph-cv-dir-sub">Unable to load static code bundle. You can still inspect <a href="${escapeHtml(
-          target.ghHref || "https://github.com/tpn/perfecthash"
+          fallbackGh
         )}" target="_blank" rel="noopener noreferrer">this file on GitHub ↗</a>.</p>`;
+        syncUrlState();
         return;
       }
       if (!blobData || reqId !== state.openReqSeq) return;
@@ -1100,7 +1163,9 @@
       state.focusStart = sLine;
       state.focusEnd = eLine;
       state.activeSymbol = target.symbol || "";
-      state.lastClickedLine = sLine;
+      if (!preserveShiftAnchor) {
+        state.lastClickedLine = sLine;
+      }
 
       if (pushHistory) {
         const snap = {
@@ -1171,12 +1236,12 @@
       renderSymbolCard(blobData, matchedSym, sLine, eLine);
 
       // Render or update code lines
-      renderCodeDom(blobData, sLine, eLine, isSameBlob);
+      renderCodeDom(blobData, sLine, eLine, isSameBlob, scrollIntoView);
 
       if (state.drawerMode === "symbols") {
         renderDrawerList();
       }
-      if (state.findOpen && state.findQuery) {
+      if (state.findOpen && state.findQuery && !isSameBlob) {
         runInFileFind(state.findQuery, false);
       }
 
@@ -1288,6 +1353,9 @@
         selfDefLines.add(it.line + 2);
       }
       const knownSymbols = (manifest && manifest.symbols) || null;
+      if (knownSymbols) {
+        highlightCacheHasSymbols = true;
+      }
       const lines = highlightSourceLines(
         blobData.content || "",
         blobData.language,
@@ -1298,7 +1366,42 @@
       return lines;
     }
 
-    function renderCodeDom(blobData, sLine, eLine, reuseDom) {
+    function applyFocusRows(sLine, eLine) {
+      for (const row of focusedRowEls) {
+        row.classList.remove("is-focused", "is-focus-first", "is-focus-last");
+      }
+      focusedRowEls = [];
+      els.table
+        .querySelectorAll(".ph-cv-chunk.is-focus-chunk")
+        .forEach((ch) => ch.classList.remove("is-focus-chunk"));
+
+      if (sLine <= 0) return;
+      els.table.querySelectorAll(".ph-cv-chunk").forEach((ch) => {
+        const cs = Number(ch.getAttribute("data-chunk-start"));
+        const ce = Number(ch.getAttribute("data-chunk-end"));
+        if (ce >= Math.max(1, sLine - 60) && cs <= eLine + 60) {
+          ch.classList.add("is-focus-chunk");
+        }
+      });
+      const hi = Math.min(activeLineEls.length - 1, eLine);
+      for (let ln = Math.max(1, sLine); ln <= hi; ln++) {
+        const row = activeLineEls[ln];
+        if (row) {
+          row.classList.add("is-focused");
+          if (ln === sLine) row.classList.add("is-focus-first");
+          if (ln === eLine) row.classList.add("is-focus-last");
+          focusedRowEls.push(row);
+        }
+      }
+    }
+
+    function renderCodeDom(
+      blobData,
+      sLine,
+      eLine,
+      reuseDom,
+      scrollIntoView = true
+    ) {
       const lines = getHighlightedLines(blobData);
       const total = lines.length;
 
@@ -1317,14 +1420,8 @@
           for (let i = start; i < end; i++) {
             const ln = i + 1;
             const info = lines[i];
-            const isFoc = sLine > 0 && ln >= sLine && ln <= eLine;
             let cls = "cv-line";
             if (info.banner) cls += " is-banner";
-            if (isFoc) {
-              cls += " is-focused";
-              if (ln === sLine) cls += " is-focus-first";
-              if (ln === eLine) cls += " is-focus-last";
-            }
             rows += `<div class="${cls}" data-ln="${ln}"><span class="cv-ln" data-ln-click="${ln}">${ln}</span><span class="cv-src">${
               info.html || ""
             }</span></div>`;
@@ -1337,64 +1434,27 @@
         }
         els.table.innerHTML = chunksHtml.join("");
         els.table.dataset.blobId = blobData.blob_id;
-      } else {
-        // Fast highlight update without rebuilding 6,700 lines of HTML
-        els.table
-          .querySelectorAll(".cv-line.is-focused")
-          .forEach((row) =>
-            row.classList.remove("is-focused", "is-focus-first", "is-focus-last")
-          );
-        els.table
-          .querySelectorAll(".ph-cv-chunk.is-focus-chunk")
-          .forEach((ch) => ch.classList.remove("is-focus-chunk"));
-
-        if (sLine > 0) {
-          els.table.querySelectorAll(".ph-cv-chunk").forEach((ch) => {
-            const cs = Number(ch.getAttribute("data-chunk-start"));
-            const ce = Number(ch.getAttribute("data-chunk-end"));
-            if (ce >= Math.max(1, sLine - 60) && cs <= eLine + 60) {
-              ch.classList.add("is-focus-chunk");
-            }
-          });
-          for (let ln = sLine; ln <= eLine; ln++) {
-            const row = els.table.querySelector(`.cv-line[data-ln="${ln}"]`);
-            if (row) {
-              row.classList.add("is-focused");
-              if (ln === sLine) row.classList.add("is-focus-first");
-              if (ln === eLine) row.classList.add("is-focus-last");
-            }
-          }
-        }
+        activeLineEls = new Array(total + 1);
+        focusedRowEls = [];
+        els.table.querySelectorAll(".cv-line").forEach((row, idx) => {
+          activeLineEls[idx + 1] = row;
+        });
       }
+      applyFocusRows(sLine, eLine);
+
+      if (!scrollIntoView) return;
 
       // Scroll focused range smoothly into upper-quarter sweet spot
       requestAnimationFrame(() => {
         if (sLine > 0) {
-          const targetRow = els.table.querySelector(
-            `.cv-line[data-ln="${sLine}"]`
-          );
+          const targetRow = activeLineEls[sLine];
           if (targetRow) {
-            // Ensure preceding chunks up to sLine are measured accurately by using uniform line height
-            const lineH = targetRow.getBoundingClientRect().height || 19.6;
-            const desiredTop = Math.max(
+            targetRow.scrollIntoView({ block: "start", behavior: "instant" });
+            els.scroll.scrollTop = Math.max(
               0,
-              (sLine - 1) * lineH - els.scroll.clientHeight * 0.16
+              els.scroll.scrollTop - Math.min(72, els.scroll.clientHeight * 0.16)
             );
-            els.scroll.scrollTop = desiredTop;
             els.scroll.scrollLeft = 0;
-            // Refine once targetRow lays out
-            requestAnimationFrame(() => {
-              const scrollRect = els.scroll.getBoundingClientRect();
-              const rowRect = targetRow.getBoundingClientRect();
-              const offsetInView = rowRect.top - scrollRect.top;
-              if (
-                offsetInView < 16 ||
-                offsetInView > els.scroll.clientHeight * 0.45
-              ) {
-                els.scroll.scrollTop +=
-                  offsetInView - Math.min(72, els.scroll.clientHeight * 0.16);
-              }
-            });
           }
         } else if (!reuseDom) {
           els.scroll.scrollTop = 0;
@@ -1427,7 +1487,11 @@
             endLine: nextEnd,
             symbol: "",
           },
-          { pushHistory: false }
+          {
+            pushHistory: false,
+            scrollIntoView: false,
+            preserveShiftAnchor: true,
+          }
         );
         return;
       }
@@ -1464,11 +1528,7 @@
       els.linesPill.hidden = true;
       els.ghOpen.href = blobData.github_url;
       renderSymbolCard(blobData, null, 0, 0);
-      els.table
-        .querySelectorAll(".cv-line.is-focused")
-        .forEach((row) =>
-          row.classList.remove("is-focused", "is-focus-first", "is-focus-last")
-        );
+      applyFocusRows(0, 0);
       syncUrlState();
     });
 
@@ -1747,41 +1807,77 @@
       const qLow = query.toLowerCase();
       const rawLines = blobData.content.replace(/\r\n/g, "\n").split("\n");
 
-      const matchingLineNums = [];
-      for (let i = 0; i < rawLines.length; i++) {
-        if (rawLines[i].toLowerCase().includes(qLow)) {
-          matchingLineNums.push(i + 1);
-          if (matchingLineNums.length >= 250) break;
-        }
-      }
-      if (!matchingLineNums.length) return;
-
       const hits = [];
-      for (const ln of matchingLineNums) {
-        const srcEl = els.table.querySelector(`.cv-line[data-ln="${ln}"] .cv-src`);
+      for (let i = 0; i < rawLines.length && hits.length < 300; i++) {
+        const lineLow = rawLines[i].toLowerCase();
+        let searchFrom = 0;
+        const ranges = [];
+        while (searchFrom <= lineLow.length - qLow.length) {
+          const foundAt = lineLow.indexOf(qLow, searchFrom);
+          if (foundAt === -1) break;
+          ranges.push([foundAt, foundAt + query.length]);
+          searchFrom = foundAt + Math.max(1, query.length);
+          if (hits.length + ranges.length >= 300) break;
+        }
+        if (!ranges.length) continue;
+
+        const ln = i + 1;
+        const rowEl = activeLineEls[ln];
+        const srcEl = rowEl ? rowEl.querySelector(".cv-src") : null;
         if (!srcEl) continue;
+
         const walker = document.createTreeWalker(srcEl, NodeFilter.SHOW_TEXT);
-        const textNodes = [];
-        while (walker.nextNode()) textNodes.push(walker.currentNode);
-        for (const tn of textNodes) {
-          const val = tn.nodeValue;
-          const idx = val.toLowerCase().indexOf(qLow);
-          if (idx === -1) continue;
-          const before = val.slice(0, idx);
-          const mid = val.slice(idx, idx + query.length);
-          const after = val.slice(idx + query.length);
-          const mark = document.createElement("mark");
-          mark.className = "cv-find-hit";
-          mark.textContent = mid;
-          mark.dataset.hitLine = String(ln);
+        const segs = [];
+        let cursor = 0;
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const len = node.nodeValue.length;
+          if (len > 0) {
+            segs.push({ node, start: cursor, end: cursor + len });
+            cursor += len;
+          }
+        }
+
+        const hitGroups = ranges.map(() => []);
+        // Process text nodes in reverse so splitting never shifts earlier nodes
+        for (let sIdx = segs.length - 1; sIdx >= 0; sIdx--) {
+          const seg = segs[sIdx];
+          const overlaps = [];
+          for (let rIdx = 0; rIdx < ranges.length; rIdx++) {
+            const [rs, re] = ranges[rIdx];
+            if (re > seg.start && rs < seg.end) {
+              overlaps.push([
+                Math.max(0, rs - seg.start),
+                Math.min(seg.end - seg.start, re - seg.start),
+                rIdx,
+              ]);
+            }
+          }
+          if (!overlaps.length) continue;
+          const val = seg.node.nodeValue;
           const frag = document.createDocumentFragment();
-          if (before) frag.appendChild(document.createTextNode(before));
-          frag.appendChild(mark);
-          if (after) frag.appendChild(document.createTextNode(after));
-          tn.parentNode.replaceChild(frag, tn);
-          hits.push(mark);
+          let pos = 0;
+          for (const [os, oe, rIdx] of overlaps) {
+            if (os > pos) {
+              frag.appendChild(document.createTextNode(val.slice(pos, os)));
+            }
+            const mark = document.createElement("mark");
+            mark.className = "cv-find-hit";
+            mark.textContent = val.slice(os, oe);
+            frag.appendChild(mark);
+            hitGroups[rIdx].unshift(mark);
+            pos = oe;
+          }
+          if (pos < val.length) {
+            frag.appendChild(document.createTextNode(val.slice(pos)));
+          }
+          seg.node.parentNode.replaceChild(frag, seg.node);
+        }
+        for (const group of hitGroups) {
+          if (group.length) hits.push(group);
         }
       }
+      if (!hits.length) return;
       state.findMatches = hits;
       state.findIndex = 0;
       stepFindMatch(0, scrollToActive);
@@ -1793,15 +1889,19 @@
         els.findCount.textContent = "0 / 0";
         return;
       }
-      hits[state.findIndex]?.classList.remove("is-current-hit");
+      for (const mk of hits[state.findIndex] || []) {
+        mk.classList.remove("is-current-hit");
+      }
       state.findIndex = (state.findIndex + delta + hits.length) % hits.length;
-      const active = hits[state.findIndex];
-      active.classList.add("is-current-hit");
+      const activeGroup = hits[state.findIndex];
+      for (const mk of activeGroup) {
+        mk.classList.add("is-current-hit");
+      }
       els.findCount.textContent = `${state.findIndex + 1} / ${hits.length}`;
-      if (doScroll) {
-        const ch = active.closest(".ph-cv-chunk");
+      if (doScroll && activeGroup[0]) {
+        const ch = activeGroup[0].closest(".ph-cv-chunk");
         if (ch) ch.classList.add("is-focus-chunk");
-        active.scrollIntoView({ block: "center" });
+        activeGroup[0].scrollIntoView({ block: "center" });
       }
     }
 
@@ -1959,7 +2059,9 @@
         !ev.ctrlKey &&
         !ev.metaKey &&
         !ev.altKey &&
-        state.activeBlobId
+        state.activeBlobId &&
+        !els.scroll.hidden &&
+        pane.contains(document.activeElement)
       ) {
         const tag = (document.activeElement && document.activeElement.tagName) || "";
         const editable =
@@ -2028,16 +2130,17 @@
       syncFabVisibility();
     });
 
-    // Restore initial URL state (`?code=...&lines=...&symbol=...&cvWidth=...`)
+    // Restore initial URL state (`?blob=...&code=...&lines=...&symbol=...&cvWidth=...`)
     const initParams = new URLSearchParams(window.location.search);
     const initW = Number(initParams.get("cvWidth"));
     if (initW && Number.isFinite(initW)) {
       setViewerWidth(initW, false);
     }
-    const initCode = initParams.get("code");
+    const initBlob = initParams.get("blob") || "";
+    const initCode = initParams.get("code") || "";
     const initSym = initParams.get("symbol") || "";
     const initLines = initParams.get("lines") || "";
-    if (initCode || initSym) {
+    if (initBlob || initCode || initSym) {
       let l1 = 0;
       let l2 = 0;
       if (initLines) {
@@ -2045,22 +2148,21 @@
         l1 = Number(lp[0]) || 0;
         l2 = Number(lp[1] || lp[0]) || l1;
       }
-      const matchingLink = codeLinks.find(
-        (a) =>
-          (initCode && a.getAttribute("data-ph-code-path") === initCode) ||
-          (initSym && a.getAttribute("data-ph-code-symbol") === initSym)
-      );
-      if (matchingLink) {
-        const t = parseLinkTarget(matchingLink);
-        if (l1 > 0) {
-          t.startLine = l1;
-          t.endLine = l2;
-        }
-        if (initSym) t.symbol = initSym;
-        openTarget(t, { pushHistory: true });
+      if (initBlob) {
+        openTarget(
+          {
+            blobId: initBlob,
+            path: initCode,
+            startLine: l1,
+            endLine: l2,
+            symbol: initSym,
+          },
+          { pushHistory: true }
+        );
       } else {
+        const bootSeq = state.openReqSeq;
         loadManifest().then((mf) => {
-          if (!mf) return;
+          if (!mf || bootSeq !== state.openReqSeq) return;
           if (initCode) {
             const f = (mf.files || []).find((it) => it.path === initCode);
             if (f) {
