@@ -115,6 +115,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
@@ -553,6 +582,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-api-link64-retry" id="toc-sec-api-link64-retry" class="nav-link" data-scroll-target="#sec-api-link64-retry">Reuse the first bank</a></li>
   </ul></li>
   <li><a href="#sec-api-cu-locality" id="toc-sec-api-cu-locality" class="nav-link" data-scroll-target="#sec-api-cu-locality">Place the buffers</a></li>
+  <li><a href="#sec-api-algebraic-cuda" id="toc-sec-api-algebraic-cuda" class="nav-link" data-scroll-target="#sec-api-algebraic-cuda">Build and query an algebraic table</a></li>
+  <li><a href="#sec-api-pilot-policy" id="toc-sec-api-pilot-policy" class="nav-link" data-scroll-target="#sec-api-pilot-policy">Keep CompactPilot data in L2</a></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -698,6 +729,55 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>A missing driver facility can return <code>PH_E_NOT_IMPLEMENTED</code>. Use ordinary allocation or a full-device stream in that case. The helpers leave context selection to the caller.</p>
+</section>
+<section id="sec-api-algebraic-cuda" class="level2">
+<h2 class="anchored" data-anchor-id="sec-api-algebraic-cuda">Build and query an algebraic table</h2>
+<p>Include <code>&lt;PerfectHash/PerfectHashAlgebraicCuda.h&gt;</code> and link <code>PerfectHash::PerfectHashCuda</code> for device operations. Also link <code>PerfectHash::PerfectHashAlgebraic</code> for the host builder, <code>PhAlgebraicVerify</code> and the host batch lookups. When using the Visual Studio projects directly, compile <code>src/PerfectHashAlgebraic/Algebraic.c</code> into the host application for those calls.</p>
+<p>Zero a <code>PH_ALGEBRAIC_CUDA_BUILD</code>. Fill its <code>Build</code> member as for the <a href="../api/c-core.html#sec-api-algebraic-build">host builder</a>. Set <code>Build.SizeOfStruct</code> to the size of the inner descriptor. Call <code>PhCudaAlgebraicBuild</code> once with a null table to size it and again with the allocated table. Check both results for <code>PhAlgebraicSuccess</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>DevicePointers</code></td>
+<td>Zero for host keys and table, one for device keys and table. Do not mix address spaces.</td>
+</tr>
+<tr class="even">
+<td><code>Stream</code></td>
+<td>An optional stream on the current device. Construction synchronizes it. Stream capture is unsupported.</td>
+</tr>
+<tr class="odd">
+<td><code>LocalityDomainPlusOne</code></td>
+<td>Zero uses the whole device. To request domain <span class="math inline">\(d\)</span>, pass <span class="math inline">\(d+1\)</span>, host buffers and a null stream. The builder must place both the stream and its allocation in that domain or fail.</td>
+</tr>
+<tr class="even">
+<td><code>Workspace</code></td>
+<td>Optional reusable scratch from <code>PhCudaAlgebraicCreateWorkspace</code>. The first build fixes its device and domain. Use it for one build at a time and call <code>PhCudaAlgebraicDestroyWorkspace</code> on that device.</td>
+</tr>
+<tr class="odd">
+<td><code>Stages</code></td>
+<td>Optional <code>PH_ALGEBRAIC_CUDA_STAGES</code> output. It accumulates initialization, insertion, peeling, assignment, verification and transfer times in milliseconds across attempts. Each measurement adds a synchronization.</td>
+</tr>
+</tbody>
+</table>
+<p>For lookup, pass a view of the <strong>device</strong> table to <code>PhCudaRot31Lookup</code> or <code>PhCudaTwoEq64Lookup</code>. Supply device keys, their width in bytes, a count up to <code>UINT32_MAX</code>, a separate device output array of 32-bit indexes and an optional stream. Align each array to its element width. These calls return after launch. Keep the buffers alive and check stream completion before using the results. A custom kernel can call <code>PhRot31Index</code> or <code>PhTwoEq64Index</code> directly.</p>
+</section>
+<section id="sec-api-pilot-policy" class="level2">
+<h2 class="anchored" data-anchor-id="sec-api-pilot-policy">Keep CompactPilot data in L2</h2>
+<p>In a CUDA C++17 translation unit with CUDA 11 or later, include <code>&lt;PerfectHash/PerfectHashCudaDeviceView.cuh&gt;</code>. Use <code>perfecthash::cuda::LaunchPilot</code> with a <code>static_mphf_ref</code> built for <code>staging::none</code>. Supply aligned, disjoint device arrays for known keys and 32-bit outputs, a positive query count and a dedicated non-default stream outside graph capture. The count can differ from the table size. By default the result is a slot. Pass a device array of one row ID per slot as <code>SlotToRowId</code> to gather row IDs instead.</p>
+<ul>
+<li><code>pilot_policy::normal</code> uses ordinary loads.</li>
+<li><code>pilot_policy::persist_keys</code> streams the input keys and reserves an L2 window for the pilot bytes. Serialize this policy with other users of the context’s cache reservation. If it returns <code>cudaErrorNotSupported</code>, retry with <code>normal</code>.</li>
+</ul>
+<p>The call synchronizes the stream and restores the previous stream window and context reservation. Check the returned <code>cudaError_t</code>, including restoration failures. <code>PilotWindowBudget</code> bounds the window by the pilot size, device limits and the requested fraction of L2. Zero selects the largest allowed fraction. Multiple locality domains limit the window to half of L2. See <a href="../dev/cuda-internals.html#sec-cuda-pilot-persist">the cache policy</a> for the access pattern.</p>
 
 
 </section>

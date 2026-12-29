@@ -80,6 +80,35 @@ ul.task-list li input[type="checkbox"] {
 <script src="../assets/ph-url-state.js" defer=""></script>
 <script src="../assets/ph-image-lightbox.js" defer=""></script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
@@ -513,6 +542,11 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#sec-api-c-core" id="toc-sec-api-c-core" class="nav-link active" data-scroll-target="#sec-api-c-core">Choosing a graph solver in C</a>
   <ul class="collapse">
   <li><a href="#sec-api-c-core-banks" id="toc-sec-api-c-core-banks" class="nav-link" data-scroll-target="#sec-api-c-core-banks">Selecting a bank layout</a></li>
+  <li><a href="#sec-api-algebraic" id="toc-sec-api-algebraic" class="nav-link" data-scroll-target="#sec-api-algebraic">Order-preserving algebraic tables</a>
+  <ul class="collapse">
+  <li><a href="#sec-api-algebraic-build" id="toc-sec-api-algebraic-build" class="nav-link" data-scroll-target="#sec-api-algebraic-build">Build and verify</a></li>
+  <li><a href="#sec-api-algebraic-view" id="toc-sec-api-algebraic-view" class="nav-link" data-scroll-target="#sec-api-algebraic-view">Query a completed table</a></li>
+  </ul></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -563,8 +597,101 @@ ul.task-list li input[type="checkbox"] {
 <p>For a first-winner search, Chm02 normally tries two independent draws before it considers reusing a bank. Each subsequent draw still consumes one attempt. Save the winning seed words and both bank sizes to replay the winner. An attempt number alone cannot reconstruct a reused bank. Explicit seeds, raw draws, weighted masks, ranked searches and sharded searches keep their own schedules.</p>
 <p>A <code>TableCreateParameterKeysSubsetId</code> value in <code>PERFECT_HASH_TABLE_CREATE_PARAMETERS</code> supplies hot key <strong>values</strong> as an array of 32-bit words. Keep the array valid throughout creation. In a two-bank Link64 solve, each tree containing a requested first-bank vertex gives the smallest such vertex value zero. On the first eligible <code>MultiplyShiftRX</code> draw the solver also tries a monotone first multiplier. It retains the normal multiplier when the ordered keys would crowd too few buckets. Both choices preserve the stored hash function and member ordinals. A profiled assignment can have different bytes from an unprofiled one.</p>
 <p>For an unprofiled file-backed solve, Link64 chooses the same zero as Chm01 graph implementation 3. Compare the assigned payload with matching keys, layout, width, vertex counts and seeds. The metadata includes solver-specific timing. Ranked Link64 searches use the same roots with or without file output. An in-memory first-winner solve can use a different free root. <a href="../dev/cuda-internals.html#sec-cuda-link64">CUDA internals</a> explains the selection and fallback paths.</p>
+</section>
+<section id="sec-api-algebraic" class="level2">
+<h2 class="anchored" data-anchor-id="sec-api-algebraic">Order-preserving algebraic tables</h2>
+<p>Include <code>&lt;PerfectHash/PerfectHashAlgebraic.h&gt;</code> and link <code>PerfectHash::PerfectHashAlgebraic</code>. This static library works on a CPU-only installation. The family ID in <code>PH_ALGEBRAIC_BUILD</code> selects the solver. These builders return a table in memory. They do not write a Chm table file.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 21%">
+<col style="width: 28%">
+<col style="width: 28%">
+<col style="width: 21%">
+</colgroup>
+<thead>
+<tr class="header">
+<th><code>PH_ALGEBRAIC_FAMILY</code></th>
+<th style="text-align: right;"><code>CellsPerKey</code></th>
+<th style="text-align: right;">Approximate bits per key</th>
+<th>Table element</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PhAlgebraicFamilyRot31</code></td>
+<td style="text-align: right;">2.10</td>
+<td style="text-align: right;">67.2</td>
+<td>One 32-bit residue</td>
+</tr>
+<tr class="even">
+<td><code>PhAlgebraicFamilyTwoEq64</code></td>
+<td style="text-align: right;">1.40</td>
+<td style="text-align: right;">44.8</td>
+<td>Two residues in one 64-bit bucket</td>
+</tr>
+<tr class="odd">
+<td><code>PhAlgebraicFamilyTwoEq64</code> with <code>PH_ALGEBRAIC_TWOEQ64_COMPACT_CELLS_PER_KEY</code></td>
+<td style="text-align: right;">1.25</td>
+<td style="text-align: right;">40.0</td>
+<td>The same bucket with fewer buckets per bank</td>
+</tr>
+</tbody>
+</table>
+<p>Each cell costs 32 bits. The builder rounds up to equal banks with at least four elements each. Use <code>TableSizeInBytes</code> for the exact allocation. Smaller tables can take more attempts.</p>
+<section id="sec-api-algebraic-build" class="level3">
+<h3 class="anchored" data-anchor-id="sec-api-algebraic-build">Build and verify</h3>
+<ol type="1">
+<li>Zero the descriptor. Set <code>SizeOfStruct</code>, <code>Family</code>, <code>Keys</code>, <code>NumberOfKeys</code> and <code>KeySizeInBytes</code>. Supply at least one distinct key, with all keys aligned to their width of four or eight bytes. Keep the input in the order you want to retrieve.</li>
+<li>Call <code>PhAlgebraicGetGeometry</code> or call <code>PhAlgebraicBuild</code> with <code>Table</code> set to null. Check for <code>PhAlgebraicSuccess</code>. The builder fills <code>Size1</code>, <code>Size2</code>, <code>TableSizeInBytes</code> and the defaults. A zero <code>CellsPerKey</code> selects the family default. An explicit ratio must fall between 0.25 and 64 inclusive. Both TwoEq64 layouts default to 16 slope bits and accept 1 through 16.</li>
+<li>Set <code>Table</code> to a separate eight-byte-aligned buffer with the reported capacity. Set <code>PH_ALGEBRAIC_BUILD_FLAG_VERIFY</code> in <code>Flags</code> to check all ordinals during construction. Call <code>PhAlgebraicBuild</code> again. It returns a <code>PH_ALGEBRAIC_STATUS</code> synchronously. The caller owns both buffers.</li>
+<li>After success, save the winning <code>Seed</code>, family, key count, key width, <code>CellsPerKey</code>, bank sizes and slope width with the table. <code>PhAlgebraicVerify</code> checks an existing descriptor against the input. The <a href="../api/c-cuda.html#sec-api-algebraic-cuda">CUDA builder</a> uses the same layout.</li>
+</ol>
+<p><code>PhAlgebraicSeedForAttempt</code> derives each seed from <code>BaseSeed</code> and a zero-based attempt number. A zero <code>MaxAttempts</code> permits 64 tries. <code>Attempts</code> includes the winning try. <code>FailedAttempts</code>, <code>Waves</code> and <code>PinnedCycles</code> describe the work. The last counter records Rot31 components whose cycles fixed a value.</p>
+<p>Discard the result on any failure. <code>PhAlgebraicInvalidArgument</code> covers invalid sizes, alignment, flags and capacity. <code>PhAlgebraicOutOfMemory</code> indicates allocation failure. On exhaustion the builder checks for repeated keys and distinguishes <code>PhAlgebraicDuplicateKeys</code> from <code>PhAlgebraicNoSolution</code>. Use <code>PhAlgebraicCheckDistinctKeys</code> for an earlier check on a sorted copy. <code>PhAlgebraicInvariantFailed</code> indicates a failed consistency check. <code>PhAlgebraicRuntimeError</code> covers device runtime failures.</p>
+</section>
+<section id="sec-api-algebraic-view" class="level3">
+<h3 class="anchored" data-anchor-id="sec-api-algebraic-view">Query a completed table</h3>
+<p>Pass the descriptor and table address to <code>PhRot31MakeView</code> or <code>PhTwoEq64MakeView</code>. The returned <code>PH_ROT31_VIEW</code> or <code>PH_TWOEQ64_VIEW</code> borrows the table. For a member, <code>PhRot31Index</code> or <code>PhTwoEq64Index</code> returns its zero-based input position. A nonmember can return any residue below <span class="math inline">\(2^{31}-1\)</span>, even one outside the array. Check membership before indexing another array.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Input</th>
+<th>Scalar batches</th>
+<th>Batches with prefetch</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Rot31, 32-bit keys</td>
+<td><code>PhRot31IndexBatch32</code></td>
+<td><code>PhRot31IndexBatchPrefetch32</code></td>
+</tr>
+<tr class="even">
+<td>Rot31, 64-bit keys</td>
+<td><code>PhRot31IndexBatch64</code></td>
+<td><code>PhRot31IndexBatchPrefetch64</code></td>
+</tr>
+<tr class="odd">
+<td>TwoEq64, 32-bit keys</td>
+<td><code>PhTwoEq64IndexBatch32</code></td>
+<td><code>PhTwoEq64IndexBatchPrefetch32</code></td>
+</tr>
+<tr class="even">
+<td>TwoEq64, 64-bit keys</td>
+<td><code>PhTwoEq64IndexBatch64</code></td>
+<td><code>PhTwoEq64IndexBatchPrefetch64</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each batch takes a view, key array, count and separate output array of that many 32-bit indexes. Prefetch reads both banks for several keys before combining the results.</p>
 
 
+</section>
 </section>
 </section>
 

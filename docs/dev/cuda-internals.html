@@ -529,9 +529,15 @@ window.Quarto = {
   <li><a href="#sec-cuda-score-kernels" id="toc-sec-cuda-score-kernels" class="nav-link" data-scroll-target="#sec-cuda-score-kernels">What runs where</a></li>
   <li><a href="#sec-cuda-attempt12" id="toc-sec-cuda-attempt12" class="nav-link" data-scroll-target="#sec-cuda-attempt12">A reproducible placement win</a></li>
   </ul></li>
+  <li><a href="#sec-cuda-algebraic" id="toc-sec-cuda-algebraic" class="nav-link" data-scroll-target="#sec-cuda-algebraic">Algebraic tables</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-rot31" id="toc-sec-cuda-rot31" class="nav-link" data-scroll-target="#sec-cuda-rot31">Rot31</a></li>
+  <li><a href="#sec-cuda-twoeq64" id="toc-sec-cuda-twoeq64" class="nav-link" data-scroll-target="#sec-cuda-twoeq64">TwoEq64</a></li>
+  </ul></li>
   <li><a href="#sec-cuda-pilot" id="toc-sec-cuda-pilot" class="nav-link" data-scroll-target="#sec-cuda-pilot">CompactPilot on the GPU</a>
   <ul class="collapse">
   <li><a href="#sec-cuda-dual-atomicmin" id="toc-sec-cuda-dual-atomicmin" class="nav-link" data-scroll-target="#sec-cuda-dual-atomicmin">Two atomic minimums per proposal</a></li>
+  <li><a href="#sec-cuda-pilot-persist" id="toc-sec-cuda-pilot-persist" class="nav-link" data-scroll-target="#sec-cuda-pilot-persist">Streaming keys and retaining pilots</a></li>
   </ul></li>
   <li><a href="#sec-cuda-device-runtime" id="toc-sec-cuda-device-runtime" class="nav-link" data-scroll-target="#sec-cuda-device-runtime">Device lookup runtime</a>
   <ul class="collapse">
@@ -1076,6 +1082,27 @@ window.Quarto = {
 <p>When you compare FastRange layouts, rank candidates within each layout and compare the winners on identical lookup streams. Bank sizing changes the addresses a seed pair produces. See <a href="../dev/solvers-and-locality.html#sec-solvers-fastrange">bank sizing</a>.</p>
 </section>
 </section>
+<section id="sec-cuda-algebraic" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-algebraic">Algebraic tables</h2>
+<p>The <a href="../api/c-cuda.html#sec-api-algebraic-cuda">algebraic builders</a> store the input ordinal in two bank reads. They work modulo <span class="math inline">\(P = 2^{31}-1\)</span>. The table alone determines the ordinal for a member, so a caller that needs input order can omit a separate slot-to-row array.</p>
+<section id="sec-cuda-rot31" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-rot31">Rot31</h3>
+<p><code>PhAlgebraicHashKey</code> returns a <code>PH_ALGEBRAIC_EDGE</code> with two vertices and a third hash word. <code>PhRot31ShiftFromThird</code> selects a rotation <span class="math inline">\(k\)</span> from 1 through 30. Each key at position <span class="math inline">\(i\)</span> requires</p>
+<p><span class="math display">\[
+2^k T[a] - T[b] = i \pmod P.
+\]</span></p>
+<p>A 31-bit rotate implements the multiplication. The insertion kernel joins components with affine links. Closing a cycle gives an equation for the component root. A nonzero net rotation fixes that root. With zero net rotation the offset must also vanish. Incompatible constraints reject the seed. The resolve kernel follows the final links and writes a 32-bit residue for each vertex.</p>
+</section>
+<section id="sec-cuda-twoeq64" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-twoeq64">TwoEq64</h3>
+<p><code>PhTwoEq64PackBucket</code> stores the two residues of a <code>PH_TWOEQ64_BUCKET</code> in one aligned word with <span class="math inline">\(A\)</span> in the low half. <code>PhTwoEq64UnpackBucket</code> reverses the layout. <code>PhTwoEq64Combine</code> uses a slope <span class="math inline">\(s\)</span> from the high bits of the third hash word to evaluate</p>
+<p><span class="math display">\[
+(A_a + A_b) + s(B_a + B_b) = i \pmod P.
+\]</span></p>
+<p>Each bucket accumulates the count, sum and sum of squares of incident ordinals. For degree one or two these identify the edges. Peeling removes a bucket when it can solve the remaining equations. Two equations need distinct slopes. The 16-bit default reduces ties. A stalled peel can still require a new seed. Assignment visits the waves in reverse so that each opposite bucket is ready.</p>
+<p>The 1.25 layout uses the same solver and lookup. Its smaller banks reduce storage and leave less room to peel. For a fixed seed and input order, verify both the ordinal of every member and the table bytes against the host build. The CPU and GPU can encounter the same constraints in different orders.</p>
+</section>
+</section>
 <section id="sec-cuda-pilot" class="level2">
 <h2 class="anchored" data-anchor-id="sec-cuda-pilot">CompactPilot on the GPU</h2>
 <p><code>PilotMphfCuda.cu</code> builds CompactPilot tables on the device. Set <code>PERFECT_HASH_PILOT_CUDA=1</code> to enable it in the online path. <code>PhCudaBuildPilotMphf</code> is the entry point and reports a <code>PH_PILOT_CUDA_STATUS</code>.</p>
@@ -1119,6 +1146,11 @@ window.Quarto = {
 <p>The first minimum claims a target slot. The second, taken only when evicting, claims the bucket that owns that slot. The claim table has one entry per slot followed by one per bucket. <code>Commit</code> then lets a bucket proceed only if its claim is still the value stored on every slot it needs and on every victim. A victim can hold several slots, so claiming the victim bucket as well as the slots makes complete victim sets disjoint across winners. No other winner can target a slot that an eviction frees. Losers and displaced buckets go back on the queue for the next round.</p>
 <p>Later rounds get smaller claim values, so a new claim supersedes an old one and the kernel never clears the claim table device-wide. Conflicts can occur only within one part.</p>
 <p><code>PhCudaBuildR11PilotMphf</code> compiles the same body under <code>PH_R11_EXPORT</code> for the R11 exporter described in <a href="../dev/codegen-and-rawdog.html#sec-codegen-sv-r11">the codegen chapter</a>.</p>
+</section>
+<section id="sec-cuda-pilot-persist" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-pilot-persist">Streaming keys and retaining pilots</h3>
+<p><code>LaunchPilot</code> probes four keys per thread. The <code>persist_keys</code> policy issues streaming loads for the one-use keys and sets the stream’s persisting access window over the <strong>pilots</strong>. Remap and optional row reads use the ordinary lookup path. The final partial tile substitutes the first key for inactive lanes and suppresses their stores.</p>
+<p>The host saves the current stream window and context reservation before changing either. It bounds the requested window by the available cache, reads back the actual reservation and limits the window to that size. It restores both settings after the batch without a context-wide cache flush. Other users of the same context must coordinate changes to the reservation. See <a href="../api/c-cuda.html#sec-api-pilot-policy">the lookup contract</a>.</p>
 </section>
 </section>
 <section id="sec-cuda-device-runtime" class="level2">
@@ -1384,6 +1416,18 @@ window.Quarto = {
 <td>Loading a GPU-solved table on the CPU, and subset scoring paths.</td>
 </tr>
 <tr class="odd">
+<td><code>perfecthash.cuda.algebraic</code>, <code>.algebraic_large</code>, <code>.algebraic_recovery</code>, <code>.algebraic_bench</code></td>
+<td>Ordinal and byte parity, invalid requests, recovery from earlier CUDA errors, both TwoEq64 layouts and a comparison with CompactPilot plus row IDs.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash.algebraic.cpu</code>, <code>.cpu_large</code>, <code>.rot31_stress</code>, <code>.rot31_stress_inject</code></td>
+<td>CPU-only construction and lookup, concurrent unions and injected conflicts.</td>
+</tr>
+<tr class="odd">
+<td><code>perfecthash.cuda.pilot_persistence</code></td>
+<td>Slot and row lookups with both policies and restoration of the stream window and context limit.</td>
+</tr>
+<tr class="even">
 <td><code>perfecthash.cuda.pilot_mphf</code>, <code>.pilot_device</code>, <code>.device_view</code>, <code>.online_jit_runtime</code>, <code>.ptx</code>, <code>.ptx_cubin</code>, <code>.coverage</code>, <code>.endpoint-coverage</code>, <code>.r11</code>, <code>.decompression.*</code></td>
 <td>The other device components.</td>
 </tr>
