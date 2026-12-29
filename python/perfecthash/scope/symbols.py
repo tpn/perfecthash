@@ -4,16 +4,20 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
 import struct
 import sys
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
 
+from perfecthash import _telemetry as native
 from perfecthash._freethreading import ParallelChunkExecutor
 from perfecthash._telemetry import TelemetryIndex
+from perfecthash.ui import ModuleSummary
 from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord
 
 from ._elf import ElfImage
@@ -37,6 +41,7 @@ class Symbols:
     _bases: tuple[int, ...]
     _order: tuple[int, ...]
     _bias: tuple[int, ...]
+    unfiltered: Symbols | None = None
 
     def normalize(self, va: int) -> int:
         """Map a process PC to the equivalent index key, or zero if unmapped."""
@@ -85,73 +90,237 @@ def snapshot(pid: int) -> tuple[Mapping, ...]:
     return tuple(result)
 
 
+def norm_path(path: Path | str) -> str:
+    if sys.platform == "win32":
+        return ntpath.normcase(ntpath.normpath(path))
+    return os.path.normpath(path)
+
+
+def select(
+    mappings: tuple[Mapping, ...],
+    modules: tuple[str, ...],
+    *,
+    exact: bool = False,
+) -> tuple[Mapping, ...]:
+    """Accept literal paths from the picker and names or globs from the CLI."""
+    if not modules:
+        return mappings
+    selected: set[Path] = set()
+    for module in modules:
+        pattern = norm_path(module)
+        matches = set()
+        for m in mappings:
+            path = norm_path(m.path)
+            if path == pattern or (
+                not exact
+                and (
+                    fnmatchcase(norm_path(m.path.name), pattern)
+                    or fnmatchcase(path, pattern)
+                )
+            ):
+                matches.add(m.path)
+        if not matches:
+            raise ValueError(f"no loaded module matches {module!r}")
+        selected.update(matches)
+    return tuple(m for m in mappings if m.path in selected)
+
+
+type PdbMap = dict[str, tuple[str, bool]]
+
+
+def pdb_overrides(
+    mappings: tuple[Mapping, ...],
+    specs: tuple[str, ...],
+    *,
+    force: bool = False,
+    allow_renamed: bool = True,
+) -> PdbMap:
+    """Map each [MODULE=]PATH to exactly one loaded image."""
+    paths = {norm_path(m.path): m.path for m in mappings}
+    result: PdbMap = {}
+    for spec in specs:
+        module, sep, pdb = spec.partition("=")
+        if not sep:
+            pdb = spec
+        if not pdb or (sep and not module):
+            raise ValueError("expected --pdb [MODULE=]PATH")
+        if sep:
+            key = norm_path(module)
+            matches = [
+                p
+                for p, path in paths.items()
+                if key in (p, norm_path(path.name), norm_path(path.stem))
+            ]
+        else:
+            stem = norm_path(Path(pdb).stem)
+            matches = [p for p, path in paths.items() if norm_path(path.stem) == stem]
+            if not matches and allow_renamed:
+                matches = [
+                    p for p in paths if len(paths) == 1 or p.lower().endswith(".exe")
+                ]
+        if len(matches) != 1:
+            raise ValueError(f"specify one loaded module with --pdb MODULE={pdb}")
+        if matches[0] in result:
+            raise ValueError(f"duplicate PDB for {paths[matches[0]].name}")
+        result[matches[0]] = (pdb, force)
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class _Module:
-    name: str
-    base: int
-    size: int
-    build_id: str
+    summary: ModuleSummary
     arch: int
     functions: tuple[tuple[int, int, str], ...]
 
 
-def _load(path: Path, mappings: list[Mapping]) -> tuple[_Module, ...]:
+_PDB_STATUS = {
+    native.PDB_STATUS_NONE: "none",
+    native.PDB_STATUS_MATCHED: "matched",
+    native.PDB_STATUS_MISSING: "missing",
+    native.PDB_STATUS_MISMATCH: "mismatch",
+    native.PDB_STATUS_FORCED: "forced",
+}
+
+
+def _enrich(
+    image: PeImage, summary: ModuleSummary, pdb: tuple[str, bool] | None, hook: bool
+) -> ModuleSummary:
+    try:
+        info = native.inspect_pe_debug_info(summary.path)
+    except (OSError, ValueError, RuntimeError, OverflowError):
+        # Inspection is optional, including with older telemetry libraries.
+        pass
+    else:
+        summary = replace(
+            summary,
+            build_id=info.build_id or summary.build_id,
+            codeview_guid=info.codeview_guid,
+            codeview_age=info.codeview_age,
+            embedded_pdb_path=info.embedded_pdb_path,
+            pdb_status="missing" if info.codeview_guid else "none",
+        )
+    try:
+        resolution = native.resolve_module_symbols_win(
+            summary.path,
+            summary.base_va,
+            pdb_path=pdb[0] if pdb else None,
+            force_load=pdb[1] if pdb else False,
+        )
+    except (OSError, ValueError, RuntimeError, OverflowError):
+        if pdb:
+            raise
+        return summary
+    status = _PDB_STATUS[resolution.pdb_status]
+    if status in ("matched", "forced"):
+        for symbol in resolution.symbols:
+            size, name = image.functions.get(symbol.rva, (0, ""))
+            # A mismatching PDB can label a known PE range but cannot
+            # establish new patch sites or change their bounds.
+            if not hook or status == "matched":
+                size = symbol.byte_size or size
+            image.functions[symbol.rva] = size, symbol.symbol_name or name
+    return replace(
+        summary,
+        pdb_status=status,
+        resolved_pdb_path=resolution.resolved_pdb_path or (pdb[0] if pdb else ""),
+    )
+
+
+def _load(
+    path: Path,
+    mappings: list[Mapping],
+    pdb: tuple[str, bool] | None = None,
+    *,
+    hook: bool = False,
+) -> tuple[_Module, ...]:
     with path.open("rb") as file, mmap(file.fileno(), 0, access=ACCESS_READ) as data:
         try:
             image: PeImage | ElfImage
             image = PeImage(data) if data[:2] == b"MZ" else ElfImage(path, data)
         except (struct.error, IndexError, OverflowError) as error:
             raise ValueError(f"invalid executable image: {path.name}") from error
-    if not image.functions:
-        raise ValueError(f"no functions found in {path.name}")
     bases = (
-        {
-            base
-            for m in mappings
-            if (base := image.load_base(m.start, m.offset)) is not None
-        }
+        sorted(
+            {
+                base
+                for m in mappings
+                if (base := image.load_base(m.start, m.offset)) is not None
+            }
+        )
         if mappings
-        else {image.base}
+        else [image.base]
     )
+    if not bases:
+        return ()
+    summary = ModuleSummary(
+        0, path.name, str(path), bases[0], image.size, image.build_id
+    )
+    if isinstance(image, PeImage) and sys.platform == "win32":
+        # The native resolver returns RVAs, reusable for all loaded copies.
+        summary = _enrich(image, summary, pdb, hook)
+    elif isinstance(image, ElfImage) and image.has_dwarf:
+        summary = replace(summary, pdb_status="dwarf")
+    # A short fallback range for sampling must never become a patch extent.
     functions = tuple(
-        (rva, size or 16, name) for rva, (size, name) in sorted(image.functions.items())
+        (rva, size or 16, name)
+        for rva, (size, name) in sorted(image.functions.items())
+        if size or not hook
     )
     return tuple(
-        _Module(
-            path.name, base, image.size, image.build_id, image.target_arch, functions
-        )
+        _Module(replace(summary, base_va=base), image.target_arch, functions)
         for base in bases
     )
 
 
-def _assemble(images: list[_Module]) -> Symbols:
-    if not images:
-        raise ValueError("no executable images with symbols or unwind ranges")
-    modules = []
+def _assemble(
+    images: list[_Module], symbol_filter: str = "", max_functions: int | None = None
+) -> Symbols:
+    modules: list[ModuleRecord] = []
     functions: list[FunctionRecord] = []
     biases = []
     # Give each image a disjoint region in the same order on every launch.
     # Leave key zero unused for misses, and include a page between regions.
     cursor = 4096
-    for i, image in enumerate(
-        sorted(images, key=lambda m: (m.name, m.build_id, m.base))
+    pattern = symbol_filter.casefold()
+    for item in sorted(
+        images, key=lambda m: (m.summary.name, m.summary.build_id, m.summary.base_va)
     ):
+        image = item.summary
+        selected = item.functions
+        if pattern:
+            selected = tuple(
+                f
+                for f in selected
+                if (name := f[2].casefold())
+                and (pattern in name or fnmatchcase(name, pattern))
+            )
+        if max_functions is not None:
+            selected = selected[: max_functions - len(functions)]
+        if not selected:
+            continue
+        i = len(modules)
         modules.append(
             ModuleRecord(
-                image.base,
-                image.size,
+                image.base_va,
+                image.byte_size,
                 image.name,
                 image.build_id,
                 len(functions),
-                len(image.functions),
+                len(selected),
             )
         )
-        biases.append(cursor - image.base)
-        cursor += (image.size + 8191) & ~4095
+        biases.append(cursor - image.base_va)
+        cursor += (image.byte_size + 8191) & ~4095
         functions.extend(
-            FunctionRecord(image.base + rva, size, i, name)
-            for rva, size, name in image.functions
+            FunctionRecord(image.base_va + rva, size, i, name)
+            for rva, size, name in selected
         )
+        if len(functions) == max_functions:
+            break
+    if not modules:
+        if pattern:
+            raise ValueError(f"no functions match {symbol_filter!r}")
+        raise ValueError("no executable images with symbols or unwind ranges")
     order = tuple(sorted(range(len(modules)), key=lambda i: modules[i].base_va))
     bases = tuple(modules[i].base_va for i in order)
     return Symbols(
@@ -164,22 +333,77 @@ def extract(path: Path) -> Symbols:
     return _assemble(list(_load(path, [])))
 
 
-def _try_load(group: tuple[Path, list[Mapping]]) -> tuple[_Module, ...]:
-    try:
-        return _load(*group)
-    except (OSError, ValueError):
-        # Executable mappings can be non-images, inaccessible or already gone.
-        return ()
-
-
-def resolve(mappings: tuple[Mapping, ...], workers: int | None = None) -> Symbols:
-    """Parse each backing file once, including images with several text segments."""
+def _images(
+    mappings: tuple[Mapping, ...],
+    workers: int | None,
+    pdbs: PdbMap | None,
+    *,
+    hook: bool = False,
+) -> list[_Module]:
     groups: dict[Path, list[Mapping]] = {}
     for mapping in mappings:
         groups.setdefault(mapping.path, []).append(mapping)
+
+    def load(path: Path) -> tuple[_Module, ...]:
+        pdb = pdbs.get(norm_path(path)) if pdbs else None
+        try:
+            return _load(path, groups[path], pdb, hook=hook)
+        except (OSError, ValueError):
+            if pdb:
+                raise
+            # Executable mappings can be non-images, inaccessible or already gone.
+            return ()
+
     with ParallelChunkExecutor(workers) as executor:
-        batches = executor.map(_try_load, groups.items())
-    return _assemble([image for batch in batches for image in batch])
+        batches = executor.map(load, groups)
+    return [image for batch in batches for image in batch]
+
+
+def list_modules(
+    mappings: tuple[Mapping, ...],
+    workers: int | None = None,
+    *,
+    pdbs: PdbMap | None = None,
+) -> tuple[ModuleSummary, ...]:
+    """Keep loader order for the picker, even for images without functions."""
+    return tuple(
+        replace(
+            image.summary,
+            module_index=i,
+            function_count=len(image.functions),
+            named_function_count=sum(bool(name) for _, _, name in image.functions),
+        )
+        for i, image in enumerate(_images(mappings, workers, pdbs))
+    )
+
+
+def resolve(
+    mappings: tuple[Mapping, ...],
+    workers: int | None = None,
+    *,
+    pdbs: PdbMap | None = None,
+    symbol_filter: str = "",
+    max_functions: int | None = None,
+    hook: bool = False,
+) -> Symbols:
+    """Parse each backing file once, including images with several text segments."""
+    if max_functions is not None and max_functions < 1:
+        raise ValueError("max_functions must be positive")
+    images = _images(mappings, workers, pdbs, hook=hook)
+    if pdbs:
+        for image in images:
+            module = image.summary
+            if norm_path(module.path) in pdbs and module.pdb_status not in (
+                "matched",
+                "forced",
+            ):
+                raise ValueError(f"PDB {module.pdb_status} for {module.name}")
+    result = _assemble(images, symbol_filter, max_functions)
+    if not hook and (symbol_filter or max_functions):
+        # Interior PCs must still resolve to the innermost entry, even
+        # when that function was excluded from the displayed recording.
+        result = replace(result, unfiltered=_assemble(images))
+    return result
 
 
 def discover(pid: int, workers: int | None = None) -> Symbols:

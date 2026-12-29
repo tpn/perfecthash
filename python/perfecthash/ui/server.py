@@ -9,6 +9,7 @@ import json
 import queue
 import re
 import socket
+import sys
 import threading
 from collections import Counter, deque
 from collections.abc import Callable, Iterator
@@ -214,7 +215,9 @@ class ScopeLiveServer(ThreadingHTTPServer):
             try:
                 with self._control:
                     self._closing = True
-                    if self._owns_capture and self.controller is not None:
+                    if self.controller is not None and (
+                        self._owns_capture or self.controller.capture_status().active
+                    ):
                         self.controller.stop_capture()
             finally:
                 self._shutdown()
@@ -230,6 +233,10 @@ class ScopeLiveServer(ThreadingHTTPServer):
         for connection in requests:
             with contextlib.suppress(OSError):
                 connection.shutdown(socket.SHUT_RDWR)
+                if sys.platform == "win32":
+                    # A pending Winsock receive can survive shutdown. The
+                    # handler's makefile keeps socket.close() from releasing it.
+                    socket.close(connection.detach())
         with self._drained:
             self._drained.wait_for(lambda: not self._requests)
         self.executor.shutdown()
@@ -651,6 +658,10 @@ class _Handler(BaseHTTPRequestHandler):
         if size == 0 and self.path == "/api/capture/stop":
             return {}
         if not 0 < size <= 65536:
+            # Winsock can reset the connection before the error reply arrives
+            # if unread input remains. Drain a bounded oversize request.
+            if sys.platform == "win32" and 65536 < size <= 131072:
+                self.rfile.read(size)
             raise ValueError("expected 1 to 65536 bytes of JSON")
         body = self.rfile.read(size)
         if len(body) != size:

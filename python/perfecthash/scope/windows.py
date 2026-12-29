@@ -56,6 +56,15 @@ class Process:
     _kernel: ct.CDLL
     _handle: int
 
+    def creation_time(self) -> int:
+        """Return the creation FILETIME to distinguish reused process IDs."""
+        times = (ct.c_uint64 * 4)()
+        if not self._kernel.GetProcessTimes(
+            self._handle, *(ct.byref(times, i * 8) for i in range(4))
+        ):
+            raise OSError("cannot read target process creation time")
+        return int(times[0])
+
     def alive(self, timeout_ms: int = 0) -> bool:
         status = self._kernel.WaitForSingleObject(self._handle, timeout_ms)
         if status == 258:  # WAIT_TIMEOUT
@@ -126,6 +135,7 @@ def open_process(pid: int) -> Iterator[Process]:
     bind("CloseHandle", ptr)
     bind("IsWow64Process2", ptr, ptr, ptr)
     bind("WaitForSingleObject", ptr, word)
+    bind("GetProcessTimes", ptr, ptr, ptr, ptr, ptr)
     bind("GetCurrentProcess", result=ptr)
     bind("PssCaptureSnapshot", ptr, word, word, ptr)
     bind("PssWalkMarkerCreate", ptr, ptr)

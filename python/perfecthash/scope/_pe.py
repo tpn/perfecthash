@@ -90,7 +90,8 @@ class PeImage:
                 if not addr or exports <= addr < exports + size:
                     continue
                 if any(lo <= addr < hi for lo, hi in code):
-                    length, name = self.functions.get(addr, (16, ""))
+                    # The export table gives an address but no function size.
+                    length, name = self.functions.get(addr, (0, ""))
                     self.functions[addr] = length, names.get(i, name)
 
     def load_base(self, start: int, offset: int) -> int:
