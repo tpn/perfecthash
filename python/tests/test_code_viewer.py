@@ -16,12 +16,19 @@ from perfecthash.docs.code_viewer import (
     annotate_page_html,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
+_REQUIRES_FULL_CHECKOUT = pytest.mark.skipif(
+    not (ROOT / "src/PerfectHash").is_dir(),
+    reason="Requires the full source checkout",
+)
+
 
 @pytest.fixture(scope="module")
 def repo_code_index() -> RepoCodeIndex:
     return RepoCodeIndex(resolve_repo_root())
 
 
+@_REQUIRES_FULL_CHECKOUT
 def test_multi_language_symbol_resolution(repo_code_index: RepoCodeIndex) -> None:
     # Cutler C routine + cross-linked header peer (prefers C definition over Rust FFI)
     c_fn = repo_code_index.resolve_symbol(
@@ -131,7 +138,24 @@ def test_multi_language_symbol_resolution(repo_code_index: RepoCodeIndex) -> Non
     assert wasm_fn is not None
     assert wasm_fn.path == "wasm/js/rawdog-wasm-jit.mjs"
 
+    wasm_cat = repo_code_index.resolve_symbol(
+        "HASH_CATALOG",
+        ("wasm/js/",),
+    )
+    assert wasm_cat is not None
+    assert wasm_cat.path == "wasm/js/perfecthash-wasm.mjs"
+    assert (wasm_cat.end_line - wasm_cat.line) >= 20
 
+    # Form-feed `\f` in C files must not skew Python vs JS/GitHub line counts
+    strtod_rec = repo_code_index.get_file_record("HEAD", "src/PerfectHash/_strtod.c")
+    if strtod_rec is not None:
+        js_lines = strtod_rec.content.replace("\r\n", "\n").split("\n")
+        if js_lines and js_lines[-1] == "":
+            js_lines.pop()
+        assert strtod_rec.line_count == len(js_lines)
+
+
+@_REQUIRES_FULL_CHECKOUT
 def test_path_example_and_false_positive_suppression(
     repo_code_index: RepoCodeIndex,
 ) -> None:
@@ -166,6 +190,7 @@ def test_path_example_and_false_positive_suppression(
         )
 
 
+@_REQUIRES_FULL_CHECKOUT
 def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
     tmp_path: Path,
 ) -> None:

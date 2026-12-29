@@ -489,6 +489,7 @@
     );
 
     const blobCache = new Map();
+    const blobPromiseCache = new Map();
     const renderedHighlightCache = new Map();
     let highlightCacheHasSymbols = false;
     let activeLineEls = [];
@@ -522,7 +523,8 @@
     function loadBlob(blobId) {
       if (!blobId) return Promise.resolve(null);
       if (blobCache.has(blobId)) return Promise.resolve(blobCache.get(blobId));
-      return Promise.all([
+      if (blobPromiseCache.has(blobId)) return blobPromiseCache.get(blobId);
+      const p = Promise.all([
         loadManifest(),
         fetch(
           new URL(`blobs/${encodeURIComponent(blobId)}.json`, rootUrl).toString()
@@ -530,10 +532,18 @@
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();
         }),
-      ]).then(([, data]) => {
-        blobCache.set(blobId, data);
-        return data;
-      });
+      ])
+        .then(([, data]) => {
+          blobCache.set(blobId, data);
+          blobPromiseCache.delete(blobId);
+          return data;
+        })
+        .catch((err) => {
+          blobPromiseCache.delete(blobId);
+          throw err;
+        });
+      blobPromiseCache.set(blobId, p);
+      return p;
     }
 
     // Collect distinct files referenced specifically on this page
@@ -564,9 +574,14 @@
     syncTopNavHeight();
 
     function isPortraitMobile() {
+      if (typeof window.matchMedia === "function") {
+        return window.matchMedia(
+          "(max-width: 619.98px), (max-width: 899.98px) and (orientation: portrait)"
+        ).matches;
+      }
       const w = window.innerWidth || 1024;
       const h = window.innerHeight || 768;
-      return w < 620 || (w < 900 && h > w);
+      return w < 620 || (w < 900 && h >= w);
     }
 
     // State machine
@@ -592,8 +607,53 @@
       activeLinkEl: null,
       wasOpenBeforePortrait: false,
       pendingPortraitTarget: null,
+      resumeTargetAfterPortrait: null,
+      inflightTarget: null,
       openReqSeq: 0,
     };
+
+    function buildFallbackGithubUrl(target) {
+      if (target && target.ghHref) return target.ghHref;
+      let filePath = (target && target.path) || "";
+      let rev = (target && target.rev) || "";
+      if ((!filePath || !rev) && target && target.blobId) {
+        const pf = pageFilesMap.get(target.blobId);
+        if (pf) {
+          filePath = filePath || pf.path;
+          rev = rev || pf.rev;
+        } else if (manifest && manifest.files) {
+          const mf = manifest.files.find((f) => f.blob_id === target.blobId);
+          if (mf) {
+            filePath = filePath || mf.path;
+            rev = rev || mf.rev;
+          }
+        }
+      }
+      if (!filePath) return "https://github.com/tpn/perfecthash";
+      const sLine = (target && target.startLine) || 0;
+      const eLine = (target && target.endLine) || sLine;
+      const frag =
+        sLine > 0
+          ? eLine > sLine
+            ? `#L${sLine}-L${eLine}`
+            : `#L${sLine}`
+          : "";
+      return `https://github.com/tpn/perfecthash/blob/${
+        rev || "main"
+      }/${filePath}${frag}`;
+    }
+
+    function scrollContainerToEl(el, ratio = 0.16) {
+      if (!el || !els.scroll) return;
+      const sr = els.scroll.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (sr.height <= 0) return;
+      const desiredOffset = Math.min(84, sr.height * ratio);
+      els.scroll.scrollTop = Math.max(
+        0,
+        els.scroll.scrollTop + (er.top - sr.top) - desiredOffset
+      );
+    }
 
     // 1. Upgrade `.ph-code-source-bar` bars with an explicit `Inspect in Viewer` pill
     mainEl.querySelectorAll(".ph-code-source-bar").forEach((bar) => {
@@ -838,18 +898,20 @@
     };
 
     let toastTimer = null;
-    function showPortraitToast(target, ghHref) {
+    function showPortraitToast(target) {
       state.pendingPortraitTarget = target;
+      const pf = target.blobId ? pageFilesMap.get(target.blobId) : null;
+      const dispPath = target.path || (pf && pf.path) || "Source";
       const loc =
         target.startLine > 0
-          ? `${target.path}:L${target.startLine}${
+          ? `${dispPath}:L${target.startLine}${
               target.endLine > target.startLine ? `–${target.endLine}` : ""
             }`
-          : target.path;
+          : dispPath;
       els.toastTitle.textContent = target.symbol
         ? `${target.symbol} · ${loc}`
         : loc;
-      els.toastGh.href = ghHref || "https://github.com/tpn/perfecthash";
+      els.toastGh.href = buildFallbackGithubUrl(target);
       toast.hidden = false;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
@@ -868,10 +930,16 @@
       const url = new URL(window.location.href);
       if (state.open && state.activePath) {
         url.searchParams.set("code", state.activePath);
-        if (state.activeBlobId) {
-          url.searchParams.set("blob", state.activeBlobId);
+        url.searchParams.delete("blob");
+        if (
+          state.activeRev &&
+          manifest &&
+          manifest.head_rev &&
+          state.activeRev !== manifest.head_rev
+        ) {
+          url.searchParams.set("rev", state.activeRev);
         } else {
-          url.searchParams.delete("blob");
+          url.searchParams.delete("rev");
         }
         if (state.focusStart > 0) {
           const range =
@@ -890,6 +958,7 @@
       } else {
         url.searchParams.delete("code");
         url.searchParams.delete("blob");
+        url.searchParams.delete("rev");
         url.searchParams.delete("lines");
         url.searchParams.delete("symbol");
       }
@@ -1101,7 +1170,7 @@
       if (!target || !target.blobId) return;
 
       if (isPortraitMobile()) {
-        showPortraitToast(target, target.ghHref);
+        showPortraitToast(target);
         return;
       }
 
@@ -1109,24 +1178,25 @@
       setViewerOpen(true, anchorEl);
 
       const reqId = ++state.openReqSeq;
+      state.inflightTarget = target;
       let blobData = null;
       try {
         blobData = await loadBlob(target.blobId);
       } catch (_err) {
         if (reqId !== state.openReqSeq) return;
-        const fallbackGh =
-          target.ghHref ||
-          (target.path
-            ? `https://github.com/tpn/perfecthash/blob/${
-                target.rev || "main"
-              }/${target.path}`
-            : "https://github.com/tpn/perfecthash");
+        state.inflightTarget = null;
+        if (typeof target.onErrorFallback === "function") {
+          target.onErrorFallback();
+          return;
+        }
+        const fallbackGh = buildFallbackGithubUrl(target);
         state.activeBlobId = "";
         state.activePath = "";
         state.activeRev = "";
         state.focusStart = 0;
         state.focusEnd = 0;
         state.activeSymbol = "";
+        setFindOpen(false);
         els.badge.textContent = "Load Error";
         els.rev.textContent = "";
         els.stats.textContent = "";
@@ -1136,7 +1206,6 @@
         els.findToggle.hidden = true;
         els.wrapToggle.hidden = true;
         els.symCard.hidden = true;
-        els.findbar.hidden = true;
         els.ghOpen.href = fallbackGh;
         els.directory.hidden = false;
         els.scroll.hidden = true;
@@ -1147,6 +1216,7 @@
         return;
       }
       if (!blobData || reqId !== state.openReqSeq) return;
+      state.inflightTarget = null;
 
       const maxLine = Math.max(1, blobData.line_count || 1);
       const sLine =
@@ -1444,16 +1514,12 @@
 
       if (!scrollIntoView) return;
 
-      // Scroll focused range smoothly into upper-quarter sweet spot
+      // Scroll focused range smoothly into upper-quarter sweet spot inside pane only
       requestAnimationFrame(() => {
         if (sLine > 0) {
           const targetRow = activeLineEls[sLine];
           if (targetRow) {
-            targetRow.scrollIntoView({ block: "start", behavior: "instant" });
-            els.scroll.scrollTop = Math.max(
-              0,
-              els.scroll.scrollTop - Math.min(72, els.scroll.clientHeight * 0.16)
-            );
+            scrollContainerToEl(targetRow, 0.16);
             els.scroll.scrollLeft = 0;
           }
         } else if (!reuseDom) {
@@ -1499,14 +1565,22 @@
       const symEl = ev.target.closest
         ? ev.target.closest("[data-cv-jump-sym]")
         : null;
-      if (symEl && manifest && manifest.symbols) {
+      if (symEl && manifest) {
         const sym = symEl.getAttribute("data-cv-jump-sym");
-        const rec = manifest.symbols[sym];
+        const revBucket =
+          (state.activeRev &&
+            manifest.symbols_by_rev &&
+            manifest.symbols_by_rev[state.activeRev]) ||
+          null;
+        const rec =
+          (revBucket && revBucket[sym]) ||
+          (manifest.symbols && manifest.symbols[sym]);
         if (rec && rec.blob) {
           openTarget(
             {
               blobId: rec.blob,
               path: rec.path,
+              rev: rec.rev || "",
               startLine: rec.line,
               endLine: rec.end,
               symbol: sym,
@@ -1637,10 +1711,12 @@
       const q = els.drawerInput.value.trim().toLowerCase();
       if (state.drawerMode === "files") {
         loadManifest().then((mf) => {
+          if (state.drawerMode !== "files") return;
+          const liveQ = els.drawerInput.value.trim().toLowerCase();
           const metaByBlob = new Map();
           for (const f of (mf && mf.files) || []) metaByBlob.set(f.blob_id, f);
           const items = pageFiles.filter(
-            (pf) => !q || pf.path.toLowerCase().includes(q)
+            (pf) => !liveQ || pf.path.toLowerCase().includes(liveQ)
           );
           els.drawerList.innerHTML = items
             .map((pf) => {
@@ -1901,15 +1977,20 @@
       if (doScroll && activeGroup[0]) {
         const ch = activeGroup[0].closest(".ph-cv-chunk");
         if (ch) ch.classList.add("is-focus-chunk");
-        activeGroup[0].scrollIntoView({ block: "center" });
+        scrollContainerToEl(activeGroup[0], 0.42);
       }
     }
 
-    els.findToggle.addEventListener("click", () => {
-      state.findOpen = !state.findOpen;
-      els.findToggle.setAttribute("aria-pressed", String(state.findOpen));
-      els.findbar.hidden = !state.findOpen;
-      if (state.findOpen) {
+    function setFindOpen(nextOpen) {
+      const open = Boolean(nextOpen);
+      state.findOpen = open;
+      els.findToggle.setAttribute("aria-pressed", String(open));
+      els.findbar.hidden = !open;
+      if (open) {
+        const retained = els.findInput.value.trim();
+        if (retained) {
+          runInFileFind(retained, false);
+        }
         requestAnimationFrame(() => {
           els.findInput.focus();
           els.findInput.select();
@@ -1917,6 +1998,10 @@
       } else {
         clearFindMarks();
       }
+    }
+
+    els.findToggle.addEventListener("click", () => {
+      setFindOpen(!state.findOpen);
     });
 
     els.findInput.addEventListener("input", () => {
@@ -1928,19 +2013,13 @@
         stepFindMatch(ev.shiftKey ? -1 : 1, true);
       } else if (ev.key === "Escape") {
         ev.preventDefault();
-        state.findOpen = false;
-        els.findToggle.setAttribute("aria-pressed", "false");
-        els.findbar.hidden = true;
-        clearFindMarks();
+        setFindOpen(false);
       }
     });
     els.findPrev.addEventListener("click", () => stepFindMatch(-1, true));
     els.findNext.addEventListener("click", () => stepFindMatch(1, true));
     els.findClose.addEventListener("click", () => {
-      state.findOpen = false;
-      els.findToggle.setAttribute("aria-pressed", "false");
-      els.findbar.hidden = true;
-      clearFindMarks();
+      setFindOpen(false);
     });
 
     // Draggable & Keyboard-Accessible Split Resizer
@@ -2072,14 +2151,13 @@
         if (!editable) {
           ev.preventDefault();
           if (!state.findOpen) {
-            state.findOpen = true;
-            els.findToggle.setAttribute("aria-pressed", "true");
-            els.findbar.hidden = false;
+            setFindOpen(true);
+          } else {
+            requestAnimationFrame(() => {
+              els.findInput.focus();
+              els.findInput.select();
+            });
           }
-          requestAnimationFrame(() => {
-            els.findInput.focus();
-            els.findInput.select();
-          });
           return;
         }
       }
@@ -2092,10 +2170,7 @@
         }
         if (state.findOpen) {
           ev.preventDefault();
-          state.findOpen = false;
-          els.findToggle.setAttribute("aria-pressed", "false");
-          els.findbar.hidden = true;
-          clearFindMarks();
+          setFindOpen(false);
           return;
         }
         if (pane.contains(document.activeElement)) {
@@ -2111,6 +2186,20 @@
       const portrait = isPortraitMobile();
       if (portrait && state.open) {
         state.wasOpenBeforePortrait = true;
+        state.resumeTargetAfterPortrait =
+          state.inflightTarget ||
+          (state.activeBlobId
+            ? {
+                blobId: state.activeBlobId,
+                path: state.activePath,
+                rev: state.activeRev,
+                startLine: state.focusStart,
+                endLine: state.focusEnd,
+                symbol: state.activeSymbol,
+              }
+            : null);
+        state.inflightTarget = null;
+        state.openReqSeq += 1;
         state.open = false;
         document.body.classList.remove("ph-cv-open");
         closeDrawer();
@@ -2122,15 +2211,21 @@
           const pending = state.pendingPortraitTarget;
           state.pendingPortraitTarget = null;
           openTarget(pending, { pushHistory: true });
-        } else if (state.wasOpenBeforePortrait && state.activeBlobId) {
+        } else if (state.wasOpenBeforePortrait) {
           state.wasOpenBeforePortrait = false;
-          setViewerOpen(true, null);
+          const resume = state.resumeTargetAfterPortrait;
+          state.resumeTargetAfterPortrait = null;
+          if (resume) {
+            openTarget(resume, { pushHistory: false });
+          } else if (state.activeBlobId) {
+            setViewerOpen(true, null);
+          }
         }
       }
       syncFabVisibility();
     });
 
-    // Restore initial URL state (`?blob=...&code=...&lines=...&symbol=...&cvWidth=...`)
+    // Restore initial URL state (`?code=...&rev=...&lines=...&symbol=...&cvWidth=...`)
     const initParams = new URLSearchParams(window.location.search);
     const initW = Number(initParams.get("cvWidth"));
     if (initW && Number.isFinite(initW)) {
@@ -2138,6 +2233,7 @@
     }
     const initBlob = initParams.get("blob") || "";
     const initCode = initParams.get("code") || "";
+    const initRev = initParams.get("rev") || "";
     const initSym = initParams.get("symbol") || "";
     const initLines = initParams.get("lines") || "";
     if (initBlob || initCode || initSym) {
@@ -2148,28 +2244,19 @@
         l1 = Number(lp[0]) || 0;
         l2 = Number(lp[1] || lp[0]) || l1;
       }
-      if (initBlob) {
-        openTarget(
-          {
-            blobId: initBlob,
-            path: initCode,
-            startLine: l1,
-            endLine: l2,
-            symbol: initSym,
-          },
-          { pushHistory: true }
-        );
-      } else {
-        const bootSeq = state.openReqSeq;
+      const bootSeq = state.openReqSeq;
+      const resolveViaManifest = () => {
         loadManifest().then((mf) => {
           if (!mf || bootSeq !== state.openReqSeq) return;
-          if (initCode) {
-            const f = (mf.files || []).find((it) => it.path === initCode);
-            if (f) {
+          const files = mf.files || [];
+          if (initBlob) {
+            const byBlob = files.find((it) => it.blob_id === initBlob);
+            if (byBlob) {
               openTarget(
                 {
-                  blobId: f.blob_id,
-                  path: f.path,
+                  blobId: byBlob.blob_id,
+                  path: byBlob.path,
+                  rev: byBlob.rev,
                   startLine: l1,
                   endLine: l2,
                   symbol: initSym,
@@ -2179,12 +2266,40 @@
               return;
             }
           }
-          if (initSym && mf.symbols && mf.symbols[initSym]) {
-            const s = mf.symbols[initSym];
+          if (initCode) {
+            const f =
+              (initRev &&
+                files.find(
+                  (it) => it.path === initCode && it.rev === initRev
+                )) ||
+              files.find((it) => it.path === initCode);
+            if (f) {
+              openTarget(
+                {
+                  blobId: f.blob_id,
+                  path: f.path,
+                  rev: f.rev,
+                  startLine: l1,
+                  endLine: l2,
+                  symbol: initSym,
+                },
+                { pushHistory: true }
+              );
+              return;
+            }
+          }
+          const symMap =
+            (initRev &&
+              mf.symbols_by_rev &&
+              mf.symbols_by_rev[initRev]) ||
+            mf.symbols;
+          if (initSym && symMap && symMap[initSym]) {
+            const s = symMap[initSym];
             openTarget(
               {
                 blobId: s.blob,
                 path: s.path,
+                rev: s.rev || initRev,
                 startLine: l1 || s.line,
                 endLine: l2 || s.end,
                 symbol: initSym,
@@ -2193,6 +2308,18 @@
             );
           }
         });
+      };
+      if (isPortraitMobile()) {
+        showPortraitToast({
+          blobId: initBlob,
+          path: initCode,
+          rev: initRev,
+          startLine: l1,
+          endLine: l2,
+          symbol: initSym,
+        });
+      } else {
+        resolveViaManifest();
       }
     }
 

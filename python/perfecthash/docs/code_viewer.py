@@ -573,6 +573,14 @@ def _classify_language(rel_path: str) -> tuple[str, str]:
     return "text", "Source"
 
 
+def _split_lines(text: str) -> list[str]:
+    """Split on LF/CRLF only (matching JS and GitHub, ignoring form-feeds like \\f)."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
 def _clean_comment_lines(lines: list[str], prefix: str = "//") -> str:
     cleaned: list[str] = []
     for raw in lines:
@@ -614,7 +622,7 @@ def _extract_c_abstract(text: str) -> str:
     m = _C_BANNER_RE.search(text[:4096])
     if not m:
         return ""
-    lines = [ln.strip() for ln in m.group(2).splitlines()]
+    lines = [ln.strip() for ln in _split_lines(m.group(2))]
     return " ".join(ln for ln in lines if ln)
 
 
@@ -623,7 +631,7 @@ def _extract_asm_abstract(text: str) -> str:
     if not m:
         return ""
     parts: list[str] = []
-    for ln in m.group(2).splitlines():
+    for ln in _split_lines(m.group(2)):
         s = ln.strip().lstrip(";").strip()
         if s:
             parts.append(s)
@@ -649,7 +657,7 @@ _C_NON_FUNC_NAMES = frozenset(
 
 
 def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
-    lines = text.splitlines()
+    lines = _split_lines(text)
     n = len(lines)
     records: list[SymbolRecord] = []
 
@@ -1019,7 +1027,7 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
 
 
 def _parse_asm_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
-    lines = text.splitlines()
+    lines = _split_lines(text)
     n = len(lines)
     records: list[SymbolRecord] = []
     i = 0
@@ -1131,9 +1139,9 @@ def _parse_python_symbols(rel_path: str, text: str) -> tuple[str, list[SymbolRec
         tree = ast.parse(text, filename=rel_path)
     except SyntaxError:
         return "", []
-    mod_doc = (ast.get_docstring(tree) or "").strip().splitlines()
+    mod_doc = _split_lines((ast.get_docstring(tree) or "").strip())
     abstract = mod_doc[0].strip() if mod_doc else ""
-    lines = text.splitlines()
+    lines = _split_lines(text)
     records: list[SymbolRecord] = []
 
     for node in tree.body:
@@ -1218,7 +1226,7 @@ def _find_brace_end(lines: list[str], start_idx: int) -> int:
 
 
 def _parse_rust_symbols(rel_path: str, text: str) -> tuple[str, list[SymbolRecord]]:
-    lines = text.splitlines()
+    lines = _split_lines(text)
     n = len(lines)
     mod_docs = [
         ln.strip().removeprefix("//!").strip()
@@ -1354,8 +1362,27 @@ def _parse_rust_symbols(rel_path: str, text: str) -> tuple[str, list[SymbolRecor
     return abstract, records
 
 
+def _find_js_initializer_end(lines: list[str], start_idx: int) -> int:
+    n = len(lines)
+    depth = 0
+    j = start_idx
+    while j < n:
+        code_part = lines[j].split("//", 1)[0]
+        for ch in code_part:
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+        if depth == 0 and ";" in code_part:
+            return j + 1
+        if j > start_idx and depth == 0 and not code_part.strip():
+            return j
+        j += 1
+    return min(n, start_idx + 1)
+
+
 def _parse_js_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
-    lines = text.splitlines()
+    lines = _split_lines(text)
     n = len(lines)
     records: list[SymbolRecord] = []
     i = 0
@@ -1372,7 +1399,11 @@ def _parse_js_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                 if raw_kind == "class"
                 else ("global" if raw_kind == "const" else "function")
             )
-            end_ln = _find_brace_end(lines, i) if raw_kind != "const" else i + 1
+            end_ln = (
+                _find_js_initializer_end(lines, i)
+                if raw_kind == "const"
+                else _find_brace_end(lines, i)
+            )
             records.append(
                 SymbolRecord(
                     name=name,
@@ -1399,6 +1430,7 @@ class RepoCodeIndex:
         self._rev_cache: dict[str, str | None] = {}
         self.head_full = self._probe_head_rev()
         self.head_short = self.head_full[:8]
+        self.worktree_clean = self._probe_worktree_clean()
         self._rev_cache.update(
             {
                 "": self.head_full,
@@ -1428,6 +1460,27 @@ class RepoCodeIndex:
             return "main"
         return res.stdout.strip() if res.returncode == 0 else "main"
 
+    def _probe_worktree_clean(self) -> bool:
+        if self.head_full == "main":
+            return True
+        try:
+            res = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(self.repo_root),
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=no",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            return True
+        return res.returncode == 0 and not res.stdout.strip()
+
     def _git_rev_parse(self, rev: str) -> str | None:
         if rev in self._rev_cache:
             return self._rev_cache[rev]
@@ -1449,7 +1502,7 @@ class RepoCodeIndex:
         return resolved
 
     def _read_git_file(self, rev_full: str, rel_path: str) -> str | None:
-        if rev_full == self.head_full:
+        if rev_full == "main" or (rev_full == self.head_full and self.worktree_clean):
             disk = self.repo_root / rel_path
             if disk.is_file():
                 return disk.read_text(encoding="utf-8", errors="replace")
@@ -1619,7 +1672,7 @@ class RepoCodeIndex:
             f"{rev_full}:{rel_path}\n".encode() + text.encode()
         ).hexdigest()[:16]
         lang, lang_label = _classify_language(rel_path)
-        lines_count = len(text.splitlines())
+        lines_count = len(_split_lines(text))
         byte_size = len(text.encode())
 
         abstract = ""
@@ -1835,18 +1888,33 @@ class RepoCodeIndex:
             used_by_path.setdefault(rec.path, []).append(rec)
 
         symbol_jump: dict[str, dict[str, Any]] = {}
+        symbols_by_rev: dict[str, dict[str, dict[str, Any]]] = {}
         for rec in sorted(
             self._used_blobs.values(),
             key=lambda r: (0 if r.rev_full == self.head_full else 1, r.path),
         ):
+            rev_bucket = symbols_by_rev.setdefault(rec.rev_short, {})
             for item in rec.outline:
                 names = [item["name"], *item.get("aliases", [])]
                 for nm in names:
                     if len(nm) < 4 or nm in NO_AUTOLINK_SYMBOLS:
                         continue
-                    prev = symbol_jump.get(nm)
                     is_def = bool(item.get("is_definition", True))
                     is_head = rec.rev_full == self.head_full
+                    entry_jump = {
+                        "blob": rec.blob_id,
+                        "path": rec.path,
+                        "rev": rec.rev_short,
+                        "line": item["line"],
+                        "end": item["end_line"],
+                        "kind": item["kind"],
+                        "is_def": is_def,
+                        "is_head": is_head,
+                    }
+                    prev_rev = rev_bucket.get(nm)
+                    if prev_rev is None or (is_def and not prev_rev["is_def"]):
+                        rev_bucket[nm] = entry_jump
+                    prev = symbol_jump.get(nm)
                     if (
                         prev is None
                         or (is_def and not prev["is_def"])
@@ -1856,15 +1924,7 @@ class RepoCodeIndex:
                             and not prev.get("is_head", False)
                         )
                     ):
-                        symbol_jump[nm] = {
-                            "blob": rec.blob_id,
-                            "path": rec.path,
-                            "line": item["line"],
-                            "end": item["end_line"],
-                            "kind": item["kind"],
-                            "is_def": is_def,
-                            "is_head": is_head,
-                        }
+                        symbol_jump[nm] = entry_jump
 
         for blob_id, rec in sorted(self._used_blobs.items()):
             enriched_outline = []
@@ -1946,6 +2006,7 @@ class RepoCodeIndex:
                 )
             ],
             "symbols": symbol_jump,
+            "symbols_by_rev": symbols_by_rev,
         }
         manifest_path = out_dir / "manifest.json"
         manifest_path.write_text(
@@ -2248,6 +2309,8 @@ def annotate_page_html(
                 target_rec = index.get_file_record(
                     default_rev, sym.path, mark_used=True
                 )
+                if target_rec is None and default_rev != "HEAD":
+                    target_rec = index.get_file_record("HEAD", sym.path, mark_used=True)
                 if target_rec is not None:
                     rev_l1, rev_l2, rev_item = index.lookup_symbol_at_rev(
                         target_rec, sym.name
