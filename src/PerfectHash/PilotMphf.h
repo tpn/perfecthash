@@ -268,6 +268,17 @@ PhPilotMphfIndex64(
 #if defined(__ELF__) || defined(__APPLE__)
 __attribute__((visibility("hidden")))
 #endif
+int32_t
+PhPilotMphfLookup128(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ uint64_t Low,
+    _In_ uint64_t High,
+    _Out_ uint32_t *Index
+    );
+
+#if defined(__ELF__) || defined(__APPLE__)
+__attribute__((visibility("hidden")))
+#endif
 VOID
 PhPilotMphfIndex128Batch(
     _In_ const PH_PILOT_MPHF_TABLE *Table,

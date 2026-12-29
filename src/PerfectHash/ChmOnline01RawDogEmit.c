@@ -3699,6 +3699,24 @@ X64EmitPilotAesVector(
     }
 }
 
+//
+// Four AES-NI states feed one AVX2 vector. Compute each shard's slot
+// base while producing the prefetch block, so the dependent byte load
+// and slot resolution need no scalar shard multiply. The producer and
+// consumer must agree on what occupies the part field in scratch.
+//
+
+static
+BOOLEAN
+X64PilotStoresSlotBase(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ ULONG Lanes,
+    _In_ BOOLEAN Vaes
+    )
+{
+    return (Table->KeySizeInBytes == 16 && Lanes == 4 && !Vaes);
+}
+
 static
 VOID
 X64EmitPilotVector(
@@ -3758,6 +3776,10 @@ X64EmitPilotVector(
     X64EmitPilotScratchStore(Buf, 0, X64_PILOT_HASH_OFFSET(Index), Width);
     X64EmitPilotScratchStore(Buf, 1, X64_PILOT_BUCKET_OFFSET(Index), Width);
     if (Table->NumParts > 1) {
+        if (X64PilotStoresSlotBase(Table, Width / 2, Vaes)) {
+            X64EmitPilotBroadcast(Buf, 2, Table->SlotsPerPart, Width);
+            X64EmitVecMulUdq(Buf, 5, 5, 2, Width);
+        }
         X64EmitPilotScratchStore(Buf, 5, X64_PILOT_PART_OFFSET(Index), Width);
     }
 }
@@ -3896,7 +3918,7 @@ VOID
 X64EmitPilotRelativeSlot(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ const PH_PILOT_MPHF_TABLE *Table,
-    _In_ BOOLEAN Scalar32,
+    _In_ BOOLEAN HasSlotBase,
     _In_ BOOLEAN Vector,
     _In_ ULONG Index
     )
@@ -3928,7 +3950,7 @@ X64EmitPilotRelativeSlot(
     X64EmitMovReg64(Buf, X64_RDX, X64_RAX);
     X64_PILOT_BYTES(0x48, 0xC1, 0xEA, 32);           // shr rdx, 32
     X64EmitXorReg32(Buf, X64_RAX, X64_RDX);
-    if (Scalar32 && Table->SlotsPerPart <= 0x7FFFFFFFu) {
+    if (HasSlotBase && Table->SlotsPerPart <= 0x7FFFFFFFu) {
         X64EmitImulReg64Imm32(Buf, X64_RAX, X64_RAX, Table->SlotsPerPart);
     } else {
         X64_PILOT_BYTES(0xBA);                       // mov edx, SlotsPerPart
@@ -3944,10 +3966,12 @@ X64EmitPilotSlot(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ BOOLEAN Vector,
+    _In_ BOOLEAN HasSlotBase,
     _In_ ULONG Index
     )
 {
     SIZE_T Direct;
+    const BOOLEAN ShortRemap = HasSlotBase && Table->NumberOfKeys <= INT32_MAX;
 
     if (Vector) {
         X64_PILOT_BYTES(0x8B, 0x81); // mov eax, [rcx+BucketOffset]
@@ -3956,8 +3980,11 @@ X64EmitPilotSlot(
         X64EmitPilotScalarBucket(Buf, Table, FALSE);
     }
 
-    X64EmitPilotRelativeSlot(Buf, Table, FALSE, Vector, Index);
-    if (Table->NumParts > 1) {
+    X64EmitPilotRelativeSlot(Buf, Table, HasSlotBase, Vector, Index);
+    if (Table->NumParts > 1 && HasSlotBase) {
+        X64_PILOT_BYTES(0x48, 0x03, 0x81); // add rax, [rcx+PartOffset]
+        RawDogEmitU32(Buf, X64_PILOT_PART_OFFSET(Index));
+    } else if (Table->NumParts > 1) {
         if (Vector) {
             // imul rdx, [rcx+PartOffset]
             X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0x91);
@@ -3974,14 +4001,31 @@ X64EmitPilotSlot(
     // of all slots can exceed UINT32_MAX even for a 32-bit key count.
     //
 
-    X64_PILOT_BYTES(0xBA);                           // mov edx, NumberOfKeys
-    RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
-    X64_PILOT_BYTES(0x48, 0x39, 0xD0);               // cmp rax, rdx
-    Direct = X64EmitJccRel32Placeholder(Buf, 0x82);  // jb direct
-    X64_PILOT_BYTES(0x48, 0x29, 0xD0);               // sub rax, rdx
+    if (ShortRemap) {
+        X64_PILOT_BYTES(0x48, 0x3D);                 // cmp rax, imm32
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+        X64_PILOT_BYTES(0x72, 0);                    // jb direct
+        Direct = Buf->Length;
+        X64_PILOT_BYTES(0x48, 0x2D);                 // sub rax, imm32
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+    } else {
+        X64_PILOT_BYTES(0xBA);                       // mov edx, NumberOfKeys
+        RawDogEmitU32(Buf, (ULONG)Table->NumberOfKeys);
+        X64_PILOT_BYTES(0x48, 0x39, 0xD0);           // cmp rax, rdx
+        Direct = X64EmitJccRel32Placeholder(Buf, 0x82);
+        X64_PILOT_BYTES(0x48, 0x29, 0xD0);           // sub rax, rdx
+    }
     X64EmitMovImm64(Buf, X64_RDX, (ULONG_PTR)Table->Remap);
     X64_PILOT_BYTES(0x8B, 0x04, 0x82);               // mov eax, [rdx+rax*4]
-    X64PatchRel32(Buf, Direct, Buf->Length);
+    if (ShortRemap) {
+        if (!Buf->Overflow && Buf->Length - Direct <= INT8_MAX) {
+            Buf->Data[Direct - 1] = (BYTE)(Buf->Length - Direct);
+        } else {
+            Buf->Overflow = TRUE;
+        }
+    } else {
+        X64PatchRel32(Buf, Direct, Buf->Length);
+    }
     // mov [r9 + 4 * Index], eax
     X64_PILOT_BYTES(0x41, 0x89, 0x41, (BYTE)(4 * Index));
 }
@@ -4154,6 +4198,7 @@ RawDogEmitPilotBatchEx(
     PRAWDOG_EMIT_BUFFER Buf = &Buffer;
     ULONG Lanes = 1;
     BOOLEAN Vaes;
+    BOOLEAN HasSlotBase;
     ULONG Index;
     SIZE_T LegacyTail = 0;
     SIZE_T Start;
@@ -4197,6 +4242,7 @@ RawDogEmitPilotBatchEx(
                Isa == PerfectHashJitMaxIsaAvx) {
         Lanes = 2;
     }
+    HasSlotBase = X64PilotStoresSlotBase(Table, Lanes, Vaes);
     if (DeepPrefetch && (Lanes < 4 || VectorWidth != 16)) {
         return PH_E_NOT_IMPLEMENTED;
     }
@@ -4287,7 +4333,7 @@ RawDogEmitPilotBatchEx(
             }
         }
         for (Index = 0; Index < VectorWidth; Index++) {
-            X64EmitPilotSlot(Buf, Table, Lanes > 1, Index);
+            X64EmitPilotSlot(Buf, Table, Lanes > 1, HasSlotBase, Index);
             if (Lanes == 1) {
                 X64_PILOT_BYTES(0x49, 0x83, 0xC0, (BYTE)Table->KeySizeInBytes);
             }
@@ -4315,7 +4361,7 @@ RawDogEmitPilotBatchEx(
     X64_PILOT_BYTES(0x4D, 0x85, 0xDB);               // test r11, r11
     End = X64EmitJccRel32Placeholder(Buf, 0x84);
     Start = Buf->Length;
-    X64EmitPilotSlot(Buf, Table, FALSE, 0);
+    X64EmitPilotSlot(Buf, Table, FALSE, FALSE, 0);
     X64_PILOT_BYTES(0x49, 0x83, 0xC0, (BYTE)Table->KeySizeInBytes);
     X64_PILOT_BYTES(0x49, 0x83, 0xC1, 4);
     X64_PILOT_BYTES(0x49, 0x83, 0xEB, 1);

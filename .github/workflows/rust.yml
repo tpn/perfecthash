@@ -166,6 +166,24 @@ jobs:
             exit 1
           fi
           grep -F 'PhOnlineJitImportCompactPilot' "$legacy/mismatch.log"
+          # A batch-only SDK must still link and run the 128-bit tests.
+          batch="$RUNNER_TEMP/batch-only"
+          mkdir -p "$batch/lib" "$batch/include/PerfectHash"
+          objcopy --localize-symbol=PhOnlineJitIndex128 "$core" \
+            "$batch/lib/libPerfectHashOnlineCore.a"
+          perl -0777 -pe 's/PH_ONLINE_JIT_API\s+int32_t\s+PhOnlineJitIndex128\([^;]+;//' \
+            "$PERFECTHASH_INCLUDE_DIR/$header" > "$batch/include/$header"
+          (
+            export PERFECTHASH_LIB_DIR="$batch/lib" PERFECTHASH_INCLUDE_DIR="$batch/include"
+            cargo +stable rustc -p perfecthash-sys --lib -- --print cfg |
+              grep -Fx perfecthash_index128_batch
+            cargo +stable test -p perfecthash-sys --test link --test keys128
+          )
+          if PERFECTHASH_LIB_DIR="$batch/lib" cargo +stable build -p perfecthash-sys \
+            > "$batch/mismatch.log" 2>&1; then
+            exit 1
+          fi
+          grep -Fw 'PhOnlineJitIndex128' "$batch/mismatch.log"
           # A nested standalone Core may use a runtime at the library root.
           root="$RUNNER_TEMP/standalone/lib"
           mkdir -p "$root/static/Release"

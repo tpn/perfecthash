@@ -40,6 +40,41 @@ static int CheckLoadedPlugin(const char *path)
     return valid;
 }
 
+static
+int
+CheckIndex128(
+    PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    const PH_KEY128 Keys[] = {
+        {0, 0}, {UINT64_MAX, 0}, {0, UINT64_MAX}, {UINT64_MAX, UINT64_MAX}
+    };
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    uint32_t Batch[4];
+    uint32_t Index;
+    uint32_t Slot;
+    uint32_t Found;
+    int Valid = 0;
+
+    if (PhOnlineJitCreateTable128(Context, PhOnlineJitHashMultiplyShiftRX,
+                                  Keys, 4, &Table) < 0 ||
+        PhOnlineJitIndex128Batch(Table, Keys, 4, Batch) < 0) {
+        goto End;
+    }
+    for (Index = 0; Index < 4; Index++) {
+        if (PhOnlineJitIndex128(Table, Keys[Index], &Slot) < 0 ||
+            PhOnlineJitFind128(Table, Keys[Index], &Found) < 0 ||
+            Slot != Index || Slot != Batch[Index] || Slot != Found) {
+            goto End;
+        }
+    }
+    Valid = 1;
+
+End:
+    PhOnlineJitReleaseTable(Table);
+    return Valid;
+}
+
 int main(int argc, char **argv)
 {
     const uint32_t keys[16] = {1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53};
@@ -74,7 +109,7 @@ int main(int argc, char **argv)
         PH_ONLINE_JIT_BACKEND active = PhOnlineJitBackendAuto;
         uint32_t width = 0;
         int32_t status = PhOnlineJitCompileTableEx(
-            context, table, backends[i], 16, PhOnlineJitMaxIsaNeon,
+            context, table, backends[i], 16, PhOnlineJitMaxIsaAuto,
             PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH, &active, &width);
         if (status < 0 || active != backends[i] || width != 16) {
             fprintf(stderr, "Backend %d returned %#x, active backend %d, width %u\n",
@@ -87,6 +122,10 @@ int main(int argc, char **argv)
         }
     }
     if (!CheckLoadedPlugin(argv[1])) {
+        goto done;
+    }
+    if (!CheckIndex128(context)) {
+        fputs("Installed Core 128-bit lookup failed\n", stderr);
         goto done;
     }
     result = 0;

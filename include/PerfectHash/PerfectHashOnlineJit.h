@@ -555,9 +555,22 @@ PhOnlineJitGetDownsizePlan128(
     );
 
 //
-// Unchecked slots for members of a 128-bit table. Use disjoint input and
-// output buffers. A zero count permits null buffers. For nonmembers the
-// slot is unspecified. Use Find128Batch when membership is unknown.
+// Unchecked slots for members of a 128-bit table. For nonmembers the
+// slot is unspecified. Use Find128 or Find128Batch to check membership.
+// Index128 accepts one key by value and requires a non-null output.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex128(
+    PH_ONLINE_JIT_TABLE *Table,
+    PH_KEY128 Key,
+    uint32_t *Index
+    );
+
+//
+// For a batch, use disjoint input and output buffers. A zero count
+// permits null buffers.
 //
 
 PH_ONLINE_JIT_API
@@ -602,9 +615,10 @@ PhOnlineJitFind128Batch(
 // architecture selects the integer probe. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
-// PREFETCH_BATCH requests software prefetch for PhOnlineJitIndex32Batch
-// and PhOnlineJitIndex64Batch. CHM tables use the portable prefetch
-// pipeline when requested and supported.
+// PREFETCH_BATCH requests software prefetch for PhOnlineJitIndex32Batch,
+// PhOnlineJitIndex64Batch and PhOnlineJitIndex128Batch. Projected 128-bit
+// keys follow the prefetch policy for their 32- or 64-bit projection.
+// CHM tables use the portable prefetch pipeline when requested and supported.
 //
 // Large CompactPilot tables also request prefetch automatically. For
 // prefetch requests (including BatchPrefetch calls) of 64 or more 32-
@@ -613,6 +627,8 @@ PhOnlineJitFind128Batch(
 // switches to the portable pipeline while PILOT_AES keeps the native
 // probe. Direct 128-bit AES tables always use installed code when present.
 // Shorter batches can use native probes. D32 keeps its 32-key lookahead.
+// With VAES and AVX-512, large direct 128-bit tables at logical width
+// 16 select D32 automatically, including with PREFETCH_BATCH alone.
 // PhOnlineJitLookupExact32 and PhOnlineJitLookupExact64 use the installed
 // batch producer when available, regardless of its prefetch support.
 //

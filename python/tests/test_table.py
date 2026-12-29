@@ -434,6 +434,36 @@ def test_wide_chm(preserve: bool) -> None:
         assert table.lookup_exact_many([ordered[-1], 1]) == [len(keys) - 1, 0xFFFFFFFF]
 
 
+@pytest.mark.parametrize(
+    ("algorithm", "aes"),
+    [("chm01", False), ("pilot_mphf", False), ("pilot_mphf", True)],
+)
+def test_wide_scalar_index(
+    algorithm: str, aes: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = [0, *((i << 96) | (i + 1) for i in range(1, 65)), (1 << 128) - 1]
+    with build_table(
+        keys, algorithm=algorithm, key_size_bytes=16, pilot_aes=aes
+    ) as table:
+        assert (table.get_downsize_plan128() is None) == aes
+        slots = table.index_many(keys)
+        library = table._impl._library
+        if not hasattr(library, "PhOnlineJitIndex128"):
+            assert [table.index(key) for key in keys] == slots
+            return
+        scalar = Mock(wraps=library.PhOnlineJitIndex128)
+        monkeypatch.setattr(library, "PhOnlineJitIndex128", scalar)
+        monkeypatch.setattr(library, "PhOnlineJitIndex128Batch", None)
+        for key, slot in zip(keys, slots, strict=True):
+            assert table.index(key) == table.find128(key) == slot
+        assert scalar.call_count == len(keys)
+        scalar.return_value = jit.E_INVALIDARG
+        with pytest.raises(RuntimeError, match="PhOnlineJitIndex128 failed"):
+            table.index(keys[0])
+    with pytest.raises(RuntimeError, match="closed"):
+        table.index(0)
+
+
 def test_wide_validation() -> None:
     keys = [1, 2, 3, 4]
     with pytest.raises(ValueError, match="128-bit CompactPilot"):
@@ -463,6 +493,7 @@ def test_wide_validation() -> None:
         build_table([True], key_size_bytes=16)
     with build_table(keys, key_size_bytes=16, exact=False) as table:
         assert table.index_many(keys) == list(range(len(keys)))
+        assert table.index(1) == 0
         with pytest.raises(NotImplementedError, match="exact=True"):
             table.lookup_exact_many(keys)
         with pytest.raises(NotImplementedError, match="exact=True"):
@@ -471,6 +502,10 @@ def test_wide_validation() -> None:
             table.index_batch_streaming(keys)
         with pytest.raises(ValueError, match="uint128"):
             table.index_many([-1])
+        with pytest.raises(TypeError, match="int"):
+            table.index(True)
+        with pytest.raises(ValueError, match="uint128"):
+            table.index(-1)
         with pytest.raises(ValueError, match="uint128"):
             table.index(1 << 128)
 
@@ -553,9 +588,17 @@ def test_wide_optional_symbols(monkeypatch: pytest.MonkeyPatch) -> None:
     keys = [i << 64 for i in range(64)]
     with build_table(keys, key_size_bytes=16) as table:
         assert table.find128(keys[-1]) == len(keys) - 1
+        monkeypatch.setattr(library, "PhOnlineJitIndex128", None, raising=False)
+        batch = Mock(wraps=library.PhOnlineJitIndex128Batch)
+        monkeypatch.setattr(library, "PhOnlineJitIndex128Batch", batch)
+        assert table.index(keys[-1]) == len(keys) - 1
+        batch.assert_called_once()
+        assert batch.call_args.args[2] == 1
         monkeypatch.setattr(library, "PhOnlineJitIndex128Batch", None)
         with pytest.raises(NotImplementedError, match="PhOnlineJitIndex128Batch"):
             table.index_many(keys)
+        with pytest.raises(NotImplementedError, match="PhOnlineJitIndex128Batch"):
+            table.index(keys[-1])
     with pytest.raises(NotImplementedError, match="PhOnlineJitCreateTable128Ex"):
         build_table(keys, algorithm="pilot", key_size_bytes=16)
     monkeypatch.setattr(library, "PhOnlineJitCreateTable128", None)

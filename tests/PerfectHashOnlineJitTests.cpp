@@ -752,6 +752,19 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
     ASSERT_FALSE(Seen[Slot]);
     Seen[Slot] = true;
   }
+  if constexpr (sizeof(Key) == 16) {
+    EXPECT_EQ(PhOnlineJitIndex128(nullptr, Keys.front(), Actual.data()),
+              E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitIndex128(Table, Keys.front(), nullptr), E_INVALIDARG);
+    for (size_t Index : {size_t{0}, size_t{518}, Keys.size() - 1}) {
+      uint32_t Slot = UINT32_MAX;
+      ASSERT_EQ(PhOnlineJitIndex128(Table, Keys[Index], &Slot), S_OK);
+      ASSERT_EQ(Slot, Expected[Index]);
+    }
+  } else {
+    EXPECT_EQ(PhOnlineJitIndex128(Table, PH_KEY128{}, Actual.data()),
+              E_INVALIDARG);
+  }
   ASSERT_EQ(PhOnlineJitCompileTableEx(
                 Context, Table, PhOnlineJitBackendRawDogJit, 16,
                 PhOnlineJitMaxIsaAuto, 0, nullptr, nullptr), PH_E_NOT_IMPLEMENTED);
@@ -763,7 +776,8 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
   const auto Check = [&] {
     ASSERT_EQ(IndexBatch(Table, nullptr, 0, nullptr), S_OK);
     for (size_t Count : {1u, 2u, 3u, 4u, 7u, 8u, 15u, 16u, 31u, 32u, 33u,
-                         63u, 64u, 65u, 519u}) {
+                         47u, 48u, 49u, 63u, 64u, 65u, 511u, 512u, 513u,
+                         519u}) {
       SCOPED_TRACE(Count);
       ASSERT_LT(Count, Keys.size());
       std::fill_n(Actual.begin(), Count + 1, UINT32_MAX);
@@ -783,6 +797,11 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
       ASSERT_EQ(PhOnlineJitFind128Batch(Table, Keys.data(), Keys.size(),
                                         Actual.data()), S_OK);
       ASSERT_EQ(Actual, Expected);
+      for (size_t Index = 0; Index < Keys.size(); ++Index) {
+        uint32_t Member = UINT32_MAX;
+        ASSERT_EQ(PhOnlineJitIndex128(Table, Keys[Index], &Member), S_OK);
+        ASSERT_EQ(Member, Expected[Index]);
+      }
       uint32_t Slot;
       for (size_t Index : {size_t{0}, size_t{518}, Keys.size() - 1}) {
         ASSERT_EQ(PhOnlineJitFind128(Table, Keys[Index], &Slot), S_OK);
@@ -833,7 +852,7 @@ TEST(PerfectHashOnlineJitTests, PilotAesStructuredInputs) {
   ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 2), S_OK);
   std::vector<uint32_t> Narrow{0};
   std::vector<uint64_t> Small{0}, Aligned;
-  std::vector<PH_KEY128> Large{{0, 0}}, Pairs;
+  std::vector<PH_KEY128> Large{{0, 0}}, Pairs, Uuids;
   for (unsigned Shift = 0; Shift < 64; Shift += 8) {
     for (uint64_t Byte = 1; Byte < 256; ++Byte) {
       if (Shift < 32) {
@@ -848,13 +867,17 @@ TEST(PerfectHashOnlineJitTests, PilotAesStructuredInputs) {
     Aligned.push_back(0x7F0000000000ULL + (Index << 12));
     Pairs.push_back({Index >> 12, Index << 32});
   }
+  for (uint64_t Index = 0; Index < 1024; ++Index) {
+    Uuids.push_back({(Mix64(2 * Index) >> 2) | (2ULL << 62),
+                     (Mix64(2 * Index + 1) & ~0xf000ULL) | 0x4000ULL});
+  }
   CheckPilotAes(Context, Narrow, PhOnlineJitCreateTable32Ex,
                 PhOnlineJitIndex32Batch);
   for (auto Keys : {&Small, &Aligned}) {
     CheckPilotAes(Context, *Keys, PhOnlineJitCreateTable64Ex,
                   PhOnlineJitIndex64Batch);
   }
-  for (auto Keys : {&Large, &Pairs}) {
+  for (auto Keys : {&Large, &Pairs, &Uuids}) {
     CheckPilotAes(Context, *Keys, PhOnlineJitCreateTable128Ex,
                   PhOnlineJitIndex128Batch);
   }
@@ -876,6 +899,79 @@ TEST(PerfectHashOnlineJitTests, PilotAesStructuredInputs) {
                 PilotAes, &Table), PH_E_DUPLICATE_KEYS_DETECTED);
   EXPECT_EQ(Table, nullptr);
 }
+
+#if defined(PH_HAS_RAWDOG_JIT) && (defined(_M_X64) || defined(__x86_64__))
+TEST(PerfectHashOnlineJitTests, PilotAesWidePrefetch) {
+  if (!PhAesAvailable() || !SupportsPilotD32(PhOnlineJitMaxIsaAuto)) {
+    GTEST_SKIP() << "Requires AES and AVX2";
+  }
+
+  PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+  PH_ONLINE_JIT_TABLE *Table = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      Client(Context, PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 2), S_OK);
+  std::vector<PH_KEY128> Keys(1000000);
+  for (size_t Index = 0; Index < Keys.size(); ++Index) {
+    Keys[Index] = {Mix64(Index), Mix64(Index + Keys.size())};
+  }
+  ASSERT_EQ(PhOnlineJitCreateTable128Ex(Context, PhOnlineJitHashMultiplyShiftRX,
+                                       Keys.data(), Keys.size(), PilotAes,
+                                       &Table), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      Owner(Table, PhOnlineJitReleaseTable);
+  ASSERT_EQ(Table->PilotTable->KeySizeInBytes, sizeof(PH_KEY128));
+  ASSERT_GT(Table->PilotTable->NumParts, 1u);
+  ASSERT_GT(Table->PilotTable->RemapCount, 0u);
+  ASSERT_GE(Table->PilotTable->TotalBuckets, 256u * 1024u);
+  std::vector<uint32_t> Expected(Keys.size()), Actual(Keys.size());
+  ASSERT_EQ(PhOnlineJitIndex128Batch(Table, Keys.data(), Keys.size(),
+                                     Expected.data()), S_OK);
+#if defined(_MSC_VER)
+  int Features[4];
+  __cpuidex(Features, 7, 0);
+  const bool Wide = IsProcessorFeaturePresent(PF_AVX512F_INSTRUCTIONS_AVAILABLE)
+                    && (Features[1] & (1 << 17)) && PhAesVaesAvailable();
+#else
+  const bool Wide = __builtin_cpu_supports("avx512f") &&
+                    __builtin_cpu_supports("avx512dq") && PhAesVaesAvailable();
+#endif
+  for (auto Cap : {PhOnlineJitMaxIsaAuto, PhOnlineJitMaxIsaAvx2}) {
+    for (auto Flags : {0u, PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+                       PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH}) {
+      const bool Ring = Flags == PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH ||
+                        (Cap == PhOnlineJitMaxIsaAuto && Wide);
+      ASSERT_EQ(PhOnlineJitCompileTableEx(Context, Table,
+                    PhOnlineJitBackendRawDogJit, 0, Cap, Flags, nullptr,
+                    nullptr), S_OK);
+      ASSERT_EQ(Table->PilotHasPrefetch == PH_PILOT_PREFETCH_D32, Ring);
+      ASSERT_EQ(PhOnlineJitIndex128Batch(Table, Keys.data(), Keys.size(),
+                                         Actual.data()), S_OK);
+      ASSERT_EQ(Actual, Expected);
+      // Exercise the short path, prefetch startup and drain on a table
+      // with multiple shards. End each input at the allocation boundary.
+      for (size_t Count : {0u, 1u, 2u, 3u, 4u, 7u, 8u, 15u, 16u, 17u,
+                           31u, 32u, 33u, 47u, 48u, 49u, 63u, 64u, 65u,
+                           511u, 512u, 513u, 519u}) {
+        SCOPED_TRACE(Count);
+        const auto Start = Keys.size() - Count;
+        std::vector<uint32_t> Tail(Count + 1, UINT32_MAX);
+        ASSERT_EQ(PhOnlineJitIndex128Batch(Table, Keys.data() + Start, Count,
+                                           Tail.data()), S_OK);
+        ASSERT_TRUE(std::equal(Tail.data(), Tail.data() + Count,
+                               Expected.data() + Start));
+        ASSERT_EQ(Tail.back(), UINT32_MAX);
+      }
+      for (size_t Index = 0; Index < 519; ++Index) {
+        uint32_t Slot = UINT32_MAX;
+        ASSERT_EQ(PhOnlineJitIndex128(Table, Keys[Index], &Slot), S_OK);
+        ASSERT_EQ(Slot, Expected[Index]);
+      }
+    }
+  }
+}
+#endif
 
 TEST(PerfectHashOnlineJitTests, PilotAesProjectedRecovery) {
   // Two rows from the page-aligned input that forced projection at 50M.
@@ -905,7 +1001,9 @@ TEST(PerfectHashOnlineJitTests, PilotAesProjectedRecovery) {
   ASSERT_EQ(PhOnlineJitCompileTable(Context, Table, PhOnlineJitBackendAuto,
                                    0, PhOnlineJitMaxIsaAuto), S_OK);
   for (size_t Index = 0; Index < 2; ++Index) {
-    uint32_t Slot;
+    uint32_t Slot = UINT32_MAX;
+    ASSERT_EQ(PhOnlineJitIndex128(Table, Keys[Index], &Slot), S_OK);
+    EXPECT_EQ(Slot, Slots[Index]);
     ASSERT_EQ(PhOnlineJitFind128(Table, Keys[Index], &Slot), S_OK);
     EXPECT_EQ(Slot, Slots[Index]);
     ASSERT_EQ(PhOnlineJitFind128(Table, {Keys[Index].Low, 1}, &Slot), S_OK);
@@ -1854,6 +1952,9 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
           if (i >= keys.size()) {
             ASSERT_EQ(slot, UINT32_MAX);
           } else {
+            uint32_t Member = UINT32_MAX;
+            ASSERT_EQ(PhOnlineJitIndex128(created, probes[i], &Member), S_OK);
+            EXPECT_EQ(Member, members[i]);
             EXPECT_LT(slot, keys.size());
             EXPECT_TRUE(seen.insert(slot).second);
             if (!pilot) {
@@ -1936,8 +2037,16 @@ TEST(PerfectHashOnlineJitTests, WidePilotSpeculativeProjection) {
           ASSERT_EQ(PhOnlineJitFind128Batch(created, probes.data(),
               probes.size(), slots.data()), S_OK);
           EXPECT_EQ(slots.back(), UINT32_MAX);
+          // The unchecked API only promises slots for members.
+          uint32_t AliasSlot = 0;
+          ASSERT_EQ(PhOnlineJitFind128(created, probes.back(), &AliasSlot),
+                    S_OK);
+          EXPECT_EQ(AliasSlot, UINT32_MAX);
           std::unordered_set<uint32_t> seen;
           for (size_t i = 0; i < keys.size(); ++i) {
+            uint32_t Member = UINT32_MAX;
+            ASSERT_EQ(PhOnlineJitIndex128(created, keys[i], &Member), S_OK);
+            EXPECT_EQ(Member, slots[i]);
             ASSERT_LT(slots[i], keys.size());
             EXPECT_TRUE(seen.insert(slots[i]).second);
             if (!collision) {

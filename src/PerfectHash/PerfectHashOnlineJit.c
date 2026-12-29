@@ -3385,6 +3385,7 @@ PhOnlineJitCompileTableEx(
 #if defined(PH_HAS_RAWDOG_JIT)
         RAWDOG_PILOT_CODE Code;
         PERFECT_HASH_JIT_MAX_ISA_ID Isa;
+        BOOLEAN UseRing;
 #endif
 
         switch (VectorWidth) {
@@ -3418,12 +3419,29 @@ PhOnlineJitCompileTableEx(
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
+        UseRing = DeepPrefetch;
+#if defined(PH_RAWDOG_X64)
+        //
+        // Two ZMM hash vectors fill a block of 16 native pairs. For
+        // large tables give those pilot loads a two-block lead. Only
+        // an explicit deep request makes the ring mandatory if code
+        // generation fails and Auto can use the portable index.
+        //
+
+        if (Width == 16 && Isa == PerfectHashJitMaxIsaAvx512 &&
+            Table->PilotTable->KeySizeInBytes == sizeof(PH_KEY128) &&
+            Table->PilotTable->HardwareAes &&
+            PhPilotLargeFootprint(Table->PilotTable) &&
+            PhAesVaesAvailable()) {
+            UseRing = TRUE;
+        }
+#endif
         Result = RawDogEmitPilotBatchEx(
             Table->PilotTable,
             Width,
             Isa,
             Prefetch || PhPilotLargeFootprint(Table->PilotTable),
-            DeepPrefetch,
+            UseRing,
             &Code
         );
         if (SUCCEEDED(Result)) {
@@ -3434,7 +3452,7 @@ PhOnlineJitCompileTableEx(
             Table->PilotBatch =
                 (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code.Address;
             Table->PilotCodeSize = Code.Size;
-            if (DeepPrefetch) {
+            if (UseRing) {
                 Table->PilotHasPrefetch = PH_PILOT_PREFETCH_D32;
 #if defined(PH_RAWDOG_ARM64)
             } else if (Code.HasPrefetch && Isa == PerfectHashJitMaxIsaSve2) {

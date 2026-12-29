@@ -323,6 +323,7 @@ PhPilotLocate(
     return { Hx, GlobalBucket, Part, 0u };
 }
 
+template<bool NativeAes = false>
 FORCEINLINE
 uint32_t
 PhPilotResolve(
@@ -333,7 +334,8 @@ PhPilotResolve(
     const uint8_t Pilot = Table->Pilots[Entry->GlobalBucket];
     const uint32_t Relative = PhPilotHashSlotWithCoeff(
         Entry->Hx,
-        Table->UseAes ? PhPilotAesCoeff(Pilot) : PhPilotCoeffs.Values[Pilot],
+        (NativeAes || Table->UseAes) ? PhPilotAesCoeff(Pilot) :
+                                       PhPilotCoeffs.Values[Pilot],
         Table->SlotsPerPart
     );
     const uint64_t Slot =
@@ -2767,6 +2769,45 @@ PhPilotMphfIndex64(
     )
 {
     return PhPilotLookupCore(Table, Key);
+}
+
+//
+// Keep software AES out of the hardware probe's register allocation.
+// Both paths use the solver's bucket, coefficient and remap arithmetic.
+//
+
+static
+PH_PILOT_NOINLINE
+int32_t
+PhPilotLookup128Software(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ PH_KEY128 Key,
+    _Out_ uint32_t *Index
+    )
+{
+    *Index = PhPilotLookupCore(Table, Key);
+    return S_OK;
+}
+
+int32_t
+PhPilotMphfLookup128(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ uint64_t Low,
+    _In_ uint64_t High,
+    _Out_ uint32_t *Index
+    )
+{
+    const PH_KEY128 Key = { Low, High };
+    PH_PILOT_RING_ENTRY Entry;
+
+    if (PH_PILOT_UNLIKELY(!Table->HardwareAes)) {
+        return PhPilotLookup128Software(Table, Key, Index);
+    }
+
+    Entry = PhPilotLocate<false>(Table, Key);
+
+    *Index = PhPilotResolve<true>(Table, &Entry);
+    return S_OK;
 }
 
 VOID

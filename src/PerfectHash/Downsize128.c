@@ -613,6 +613,51 @@ PhVerify128Slots(
     }
 }
 
+static
+DECLSPEC_NOINLINE
+int32_t
+PhIndexProjected128(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ PH_KEY128 Key,
+    _Out_ uint32_t *Index
+    )
+{
+    const PH_DOWNSIZE_PLAN128 *Plan = &Table->Plan128;
+    uint64_t Projected;
+
+    Projected = PhProject128(Table->ProjectionRtl, Plan, Key);
+    if (Plan->OutputBits == 32) {
+        return PhOnlineJitIndex32(Table, (uint32_t)Projected, Index);
+    }
+    return PhOnlineJitIndex64(Table, Projected, Index);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex128(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ PH_KEY128 Key,
+    _Out_ uint32_t *Index
+    )
+{
+    if (!Table || !Table->Ordered128 || !Index) {
+        return E_INVALIDARG;
+    }
+
+    //
+    // A native pair needs neither projection nor batch dispatch. Use
+    // the same scalar lookup before and after compiling a batch kernel.
+    //
+
+    if (!Table->Plan128.OutputBits) {
+        return PhPilotMphfLookup128(Table->PilotTable,
+                                    Key.Low,
+                                    Key.High,
+                                    Index);
+    }
+    return PhIndexProjected128(Table, Key, Index);
+}
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex128Batch(
