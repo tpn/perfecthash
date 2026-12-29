@@ -60,4 +60,4 @@ Run the Release tests last: both configurations share generated-output directori
 
 Debug and Release each pass 32 tests, with zero failures; seven LLVM/JIT tests are skipped because those backends are not installed. The six generated CUDA validators also pass on GPU 1 (GB300); the full suites use GPU 0 (RTX PRO 4000). Coverage includes generated C/C++, Rust, Python, and CUDA validation, graph storage resizing, rejection of unsolved online tables, and file-backed retries on the same table/context, including tiny generated tables and preservation of shared files. This does not validate the optional native CUDA solver build, JIT performance, or the Linux/macOS compatibility changes.
 
-Raw output, `results.json`, `generated.json`, and `environment.json` accompany this report. Performance values are rounded by the existing harness; no confidence intervals are inferred from three runs.
+This report includes the runner (`run.py`), online timings (`results.json`), generated table measurements (`generated.json`) and system details (`environment.json`). Performance values are rounded by the existing harness; no confidence intervals are inferred from three runs.

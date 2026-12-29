@@ -24,9 +24,9 @@ This repo already tracks:
 - `.githooks/post-commit`
 - `.githooks/post-rewrite`
 - `scripts/roborev-matrix-review.sh`
-- `ROBOREV-CONTEXT.md`
-- `ROBOREV-LOCAL.md`
-- `ROBOREV-PLAYBOOK.md`
+- `agents/ROBOREV-CONTEXT.md`
+- `agents/ROBOREV-LOCAL.md`
+- `agents/ROBOREV-PLAYBOOK.md`
 
 Because of that, prefer the local bootstrap script below over `roborev init`.
 `roborev init` is useful for greenfield repos, but here it would generate

@@ -43,7 +43,7 @@ When reviewing a diff:
 ## Priority Review Areas
 
 - generated-file ordering and callback wiring invariants,
-- curated good-hash selection consistency in `include/PerfectHash.h`,
+- curated good-hash selection consistency in `include/PerfectHash/PerfectHash.h`,
 - CMake preset/build-profile regressions across default, online, and CUDA paths,
 - Python CLI/API behavior drift relative to docs and tests,
 - missing CTest or `pytest` coverage for changed user-facing behavior,

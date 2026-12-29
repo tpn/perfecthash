@@ -248,7 +248,7 @@ Paths are relative to the repository root. The first table maps directories. The
 
 | Responsibility in `src/PerfectHash/` | Files to edit |
 |---|---|
-| Command-line parsing | `ExtractArg.c`, `PerfectHashContextTableCreate.c`, `PerfectHashContextBulkCreate.c`. Update `USAGE.txt`. |
+| Command-line parsing | `ExtractArg.c`, `PerfectHashContextTableCreate.c`, `PerfectHashContextBulkCreate.c`. Update the help in `PerfectHashErrors.mc`. |
 | Key loading, statistics, downsizing | `PerfectHashKeysLoad.c`, `PerfectHashKeys.c`, `Downsize64.c`, `Downsize64Sve2.c`, `Downsize128.c`. |
 | Table lifecycle and parameter validation | `PerfectHashTableCreate.c`, `PerfectHashTableLoad.c`, `PerfectHashTableTest.c`, `PerfectHashTable.h`. |
 | Chm01 driver | `Chm01.c` (Windows), `Chm01Compat.c` (Linux, macOS), `Chm01Shared.c`, `Chm01.h` (bank sizing). |
@@ -288,7 +288,7 @@ Then run the checks in [testing and releases](testing-and-release.qmd#sec-testin
 Update the guide in the same change as the code.
 
 - Each contract is stated once, in the routine's `/*++ ... --*/` block and its SAL annotations. API chapters under `docs/guide/api/` restate it for callers. `ph docs check-api` reports public names that no API chapter mentions.
-- Flags are documented in `USAGE.txt`, which the CLI embeds. The `perfecthash.cli.usage-in-sync` test fails when the two differ.
+- Keep the [CLI flags guide](../api/cli-flags.qmd) in sync with the usage messages in `PerfectHashErrors.mc`. The `perfecthash.cli.usage` test runs `PerfectHashCreate` without arguments. It checks the exit code and compares the embedded help, when available, with the message catalog.
 - A diagram in this guide names real functions. A rename needs a matching update in `python/perfecthash/docs/diagrams.py` followed by `uv run ph docs sync`.
 - Run `ph docs check` after rendering. It verifies links, anchors and tooltip keys.
 

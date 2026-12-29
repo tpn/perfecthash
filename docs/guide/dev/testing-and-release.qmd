@@ -164,7 +164,7 @@ To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CU
 | Suite | Runner | Command | Covers |
 |---|---|---|---|
 | Fast unit tests | CTest label `fast` | `ctest --preset ctest-fast-release` | GoogleTest binary `perfecthash_unit_tests` and other quick checks. Run this on every change. |
-| CLI tests | CTest `perfecthash.cli.*` | `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]'` | Exit codes, `--NoFileIo`, regeneration, usage text in sync with the message file, the hash JIT. |
+| CLI tests | CTest `perfecthash.cli.*` | `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]'` | Exit codes, `--NoFileIo`, regeneration, built-in help on a bare invocation, the hash JIT. |
 | Code generation | CTest `perfecthash.cli.codegen*` | `ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]codegen'` | Creates tables, then configures, builds and runs the generated C, C++, Rust, Python and SystemVerilog projects. Needs `cargo`. SystemVerilog checks need Verilator. |
 | Everything | CTest | `ctest --test-dir build -C Release --output-on-failure --timeout 300` | All of the above plus solver, parity and benchmark smoke tests. |
 | CUDA | CTest label `cuda` | `ctest --test-dir build-cuda -C Release -L cuda` | See [CUDA tests](cuda-internals.qmd#sec-cuda-tests). Tests hold a resource lock and skip with exit code 77 when no device is present. |
@@ -256,7 +256,7 @@ The project uses Roborev for automated review. Two layers run:
 
 For each contained piece of work:
 
-1. Read `ROBOREV-CONTEXT.md` and `AGENTS.md`.
+1. Read `AGENTS.md` and `agents/ROBOREV-CONTEXT.md`.
 2. Implement the change and run targeted validation.
 3. Commit locally.
 4. Wait for the automatic review and read it:

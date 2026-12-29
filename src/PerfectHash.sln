@@ -13,11 +13,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PerfectHash", "PerfectHash\
 		{B9EF04DA-0AD9-45C4-97B0-857A13AA4850} = {B9EF04DA-0AD9-45C4-97B0-857A13AA4850}
 	EndProjectSection
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "DGML", "DGML", "{09D12683-B8BD-4B77-8970-6C35A0137613}"
-	ProjectSection(SolutionItems) = preProject
-		..\dgml\Graph Solving Callback Callstack.dgml = ..\dgml\Graph Solving Callback Callstack.dgml
-	EndProjectSection
-EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PerfectHashBulkCreateExe", "PerfectHashBulkCreateExe\PerfectHashBulkCreateExe.vcxproj", "{657E2B26-19CD-4B71-A70E-8B037B815F87}"
 	ProjectSection(ProjectDependencies) = postProject
 		{14D9F1FD-1EC4-47FF-BF73-3868ED05FEB8} = {14D9F1FD-1EC4-47FF-BF73-3868ED05FEB8}
@@ -29,7 +24,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PerfectHashCreateExe", "Per
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "FunctionHook", "FunctionHook\FunctionHook.vcxproj", "{B9EF04DA-0AD9-45C4-97B0-857A13AA4850}"
-EndProject
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

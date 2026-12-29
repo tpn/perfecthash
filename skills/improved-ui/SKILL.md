@@ -48,10 +48,8 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
   - The runner uses noninteractive sudo. For password-protected installs, run the displayed script in a local terminal and use Create for the Conda step.
 
 ## Developer / Build
-- Configure via `build.sh` (auto-selects Ninja when available):
-  - `./build.sh`
-  - `./build.sh -DCMAKE_BUILD_TYPE=Release`
-- Build:
+- Configure and build with Ninja Multi-Config:
+  - `cmake --preset ninja-multi`
   - `cmake --build build --config Release`
 - Windows:
   - `msbuild /nologo /m /t:Rebuild /p:Configuration=Release;Platform=x64 src/PerfectHash.sln`

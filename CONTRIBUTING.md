@@ -133,7 +133,8 @@ Follow Cutler Normal Form in C and CUDA sources, headers and generated C.
   and run `git diff --check upstream/main...HEAD` (replace `upstream` with
   your remote name). Follow the Linux, macOS and Windows
   [CI runs](https://github.com/tpn/perfecthash/actions).
-- Update [USAGE.txt](USAGE.txt) for CLI changes. Keep CMake, `.vcxproj`
+- For CLI changes, update the [embedded help](src/PerfectHash/PerfectHashErrors.mc)
+  and the [CLI flags guide](docs/guide/api/cli-flags.qmd). Keep CMake, `.vcxproj`
   and `.vcxproj.filters` in sync when adding files. Match public
   declarations to Windows `.def` exports. For generated files, follow
   the [file work checklist](skills/add-new-file/SKILL.md).

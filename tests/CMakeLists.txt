@@ -1449,9 +1449,10 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 
     add_test(
-        NAME perfecthash.cli.usage-in-sync
+        NAME perfecthash.cli.usage
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_usage_in_sync.py
-            $<TARGET_FILE:PerfectHashCreateExe> ${PERFECTHASH_ROOT_DIR}/USAGE.txt
+            $<TARGET_FILE:PerfectHashCreateExe>
+            $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>
     )
 
     if(TARGET PerfectHashLLVM)
