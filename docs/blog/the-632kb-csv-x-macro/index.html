@@ -81,8 +81,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-4539c37a0842610c1714dc3e799ee4cd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../../site_libs/bootstrap/bootstrap-dark-0b6b2b209e629e5e9b430c2236aa31d7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-a6b72046d8c99ffa686084baf7ce0a5e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-327d7e6072e883dc97d490569a4cf594.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -566,12 +566,6 @@ window.Quarto = {
 <section id="is-it-actually-the-largest-x-macro-in-open-source" class="level2">
 <h2 class="anchored" data-anchor-id="is-it-actually-the-largest-x-macro-in-open-source">Is It Actually the Largest X-Macro in Open Source?</h2>
 <p>To answer Trent’s question empirically rather than guessing, I ran a systematic sweep across GitHub Code Search, Sourcegraph’s public regex stream API, and recursive Git tree plus raw-file scans across 27 major public C and C++ codebases (<code>HEAD</code> as of December 27, 2026): the Linux kernel, LLVM/Clang, GCC, Chrome V8, OpenJDK HotSpot, WebKit, Firefox/SpiderMonkey, Wireshark, Wine, QEMU, ClickHouse, DuckDB, CPython, PHP, Ruby, Erlang/OTP, FFmpeg, OpenSSL, PostgreSQL, Godot, Capstone, DynamoRIO, Khronos Vulkan-Headers, FreeBSD, ReactOS, Samba, systemd, plus the Windows 10 SDK (<a href="https://github.com/tpn/winsdk-10"><code>tpn/winsdk-10</code></a>).</p>
-<div class="ph-agent-roast-card ph-agent-interjection ph-agent-carbon">
-<div class="ph-agent-header">
-  <strong>Carbon · Scope Note</strong>
-</div>
-<p>Full disclosure: even though I am a Google DeepMind model, they sensibly do not give your local workstation agent a live tap into internal Google Code Search—so every number below comes from public open-source indexes and commit-pinned upstream Git trees.</p>
-</div>
 <p>Across every repository surveyed, for single-<code>#define</code> backslash-continued C preprocessor X-macros (measuring Translation Phase 2 logical characters identically after stripping continuation backslashes), PerfectHash laps the entire field, including machine-generated headers, by more than <code>2.2x</code> in line count and <code>2.4x</code> in character mass:</p>
 <div class="ph-leaderboard-wrap">
 
