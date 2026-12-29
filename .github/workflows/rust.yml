@@ -658,7 +658,7 @@ jobs:
           if (!$LASTEXITCODE -or $log -notmatch 'requires a static PerfectHashOnlineCore') {
             throw "Expected a static SDK diagnostic. $log"
           }
-          # The upstream static build supplies the CRT-free SEH override.
+          # The static assembly companion still overrides the CRT memset.
           cmake --build "$sdk/build" --target PerfectHashOnlineCoreStatic --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item Env:PERFECTHASH_PREFIX
@@ -668,8 +668,8 @@ jobs:
             $env:PERFECTHASH_STATIC = $mode
             if (!$mode) { Remove-Item Env:PERFECTHASH_STATIC -ErrorAction SilentlyContinue }
             $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
-            if (!$LASTEXITCODE -or $log -notmatch 'custom __C_specific_handler') {
-              throw "Expected rejection of the custom Windows handler. $log"
+            if (!$LASTEXITCODE -or $log -notmatch 'Custom memset') {
+              throw "Expected rejection of the custom memset. $log"
             }
           }
           exit 0

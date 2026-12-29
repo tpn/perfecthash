@@ -1,17 +1,44 @@
 include_guard(GLOBAL)
 
+if(POLICY CMP0174)
+    cmake_policy(SET CMP0174 NEW)
+endif()
+
+# Keep project() numeric. The resource and package strings retain the RC.
 function(perfecthash_normalize_version INPUT_VERSION OUT_VERSION)
-    string(STRIP "${INPUT_VERSION}" _ph_input)
-    string(REGEX REPLACE "^v" "" _ph_input "${_ph_input}")
-    if(_ph_input MATCHES "^[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?(\\.[0-9]+)?$")
-        set(${OUT_VERSION} "${_ph_input}" PARENT_SCOPE)
-    else()
-        set(${OUT_VERSION} "" PARENT_SCOPE)
+    cmake_parse_arguments(PARSE_ARGV 2 PH "" "OUT_SEMVER;OUT_RELEASE_VERSION;OUT_IS_PRERELEASE" "")
+    set(_version "")
+    set(_semver "")
+    set(_release "")
+    set(_prerelease OFF)
+    set(_number "(0|[1-9][0-9]*)")
+    if("${INPUT_VERSION}" MATCHES "^v?([0-9.]+)(-?rc[.]?${_number})?$")
+        set(_numeric "${CMAKE_MATCH_1}")
+        set(_rc "${CMAKE_MATCH_3}")
+        if(_numeric MATCHES "^${_number}[.]${_number}([.]${_number})?([.]${_number})?$")
+            set(_version "${_numeric}")
+            set(_semver "${_numeric}")
+            set(_release "${_numeric}")
+            if(NOT _rc STREQUAL "")
+                string(APPEND _semver "-rc.${_rc}")
+                string(APPEND _release "rc${_rc}")
+                set(_prerelease ON)
+            endif()
+        endif()
+    endif()
+    set(${OUT_VERSION} "${_version}" PARENT_SCOPE)
+    if(PH_OUT_SEMVER)
+        set(${PH_OUT_SEMVER} "${_semver}" PARENT_SCOPE)
+    endif()
+    if(PH_OUT_RELEASE_VERSION)
+        set(${PH_OUT_RELEASE_VERSION} "${_release}" PARENT_SCOPE)
+    endif()
+    if(PH_OUT_IS_PRERELEASE)
+        set(${PH_OUT_IS_PRERELEASE} "${_prerelease}" PARENT_SCOPE)
     endif()
 endfunction()
 
 function(perfecthash_resolve_version)
-    set(options)
     set(one_value_args
         SOURCE_DIR
         FALLBACK_VERSION
@@ -19,36 +46,32 @@ function(perfecthash_resolve_version)
         OUT_VERSION
         OUT_SOURCE
         OUT_SEMVER
+        OUT_RELEASE_VERSION
+        OUT_IS_PRERELEASE
         OUT_GIT_TAG
         OUT_GIT_SHA
         OUT_GIT_DIRTY
     )
-    cmake_parse_arguments(PH "${options}" "${one_value_args}" "" ${ARGN})
+    cmake_parse_arguments(PARSE_ARGV 0 PH "" "${one_value_args}" "")
 
     if(NOT PH_SOURCE_DIR)
         set(PH_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
-    if(NOT PH_FALLBACK_VERSION)
+    if("${PH_FALLBACK_VERSION}" STREQUAL "")
         set(PH_FALLBACK_VERSION "0.0.0")
     endif()
 
-    set(_ph_version "")
-    set(_ph_source "")
-    set(_ph_semver "")
+    set(_ph_source "fallback")
+    set(_ph_candidate "${PH_FALLBACK_VERSION}")
     set(_ph_git_tag "")
     set(_ph_git_sha "")
     set(_ph_git_dirty OFF)
 
-    if(PH_OVERRIDE)
-        perfecthash_normalize_version("${PH_OVERRIDE}" _ph_override_version)
-        if(NOT _ph_override_version)
-            message(FATAL_ERROR "Invalid PERFECTHASH_VERSION_OVERRIDE: '${PH_OVERRIDE}'.")
-        endif()
-        set(_ph_version "${_ph_override_version}")
+    if(NOT "${PH_OVERRIDE}" STREQUAL "")
+        set(_ph_candidate "${PH_OVERRIDE}")
         set(_ph_source "override")
-    endif()
-
-    if(NOT _ph_version)
+    elseif(EXISTS "${PH_SOURCE_DIR}/.git")
+        # Do not inherit a parent project's tags in a vendored source tree.
         find_package(Git QUIET)
         if(GIT_FOUND)
             execute_process(
@@ -58,7 +81,7 @@ function(perfecthash_resolve_version)
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 ERROR_QUIET
             )
-            if(_ph_git_sha_result EQUAL 0 AND _ph_git_sha_output)
+            if(_ph_git_sha_result EQUAL 0)
                 set(_ph_git_sha "${_ph_git_sha_output}")
             endif()
 
@@ -72,59 +95,72 @@ function(perfecthash_resolve_version)
                 set(_ph_git_dirty ON)
             endif()
 
+            # Match only release refs. An annotated tag can report its old
+            # name after a rename, so retrying with --exclude can loop.
             execute_process(
                 COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
-                        describe --tags --exact-match --match "v[0-9]*"
-                RESULT_VARIABLE _ph_exact_tag_result
-                OUTPUT_VARIABLE _ph_exact_tag
+                        tag --list "v[0-9]*.[0-9]*" "[0-9]*.[0-9]*"
+                OUTPUT_VARIABLE _tags
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 ERROR_QUIET
             )
-            if(_ph_exact_tag_result EQUAL 0 AND _ph_exact_tag)
-                perfecthash_normalize_version("${_ph_exact_tag}" _ph_exact_version)
-                if(_ph_exact_version)
-                    set(_ph_version "${_ph_exact_version}")
-                    set(_ph_source "git-exact-tag")
-                    set(_ph_git_tag "${_ph_exact_tag}")
+            string(REPLACE "\n" ";" _tags "${_tags}")
+            set(_matches)
+            foreach(_tag IN LISTS _tags)
+                perfecthash_normalize_version("${_tag}" _tag_version)
+                if(_tag_version)
+                    list(APPEND _matches "--match=${_tag}")
                 endif()
-            endif()
+            endforeach()
 
-            if(NOT _ph_version)
+            if(_matches)
+                # --long includes the distance and hash even at an exact tag.
                 execute_process(
                     COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
-                            describe --tags --abbrev=0 --match "v[0-9]*"
-                    RESULT_VARIABLE _ph_latest_tag_result
-                    OUTPUT_VARIABLE _ph_latest_tag
+                            describe --tags --long ${_matches}
+                    RESULT_VARIABLE _ph_describe_result
+                    OUTPUT_VARIABLE _ph_describe
                     OUTPUT_STRIP_TRAILING_WHITESPACE
                     ERROR_QUIET
                 )
-                if(_ph_latest_tag_result EQUAL 0 AND _ph_latest_tag)
-                    perfecthash_normalize_version("${_ph_latest_tag}" _ph_latest_version)
-                    if(_ph_latest_version)
-                        set(_ph_version "${_ph_latest_version}")
-                        set(_ph_source "git-latest-tag")
-                        set(_ph_git_tag "${_ph_latest_tag}")
+                if(_ph_describe_result EQUAL 0 AND
+                   _ph_describe MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
+                    if("--match=${CMAKE_MATCH_1}" IN_LIST _matches)
+                        set(_ph_candidate "${CMAKE_MATCH_1}")
+                        set(_ph_git_tag "${CMAKE_MATCH_1}")
+                        if(CMAKE_MATCH_2 EQUAL 0)
+                            set(_ph_source "git-exact-tag")
+                        else()
+                            set(_ph_source "git-latest-tag")
+                        endif()
                     endif()
                 endif()
             endif()
         endif()
     endif()
 
+    perfecthash_normalize_version("${_ph_candidate}" _ph_version
+        OUT_SEMVER _ph_semver
+        OUT_RELEASE_VERSION _ph_release
+        OUT_IS_PRERELEASE _ph_prerelease)
     if(NOT _ph_version)
-        perfecthash_normalize_version("${PH_FALLBACK_VERSION}" _ph_fallback_version)
-        if(NOT _ph_fallback_version)
-            message(FATAL_ERROR "Invalid PERFECTHASH_FALLBACK_VERSION: '${PH_FALLBACK_VERSION}'.")
+        if(_ph_source STREQUAL "override")
+            message(FATAL_ERROR "Invalid PERFECTHASH_VERSION_OVERRIDE: '${PH_OVERRIDE}'.")
         endif()
-        set(_ph_version "${_ph_fallback_version}")
-        set(_ph_source "fallback")
+        message(FATAL_ERROR "Invalid PERFECTHASH_FALLBACK_VERSION: '${PH_FALLBACK_VERSION}'.")
     endif()
 
-    set(_ph_semver "${_ph_version}")
     if(NOT _ph_source STREQUAL "git-exact-tag" AND _ph_git_sha)
-        set(_ph_semver "${_ph_version}-dev+g${_ph_git_sha}")
-    endif()
-    if(_ph_git_dirty)
-        set(_ph_semver "${_ph_semver}.dirty")
+        if(_ph_prerelease)
+            string(APPEND _ph_semver ".dev+g${_ph_git_sha}")
+        else()
+            string(APPEND _ph_semver "-dev+g${_ph_git_sha}")
+        endif()
+        if(_ph_git_dirty)
+            string(APPEND _ph_semver ".dirty")
+        endif()
+    elseif(_ph_git_dirty)
+        string(APPEND _ph_semver "+dirty")
     endif()
 
     if(PH_OUT_VERSION)
@@ -135,6 +171,12 @@ function(perfecthash_resolve_version)
     endif()
     if(PH_OUT_SEMVER)
         set(${PH_OUT_SEMVER} "${_ph_semver}" PARENT_SCOPE)
+    endif()
+    if(PH_OUT_RELEASE_VERSION)
+        set(${PH_OUT_RELEASE_VERSION} "${_ph_release}" PARENT_SCOPE)
+    endif()
+    if(PH_OUT_IS_PRERELEASE)
+        set(${PH_OUT_IS_PRERELEASE} "${_ph_prerelease}" PARENT_SCOPE)
     endif()
     if(PH_OUT_GIT_TAG)
         set(${PH_OUT_GIT_TAG} "${_ph_git_tag}" PARENT_SCOPE)

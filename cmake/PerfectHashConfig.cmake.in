@@ -1,5 +1,9 @@
 @PACKAGE_INIT@
 
+set(PERFECTHASH_VERSION_SEMVER "@PERFECTHASH_PROJECT_SEMVER@")
+set(PERFECTHASH_RELEASE_VERSION "@PERFECTHASH_RELEASE_VERSION@")
+set(PERFECTHASH_VERSION_IS_PRERELEASE "@PERFECTHASH_VERSION_IS_PRERELEASE@")
+
 include("${CMAKE_CURRENT_LIST_DIR}/PerfectHashTargets.cmake")
 
 if(TARGET PerfectHash::PerfectHashOnlineCoreStatic AND NOT MSVC)
@@ -78,4 +82,45 @@ else()
     _perfecthash_map_config(PerfectHash::PhString)
 endif()
 
+# Aliases of directory-scoped imported executables require CMake 3.18.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
+    foreach(_ph_tool IN ITEMS PerfectHashCreate PerfectHashBulkCreate)
+        if(TARGET PerfectHash::${_ph_tool}Exe AND NOT TARGET PerfectHash::${_ph_tool})
+            add_executable(PerfectHash::${_ph_tool} ALIAS PerfectHash::${_ph_tool}Exe)
+        endif()
+    endforeach()
+endif()
+
+function(_perfecthash_find_components)
+    # Unmapped names refer directly to exported targets.
+    set(_ph_target_OnlineCore PerfectHashOnlineCore)
+    set(_ph_target_Online PerfectHashOnline)
+    if(@PERFECTHASH_HAS_RAWDOG_JIT@)
+        set(_ph_target_RawDog PerfectHashOnlineCore)
+    endif()
+    set(_ph_target_Full PerfectHash)
+    set(_ph_target_String PhString)
+    set(_ph_target_Dict PhDict)
+    set(_ph_target_Algebraic PerfectHashAlgebraic)
+    set(_ph_target_Telemetry PhTelemetry)
+    set(_ph_target_LLVM PerfectHashLLVM)
+    set(_ph_target_CUDA PerfectHashCuda)
+    set(_ph_target_Cuda PerfectHashCuda)
+    set(_ph_target_Tools PerfectHashCreateExe)
+    set(_ph_target_CLI PerfectHashCreateExe)
+
+    foreach(component IN LISTS PerfectHash_FIND_COMPONENTS)
+        set(target "${component}")
+        if(DEFINED _ph_target_${component})
+            set(target "${_ph_target_${component}}")
+        endif()
+        if(TARGET "PerfectHash::${target}")
+            set(PerfectHash_${component}_FOUND TRUE PARENT_SCOPE)
+        else()
+            set(PerfectHash_${component}_FOUND FALSE PARENT_SCOPE)
+        endif()
+    endforeach()
+endfunction()
+
+_perfecthash_find_components()
 check_required_components(PerfectHash)

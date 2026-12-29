@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.20)
+include("${CMAKE_CURRENT_LIST_DIR}/PerfectHashVersion.cmake")
+
+if(DEFINED INVALID_OVERRIDE)
+    perfecthash_resolve_version(OVERRIDE "${INVALID_OVERRIDE}")
+    return()
+endif()
+
+function(check_version input numeric release semver prerelease source)
+    perfecthash_resolve_version(
+        SOURCE_DIR "${repo}" FALLBACK_VERSION 1.0.0 OVERRIDE "${input}"
+        OUT_VERSION actual_numeric OUT_RELEASE_VERSION actual_release
+        OUT_SEMVER actual_semver OUT_IS_PRERELEASE actual_prerelease
+        OUT_SOURCE actual_source)
+    foreach(field IN ITEMS numeric release semver prerelease source)
+        if(NOT actual_${field} STREQUAL "${${field}}")
+            message(FATAL_ERROR
+                "'${input}' ${field}: expected '${${field}}', got '${actual_${field}}'")
+        endif()
+    endforeach()
+endfunction()
+
+string(RANDOM suffix)
+set(repo "${CMAKE_CURRENT_BINARY_DIR}/version-test-${suffix}")
+file(MAKE_DIRECTORY "${repo}")
+check_version("" 1.0.0 1.0.0 1.0.0 OFF fallback)
+check_version(1.0.0rc0 1.0.0 1.0.0rc0 1.0.0-rc.0 ON override)
+check_version(v1.0.0rc12 1.0.0 1.0.0rc12 1.0.0-rc.12 ON override)
+check_version(1.0.0-rc.0 1.0.0 1.0.0rc0 1.0.0-rc.0 ON override)
+check_version(1.0.0 1.0.0 1.0.0 1.0.0 OFF override)
+check_version(v1.2 1.2 1.2 1.2 OFF override)
+check_version(1.2.3.4-rc5 1.2.3.4 1.2.3.4rc5 1.2.3.4-rc.5 ON override)
+
+foreach(invalid IN ITEMS 0 OFF 1 01.0 1.02 1.0.00 1.2.3.04 1.2.3.4.5
+                         1.0rc 1.0rc01 1.0-rc. 1.0-beta.0 v1..0)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" "-DINVALID_OVERRIDE=${invalid}" -P "${CMAKE_CURRENT_LIST_FILE}"
+        RESULT_VARIABLE result ERROR_VARIABLE error)
+    if(result EQUAL 0 OR NOT error MATCHES "Invalid PERFECTHASH_VERSION_OVERRIDE")
+        message(FATAL_ERROR "Expected override rejection for '${invalid}': ${error}")
+    endif()
+endforeach()
+
+find_package(Git QUIET)
+if(Git_FOUND)
+    # Hooks can redirect even git -C to the caller's repository.
+    foreach(var IN ITEMS GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+                         GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES)
+        unset(ENV{${var}})
+    endforeach()
+    function(run_git)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${repo}"
+                    -c user.name=Test -c user.email=test@example.invalid
+                    -c core.hooksPath=hooks-disabled -c commit.gpgsign=false -c tag.gpgsign=false
+                    ${ARGN}
+            COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+    endfunction()
+    run_git(init -q)
+    run_git(commit --allow-empty -m release)
+    run_git(tag v1.0.0rc0)
+    check_version("" 1.0.0 1.0.0rc0 1.0.0-rc.0 ON git-exact-tag)
+    run_git(commit --allow-empty -m development)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${repo}" rev-parse --short=12 HEAD
+        OUTPUT_VARIABLE sha OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    check_version("" 1.0.0 1.0.0rc0 "1.0.0-rc.0.dev+g${sha}" ON git-latest-tag)
+    run_git(tag -a 2026.12-snapshot -m snapshot)
+    run_git(tag 2026.12-next 2026.12-snapshot)
+    run_git(tag -d 2026.12-snapshot)
+    check_version("" 1.0.0 1.0.0rc0 "1.0.0-rc.0.dev+g${sha}" ON git-latest-tag)
+    run_git(tag v1.0.0)
+    check_version("" 1.0.0 1.0.0 1.0.0 OFF git-exact-tag)
+endif()
+file(REMOVE_RECURSE "${repo}")

@@ -5,6 +5,56 @@ cmake_minimum_required(VERSION 3.20)
 project(InstalledSDK LANGUAGES C)
 enable_testing()
 
+function(check_component component target)
+    if(NOT DEFINED PerfectHash_${component}_FOUND OR
+       (TARGET PerfectHash::${target} AND NOT PerfectHash_${component}_FOUND) OR
+       (NOT TARGET PerfectHash::${target} AND PerfectHash_${component}_FOUND))
+        message(FATAL_ERROR "Component ${component} disagrees with target ${target}")
+    endif()
+endfunction()
+
+macro(find_sdk)
+    # Full-history builds can still resolve the previous major's Git tag.
+    find_package(PerfectHash CONFIG REQUIRED)
+    if(PerfectHash_VERSION_MAJOR EQUAL 1)
+        find_package(PerfectHash 1.0 CONFIG REQUIRED COMPONENTS OnlineCore)
+        find_package(PerfectHash 1.0 CONFIG REQUIRED OPTIONAL_COMPONENTS LLVM CUDA)
+    endif()
+    if(NOT PERFECTHASH_VERSION_SEMVER OR NOT PERFECTHASH_RELEASE_VERSION OR
+       NOT DEFINED PERFECTHASH_VERSION_IS_PRERELEASE)
+        message(FATAL_ERROR "Missing SDK version metadata")
+    endif()
+
+    # COMPONENTS are required. Omit package-level REQUIRED to inspect failure.
+    find_package(PerfectHash CONFIG QUIET COMPONENTS NonExistentComponent)
+    if(PerfectHash_FOUND OR NOT DEFINED PerfectHash_NonExistentComponent_FOUND
+       OR PerfectHash_NonExistentComponent_FOUND)
+        message(FATAL_ERROR "Unknown required component should reject the SDK")
+    endif()
+
+    find_package(PerfectHash CONFIG REQUIRED COMPONENTS
+        OnlineCore PerfectHashOnlineCore PerfectHashOnlineCoreStatic
+        String PhString Dict PhDict Algebraic Telemetry PhTelemetry
+        OPTIONAL_COMPONENTS LLVM CUDA Cuda Full Online Tools CLI RawDog
+            PerfectHashCreate PerfectHashBulkCreate)
+    check_component(LLVM PerfectHashLLVM)
+    check_component(CUDA PerfectHashCuda)
+    check_component(Cuda PerfectHashCuda)
+    check_component(Full PerfectHash)
+    check_component(Online PerfectHashOnline)
+    check_component(Tools PerfectHashCreateExe)
+    check_component(CLI PerfectHashCreateExe)
+    foreach(tool IN ITEMS PerfectHashCreate PerfectHashBulkCreate)
+        check_component(${tool} ${tool}Exe)
+        if(TARGET PerfectHash::${tool}Exe)
+            get_target_property(original PerfectHash::${tool} ALIASED_TARGET)
+            if(NOT original STREQUAL "PerfectHash::${tool}Exe")
+                message(FATAL_ERROR "Missing executable alias for ${tool}Exe")
+            endif()
+        endif()
+    endforeach()
+endmacro()
+
 function(stage_sdk_runtime first)
     if(WIN32)
         add_custom_target(installed-sdk-runtime
@@ -27,7 +77,7 @@ if(NOT CMAKE_CXX_COMPILER_LOADED)
         message(FATAL_ERROR "PhString should diagnose missing C++ support")
     endif()
     if(PH_SDK_CORE_ONLY)
-        find_package(PerfectHash CONFIG REQUIRED)
+        find_sdk()
         add_executable(shared-core SharedCore.c)
         target_link_libraries(shared-core PRIVATE PerfectHash::PerfectHashOnlineCore)
         stage_sdk_runtime(shared-core)
@@ -35,7 +85,7 @@ if(NOT CMAKE_CXX_COMPILER_LOADED)
         return()
     endif()
     if(PH_SDK_C_ONLY)
-        find_package(PerfectHash CONFIG REQUIRED)
+        find_sdk()
         add_executable(dictionary-c ../PhDict/TestC.c)
         target_compile_definitions(dictionary-c PRIVATE PH_DICT_STANDALONE)
         target_link_libraries(dictionary-c PRIVATE PerfectHash::PhDict)
@@ -57,9 +107,19 @@ endif()
 
 # Exercise compatibility discovery first in a standalone build.
 find_package(PhString CONFIG REQUIRED)
-find_package(PerfectHash CONFIG REQUIRED)
+find_sdk()
 if(NOT TARGET PhString::PhString)
     message(FATAL_ERROR "Missing PhString compatibility alias")
+endif()
+
+# Static Core includes C++ code on Linux.
+add_executable(static-core SharedCore.c)
+target_link_libraries(static-core PRIVATE PerfectHash::PerfectHashOnlineCoreStatic)
+add_test(NAME static-core COMMAND static-core)
+if(MSVC AND TARGET PerfectHash::PerfectHashOnlineStatic)
+    add_executable(static-online SharedCore.c)
+    target_link_libraries(static-online PRIVATE PerfectHash::PerfectHashOnlineStatic)
+    add_test(NAME static-online COMMAND static-online)
 endif()
 
 # Reuse the API tests with only the installed include and link interfaces.

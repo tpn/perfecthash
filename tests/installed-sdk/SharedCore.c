@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Exercise the C ABI when the installed DLL and the consumer have
-    different runtime configurations.
+    Exercise the installed shared and static Core APIs, including shared
+    clients with a different runtime configuration from the DLL.
 
 --*/
 
@@ -32,6 +32,21 @@ main(
     )
 {
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
+
+#if defined(_MSC_VER) && defined(PERFECT_HASH_ONLINE_JIT_STATIC)
+    //
+    // Linking the static archive must leave the host exception handler
+    // usable before Core has initialized its own runtime.
+    //
+
+    __try {
+        RaiseException(0xe0000001, 0, 0, NULL);
+        return 1;
+    } __except (GetExceptionCode() == 0xe0000001 ?
+                EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        // Expected.
+    }
+#endif
 
     if (PhOnlineJitOpen(&Context) != 0 || !Context) {
         return 1;

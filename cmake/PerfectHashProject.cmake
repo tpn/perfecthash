@@ -22,18 +22,12 @@ endif()
 
 option(PERFECTHASH_USE_CUDA "Enable CUDA support if available" OFF)
 option(PERFECTHASH_ENABLE_PENTER "Enable FunctionHook support" OFF)
-option(PERFECTHASH_ENABLE_NATIVE_ARCH "Default to -march=native unless -march or -mcpu is specified" ON)
-option(PERFECTHASH_ENABLE_INSTALL "Enable install rules" ON)
-set(_perfecthash_default_enable_tests ON)
-set(_perfecthash_default_build_exes ON)
-if(NOT PERFECTHASH_IS_TOP_LEVEL_PROJECT)
-    # Dependency consumers generally only want linked targets, not full self-hosted
-    # test/exe trees in default ALL builds.
-    set(_perfecthash_default_enable_tests OFF)
-    set(_perfecthash_default_build_exes OFF)
-endif()
-option(PERFECTHASH_ENABLE_TESTS "Enable tests" ${_perfecthash_default_enable_tests})
-option(PERFECTHASH_BUILD_EXES "Build CLI executables." ${_perfecthash_default_build_exes})
+# Dependencies should build just the requested targets with portable flags.
+option(PERFECTHASH_ENABLE_NATIVE_ARCH "Default to -march=native unless -march or -mcpu is specified"
+       ${PERFECTHASH_IS_TOP_LEVEL_PROJECT})
+option(PERFECTHASH_ENABLE_INSTALL "Enable install rules" ${PERFECTHASH_IS_TOP_LEVEL_PROJECT})
+option(PERFECTHASH_ENABLE_TESTS "Enable tests" ${PERFECTHASH_IS_TOP_LEVEL_PROJECT})
+option(PERFECTHASH_BUILD_EXES "Build CLI executables." ${PERFECTHASH_IS_TOP_LEVEL_PROJECT})
 option(PERFECTHASH_ENABLE_LLVM "Enable LLVM support if available" ON)
 option(PERFECTHASH_ENABLE_RAWDOG_JIT "Enable RawDog JIT support if available" ON)
 option(PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS
@@ -42,6 +36,7 @@ option(PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS
 option(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS
        "Embed human-readable error/message payloads into binaries."
        ON)
+option(PERFECTHASH_ENABLE_COVERAGE "Enable C/C++ source code coverage instrumentation" OFF)
 option(PERFECTHASH_ENABLE_PGO_GENERATE
        "Enable Profile-Guided Optimization (PGO) instrumentation build."
        OFF)
@@ -54,6 +49,34 @@ set(
     CACHE PATH
     "Directory for PGO profile data (defaults to <build-dir>/pgo-profiles)."
 )
+
+if(PERFECTHASH_ENABLE_COVERAGE)
+    if(PERFECTHASH_ENABLE_PGO_GENERATE OR PERFECTHASH_ENABLE_PGO_USE)
+        message(FATAL_ERROR "PerfectHash coverage and PGO are mutually exclusive.")
+    endif()
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        set(_ph_coverage_compile_flags --coverage)
+        set(_ph_coverage_link_flags --coverage)
+        set(PERFECTHASH_COVERAGE_LINK_FLAGS
+            "$<$<LINK_LANGUAGE:CUDA>:$<HOST_LINK:--coverage>>")
+    elseif(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$"
+           AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+        # Parallel test processes and shared libraries need distinct files.
+        set(_ph_coverage_compile_flags
+            -fprofile-instr-generate=perfecthash-%p-%m.profraw -fcoverage-mapping)
+        set(_ph_coverage_link_flags -fprofile-instr-generate -fcoverage-mapping)
+        set(PERFECTHASH_COVERAGE_LINK_FLAGS "")
+    else()
+        message(FATAL_ERROR
+            "PerfectHash coverage requires GCC or non-MSVC Clang/AppleClang for C and C++.")
+    endif()
+    set(_ph_skip_coverage "$<BOOL:$<TARGET_PROPERTY:PERFECTHASH_SKIP_COVERAGE>>")
+    add_compile_options(
+        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${_ph_skip_coverage}>>:${_ph_coverage_compile_flags}>")
+    list(APPEND PERFECTHASH_COVERAGE_LINK_FLAGS
+        "$<$<LINK_LANGUAGE:C,CXX>:${_ph_coverage_link_flags}>")
+    add_link_options("$<$<NOT:${_ph_skip_coverage}>:${PERFECTHASH_COVERAGE_LINK_FLAGS}>")
+endif()
 
 if(PERFECTHASH_ENABLE_PGO_GENERATE AND PERFECTHASH_ENABLE_PGO_USE)
     message(

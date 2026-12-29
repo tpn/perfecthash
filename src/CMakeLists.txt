@@ -5,7 +5,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(CMAKE_SYSTEM_VERSION 10.0 CACHE STRING "" FORCE)
     endif()
 
-    set(PERFECTHASH_FALLBACK_VERSION "0.63.0")
+    set(PERFECTHASH_FALLBACK_VERSION "1.0.0")
     set(
         PERFECTHASH_VERSION_OVERRIDE
         ""
@@ -20,6 +20,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         OUT_VERSION PERFECTHASH_PROJECT_VERSION
         OUT_SOURCE PERFECTHASH_PROJECT_VERSION_SOURCE
         OUT_SEMVER PERFECTHASH_PROJECT_SEMVER
+        OUT_RELEASE_VERSION PERFECTHASH_RELEASE_VERSION
+        OUT_IS_PRERELEASE PERFECTHASH_VERSION_IS_PRERELEASE
         OUT_GIT_TAG PERFECTHASH_GIT_TAG
         OUT_GIT_SHA PERFECTHASH_GIT_SHA
         OUT_GIT_DIRTY PERFECTHASH_GIT_DIRTY
@@ -42,6 +44,24 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(PerfectHashTargets)
 endif()
 
+# PerfectHashVersion.rc supplies both Windows resources and native CSV rows.
+# A VERSIONINFO tuple always contains four integers.
+set(ph_version "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR}")
+foreach(part IN ITEMS PATCH TWEAK)
+    if(PROJECT_VERSION_${part})
+        string(APPEND ph_version ",${PROJECT_VERSION_${part}}")
+    else()
+        string(APPEND ph_version ",0")
+    endif()
+endforeach()
+add_compile_definitions(
+    "$<$<COMPILE_LANGUAGE:C,CXX,RC>:VER_FILEVERSION=${ph_version}>"
+    "$<$<COMPILE_LANGUAGE:C,CXX,RC>:VER_FILEVERSION_STR=\"v${PERFECTHASH_RELEASE_VERSION}\">"
+)
+if(PERFECTHASH_VERSION_IS_PRERELEASE)
+    add_compile_definitions("$<$<COMPILE_LANGUAGE:C,CXX,RC>:PERFECTHASH_VERSION_IS_PRERELEASE>")
+endif()
+
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 # Ninja does not discover ml64 INCLUDE dependencies.
@@ -57,6 +77,14 @@ if(PERFECTHASH_ARCH_X86_64)
     add_subdirectory(PerfectHashAsm)
 endif()
 add_subdirectory(PerfectHash)
+if(MSVC)
+    # The DLL's SEH trampoline has no destination until RtlInitialize.
+    # A static client must use its own CRT even before opening a context.
+    foreach(archive IN ITEMS PerfectHashOnlineStatic PerfectHashOnlineCoreStatic)
+        target_compile_definitions(${archive} PRIVATE
+            __C_specific_handler=${archive}SpecificHandler)
+    endforeach()
+endif()
 perfecthash_add_sdk_subdirectory(PhString)
 perfecthash_add_sdk_subdirectory(PhDict)
 # The bundled Rust core stages only a subset of the SDK sources.
@@ -65,6 +93,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashAlgebraic/CMakeLists.txt")
 endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/PhTelemetry/CMakeLists.txt")
     perfecthash_add_sdk_subdirectory(PhTelemetry)
+    # The indirect-call shim defines the same hooks as Clang's compiler-rt.
+    if(TARGET PerfectHashIcallPgo AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+        set_property(TARGET PerfectHashIcallPgo PROPERTY PERFECTHASH_SKIP_COVERAGE ON)
+    endif()
 endif()
 perfecthash_native_arch_option(ph_sdk_arch)
 if(ph_sdk_arch)
@@ -93,6 +125,10 @@ endif()
 
 if(PERFECTHASH_HAS_CUDA)
     add_subdirectory(PerfectHashCuda)
+    if(PERFECTHASH_ENABLE_COVERAGE)
+        # Link instrumented host objects with the C++ compiler's runtime.
+        set_property(TARGET PerfectHashCuda PROPERTY LINKER_LANGUAGE CXX)
+    endif()
 endif()
 
 if(WIN32)
