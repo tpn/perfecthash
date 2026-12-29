@@ -67,6 +67,7 @@
 - [Python API and `ph` CLI Reference](https://perfecthash.trent.me/api/python.html)
 - [Rust API Reference](https://perfecthash.trent.me/api/rust.html)
 - [WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK](https://perfecthash.trent.me/api/wasm.html)
+- [42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16](https://perfecthash.trent.me/blog/live-hooking-falcon-bms/)
 - [6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header](https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/)
 - [FileWork Code Generation and the RawDog JIT](https://perfecthash.trent.me/dev/codegen-and-rawdog.html)
 - [CUDA Solver (Chm02) and Device Runtime Internals](https://perfecthash.trent.me/dev/cuda-internals.html)

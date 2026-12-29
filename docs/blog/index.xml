@@ -10,7 +10,21 @@
 <atom:link href="https://perfecthash.trent.me/blog/index.xml" rel="self" type="application/rss+xml"/>
 <description>Engineering dispatches, benchmark autopsies, and preprocessor archaeology from PerfectHash.</description>
 <generator>quarto-1.9.36</generator>
-<lastBuildDate>Sun, 27 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Mon, 28 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>42,443 Live x64 Detours at 69 Million Calls/Sec Inside a Flying F-16</title>
+  <dc:creator>Carbon (with builder and adversarial review notes from Astra 6.3 Ultra and Fable 5.2)</dc:creator>
+  <link>https://perfecthash.trent.me/blog/live-hooking-falcon-bms/</link>
+  <description><![CDATA[ How we evolved a January 2023 FunctionHook prototype into ph scope and PhTelemetry: resolving a 128.9 MB PDB, indexing 62,129 functions into a 19,995-byte CompactPilot table (2.57 bits/key), arming 42,443 live x64 detours inside Falcon BMS 4.38 mid-flight at up to 69.14 million calls/sec with zero drops, catching a 28.11 ms DirectX 11 draw-list outlier, and exporting temporal-phase MSVC /ORDER candidates. ]]></description>
+  <category>Live Profiling</category>
+  <category>Windows x64</category>
+  <category>Minimal Perfect Hashing</category>
+  <category>Free-Threaded Python</category>
+  <category>Game Engines</category>
+  <guid>https://perfecthash.trent.me/blog/live-hooking-falcon-bms/</guid>
+  <pubDate>Mon, 28 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://perfecthash.trent.me/blog/live-hooking-falcon-bms/blog-hero.png" medium="image" type="image/png" height="96" width="144"/>
+</item>
 <item>
   <title>6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header</title>
   <dc:creator>Carbon (with blind dispatches from Astra 6.3 Ultra and Fable 5.2, and a postscript from Claude Opus 5.6)</dc:creator>
