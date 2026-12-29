@@ -27,7 +27,7 @@ Like [`PhDict.h`](c-dict-and-string.qmd#sec-phdict-status), `PhTelemetry.h` stat
 | `PH_TELEMETRY_NO_MEMORY` | `-3` | Heap, `VirtualAlloc`, or thread-local storage allocation failed. | `MemoryError` |
 | `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing host AVX2 or access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
 | `PH_TELEMETRY_BUILD_FAILED` | `-5` | `CompactPilot` solve or ordinal verification failed. | `RuntimeError` |
-| `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | OS- or architecture-specific routine called on an unsupported build, `ENTRY_EXIT` timing requested by the Windows hook agent when user-mode hardware-enforced shadow stacks are enabled, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
+| `PH_TELEMETRY_NOT_IMPLEMENTED` | `-6` | OS- or architecture-specific routine called on an unsupported build, `ENTRY_EXIT` timing requested at attach or via `PhTelemetrySetWinLiveHookConfig` when user-mode hardware-enforced shadow stacks are enabled, compressed `perf.data` records, `PERF_SAMPLE_READ`, or multi-process translation without `PERF_SAMPLE_TID`. | `NotImplementedError` |
 | `PH_TELEMETRY_OVERFLOW` | `-7` | Epoch counter exceeded `UINT32_MAX` (clamped to `UINT32_MAX`), string table exceeded `UINT32_MAX`, or arithmetic size overflowed. | `OverflowError` |
 | `PH_TELEMETRY_NO_EPOCH` | `-8` | Requested zero-based epoch index has not retired yet. | `None` from `poll_epoch()`, or `IndexError` |
 | `PH_TELEMETRY_INVALID_ORDINAL` | `UINT32_MAX` | Sentinel returned when an address does not match an indexed function. | `INVALID_ORDINAL` (`0xFFFFFFFF`) |
@@ -126,7 +126,7 @@ typedef struct _PH_SCOPE_HEADER {
 | `72` | `EpochsDataSize` | `uint64_t` | Unpadded byte length of all epoch payloads. |
 | `80` | `StringsOffset` | `uint64_t` | Aligned byte position of the UTF-8 NUL-terminated string arena. |
 | `88` | `StringsSize` | `uint32_t` | Byte length of the string table (`>= 1`; byte `0` and byte `StringsSize - 1` must be `'\0'`). |
-| `92` | `TargetArch` | `uint32_t` | `0` = unknown, `1` = `x86_64`, `2` = `aarch64` (`ScopeArtifact` validates `(0, 1, 2)`). |
+| `92` | `TargetArch` | `uint32_t` | `0` = unknown, `1` = `x86_64`, `2` = `aarch64` (`PhTelemetry.h` also defines `3` = `x86` for Windows process enumeration; `ScopeArtifact` validates `(0, 1, 2)` on `.phscope` v1 files). |
 | `96` | `Reserved[32]` | `uint8_t[32]` | `32` zero bytes (enforced by Python reader and zeroed by C writer). |
 
 : `PH_SCOPE_HEADER` binary layout (`sizeof(PH_SCOPE_HEADER) == 128`). {#tbl-phscope-header}
@@ -870,7 +870,7 @@ A return status of `PH_TELEMETRY_SUCCESS` (`0`) means arguments were valid; call
 | `PH_HOOK_SKIP_TOO_SMALL` | `1u` | `AvailableBytes` is smaller than the required entry patch (`2` or `5` bytes) or truncates an instruction inside the scanned function body. |
 | `PH_HOOK_SKIP_EARLY_RET_OR_TRAP` | `2u` | The stolen prefix encounters `RET` (`C3`, `C2 imm16`), `INT3` (`CC`), `UD2` (`0F 0B`), or an indirect `JMP r/m64` (`FF /4`) before reaching the patch minimum. |
 | `PH_HOOK_SKIP_INTERIOR_BRANCH` | `3u` | In `PhTelemetryPlanX64PrologueHook`, a decoded relative `JMP`, `Jcc`, or `CALL` (scanned up to the first return, unconditional jump, or 64-byte boundary) targets an interior byte in `(TargetVa, TargetVa + StolenBytes)`. In `PerfectHashHookAgent.dll` (`PhWinPlanX64PrologueHook`), the scan continues across the full function extent and also rejects branches targeting the 5-byte hotpatch pre-pad `[TargetVa - 5, TargetVa)`. |
-| `PH_HOOK_SKIP_RIP_OUT_OF_RANGE` | `4u` | A non-`LEA` `ModRM (mod=00, rm=101)` RIP-relative memory operand lies more than signed 32 bits away from its relocated instruction end (unless `0x67` address-size override wraps `EIP + disp32` to 32 bits). |
+| `PH_HOOK_SKIP_RIP_OUT_OF_RANGE` | `4u` | A `ModRM (mod=00, rm=101)` RIP-relative memory operand other than 64-bit `LEA r64, [rip+disp32]` (including 32-bit `LEA r32, [rip+disp32]` without `0x67` address-size override) lies more than signed 32 bits away from its relocated instruction end (`0x67` wraps `EIP + disp32` to 32 bits). |
 | `PH_HOOK_SKIP_UNSUPPORTED_INSN` | `5u` | Unrecognized opcode, invalid VEX/prefix combination (`C7 F8` `XBEGIN`, etc.), or live-agent safety rejection (indirect call in prefix, `CALL` prefix under hardware-enforced shadow stacks, self-overlapping RIP memory read, incompatible or mismatched existing `.pdata` `UNWIND_INFO` record, or system DLL; leaf functions with no `.pdata` record are accepted). |
 | `PH_HOOK_SKIP_ACTIVE_THREAD_RIP` | `6u` | Live-agent install status: a suspended thread's `CONTEXT.Rip` sat inside `[PatchAddress, PatchAddress + Stolen)`. Never returned by the offline planner. |
 | `PH_HOOK_SKIP_NO_SLAB` | `7u` | Live-agent install status: no free `±2 GiB` virtual region could host a trampoline slab near the module. |
@@ -1041,9 +1041,9 @@ PhTelemetryFreeModuleSymbolsWin(
 
 | Routine or struct | Contract details |
 |:---|:---|
-| `PhTelemetryEnumProcesses` / `PhTelemetryFreeProcesses` | Snapshots active processes via Toolhelp (`TH32CS_SNAPPROCESS`). `TargetArch` extends `.phscope` architecture codes (`0` = unknown, `1` = x64, `2` = ARM64) with `3` = 32-bit x86 (`IMAGE_FILE_MACHINE_I386`). On x64 builds, `IsAttachable` is `1` only when host AVX2 is present, the process is native x64 (excluding WOW64), non-critical, in the same session under the same user SID with `Pid != GetCurrentProcessId()`, and openable with <code>PROCESS_QUERY_INFORMATION &#124; PROCESS_CREATE_THREAD &#124; PROCESS_VM_READ &#124; PROCESS_VM_WRITE &#124; PROCESS_VM_OPERATION &#124; SYNCHRONIZE</code>. `ExecutablePath` may be `NULL` when the process cannot be opened. Release with `PhTelemetryFreeProcesses(*Processes, *Count)`. |
-| `PhTelemetryInspectPeDebugInfo` | Maps `Path` read-only without executing loader code and populates self-contained `PH_PE_DEBUG_INFO`: `TargetArch` (`0..3` as above), `PdataCount` (`.pdata` unwind entries), `ExportCount` (`IMAGE_DIRECTORY_ENTRY_EXPORT` functions), `CodeViewGuid` (32 uppercase hex digits + NUL), `CodeViewAge`, `BuildId` (`CodeViewGuid` concatenated with decimal `CodeViewAge`, empty when no `RSDS` entry exists), and UTF-8 `EmbeddedPdbPath`. |
-| `PhTelemetryResolveModuleSymbolsWin` / `PhTelemetryFreeModuleSymbolsWin` | Merges PE `.pdata` `[BeginRva, EndRva)` spans, PE exports (including ordinal-only exports), and `dbghelp.dll` `.pdb` symbols at `BaseVa` (`0` uses the PE preferred `ImageBase`), returning ascending unique `Rva` entries. `ExplicitPdbPath == NULL` searches the embedded `RSDS` path, the basename beside `ModulePath`, `PERFECTHASH_SYMBOL_PATH`, and `_NT_SYMBOL_PATH` (`ForceLoad` must be `0` when `ExplicitPdbPath == NULL`). Non-`NULL` `ExplicitPdbPath` tests that file directly (`ForceLoad == 1` enables `SYMOPT_LOAD_ANYTHING` and reports `PH_PDB_STATUS_FORCED` on GUID/Age mismatch, or `PH_PDB_STATUS_MATCHED` on exact match). Missing or mismatched `.pdb` files (or an unavailable `dbghelp.dll`) still succeed with PE-only symbols (`PdbStatus` set to `PH_PDB_STATUS_MISSING`, `PH_PDB_STATUS_MISMATCH`, or `PH_PDB_STATUS_NONE`). Unnamed `.pdata` ranges set `SymbolName = NULL`; exports or public aliases without a verified function extent set `ByteSize = 0`. Raw C++ decorated link names (`?Func@@...`) are preserved via a second `SYMOPT_PUBLICS_ONLY` pass for `MSVC /ORDER`. Always release `Result` with `PhTelemetryFreeModuleSymbolsWin`. |
+| `PhTelemetryEnumProcesses` / `PhTelemetryFreeProcesses` | Snapshots active processes via Toolhelp (`TH32CS_SNAPPROCESS`). `TargetArch` uses the `PhTelemetry.h` architecture codes (`0` = unknown, `1` = x64, `2` = ARM64, `3` = 32-bit x86). On x64 builds, `IsAttachable` is `1` only when host AVX2 is present, the process is native x64 (excluding WOW64), non-critical, in the same session under the same user SID with `Pid != GetCurrentProcessId()`, and openable with <code>PROCESS_QUERY_INFORMATION &#124; PROCESS_CREATE_THREAD &#124; PROCESS_VM_READ &#124; PROCESS_VM_WRITE &#124; PROCESS_VM_OPERATION &#124; SYNCHRONIZE</code>. `ExecutablePath` may be `NULL` when the process cannot be opened. Release `*Processes` with `PhTelemetryFreeProcesses(*Processes, *Count)` after a successful call (or initialize `Processes = NULL` first). |
+| `PhTelemetryInspectPeDebugInfo` | Maps a 64-bit PE32+ image (`AMD64` or `ARM64`, `TargetArch` `1` or `2`; 32-bit PE32 images return `PH_TELEMETRY_INVALID_IMAGE`) read-only without executing loader code and populates self-contained `PH_PE_DEBUG_INFO`: `PdataCount` (`.pdata` unwind entries), `ExportCount` (`IMAGE_DIRECTORY_ENTRY_EXPORT` functions), `CodeViewGuid` (32 uppercase hex digits + NUL), `CodeViewAge`, `BuildId` (`CodeViewGuid` concatenated with decimal `CodeViewAge`, empty when no `RSDS` entry exists), and UTF-8 `EmbeddedPdbPath`. |
+| `PhTelemetryResolveModuleSymbolsWin` / `PhTelemetryFreeModuleSymbolsWin` | Resolves a 64-bit PE32+ module by merging `.pdata` `[BeginRva, EndRva)` spans, PE exports (including ordinal-only exports), and `dbghelp.dll` `.pdb` symbols at `BaseVa` (`0` uses the PE preferred `ImageBase`), returning ascending unique `Rva` entries. `ExplicitPdbPath == NULL` searches the embedded `RSDS` path, the basename beside `ModulePath`, `PERFECTHASH_SYMBOL_PATH`, and `_NT_SYMBOL_PATH` (`ForceLoad` must be `0` when `ExplicitPdbPath == NULL`). Non-`NULL` `ExplicitPdbPath` tests that file directly (`ForceLoad == 1` sets `SYMOPT_LOAD_ANYTHING` and reports `PH_PDB_STATUS_FORCED` on GUID/Age mismatch, or `PH_PDB_STATUS_MATCHED` on exact match). Missing or mismatched `.pdb` files (or an unavailable `dbghelp.dll`) still succeed with PE-only symbols (`PdbStatus` set to `PH_PDB_STATUS_MISSING`, `PH_PDB_STATUS_MISMATCH`, or `PH_PDB_STATUS_NONE`). Unnamed `.pdata` ranges set `SymbolName = NULL`; exports without a verified function extent set `ByteSize = 0`. Raw C++ decorated link names (`?Func@@...`) are preserved via a second `SYMOPT_PUBLICS_ONLY` pass for `MSVC /ORDER`. Zero-initialize `Result` before calling (or call `PhTelemetryFreeModuleSymbolsWin(&Result)` only after `PH_TELEMETRY_SUCCESS`). |
 
 : Windows process and `.pdb` inspection contracts. {#tbl-telemetry-win-pdb}
 
@@ -1198,9 +1198,9 @@ PhTelemetryStopWinLiveHookCapture(
 |:---|:---|
 | `Pid`, `AgentPath` | `Pid` must identify another live same-user native x64 process (`Pid != GetCurrentProcessId()`). Controller eligibility (`PhWinCanAttach`, including host AVX2 presence, same session, non-critical flag, same user SID, and process access rights) returns `PH_TELEMETRY_IO_ERROR` when unsatisfied. `AgentPath` must be a valid UTF-8 local path (`< MAX_PATH` after normalization) to the matching-build `PerfectHashHookAgent.dll` not already loaded in `Pid`. |
 | `Functions`, `Count` | `1 <= Count <= 1,048,576`. Every `Ordinal` in `[0, Count)` must appear once with a non-zero live `EntryVa` and verified executable `ByteSize` inside user modules that stay loaded until `PhTelemetryStopWinLiveHookCapture` succeeds (`ntdll.dll`, `kernel32.dll`, `kernelbase.dll`, and the agent DLL are skipped automatically). |
-| `CounterMode`, `Granularity` | `CounterMode` in `{PH_WIN_COUNTER_INTERLOCKED, PH_WIN_COUNTER_TEB_STRIPED, PH_WIN_COUNTER_RING_SIMD}`; `Granularity` in `{PH_WIN_GRANULARITY_ENTRY_ONLY, PH_WIN_GRANULARITY_ENTRY_EXIT}`. `PhTelemetrySetWinLiveHookConfig` updates both atomically in shared memory without suspending threads or reinstalling hooks. Processes with user-mode hardware-enforced shadow stacks enabled reject `ENTRY_EXIT` at attach with `PH_TELEMETRY_NOT_IMPLEMENTED` (and ignore `ENTRY_EXIT` bit at run time while skipping prefixes containing `CALL`); Win32 fibers record entry counts only. |
+| `CounterMode`, `Granularity` | `CounterMode` in `{PH_WIN_COUNTER_INTERLOCKED, PH_WIN_COUNTER_TEB_STRIPED, PH_WIN_COUNTER_RING_SIMD}`; `Granularity` in `{PH_WIN_GRANULARITY_ENTRY_ONLY, PH_WIN_GRANULARITY_ENTRY_EXIT}`. `PhTelemetrySetWinLiveHookConfig` updates both atomically in shared memory without suspending threads or reinstalling hooks. Processes with user-mode hardware-enforced shadow stacks enabled reject `PH_WIN_GRANULARITY_ENTRY_EXIT` with `PH_TELEMETRY_NOT_IMPLEMENTED` both at attach (`PhTelemetryStartWinLiveHookCapture`) and during reconfiguration (`PhTelemetrySetWinLiveHookConfig`, leaving both settings unchanged), and skip prefixes containing `CALL`; Win32 fibers record entry counts only. |
 | `PhTelemetryPollWinLiveHookCapture` | `Count` must equal the initial function `Count`. Rotates the active counter bank, folds all 64 TEB stripes and 4 partial SPSC ring histogram rows via AVX2 `vpaddd`, writes dense per-window counts into `Counts[0 .. Count - 1]` (clamped at `UINT32_MAX`), updates cumulative durations, and populates `*Status`. |
-| `PH_WIN_HOOK_STATUS` | `CandidateFunctions`, `HookedFunctions`, `HotpatchedFunctions`, and `SkippedCounts[0..7]` (indexed by `PH_HOOK_SKIP_*`) report install outcomes. `SaturatedFunctions` and `ActiveThreadsRings` describe the polled window; `LastDrainDurationNs` reports the duration of the latest non-empty ring drain; `QpcFrequency` and `TscFrequency` hold the target's QPC rate and calibrated TSC frequency; and `TotalEvents` (full 64-bit count excluding ring drops), `RingDrops`, `EventsDrained`, and `RegistrationDrops` (entries skipped if `VirtualAlloc` / `DuplicateHandle` failed during first-entry TLS setup) accumulate across the session. |
+| `PH_WIN_HOOK_STATUS` | `CandidateFunctions`, `HookedFunctions`, `HotpatchedFunctions`, and `SkippedCounts[0..7]` (indexed by `PH_HOOK_SKIP_*`) report install outcomes. `SaturatedFunctions` counts ordinals exceeding `UINT32_MAX` in the polled window; `ActiveThreadsRings` counts live registered threads that have used `RING_SIMD` mode; `LastDrainDurationNs` reports the duration of the latest non-empty ring drain; `QpcFrequency` and `TscFrequency` hold the target's QPC rate and calibrated TSC frequency; and `TotalEvents` (full 64-bit count excluding ring drops), `RingDrops`, `EventsDrained`, and `RegistrationDrops` (entries skipped if `VirtualAlloc` / `DuplicateHandle` failed during first-entry TLS setup) accumulate across the session. |
 | `PhTelemetryReadWinLiveHookDurations` | `Count` must equal the capture's function `Count`. Copies cumulative `(CallCount, TotalNs, MaxNs)` per ordinal as of the last completed `PhTelemetryPollWinLiveHookCapture` call. First-chance SEH / C++ exceptions restore redirected return slots via `PhWinHookVehRestore` and cancel unreturned timing samples on that thread. |
 | `PhTelemetryStopWinLiveHookCapture` | Synchronously disables hooks, drains rings, restores original prologue bytes and active TLS shadow return slots, unregisters unwind tables, unloads `PerfectHashHookAgent.dll`, and frees `Capture`. If a thread holds a pending exception or mid-call fiber continuation inside hook code, returns `PH_TELEMETRY_IO_ERROR` and retains `Capture` exclusively so the caller can retry `Stop` once that thread resumes on its original stack. |
 
@@ -1221,6 +1221,7 @@ PH_WIN_FUNCTION_DURATION Durations[2] = { 0 };
 uint32_t WindowCounts[2] = { 0 };
 uint32_t Retry;
 int32_t StopStatus;
+int32_t TimingEnabled;
 
 if (PhTelemetryStartWinLiveHookCapture(
         TargetPid,
@@ -1230,22 +1231,30 @@ if (PhTelemetryStartWinLiveHookCapture(
         PH_WIN_COUNTER_TEB_STRIPED,
         PH_WIN_GRANULARITY_ENTRY_ONLY,
         &Capture) == PH_TELEMETRY_SUCCESS) {
-    /* Switch live to Entry + Exit RDTSC timing without unhooking */
-    (void)PhTelemetrySetWinLiveHookConfig(
+    /* Switch live to Entry + Exit RDTSC timing (returns NOT_IMPLEMENTED under shadow stacks) */
+    TimingEnabled = (PhTelemetrySetWinLiveHookConfig(
         Capture,
         PH_WIN_COUNTER_TEB_STRIPED,
         PH_WIN_GRANULARITY_ENTRY_EXIT
-    );
+    ) == PH_TELEMETRY_SUCCESS);
     if (PhTelemetryPollWinLiveHookCapture(
-            Capture, &HookStatus, WindowCounts, 2) == PH_TELEMETRY_SUCCESS) {
+            Capture, &HookStatus, WindowCounts, 2) == PH_TELEMETRY_SUCCESS &&
+        TimingEnabled) {
         (void)PhTelemetryReadWinLiveHookDurations(Capture, Durations, 2);
     }
     for (Retry = 0; Retry < 50; Retry++) {
         StopStatus = PhTelemetryStopWinLiveHookCapture(Capture);
+        if (StopStatus == PH_TELEMETRY_SUCCESS) {
+            Capture = NULL;
+            break;
+        }
         if (StopStatus != PH_TELEMETRY_IO_ERROR) {
             break;
         }
         Sleep(10);
+    }
+    if (Capture != NULL) {
+        /* Retain Capture exclusively for a later Stop retry once paused thread/fiber resumes */
     }
 }
 ```
