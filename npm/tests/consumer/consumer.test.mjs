@@ -1,0 +1,113 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import {
+  buildTable, compileRawDogWasmJit, createEngine, loadBundle,
+  PerfectHashWasmEngine, PerfectHashWasmTable,
+} from "perfecthash";
+
+const keys = Uint32Array.from({ length: 1027 }, (_, i) => Math.imul(i, 0x9e3779b1));
+
+test("automatic Node loader, exact membership and SIMD128 batches across memory growth", async () => {
+  const table = await buildTable(keys);
+  assert.ok(table instanceof PerfectHashWasmTable);
+  assert.equal(table.size, keys.length);
+  assert.equal(table.keyBits, 32);
+  assert.equal(table.exact, true);
+  const slots = table.indexMany(keys);
+  assert.equal(new Set(slots).size, table.size);
+  const bundle = table.toBundle();
+  assert.equal(table.compileJit().simdCompiled, true);
+  const out = new Uint32Array(keys.length + 1).fill(42);
+  assert.equal(table.indexMany(keys, out), out);
+  assert.equal(out.at(-1), 42);
+  assert.deepEqual(out.subarray(0, -1), slots);
+  assert.throws(() => table.indexMany(keys, out.subarray(2)), RangeError);
+
+  // A batch larger than the core's initial 2 MiB detaches existing views.
+  const queries = new Uint32Array(600003).fill(keys[5]);
+  table.indexMany(queries, queries);
+  assert.ok(queries.every(slot => slot === slots[5]));
+  for (const [i, key] of keys.entries()) {
+    assert.equal(table.index(key), slots[i]);
+    assert.equal(table.lookupExact(key), slots[i]);
+  }
+  assert.equal(table.lookupExact(42), null);
+  assert.equal(table.has(42), false);
+  assert.deepEqual(table.toBundle(), bundle);
+  assert.equal(table.compileJit({ enableSimd: false }).simdCompiled, false);
+  assert.deepEqual(table.indexMany(keys), slots);
+  table.dispose();
+  table.dispose();
+  assert.throws(() => table.index(0), /disposed/);
+  assert.throws(() => table.toBundle(), /disposed/);
+
+  const loaded = await loadBundle(bundle.buffer);
+  assert.deepEqual(loaded.indexMany(keys), slots);
+  assert.equal(loaded.has(keys[5]), true);
+  loaded.dispose();
+});
+
+test("index-only tables and keyless bundles cannot claim membership", async () => {
+  const table = await buildTable([0, 7, 11, 19], { exact: false });
+  const bytes = table.toBundle();
+  const loaded = await loadBundle(bytes);
+  assert.equal(loaded.index(11), table.index(11));
+  for (const t of [table, loaded]) {
+    assert.equal(t.exact, false);
+    assert.throws(() => t.has(11), /disabled/);
+    assert.throws(() => t.lookupExact(11), /disabled/);
+    t.dispose();
+  }
+  await assert.rejects(loadBundle(bytes, { exact: true }), /embedded keys/);
+});
+
+test("64-bit CHM verifies discarded bits and CompactPilot verifies permuted rows", async () => {
+  const high = 1n << 63n;
+  const wide = BigUint64Array.from(keys, k => high | BigInt(k));
+  for (const algorithm of ["chm01", "compactPilot"]) {
+    const table = await buildTable(wide, { algorithm });
+    const slots = table.indexMany(wide);
+    assert.equal(new Set(slots).size, wide.length);
+    assert.equal(table.keyBits, 64);
+    if (algorithm === "chm01") {
+      assert.equal(table.compileJit().simdCompiled, false);
+    } else {
+      assert.throws(() => table.compileJit(), /Chm01/);
+    }
+    const bundle = table.toBundle();
+    const loaded = await loadBundle(bundle);
+    for (const t of [table, loaded]) {
+      for (const [i, key] of wide.entries()) {
+        assert.equal(t.lookupExact(key), slots[i]);
+        assert.equal(t.lookupExact(key ^ high), null);
+      }
+      assert.throws(() => t.index(1), RangeError);
+      t.dispose();
+    }
+    const stripped = await loadBundle(bundle, { exact: false });
+    assert.equal(stripped.toBundle().length, bundle.length - wide.byteLength);
+    stripped.dispose();
+  }
+});
+
+test("public low-level exports, byte and URL overrides and invalid inputs", async () => {
+  const wasmUrl = new URL(import.meta.resolve("perfecthash/perfecthash-core.wasm"));
+  const wasmBytes = await readFile(wasmUrl);
+  const url = "data:application/wasm;base64," + wasmBytes.toString("base64");
+  const engine = await createEngine({ wasmUrl });
+  assert.ok(engine instanceof PerfectHashWasmEngine);
+  assert.equal(typeof compileRawDogWasmJit, "function");
+  const table = await buildTable([1, 2, 3, 4], { wasmBytes });
+  const loaded = await loadBundle(table.toBundle(), { wasmUrl: url });
+  assert.equal(loaded.index(4), table.index(4));
+  assert.throws(() => loaded.index(-1), RangeError);
+  table.dispose();
+  loaded.dispose();
+  await assert.rejects(buildTable([1, 2, 1]), /duplicate/i);
+  await assert.rejects(buildTable([1, 2 ** 32]), RangeError);
+  await assert.rejects(loadBundle(new Uint8Array(4)), /bundle/i);
+});

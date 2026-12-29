@@ -416,3 +416,196 @@ fn stream64_needs_asymmetric_banks_and_preserves_batch_results() -> Result<(), E
         .is_err());
     Ok(())
 }
+
+#[test]
+fn index_only_and_order_flags() -> Result<(), Error> {
+    use perfecthash::CreateFlags as F;
+
+    let keys = keys();
+    let wide: Vec<_> = keys.iter().map(|&key| u64::from(key) << 32).collect();
+    let mut ctx = Context::new()?;
+    for mode in [Chm01, CompactPilot] {
+        let flags = if mode == Chm01 {
+            F::PRESERVE_KEY_ORDER | F::NO_ASSIGNED16 | F::DISABLE_ODD_SEEDS
+        } else {
+            // Even an explicit FastRange flag must not reach CompactPilot.
+            F::FAST_RANGE
+        };
+        let narrow = ctx
+            .builder()
+            .mode(mode)
+            .create_flags(flags)
+            .exact(false)
+            .compile(&keys)?;
+        let table = ctx
+            .builder()
+            .create_flags(flags)
+            .compact_pilot(mode == CompactPilot)
+            .exact(false)
+            .compile(&wide)?;
+        let mut out = vec![MISS; keys.len()];
+        assert_eq!(narrow.len(), keys.len());
+        assert_eq!(table.len(), keys.len());
+        assert!(!narrow.is_empty() && !table.is_empty());
+        assert!(!narrow.is_exact() && !table.is_exact());
+        narrow.index_many(&keys, &mut out)?;
+        permutation(&out);
+        assert_eq!(out[7], narrow.index(keys[7]));
+        if mode == Chm01 {
+            assert!(out.iter().copied().eq(0..out.len() as u32));
+        }
+        table.index_many(&wide, &mut out)?;
+        permutation(&out);
+        assert_eq!(out[7], table.index64(wide[7])?);
+        if mode == Chm01 {
+            assert!(out.iter().copied().eq(0..out.len() as u32));
+        }
+        assert_eq!(narrow.lookup_one(keys[0]), Err(Error::ExactLookupDisabled));
+        assert_eq!(table.lookup_one(0), Err(Error::ExactLookupDisabled));
+        assert_eq!(
+            narrow.lookup_exact(&keys, &mut out),
+            Err(Error::ExactLookupDisabled)
+        );
+        assert_eq!(
+            table.lookup_exact(&wide, &mut out),
+            Err(Error::ExactLookupDisabled)
+        );
+        assert_eq!(
+            table.lookup_exact(&[], &mut []),
+            Err(Error::ExactLookupDisabled)
+        );
+    }
+    let sorted = [0u32, 1, 2, 3];
+    let table = ctx
+        .builder()
+        .exact(false)
+        .exact(true)
+        .create_flags(F::KEYS_ARE_SORTED)
+        .compile(&sorted)?;
+    assert!(table.is_exact());
+    assert_eq!(table.lookup_one(2)?, Some(2));
+    assert_eq!(
+        ctx.builder()
+            .create_flags(F::KEYS_ARE_SORTED)
+            .compile(&[3u32, 1, 2])
+            .err(),
+        Some(Error::HResult(0xe0040218u32 as i32))
+    );
+    assert!(ctx
+        .builder()
+        .create_flags(F::PRESERVE_KEY_ORDER | F::KEYS_ARE_SORTED)
+        .compile(&sorted)
+        .is_err());
+    Ok(())
+}
+
+#[cfg(perfecthash_fast_range_options)]
+#[test]
+fn fast_range_bank_options_are_per_builder() -> Result<(), Error> {
+    use perfecthash::FastRangePreset::*;
+
+    let keys = keys();
+    let mut ctx = Context::new()?;
+    for preset in [Auto, L1, L2, L3] {
+        let table = ctx
+            .builder()
+            .fast_range_ratios(0.5, 2.5)
+            .fast_range_preset(preset)
+            .compile(&keys)?;
+        assert_eq!(table.lookup_one(keys[1])?, Some(table.index(keys[1])));
+        // A subsequent CompactPilot build must also reset context options.
+        ctx.builder()
+            .fast_range_preset(preset)
+            .compact_pilot(true)
+            .bipartite(true)
+            .compile(&keys)?;
+    }
+    let table = ctx
+        .builder()
+        .fast_range_preset(L2)
+        .fast_range_ratios(0.5, 2.5)
+        .compile(&keys)?;
+    assert_eq!(table.lookup_one(keys[2])?, Some(table.index(keys[2])));
+    ctx.builder()
+        .fast_range_ratios(0.5, 2.5)
+        .mode(CompactPilot)
+        .compile(&keys)?;
+    Ok(())
+}
+
+#[cfg(all(
+    perfecthash_index128,
+    perfecthash_index128_batch,
+    target_endian = "little"
+))]
+#[test]
+fn projected_keys_keep_both_limbs_for_exact_lookup() -> Result<(), Error> {
+    use perfecthash::{CreateFlags, Table128};
+
+    let mut ctx = Context::new()?;
+    let pairs = [2u128 << 64 | 1, 0, 2u128 << 64, 1];
+    let sorted: Table128 = ctx.builder().compile(&pairs)?;
+    let mut out = [MISS; 4];
+    sorted.index_many(&pairs, &mut out)?;
+    assert_eq!(out, [3, 0, 2, 1]);
+    assert_eq!(sorted.lookup_one(1u128 << 64)?, None);
+    let ordered = ctx
+        .builder()
+        .exact(false)
+        .create_flags(CreateFlags::PRESERVE_KEY_ORDER)
+        .compile(&pairs)?;
+    ordered.index_many(&pairs, &mut out)?;
+    assert_eq!(out, [0, 1, 2, 3]);
+
+    // Repeated words in both halves require the pair to identify a key.
+    // Exercise native batch boundaries and probes that alias projections.
+    let keys: Vec<_> = (0..1031u128)
+        .map(|i| ((i % 32) << 120) | ((i / 32) << 32))
+        .collect();
+    for mode in [Chm01, CompactPilot] {
+        assert_eq!(
+            ctx.builder().mode(mode).compile(&[0u128, 1, 0]).err(),
+            Some(Error::HResult(0xe0040211u32 as i32))
+        );
+        for exact in [true, false] {
+            let table: Table128 = ctx.builder().mode(mode).exact(exact).compile(&keys)?;
+            assert_eq!(table.len(), keys.len());
+            assert!(!table.is_empty());
+            assert_eq!(table.is_exact(), exact);
+            let mut slots = vec![MISS; keys.len()];
+            table.index_many(&keys, &mut slots)?;
+            permutation(&slots);
+            table.index_many(&[], &mut [])?;
+            assert_eq!(table.index_many(&keys, &mut []), Err(Error::LengthMismatch));
+            for (&key, &slot) in keys.iter().zip(&slots) {
+                assert_eq!(table.index128(key)?, slot);
+            }
+            if !exact {
+                assert_eq!(table.lookup_one(keys[0]), Err(Error::ExactLookupDisabled));
+                assert_eq!(
+                    table.lookup_exact_128(&keys, &mut slots),
+                    Err(Error::ExactLookupDisabled)
+                );
+                continue;
+            }
+            assert_eq!(table.lookup_one(keys[1])?, Some(slots[1]));
+            assert_eq!(table.lookup_one(keys[1] ^ 1)?, None);
+            assert_eq!(table.lookup_one(keys[1] ^ (1 << 64))?, None);
+            let mut probes = keys.clone();
+            for (i, (key, slot)) in probes.iter_mut().zip(&mut slots).enumerate() {
+                if i % 3 != 0 {
+                    *key ^= 1 << (i % 2 * 64);
+                    *slot = MISS;
+                }
+            }
+            let mut out = vec![0; keys.len()];
+            table.lookup_exact_128(&probes, &mut out)?;
+            assert_eq!(out, slots);
+            assert_eq!(
+                table.lookup_exact(&probes, &mut []),
+                Err(Error::LengthMismatch)
+            );
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,5 @@
+dist/
+LICENSE
+THIRD-PARTY-NOTICES.md
+*.tgz
+node_modules/

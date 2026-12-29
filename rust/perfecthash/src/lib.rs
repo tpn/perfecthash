@@ -8,23 +8,36 @@ mod key;
 
 use error::check;
 pub use error::Error;
+use key::Verification;
 use perfecthash_sys as sys;
-use std::mem::size_of;
 use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Exact lookup result for a nonmember.
 pub const MISS: u32 = u32::MAX;
 
-/// The two supported original key widths. This trait is sealed.
+/// Supported original key widths. This trait is sealed.
 pub trait PerfectHashKey: key::Native {}
 impl PerfectHashKey for u32 {}
 impl PerfectHashKey for u64 {}
+#[cfg(all(
+    perfecthash_index128,
+    perfecthash_index128_batch,
+    target_endian = "little"
+))]
+impl PerfectHashKey for u128 {}
 
 /// A table over 32-bit keys.
 pub type Table32 = Table<u32>;
 /// A table over 64-bit keys.
 pub type Table64 = Table<u64>;
+#[cfg(all(
+    perfecthash_index128,
+    perfecthash_index128_batch,
+    target_endian = "little"
+))]
+/// A table over 128-bit keys. The native table retains both limbs per key.
+pub type Table128 = Table<u128>;
 
 /// CHM hash selection. CompactPilot records this ID but uses its own hash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +49,17 @@ pub enum HashFunction {
     Mulshrolate4RX = sys::PhOnlineJitHashMulshrolate4RX,
     XorShiftMultiplyRX = sys::PhOnlineJitHashXorShiftMultiplyRX,
     MultiplyXorShiftMultiplyRX = sys::PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+}
+
+/// Cache target for FastRange bank sizing.
+#[cfg(perfecthash_fast_range_options)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum FastRangePreset {
+    Auto = 0,
+    L1 = 1,
+    L2 = 2,
+    L3 = 3,
 }
 
 /// Table construction algorithm.
@@ -98,17 +122,69 @@ fn chm_solve_budget_is_per_builder() -> Result<(), Error> {
         // Philox seed, the first draw fails and a later one succeeds.
         check(unsafe { sys::PhOnlineJitSetDeterministicRngSeed(ctx.0.as_ref().0.as_ptr(), 1, 1) })?;
     }
+    // The deterministic draw above targets this particular layout and hash.
+    let builder = |ctx: &mut Context, attempts| {
+        ctx.builder()
+            .bipartite(true)
+            .hash_function(HashFunction::MultiplyShiftRX)
+            .max_solve_attempts(attempts)
+            .compile(&input)
+    };
     assert_eq!(
-        ctx.builder().max_solve_attempts(0).compile(&input).err(),
+        builder(&mut ctx, 0).err(),
         Some(Error::HResult(0x80070057u32 as i32))
     );
     assert_eq!(
-        ctx.builder().max_solve_attempts(1).compile(&input).err(),
+        builder(&mut ctx, 1).err(),
         Some(Error::HResult(
             sys::PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED
         ))
     );
-    ctx.builder().compile(&input)?;
+    ctx.builder()
+        .bipartite(true)
+        .hash_function(HashFunction::MultiplyShiftRX)
+        .compile(&input)?;
+    Ok(())
+}
+
+#[test]
+fn chm_layout_defaults_and_overrides() -> Result<(), Error> {
+    fn info(table: &Table32) -> Result<sys::PH_ONLINE_JIT_TABLE_INFO, Error> {
+        let mut info = sys::PH_ONLINE_JIT_TABLE_INFO::default();
+        // SAFETY: immutable published table and writable output.
+        check(unsafe { sys::PhOnlineJitGetTableInfo(table.raw.as_ptr(), &mut info) })?;
+        Ok(info)
+    }
+    let mut ctx = Context::new()?;
+    let keys: Vec<_> = (0..1031u32).map(|i| i.wrapping_mul(2654435761)).collect();
+    let default = ctx.builder().compile(&keys)?;
+    let fast = info(&default)?;
+    assert_eq!(fast.HashFunctionId, sys::PhOnlineJitHashXorShiftMultiplyRX);
+    // FastRange masks the full assignment width. Bipartite Pow2 masks
+    // the number of edges in each bank, rounded to a power of two.
+    assert_eq!(fast.IndexMask, u16::MAX as u32);
+    for table in [
+        ctx.builder().bipartite(true).compile(&keys)?,
+        ctx.builder()
+            .bipartite(true)
+            .create_flags(CreateFlags::FAST_RANGE)
+            .create_flags(CreateFlags::default())
+            .compile(&keys)?,
+        ctx.builder()
+            .create_flags(CreateFlags::FAST_RANGE)
+            .fast_range(false)
+            .compile(&keys)?,
+    ] {
+        let pow2 = info(&table)?;
+        assert_eq!(pow2.IndexMask, 2047);
+        assert_eq!(pow2.HashMask, 2047);
+    }
+    let full = ctx
+        .builder()
+        .fast_range(false)
+        .create_flags(CreateFlags::FAST_RANGE | CreateFlags::NO_ASSIGNED16)
+        .compile(&keys)?;
+    assert_eq!(info(&full)?.IndexMask, u32::MAX);
     Ok(())
 }
 
@@ -153,6 +229,16 @@ pub enum VectorWidth {
 pub struct CreateFlags(u32);
 
 impl CreateFlags {
+    /// Use FastRange for Chm01 (the default).
+    pub const FAST_RANGE: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+    /// Assign Chm01 slots in input order instead of sorting keys.
+    pub const PRESERVE_KEY_ORDER: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER);
+    /// The supplied keys are already in ascending order.
+    pub const KEYS_ARE_SORTED: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED);
+    /// Disable 16-bit Chm01 assignments even for small tables.
+    pub const NO_ASSIGNED16: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16);
+    /// Allow even seeds in the Chm01 solver.
+    pub const DISABLE_ODD_SEEDS: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS);
     /// Use the CPU AES mapping for CompactPilot. Choose [`Backend::Auto`]
     /// to allow portable lookup on a CPU without hardware AES.
     #[cfg(perfecthash_pilot_aes)]
@@ -263,17 +349,20 @@ impl Context {
         Ok(Self(Arc::new(ContextInner(handle))))
     }
 
-    /// Start with Chm01, MultiplyShiftRX, RawDog and a requested width of 16.
+    /// Start with XorShiftMultiplyRX, FastRange Chm01, RawDog, a requested
+    /// width of 16 and exact lookup enabled.
     pub fn builder(&mut self) -> TableBuilder<'_> {
         TableBuilder {
             context: &self.0,
             mode: TableMode::Chm01,
-            hash: HashFunction::MultiplyShiftRX,
+            hash: HashFunction::XorShiftMultiplyRX,
+            fast_range: true,
+            exact: true,
             backend: Backend::RawDog,
             width: VectorWidth::X16,
             create_flags: CreateFlags::default(),
             #[cfg(perfecthash_fast_range_options)]
-            bank_ratios: (0.0, 0.0),
+            bank_options: (0.0, 0.0, 0),
             flags: CompileFlags::default(),
             max_concurrency: 0,
             max_solve_attempts: sys::PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS,
@@ -287,11 +376,13 @@ pub struct TableBuilder<'a> {
     context: &'a Arc<ContextInner>,
     mode: TableMode,
     hash: HashFunction,
+    fast_range: bool,
+    exact: bool,
     backend: Backend,
     width: VectorWidth,
     create_flags: CreateFlags,
     #[cfg(perfecthash_fast_range_options)]
-    bank_ratios: (f64, f64),
+    bank_options: (f64, f64, u32),
     flags: CompileFlags,
     max_concurrency: u32,
     max_solve_attempts: u32,
@@ -301,6 +392,37 @@ impl TableBuilder<'_> {
     /// Choose the solver.
     pub fn mode(mut self, mode: TableMode) -> Self {
         self.mode = mode;
+        self
+    }
+
+    /// Select CompactPilot or switch back to Chm01. CompactPilot ignores
+    /// the Chm01 layout and bank sizing.
+    pub fn compact_pilot(self, enabled: bool) -> Self {
+        self.mode(if enabled {
+            TableMode::CompactPilot
+        } else {
+            TableMode::Chm01
+        })
+    }
+
+    /// Enable FastRange (default) or use power-of-two bipartite Chm01.
+    pub fn fast_range(mut self, enabled: bool) -> Self {
+        // An explicit layout overrides a previously supplied flag.
+        self.create_flags.0 &= !CreateFlags::FAST_RANGE.0;
+        self.fast_range = enabled;
+        self
+    }
+
+    /// Select power-of-two bipartite Chm01. False restores FastRange.
+    pub fn bipartite(self, enabled: bool) -> Self {
+        self.fast_range(!enabled)
+    }
+
+    /// Enable checked membership (default). Disable it to skip the Rust
+    /// verification array for index-only use. The native 128-bit table
+    /// always retains its own keys.
+    pub fn exact(mut self, enabled: bool) -> Self {
+        self.exact = enabled;
         self
     }
 
@@ -322,8 +444,9 @@ impl TableBuilder<'_> {
         self
     }
 
-    /// Replace the creation flags. Incompatible combinations fail in `compile`
-    /// with the native invalid argument HRESULT.
+    /// Replace the creation flags. [`CreateFlags::FAST_RANGE`] overrides
+    /// a previous power-of-two layout. Incompatible combinations fail in
+    /// `compile` with the native invalid argument HRESULT.
     pub fn create_flags(mut self, flags: CreateFlags) -> Self {
         self.create_flags = flags;
         self
@@ -333,7 +456,15 @@ impl TableBuilder<'_> {
     /// that bank's size from the other. Two zeros restore default sizing.
     #[cfg(perfecthash_fast_range_options)]
     pub fn fast_range_ratios(mut self, bank1: f64, bank2: f64) -> Self {
-        self.bank_ratios = (bank1, bank2);
+        self.bank_options = (bank1, bank2, 0);
+        self
+    }
+
+    /// Size FastRange banks for a cache target. Replaces any custom ratios.
+    #[cfg(perfecthash_fast_range_options)]
+    pub fn fast_range_preset(mut self, preset: FastRangePreset) -> Self {
+        // The native enum reserves zero for no preset, before Auto.
+        self.bank_options = (0.0, 0.0, preset as u32 + 1);
         self
     }
 
@@ -360,7 +491,7 @@ impl TableBuilder<'_> {
     }
 
     /// Solve and compile a nonempty set of distinct keys. The returned table
-    /// owns its verification data and has no borrow of the input or context.
+    /// owns any verification data and has no borrow of the input or context.
     ///
     /// For external Unix SDKs, Chm01 requires failure-safe thread pools.
     /// Legacy pools may terminate the process under thread limits before
@@ -381,36 +512,27 @@ impl TableBuilder<'_> {
             })?,
             TableMode::Chm01 | TableMode::CompactPilot => self.create(keys)?,
         };
-        // Both solvers can assign slots in a different order from the input.
-        // Packed entries select the native prefetch producer for D32 exact lookup.
-        table
-            .entries
-            .try_reserve_exact(keys.len())
-            .map_err(|_| Error::AllocationFailed)?;
-        table.entries.resize(keys.len(), keys[0].entry(MISS));
-        let mut slots = [0; 512];
-        for chunk in keys.chunks(slots.len()) {
-            table.batch(chunk, &mut slots[..chunk.len()])?;
-            for (&key, &slot) in chunk.iter().zip(&slots) {
-                let entry = table
-                    .entries
-                    .get_mut(slot as usize)
-                    .ok_or(Error::InvalidTable)?;
-                if K::slot(entry) != MISS {
-                    return Err(Error::InvalidTable);
-                }
-                *entry = key.entry(slot);
-            }
+        if self.exact {
+            table.verification = Some(K::Verification::build(&table, keys)?);
         }
         Ok(table)
     }
 
     fn create<K: PerfectHashKey>(&self, keys: &[K]) -> Result<Table<K>, Error> {
-        let flags = self.create_flags.0
-            | match self.mode {
-                TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-                TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-            };
+        let fast_range = self.mode == TableMode::Chm01
+            && (self.fast_range || self.create_flags.0 & CreateFlags::FAST_RANGE.0 != 0);
+        let layout = match self.mode {
+            TableMode::Chm01 if fast_range => sys::PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+            TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+            TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+        };
+        let flags = (self.create_flags.0 & !CreateFlags::FAST_RANGE.0) | layout;
+        #[cfg(perfecthash_cache_skew)]
+        if !fast_range && flags & (CreateFlags::CACHE_SKEW | CreateFlags::DISABLE_CACHE_SKEW).0 != 0
+        {
+            // Both skew flags would force FastRange even with a Pow2 request.
+            return Err(Error::HResult(0x80070057u32 as i32));
+        }
         let concurrency = self.mode.solver_concurrency(self.max_concurrency);
         let lock = lifecycle();
         let context = self.context.0.as_ptr();
@@ -425,19 +547,23 @@ impl TableBuilder<'_> {
                     self.max_solve_attempts,
                 ))?;
             }
-            // Ratios persist on the native context. Set them on every build,
-            // including the all-zero reset before a default or pilot build.
+            // Bank sizing persists on the native context. Restore the
+            // all-zero defaults before a plain, Pow2 or CompactPilot build.
             #[cfg(perfecthash_fast_range_options)]
-            check(sys::PhOnlineJitSetFastRangeOptions(
-                context,
-                self.bank_ratios.0,
-                self.bank_ratios.1,
-                0,
-            ))?;
+            {
+                let (bank1, bank2, preset) = if fast_range {
+                    self.bank_options
+                } else {
+                    (0.0, 0.0, 0)
+                };
+                check(sys::PhOnlineJitSetFastRangeOptions(
+                    context, bank1, bank2, preset,
+                ))?;
+            }
             check(K::CREATE(
                 context,
                 self.hash as u32,
-                keys.as_ptr(),
+                keys.as_ptr().cast(),
                 keys.len() as u64,
                 flags,
                 &mut raw,
@@ -446,7 +572,8 @@ impl TableBuilder<'_> {
         let mut table = Table {
             raw: NonNull::new(raw).ok_or(Error::InvalidTable)?,
             _context: Arc::clone(self.context),
-            entries: Vec::new(),
+            len: keys.len(),
+            verification: None,
             backend: Backend::Auto,
             width: VectorWidth::Auto,
         };
@@ -485,11 +612,12 @@ impl TableBuilder<'_> {
     }
 }
 
-/// Immutable JIT code and packed slot verification data, safe to share across threads.
+/// Immutable JIT code and optional verification data, safe to share across threads.
 pub struct Table<K: PerfectHashKey> {
     raw: NonNull<sys::PH_ONLINE_JIT_TABLE>,
     _context: Arc<ContextInner>,
-    entries: Vec<K::Entry>,
+    len: usize,
+    verification: Option<K::Verification>,
     backend: Backend,
     width: VectorWidth,
 }
@@ -511,6 +639,21 @@ impl<K: PerfectHashKey> Drop for Table<K> {
 }
 
 impl<K: PerfectHashKey> Table<K> {
+    /// Number of distinct keys used to build the table.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the table has no keys. Construction requires at least one.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Whether checked membership is enabled.
+    pub fn is_exact(&self) -> bool {
+        self.verification.is_some()
+    }
+
     /// Effective logical width selected by the native compiler.
     pub fn vector_width(&self) -> VectorWidth {
         self.width
@@ -532,7 +675,7 @@ impl<K: PerfectHashKey> Table<K> {
         check(unsafe {
             K::BATCH(
                 self.raw.as_ptr(),
-                keys.as_ptr(),
+                keys.as_ptr().cast(),
                 keys.len(),
                 out.as_mut_ptr(),
             )
@@ -541,31 +684,21 @@ impl<K: PerfectHashKey> Table<K> {
 
     /// Write the slot for each member and [`MISS`] otherwise. Both slices
     /// must have the same length. Compares full original keys, even for CHM
-    /// projections. Calls PhOnlineJitLookupExact32 or PhOnlineJitLookupExact64.
+    /// projections. Returns [`Error::ExactLookupDisabled`] on index-only tables.
     pub fn lookup_exact(&self, keys: &[K], out: &mut [u32]) -> Result<(), Error> {
+        let verification = self
+            .verification
+            .as_ref()
+            .ok_or(Error::ExactLookupDisabled)?;
         if keys.len() != out.len() {
             return Err(Error::LengthMismatch);
         }
         if keys.is_empty() {
             return Ok(());
         }
-        let verify = sys::PH_ONLINE_JIT_VERIFY {
-            SizeOfStruct: size_of::<sys::PH_ONLINE_JIT_VERIFY>() as u32,
-            NumberOfSlots: self.entries.len(),
-            Entries: self.entries.as_ptr().cast(),
-            ..Default::default()
-        };
-        // SAFETY: sealed K selects matching entry layout, verification
-        // data spans all slots and lives through this synchronous call.
-        check(unsafe {
-            K::LOOKUP(
-                self.raw.as_ptr(),
-                keys.as_ptr(),
-                keys.len(),
-                &verify,
-                out.as_mut_ptr(),
-            )
-        })
+        // SAFETY: live table with matching verification data, equal
+        // lengths, disjoint slices and the key layout selected by K.
+        check(unsafe { verification.lookup(self.raw.as_ptr(), keys, out) })
     }
 
     /// Return a member's slot or `None` for a miss.
@@ -643,6 +776,37 @@ impl Table64 {
 
     /// Index known members through the native 64-bit batch kernel.
     pub fn index_many(&self, keys: &[u64], out: &mut [u32]) -> Result<(), Error> {
+        self.batch(keys, out)
+    }
+}
+
+#[cfg(all(
+    perfecthash_index128,
+    perfecthash_index128_batch,
+    target_endian = "little"
+))]
+impl Table128 {
+    /// Width-specific spelling of [`Self::lookup_exact`].
+    #[inline]
+    pub fn lookup_exact_128(&self, keys: &[u128], out: &mut [u32]) -> Result<(), Error> {
+        self.lookup_exact(keys, out)
+    }
+
+    /// Index a known member. Use [`Self::lookup_one`] to check membership.
+    #[inline]
+    pub fn index128(&self, key: u128) -> Result<u32, Error> {
+        let mut slot = MISS;
+        let pair = sys::PH_KEY128 {
+            Low: key as u64,
+            High: (key >> 64) as u64,
+        };
+        // SAFETY: stable 128-bit table, both limbs by value and writable slot.
+        check(unsafe { sys::PhOnlineJitIndex128(self.raw.as_ptr(), pair, &mut slot) })?;
+        Ok(slot)
+    }
+
+    /// Index known members through the native 128-bit batch kernel.
+    pub fn index_many(&self, keys: &[u128], out: &mut [u32]) -> Result<(), Error> {
         self.batch(keys, out)
     }
 }

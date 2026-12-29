@@ -1,0 +1,29 @@
+{
+  "name": "perfecthash",
+  "version": "1.0.0",
+  "description": "Build and query perfect hash tables with WebAssembly and a SIMD128 JIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tpn/perfecthash.git",
+    "directory": "npm"
+  },
+  "files": ["dist/", "src/", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md"],
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs"
+    },
+    "./perfecthash-core.wasm": "./dist/perfecthash-core.wasm"
+  },
+  "scripts": {
+    "build": "node scripts/prepare-dist.mjs",
+    "prepack": "node scripts/prepare-dist.mjs",
+    "test": "node --test tests/*.mjs"
+  }
+}

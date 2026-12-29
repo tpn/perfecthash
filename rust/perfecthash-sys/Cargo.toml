@@ -71,3 +71,7 @@ object = { version = "0.41", default-features = false, features = ["read_core", 
 
 [dev-dependencies]
 cc = "1"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
