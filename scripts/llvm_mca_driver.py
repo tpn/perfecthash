@@ -8,6 +8,9 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import platform
+import re
+import shutil
 import subprocess
 import sys
 
@@ -37,19 +40,35 @@ PRESETS = {
 
 
 def find_llvm_mca(llvm_bin: str | None) -> pathlib.Path:
-    if llvm_bin:
-        candidate = pathlib.Path(llvm_bin) / "llvm-mca.exe"
-        if candidate.exists():
-            return candidate
-    env_bin = os.environ.get("LLVM_BIN")
-    if env_bin:
-        candidate = pathlib.Path(env_bin) / "llvm-mca.exe"
-        if candidate.exists():
-            return candidate
-    default = pathlib.Path(r"C:\Program Files\LLVM\bin\llvm-mca.exe")
-    if default.exists():
-        return default
-    raise FileNotFoundError("llvm-mca.exe not found; pass --llvm-bin or set LLVM_BIN.")
+    for search_path in (llvm_bin, os.getenv("LLVM_BIN"), os.getenv("PATH", os.defpath)):
+        if not search_path:
+            continue
+        for name in ("llvm-mca", "llvm-mca.exe"):
+            if match := shutil.which(name, path=search_path):
+                return pathlib.Path(match).absolute()
+    if os.name == "nt":
+        default = pathlib.Path(r"C:\Program Files\LLVM\bin\llvm-mca.exe")
+        if default.is_file():
+            return default
+    raise FileNotFoundError("llvm-mca not found; pass --llvm-bin or set LLVM_BIN.")
+
+
+def default_mtriple() -> str | None:
+    machine = platform.machine().lower()
+    if machine in ("amd64", "x86_64"):
+        arch = "x86_64"
+    elif machine in ("aarch64", "arm64"):
+        arch = "arm64" if sys.platform == "darwin" else "aarch64"
+    else:
+        return None
+
+    if sys.platform == "win32":
+        return f"{arch}-pc-windows-msvc"
+    if sys.platform == "linux":
+        return f"{arch}-unknown-linux-gnu"
+    if sys.platform == "darwin":
+        return f"{arch}-apple-darwin"
+    return None
 
 
 def insert_mca_markers(lines: list[str], function: str) -> list[str]:
@@ -64,7 +83,7 @@ def insert_mca_markers(lines: list[str], function: str) -> list[str]:
 
     end_idx = None
     for i in range(label_idx + 1, len(lines)):
-        if "# -- End function" in lines[i]:
+        if re.search(r"(?:#|//|;) -- End function", lines[i]):
             end_idx = i
             break
     if end_idx is None:
@@ -123,12 +142,12 @@ def parse_args() -> argparse.Namespace:
         description="Run llvm-mca on selected JIT functions."
     )
     parser.add_argument("--preset", choices=sorted(PRESETS.keys()))
-    parser.add_argument(
-        "--input", type=pathlib.Path, help="Intel-syntax assembly input"
-    )
+    parser.add_argument("--input", type=pathlib.Path, help="Assembly input")
     parser.add_argument("--function", help="Function label to analyze")
     parser.add_argument("--llvm-bin", help="Path to LLVM bin directory")
-    parser.add_argument("--mtriple", default="x86_64-pc-windows-msvc")
+    parser.add_argument(
+        "--mtriple", default=default_mtriple(), help="Target triple (default: host)"
+    )
     parser.add_argument("--mattr", help="Target features, e.g. +avx2")
     parser.add_argument("--mcpu", help="Target CPU, e.g. haswell or skylake-avx512")
     parser.add_argument("--iterations", type=int, default=1000)

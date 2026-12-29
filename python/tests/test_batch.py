@@ -11,7 +11,7 @@ import pytest
 from perfecthash import GoodHashFunction, build_table
 from perfecthash.online import (
     build_jit_table,
-    build_rawdog_table,
+    build_rawdog_jit_table,
     find_default_jit_library_path,
     jit,
     rawdog_jit,
@@ -167,7 +167,7 @@ def test_invalid_byte_view(bad: memoryview) -> None:
     with pytest.raises(ValueError, match="1D contiguous"):
         build_table(bad)
     with pytest.raises(ValueError, match="1D contiguous"):
-        build_rawdog_table(bad, GoodHashFunction.MultiplyShiftR)
+        build_rawdog_jit_table(bad, GoodHashFunction.MultiplyShiftR)
     with build_table(range(1, 34)) as table:
         with pytest.raises(ValueError, match="1D contiguous"):
             table.index_many(bad)
@@ -216,7 +216,7 @@ def test_invalid_output_does_not_consume_keys(exact: bool) -> None:
     ],
 )
 def test_byte_iterables(keys: bytes | bytearray | array[int] | memoryview) -> None:
-    with build_rawdog_table(keys, GoodHashFunction.MultiplyShiftR) as rawdog:
+    with build_rawdog_jit_table(keys, GoodHashFunction.MultiplyShiftR) as rawdog:
         assert rawdog.index_many(keys) == [rawdog.index(k) for k in range(1, 34)]
     with build_table(keys, preserve_order=True) as table:
         assert table.index_many(keys) == list(range(len(keys)))
@@ -234,7 +234,7 @@ def test_signed_byte_view_range() -> None:
 def test_rawdog_batch() -> None:
     keys = array("I", [37, 13, 1, 53, 7, 19, 41, 3])
     out = memoryview(array("I", [0]) * len(keys))
-    with build_rawdog_table(keys, GoodHashFunction.MultiplyShiftR) as table:
+    with build_rawdog_jit_table(keys, GoodHashFunction.MultiplyShiftR) as table:
         assert table.index_many(keys, out=out) is out
         assert out.tolist() == table.indexes(keys) == [table.index(k) for k in keys]
 
@@ -380,7 +380,7 @@ def test_interrupt_releases_handles(
 
     with pytest.raises(KeyboardInterrupt):
         if rawdog:
-            build_rawdog_table(range(1, 34), GoodHashFunction.MultiplyShiftR)
+            build_rawdog_jit_table(range(1, 34), GoodHashFunction.MultiplyShiftR)
         else:
             build_jit_table(range(1, 34))
     interrupt.assert_called_once()

@@ -26,7 +26,7 @@
   src: url("./assets/fonts/EBGaramond-Italic-VariableFont_wght.ttf") format("truetype");
 }
 
-@import url("https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Spectral:wght@700&family=Cormorant+Garamond:wght@600;700&family=Inter:wght@700&family=Playfair+Display:wght@700&family=Cinzel:wght@700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&display=swap");
 
 :root {
   --ink: #0f2233;
@@ -118,6 +118,17 @@ a {
   font-size: 0.65rem;
   margin: 0 0 6px;
   color: rgba(15, 34, 51, 0.7);
+}
+
+.hero-title10 {
+  font-family: "Libre Baskerville", serif;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  background: linear-gradient(180deg, #95a4b8 10%, #8497c5 50%, #4f69a4 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 8px rgba(29, 48, 96, 0.12));
 }
 
 .brand-subtitle {
@@ -333,12 +344,6 @@ a {
   gap: 4px;
 }
 
-.flag-name {
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  color: rgba(15, 34, 51, 0.7);
-}
-
 .flag-title {
   font-weight: 600;
 }
@@ -346,11 +351,6 @@ a {
 .flag-description {
   font-size: 0.9rem;
   color: rgba(15, 34, 51, 0.7);
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .mode-toggle {
@@ -452,20 +452,6 @@ a {
   gap: 10px;
 }
 
-.output-stack {
-  margin-top: 16px;
-  display: grid;
-  gap: 14px;
-}
-
-.output-title {
-  margin: 0 0 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-size: 0.7rem;
-  color: rgba(15, 34, 51, 0.6);
-}
-
 .command-output {
   font-family: var(--mono);
   font-size: 0.75rem;
@@ -480,12 +466,6 @@ a {
 .command-output.error {
   background: rgba(82, 31, 31, 0.9);
   color: #fde8e8;
-}
-
-.terminal-stack {
-  display: grid;
-  gap: 16px;
-  margin-top: 12px;
 }
 
 .terminal-card {
@@ -623,12 +603,6 @@ a {
   color: rgba(15, 34, 51, 0.8);
 }
 
-.code-stack {
-  display: grid;
-  gap: 10px;
-}
-
-.code-stack pre,
 .panel pre {
   margin: 0;
   padding: 12px 14px;

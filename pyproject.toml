@@ -23,12 +23,9 @@ ph = "perfecthash.cli:main"
 
 [project.optional-dependencies]
 analysis = [
-  "bokeh>=3.0",
-  "joypy>=0.2",
   "matplotlib>=3.9",
   "pyarrow>=19.0",
   "scipy>=1.15",
-  "seaborn>=0.13",
 ]
 dev = [
   "black>=24.10",

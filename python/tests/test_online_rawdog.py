@@ -6,20 +6,23 @@ from pathlib import Path
 import pytest
 
 from perfecthash.hash_functions import GoodHashFunction
-from perfecthash.online import OnlineLibraryNotFoundError, build_rawdog_table
-from perfecthash.online.rawdog import find_default_library_path
-from perfecthash.online.rawdog_jit import _candidate_roots
+from perfecthash.online import (
+    OnlineLibraryNotFoundError,
+    build_rawdog_jit_table,
+    find_default_rawdog_jit_library_path,
+)
+from perfecthash.online.jit import _candidate_roots
 
 requires_native_library = pytest.mark.skipif(
-    find_default_library_path() is None,
+    find_default_rawdog_jit_library_path() is None,
     reason="PerfectHash shared library not found for online RawDog tests.",
 )
 
 
 def test_candidate_roots_include_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
     expected_root = Path(__file__).resolve().parents[2]
-    module_path = expected_root / "python" / "perfecthash" / "online" / "rawdog_jit.py"
-    monkeypatch.setattr("perfecthash.online.rawdog_jit.__file__", str(module_path))
+    module_path = expected_root / "python" / "perfecthash" / "online" / "jit.py"
+    monkeypatch.setattr("perfecthash.online.jit.__file__", str(module_path))
 
     roots = _candidate_roots()
     assert roots[0] == expected_root
@@ -28,10 +31,10 @@ def test_candidate_roots_include_repo_root(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @requires_native_library
-def test_build_rawdog_table_indexes_small_sorted_key_set() -> None:
+def test_build_rawdog_jit_table_indexes_small_sorted_key_set() -> None:
     keys = [1, 3, 5, 7, 11, 13, 17, 19]
 
-    with build_rawdog_table(
+    with build_rawdog_jit_table(
         keys,
         GoodHashFunction.MultiplyShiftR,
     ) as table:
@@ -42,10 +45,10 @@ def test_build_rawdog_table_indexes_small_sorted_key_set() -> None:
 
 
 @requires_native_library
-def test_build_rawdog_table_indexes_small_unsorted_key_set() -> None:
+def test_build_rawdog_jit_table_indexes_small_unsorted_key_set() -> None:
     keys = [37, 13, 1, 53, 7, 19, 41, 3]
 
-    with build_rawdog_table(
+    with build_rawdog_jit_table(
         keys,
         GoodHashFunction.MultiplyShiftR,
     ) as table:
@@ -54,18 +57,18 @@ def test_build_rawdog_table_indexes_small_unsorted_key_set() -> None:
     assert len(indexes) == len(set(indexes))
 
 
-def test_build_rawdog_table_rejects_out_of_range_keys() -> None:
+def test_build_rawdog_jit_table_rejects_out_of_range_keys() -> None:
     with pytest.raises(ValueError, match="uint32 range"):
-        build_rawdog_table([0x1_0000_0000], GoodHashFunction.MultiplyShiftR)
+        build_rawdog_jit_table([0x1_0000_0000], GoodHashFunction.MultiplyShiftR)
 
 
-def test_build_rawdog_table_raises_if_library_missing(
+def test_build_rawdog_jit_table_raises_if_library_missing(
     tmp_path: Path,
 ) -> None:
     missing_path = tmp_path / "libPerfectHash.so"
 
     with pytest.raises(OnlineLibraryNotFoundError):
-        build_rawdog_table(
+        build_rawdog_jit_table(
             [1, 3, 5],
             GoodHashFunction.MultiplyShiftR,
             library_path=missing_path,
@@ -98,4 +101,4 @@ def test_find_default_rawdog_jit_library_path_prefix_override(
     monkeypatch.delenv("PERFECTHASH_LIB_PATH", raising=False)
     monkeypatch.setenv("PERFECTHASH_PREFIX", str(tmp_path))
 
-    assert find_default_library_path() == library_path.resolve()
+    assert find_default_rawdog_jit_library_path() == library_path.resolve()

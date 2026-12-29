@@ -127,12 +127,6 @@ dependencies:
               - lld>=15
               - llvmdev>=15
           - matrix:
-              os: linux
-              compiler: gcc
-            packages:
-              - gcc_linux-64
-              - gxx_linux-64
-          - matrix:
               os: windows
               compiler: msvc
             packages:
@@ -145,10 +139,6 @@ dependencies:
     specific:
       - output_types: conda
         matrices:
-          - matrix:
-              cuda: "11.8"
-            packages:
-              - cudatoolkit
           - matrix:
               cuda: "12.4"
             packages:
