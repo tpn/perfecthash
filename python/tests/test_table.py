@@ -448,6 +448,9 @@ def test_wide_scalar_index(
         assert (table.get_downsize_plan128() is None) == aes
         slots = table.index_many(keys)
         library = table._impl._library
+        if not hasattr(library, "PhOnlineJitIndex128"):
+            assert [table.index(key) for key in keys] == slots
+            return
         scalar = Mock(wraps=library.PhOnlineJitIndex128)
         monkeypatch.setattr(library, "PhOnlineJitIndex128", scalar)
         monkeypatch.setattr(library, "PhOnlineJitIndex128Batch", None)
@@ -585,7 +588,7 @@ def test_wide_optional_symbols(monkeypatch: pytest.MonkeyPatch) -> None:
     keys = [i << 64 for i in range(64)]
     with build_table(keys, key_size_bytes=16) as table:
         assert table.find128(keys[-1]) == len(keys) - 1
-        monkeypatch.setattr(library, "PhOnlineJitIndex128", None)
+        monkeypatch.setattr(library, "PhOnlineJitIndex128", None, raising=False)
         batch = Mock(wraps=library.PhOnlineJitIndex128Batch)
         monkeypatch.setattr(library, "PhOnlineJitIndex128Batch", batch)
         assert table.index(keys[-1]) == len(keys) - 1
