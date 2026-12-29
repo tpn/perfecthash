@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 //
 // Interactive WebAssembly Live Demo UI controller for
@@ -19,6 +19,124 @@
   })();
 
   const wasmBaseUrl = new URL("./wasm/", currentScriptUrl).href;
+
+  const submitConfig = window.PERFECTHASH_DEMO_SUBMIT_CONFIG || {};
+  const pendingKey = "ph-demo-pending";
+  let sessionToken = "";
+
+  // Remove OAuth credentials before initializing the demo or syncing its URL.
+  function takeRedirect() {
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const flow = url.searchParams.get("ph_flow");
+    if (!flow && !fragment.has("ph-demo-token") && !fragment.has("ph-demo-error")) {
+      return null;
+    }
+    url.hash = "";
+    url.searchParams.delete("ph_flow");
+    history.replaceState(history.state, "", url);
+    if (!submitConfig.enabled || !/^[0-9a-f]{32}$/.test(flow)) return null;
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(pendingKey));
+      if (pending?.flow !== flow || pending.origin !== submitConfig.workerOrigin ||
+          pending.commit !== submitConfig.perfecthashCommit || pending.until < Date.now()) {
+        return null;
+      }
+      sessionStorage.removeItem(pendingKey);
+      sessionToken = fragment.get("ph-demo-token") || "";
+      return { ...pending, error: fragment.get("ph-demo-error") };
+    } catch {
+      return null;
+    }
+  }
+
+  const redirectedRun = takeRedirect();
+
+  function rendererHint() {
+    // Keep only a coarse vendor hint. The full renderer can identify a device.
+    try {
+      const gl = document.createElement("canvas").getContext("webgl", {
+        failIfMajorPerformanceCaveat: true,
+      });
+      const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+      const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "";
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      if (/Apple/i.test(renderer)) return "Apple GPU";
+      if (/Radeon|AMD/i.test(renderer)) return "AMD";
+      return ["Intel", "NVIDIA", "Adreno", "Mali"].find((name) => renderer.includes(name)) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function populateModels(select, device, localModel) {
+    const apple = [1, 2, 3, 4].flatMap((generation) =>
+      ["", " Pro", " Max", " Ultra"].map((suffix) => `Apple M${generation}${suffix}`)
+    );
+    const groups = [
+      ["iPhone", ["iOS"], [
+        "Apple iPhone 16 Pro (A18 Pro)", "Apple iPhone 16 Pro Max (A18 Pro)",
+        "Apple iPhone 16 (A18)", "Apple iPhone 16 Plus (A18)",
+        "Apple iPhone 15 Pro (A17 Pro)", "Apple iPhone 15 Pro Max (A17 Pro)",
+        "Apple iPhone 14 Pro (A16)", "Apple iPhone 14 Pro Max (A16)",
+        "Apple iPhone 15 (A16)", "Apple iPhone 15 Plus (A16)",
+      ]],
+      ["iPad", ["iPadOS"], [
+        "Apple iPad Pro M4", "Apple iPad Air M3", "Apple iPad Air M2", "Apple iPad Pro M2",
+      ]],
+      ["Mac", ["macOS"], apple],
+      ["Google Pixel", ["Android"], [
+        "Google Pixel 8", "Google Pixel 8 Pro", "Google Pixel 9", "Google Pixel 9 Pro",
+      ]],
+      ["Samsung Galaxy", ["Android"], [
+        "Samsung Galaxy S24 (Snapdragon 8 Gen 3)", "Samsung Galaxy S25 (Snapdragon 8 Elite)",
+      ]],
+      ["PC", ["Windows", "Linux"], [
+        "AMD Ryzen 7000", "AMD Ryzen 9000", "Intel Core 13th Gen", "Intel Core 14th Gen",
+        "Intel Core Ultra", "Qualcomm Snapdragon X Elite",
+      ]],
+    ];
+    const gpu = device.webglRendererHint;
+    const cores = device.hardwareConcurrency;
+    let match;
+    for (const [label, systems, models] of groups) {
+      if (!systems.includes(device.os) && device.os !== "WebAssembly") continue;
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const model of models) {
+        group.append(new Option(model, model));
+        // These hints only rank suggestions. The user can always correct them.
+        if (!match && (
+          (localModel && model.includes(localModel)) ||
+          (label === "PC" && gpu && model.startsWith(gpu)) ||
+          (label === "Samsung Galaxy" && gpu === "Adreno") ||
+          (label === "Mac" && cores >= 10 && model.endsWith(cores >= 20 ? " Ultra" : " Pro")) ||
+          (label === "iPhone" && device.devicePixelRatio >= 3 &&
+            Math.max(screen.height, screen.width) >= 920 && model.includes("Max"))
+        )) match = model;
+      }
+      select.append(group);
+    }
+    select.append(new Option("Other (specify model)", "other"));
+    if (match) select.value = match;
+  }
+
+  let turnstileReady;
+  function loadTurnstile() {
+    if (!turnstileReady) {
+      turnstileReady = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.onload = () => resolve(window.turnstile);
+        script.onerror = () => {
+          turnstileReady = null;
+          reject(new Error("Turnstile could not load. Check your connection and try again."));
+        };
+        document.head.append(script);
+      });
+    }
+    return turnstileReady;
+  }
 
   function detectDeviceEnvironment() {
     const ua = navigator.userAgent || "";
@@ -445,7 +563,7 @@
       "fastrange";
     const initialPreset =
       BENCHMARK_PRESETS[params.get("preset")]?.id ||
-      (envInfo.isMobile ? "quick" : "standard");
+      "standard";
     const initialSuite =
       params.get("suite") === "hash_sweep" && !initialDsMeta.pilotOnly ? "hash_sweep" : "tier_matrix";
     const parsedAttempts = Number(params.get("attempts"));
@@ -587,6 +705,7 @@
       throw new Error(`Unknown command ${type}`);
     }
 
+    let localModel = "";
     // On Android Chrome / Edge / Samsung Internet, User-Agent Reduction freezes
     // navigator.userAgent to "Android 10; K"; query User-Agent Client Hints to
     // populate the real hardware model (e.g. "Pixel 9 Pro (Android 15)") automatically.
@@ -601,6 +720,7 @@
           if (state.deviceEditedByUser) return;
           const model = String(hints?.model || "").trim();
           if (model) {
+            localModel = model;
             const verMajor = String(hints?.platformVersion || "")
               .trim()
               .split(".")[0];
@@ -623,7 +743,20 @@
         state.workerReady = true;
         state.simdSupported = Boolean(info.simd128Supported);
         state.hasAotFixtures = Boolean(info.hasAotFixtures);
+        if (redirectedRun) {
+          const { report, sweep } = redirectedRun;
+          state.report = report;
+          state.sweepChmTables = sweep;
+          state.suiteMode = report.suiteMode || "tier_matrix";
+          state.datasetId = report.dataset.id;
+          state.layoutId = state.codeLayoutId = report.configuration.layoutId;
+          state.hashFunctionId = state.codeHashId = report.configuration.hashFunctionId;
+          state.presetId = report.configuration.presetId;
+          state.maxSolveAttempts = report.configuration.maxSolveAttempts;
+          syncUrlQuery();
+        }
         render();
+        if (redirectedRun) openSubmission(redirectedRun);
       })
       .catch((err) => {
         state.error = `WASM initialization error: ${err.message}`;
@@ -1045,6 +1178,386 @@
           }
         }
       }, 3200);
+    }
+
+    function submissionData(report) {
+      const { id } = report.dataset;
+      const { presetId, layoutId } = report.configuration;
+      if (!["hologram-31016", "mshtml-37209"].includes(id) ||
+          !["standard", "thorough"].includes(presetId) || !report.chmTable ||
+          !report.results.some((row) => row.latency && row.id === "baseline_wasm_bsearch") ||
+          (report.suiteMode === "hash_sweep" && Object.keys(state.sweepChmTables).length !== 6)) {
+        throw new Error("Use HologramWorld or mshtml, Standard or Thorough, and Throughput + Latency. " +
+          "The run must solve the selected hash or all six hashes in a sweep.");
+      }
+      const compact = ({ hashName, bank1Elements, bank2Elements, seeds }) => ({
+        hashFunctionId: sdk.HASH_ID_BY_NAME[hashName],
+        layoutFlags: LAYOUT_CATALOG[layoutId].flags,
+        bank1Elements, bank2Elements, seeds,
+      });
+      const sweep = Object.values(state.sweepChmTables).map(compact);
+      // Use the community validator's names for these two SDK tiers.
+      const leaderboard = {
+        ...report,
+        results: report.results.map((row) => {
+          if (row.tierCode === "Generic_WASM_Table") return { ...row, tierCode: "Generic_WASM_Chm01" };
+          if (row.tierCode === "AOT_C_WASM_O3") return { ...row, tierCode: "AOT_WASM_SIMD128" };
+          return row;
+        }),
+      };
+      const best = report.results.filter((row) => row.sweepHashId && row.throughput)
+        .sort((a, b) => a.throughput.medianNsPerKey - b.throughput.medianNsPerKey)[0];
+      return {
+        dataset: { id },
+        configuration: { presetId, layoutId },
+        chmTable: compact(best ? state.sweepChmTables[best.sweepHashId] : report.chmTable),
+        ...(sweep.length ? { sweepTables: sweep } : {}),
+        perfecthashCommit: submitConfig.perfecthashCommit,
+        benchmarkStartedAfterChallenge: false,
+        // The server sets the first four columns. The remaining canonical
+        // tier names and numeric fields contain no quotes or separators.
+        results: formatLeaderboardCsv(leaderboard).trim().split("\n").slice(1)
+          .map((line) => line.split(",").slice(4)),
+      };
+    }
+
+    function openSubmission(saved = null) {
+      const { enabled, workerOrigin, turnstileSiteKey, benchmarksRepoUrl } = submitConfig;
+      const dialog = document.createElement("dialog");
+      dialog.className = "ph-bench-submit";
+      dialog.setAttribute("aria-labelledby", "phb-submit-title");
+      dialog.innerHTML = `
+        <header>
+          <div>
+            <p class="ph-bench-eyebrow">Community benchmarks</p>
+            <h2 id="phb-submit-title" class="ph-bench-title">Submit Results</h2>
+          </div>
+          <form method="dialog"><button class="ph-bench-secondary-btn">Close</button></form>
+        </header>
+        <div role="alert" hidden></div>
+        <section hidden>
+          <p id="phb-run-summary"></p>
+          <div class="ph-bench-field">
+            <label for="phb-model">Device or chip</label>
+            <select id="phb-model" aria-describedby="phb-hints"></select>
+            <input type="text" id="phb-other" autocomplete="off" maxlength="48"
+              placeholder="Model only, e.g. Ryzen 9 9950X" aria-label="Other device model" hidden>
+            <small id="phb-hints"></small>
+          </div>
+          <div class="ph-bench-preview">
+            <strong>Public files</strong>
+            <p id="phb-identity"></p>
+            <div id="phb-files"></div>
+          </div>
+          <p id="phb-notice"></p>
+          <div id="phb-human"></div>
+          <p role="status"></p>
+          <footer>
+            <button class="ph-bench-run-btn" id="phb-publish" disabled></button>
+            <a target="_blank" rel="noopener noreferrer" id="phb-repo">Open GitHub</a>
+            <a target="_blank" rel="noopener noreferrer" id="phb-pr" hidden>View pull request ↗</a>
+          </footer>
+        </section>`;
+      host.querySelector(".ph-bench-host").append(dialog);
+      const find = (selector) => dialog.querySelector(selector);
+      const alert = find('[role="alert"]');
+      const status = find('[role="status"]');
+      const model = find("#phb-model");
+      const other = find("#phb-other");
+      const publish = find("#phb-publish");
+      const pr = find("#phb-pr");
+      const controller = new AbortController();
+      const { signal } = controller;
+      let token = "";
+      let widget;
+      let popup;
+      let popupCheck;
+      let redirect = envInfo.isMobile || envInfo.isIPad || envInfo.isAndroidTablet;
+      let user;
+      let busy = enabled;
+      let files;
+      let data;
+      let base;
+      function showError(message) {
+        alert.textContent = message;
+        alert.hidden = !message;
+      }
+      function clearPopup() {
+        clearInterval(popupCheck);
+        popup?.close();
+        popup = null;
+        try { sessionStorage.removeItem(pendingKey); } catch { /* Storage disabled. */ }
+      }
+      dialog.addEventListener("close", () => {
+        controller.abort();
+        clearPopup();
+        if (widget != null) window.turnstile.remove(widget);
+        dialog.remove();
+      });
+      dialog.showModal();
+      try {
+        base = submissionData(state.report);
+      } catch (error) {
+        showError(error.message);
+        return;
+      }
+      const device = {
+        category: envInfo.isIPad || envInfo.isAndroidTablet ? "tablet" :
+          envInfo.isMobile ? "mobile" : "desktop",
+        os: envInfo.os,
+        browserEngine: envInfo.browserEngine,
+        hardwareConcurrency: envInfo.cores,
+        simd128: state.report.configuration.simd128Supported,
+        crossOriginIsolated: envInfo.crossOriginIsolated,
+        screenLogical: `${screen.width}x${screen.height}`,
+        devicePixelRatio: window.devicePixelRatio,
+        webglRendererHint: rendererHint(),
+        uaPlatformHint: envInfo.os,
+        uaModelHint: null,
+      };
+      populateModels(model, device, localModel);
+      if (saved) {
+        model.value = saved.model;
+        other.value = saved.other;
+      }
+      find("section").hidden = false;
+      find("#phb-hints").textContent =
+        `Check this suggestion from your browser (${[device.os, device.webglRendererHint,
+          device.hardwareConcurrency && device.hardwareConcurrency + " cores",
+          device.devicePixelRatio + "×"].filter(Boolean).join(" · ")}). Omit names and serial numbers.`;
+      find("#phb-run-summary").textContent =
+        `${base.dataset.id} · ${base.configuration.presetId} · ${base.results.length} measurements`;
+      find("#phb-notice").textContent = enabled
+        ? "GitHub sign-in checks your public profile only. Submitting opens or updates a public " +
+          "pull request for this device. Accounts must be at least 14 days old."
+        : "Live community endpoint provisioning in progress — download a pre-validated submission " +
+          "bundle or open GitHub. Your results stay on this device.";
+      find("#phb-repo").href = benchmarksRepoUrl;
+      const previews = {};
+      for (const name of ["submission.json", "wasm_environment.json", "results.csv"]) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = name;
+        previews[name] = document.createElement("pre");
+        previews[name].tabIndex = 0;
+        details.append(summary, previews[name]);
+        find("#phb-files").append(details);
+      }
+
+      function updateControls() {
+        publish.textContent = !enabled ? "Download submission bundle" :
+          user ? "Submit to GitHub" : "Sign in with GitHub";
+        publish.disabled = busy || !files || (enabled && !token);
+        model.disabled = other.disabled = busy;
+      }
+
+      function preview() {
+        other.hidden = model.value !== "other";
+        files = null;
+        const display = other.hidden ? model.value : other.value;
+        const valid = /^[A-Za-z0-9 ._()+-]{2,48}$/.test(display) && display === display.trim();
+        data = {
+          ...base,
+          device: { ...device, display },
+          submittedUtc: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+        };
+        find("#phb-identity").textContent = user
+          ? `Signed in as ${user.login}. Verification flags apply only if the server accepts this run.`
+          : "Draft preview. GitHub identity and verification status are placeholders.";
+        showError("");
+        if (valid) {
+          try {
+            files = window.phDemoFiles(data, user || null, navigator.userAgent);
+          } catch {
+            showError("Check the device model. Models must be free of personal data and " +
+              "timings must meet the benchmark limits.");
+          }
+        } else {
+          showError("Use 2–48 letters, digits, spaces or . _ ( ) + - for the model.");
+        }
+        for (const [name, pre] of Object.entries(previews)) {
+          pre.textContent = files?.[name] || "";
+        }
+        find("#phb-files").hidden = !files;
+        updateControls();
+      }
+
+      function fail(error) {
+        if (signal.aborted) return;
+        busy = false;
+        status.textContent = "";
+        showError(error.message || "Submission failed. Please try again.");
+        updateControls();
+      }
+
+      async function api(endpoint, body) {
+        const headers = {};
+        if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+        if (body) headers["Content-Type"] = "application/json";
+        const response = await fetch(workerOrigin + "/api/v1/" + endpoint, {
+          method: body ? "POST" : "GET",
+          credentials: "include", redirect: "error", cache: "no-store",
+          headers, signal, body: body && JSON.stringify(body),
+        });
+        const result = await response.json();
+        if (response.status === 401) {
+          sessionToken = "";
+          user = null;
+          preview();
+          throw new Error("Your GitHub session expired. Sign in again.");
+        }
+        if (!response.ok) {
+          throw new Error(response.status === 429
+            ? "Submission limit reached. Try again later."
+            : `Could not complete verification (${result.error || response.status}). Please retry.`);
+        }
+        return result;
+      }
+
+      async function session(error) {
+        const result = await api("session");
+        user = result.authenticated ? result.githubUser : null;
+        if (!user) sessionToken = "";
+        busy = false;
+        status.textContent = "";
+        preview();
+        if (error) showError(error === "account_too_new"
+          ? "Your GitHub account must be at least 14 days old to submit."
+          : "GitHub sign-in did not finish. Please try again.");
+      }
+
+      function signIn() {
+        const flow = crypto.randomUUID().replaceAll("-", "");
+        const back = new URL("/demo/", location.origin);
+        back.searchParams.set("ph_flow", flow);
+        if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+          back.searchParams.set("submitApi", workerOrigin);
+        }
+        const start = new URL("/api/v1/auth/github/start", workerOrigin);
+        start.searchParams.set("return_to", back.href);
+        let stored = false;
+        try {
+          sessionStorage.setItem(pendingKey, JSON.stringify({
+            report: state.report, sweep: state.sweepChmTables, model: model.value,
+            other: other.hidden ? "" : other.value, origin: workerOrigin, flow,
+            commit: submitConfig.perfecthashCommit, until: Date.now() + 900000,
+          }));
+          stored = true;
+        } catch { /* A popup can finish sign-in without session storage. */ }
+        status.textContent = "Waiting for GitHub sign-in…";
+        if (!redirect || !stored) {
+          start.searchParams.set("mode", "popup");
+          popup = window.open(start, "_blank", "popup,width=560,height=720");
+          if (popup) {
+            // The popup can close before its posted message is dispatched.
+            // Give the message a full polling interval. If the browser
+            // severs window.opener, retry in this tab on the next click.
+            let sawClosed = false;
+            popupCheck = setInterval(() => {
+              if (!popup?.closed) return;
+              if (sawClosed) {
+                clearPopup();
+                redirect = true;
+                fail(new Error("Sign-in window closed. Try again in this tab."));
+              }
+              sawClosed = true;
+            }, 750);
+            return;
+          }
+        }
+        if (!stored) throw new Error("Allow popups or session storage to continue.");
+        start.searchParams.set("mode", "redirect");
+        location.assign(start);
+      }
+
+      async function submit() {
+        status.textContent = "Verifying the solved table and timing live lookups…";
+        const datasetId = data.dataset.id;
+        const dataset = BUNDLED_DATASETS.find((d) => d.id === datasetId);
+        const challenge = await api("challenge", {
+          datasetId, presetId: data.configuration.presetId, turnstileToken: token,
+        });
+        const [wasm, keys] = await Promise.all(
+          [initUrls.coreWasmUrl, new URL(dataset.file, wasmBaseUrl)]
+            .map(async (url) => (await fetch(url, { signal })).arrayBuffer())
+        );
+        const oracle = window.phDemoOracle(await WebAssembly.compile(wasm), { [datasetId]: keys });
+        const proof = oracle(datasetId, data.chmTable, challenge, data.sweepTables, true);
+        status.textContent = "Sending reviewed files to GitHub…";
+        const bytes = new TextEncoder().encode(JSON.stringify(files));
+        const digest = await crypto.subtle.digest("SHA-256", bytes);
+        const previewDigest = Array.from(new Uint8Array(digest), (b) =>
+          b.toString(16).padStart(2, "0")).join("");
+        const result = await api("submit", {
+          ...data, previewDigest, challengeToken: challenge.challengeToken, ...proof,
+        });
+        const prefix = benchmarksRepoUrl + "/pull/";
+        if (!result.prUrl?.startsWith(prefix) || !/^\d+$/.test(result.prUrl.slice(prefix.length))) {
+          throw new Error("The server returned an unexpected pull request URL.");
+        }
+        pr.href = result.prUrl;
+        pr.hidden = false;
+        publish.hidden = true;
+        find("#phb-human").hidden = true;
+        status.textContent = "Verified and submitted for review.";
+        pr.focus();
+      }
+
+      model.addEventListener("change", preview);
+      other.addEventListener("input", preview);
+      publish.addEventListener("click", async () => {
+        if (busy || !files) return;
+        if (!enabled) {
+          downloadBlob("submission-bundle.json", "application/json", JSON.stringify(files, null, 2));
+          return;
+        }
+        busy = true;
+        showError("");
+        updateControls();
+        try {
+          if (!user) {
+            signIn();
+            return;
+          }
+          if (Date.now() - Date.parse(data.submittedUtc) > 840000) {
+            preview();
+            throw new Error("Preview timestamp refreshed. Check the files and submit again.");
+          }
+          await submit();
+        } catch (error) {
+          fail(error);
+          if (user && !signal.aborted) {
+            token = "";
+            updateControls();
+            window.turnstile.reset(widget);
+          }
+        }
+      });
+      preview();
+      if (!enabled) return;
+      window.addEventListener("message", (event) => {
+        if (!popup || event.source !== popup || event.origin !== workerOrigin ||
+            event.data?.type !== "ph-demo-auth-complete") return;
+        clearPopup();
+        sessionToken = event.data.token || "";
+        session(event.data.error).catch(fail);
+      }, { signal });
+      status.textContent = "Checking GitHub session…";
+      session(saved?.error).catch(fail);
+      loadTurnstile().then((turnstile) => {
+        if (signal.aborted) return;
+        widget = turnstile.render(find("#phb-human"), {
+          sitekey: turnstileSiteKey,
+          size: "flexible",
+          callback: (value) => { token = value; updateControls(); },
+          "expired-callback": () => { token = ""; updateControls(); },
+          "error-callback": () => {
+            token = "";
+            fail(new Error("Turnstile check failed. Reopen Submit Results to try again."));
+            return true;
+          },
+        });
+      }).catch(fail);
     }
 
     async function handleShare() {
@@ -1509,6 +2022,9 @@
           </div>
 
           <div class="ph-bench-export-bar">
+            <button type="button" class="ph-bench-run-btn" data-phb-action="submit" aria-haspopup="dialog">
+              Submit Results
+            </button>
             <button type="button" class="ph-bench-secondary-btn" data-phb-action="share">
               ${envInfo.canShare ? "Share (iOS / Device Sheet)" : "Share / Copy Summary"}
             </button>
@@ -4496,7 +5012,7 @@
                         )}</strong> (${state.customUpload.count.toLocaleString()} × ${
                           state.customUpload.keyBits
                         }-bit)`
-                      : "Evaluates 100% locally in a dedicated Web Worker — zero data uploaded."
+                      : "Runs locally. Review your files before sharing results."
                   }
                 </div>
               </div>
@@ -4699,6 +5215,8 @@
         });
       });
 
+      host.querySelector('[data-phb-action="submit"]')?.addEventListener("click", () => openSubmission());
+
       const shareBtn = host.querySelector('[data-phb-action="share"]');
       if (shareBtn) shareBtn.addEventListener("click", handleShare);
 
@@ -4788,7 +5306,7 @@
       eyebrow: "Live Demo Architecture · 100% Local Execution",
       title: "Interactive WebAssembly Live Demo",
       html: `
-        <p>Everything in this lab runs locally inside a dedicated browser <strong>Web Worker</strong> on your phone, tablet, or desktop CPU—zero keys or results are sent to a server:</p>
+        <p>Benchmarks run locally inside a dedicated browser <strong>Web Worker</strong>. Keys stay on your device. You can choose to publish results for bundled workloads after reviewing the files.</p>
         <ul>
           <li><strong>Live On-Device Solving:</strong> Builds genuine collision-free <code>Chm01</code> and <code>CompactPilot</code> minimal perfect hash tables in milliseconds using a freestanding 40 KiB C11 WebAssembly module.</li>
           <li><strong>Runtime Machine-Code Specialization:</strong> Synthesizes a tiny (~500–950 byte) <code>RawDog-WASM</code> binary module in memory with your solved multiplier seeds and array base addresses baked straight into instructions—giving iOS Safari, Android Chrome, and desktop browsers JIT specialization without needing OS-level executable memory permissions.</li>
@@ -4874,7 +5392,7 @@
       title: "Device Label",
       html: `
         <p>A human-readable tag (such as <code>iPhone 17 Pro</code>, <code>iPad Pro M4</code>, or <code>Pixel 9 Pro</code>) included when you copy a Markdown summary or download JSON / CSV benchmark results.</p>
-        <p>On Chromium browsers, Client Hints pre-fill the detected device model locally when available; nothing is transmitted anywhere unless you explicitly share or export a report.</p>
+        <p>On Chromium browsers, Client Hints pre-fill the detected device model locally when available; the community submission form lets you confirm the model before sharing results.</p>
       `,
     },
     "spec-mem-refs": {

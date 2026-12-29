@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+name = "perfecthash-demo-submit"
+main = "index.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://perfecthash.trent.me"
+GITHUB_BENCHMARKS_REPO = "tpn/perfecthash-benchmarks"
+TURNSTILE_SITE_KEY = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "perfecthash_demo_submissions"
+database_id = "REPLACE_WITH_FREE_DATABASE_ID"
+
+[[rules]]
+type = "Data"
+globs = ["**/*.keys"]
+fallthrough = true
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = true
