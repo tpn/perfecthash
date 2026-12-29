@@ -46,6 +46,11 @@ endforeach()
 
 find_package(Git QUIET)
 if(Git_FOUND)
+    # Hooks can redirect even git -C to the caller's repository.
+    foreach(var IN ITEMS GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+                         GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES)
+        unset(ENV{${var}})
+    endforeach()
     function(run_git)
         execute_process(
             COMMAND "${GIT_EXECUTABLE}" -C "${repo}"
