@@ -54,15 +54,21 @@ def _guard(text: str) -> str:
 
 
 def _strip_template_args(name: str) -> str:
+    # Do not mistake operator>, operator>>, operator->, or operator<=> for templates.
+    if name.startswith("operator"):
+        return name
     depth = 0
+    start = -1
     for i, ch in enumerate(name):
         if ch == "<":
             if depth == 0:
                 start = i
             depth += 1
         elif ch == ">":
+            if depth == 0:
+                return name
             depth -= 1
-            if depth == 0 and i == len(name) - 1:
+            if depth == 0 and i == len(name) - 1 and start >= 0:
                 return name[:start]
     return name
 
@@ -904,11 +910,7 @@ class _ItaniumParser:
 
     def read_length(self) -> int:
         start = self.pos
-        while (
-            self.pos < len(self.text)
-            and self.text[self.pos].isascii()
-            and self.text[self.pos].isdigit()
-        ):
+        while self.pos < len(self.text) and "0" <= self.text[self.pos] <= "9":
             self.pos += 1
         if self.pos == start:
             raise _DemangleError("expected decimal length")
@@ -1116,6 +1118,8 @@ class _ItaniumParser:
             if not self.peek():
                 raise _DemangleError("unterminated Itanium nested-name")
             if self.peek() == "I":
+                if not parts:
+                    raise _DemangleError("missing template prefix in nested-name")
                 targs = self.read_template_args()
                 self.templates = targs
                 parts[-1] = _guard(f"{parts[-1]}<{', '.join(targs)}>")
@@ -1156,13 +1160,13 @@ class _ItaniumParser:
             self.read_name() if self.peek() != "d" else ("default arg", "", False)
         )
         if self.consume("_"):
-            while self.pos < len(self.text) and self.text[self.pos].isdigit():
+            while self.pos < len(self.text) and "0" <= self.text[self.pos] <= "9":
                 self.pos += 1
         return _guard(f"{outer_q}::{inner}"), quals, is_tmpl
 
     def read_unqualified_name(self, *, last_class: str) -> str:
         ch = self.peek()
-        if ch.isascii() and ch.isdigit():
+        if "0" <= ch <= "9":
             return self.read_source_name()
         if (
             self.consume("C1")
@@ -1198,7 +1202,7 @@ class _ItaniumParser:
 
     def _read_opt_digits_underscore(self) -> int:
         start = self.pos
-        while self.pos < len(self.text) and self.text[self.pos].isdigit():
+        while self.pos < len(self.text) and "0" <= self.text[self.pos] <= "9":
             self.pos += 1
         val = int(self.text[start : self.pos]) + 2 if self.pos > start else 1
         self.expect("_")
@@ -1413,7 +1417,7 @@ def describe_symbol(symbol: str) -> SymbolDisplay:
             return SymbolDisplay(raw=symbol, qualified=clean, signature=clean)
         if symbol.startswith(("_Z", "__Z")):
             return _demangle_itanium(symbol)
-    except _DemangleError:
+    except (_DemangleError, IndexError, ValueError, RecursionError):
         pass
     return SymbolDisplay(raw=symbol, qualified=symbol, signature=symbol)
 

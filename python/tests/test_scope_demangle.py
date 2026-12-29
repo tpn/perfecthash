@@ -217,6 +217,9 @@ def test_demangle_modes(raw: str, qualified: str, signature: str) -> None:
         "?foo@bar@@QEAAXXZ_trailing_garbage",
         "_Z",
         "_ZN3foo",
+        "_ZNIiE1fEv",
+        "_ZN3fooUlvE\u00b2_E",
+        "_ZZ3foovE1x_\u00b2",
         "_ZN999truncated",
         "?" + "?$Wrap@" * 80 + "H" + "@" * 80 + "@YAXXZ",
     ],
@@ -224,6 +227,11 @@ def test_demangle_modes(raw: str, qualified: str, signature: str) -> None:
 def test_malformed_and_deep_inputs_fall_back_to_raw(malformed: str) -> None:
     info = describe_symbol(malformed)
     assert info.raw == info.qualified == info.signature == malformed
+
+
+def test_unbalanced_angle_brackets_in_identifier_do_not_crash() -> None:
+    info = describe_symbol("??0>bad<T>@@QEAA@XZ")
+    assert info.qualified == ">bad<T>::>bad<T>"
 
 
 def test_invalid_symbol_mode_rejected() -> None:
