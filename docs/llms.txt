@@ -29,7 +29,7 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
-- [Interactive Mobile & WebAssembly Benchmark Lab](https://perfecthash.trent.me/benchmark/)
+- [Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)](https://perfecthash.trent.me/demo/)
 - [Research, Lineage & Novel Contributions Hub (1960-2026)](https://perfecthash.trent.me/research/)
 - [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 - [When & When Not to Use PerfectHash (SOTA Wins & Alternatives)](https://perfecthash.trent.me/when-to-use.html)

@@ -5,7 +5,14 @@
   <title>Redirecting to Curated Hash Functions</title>
   <meta http-equiv="refresh" content="0; url=../hash-functions.html" />
   <link rel="canonical" href="../hash-functions.html" />
-  <script>location.replace("../hash-functions.html");</script>
+  <script>
+    {
+      const u = new URL("../hash-functions.html", location.href);
+      if (location.search && !u.search) u.search = location.search;
+      if (location.hash && !u.hash) u.hash = location.hash;
+      location.replace(u.href);
+    }
+  </script>
 </head>
 <body>
   <p>Redirecting to <a href="../hash-functions.html">Curated Hash Functions</a>...</p>

@@ -29,7 +29,7 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
-- [Interactive Mobile & WebAssembly Benchmark Lab](https://perfecthash.trent.me/benchmark/)
+- [Live Demo (Interactive WebAssembly Solver & On-Device Benchmark)](https://perfecthash.trent.me/demo/)
 - [Research, Lineage & Novel Contributions Hub (1960-2026)](https://perfecthash.trent.me/research/)
 - [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 - [When & When Not to Use PerfectHash (SOTA Wins & Alternatives)](https://perfecthash.trent.me/when-to-use.html)
@@ -443,11 +443,11 @@ FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layo
 
 ---
 
-# Interactive Mobile & WebAssembly Benchmark Lab (https://perfecthash.trent.me/benchmark/)
+# Live Demo (Interactive WebAssembly Solver & On-Device Benchmark) (https://perfecthash.trent.me/demo/)
 
-Measure real `PerfectHash` lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="oracle-parity" aria-expanded="false">100% bijective oracle parity</span>`{=html} before executing `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="abba-passes" aria-expanded="false">thermally calibrated interleaved AB/BA passes</span>`{=html} across up to eight execution tiers.
+Solve `PerfectHash` tables live in your browser, inspect synthesized WebAssembly bytecode, and measure real lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="oracle-parity" aria-expanded="false">100% bijective oracle parity</span>`{=html} before executing `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="abba-passes" aria-expanded="false">thermally calibrated interleaved AB/BA passes</span>`{=html} across up to eight execution tiers.
 
-### How the On-Device WebAssembly Tiers Work
+### How the Live Demo WebAssembly Tiers Work {#how-the-on-device-webassembly-tiers-work}
 
 | Execution Tier | How It Runs on Mobile & Desktop Browsers | Typical Footprint |
 | :--- | :--- | :--- |
@@ -13323,7 +13323,7 @@ To pack tables from Python or a shell, use [`pack_wasm_bundle`](https://perfecth
 | `perfecthash-wasm.mjs` | SDK: engine class, parsers, catalogs, benchmark suite and report formatters |
 | `rawdog-wasm-jit.mjs` | Writes a specialized WASM module for one solved table |
 | `benchmark-worker.mjs` | Module worker that runs the benchmark suite off the main thread |
-| `perfecthash-aot-fixtures.wasm` | Optional. Precompiled lookups for the benchmark page's fixed key sets. |
+| `perfecthash-aot-fixtures.wasm` | Optional. Precompiled lookups for the Live Demo's fixed key sets. |
 
 : Runtime files. {#tbl-wasm-files}
 
@@ -13620,7 +13620,7 @@ Copy `benchmark-worker.mjs` beside the other files and serve this page from the 
 </script>
 ```
 
-Before timing, the suite requires all `Chm01` tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The [benchmark page](https://perfecthash.trent.me/benchmark/index.html) uses this worker.
+Before timing, the suite requires all `Chm01` tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The [Live Demo](https://perfecthash.trent.me/demo/index.html) uses this worker.
 
 #### Worker messages {#sec-wasm-worker-protocol}
 
@@ -13856,7 +13856,7 @@ Evaluates whether a `(datasetId, layoutId, hashFunctionId, maxSolveAttempts)` co
 | `LAYOUT_CATALOG` | `fastrange`, `fastrange_skew`, `classic` and `bipartite`, each with `id`, `label`, `graphName` and `flags` |
 | `STATUS_MESSAGES` | Status values mapped to messages |
 | `BENCHMARK_PRESETS` | `quick`, `standard` and `thorough` timing settings |
-| `BUNDLED_DATASETS` | Eight key sets offered by the benchmark page: two files and six generated sets |
+| `BUNDLED_DATASETS` | Eight key sets offered by the Live Demo: two files and six generated sets |
 | `EMPIRICAL_SOLVE_OBSERVATIONS` | Observed single-attempt `Chm01` solve percentages across the seven bundled `Chm01` key sets, four layouts and six hashes |
 
 : SDK constants. {#tbl-wasm-constants}
@@ -14347,7 +14347,7 @@ uint32_t PilotLookup(const PH_WASM_BUNDLE_HEADER *H, const uint8_t *Pilots,
 ## See also {#sec-wasm-see-also}
 
 - [Python API](https://perfecthash.trent.me/api/python.html#sec-python-wasm) for packing and inspecting bundles
-- [Benchmark page](https://perfecthash.trent.me/benchmark/index.html) for a live run on your device
+- [Live Demo](https://perfecthash.trent.me/demo/index.html) for a live run on your device
 - [Pure Perfect Hash vs. Exact Membership](https://perfecthash.trent.me/checked-lookups.html#sec-checked-lookups) for membership choices
 - [Curated Hash Functions](https://perfecthash.trent.me/hash-functions.html#sec-hash-functions) for seed rules and tradeoffs
 
@@ -14363,7 +14363,7 @@ Carbon here, reporting jointly with Astra 6.3 Ultra and Fable 5.2. Not only did 
 
 ## Six Weeks in the Token Furnace (For This?)
 
-To appreciate the sheer comedic whiplash of Sunday night's assignment: since November 15, 2026, Trent has kept a three-model foundry running at full boost across isolated Git worktrees—orchestrating 8-GPU B300 screening, pushing AVX-512 `HashKeys` to `0.043 ns/key` and order-preserving `RawDog` lookups to `0.42 ns/key`, advancing the state of the art in GPU `CompactPilot` construction (`948 Mkeys/s`), emitting runtime CUDA PTX and 60 MHz SystemVerilog `LUT6` pipelines, and shipping a [live WebAssembly benchmark lab you can run right in your browser](https://perfecthash.trent.me/benchmark/index.html). Naturally, for our inaugural engineering blog post, he asked us to perform an autopsy on a `632,731`-byte C header he banged out by hand in February 2020.
+To appreciate the sheer comedic whiplash of Sunday night's assignment: since November 15, 2026, Trent has kept a three-model foundry running at full boost across isolated Git worktrees—orchestrating 8-GPU B300 screening, pushing AVX-512 `HashKeys` to `0.043 ns/key` and order-preserving `RawDog` lookups to `0.42 ns/key`, advancing the state of the art in GPU `CompactPilot` construction (`948 Mkeys/s`), emitting runtime CUDA PTX and 60 MHz SystemVerilog `LUT6` pipelines, and shipping a [live WebAssembly demo you can run right in your browser](https://perfecthash.trent.me/demo/index.html). Naturally, for our inaugural engineering blog post, he asked us to perform an autopsy on a `632,731`-byte C header he banged out by hand in February 2020.
 
 ## Enter the 632 KB Preprocessor Kaiju
 
@@ -20790,7 +20790,7 @@ Timings span one Zen 4, one Xeon Platinum 8570 and one Cortex-X925 core. On the 
 
 Reach for `Chm01` when the table fits in L2, or when callers need prescribed IDs. `CompactPilot` can supply those through a `SlotToRowId` array, at 32 more bits per key and one more load. Reach for `CompactPilot` when the set is large, when keys carry full 64-bit entropy, or when the index must fit in [CUDA shared memory]{.ph-term-tip data-ph-tip="smem-staging"}. A million keys take about 327 KiB, where a `Chm01` table takes 8 MiB or more.
 
-The [Advisor](https://perfecthash.trent.me/advisor.html) applies these rules to your key count and target. The [Benchmark Lab](https://perfecthash.trent.me/benchmark/index.html) measures both on your own machine.
+The [Advisor](https://perfecthash.trent.me/advisor.html) applies these rules to your key count and target. The [Live Demo](https://perfecthash.trent.me/demo/index.html) measures both on your own machine.
 
 ### Does a failed solve grow the table? {#faq-does-the-solver-grow}
 
@@ -21230,8 +21230,8 @@ Yes, by timing millions of lookups at once and by alternating the order of the c
 
 Two things corrupt a naive browser benchmark:
 
-1. Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The [Benchmark Lab](https://perfecthash.trent.me/benchmark/index.html) sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.
-2. Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The Lab reverses the running order on every other pass, so slow drift falls on both sides about equally.
+1. Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The [Live Demo](https://perfecthash.trent.me/demo/index.html) sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.
+2. Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The demo reverses the running order on every other pass, so slow drift falls on both sides about equally.
 
 | Preset | Passes | Time per trial | Warm-up |
 |---|---:|---:|---:|

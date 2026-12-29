@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-9962ef147bb40eec439be2d7fa2612c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-2bd4ff144247fd5c067e43c5d664c489.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -335,10 +335,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span class="menu-text">Advisor</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="../benchmark/index.html"> 
-<span class="menu-text">Benchmark</span></a>
-  </li>  
-  <li class="nav-item">
     <a class="nav-link" href="../research/index.html"> 
 <span class="menu-text">Research</span></a>
   </li>  
@@ -352,6 +348,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="../demo/index.html"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
   <li class="nav-item">
     <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
 <span class="menu-text">CLI Builder</span></a>
@@ -694,7 +694,7 @@ Table&nbsp;2: Runtime files.
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><code>perfecthash-aot-fixtures.wasm</code></td>
-<td style="text-align: left;">Optional. Precompiled lookups for the benchmark page’s fixed key sets.</td>
+<td style="text-align: left;">Optional. Precompiled lookups for the Live Demo’s fixed key sets.</td>
 </tr>
 </tbody>
 </table>
@@ -1048,7 +1048,7 @@ Table&nbsp;4: Host notes.
 <span id="cb8-41"><a href="#cb8-41" aria-hidden="true" tabindex="-1"></a>    }<span class="op">,</span></span>
 <span id="cb8-42"><a href="#cb8-42" aria-hidden="true" tabindex="-1"></a>  })<span class="op">;</span></span>
 <span id="cb8-43"><a href="#cb8-43" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;/</span><span class="kw">script</span><span class="dt">&gt;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Before timing, the suite requires all <code>Chm01</code> tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The <a href="../benchmark/index.html">benchmark page</a> uses this worker.</p>
+<p>Before timing, the suite requires all <code>Chm01</code> tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The <a href="../demo/index.html">Live Demo</a> uses this worker.</p>
 <section id="sec-wasm-worker-protocol" class="level4">
 <h4 class="anchored" data-anchor-id="sec-wasm-worker-protocol">Worker messages</h4>
 <div id="tbl-wasm-worker" class="quarto-float quarto-figure quarto-figure-center anchored">
@@ -1723,7 +1723,7 @@ Table&nbsp;17: SDK constants.
 </tr>
 <tr class="even">
 <td style="text-align: left;"><code>BUNDLED_DATASETS</code></td>
-<td style="text-align: left;">Eight key sets offered by the benchmark page: two files and six generated sets</td>
+<td style="text-align: left;">Eight key sets offered by the Live Demo: two files and six generated sets</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;"><code>EMPIRICAL_SOLVE_OBSERVATIONS</code></td>
@@ -3091,7 +3091,7 @@ Table&nbsp;33: Hash values for FastRange layouts.
 <h2 class="anchored" data-anchor-id="sec-wasm-see-also">See also</h2>
 <ul>
 <li><a href="../api/python.html#sec-python-wasm">Python API</a> for packing and inspecting bundles</li>
-<li><a href="../benchmark/index.html">Benchmark page</a> for a live run on your device</li>
+<li><a href="../demo/index.html">Live Demo</a> for a live run on your device</li>
 <li><a href="../checked-lookups.html#sec-checked-lookups">Pure Perfect Hash vs.&nbsp;Exact Membership</a> for membership choices</li>
 <li><a href="../hash-functions.html#sec-hash-functions">Curated Hash Functions</a> for seed rules and tradeoffs</li>
 </ul>
@@ -3563,8 +3563,8 @@ Table&nbsp;33: Hash values for FastRange layouts.
 </a>
   </li>  
     <li class="nav-item">
-    <a class="nav-link" href="../benchmark/index.html">
-<p>WASM Benchmark</p>
+    <a class="nav-link" href="../demo/index.html">
+<p>Live Demo</p>
 </a>
   </li>  
     <li class="nav-item">

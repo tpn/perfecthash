@@ -78,8 +78,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-4b3ef6edae1bfb3d4b3e05904191e911.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-9962ef147bb40eec439be2d7fa2612c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-2bd4ff144247fd5c067e43c5d664c489.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-2740513d7148f37076e1a92b67bf9cde.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-18916f0499f64e0761d8b9459b9b6313.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -362,10 +362,6 @@ window.Quarto = {
 <span class="menu-text">Advisor</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="./benchmark/index.html"> 
-<span class="menu-text">Benchmark</span></a>
-  </li>  
-  <li class="nav-item">
     <a class="nav-link" href="./research/index.html"> 
 <span class="menu-text">Research</span></a>
   </li>  
@@ -379,6 +375,10 @@ window.Quarto = {
   </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link ph-nav-live-demo" href="./demo/index.html"> 
+<span class="menu-text">Live Demo</span></a>
+  </li>  
   <li class="nav-item">
     <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
 <span class="menu-text">CLI Builder</span></a>
@@ -772,7 +772,7 @@ PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)</code
 </table>
 <p>Timings span one Zen 4, one Xeon Platinum 8570 and one Cortex-X925 core. On the dependent chain <code>CompactPilot</code> won on the Zen 4 and lost on the other two.</p>
 <p>Reach for <code>Chm01</code> when the table fits in L2, or when callers need prescribed IDs. <code>CompactPilot</code> can supply those through a <code>SlotToRowId</code> array, at 32 more bits per key and one more load. Reach for <code>CompactPilot</code> when the set is large, when keys carry full 64-bit entropy, or when the index must fit in <span class="ph-term-tip" data-ph-tip="smem-staging">CUDA shared memory</span>. A million keys take about 327 KiB, where a <code>Chm01</code> table takes 8 MiB or more.</p>
-<p>The <a href="./advisor.html">Advisor</a> applies these rules to your key count and target. The <a href="./benchmark/index.html">Benchmark Lab</a> measures both on your own machine.</p>
+<p>The <a href="./advisor.html">Advisor</a> applies these rules to your key count and target. The <a href="./demo/index.html">Live Demo</a> measures both on your own machine.</p>
 </section>
 <section id="faq-does-the-solver-grow" class="level3" data-ph-filter-item="" data-group="solver" data-search="resize grow table attempts fixed size collision failure">
 <h3 class="anchored" data-anchor-id="faq-does-the-solver-grow">Does a failed solve grow the table?</h3>
@@ -1315,13 +1315,13 @@ W = 4:   rank 0 -&gt; 1, 5, 9, ...     rank 1 -&gt; 2, 6, 10, ...
 <p>The browser’s compiler then turns it into native code, usually in 200 to 900 µs from start to finish. Where <span class="ph-term-tip" data-ph-tip="wasm-simd128"><code>v128</code></span> is supported, 32-bit keys also get a SIMD batch loop. The new module imports the solver’s memory, so the table is never copied.</p>
 <p>The solver itself is freestanding C11, built by Clang for <code>wasm32-unknown-unknown</code> with <code>-nostdlib</code>. It has zero imports and needs no Emscripten or WASI. This JIT covers <code>Chm01</code>. <code>CompactPilot</code> runs in the precompiled core. See the <a href="./api/wasm.html">WebAssembly API</a>.</p>
 </section>
-<section id="faq-wasm-interleaved-abba-timers" class="level3" data-ph-filter-item="" data-group="targets" data-search="Benchmark Lab browser timer resolution AB BA thermal Safari performance.now noise">
+<section id="faq-wasm-interleaved-abba-timers" class="level3" data-ph-filter-item="" data-group="targets" data-search="Live Demo Benchmark Lab browser timer resolution AB BA thermal Safari performance.now noise">
 <h3 class="anchored" data-anchor-id="faq-wasm-interleaved-abba-timers">Can a browser benchmark measure a sub-nanosecond lookup?</h3>
 <p>Yes, by timing millions of lookups at once and by alternating the order of the contestants.</p>
 <p>Two things corrupt a naive browser benchmark:</p>
 <ol type="1">
-<li>Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The <a href="./benchmark/index.html">Benchmark Lab</a> sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.</li>
-<li>Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The Lab reverses the running order on every other pass, so slow drift falls on both sides about equally.</li>
+<li>Clocks are coarse. Browsers round timers to between about 0.1 and 1 ms. The <a href="./demo/index.html">Live Demo</a> sizes each trial to 35, 55 or 80 ms. A 1 ms clock step is under 2% of a 55 ms trial.</li>
+<li>Speed drifts. A phone slows down as it heats up. Whatever runs last looks worst. The demo reverses the running order on every other pass, so slow drift falls on both sides about equally.</li>
 </ol>
 <table class="caption-top table">
 <thead>
@@ -1848,8 +1848,8 @@ W = 4:   rank 0 -&gt; 1, 5, 9, ...     rank 1 -&gt; 2, 6, 10, ...
 </a>
   </li>  
     <li class="nav-item">
-    <a class="nav-link" href="./benchmark/index.html">
-<p>WASM Benchmark</p>
+    <a class="nav-link" href="./demo/index.html">
+<p>Live Demo</p>
 </a>
   </li>  
     <li class="nav-item">

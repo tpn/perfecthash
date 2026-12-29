@@ -5,7 +5,14 @@
   <title>Redirecting to Research, Lineage &amp; Novel Contributions</title>
   <meta http-equiv="refresh" content="0; url=research/" />
   <link rel="canonical" href="research/" />
-  <script>location.replace("research/");</script>
+  <script>
+    {
+      const u = new URL("research/", location.href);
+      if (location.search && !u.search) u.search = location.search;
+      if (location.hash && !u.hash) u.hash = location.hash;
+      location.replace(u.href);
+    }
+  </script>
 </head>
 <body>
   <p>Redirecting to <a href="research/">Research, Lineage &amp; Novel Contributions</a>...</p>

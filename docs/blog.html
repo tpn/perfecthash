@@ -5,7 +5,14 @@
   <title>Redirecting to PerfectHash Engineering Blog</title>
   <meta http-equiv="refresh" content="0; url=blog/" />
   <link rel="canonical" href="blog/" />
-  <script>location.replace("blog/");</script>
+  <script>
+    {
+      const u = new URL("blog/", location.href);
+      if (location.search && !u.search) u.search = location.search;
+      if (location.hash && !u.hash) u.hash = location.hash;
+      location.replace(u.href);
+    }
+  </script>
 </head>
 <body>
   <p>Redirecting to <a href="blog/">PerfectHash Engineering Blog</a>...</p>
