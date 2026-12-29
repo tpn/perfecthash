@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise x64 relocation as byte transformations on every host."""
+"""Exercise portable x64 relocation, PE resolution and Windows live hooks."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from statistics import median
-from struct import pack
+from struct import pack, pack_into
 from threading import Timer
 from unittest.mock import Mock
 from uuid import UUID
@@ -340,11 +340,143 @@ def test_capture_count_saturation(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.tsc_frequency == 3_000_000_000 and result.registration_drops == 7
 
 
+def _pe_fixture(*, hybrid: bool) -> bytearray:
+    """Construct a PE32+ image with distinct raw offsets and virtual addresses."""
+    data = bytearray(0xA00)
+    data[:2] = b"MZ"
+    pack_into("<I", data, 0x3C, 0x80)
+    machine = 0x8664 if hybrid else 0xAA64
+    pack_into("<4sHH12xH", data, 0x80, b"PE\0\0", machine, 2, 240)
+    optional = 0x98
+    pack_into("<H", data, optional, 0x20B)
+    pack_into("<Q", data, optional + 24, 0x140000000)
+    pack_into("<I", data, optional + 56, 0x3000)
+    pack_into("<I", data, optional + 108, 16)
+    directories = optional + 112
+    sections = optional + 240
+    pack_into(
+        "<8sIIII12xI", data, sections, b".text", 512, 0x1000, 512, 512, 0x60000020
+    )
+    pack_into(
+        "<8sIIII12xI",
+        data,
+        sections + 40,
+        b".rdata",
+        1536,
+        0x2000,
+        1536,
+        1024,
+        0x40000040,
+    )
+    if hybrid:
+        pack_into("<II", data, directories + 10 * 8, 0x2000, 208)
+        pack_into("<I", data, 0x400, 208)
+        pack_into("<Q", data, 0x400 + 200, 0x140002100)
+        pack_into("<III52xII", data, 0x500, 2, 0x2180, 4, 0x2200, 56)
+        # Native, x64, EC, then a spurious entry in a non-executable section.
+        for i, rva in enumerate((0x1000, 0x1042, 0x1081, 0x2001)):
+            pack_into("<II", data, 0x580 + i * 8, rva, 64)
+        # An x64 export thunk with its own unwind record redirects to EC.
+        pack_into("<I", data, 0x510, 0x2290)
+        pack_into("<I", data, 0x534, 1)
+        pack_into("<II", data, 0x690, 0x1040, 0x1080)
+        pack_into("<II", data, directories + 3 * 8, 0x2400, 12)
+        pack_into("<III", data, 0x800, 0x1040, 0x104E, 0x2250)
+    else:
+        pack_into("<II", data, directories + 3 * 8, 0x2200, 56)
+
+    # Both packed flags, a range crossing a map boundary, x64 code,
+    # an unpacked function, a gap and a non-executable section.
+    records = (
+        (0x1000, 20 | 1),
+        (0x1020, 16 | 2),
+        (0x103C, 8 | 1),
+        (0x1040, 16 | 1),
+        (0x1080, 0x2280),
+        (0x10C0, 16 | 1),
+        (0x2000, 16 | 1),
+    )
+    for i, (rva, word) in enumerate(records):
+        pack_into("<II", data, 0x600 + i * 8, rva, word)
+    pack_into("<I", data, 0x680, 6 | (1 << 20))
+    pack_into("<II", data, directories, 0x2300, 128)
+    pack_into("<5I", data, 0x700 + 20, 4, 3, 0x2340, 0x2350, 0x235C)
+    pack_into("<4I", data, 0x740, 0x1000, 0x1040, 0x1080, 0x1098)
+    pack_into("<3I3H", data, 0x750, 0x2368, 0x236E, 0x2373, 0, 1, 2)
+    pack_into("<17s", data, 0x768, b"Alpha\0Beta\0Gamma\0")
+    return data
+
+
+@requires_native
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PE reader")
+@pytest.mark.parametrize("hybrid", [False, True])
+def test_arm64_pe_ranges(tmp_path: Path, hybrid: bool) -> None:
+    image = tmp_path / "ranges.exe"
+    image.write_bytes(_pe_fixture(hybrid=hybrid))
+    info = native.inspect_pe_debug_info(image)
+    assert info.target_arch == 2 and info.pdata_count == 7 and info.export_count == 4
+    resolved = native.resolve_module_symbols_win(image, _ENTRY)
+    expected = {
+        0x1000: (20, "Alpha"),
+        0x1020: (16, ""),
+        0x1080: (24, "Gamma"),
+        0x1098: (0, ""),
+    }
+    if not hybrid:
+        expected.update({0x103C: (8, ""), 0x1040: (16, "Beta"), 0x10C0: (16, "")})
+    assert {s.rva: (s.byte_size, s.symbol_name) for s in resolved.symbols} == expected
+
+
+@requires_native
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PE reader")
+def test_mixed_hybrid_unwind_table(tmp_path: Path) -> None:
+    data = _pe_fixture(hybrid=True)
+    # Replace the export thunk with a native x64 implementation.
+    pack_into("<I", data, 0x534, 0)
+    image = tmp_path / "mixed.exe"
+    image.write_bytes(data)
+    info = native.inspect_pe_debug_info(image)
+    result = native.resolve_module_symbols_win(image, _ENTRY)
+    if sysconfig.get_platform() == "win-amd64":
+        assert info.target_arch == 1 and info.pdata_count == 1
+        assert result.symbols == (native.ResolvedSymbol(0x1040, 14, "Beta"),)
+    else:
+        assert info.target_arch == 2 and info.pdata_count == 7
+        assert all(symbol.rva != 0x1040 for symbol in result.symbols)
+
+
+@requires_native
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PE reader")
+@pytest.mark.parametrize(
+    ("offset", "value"),
+    [
+        (0x400 + 200, 0),  # metadata VA below preferred image base
+        (0x500, 1),  # wrong version
+        (0x508, 0x20000001),  # overflowing code map extent
+        (0x540, 0x25FC),  # truncated extra unwind table
+        (0x544, 57),  # partial unwind record
+        (0x588, 0x1022),  # overlapping code ranges
+    ],
+)
+def test_invalid_hybrid_metadata(tmp_path: Path, offset: int, value: int) -> None:
+    data = _pe_fixture(hybrid=True)
+    pack_into("<I", data, offset, value)
+    image = tmp_path / "invalid.exe"
+    image.write_bytes(data)
+    with pytest.raises(ValueError, match="invalid image"):
+        native.inspect_pe_debug_info(image)
+
+
 def _check_symbols(
-    image: Path, base: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    image: Path,
+    base: int,
+    arch: int,
+    throwers: tuple[int, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     info = native.inspect_pe_debug_info(image)
-    assert info.target_arch == 1 and info.size_of_image > 0
+    assert info.target_arch == arch and info.size_of_image > 0
     assert info.pdata_count > 0 and info.export_count >= 2
     assert info.codeview_guid == UUID(info.codeview_guid).hex.upper()
     assert info.build_id == info.codeview_guid + str(info.codeview_age)
@@ -362,8 +494,15 @@ def _check_symbols(
     missing = resolve(image, base, pdb_path=tmp_path / "missing.pdb")
     assert missing.pdb_status == native.PDB_STATUS_MISSING
     assert not missing.resolved_pdb_path
-    exports = {s.symbol_name: s.byte_size for s in missing.symbols}
-    assert exports["PhThrowOuter"] > 0 and exports["PhThrowInner"] > 0
+    # ARM64EC exports may point at x64 entry thunks. Require native unwind
+    # ranges and PDB names at the actual target addresses in both builds.
+    sizes = {s.rva: s.byte_size for s in missing.symbols}
+    names = {s.rva: s.symbol_name for s in auto.symbols}
+    for va, name in zip(throwers, ("PhThrowOuter", "PhThrowInner"), strict=True):
+        assert sizes[va - base] > 0 and name in names[va - base]
+    if arch == 1:
+        exports = {s.symbol_name: s.byte_size for s in missing.symbols}
+        assert exports["PhThrowOuter"] > 0 and exports["PhThrowInner"] > 0
 
     renamed = tmp_path / "renommé.pdb"
     shutil.copyfile(pdb, renamed)
@@ -430,7 +569,7 @@ def _check_symbols(
 
 
 def _exercise_live_modes(
-    capture: native.WinLiveHookCapture, request: Callable[[str], str]
+    capture: native.WinLiveHookCapture, request: Callable[[str], str], arch: int
 ) -> None:
     modes = (
         native.WIN_COUNTER_INTERLOCKED,
@@ -450,8 +589,11 @@ def _exercise_live_modes(
         assert (
             status.candidate_functions == 7 and status.hooked_functions == 6 - skipped
         ), status
-        assert status.hotpatched_functions >= 1
-        assert status.skipped_counts[native.HOOK_SKIP_TOO_SMALL] == 1
+        if arch == 2:
+            assert status.skipped_counts[native.HOOK_SKIP_EARLY_RET_OR_TRAP] == 1
+        else:
+            assert status.hotpatched_functions >= 1
+            assert status.skipped_counts[native.HOOK_SKIP_TOO_SMALL] == 1
         assert status.counter_mode == mode and status.granularity == 0
         assert status.counts == once
         assert status.total_events == index * 3 and status.ring_drops == 0
@@ -580,7 +722,7 @@ def _exercise_live_modes(
 
 @pytest.mark.skipif(
     sys.platform != "win32" or not os.environ.get("PERFECTHASH_WIN_HOOK_TARGET"),
-    reason="set PERFECTHASH_WIN_HOOK_TARGET to the Windows x64 fixture executable",
+    reason="set PERFECTHASH_WIN_HOOK_TARGET to the Windows fixture executable",
 )
 def test_windows_live_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     if sysconfig.get_config_var("Py_GIL_DISABLED") and sys._xoptions.get("gil") == "0":
@@ -616,11 +758,15 @@ def test_windows_live_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
             process = next(p for p in native.enum_processes() if p.pid == child.pid)
             assert process.parent_pid == os.getpid() and process.is_attachable
-            assert process.target_arch == 1 and target.samefile(process.executable_path)
+            arch = 2 if sysconfig.get_platform() == "win-arm64" else 1
+            assert process.target_arch == arch and target.samefile(
+                process.executable_path
+            )
+            throwers = (functions[4][0], functions[5][0])
             with monkeypatch.context() as local:
-                _check_symbols(target, base, tmp_path, local)
+                _check_symbols(target, base, arch, throwers, tmp_path, local)
             with native.start_win_live_hook_capture(child.pid, functions) as capture:
-                _exercise_live_modes(capture, request)
+                _exercise_live_modes(capture, request, arch)
             # A fresh attach verifies agent unload and prologue restoration.
             with native.start_win_live_hook_capture(child.pid, functions) as second:
                 assert request("once") == "ok"

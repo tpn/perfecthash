@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Live x64 smoke test for CTest using only the Python standard library."""
+"""Live Windows smoke test for CTest using only the Python standard library."""
 
 import ctypes
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,8 @@ from threading import Timer
 from unittest.mock import patch
 
 from perfecthash import _telemetry as telemetry
+
+ARM64 = platform.machine().lower() in {"arm64", "aarch64"}
 
 
 def check(condition: bool, detail: object) -> None:
@@ -67,6 +70,8 @@ def exercise(target: Path, agent: Path) -> None:
             with telemetry.start_win_live_hook_capture(
                 child.pid, functions, agent_path=agent
             ) as capture:
+                if ARM64:
+                    send("landing", "patched")
                 for mode in range(3):
                     capture.set_config(counter_mode=mode)
                     send("once", "ok")
@@ -114,31 +119,65 @@ def exercise(target: Path, agent: Path) -> None:
                     status,
                 )
                 send("fault", "handled")
-            # Apparent padding belongs to the preceding instruction.
-            with attach_one("adjacent") as adjacent:
-                status = adjacent.poll()
-                check(status.hooked_functions == 0, status)
-                check(status.skipped_counts[telemetry.HOOK_SKIP_TOO_SMALL] == 1, status)
-                send("neighbor", "intact")
+            if ARM64:
+                entry, size = send("outer").split()
+                frames = [(int(entry, 16), int(size), 0), (*functions[6][:2], 1)]
+                with telemetry.start_win_live_hook_capture(
+                    child.pid, frames, agent_path=agent
+                ) as nested:
+                    nested.set_config(granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT)
+                    send("nested", "held")
+                    status = nested.poll()
+                    check(status.counts == (1, 1), status)
+                    frequency = int(send("frequency"))
+                    check(frequency > 0 and status.tsc_frequency == frequency, status)
+                send("release", "released")
+                extra = send("extra").split()
+                check(len(extra) == 8, extra)
+                entries = [
+                    (int(extra[i], 16), int(extra[i + 1]), i // 2)
+                    for i in range(0, len(extra), 2)
+                ]
+                with telemetry.start_win_live_hook_capture(
+                    child.pid, entries, agent_path=agent
+                ) as probes:
+                    send("probe", "ok")
+                    status = probes.poll()
+                    check(status.counts == (1, 2, 2, 1), status)
+                    probes.set_config(granularity=telemetry.WIN_GRANULARITY_ENTRY_EXIT)
+                    send("timed", "ok")
+                    status = probes.poll()
+                    check(status.counts == (1, 2, 2, 1), status)
+                    check(len(probes.read_durations()) == 4, status)
+            else:
+                # Apparent padding belongs to the preceding instruction.
+                with attach_one("adjacent") as adjacent:
+                    status = adjacent.poll()
+                    check(status.hooked_functions == 0, status)
+                    check(
+                        status.skipped_counts[telemetry.HOOK_SKIP_TOO_SMALL] == 1,
+                        status,
+                    )
+                    send("neighbor", "intact")
 
-            # The saved exception context points into the trampoline even
-            # while the faulting thread is executing its handler elsewhere.
-            for command in ("block", "fiber", "step"):
-                site = "step-site" if command == "step" else "resume-site"
-                with attach_one(site) as pending:
-                    status = pending.poll()
-                    check(status.hooked_functions == 1, status)
-                    if command == "step":
-                        check(status.hotpatched_functions == 1, status)
-                    send(command, "blocked")
-                    try:
+                # The saved exception context points into the trampoline even
+                # while the faulting thread is executing its handler elsewhere.
+                for command in ("block", "fiber", "step"):
+                    site = "step-site" if command == "step" else "resume-site"
+                    with attach_one(site) as pending:
+                        status = pending.poll()
+                        check(status.hooked_functions == 1, status)
+                        if command == "step":
+                            check(status.hotpatched_functions == 1, status)
+                        send(command, "blocked")
+                        try:
+                            pending.stop()
+                        except OSError:
+                            pass
+                        else:
+                            raise AssertionError("detached with a pending continuation")
+                        send("unblock", "resumed")
                         pending.stop()
-                    except OSError:
-                        pass
-                    else:
-                        raise AssertionError("detached with a pending continuation")
-                    send("unblock", "resumed")
-                    pending.stop()
             send("quit", "bye")
             result = child.wait(timeout=5)
             check(result == 0, result)
@@ -150,7 +189,7 @@ def exercise(target: Path, agent: Path) -> None:
 
 
 if __name__ == "__main__":
-    if not ctypes.windll.kernel32.IsProcessorFeaturePresent(40):  # PF_AVX2
+    if not ARM64 and not ctypes.windll.kernel32.IsProcessorFeaturePresent(40):
         sys.exit(77)
     # Pin CMake's exact DLL even in multi-config, out-of-source builds.
     with patch.object(

@@ -37,8 +37,8 @@ static volatile LONG PhAttached;
 static volatile LONG64 PhRegistrationDrops;
 
 //
-// A bare RDTSC can execute ahead of the instrumented instructions. Order
-// both sides of each read, including the reads used for QPC calibration.
+// Order both sides of each read, including the reads used for QPC
+// calibration. On Arm the timestamp is the virtual counter in CNTVCT_EL0.
 //
 
 static
@@ -49,9 +49,15 @@ PhReadTsc(
 {
     ULONG64 Ticks;
 
+#if PH_HOOK_ARM64
+    __isb(_ARM64_BARRIER_SY);
+    Ticks = (ULONG64)_ReadStatusReg(ARM64_SYSREG(3, 3, 14, 0, 2));
+    __isb(_ARM64_BARRIER_SY);
+#else
     _mm_lfence();
     Ticks = __rdtsc();
     _mm_lfence();
+#endif
     return Ticks;
 }
 
@@ -62,6 +68,7 @@ PhRegisterThread(
     )
 {
     PPH_WIN_THREAD Thread;
+    DWORD Access;
     ULONG Error;
     ULONG Stripe;
 
@@ -72,12 +79,16 @@ PhRegisterThread(
 
     InterlockedIncrement(&PhInitializing);
     Error = GetLastError();
+    Access = SYNCHRONIZE;
+#if PH_HOOK_ARM64
+    Access |= THREAD_GET_CONTEXT | THREAD_SET_CONTEXT;
+#endif
     Thread = VirtualAlloc(NULL, sizeof(*Thread), MEM_COMMIT | MEM_RESERVE,
                           PAGE_READWRITE);
     if (Thread) {
         if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
                              GetCurrentProcess(), &Thread->Handle,
-                             SYNCHRONIZE, FALSE, 0)) {
+                             Access, FALSE, 0)) {
             VirtualFree(Thread, 0, MEM_RELEASE);
             Thread = NULL;
         } else {
@@ -111,16 +122,21 @@ PhBeginWrite(
     LONG Epoch;
 
     do {
-        Epoch = PhEpoch;
+        Epoch = ReadAcquire(&PhEpoch);
         InterlockedExchange(&Thread->Writing, 1 + (Epoch & 1));
-    } while (Epoch != PhEpoch);
+    } while (Epoch != ReadAcquire(&PhEpoch));
     return Epoch & 1;
 }
 
 VOID
 PhWinHookEnter(
     _In_ ULONG Ordinal,
+#if PH_HOOK_ARM64
+    _Inout_ PULONG64 Slot,
+    _In_ ULONG64 CallerSp
+#else
     _Inout_ PULONG64 Slot
+#endif
     )
 {
     PPH_WIN_THREAD Thread;
@@ -131,7 +147,7 @@ PhWinHookEnter(
     ULONG Value;
     LONG Config;
 
-    if (!PhHooksEnabled || PhBusy) {
+    if (!ReadAcquire(&PhHooksEnabled) || PhBusy) {
         return;
     }
     PhBusy = TRUE;
@@ -145,17 +161,17 @@ PhWinHookEnter(
         }
     }
     Thread->InHook = TRUE;
-    Config = PhControl->Config;
+    Config = ReadAcquire(&PhControl->Config);
     Epoch = PhBeginWrite(Thread);
     Bank = &PhBanks[Epoch];
     switch (Config & PH_WIN_MODE_MASK) {
         case PH_WIN_COUNTER_RING_SIMD:
             Thread->HasRing = TRUE;
             Head = Thread->Head;
-            if (Head - Thread->Tail < PH_RING_SIZE) {
-                Thread->Ring[Head & (PH_RING_SIZE - 1)] = Ordinal | (Epoch << 31);
-                _WriteBarrier();
-                Thread->Head = Head + 1;
+            if (Head - ReadULongAcquire(&Thread->Tail) < PH_RING_SIZE) {
+                Thread->Ring[Head & (PH_RING_SIZE - 1)] = Ordinal |
+                                                          (Epoch << 31);
+                WriteULongRelease(&Thread->Head, Head + 1);
             } else {
                 Thread->Drops[Epoch]++;
             }
@@ -180,24 +196,32 @@ PhWinHookEnter(
             }
             break;
     }
-    Thread->Writing = 0;
+    WriteRelease(&Thread->Writing, 0);
     if ((Config & PH_WIN_EXIT_BIT) && Thread->Depth < PH_SHADOW_SIZE &&
         !IsThreadAFiber() && Thread->StackBase == Thread->Tib->StackBase) {
         Frame = &Thread->Frames[Thread->Depth];
+#if PH_HOOK_ARM64
+        Frame->CallerSp = CallerSp;
+#else
         Frame->ReturnSlotPtr = Slot;
+#endif
         Frame->OrigReturnAddr = *Slot;
         Frame->Ordinal = Ordinal;
         Frame->EntryTsc = PhReadTsc();
         Thread->Depth++;
         *Slot = (ULONG64)PhWinHookExitThunk;
     }
-    Thread->InHook = FALSE;
+    WriteULongRelease(&Thread->InHook, FALSE);
     PhBusy = FALSE;
 }
 
 ULONG64
 PhWinHookLeave(
+#if PH_HOOK_ARM64
+    _In_ ULONG64 CallerSp
+#else
     _In_ PULONG64 Slot
+#endif
     )
 {
     PPH_WIN_THREAD Thread;
@@ -223,7 +247,11 @@ PhWinHookLeave(
             __fastfail(FAST_FAIL_INCORRECT_STACK);
         }
         Frame = &Thread->Frames[--Depth];
+#if PH_HOOK_ARM64
+    } while (Frame->CallerSp != CallerSp);
+#else
     } while (Frame->ReturnSlotPtr != Slot);
+#endif
     Original = Frame->OrigReturnAddr;
     Delta = PhReadTsc() - Frame->EntryTsc;
     Ticks = &PhBanks[PhBeginWrite(Thread)].Ticks[Frame->Ordinal];
@@ -241,26 +269,124 @@ PhWinHookLeave(
         }
         Previous = Observed;
     }
-    Thread->Writing = 0;
+    WriteRelease(&Thread->Writing, 0);
     Thread->Depth = Depth;
-    Thread->InHook = FALSE;
+    WriteULongRelease(&Thread->InHook, FALSE);
     PhBusy = FALSE;
     return Original;
 }
 
+#if PH_HOOK_ARM64
+
+//
+// A thread may still hold the exit address in LR, may have spilled it,
+// or both. The slot's temporary copy can also survive at CallerSp - 8.
+// Restore all copies in each frame's own half-open stack interval before
+// an exception unwinds it or the suspended thread resumes without us.
+//
+
 static
-VOID
+BOOL
 PhRestoreFrames(
-    _Inout_ PPH_WIN_THREAD Thread
+    _Inout_ PPH_WIN_THREAD Thread,
+    _Inout_opt_ PCONTEXT ExceptionContext
+    )
+{
+    PPH_SHADOW_FRAME Frame;
+    PNT_TIB Tib;
+    CONTEXT Suspended;
+    PCONTEXT Context;
+    ULONG Depth;
+    ULONG OrigDepth;
+    ULONG64 Lo;
+    ULONG64 Hi;
+    ULONG64 Limit;
+    ULONG64 Exit;
+    PULONG64 Slot;
+    BOOL Top;
+    BOOL Restored;
+
+    OrigDepth = Thread->Depth;
+    if (!OrigDepth) {
+        return TRUE;
+    }
+    Tib = Thread->Tib;
+    if (Tib->StackBase != Thread->StackBase) {
+        return FALSE;
+    }
+    Context = ExceptionContext;
+    if (!Context) {
+        Context = &Suspended;
+        Context->ContextFlags = CONTEXT_FULL;
+        if (!GetThreadContext(Thread->Handle, Context)) {
+            return FALSE;
+        }
+    }
+    Limit = max((ULONG64)Tib->StackLimit, PH_CONTEXT_SP(Context));
+    Exit = (ULONG64)PhWinHookExitThunk;
+    Depth = OrigDepth;
+    while (Depth) {
+        Top = Depth == OrigDepth;
+        Lo = Top ? Limit : Thread->Frames[Depth].CallerSp;
+        Frame = &Thread->Frames[--Depth];
+        Hi = Frame->CallerSp;
+
+        //
+        // A chain of tail calls shares one SP and one physical return.
+        // Walk past the intermediate exit thunks to the original caller.
+        //
+
+        while (Depth && Frame->OrigReturnAddr == Exit &&
+               Thread->Frames[Depth - 1].CallerSp == Hi) {
+            Frame = &Thread->Frames[--Depth];
+        }
+        Restored = Top && PH_CONTEXT_LR(Context) == Exit;
+        if (Restored) {
+            PH_CONTEXT_LR(Context) = Frame->OrigReturnAddr;
+            if (!ExceptionContext &&
+                !SetThreadContext(Thread->Handle, Context)) {
+                return FALSE;
+            }
+        }
+        Lo = (max(Lo, Limit) + 7) & ~7ull;
+        Hi = min(Hi, (ULONG64)Tib->StackBase);
+        for (Slot = (PULONG64)Lo; (ULONG64)Slot < Hi; Slot++) {
+            if (*Slot == Exit) {
+                *Slot = Frame->OrigReturnAddr;
+                Restored = TRUE;
+            }
+        }
+        //
+        // A suspended frame can have its return in a temporary register.
+        // If it is still active, let it run and retry before unloading.
+        // Frames already restored above it now return directly.
+        //
+
+        if (!ExceptionContext && !Restored && Hi >= Limit) {
+            return FALSE;
+        }
+        Thread->Depth = Depth;
+    }
+    return TRUE;
+}
+
+#else
+
+static
+BOOL
+PhRestoreFrames(
+    _Inout_ PPH_WIN_THREAD Thread,
+    _Inout_opt_ PCONTEXT ExceptionContext
     )
 {
     PPH_SHADOW_FRAME Frame;
     PULONG64 Slot;
     PNT_TIB Tib;
 
+    UNREFERENCED_PARAMETER(ExceptionContext);
     Tib = Thread->Tib;
     if (Tib->StackBase != Thread->StackBase) {
-        return;
+        return !Thread->Depth;
     }
     while (Thread->Depth) {
         Frame = &Thread->Frames[Thread->Depth - 1];
@@ -272,7 +398,10 @@ PhRestoreFrames(
         }
         Thread->Depth--;
     }
+    return TRUE;
 }
+
+#endif
 
 static
 LONG
@@ -290,7 +419,7 @@ PhWinHookVehRestore(
     // visible at detach, including in entry-only mode.
     //
 
-    if (PhIsHookCode(Exception->ContextRecord->Rip)) {
+    if (PhIsHookCode(PH_CONTEXT_PC(Exception->ContextRecord))) {
         if (!Thread && !PhBusy) {
             PhBusy = TRUE;
             Thread = PhRegisterThread();
@@ -301,7 +430,7 @@ PhWinHookVehRestore(
         }
     }
     if (Thread && Thread->Depth) {
-        PhRestoreFrames(Thread);
+        PhRestoreFrames(Thread, Exception->ContextRecord);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -359,11 +488,8 @@ PhRestoreThreads(
     for (Link = PhThreads; Link; Link = Link->Next) {
         Thread = CONTAINING_RECORD(Link, PH_WIN_THREAD, Link);
         if (WaitForSingleObject(Thread->Handle, 0) != WAIT_OBJECT_0) {
-            if (Thread->InHook) {
-                return FALSE;
-            }
-            PhRestoreFrames(Thread);
-            if (Thread->Depth) {
+            if (ReadULongAcquire(&Thread->InHook) ||
+                !PhRestoreFrames(Thread, NULL)) {
                 return FALSE;
             }
         }
@@ -478,7 +604,8 @@ PhDrain(
         Dead = FALSE;
         if (Reap) {
             Dead = WaitForSingleObject(Thread->Handle, 0) == WAIT_OBJECT_0;
-            while (Retiring && !Dead && Thread->Writing == Retiring) {
+            while (Retiring && !Dead &&
+                   ReadAcquire(&Thread->Writing) == Retiring) {
                 if (GetTickCount64() - Now >= 250) {
                     return -1;
                 }
@@ -489,13 +616,11 @@ PhDrain(
         if (Thread->HasRing) {
             Rings += !Dead;
             Tail = Thread->Tail;
-            Head = Thread->Head;
-            _ReadBarrier();
+            Head = ReadULongAcquire(&Thread->Head);
             if (Head != Tail) {
                 PhAccumulate(Thread, Tail, Head);
                 Drained += Head - Tail;
-                _ReadWriteBarrier();
-                Thread->Tail = Head;
+                WriteULongRelease(&Thread->Tail, Head);
             }
         }
         //
@@ -579,7 +704,7 @@ PhRotate(
             ZeroMemory(Ticks, sizeof(*Ticks));
         }
     }
-    Config = PhControl->Config;
+    Config = ReadAcquire(&PhControl->Config);
     Status->CounterMode = Config & PH_WIN_MODE_MASK;
     Status->Granularity = !!(Config & PH_WIN_EXIT_BIT);
     PhControl->RetiredBank = Retired;
@@ -602,9 +727,11 @@ PhInitialize(
     PPH_WIN_HOOK_STATUS Status;
     PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY Policy = { 0 };
 
+#if !PH_HOOK_ARM64
     if (!IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE)) {
         return PH_TELEMETRY_NOT_IMPLEMENTED;
     }
+#endif
     GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy,
                                &Policy, sizeof(Policy));
     PhControl->ShadowStackEnabled = Policy.EnableUserShadowStack;
@@ -614,13 +741,22 @@ PhInitialize(
     Status = &PhControl->Status;
     QueryPerformanceFrequency(&Frequency);
     Status->QpcFrequency = Frequency.QuadPart;
-    QueryPerformanceCounter(&Start);
-    Tsc = PhReadTsc();
-    Sleep(25);
-    Tsc = PhReadTsc() - Tsc;
-    QueryPerformanceCounter(&End);
-    Status->TscFrequency = (ULONG64)((double)Tsc * Frequency.QuadPart /
-                                    (End.QuadPart - Start.QuadPart));
+#if PH_HOOK_ARM64
+    Status->TscFrequency = (ULONG64)_ReadStatusReg(
+        ARM64_SYSREG(3, 3, 14, 0, 0)
+    );
+#else
+    Status->TscFrequency = 0;
+#endif
+    if (!Status->TscFrequency) {
+        QueryPerformanceCounter(&Start);
+        Tsc = PhReadTsc();
+        Sleep(25);
+        Tsc = PhReadTsc() - Tsc;
+        QueryPerformanceCounter(&End);
+        Status->TscFrequency = (ULONG64)((double)Tsc * Frequency.QuadPart /
+                                        (End.QuadPart - Start.QuadPart));
+    }
     PhStride = (PhCount + 15) & ~15u;
     PhDurations = (PPH_WIN_FUNCTION_DURATION)(
         (PPH_WIN_HOOK_FUNCTION)(PhControl + 1) + PhCount

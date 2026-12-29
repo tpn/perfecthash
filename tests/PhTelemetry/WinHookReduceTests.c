@@ -27,14 +27,33 @@ main(
     ULONG Index;
     ULONG64 Expected;
 
+#if !PH_HOOK_ARM64
     if (!IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE)) {
         return 77;
     }
+#endif
     Bank.Counts = Counts;
     Bank.Stripes = Rows[0];
     Bank.Histogram = Rows[PH_STRIPES];
     Bank.Reduced = Rows[PH_STRIPES + PH_HISTOGRAM_BANKS];
     Bank.Wraps = Bank.Reduced + 16;
+    //
+    // Exercise all lanes, including multiple wraps of a single counter.
+    //
+
+    for (Index = 0; Index < 9; Index++) {
+        Bank.Reduced[Index] = UINT32_MAX;
+        Bank.Histogram[(Index % 4) * 16 + Index] = 2;
+        Bank.Stripes[16 * (PH_STRIPES - 1) + Index] = UINT32_MAX;
+    }
+    Bank.Pending = 18;
+    PhFoldCounters(&Bank, 9, 16, &Status);
+    if (Status.TotalEvents != (18ull << 32) ||
+        Status.SaturatedFunctions != 9) {
+        return 1;
+    }
+    ZeroMemory(&Status, sizeof(Status));
+    ZeroMemory(Counts, sizeof(Counts));
     Bank.Wraps[0] = 1;
     Bank.Reduced[1] = UINT32_MAX;
     Bank.Histogram[1] = 1;

@@ -18,7 +18,10 @@ Abstract:
 #include <windows.h>
 #include <tlhelp32.h>
 #include <dbghelp.h>
-#if defined(_M_X64) || defined(__x86_64__)
+#if defined(_M_ARM64) || defined(_M_ARM64EC) || defined(__aarch64__)
+#define PH_ARM64_CONTROLLER 1
+#endif
+#if defined(PH_ARM64_CONTROLLER) || defined(_M_X64) || defined(__x86_64__)
 #include "WinHookShared.h"
 #endif
 #endif
@@ -98,6 +101,12 @@ PhTargetArch(
     }
 }
 
+typedef struct _PH_PROCESS_MACHINE_INFO {
+    USHORT ProcessMachine;
+    USHORT Reserved;
+    ULONG MachineAttributes;
+} PH_PROCESS_MACHINE_INFO, *PPH_PROCESS_MACHINE_INFO;
+
 static
 ULONG
 PhProcessArch(
@@ -119,10 +128,30 @@ PhProcessArch(
         (RequireNative && Guest != IMAGE_FILE_MACHINE_UNKNOWN)) {
         return 0;
     }
+
+    //
+    // On ARM64, both ARM64EC and emulated x64 may report no guest.
+    // ProcessMachineTypeInfo (9) distinguishes user-enabled A64 code
+    // from an entirely emulated process. Older SDKs lack this enum.
+    //
+
+    if (!Guest && Native == IMAGE_FILE_MACHINE_ARM64) {
+        PH_PROCESS_MACHINE_INFO Info;
+
+        if (!GetProcessInformation(Process, (PROCESS_INFORMATION_CLASS)9,
+                                   &Info, sizeof(Info))) {
+            return 0;
+        }
+        if (Info.ProcessMachine == IMAGE_FILE_MACHINE_ARM64 ||
+            (Info.MachineAttributes & 1u)) {
+            return 2;
+        }
+        return RequireNative ? 0 : PhTargetArch(Info.ProcessMachine);
+    }
     return PhTargetArch(Guest ? Guest : Native);
 }
 
-#if defined(_M_X64) || defined(__x86_64__)
+#if defined(PH_ARM64_CONTROLLER) || defined(_M_X64) || defined(__x86_64__)
 
 typedef struct _PH_TOKEN_USER {
     TOKEN_USER User;
@@ -175,8 +204,12 @@ PhWinCanAttach(
                              "IsProcessCritical");
     memcpy(&QueryCritical, &Address, sizeof(QueryCritical));
     return Pid && Pid != GetCurrentProcessId() &&
+#ifdef PH_ARM64_CONTROLLER
+           PhProcessArch(Process, TRUE) == 2 &&
+#else
            IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) &&
            PhProcessArch(Process, TRUE) == 1 &&
+#endif
            ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
            ProcessIdToSessionId(Pid, &TargetSession) &&
            Session == TargetSession &&
@@ -215,7 +248,7 @@ PhReadProcess(
         return 0;
     }
     Info->TargetArch = PhProcessArch(Process, FALSE);
-#if defined(_M_X64) || defined(__x86_64__)
+#if defined(PH_ARM64_CONTROLLER) || defined(_M_X64) || defined(__x86_64__)
     if (PhWinCanAttach(Process)) {
         HANDLE Probe;
 
@@ -302,6 +335,9 @@ typedef struct _PH_PE_IMAGE {
     IMAGE_NT_HEADERS64 Nt;
     IMAGE_SECTION_HEADER Sections[96];
     GUID Guid;
+    const BYTE *CodeMap;
+    ULONG CodeMapCount;
+    const BYTE *Pdata;
     PPH_PE_DEBUG_INFO Info;
 } PH_PE_IMAGE, *PPH_PE_IMAGE;
 
@@ -355,6 +391,163 @@ PhSectionData(
         return Pe->Data + Section->PointerToRawData + Offset;
     }
     return NULL;
+}
+
+typedef struct _PH_CODE_RANGE {
+    ULONG StartAndType;
+    ULONG Length;
+} PH_CODE_RANGE, *PPH_CODE_RANGE;
+
+//
+// CHPEv2 entries are sorted by RVA. Check the entire extent, including
+// functions whose first instruction is in one range and last in another.
+// Unknown-length exports and PDB names still require a valid entry point.
+//
+
+static
+BOOL
+PhInCodeMap(
+    _In_ PPH_PE_IMAGE Pe,
+    _In_ ULONG Rva,
+    _In_ ULONG Size
+    )
+{
+    ULONG Low = 0;
+    ULONG High = Pe->CodeMapCount;
+
+    while (Low < High) {
+        ULONG Index = Low + (High - Low) / 2;
+        PH_CODE_RANGE Range;
+        ULONG Start;
+        ULONG Type;
+
+        memcpy(&Range, Pe->CodeMap + Index * sizeof(Range), sizeof(Range));
+        Start = Range.StartAndType & ~3u;
+        Type = Range.StartAndType & 3u;
+        if (Rva < Start) {
+            High = Index;
+        } else if (Rva - Start >= Range.Length) {
+            Low = Index + 1;
+        } else {
+            return (Pe->Info->TargetArch == 2 ? Type <= 1 : Type == 2) &&
+                   Size <= Range.Length - (Rva - Start);
+        }
+    }
+    return FALSE;
+}
+
+//
+// An ARM64EC PE32+ image has an AMD64 file header. Its load configuration
+// contains a VA at byte 200. Read the fixed CHPEv2 prefix
+// directly so the reader also builds with SDKs predating ARM64EC.
+//
+
+static
+int32_t
+PhReadHybridMetadata(
+    _Inout_ PPH_PE_IMAGE Pe
+    )
+{
+    PIMAGE_OPTIONAL_HEADER64 Optional = &Pe->Nt.OptionalHeader;
+    PIMAGE_DATA_DIRECTORY Config;
+    const BYTE *Data;
+    ULONGLONG Address;
+    ULONG Words[18];
+    ULONG Index;
+    ULONG PreviousEnd = 0;
+#if !defined(PH_ARM64_CONTROLLER) && (defined(_M_X64) || defined(__x86_64__))
+    const BYTE *Redirects = NULL;
+    ULONG Redirect = 0;
+#endif
+
+    if (Pe->Nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        Optional->NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG) {
+        return 0;
+    }
+    Config = &Optional->DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG];
+    if (Config->Size < 208) {
+        return 0;
+    }
+    Data = PhSectionData(Pe, Config->VirtualAddress, 208, 0, NULL);
+    if (!Data) {
+        return PH_TELEMETRY_INVALID_IMAGE;
+    }
+    memcpy(&Address, Data + 200, sizeof(Address));
+    if (!Address) {
+        return 0;
+    }
+    if (Address < Optional->ImageBase ||
+        Address - Optional->ImageBase >= Optional->SizeOfImage) {
+        return PH_TELEMETRY_INVALID_IMAGE;
+    }
+    Data = PhSectionData(Pe, (ULONG)(Address - Optional->ImageBase),
+                         sizeof(Words), 0, NULL);
+    if (!Data) {
+        return PH_TELEMETRY_INVALID_IMAGE;
+    }
+    memcpy(Words, Data, sizeof(Words));
+    if (Words[0] != 2 || !Words[1] || !Words[2] || !Words[16] ||
+        Words[17] < 8 || Words[17] % 8) {
+        return PH_TELEMETRY_INVALID_IMAGE;
+    }
+    Pe->CodeMapCount = Words[2];
+    Pe->CodeMap = PhSectionData(Pe, Words[1], Words[2] * 8ull, 0, NULL);
+    Data = PhSectionData(Pe, Words[16], Words[17], 0, NULL);
+    if (!Pe->CodeMap || !Data) {
+        return PH_TELEMETRY_INVALID_IMAGE;
+    }
+    for (Index = 0; Index < Pe->CodeMapCount; Index++) {
+        PH_CODE_RANGE Range;
+        ULONG Start;
+
+        memcpy(&Range, Pe->CodeMap + Index * sizeof(Range), sizeof(Range));
+        Start = Range.StartAndType & ~3u;
+        if (Start < PreviousEnd || Start >= Optional->SizeOfImage ||
+            Range.Length > Optional->SizeOfImage - Start) {
+            return PH_TELEMETRY_INVALID_IMAGE;
+        }
+        PreviousEnd = Start + Range.Length;
+    }
+
+#if !defined(PH_ARM64_CONTROLLER) && (defined(_M_X64) || defined(__x86_64__))
+    //
+    // Keep the x64 view for mixed images with actual x64 unwind ranges.
+    // Fast-forward export thunks can have their own unwind records.
+    // Walk the sorted {Source, Destination} redirects alongside .pdata.
+    //
+
+    if (Words[13]) {
+        Redirects = PhSectionData(Pe, Words[4], Words[13] * 8ull, 0, NULL);
+        if (!Redirects) {
+            return PH_TELEMETRY_INVALID_IMAGE;
+        }
+    }
+    for (Index = 0; Index < Pe->Info->PdataCount; Index++) {
+        ULONG Bounds[2];
+        ULONG Source = 0;
+
+        memcpy(Bounds, Pe->Pdata + Index * 12ull, sizeof(Bounds));
+        if (Bounds[1] <= Bounds[0] ||
+            !PhInCodeMap(Pe, Bounds[0], Bounds[1] - Bounds[0])) {
+            continue;
+        }
+        while (Redirect < Words[13]) {
+            memcpy(&Source, Redirects + Redirect * 8ull, sizeof(Source));
+            if (Source >= Bounds[0]) {
+                break;
+            }
+            Redirect++;
+        }
+        if (Redirect == Words[13] || Source != Bounds[0]) {
+            return 0;
+        }
+    }
+#endif
+
+    Pe->Info->TargetArch = 2;
+    Pe->Info->PdataCount = Words[17] / 8;
+    Pe->Pdata = Data;
+    return 0;
 }
 
 static
@@ -499,6 +692,9 @@ PhParsePe(
     memcpy(Pe->Sections, Bytes, Count);
     Info->TargetArch = PhTargetArch(Header->Machine);
     Info->SizeOfImage = Optional->SizeOfImage;
+    Pe->CodeMap = NULL;
+    Pe->CodeMapCount = 0;
+    Pe->Pdata = NULL;
     for (Index = 0; Index < Header->NumberOfSections; Index++) {
         PIMAGE_SECTION_HEADER Section = &Pe->Sections[Index];
         ULONG Length = Section->Misc.VirtualSize;
@@ -532,6 +728,7 @@ PhParsePe(
             if (Directory->Size % EntrySize) {
                 return PH_TELEMETRY_INVALID_IMAGE;
             }
+            Pe->Pdata = Bytes;
             Info->PdataCount = Directory->Size / EntrySize;
         } else if (Index == IMAGE_DIRECTORY_ENTRY_EXPORT) {
             if (Directory->Size < sizeof(Exports)) {
@@ -540,10 +737,14 @@ PhParsePe(
             memcpy(&Exports, Bytes, sizeof(Exports));
             Info->ExportCount = Exports.NumberOfFunctions;
         } else {
-            return PhReadCodeView(Pe, Bytes, Directory->Size);
+            int32_t Status = PhReadCodeView(Pe, Bytes, Directory->Size);
+
+            if (Status) {
+                return Status;
+            }
         }
     }
-    return 0;
+    return PhReadHybridMetadata(Pe);
 }
 
 static
@@ -632,7 +833,8 @@ PhAddCandidate(
     ULONG Capacity;
 
     if (!PhSectionData(Table->Pe, Rva, Size ? Size : 1,
-                       IMAGE_SCN_MEM_EXECUTE, NULL)) {
+                       IMAGE_SCN_MEM_EXECUTE, NULL) ||
+        (Table->Pe->CodeMap && !PhInCodeMap(Table->Pe, Rva, Size))) {
         free(Name);
         return 0;
     }
@@ -731,16 +933,10 @@ PhUnwindSymbols(
     )
 {
     PPH_PE_IMAGE Pe = Table->Pe;
-    PIMAGE_DATA_DIRECTORY Directory;
-    const BYTE *Data;
+    const BYTE *Data = Pe->Pdata;
     ULONG Index;
     BOOL Arm = Pe->Info->TargetArch == 2;
 
-    Directory = &Pe->Nt.OptionalHeader.DataDirectory[
-        IMAGE_DIRECTORY_ENTRY_EXCEPTION
-    ];
-    Data = PhSectionData(Pe, Directory->VirtualAddress,
-                         Directory->Size, 0, NULL);
     for (Index = 0; Index < Pe->Info->PdataCount; Index++) {
         ULONG Rva;
         ULONG Word;

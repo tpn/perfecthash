@@ -20,6 +20,21 @@ Abstract:
 #define PH_SLOTS 256
 #define PH_MAX_THREADS 16384
 
+#if PH_HOOK_ARM64
+typedef struct _PH_ARM64_RUNTIME_FUNCTION {
+    ULONG BeginAddress;
+    ULONG UnwindData;
+} PH_ARM64_RUNTIME_FUNCTION, *PPH_ARM64_RUNTIME_FUNCTION;
+
+typedef struct _PH_SLOT {
+    ULONG Entry[5];
+    ULONG Ordinal;
+    ULONG64 Thunk;
+    BYTE Code[96];
+} PH_SLOT, *PPH_SLOT;
+
+C_ASSERT(FIELD_OFFSET(PH_SLOT, Code) == 32);
+#else
 typedef struct _PH_SLOT {
     BYTE Call[6];
     BYTE Skip[2];
@@ -28,12 +43,15 @@ typedef struct _PH_SLOT {
     BYTE Code[96];
     BYTE Unwind[132];
 } PH_SLOT, *PPH_SLOT;
+#endif
 
 typedef struct _PH_SLAB {
     struct _PH_SLAB *Next;
     ULONG Count;
+#if !PH_HOOK_ARM64
     BOOL Registered;
     RUNTIME_FUNCTION Functions[PH_SLOTS];
+#endif
     PH_SLOT Slots[PH_SLOTS];
 } PH_SLAB, *PPH_SLAB;
 
@@ -80,8 +98,13 @@ PhReachable(
     _In_ ULONG_PTR Slot
     )
 {
+#if PH_HOOK_ARM64
+    return Slot >= Address ? Slot - Address < (1ull << 27) :
+                             Address - Slot <= (1ull << 27);
+#else
     return Slot >= Address ? Slot - Address <= INT32_MAX :
                              Address - Slot <= (1ull << 31);
+#endif
 }
 
 static
@@ -107,7 +130,7 @@ PhNearSlab(
     }
     //
     // Search from the image outwards. Choosing the far edge of the allowed
-    // interval first would strand otherwise reachable RIP-relative data.
+    // interval first would strand otherwise reachable PC-relative data.
     //
 
     Lower = FALSE;
@@ -132,8 +155,28 @@ PhNearSlab(
         if (Region.State == MEM_FREE && Start >= (ULONG_PTR)Region.BaseAddress &&
             End >= Start + sizeof(*Slab) && PhReachable(Entry + 5, Start) &&
             PhReachable(Entry, Start + sizeof(*Slab))) {
+#if defined(_M_ARM64EC)
+            //
+            // Windows uses the EC page bitmap to resume interrupted code.
+            // A plain allocation could resume in the x64 emulator.
+            //
+
+            MEM_EXTENDED_PARAMETER Parameter = { 0 };
+
+            Parameter.Type = MemExtendedParameterAttributeFlags;
+            Parameter.ULong64 = MEM_EXTENDED_PARAMETER_EC_CODE;
+            Slab = VirtualAlloc2(GetCurrentProcess(), (PVOID)Start,
+                                 sizeof(*Slab), MEM_RESERVE,
+                                 PAGE_EXECUTE_READ, &Parameter, 1);
+            if (Slab && !VirtualAlloc(Slab, sizeof(*Slab), MEM_COMMIT,
+                                      PAGE_READWRITE)) {
+                VirtualFree(Slab, 0, MEM_RELEASE);
+                Slab = NULL;
+            }
+#else
             Slab = VirtualAlloc((PVOID)Start, sizeof(*Slab),
                                 MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#endif
             if (Slab) {
                 Slab->Next = PhSlabs;
                 PhSlabs = Slab;
@@ -148,6 +191,88 @@ PhNearSlab(
     return NULL;
 }
 
+#if PH_HOOK_ARM64
+//
+// Even with the EC SDK's twelve-byte RUNTIME_FUNCTION typedef, the native
+// lookup returns pairs of DWORDs. A function with a handler may only move
+// instructions outside the handler scope, in the prologue. Unwind codes
+// have variable byte lengths but describe one instruction apiece.
+//
+
+static
+BOOL
+PhUnwindPrefixArm64(
+    _In_ ULONG64 Entry,
+    _In_ ULONG Prefix
+    )
+{
+    PPH_ARM64_RUNTIME_FUNCTION Function;
+    ULONG64 Base;
+    PULONG Data;
+    ULONG Header;
+    ULONG Epilogs;
+    ULONG Words;
+    PBYTE Codes;
+    ULONG Index;
+    ULONG Length;
+    ULONG Op;
+    ULONG Bytes;
+
+    Function = (PPH_ARM64_RUNTIME_FUNCTION)RtlLookupFunctionEntry(
+        Entry, &Base, NULL
+    );
+    if (!Function) {
+        return TRUE;
+    }
+    if (Base + Function->BeginAddress != Entry) {
+        return FALSE;
+    }
+    if (Function->UnwindData & 3) {
+        return (Function->UnwindData & 3) == 1;
+    }
+    Data = (PULONG)(Base + Function->UnwindData);
+    Header = *Data++;
+    if (Header & (3u << 18)) {
+        return FALSE;
+    }
+    if (!(Header & (1u << 20))) {
+        return TRUE;
+    }
+    Epilogs = (Header >> 22) & 31;
+    Words = Header >> 27;
+    if (!Words && !Epilogs) {
+        Epilogs = *Data & 0xffff;
+        Words = (*Data++ >> 16) & 0xff;
+    }
+    if (!(Header & (1u << 21))) {
+        Data += Epilogs;
+    }
+    Codes = (PBYTE)Data;
+    Bytes = 0;
+    for (Index = 0; Index < Words * 4; Index += Length) {
+        Op = Codes[Index];
+        if (Op == 0xe4) {
+            return Prefix <= Bytes;
+        }
+        if (Op < 0xc0 || Op == 0xe1 || Op == 0xe3 || Op == 0xe6) {
+            Length = 1;
+        } else if ((Op < 0xe0 && Op != 0xdf) || Op == 0xe2) {
+            Length = 2;
+        } else if (Op == 0xe0) {
+            Length = 4;
+        } else if (Op == 0xe7) {
+            Length = 3;
+        } else {
+            //
+            // Chained scopes, special frames and unknown encodings.
+            //
+            return FALSE;
+        }
+        Bytes += 4;
+    }
+    return FALSE;
+}
+#else
 //
 // The call stub is a leaf with no frame of its own. During the relocated
 // prefix, describe completed prologue operations using the source unwind
@@ -267,6 +392,8 @@ PhHotpatchPad(
     return 0;
 }
 
+#endif
+
 static
 ULONG
 PhPreparePatch(
@@ -276,15 +403,20 @@ PhPreparePatch(
     )
 {
     MEMORY_BASIC_INFORMATION Region;
-    PH_X64_PROLOGUE_PLAN Plan;
-    PH_WIN_RELOCATION Info;
     PPH_SLAB Slab;
     PPH_SLOT Slot;
     PBYTE Entry;
     PBYTE Image;
+#if PH_HOOK_ARM64
+    PH_ARM64_PROLOGUE_PLAN Plan;
+    ULONG Branch;
+#else
+    PH_X64_PROLOGUE_PLAN Plan;
+    PH_WIN_RELOCATION Info;
     PRUNTIME_FUNCTION Runtime;
     ULONG Pad;
     LONG Distance;
+#endif
 
     Entry = (PBYTE)Function->EntryVa;
     if (!VirtualQuery(Entry, &Region, sizeof(Region)) ||
@@ -305,12 +437,51 @@ PhPreparePatch(
         (ULONG_PTR)Region.BaseAddress + Region.RegionSize - (ULONG_PTR)Entry) {
         return PH_HOOK_SKIP_TOO_SMALL;
     }
-    Pad = PhHotpatchPad(Entry, &Region);
     Slab = PhNearSlab((ULONG_PTR)Entry);
     if (!Slab) {
         return PH_HOOK_SKIP_NO_SLAB;
     }
     Slot = &Slab->Slots[Slab->Count];
+#if PH_HOOK_ARM64
+    (void)ShadowStackEnabled;
+    if (PhWinPlanArm64PrologueHook(Entry, Function->ByteSize, (ULONG64)Entry,
+                                  (ULONG64)Slot, (ULONG64)Slot->Code, &Plan)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+    if (Plan.SkipReason) {
+        return Plan.SkipReason;
+    }
+    //
+    // The live patch is one atomic instruction. Never overwrite a second
+    // instruction or consume X16 before the thunk has saved it.
+    //
+
+    if (!Plan.UsesNearBranch) {
+        return PH_HOOK_SKIP_NO_SLAB;
+    }
+    if (!PhUnwindPrefixArm64((ULONG64)Entry,
+                             Plan.PatchOffset + Plan.StolenBytes)) {
+        return PH_HOOK_SKIP_UNSUPPORTED_INSN;
+    }
+
+    Slot->Entry[0] = 0xa9bf7bf0;  // stp x16, x30, [sp, #-16]!
+    Slot->Entry[1] = 0x580000b0;  // ldr x16, [pc, #20]
+    Slot->Entry[2] = 0xd63f0200;  // blr x16
+    Slot->Entry[3] = 0xa8c17bf0;  // ldp x16, x30, [sp], #16
+    Slot->Entry[4] = 0x14000004;  // b Slot->Code
+    Slot->Ordinal = Function->Ordinal;
+    Slot->Thunk = (ULONG64)PhWinHookEntryThunk;
+    memcpy(Slot->Code, Plan.RelocatedCode, Plan.RelocatedBytes);
+    Slab->Count++;
+
+    Patch->Address = Entry + Plan.PatchOffset;
+    Patch->Length = Patch->Stolen = Plan.StolenBytes;
+    Branch = (ULONG)(((ULONG64)Slot - (ULONG64)Patch->Address) >> 2);
+    Branch = 0x14000000 | (Branch & 0x03ffffff);
+    memcpy(Patch->Original, Patch->Address, sizeof(Branch));
+    memcpy(Patch->Detour, &Branch, sizeof(Branch));
+#else
+    Pad = PhHotpatchPad(Entry, &Region);
     Info.ShadowStackEnabled = ShadowStackEnabled;
     if (PhWinPlanX64PrologueHook(Entry, Function->ByteSize, Pad, Entry - Pad,
                                 (ULONG64)Entry, (ULONG64)Slot->Code,
@@ -351,6 +522,7 @@ PhPreparePatch(
     memcpy(Patch->Detour + 1, &Distance, sizeof(Distance));
     Patch->Detour[5] = 0xeb;
     Patch->Detour[6] = 0xf9;
+#endif
     return PH_HOOK_SKIP_NONE;
 }
 
@@ -436,13 +608,17 @@ PhSuspend(
             State = &PhSuspended[PhSuspendedCount++];
             State->Handle = Thread;
             State->Id = Id;
+#if PH_HOOK_ARM64
+            Context.ContextFlags = CONTEXT_FULL;
+#else
             Context.ContextFlags = CONTEXT_CONTROL;
+#endif
             if (!GetThreadContext(Thread, &Context)) {
                 PhResume();
                 return FALSE;
             }
-            State->Rip = Context.Rip;
-            State->Rsp = Context.Rsp;
+            State->Rip = PH_CONTEXT_PC(&Context);
+            State->Rsp = PH_CONTEXT_SP(&Context);
         }
     } while (Before != PhSuspendedCount);
     return TRUE;
@@ -498,7 +674,7 @@ PhIsHookCode(
 //
 // During exception dispatch the current RIP may be in a user handler
 // while the saved machine context still resumes inside a slab or thunk.
-// Inspect aligned x64 CONTEXT records on each suspended stack before
+// Inspect aligned CONTEXT records on each suspended stack before
 // unloading. A possible continuation delays detach until a later retry.
 //
 
@@ -525,10 +701,10 @@ PhPendingContinuation(
         for (; Cursor + sizeof(CONTEXT) <= End; Cursor += 16) {
             Saved = (PCONTEXT)Cursor;
             if ((Saved->ContextFlags & CONTEXT_CONTROL) != CONTEXT_CONTROL ||
-                Saved->Rsp < Cursor || Saved->Rsp > End) {
+                PH_CONTEXT_SP(Saved) < Cursor || PH_CONTEXT_SP(Saved) > End) {
                 continue;
             }
-            if (PhIsHookCode(Saved->Rip)) {
+            if (PhIsHookCode(PH_CONTEXT_PC(Saved))) {
                 return TRUE;
             }
         }
@@ -635,6 +811,7 @@ PhInstallPatches(
         }
     }
     for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+#if !PH_HOOK_ARM64
         if (Slab->Count) {
             if (!RtlAddFunctionTable(Slab->Functions, Slab->Count,
                                      (ULONG64)Slab)) {
@@ -642,6 +819,7 @@ PhInstallPatches(
             }
             Slab->Registered = TRUE;
         }
+#endif
         if (!VirtualProtect(Slab, sizeof(*Slab), PAGE_EXECUTE_READ, &Old) ||
             !FlushInstructionCache(GetCurrentProcess(), Slab, sizeof(*Slab))) {
             return PH_TELEMETRY_IO_ERROR;
@@ -750,9 +928,11 @@ PhFreePatches(
     while (PhSlabs) {
         Slab = PhSlabs;
         PhSlabs = Slab->Next;
+#if !PH_HOOK_ARM64
         if (Slab->Registered) {
             RtlDeleteFunctionTable(Slab->Functions);
         }
+#endif
         VirtualFree(Slab, 0, MEM_RELEASE);
     }
     free(PhPatches);
