@@ -448,6 +448,7 @@ PhBuildPageDirectory(
     uint32_t Id;
     uint32_t Ordinal = 0;
     PPH_PAGE4K_RANGE Range;
+    uint32_t *Map;
     void *Keys;
 
     if (Pages > UINT32_MAX) {
@@ -474,11 +475,18 @@ PhBuildPageDirectory(
     if (Count < 2) {
         return PH_TELEMETRY_SUCCESS;
     }
-    Index->PageSlotToIndex = calloc(Count, sizeof(uint32_t));
+    //
+    // The sorted directory is complete. Keep it usable if either
+    // optional allocation or the page solve fails.
+    //
+    Map = calloc(Count, sizeof(*Map));
+    if (!Map) {
+        return PH_TELEMETRY_SUCCESS;
+    }
     Keys = calloc(Count, Index->Narrow ? sizeof(uint32_t) : sizeof(uint64_t));
-    if (!Index->PageSlotToIndex || !Keys) {
-        free(Keys);
-        return PH_TELEMETRY_NO_MEMORY;
+    if (!Keys) {
+        free(Map);
+        return PH_TELEMETRY_SUCCESS;
     }
     for (Id = 0; Id < Count; Id++) {
         if (Index->Narrow) {
@@ -487,9 +495,11 @@ PhBuildPageDirectory(
             ((uint64_t *)Keys)[Id] = Index->Pages4K[Id].Page;
         }
     }
-    // A failed solve leaves the sorted 4 KiB directory usable.
-    if (!PhCreateTable(Context, Index->Narrow, Keys, Count,
-                       Index->PageSlotToIndex, &Index->PageTable)) {
+    if (PhCreateTable(Context, Index->Narrow, Keys, Count, Map,
+                      &Index->PageTable)) {
+        free(Map);
+    } else {
+        Index->PageSlotToIndex = Map;
         PhCompileTable(Context, Index->PageTable);
     }
     free(Keys);

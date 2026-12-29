@@ -308,8 +308,9 @@ PhFlushBatch(
     }
 
     //
-    // Pack missed targets and mapped branch sources in sample order.
-    // Consume both results even when the destination falls in padding.
+    // Only file ingestion sets Flags for mapped branch sources. Pack
+    // these and missed targets in sample order. Consume both results
+    // even when the destination falls in padding.
     //
 
     for (Slot = 0; Slot < Worker->Used; Slot++) {

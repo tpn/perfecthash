@@ -481,9 +481,9 @@ When `PhTelemetryOpenOrCreateCachedIndex64` receives a `BuildId` and `CacheDir`,
 
 If any check fails (for example, after a corrupted cache write or key-set change under a reused tag), `PhTelemetry` discards the cached table, solves a fresh `CompactPilot` table in memory, and atomically overwrites `<hash>.phtbl` via a temporary sibling file.
 
-The cache stores the exact entry table. Even on a cache hit, `Index.c` rebuilds the containment directory from the current sizes. It hashes occupied 4 KiB pages (`Pc >> 12`) with `MultiplyShiftR` and `CompactPilot`. The batch path processes up to 256 PCs at a time using RawDogJit deep prefetch where available. A 32-bit index uses 32-bit page keys. Checking the full page number prevents a high PC from aliasing a low page.
+The cache stores the exact entry table. Even on a cache hit, `Index.c` rebuilds the containment directory from the current sizes. It indexes occupied 4 KiB pages (`Pc >> 12`) with `CompactPilot` and its default SplitMix64 mixer. The batch path processes up to 256 PCs at a time using RawDogJit deep prefetch where available. A 32-bit index uses 32-bit page keys. Checking the full page number prevents a high PC from aliasing a low page.
 
-1. A perfect hash probe selects a candidate through `PageSlotToIndex[Slot]`. The stored `Page` must match. A singleton uses a direct comparison. If the page solve fails, lookup searches the sorted 4 KiB directory.
+1. A perfect hash probe selects a candidate through `PageSlotToIndex[Slot]`. The stored `Page` must match. A singleton uses a direct comparison. If the optional hash buffers or page solve are unavailable, lookup searches the sorted 4 KiB directory.
 2. `[First, Limit)` covers the entries that start on the page. There are at most 4096 distinct offsets. Lookup narrows dense slices to at most 16 candidates and compares their offsets together.
 3. Before the first entry, or on a page with no starts, lookup uses `Carry`. This is the preceding ordinal if its inclusive prefix maximum `PrefixEnd` reaches the page, or `UINT32_MAX` otherwise. An expired candidate links to the nearest earlier symbol with a later end. Checking the actual extent at each step rejects padding and preserves overlaps, including at `UINT64_MAX`.
 
