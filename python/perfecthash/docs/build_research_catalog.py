@@ -2580,15 +2580,12 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/src/PhString/PhString.cpp",
                 },
                 {
-                    "label": "docs/guide/user-guide/strings-and-prefixes/index.qmd",
-                    "url": (
-                        f"{base_blob}/docs/guide/user-guide/"
-                        "strings-and-prefixes/index.qmd"
-                    ),
+                    "label": "docs/guide/strings-and-prefixes.qmd",
+                    "url": f"{base_blob}/docs/guide/strings-and-prefixes.qmd",
                 },
                 {
-                    "label": "docs/guide/examples/ai-llm/index.qmd",
-                    "url": f"{base_blob}/docs/guide/examples/ai-llm/index.qmd",
+                    "label": "docs/guide/examples-ai-llm.qmd",
+                    "url": f"{base_blob}/docs/guide/examples-ai-llm.qmd",
                 },
             ],
             "problem_html": (
@@ -3130,10 +3127,8 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/include/PerfectHash/PerfectHashOnlineJit.h",
                 },
                 {
-                    "label": "docs/guide/user-guide/checked-lookups/index.qmd",
-                    "url": (
-                        f"{base_blob}/docs/guide/user-guide/checked-lookups/index.qmd"
-                    ),
+                    "label": "docs/guide/checked-lookups.qmd",
+                    "url": f"{base_blob}/docs/guide/checked-lookups.qmd",
                 },
             ],
             "problem_html": (
@@ -3302,10 +3297,8 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/src/PerfectHash/GraphCoverage.cpp",
                 },
                 {
-                    "label": "docs/guide/user-guide/cache-locality/index.qmd",
-                    "url": (
-                        f"{base_blob}/docs/guide/user-guide/cache-locality/index.qmd"
-                    ),
+                    "label": "docs/guide/cache-locality.qmd",
+                    "url": f"{base_blob}/docs/guide/cache-locality.qmd",
                 },
                 {
                     "label": "docs/chm02-cache-search.md",
@@ -3551,12 +3544,12 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/docs/systemverilog-synthesis.md",
                 },
                 {
-                    "label": "docs/guide/examples/net-hft/index.qmd",
-                    "url": f"{base_blob}/docs/guide/examples/net-hft/index.qmd",
+                    "label": "docs/guide/examples-net-hft.qmd",
+                    "url": f"{base_blob}/docs/guide/examples-net-hft.qmd",
                 },
                 {
-                    "label": "docs/guide/examples/hpc-systems/index.qmd",
-                    "url": f"{base_blob}/docs/guide/examples/hpc-systems/index.qmd",
+                    "label": "docs/guide/examples-hpc-systems.qmd",
+                    "url": f"{base_blob}/docs/guide/examples-hpc-systems.qmd",
                 },
             ],
             "problem_html": (

@@ -35,7 +35,7 @@ uv run ph docs check-api --strict
 
 Run the tests for the affected components. For guide changes, also run
 `uv run ph docs build` and `uv run ph docs check`. See the
-[Developer Guide](https://perfecthash.trent.me/dev/) for setup and
+[Developer Guide](https://perfecthash.trent.me/developer-guide/) for setup and
 [Testing and Release](https://perfecthash.trent.me/developer-guide/testing-and-release/)
 for platform checks, test suites and the review process.
 

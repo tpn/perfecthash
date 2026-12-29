@@ -384,7 +384,7 @@ def test_chapter_discovery_and_glossary(
     api = tmp_path / "api"
     api.mkdir()
     for name, content in {
-        "a": "# Lookup {#sec-lookup}\n\n[Peer](b.qmd)",
+        "a": "# Lookup {#sec-lookup}\n\n[Peer](b.qmd) [Index](../llms.txt)",
         "b": '---\ntitle: "Builder"\n---\n\n# Other',
         "c": "---\npagetitle: 'ABI'\n---\n\nDetails",
         "_include": "# Partial",
@@ -395,6 +395,7 @@ def test_chapter_discovery_and_glossary(
         assert f"[{title}]" in index
     assert "[Partial]" not in index
     assert "[Peer](https://example.org/docs/api/b.html)" in full
+    assert "[Index](https://example.org/docs/llms.txt)" in full
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/ph-glossary-tips.js").write_text(
         'globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS = {"new-tip": {}};', encoding="utf-8"

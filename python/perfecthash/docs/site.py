@@ -78,6 +78,9 @@ _DIAGRAM_INCLUDE_RE = re.compile(
 )
 _REL_LINK_RE = re.compile(r"\]\(([\w./-]+)\.(?:qmd|html)([?#][^)]+)?\)")
 _REL_DIR_LINK_RE = re.compile(r"\]\(((?:\.\.?/)*[\w.-]+(?:/[\w.-]+)*/)([?#][^)]+)?\)")
+_REL_ASSET_LINK_RE = re.compile(
+    r"\]\(((?:\.\.?/)*[\w.-]+(?:/[\w.-]+)*\.(?:txt|json))([?#][^)]+)?\)"
+)
 
 
 def _clean_llm_url(base_url: str, rel_target: str, suffix: str) -> str:
@@ -103,6 +106,10 @@ def _clean_qmd_for_llm(text: str, base_url: str) -> str:
         text,
     )
     text = _REL_DIR_LINK_RE.sub(
+        lambda m: f"]({urljoin(base_url + '/', m[1])}{m[2] or ''})",
+        text,
+    )
+    text = _REL_ASSET_LINK_RE.sub(
         lambda m: f"]({urljoin(base_url + '/', m[1])}{m[2] or ''})",
         text,
     )
@@ -759,10 +766,22 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
 
     listings_path = output_abs / "listings.json"
     if listings_path.is_file():
-        listings_text = listings_path.read_text(encoding="utf-8")
-        listings_clean = listings_text.replace("/index.html", "/")
-        if listings_clean != listings_text:
-            listings_path.write_text(listings_clean, encoding="utf-8")
+        listings_raw = json.loads(listings_path.read_text(encoding="utf-8"))
+        if isinstance(listings_raw, list):
+            for entry in listings_raw:
+                if not isinstance(entry, dict):
+                    continue
+                if isinstance(entry.get("listing"), str):
+                    entry["listing"] = _clean_search_href(entry["listing"])
+                if isinstance(entry.get("items"), list):
+                    entry["items"] = [
+                        _clean_search_href(item) if isinstance(item, str) else item
+                        for item in entry["items"]
+                    ]
+            listings_path.write_text(
+                json.dumps(listings_raw, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
 
     # GitHub Pages markers
     (output_abs / ".nojekyll").write_text("", encoding="utf-8")

@@ -6761,12 +6761,12 @@
           "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PhString/PhString.cpp"
         },
         {
-          "label": "docs/guide/user-guide/strings-and-prefixes/index.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/user-guide/strings-and-prefixes/index.qmd"
+          "label": "docs/guide/strings-and-prefixes.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/strings-and-prefixes.qmd"
         },
         {
-          "label": "docs/guide/examples/ai-llm/index.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples/ai-llm/index.qmd"
+          "label": "docs/guide/examples-ai-llm.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples-ai-llm.qmd"
         }
       ],
       "problem_html": "<p>In-register SIMD prefix tables (such as our earlier 16-entry NTFS <code>STRING_TABLE</code>) only fit tiny fixed dictionaries, whereas general perfect hashes require one known key length per query. At 30K to 250K variable-length byte strings, applications normally fall back to pointer-chasing radix tries, <code>ZeroTrie</code>, or Aho-Corasick automata.</p>",
@@ -6991,8 +6991,8 @@
           "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHashOnlineJit.h"
         },
         {
-          "label": "docs/guide/user-guide/checked-lookups/index.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/user-guide/checked-lookups/index.qmd"
+          "label": "docs/guide/checked-lookups.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/checked-lookups.qmd"
         }
       ],
       "problem_html": "<p>SOTA MPHF streaming loops (like <code>PtrHash::index_stream&lt;32&gt;</code>) prefetch bucket pilots 32 queries ahead, stopping as soon as they compute the <code>0 .. N-1</code> slot index. When callers need verified exact membership on 50M-key tables (~400 MiB in DRAM), reading <code>Keys[slot]</code> to verify the key hits cold DRAM unprefetched.</p>",
@@ -7074,8 +7074,8 @@
           "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphCoverage.cpp"
         },
         {
-          "label": "docs/guide/user-guide/cache-locality/index.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/user-guide/cache-locality/index.qmd"
+          "label": "docs/guide/cache-locality.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/cache-locality.qmd"
         },
         {
           "label": "docs/chm02-cache-search.md",
@@ -7166,12 +7166,12 @@
           "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/systemverilog-synthesis.md"
         },
         {
-          "label": "docs/guide/examples/net-hft/index.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples/net-hft/index.qmd"
+          "label": "docs/guide/examples-net-hft.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples-net-hft.qmd"
         },
         {
-          "label": "docs/guide/examples/hpc-systems/index.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples/hpc-systems/index.qmd"
+          "label": "docs/guide/examples-hpc-systems.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples-hpc-systems.qmd"
         }
       ],
       "problem_html": "<p>Existing MPHF libraries stop at user-space C/C++/Rust structs. They cannot be synthesized directly into stall-free FPGA hardware pipelines, are rejected by the Linux kernel eBPF/XDP verifier whenever collision loops appear, and lose to dynamic hash maps on single-pass (<code>K = 1</code>) CLI or analytics startups if built at process launch.</p>",
