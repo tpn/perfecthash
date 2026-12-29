@@ -101,35 +101,31 @@ PhTargetArch(
     }
 }
 
-//
-// Some systems report AMD64 with UserEnabled for both an EC executable
-// and an entirely emulated x64 executable. Confirm the A64 view of the
-// main image before treating such a process as a native hook target.
-//
-
 static
-BOOL
-PhHasArm64Image(
-    _In_ HANDLE Process
+int32_t
+PhProcessImagePath(
+    _In_ HANDLE Process,
+    _Out_ PSTR *Path
     )
 {
     WCHAR Image[PH_PATH_CHARS];
     DWORD Length = ARRAYSIZE(Image);
-    PH_PE_DEBUG_INFO Info;
-    PSTR Path;
-    BOOL Arm64;
 
-    if (!QueryFullProcessImageNameW(Process, 0, Image, &Length)) {
-        return FALSE;
+    *Path = NULL;
+    if (QueryFullProcessImageNameW(Process, 0, Image, &Length)) {
+        *Path = PhUtf8(Image);
+        if (!*Path) {
+            return PH_TELEMETRY_NO_MEMORY;
+        }
     }
-    Path = PhUtf8(Image);
-    if (!Path) {
-        return FALSE;
-    }
-    Arm64 = !PhTelemetryInspectPeDebugInfo(Path, &Info) && Info.TargetArch == 2;
-    free(Path);
-    return Arm64;
+    return 0;
 }
+
+static
+ULONG
+PhImageArch(
+    _In_z_ PCSTR Path
+    );
 
 typedef struct _PH_PROCESS_MACHINE_INFO {
     USHORT ProcessMachine;
@@ -141,7 +137,8 @@ static
 ULONG
 PhProcessArch(
     _In_ HANDLE Process,
-    _In_ BOOL RequireNative
+    _In_opt_z_ PCSTR Path,
+    _Out_ PBOOL IsNative
     )
 {
     typedef BOOL (WINAPI *PQUERY_MACHINE)(HANDLE, USHORT *, USHORT *);
@@ -151,11 +148,11 @@ PhProcessArch(
     USHORT Guest;
     USHORT Native;
 
+    *IsNative = FALSE;
     Address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
                              "IsWow64Process2");
     memcpy(&QueryMachine, &Address, sizeof(QueryMachine));
-    if (!QueryMachine || !QueryMachine(Process, &Guest, &Native) ||
-        (RequireNative && Guest != IMAGE_FILE_MACHINE_UNKNOWN)) {
+    if (!QueryMachine || !QueryMachine(Process, &Guest, &Native)) {
         return 0;
     }
 
@@ -172,12 +169,32 @@ PhProcessArch(
                                    &Info, sizeof(Info))) {
             return 0;
         }
-        if (Info.ProcessMachine == IMAGE_FILE_MACHINE_ARM64 ||
-            ((Info.MachineAttributes & 1u) && PhHasArm64Image(Process))) {
+        if (Info.ProcessMachine == IMAGE_FILE_MACHINE_ARM64) {
+            *IsNative = TRUE;
             return 2;
         }
-        return RequireNative ? 0 : PhTargetArch(Info.ProcessMachine);
+        if (Info.MachineAttributes & 1u) {
+            ULONG Arch;
+            PSTR Image = NULL;
+
+            //
+            // EC and emulated x64 can both report AMD64 with UserEnabled.
+            // Reuse the path from enumeration. For a new capture inspect
+            // the process handle independently. Failure means unknown.
+            //
+
+            if (!Path) {
+                PhProcessImagePath(Process, &Image);
+                Path = Image;
+            }
+            Arch = Path ? PhImageArch(Path) : 0;
+            free(Image);
+            *IsNative = Arch == 2;
+            return Arch;
+        }
+        return PhTargetArch(Info.ProcessMachine);
     }
+    *IsNative = Guest == IMAGE_FILE_MACHINE_UNKNOWN;
     return PhTargetArch(Guest ? Guest : Native);
 }
 
@@ -213,9 +230,11 @@ PhQueryUser(
 // controller also needs access to the target's Local namespace.
 //
 
+static
 BOOL
-PhWinCanAttach(
-    _In_ HANDLE Process
+PhCanAttachNative(
+    _In_ HANDLE Process,
+    _In_ ULONG Arch
     )
 {
     typedef BOOL (WINAPI *PQUERY_CRITICAL)(HANDLE, PBOOL);
@@ -235,10 +254,10 @@ PhWinCanAttach(
     memcpy(&QueryCritical, &Address, sizeof(QueryCritical));
     return Pid && Pid != GetCurrentProcessId() &&
 #ifdef PH_ARM64_CONTROLLER
-           PhProcessArch(Process, TRUE) == 2 &&
+           Arch == 2 &&
 #else
            IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) &&
-           PhProcessArch(Process, TRUE) == 1 &&
+           Arch == 1 &&
 #endif
            ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
            ProcessIdToSessionId(Pid, &TargetSession) &&
@@ -247,6 +266,18 @@ PhWinCanAttach(
            PhQueryUser(GetCurrentProcess(), &Current) &&
            PhQueryUser(Process, &Target) &&
            EqualSid(Current.User.User.Sid, Target.User.User.Sid);
+}
+
+BOOL
+PhWinCanAttach(
+    _In_ HANDLE Process
+    )
+{
+    BOOL Native;
+    ULONG Arch;
+
+    Arch = PhProcessArch(Process, NULL, &Native);
+    return Native && PhCanAttachNative(Process, Arch);
 }
 
 #endif
@@ -260,8 +291,8 @@ PhReadProcess(
 {
     HANDLE Process;
     DWORD Session;
-    DWORD Length = PH_PATH_CHARS;
-    WCHAR Path[PH_PATH_CHARS];
+    BOOL Native;
+    int32_t Status;
 
     memset(Info, 0, sizeof(*Info));
     Info->Pid = Entry->th32ProcessID;
@@ -277,9 +308,14 @@ PhReadProcess(
     if (!Process) {
         return 0;
     }
-    Info->TargetArch = PhProcessArch(Process, FALSE);
+    Status = PhProcessImagePath(Process, &Info->ExecutablePath);
+    if (Status) {
+        CloseHandle(Process);
+        return Status;
+    }
+    Info->TargetArch = PhProcessArch(Process, Info->ExecutablePath, &Native);
 #if defined(PH_ARM64_CONTROLLER) || defined(_M_X64) || defined(__x86_64__)
-    if (PhWinCanAttach(Process)) {
+    if (Native && PhCanAttachNative(Process, Info->TargetArch)) {
         HANDLE Probe;
 
         Probe = OpenProcess(PH_WIN_PROCESS_ACCESS, FALSE, Info->Pid);
@@ -289,13 +325,6 @@ PhReadProcess(
         }
     }
 #endif
-    if (QueryFullProcessImageNameW(Process, 0, Path, &Length)) {
-        Info->ExecutablePath = PhUtf8(Path);
-        if (!Info->ExecutablePath) {
-            CloseHandle(Process);
-            return PH_TELEMETRY_NO_MEMORY;
-        }
-    }
     CloseHandle(Process);
     return 0;
 }
@@ -664,7 +693,8 @@ PhReadCodeView(
 static
 int32_t
 PhParsePe(
-    _Inout_ PPH_PE_IMAGE Pe
+    _Inout_ PPH_PE_IMAGE Pe,
+    _In_ BOOL ArchOnly
     )
 {
     IMAGE_DOS_HEADER Dos;
@@ -738,6 +768,15 @@ PhParsePe(
             return PH_TELEMETRY_INVALID_IMAGE;
         }
     }
+    //
+    // A process query on ARM64 needs the hybrid view even when the
+    // controller runs under emulation. Leave the x64 unwind count zero
+    // here. Only offline symbol resolution selects the x64 view from it.
+    //
+
+    if (ArchOnly) {
+        return PhReadHybridMetadata(Pe);
+    }
     for (Index = 0; Index < IMAGE_NUMBEROF_DIRECTORY_ENTRIES; Index++) {
         Directory = &Optional->DataDirectory[Index];
         if (Index >= Optional->NumberOfRvaAndSizes) {
@@ -781,6 +820,7 @@ static
 int32_t
 PhOpenPe(
     _In_z_ PCSTR Path,
+    _In_ BOOL ArchOnly,
     _Out_ PPH_PE_IMAGE Pe,
     _Out_ PPH_PE_DEBUG_INFO Info
     )
@@ -798,11 +838,27 @@ PhOpenPe(
     }
     Pe->Data = Base;
     Pe->Info = Info;
-    Status = PhParsePe(Pe);
+    Status = PhParsePe(Pe, ArchOnly);
     if (Status) {
         PhUnmapFile(Base, Pe->Size);
     }
     return Status;
+}
+
+static
+ULONG
+PhImageArch(
+    _In_z_ PCSTR Path
+    )
+{
+    PH_PE_IMAGE Pe;
+    PH_PE_DEBUG_INFO Info;
+
+    if (PhOpenPe(Path, TRUE, &Pe, &Info)) {
+        return 0;
+    }
+    PhUnmapFile(Pe.Data, Pe.Size);
+    return Info.TargetArch;
 }
 
 int32_t
@@ -814,7 +870,7 @@ PhTelemetryInspectPeDebugInfo(
     PH_PE_IMAGE Pe;
     int32_t Status;
 
-    Status = PhOpenPe(Path, &Pe, Info);
+    Status = PhOpenPe(Path, FALSE, &Pe, Info);
     if (!Status) {
         PhUnmapFile(Pe.Data, Pe.Size);
     }
@@ -1404,7 +1460,7 @@ PhTelemetryResolveModuleSymbolsWin(
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     memset(Result, 0, sizeof(*Result));
-    Status = PhOpenPe(ModulePath, &Pe, &Info);
+    Status = PhOpenPe(ModulePath, FALSE, &Pe, &Info);
     if (Status) {
         return Status;
     }

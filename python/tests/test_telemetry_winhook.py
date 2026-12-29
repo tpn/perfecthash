@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from statistics import median
-from struct import pack, pack_into
+from struct import pack, pack_into, unpack_from
 from threading import Timer
 from unittest.mock import Mock
 from uuid import UUID
@@ -721,6 +721,69 @@ def _exercise_live_modes(
 
 
 @pytest.mark.skipif(
+    sysconfig.get_platform() != "win-arm64"
+    or not os.environ.get("PERFECTHASH_WIN_HOOK_TARGET_X64"),
+    reason="set PERFECTHASH_WIN_HOOK_TARGET_X64 to the x64 fixture on Windows ARM64",
+)
+def test_emulated_x64_process() -> None:
+    # Some systems report UserEnabled for both EC and emulated x64 processes.
+    target = Path(os.environ["PERFECTHASH_WIN_HOOK_TARGET_X64"]).resolve(strict=True)
+    assert native.inspect_pe_debug_info(target).target_arch == 1
+    with subprocess.Popen(
+        [str(target)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    ) as child:
+        watchdog = Timer(30, child.kill)
+        watchdog.start()
+        try:
+            assert child.stdout is not None
+            assert len(child.stdout.readline().split()) == 15
+            process = next(p for p in native.enum_processes() if p.pid == child.pid)
+            assert target.samefile(process.executable_path)
+            assert process.target_arch == 1 and not process.is_attachable
+            assert child.communicate("quit\n")[0].strip() == "bye"
+            assert child.returncode == 0
+        finally:
+            watchdog.cancel()
+            watchdog.join()
+            if child.poll() is None:
+                child.kill()
+
+
+def _ec_export_thunk(data: bytes) -> int | None:
+    """Locate the first EC fixture export independently of the native resolver."""
+    nt = unpack_from("<I", data, 60)[0]
+    machine, count, optional_size = unpack_from("<HH12xH", data, nt + 4)
+    if machine == 0xAA64:
+        return None
+    assert machine == 0x8664
+    optional = nt + 24
+
+    def raw(rva: int) -> int:
+        for i in range(count):
+            section = optional + optional_size + 40 * i
+            va, size, offset = unpack_from("<III", data, section + 12)
+            if va <= rva < va + size:
+                return int(offset + rva - va)
+        raise AssertionError(f"unmapped fixture RVA {rva:#x}")
+
+    directories = optional + 112
+    exports = raw(unpack_from("<I", data, directories)[0])
+    functions = raw(unpack_from("<I", data, exports + 28)[0])
+    thunk = int(unpack_from("<I", data, functions)[0])
+    # Check the actual code range so no linker-specific address is assumed.
+    base = unpack_from("<Q", data, optional + 24)[0]
+    config = raw(unpack_from("<I", data, directories + 10 * 8)[0])
+    metadata = raw(unpack_from("<Q", data, config + 200)[0] - base)
+    version, ranges, length = unpack_from("<III", data, metadata)
+    assert version == 2
+    for i in range(length):
+        start, size = unpack_from("<II", data, raw(ranges) + i * 8)
+        if start & 3 == 2 and 0 <= thunk - (start & ~3) <= size - 14:
+            return thunk
+    raise AssertionError(f"expected an x64 export thunk at {thunk:#x}")
+
+
+@pytest.mark.skipif(
     sys.platform != "win32" or not os.environ.get("PERFECTHASH_WIN_HOOK_TARGET"),
     reason="set PERFECTHASH_WIN_HOOK_TARGET to the Windows fixture executable",
 )
@@ -771,6 +834,16 @@ def test_windows_live_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             with native.start_win_live_hook_capture(child.pid, functions) as second:
                 assert request("once") == "ok"
                 assert second.poll().counts == (1, 1, 1, 0, 0, 0, 0)
+            # Bypass symbol resolution with an explicit x64 RVA. Reject only
+            # the thunk, even when it precedes the valid A64 entry.
+            thunk = _ec_export_thunk(target.read_bytes()) if arch == 2 else None
+            if thunk is not None:
+                mixed = [(base + thunk, 14, 1), functions[0]]
+                with native.start_win_live_hook_capture(child.pid, mixed) as capture:
+                    assert request("once") == "ok"
+                    status = capture.poll()
+                    assert status.hooked_functions == 1 and status.counts == (1, 0)
+                    assert status.skipped_counts[native.HOOK_SKIP_UNSUPPORTED_INSN] == 1
             assert request("quit") == "bye"
             assert child.wait(timeout=10) == 0
         finally:

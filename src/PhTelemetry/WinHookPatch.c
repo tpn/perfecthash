@@ -119,11 +119,16 @@ PhNearSlab(
     ULONG_PTR Start;
     ULONG_PTR End;
     BOOL Lower;
+#if PH_HOOK_ARM64
+    ULONG_PTR LastPc = Entry + 4;     // B after a leading BTI.
+#else
+    ULONG_PTR LastPc = Entry + 5;     // End of a five-byte JMP.
+#endif
 
     for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
         if (Slab->Count < PH_SLOTS &&
             PhReachable(Entry, (ULONG_PTR)Slab) &&
-            PhReachable(Entry + 5, (ULONG_PTR)Slab) &&
+            PhReachable(LastPc, (ULONG_PTR)Slab) &&
             PhReachable(Entry, (ULONG_PTR)(Slab + 1))) {
             return Slab;
         }
@@ -153,7 +158,7 @@ PhNearSlab(
             Start = (Start + 65535) & ~(ULONG_PTR)65535;
         }
         if (Region.State == MEM_FREE && Start >= (ULONG_PTR)Region.BaseAddress &&
-            End >= Start + sizeof(*Slab) && PhReachable(Entry + 5, Start) &&
+            End >= Start + sizeof(*Slab) && PhReachable(LastPc, Start) &&
             PhReachable(Entry, Start + sizeof(*Slab))) {
 #if defined(_M_ARM64EC)
             //

@@ -162,14 +162,25 @@ PhRemoteExportIndex(
         ULONG Mid = Low + (High - Low) / 2;
         ULONG Rva;
         USHORT Ordinal;
+        SIZE_T Bytes;
         int Order;
 
         if (!PhReadRemote(Process, Module, Exports->AddressOfNames + 4ull * Mid,
                           &Rva, sizeof(Rva)) ||
-            !Rva || !PhReadRemote(Process, Module, Rva, Name, Length)) {
+            !Rva || Rva >= Module->modBaseSize) {
             return FALSE;
         }
-        Order = strncmp(Procedure, Name, Length);
+        //
+        // A shorter name visited during the search may end at the
+        // module boundary. Require a terminator in any partial read.
+        //
+
+        Bytes = min(Length, Module->modBaseSize - Rva);
+        if (!PhReadRemote(Process, Module, Rva, Name, Bytes) ||
+            (Bytes < Length && !memchr(Name, 0, Bytes))) {
+            return FALSE;
+        }
+        Order = strncmp(Procedure, Name, Bytes);
         if (Order < 0) {
             High = Mid;
         } else if (Order > 0) {
