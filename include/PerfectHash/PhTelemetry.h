@@ -401,7 +401,8 @@ typedef const PH_TELEMETRY_EDGE *PCPH_TELEMETRY_EDGE;
 // multiple processes requires PERF_SAMPLE_TID.
 // Reserve Session exclusively during ingestion. Timed samples
 // and a nonzero session period retire nonempty windows automatically.
-// Both sources set sampling flags. Release edges with PhTelemetryFreeEdges.
+// Live capture sets sampling flags at startup. File ingestion sets them
+// when replaying samples. Release edges with PhTelemetryFreeEdges.
 //
 
 PH_TELEMETRY_API
