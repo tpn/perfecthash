@@ -372,8 +372,9 @@ alone does not establish that a package was uploaded.
 
 The staged recipe in `conda/staged-recipes/recipes/perfecthash/` targets
 1.0.0. Both recipes use the checkout for local tests. To test the staged
-recipe against a GitHub release archive, set `PERFECTHASH_CONDA_VERSION`
-and `PERFECTHASH_CONDA_SOURCE_SHA256` to its version and verified digest.
+recipe against a release archive, set `PERFECTHASH_CONDA_VERSION`,
+`PERFECTHASH_CONDA_SOURCE_URL` and `PERFECTHASH_CONDA_SOURCE_SHA256`
+to the version, archive URL and verified digest of that archive.
 Before submitting to conda-forge, pin the released version, archive URL
 and verified SHA-256 in the staged recipe in place of the environment
 settings and local path. Build it with the same variant file and keep the

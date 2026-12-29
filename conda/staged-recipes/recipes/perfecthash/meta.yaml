@@ -1,5 +1,6 @@
 {% set name = "perfecthash" %}
 {% set version = environ.get("PERFECTHASH_CONDA_VERSION", "1.0.0") %}
+{% set source_url = environ.get("PERFECTHASH_CONDA_SOURCE_URL", "") %}
 {% set source_sha256 = environ.get("PERFECTHASH_CONDA_SOURCE_SHA256", "") %}
 
 package:
@@ -7,8 +8,8 @@ package:
   version: {{ version }}
 
 source:
-  {% if source_sha256 %}
-  url: https://github.com/tpn/perfecthash/archive/refs/tags/v{{ version }}.tar.gz
+  {% if source_url %}
+  url: {{ source_url }}
   sha256: {{ source_sha256 }}
   {% else %}
   path: ../../../..

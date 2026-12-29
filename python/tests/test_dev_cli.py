@@ -434,9 +434,8 @@ def test_lint_first_party_spdx(tmp_path: Path) -> None:
     vendored.parent.mkdir(parents=True)
     tag = "SPDX-License-Identifier:"
     vendored.write_text(f"// {tag} BSD-3-Clause\n", encoding="utf-8")
-    for license_id in ("BSD-3-Clause", "BSD-3-Clause OR Apache-2.0"):
-        header.write_text(f"/*++\n{tag} {license_id}\n--*/\n", encoding="utf-8")
-        report = lint.run_lint(tmp_path, paths=[header, vendored])
+
+    def check_rejected(report: lint.LintReport) -> None:
         assert not report.ok
         assert any(
             "example.h:2: BSD-3-Clause" in detail
@@ -444,10 +443,14 @@ def test_lint_first_party_spdx(tmp_path: Path) -> None:
             for detail in item.details
         )
 
+    for license_id in ("BSD-3-Clause", "BSD-3-Clause OR Apache-2.0"):
+        header.write_text(f"/*++\n{tag} {license_id}\n--*/\n", encoding="utf-8")
+        check_rejected(lint.run_lint(tmp_path, paths=[header, vendored]))
+
     subprocess.run(["git", "-C", str(tmp_path), "add", "example.h"], check=True)
     header.write_text(f"// {tag} Apache-2.0\n", encoding="utf-8")
     assert lint.run_lint(tmp_path, paths=[header, vendored]).ok
-    assert not lint.run_lint(tmp_path, staged=True).ok
+    check_rejected(lint.run_lint(tmp_path, staged=True))
 
 
 def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:

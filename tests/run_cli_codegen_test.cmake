@@ -262,6 +262,27 @@ if(DEFINED TEST_KEY_MODE)
      NOT types MATCHES "typedef ${value_type} CPHVALUE;")
     message(FATAL_ERROR "Incorrect C key or value widths for ${TEST_KEY_MODE}")
   endif()
+
+  # With two copies of a long table name the complete Types header can
+  # exceed one 4 KiB page. Keep the long paths out of Windows builds.
+  if(TEST_KEY_MODE STREQUAL "unsorted" AND CMAKE_HOST_UNIX AND NOT TEST_CROSSCOMPILING)
+    string(REPEAT "K" 175 stem)
+    set(long_keys "${TEST_OUTPUT}/${stem}.keys")
+    configure_file("${input}" "${long_keys}" COPYONLY)
+    execute_process(
+      COMMAND "${test_exe_native}" "${long_keys}" "${test_output_native}"
+              ${args_list} ${flags_list}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    string(REPLACE "K_Chm01" "${stem}_Chm01" long_name "${table_name}")
+    string(TOUPPER "${table_name}" upper)
+    string(TOUPPER "${long_name}" long_upper)
+    string(REPLACE "${upper}" "${long_upper}" expected "${types}")
+    file(READ "${TEST_OUTPUT}/${long_name}/${long_name}_Types.h" actual)
+    if(NOT actual STREQUAL expected)
+      message(FATAL_ERROR "Incomplete Types header for a long table name")
+    endif()
+  endif()
 endif()
 
 set(build_dir "${test_output_native}/_build")
