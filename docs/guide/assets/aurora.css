@@ -552,33 +552,95 @@ main table.table tbody tr:hover td {
   .ph-home { max-width:1460px; }
 }
 
-/* EB Garamond default editorial serif body text for prose docs only
- * (excludes interactive web apps: Live Demo/Benchmark, Benchmarks Hub, Advisor, Research; keeps Comic Mono NF for all code) */
+/* Lato Light (300) + antialiased crisp default prose & table typography for docs/blog only
+ * (excludes interactive web apps: Live Demo, Benchmarks Hub, Advisor, Research; keeps Comic Mono NF for all code).
+ * Uses #quarto-content ID specificity + zero-specificity :where(:not(...)) exclusions so _bitplane.scss
+ * (#quarto-content main table.table th, td) never forces table cells back to font-weight: 400 or Inter. */
 #quarto-header .ph-serif-toggle[aria-pressed="true"] {
   background:var(--ice);
   color:var(--lit);
 }
-html.ph-serif main :is(p, li, dd, blockquote, td, figcaption, .callout-body, .accordion-body, details > :not(summary)):not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *),
-html.ph-serif .ph-hero-lead,
-html.ph-serif .ph-feature-card p,
-html.ph-serif .ph-candid-strip p,
-html.ph-serif .ph-agent-strip p {
-  font-family:"EB Garamond", Georgia, "Times New Roman", serif;
-  font-size:1.18rem;
+body #quarto-content :is(main, main.content) :where(p, li, dt, dd, blockquote, th, td, caption, figcaption, .callout-body, .callout-title-container, .accordion-body, details > :not(summary)):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)),
+.ph-hero-lead,
+.ph-section-sub,
+.ph-feature-card p,
+#title-block-header .quarto-title-banner .subtitle,
+.quarto-listing .listing-description {
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :where(p, li, dt, dd, blockquote, th, td, caption, figcaption, .callout-body, .callout-title-container, .accordion-body, details > :not(summary)):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *):not(.nav-tabs *):not(.nav-pills *):not(.breadcrumb *):not(.pagination *):not(.quarto-categories *):not(.ph-blog-stat-card *)),
+html.ph-lato .ph-hero-lead,
+html.ph-lato .ph-section-sub,
+html.ph-lato .ph-feature-card p,
+html.ph-lato .ph-candid-strip p,
+html.ph-lato .ph-agent-strip p,
+html.ph-lato #title-block-header .quarto-title-banner .subtitle,
+html.ph-lato .quarto-listing .listing-description {
+  font-family:"Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight:300;
+  font-size:1.08rem;
   line-height:1.64;
+  letter-spacing:0.003em;
+}
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :is(dt, .callout-title-container):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)) {
+  font-family:"Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight:700;
+  font-size:0.97rem;
+}
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :is(table, table.table) :is(td, tbody th):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)) {
+  font-family:"Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight:300;
+  font-size:0.98rem;
+  line-height:1.56;
+}
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :is(table, table.table) thead th:where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)) {
+  font-family:"Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight:700;
+  font-size:0.93rem;
+  line-height:1.42;
   letter-spacing:0.004em;
 }
-html.ph-serif main dd:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *) { margin-bottom:0.85rem; }
-html.ph-serif main td:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *) { font-size:1.08rem; line-height:1.5; }
-html.ph-serif main figcaption:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *) { font-size:1.04rem; }
-html.ph-serif .ph-hero-lead { font-size:1.32rem; line-height:1.56; }
-html.ph-serif .ph-feature-card p { font-size:1.08rem; line-height:1.54; }
-html.ph-serif main code,
-html.ph-serif main pre,
-html.ph-serif .ph-code-tabset code,
-html.ph-serif .ph-code-tabset pre {
+html.ph-lato body #quarto-content main #tbl-algorithms table :is(th, td) {
+  font-family:"Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size:0.90rem;
+}
+html.ph-lato body #quarto-content main #tbl-algorithms table thead th { font-weight:700; }
+html.ph-lato body #quarto-content main #tbl-algorithms table tbody :is(td, th) { font-weight:300; }
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :where(p, li, dd, blockquote, td, tbody th, figcaption, .callout-body):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)) :is(strong, b) {
+  font-weight:700;
+}
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) dd:where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)) { margin-bottom:0.85rem; }
+html.ph-lato body #quarto-content:not(.ph-never) :is(main, main.content) :is(caption, figcaption, #tbl-algorithms figcaption):where(:not(.ph-bench-host *):not(.ph-benchmarks-host *):not([data-ph-benchmarks] *):not([data-ph-benchmarks-hub] *):not(.ph-advisor-host *):not([data-ph-research] *)) {
+  font-family:"Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight:300;
+  font-size:0.96rem;
+}
+html.ph-lato .ph-hero-lead { font-size:1.22rem; line-height:1.56; }
+html.ph-lato .ph-feature-card p { font-size:1.01rem; line-height:1.54; }
+html.ph-lato body #quarto-content main :not(pre) > code:not(.sourceCode),
+html.ph-lato body #quarto-content main table :not(pre) > code:not(.sourceCode),
+html.ph-lato .ph-feature-card code,
+html.ph-lato .ph-candid-strip code,
+html.ph-lato .ph-agent-strip code {
   font-family:"Comic Mono NF", "Comic Mono", "Monaco", monospace !important;
-  font-size:0.84em;
+  font-weight:400 !important;
+  font-size:0.86em;
+}
+html.ph-lato body #quarto-content main .ph-severity-badge {
+  font-family:"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight:600;
+}
+html.ph-lato body #quarto-content main pre,
+html.ph-lato .ph-code-tabset pre {
+  font-family:"Comic Mono NF", "Comic Mono", "Monaco", monospace !important;
+  font-weight:400;
+  font-size:0.87rem;
+}
+html.ph-lato body #quarto-content main pre code,
+html.ph-lato .ph-code-tabset pre code {
+  font-family:"Comic Mono NF", "Comic Mono", "Monaco", monospace !important;
+  font-size:inherit !important;
 }
 @media print {
   .ph-aurora, .ph-ray { display:none; }

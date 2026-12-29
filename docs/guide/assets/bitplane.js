@@ -17,25 +17,25 @@
     if (saved == null) setCalm(preference.matches);
   });
 
-  const serifKey = "ph-body-serif";
-  let savedSerif;
-  try { savedSerif = localStorage.getItem(serifKey); } catch { /* optional */ }
-  function updateSerifTooltip(on) {
+  const latoKey = "ph-prose-lato";
+  let savedLato;
+  try { savedLato = localStorage.getItem(latoKey); } catch { /* optional */ }
+  function updateProseTooltip(on) {
     const btn = document.querySelector(".ph-serif-toggle");
     if (!btn) return;
     btn.setAttribute("aria-pressed", String(on));
     const tip = on
-      ? "Body font: Serif (EB Garamond) — click to switch to Sans (Inter)"
-      : "Body font: Sans (Inter) — click to switch to Serif (EB Garamond)";
+      ? "Prose font: Lato Light (300) — click to switch to Inter (400)"
+      : "Prose font: Inter (400) — click to switch to Lato Light (300)";
     btn.title = tip;
     btn.setAttribute("aria-label", tip);
   }
-  function setSerif(on) {
-    root.classList.toggle("ph-serif", on);
-    root.dataset.phSerif = String(on);
-    updateSerifTooltip(on);
+  function setLato(on) {
+    root.classList.toggle("ph-lato", on);
+    root.dataset.phLato = String(on);
+    updateProseTooltip(on);
   }
-  setSerif(savedSerif == null ? true : savedSerif === "true");
+  setLato(savedLato == null ? true : savedLato === "true");
 
   // Set the preference before first paint, then enhance Quarto's controls.
   document.addEventListener("DOMContentLoaded", () => {
@@ -60,15 +60,15 @@
     const serifBtn = document.createElement("button");
     serifBtn.className = "ph-serif-toggle";
     serifBtn.type = "button";
-    serifBtn.innerHTML = `<span style="font-family:'EB Garamond',Georgia,serif;font-size:17px;font-weight:600;line-height:1;letter-spacing:-0.02em">Aa</span>`;
+    serifBtn.innerHTML = `<span style="font-family:'Lato',sans-serif;font-size:16.5px;font-weight:300;line-height:1;letter-spacing:-0.02em;-webkit-font-smoothing:antialiased">Aa</span>`;
     serifBtn.addEventListener("click", () => {
-      savedSerif = String(!root.classList.contains("ph-serif"));
-      setSerif(savedSerif === "true");
-      try { localStorage.setItem(serifKey, savedSerif); } catch { /* optional */ }
+      savedLato = String(!root.classList.contains("ph-lato"));
+      setLato(savedLato === "true");
+      try { localStorage.setItem(latoKey, savedLato); } catch { /* optional */ }
     });
     if (theme) {
       theme.before(serifBtn, calm);
-      updateSerifTooltip(root.classList.contains("ph-serif"));
+      updateProseTooltip(root.classList.contains("ph-lato"));
     }
 
     // Move the actual links so mobile, compact and wide views share one tab order.
