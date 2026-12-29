@@ -40,8 +40,6 @@ website:
         href: faqs.qmd
       - text: "Advisor"
         href: advisor.qmd
-      - text: "Benchmark"
-        href: benchmark/index.qmd
       - text: "Research"
         href: research/index.qmd
       - text: "Blog"
@@ -49,6 +47,8 @@ website:
       - text: "Glossary"
         href: glossary.qmd
     right:
+      - text: "Live Demo"
+        href: demo/index.qmd
       - text: "CLI Builder"
         href: https://perfecthash.trent.me/create/
       - text: "llms.txt"
@@ -203,8 +203,8 @@ website:
         href: glossary.qmd
       - text: "Configuration Advisor"
         href: advisor.qmd
-      - text: "WASM Benchmark"
-        href: benchmark/index.qmd
+      - text: "Live Demo"
+        href: demo/index.qmd
       - text: "Research Hub"
         href: research/index.qmd
       - text: "Blog"

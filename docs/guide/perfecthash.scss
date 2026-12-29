@@ -19,8 +19,33 @@ $quarto-search-results-width: 440px;
 /*-- scss:rules --*/
 
 .navbar {
+  --ph-nav-demo-fg: #e0f2fe;
+  --ph-nav-demo-fg-hover: #ffffff;
+  --ph-nav-demo-accent: #{$navbar-hl};
+  --ph-nav-demo-bg: rgba(56, 189, 248, 0.12);
+  --ph-nav-demo-bg-hover: rgba(56, 189, 248, 0.21);
+  --ph-nav-demo-bg-active: rgba(56, 189, 248, 0.25);
+  --ph-nav-demo-border: rgba(56, 189, 248, 0.42);
+  --ph-nav-demo-border-hover: rgba(125, 211, 252, 0.8);
+  --ph-nav-demo-dot: #34d399;
+  --ph-nav-demo-dot-ring: rgba(52, 211, 153, 0.28);
+  --ph-nav-demo-sep: rgba(148, 163, 184, 0.28);
   background: linear-gradient(90deg, #0b1120, #0f1f2e);
   border-bottom: 1px solid rgba(56, 189, 248, 0.28);
+
+  &[data-bs-theme="light"] {
+    --ph-nav-demo-fg: #0c4a6e;
+    --ph-nav-demo-fg-hover: #075985;
+    --ph-nav-demo-accent: #0284c7;
+    --ph-nav-demo-bg: rgba(2, 132, 199, 0.09);
+    --ph-nav-demo-bg-hover: rgba(2, 132, 199, 0.16);
+    --ph-nav-demo-bg-active: rgba(2, 132, 199, 0.2);
+    --ph-nav-demo-border: rgba(2, 132, 199, 0.36);
+    --ph-nav-demo-border-hover: rgba(2, 132, 199, 0.68);
+    --ph-nav-demo-dot: #059669;
+    --ph-nav-demo-dot-ring: rgba(5, 150, 105, 0.22);
+    --ph-nav-demo-sep: rgba(15, 23, 42, 0.16);
+  }
 
   .navbar-brand {
     font-weight: 700;
@@ -45,6 +70,49 @@ $quarto-search-results-width: 440px;
     color: #38bdf8 !important;
     font-weight: 600;
     border-bottom-color: #38bdf8;
+  }
+
+  .ph-nav-live-demo,
+  .nav-link[href$="/demo/index.html"],
+  .nav-link[href$="/demo/"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36em;
+    padding-block: 0.25rem;
+    padding-inline: 0.66rem;
+    border: 1px solid var(--ph-nav-demo-border);
+    border-radius: 999px;
+    background-color: var(--ph-nav-demo-bg);
+    color: var(--ph-nav-demo-fg) !important;
+    font-weight: 600;
+    line-height: 1.2;
+    transition: color 0.15s ease, background-color 0.15s ease,
+      border-color 0.15s ease, box-shadow 0.15s ease;
+
+    &::before {
+      content: "";
+      display: inline-block;
+      width: 0.42rem;
+      height: 0.42rem;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background-color: var(--ph-nav-demo-dot);
+      box-shadow: 0 0 0 2px var(--ph-nav-demo-dot-ring);
+    }
+
+    &:hover,
+    &:focus-visible {
+      color: var(--ph-nav-demo-fg-hover) !important;
+      background-color: var(--ph-nav-demo-bg-hover);
+      border-color: var(--ph-nav-demo-border-hover);
+    }
+
+    &.active {
+      color: var(--ph-nav-demo-fg-hover) !important;
+      background-color: var(--ph-nav-demo-bg-active);
+      border-color: var(--ph-nav-demo-accent);
+      box-shadow: 0 0 0 1px var(--ph-nav-demo-border);
+    }
   }
 
   .quarto-color-scheme-toggle,
@@ -231,35 +299,59 @@ $quarto-search-results-width: 440px;
 }
 
 // Keep both link lists, the brand, tools and the search bar on one row above
-// Quarto's navbar-expand-lg breakpoint.
+// Quarto's navbar-expand-lg breakpoint (including headroom for an 11th left item).
 @media (min-width: 992px) {
   #quarto-header .navbar {
     .navbar-brand {
-      font-size: clamp(0.98rem, 1.32vw, 1.26rem);
-      margin-inline-end: clamp(0.35rem, 0.85vw, 1.1rem);
+      font-size: clamp(0.88rem, 1.24vw, 1.24rem);
+      margin-inline-end: clamp(0.22rem, 0.72vw, 1.05rem);
     }
 
     .navbar-nav {
       align-items: center;
       margin: 0;
       padding: 0;
-      column-gap: clamp(0px, 0.75vw - 0.62rem, 0.35rem);
+      column-gap: clamp(0px, 0.65vw - 0.58rem, 0.34rem);
 
       .nav-link {
         white-space: nowrap;
-        font-size: clamp(0.73rem, 0.22rem + 0.68vw, 0.98rem);
-        padding-inline: clamp(0.15rem, 0.78vw - 0.39rem, 0.58rem);
+        font-size: clamp(0.655rem, 0.085rem + 0.92vw, 0.96rem);
+        padding-inline: clamp(0.1rem, 0.85vw - 0.43rem, 0.54rem);
+      }
+
+      .ph-nav-live-demo,
+      .nav-link[href$="/demo/index.html"],
+      .nav-link[href$="/demo/"] {
+        padding-block: clamp(0.19rem, 0.24vw, 0.27rem);
+        padding-inline: clamp(0.38rem, 0.58vw, 0.7rem);
+      }
+    }
+
+    .nav-item:has(> .ph-nav-live-demo),
+    .nav-item:has(> .nav-link[href$="/demo/index.html"]),
+    .nav-item:has(> .nav-link[href$="/demo/"]) {
+      display: flex;
+      align-items: center;
+
+      &::after {
+        content: "";
+        display: inline-block;
+        width: 1px;
+        height: 1.12rem;
+        margin-inline: clamp(0.2rem, 0.48vw, 0.52rem) clamp(0.1rem, 0.3vw, 0.32rem);
+        background-color: var(--ph-nav-demo-sep);
+        flex-shrink: 0;
       }
     }
 
     #quarto-search {
-      margin-inline-start: clamp(0.25rem, 0.55vw, 0.6rem);
+      margin-inline-start: clamp(0.18rem, 0.48vw, 0.58rem);
 
       .aa-Autocomplete .aa-Form {
-        width: clamp(7.65rem, 14.5vw - 1.4rem, 13rem);
+        width: clamp(6.85rem, 15.8vw - 2.9rem, 12.8rem);
 
         .aa-InputWrapper .aa-Input {
-          font-size: clamp(0.79rem, 0.6vw + 0.42rem, 0.84rem);
+          font-size: clamp(0.74rem, 0.58vw + 0.38rem, 0.84rem);
         }
       }
     }
@@ -310,6 +402,21 @@ $quarto-search-results-width: 440px;
       margin: 0;
       max-height: none;
       overflow: visible;
+    }
+
+    .nav-item:has(> .ph-nav-live-demo),
+    .nav-item:has(> .nav-link[href$="/demo/index.html"]),
+    .nav-item:has(> .nav-link[href$="/demo/"]) {
+      margin-top: 0.35rem;
+      padding-top: 0.5rem;
+      padding-bottom: 0.15rem;
+      border-top: 1px solid var(--ph-nav-demo-sep);
+    }
+
+    .ph-nav-live-demo,
+    .nav-link[href$="/demo/index.html"],
+    .nav-link[href$="/demo/"] {
+      width: fit-content;
     }
   }
 }

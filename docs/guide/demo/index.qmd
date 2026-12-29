@@ -1,6 +1,7 @@
 ---
-title: "Mobile & WebAssembly Benchmark"
-subtitle: "Evaluate AOT C-to-WASM, dynamic RawDog-WASM SIMD128 bytecode specialization, and CompactPilot (~2.55 bits/key) directly on iPhone, iPad, Android phones/tablets, and desktop browsers"
+title: "Live Demo"
+pagetitle: "Live Demo — Interactive WebAssembly Solver & On-Device Benchmark"
+subtitle: "Interactive in-browser WebAssembly solver, dynamic RawDog-WASM SIMD128 bytecode playground, and on-device CompactPilot (~2.55 bits/key) benchmark for desktop and mobile browsers"
 toc: false
 page-layout: full
 include-in-header:
@@ -11,18 +12,18 @@ include-in-header:
 
 ::: {.column-screen-inset .ph-bench-wide-col}
 
-Measure real `PerfectHash` lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="oracle-parity" aria-expanded="false">100% bijective oracle parity</span>`{=html} before executing `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="abba-passes" aria-expanded="false">thermally calibrated interleaved AB/BA passes</span>`{=html} across up to eight execution tiers.
+Solve `PerfectHash` tables live in your browser, inspect synthesized WebAssembly bytecode, and measure real lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="oracle-parity" aria-expanded="false">100% bijective oracle parity</span>`{=html} before executing `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="abba-passes" aria-expanded="false">thermally calibrated interleaved AB/BA passes</span>`{=html} across up to eight execution tiers.
 
 ```{=html}
 <div data-ph-benchmark></div>
 <div class="ph-bench-fallback">
-  <p><strong>JavaScript &amp; WebAssembly are required to run live on-device benchmarks.</strong> You can also pack and inspect portable <code>.phwasm</code> table bundles from the terminal with <code>ph wasm pack</code> and <code>ph wasm inspect</code>:</p>
+  <p><strong>JavaScript &amp; WebAssembly are required to run the interactive Live Demo.</strong> You can also pack and inspect portable <code>.phwasm</code> table bundles from the terminal with <code>ph wasm pack</code> and <code>ph wasm inspect</code>:</p>
   <pre><code>ph wasm pack keys/HologramWorld-31016.keys -o hologram.phwasm --emit-mjs
 ph wasm inspect hologram.phwasm</code></pre>
 </div>
 ```
 
-### How the On-Device WebAssembly Tiers Work
+### How the Live Demo WebAssembly Tiers Work {#how-the-on-device-webassembly-tiers-work}
 
 | Execution Tier | How It Runs on Mobile & Desktop Browsers | Typical Footprint |
 | :--- | :--- | :--- |

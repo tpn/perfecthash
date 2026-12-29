@@ -1803,8 +1803,8 @@ def _build_foundations() -> list[dict[str, Any]]:
                     "external": False,
                 },
                 {
-                    "label": "On-Device WASM Benchmark Lab",
-                    "href": "../benchmark/",
+                    "label": "Interactive WASM Live Demo",
+                    "href": "../demo/",
                     "external": False,
                 },
             ],

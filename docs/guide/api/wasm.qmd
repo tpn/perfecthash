@@ -23,7 +23,7 @@ To pack tables from Python or a shell, use [`pack_wasm_bundle`](python.qmd#sec-p
 | `perfecthash-wasm.mjs` | SDK: engine class, parsers, catalogs, benchmark suite and report formatters |
 | `rawdog-wasm-jit.mjs` | Writes a specialized WASM module for one solved table |
 | `benchmark-worker.mjs` | Module worker that runs the benchmark suite off the main thread |
-| `perfecthash-aot-fixtures.wasm` | Optional. Precompiled lookups for the benchmark page's fixed key sets. |
+| `perfecthash-aot-fixtures.wasm` | Optional. Precompiled lookups for the Live Demo's fixed key sets. |
 
 : Runtime files. {#tbl-wasm-files}
 
@@ -330,7 +330,7 @@ Copy `benchmark-worker.mjs` beside the other files and serve this page from the 
 </script>
 ```
 
-Before timing, the suite requires all `Chm01` tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The [benchmark page](../benchmark/index.qmd) uses this worker.
+Before timing, the suite requires all `Chm01` tiers to return the same checksum. Results still depend on the device, browser version and other load. Compare tiers within one run before comparing runs. The [Live Demo](../demo/index.qmd) uses this worker.
 
 #### Worker messages {#sec-wasm-worker-protocol}
 
@@ -566,7 +566,7 @@ Evaluates whether a `(datasetId, layoutId, hashFunctionId, maxSolveAttempts)` co
 | `LAYOUT_CATALOG` | `fastrange`, `fastrange_skew`, `classic` and `bipartite`, each with `id`, `label`, `graphName` and `flags` |
 | `STATUS_MESSAGES` | Status values mapped to messages |
 | `BENCHMARK_PRESETS` | `quick`, `standard` and `thorough` timing settings |
-| `BUNDLED_DATASETS` | Eight key sets offered by the benchmark page: two files and six generated sets |
+| `BUNDLED_DATASETS` | Eight key sets offered by the Live Demo: two files and six generated sets |
 | `EMPIRICAL_SOLVE_OBSERVATIONS` | Observed single-attempt `Chm01` solve percentages across the seven bundled `Chm01` key sets, four layouts and six hashes |
 
 : SDK constants. {#tbl-wasm-constants}
@@ -1061,6 +1061,6 @@ uint32_t PilotLookup(const PH_WASM_BUNDLE_HEADER *H, const uint8_t *Pilots,
 ## See also {#sec-wasm-see-also}
 
 - [Python API](python.qmd#sec-python-wasm) for packing and inspecting bundles
-- [Benchmark page](../benchmark/index.qmd) for a live run on your device
+- [Live Demo](../demo/index.qmd) for a live run on your device
 - [Pure Perfect Hash vs. Exact Membership](../checked-lookups.qmd#sec-checked-lookups) for membership choices
 - [Curated Hash Functions](../hash-functions.qmd#sec-hash-functions) for seed rules and tradeoffs

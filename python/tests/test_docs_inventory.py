@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -285,7 +286,7 @@ def test_check_api_enforces_complete_identifiers(tmp_path: Path) -> None:
         ("dev/tools/index.html", "../../", "<p>body</p>"),
         ("advisor.html", "", '<div class="ph-landing"><p>body</p></div>'),
         ("research/index.html", "../", "<div data-ph-research></div><p>body</p>"),
-        ("benchmark/index.html", "../", "<p>body</p>"),
+        ("demo/index.html", "../", "<p>body</p>"),
     ],
 )
 def test_html_depth_source_and_idempotence(
@@ -563,3 +564,140 @@ def test_quarto_navbar_search_configuration_and_site_validator(
     )
     with pytest.raises(RuntimeError, match="empty search-text-placeholder"):
         site._check_search_index_and_widget(tmp_path, [page], {"index.html"})
+
+
+def test_live_demo_navbar_route_and_legacy_benchmark_redirects(
+    tmp_path: Path,
+) -> None:
+    guide_dir = ROOT / "docs" / "guide"
+    assert (guide_dir / "demo" / "index.qmd").is_file()
+    assert not (guide_dir / "benchmark").exists()
+    assert not (guide_dir / "benchmarks").exists()
+
+    quarto_text = (guide_dir / "_quarto.yml").read_text(encoding="utf-8")
+    left_match = re.search(
+        r"^    left:\n((?:      .+\n|        .+\n)+)",
+        quarto_text,
+        flags=re.MULTILINE,
+    )
+    right_match = re.search(
+        r"^    right:\n((?:      .+\n|        .+\n)+)",
+        quarto_text,
+        flags=re.MULTILINE,
+    )
+    footer_match = re.search(
+        r"^  page-footer:\n(?:    .+\n)+    right:\n((?:      .+\n|        .+\n)+)",
+        quarto_text,
+        flags=re.MULTILINE,
+    )
+    assert (
+        left_match is not None and right_match is not None and footer_match is not None
+    )
+    assert "benchmark/index.qmd" not in left_match[1]
+    assert 'text: "Benchmark"' not in left_match[1]
+    assert 'text: "Live Demo"' in right_match[1]
+    assert "href: demo/index.qmd" in right_match[1]
+    assert right_match[1].index('text: "Live Demo"') < right_match[1].index(
+        'text: "CLI Builder"'
+    )
+    assert 'text: "Live Demo"' in footer_match[1]
+    assert "href: demo/index.qmd" in footer_match[1]
+
+    for rel_path, target in [
+        ("demo.html", "demo/"),
+        ("benchmark.html", "demo/"),
+        ("benchmark/index.html", "../demo/"),
+    ]:
+        stub_path = tmp_path / rel_path
+        site._write_redirect_stub(stub_path, target, "Live Demo")
+        stub_text = stub_path.read_text(encoding="utf-8")
+        assert "site-analytics.js" not in stub_text
+        assert f'url={target}"' in stub_text
+        assert (
+            site._prepare_guide_html(stub_text, Path(rel_path), "https://example.org")
+            == stub_text
+        )
+        site._check_guide_html(stub_text, Path(rel_path))
+
+    sample_page = (
+        '<head></head><header id="quarto-header"><nav class="navbar">'
+        '<a class="nav-link" href="./demo/index.html">Live Demo</a>'
+        '</nav></header><main><div class="ph-landing"><p>body</p></div></main>'
+        '<footer><a class="nav-link" href="./demo/index.html">Live Demo</a></footer>'
+    )
+    prepared = site._prepare_guide_html(
+        sample_page, Path("index.html"), "https://example.org"
+    )
+    assert (
+        site._prepare_guide_html(prepared, Path("index.html"), "https://example.org")
+        == prepared
+    )
+    assert 'class="nav-link ph-nav-live-demo"' in prepared
+    assert prepared.count("ph-nav-live-demo") == 1
+
+    for self_href in ("../demo/index.html", "./index.html"):
+        demo_self_page = (
+            '<head></head><header id="quarto-header"><nav class="navbar">'
+            '<a class="nav-link" href="./index.html">'
+            '<span class="menu-text">PerfectHash</span></a>'
+            f'<a class="nav-link active" href="{self_href}" aria-current="page">'
+            '<span class="menu-text">Live Demo</span></a>'
+            "</nav></header><main>"
+            '<header id="title-block-header"><h1>Live Demo</h1></header><p>body</p>'
+            "</main>"
+        )
+        demo_prepared = site._prepare_guide_html(
+            demo_self_page, Path("demo/index.html"), "https://example.org"
+        )
+        assert (
+            site._prepare_guide_html(
+                demo_prepared, Path("demo/index.html"), "https://example.org"
+            )
+            == demo_prepared
+        )
+        assert 'class="nav-link active ph-nav-live-demo"' in demo_prepared
+        assert demo_prepared.count("ph-nav-live-demo") == 1
+
+    node = shutil.which("node")
+    if node:
+        for target_rel, current_url, expected_url in [
+            (
+                "../demo/",
+                "https://example.org/benchmark/?ds=mshtml-37209#how-the-on-device-webassembly-tiers-work",
+                "https://example.org/demo/?ds=mshtml-37209#how-the-on-device-webassembly-tiers-work",
+            ),
+            (
+                "when-to-use.html#sec-when-not-to-use",
+                "https://example.org/when-not-to-use.html?lang=c#stale",
+                "https://example.org/when-to-use.html?lang=c#sec-when-not-to-use",
+            ),
+        ]:
+            js_stub = tmp_path / "redir-check.html"
+            site._write_redirect_stub(js_stub, target_rel, "Target")
+            script_match = re.search(
+                r"<script>(.*?)</script>",
+                js_stub.read_text(encoding="utf-8"),
+                flags=re.DOTALL,
+            )
+            assert script_match is not None
+            proc = subprocess.run(
+                [
+                    node,
+                    "-e",
+                    (
+                        "const u = new URL(process.argv[1]);"
+                        "let out = '';"
+                        "globalThis.location = {"
+                        "  href: u.href, search: u.search, hash: u.hash,"
+                        "  replace: (v) => { out = v; }"
+                        "};"
+                        f"{script_match[1]}\n"
+                        "process.stdout.write(out);"
+                    ),
+                    current_url,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert proc.stdout == expected_url
