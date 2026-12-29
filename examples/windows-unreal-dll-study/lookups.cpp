@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "lookups.hpp"
+#include "unwind_hash.hpp"
 
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
@@ -150,7 +151,8 @@ struct Builder {
     }
 
     template<class T>
-    Handle build(const std::vector<T>& keys, const std::vector<T>& subset) {
+    Handle build(const std::vector<T>& keys, const std::vector<T>& subset,
+                 PH_ONLINE_JIT_HASH_FUNCTION hash = hash_id) {
         Table* raw = nullptr;
         auto* ctx = context.get();
         check(PhOnlineJitClearBestGraphOptions(ctx), "ClearBestGraph");
@@ -163,7 +165,7 @@ struct Builder {
                         "BestGraph32");
                 }
                 result = PhOnlineJitCreateTable32Ex(
-                    ctx, hash_id, keys.data(), keys.size(), flags, &raw);
+                    ctx, hash, keys.data(), keys.size(), flags, &raw);
             } else {
                 if (!subset.empty()) {
                     check(PhOnlineJitSetBestGraphOptions64(
@@ -171,7 +173,7 @@ struct Builder {
                         "BestGraph64");
                 }
                 result = PhOnlineJitCreateTable64Ex(
-                    ctx, hash_id, keys.data(), keys.size(), flags, &raw);
+                    ctx, hash, keys.data(), keys.size(), flags, &raw);
                 if (static_cast<uint32_t>(result) == unsupported) {
                     return Handle(nullptr, PhOnlineJitReleaseTable);
                 }
@@ -462,4 +464,25 @@ void Lookup::batch(const uint64_t* keys, uint32_t count, uint32_t* out) const {
             out[i] = scalar(keys[i]);
         }
     }
+}
+
+// The unwind study requires compiled probes for every measured hash.
+unwind::Hash unwind::pilot(const std::vector<uint64_t>& keys)
+{
+    Builder builder(true, 1, false);
+    auto table = builder.build(keys, {});
+    if (!table || builder.portable) {
+        throw std::runtime_error("RawDog CompactPilot required");
+    }
+    return table;
+}
+
+unwind::Hash unwind::fast_range(const std::vector<uint32_t>& keys)
+{
+    Builder builder(false, 1, false);
+    auto table = builder.build(keys, {}, PhOnlineJitHashMultiplyShiftR);
+    if (builder.portable) {
+        throw std::runtime_error("RawDog FastRange required");
+    }
+    return table;
 }
