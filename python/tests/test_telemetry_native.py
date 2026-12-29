@@ -10,6 +10,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from struct import Struct, pack
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,6 +107,12 @@ def test_index_cache_and_ranges(tmp_path: Path) -> None:
             assert index.resolve_containing_function(_ENTRY[0] + 63) == 0
             assert index.resolve_containing_function(_ENTRY[0] + 64) == INVALID_ORDINAL
             assert index.resolve_containing_function(_ENTRY[3]) == 3
+            pcs = (va + 1 for va in _ENTRY)
+            assert index.resolve_containing_batch(pcs) == [0, 1, 2, 3]
+    # The same entry keys can acquire new extents from richer debug data.
+    with TelemetryIndex(_ENTRY, cache_dir=tmp_path, build_id="123abc") as index:
+        assert index.cache_hit
+        assert index.resolve_containing_batch([_ENTRY[0] + 63]) == [INVALID_ORDINAL]
     (cached,) = tmp_path.glob("*.phtbl")
     with TelemetryIndex(_ENTRY, cache_dir=cached, build_id="123abc") as index:
         assert not index.cache_hit
@@ -114,6 +121,65 @@ def test_index_cache_and_ranges(tmp_path: Path) -> None:
     with TelemetryIndex(_ENTRY, cache_dir=tmp_path, build_id="123abc") as index:
         assert not index.cache_hit
         assert index.lookup_batch(_ENTRY) == (0, 1, 2, 3)
+
+
+@requires_native
+def test_containing_batch_ranges() -> None:
+    last = (1 << 64) - 1
+    with TelemetryIndex(
+        (0x1FFFC, 0x20002, 0x30000, 0x33000, last - 2),
+        byte_sizes=(0x2000, 16, 0x41000, 16, 8),
+    ) as index:
+        cases = {
+            0x20000: 0,
+            0x20002: 1,
+            0x20012: 0,
+            0x21FFB: 0,
+            0x21FFC: INVALID_ORDINAL,
+            0x33003: 3,
+            0x33010: 2,
+            0x70FFF: 2,
+            0x71000: INVALID_ORDINAL,
+            last: 4,
+        }
+        assert index.resolve_containing_batch(()) == []
+        pcs = list(cases) * 27  # Cross a full batch and check its tail.
+        assert index.resolve_containing_batch(pcs) == list(cases.values()) * 27
+        for bad in (-1, 1 << 64):
+            with pytest.raises(OverflowError):
+                index.resolve_containing_batch((0, bad))
+    with pytest.raises(RuntimeError, match="closed"):
+        index.resolve_containing_batch(())
+
+
+@requires_native
+def test_containing_dense_and_overlapping() -> None:
+    # A full page of labels, then a page with no starts. Three earlier
+    # routines resume in turn, including one that starts on a prior page.
+    entries = [0xFFF, *range(0x1000, 0x2000)]
+    sizes = [0x2000, 0x1800, 0x1200, *([1] * 4094)]
+    with TelemetryIndex(entries, byte_sizes=sizes) as index:
+        pcs = range(0x1000, 0x3000)
+        expected = [*range(1, 4097), *([2] * 0x201), *([1] * 0x5FF)]
+        expected += [0] * 0x7FF + [INVALID_ORDINAL]
+        assert index.resolve_containing_batch(pcs) == expected
+        assert [index.resolve_containing_function(pc) for pc in pcs] == expected
+
+
+@requires_native
+def test_containing_batch_legacy_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
+    with TelemetryIndex([0x1FFC], byte_sizes=[8]) as index:
+        resolve = index._lib.PhTelemetryResolveContainingFunction64
+
+        def scalar(handle: object, pc: int) -> int:
+            # A concurrent close must not invalidate a batch already in progress.
+            index.close()
+            return int(resolve(handle, pc))
+
+        legacy = SimpleNamespace(PhTelemetryResolveContainingFunction64=scalar)
+        monkeypatch.setattr(index, "_lib", legacy)
+        pcs = [0x1FFC, 0x2003, 0x2004]
+        assert index.resolve_containing_batch(pcs) == [0, 0, INVALID_ORDINAL]
 
 
 @requires_native
@@ -231,6 +297,7 @@ def test_shared_index_and_concurrent_producers() -> None:
     workers = 16
     ready = threading.Barrier(workers + 1, timeout=30)
     queries = (*_ENTRY, 0) * 257
+    interiors = tuple(va + 1 for va in queries)
     expected = (0, 1, 2, 3, INVALID_ORDINAL) * 257
     with TelemetryIndex(_ENTRY) as index, TelemetrySession(index, buffers=8) as session:
 
@@ -238,6 +305,7 @@ def test_shared_index_and_concurrent_producers() -> None:
             ready.wait()
             for _ in range(5):
                 assert index.lookup_batch(queries) == expected
+                assert index.resolve_containing_batch(interiors) == list(expected)
                 session.push_batch(queries)
             session.push_va(_ENTRY[worker % 4])
             return threading.get_native_id()

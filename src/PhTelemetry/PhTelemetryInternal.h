@@ -25,9 +25,23 @@ typedef struct _PH_PAGE_RANGE {
     uint32_t Limit;
 } PH_PAGE_RANGE, *PPH_PAGE_RANGE;
 
+typedef struct _PH_PAGE4K_RANGE {
+    uint64_t Page;
+    uint32_t First;
+    uint32_t Limit;
+    uint32_t Carry;
+} PH_PAGE4K_RANGE, *PPH_PAGE4K_RANGE;
+
 struct _PH_TELEMETRY_INDEX {
+    PH_ONLINE_JIT_TABLE *PageTable;
+    uint32_t *PageSlotToIndex;
+    PH_PAGE4K_RANGE *Pages4K;
+    uint32_t NumberOfPages4K;
+    int HasLargeSpans;
     PH_ONLINE_JIT_TABLE *Table;
     uint32_t *SlotToOrdinal;
+    uint16_t *EntryOffsets;
+    uint32_t *Enclosing;
     uint64_t *PrefixEnd;
     int Narrow;
     uint32_t NumberOfFunctions;

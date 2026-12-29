@@ -334,6 +334,8 @@ def _load_library() -> ct.CDLL:
     bind("CloseIndex", ptr, result=None)
     bind("LookupBatch64", ptr, addresses, size, words)
     bind("ResolveContainingFunction64", ptr, u64, result=u32)
+    if hasattr(library, "PhTelemetryResolveContainingBatch64"):
+        bind("ResolveContainingBatch64", ptr, addresses, size, words)
     bind("SessionCreate", ptr, u32, u64, u32, out)
     bind("SessionPushVa64", ptr, u64)
     bind("SessionPushBatch64", ptr, addresses, size)
@@ -534,6 +536,20 @@ class TelemetryIndex(_Resource):
                 self._borrow(), _uint(pc, 64)
             )
         )
+
+    def resolve_containing_batch(self, pcs: Iterable[int]) -> list[int]:
+        """Return the innermost function ordinal or INVALID_ORDINAL for each PC."""
+        addresses = _addresses(pcs)
+        handle = self._borrow()
+        batch = getattr(self._lib, "PhTelemetryResolveContainingBatch64", None)
+        if batch is None:
+            # Keep the same index alive across all calls with older SDKs.
+            scalar = self._lib.PhTelemetryResolveContainingFunction64
+            return [int(scalar(handle, pc)) for pc in addresses]
+        count = len(addresses)
+        ordinals = (ct.c_uint32 * count)()
+        _check(batch(handle, addresses, count, ordinals), "containing function lookup")
+        return list(ordinals)
 
 
 # Native PH_SCOPE_EPOCH_META, including the reserved float.
