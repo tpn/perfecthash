@@ -292,7 +292,7 @@ On disk, `Bin\arm64\Falcon BMS.exe` carries `FileHeader.Machine == 0x8664` rathe
 | Named `.pdb` / Total Function Extents | `44,101 / 62,129` | `44,101 / 62,129` | `44,898 / 59,852` |
 | `CompactPilot` `.phtbl` Solve & Density | `21.6 ms` &middot; `2.57 bpk` | `13.8 ms` &middot; `2.57 bpk` | `18.3 ms` &middot; `2.58 bpk` |
 | `*Render*` Live Hook Coverage | `978 / 1,004` &middot; `97.4%` | `978 / 1,004` &middot; `97.4%` | `988 / 993` &middot; `99.5%` |
-| Warm `*Render*` Attach via `SymbolCache` | `~104 ms` | `103.6 ms` | `113.2 ms` |
+| `*Render*` Live Attach Latency | `1,846.4 ms` &middot; cold `.pdb` | `103.6 ms` &middot; warm `SymbolCache` | `113.2 ms` &middot; warm `SymbolCache` |
 | Simultaneous Full-Binary Live Detours | `42,443` | `42,443` | `42,303` |
 | Full-Binary `TEB-Striped` Call Rate | `34.51M/s` | `59.16M/s` | `32.75M/s` |
 | Full-Binary `Interlocked` Call Rate | `23.10M/s` | `69.14M/s` | `28.46M/s` |
