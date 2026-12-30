@@ -150,11 +150,14 @@ echo /out/ >> .git/info/exclude
     platform="${platform/%aarch64/arm64}"
     check_default_cleanup "$platform" "$script" --version 2.0.0 --clean --skip-tests --skip-install
     base="$PWD/out/release/1.0.0/full/$platform"
-    stage="$base/custom stage"
+    stage="$base/custom stageé"
     package="perfecthash-1.0.0-full-$platform"
-    mkdir -p "$stage/$package"
-    touch "$base/keep" "$stage/keep" "$stage/$package/stale"
-    "$script" --version v1.0.0 --stage-dir "$stage" --clean --skip-tests --skip-install
+    sibling="$base/custom stage/$package"
+    mkdir -p "$stage/$package" "$sibling"
+    touch "$sibling/keep" "$base/keep" "$stage/keep" "$stage/$package/stale"
+    PYTHONIOENCODING=ascii:ignore "$script" --version v1.0.0 --stage-dir "$stage" \
+      --clean --skip-tests --skip-install
+    [[ -f "$sibling/keep" && -f "$stage/$package/payload" ]]
     [[ -f "$base/keep" && -f "$stage/keep" && ! -e "$stage/$package/stale" ]]
     tar -tzf "$DIST_DIR/$package.tar.gz" > "$scratch/contents"
     grep -Fxq "$package/payload" "$scratch/contents"

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Validate the staging request before either release driver removes anything."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -63,4 +64,6 @@ def staging_path(
 
 
 if __name__ == "__main__":
-    print(staging_path(*sys.argv[1:]))
+    # Return exactly the validated filesystem path, even with a lossy
+    # PYTHONIOENCODING. The release driver uses this value for deletion.
+    sys.stdout.buffer.write(os.fsencode(staging_path(*sys.argv[1:])) + b"\n")
