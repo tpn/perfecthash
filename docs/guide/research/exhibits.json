@@ -72,9 +72,9 @@
       "id": "hash-primitives-evolution",
       "eyebrow": "Comparative Hash Function Exhibit · 1997 to 2026",
       "title": "From 'Jenkins Is Good Enough' to Sub-Cycle Universal, Xorshift, and AES Mixers",
-      "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h",
-      "repo_label": "PerfectHash Hash Catalog",
-      "summary_html": "<p>For two decades after <a href=\"../papers/chm92.pdf#page=1\">CHM92</a>, most perfect-hashing papers treated key hashing as a fixed black-box front end (typically Bob Jenkins' 1997 <code>lookup2</code> or 2006 <code>lookup3</code>). On a fixed 32-bit integer key, executing ~22 serial ARX instructions before touching memory burns more CPU cycles than an entire two-load L1 perfect-hash lookup.</p><p>Comparing these primary integer mixers side by side shows why static perfect hashing can safely drop heavy cryptographic or multi-round ARX loops in favor of 2-to-5-instruction seeded arithmetic.</p>",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PhAes.h",
+      "repo_label": "PerfectHash AES mixer",
+      "summary_html": "<p>The input width changes the cost of a mixer. Multiply-shift maps a 32-bit key to a vertex with a multiply and a shift. For 128-bit keys, PerfectHash can mix the whole block in two hardware AES rounds. The first four examples illustrate the operations. The last shows the exact x86-64 and Arm64 implementations in <code>PhAes.h</code>.</p>",
       "blocks": [
         {
           "title": "1. Dietzfelbinger Multiply-Shift (1997) & Lemire FastRange32 (2019)",
@@ -103,6 +103,14 @@
           "start_line": 1,
           "note_html": "<p>Recent 2021-2026 MPHFs (<a href=\"../papers/ptrhash25.pdf#page=7\">PtrHash</a>, <a href=\"../papers/phastr26.pdf#page=10\">PHastR</a>) hash 64-bit keys once up front using single-multiply <code>FxHash</code>, 64x64-&gt;128 folded multiply <code>wyhash</code>, or hardware AES-NI / ARMv8 Crypto rounds in <code>GxHash</code>.</p>",
           "code": "#include <stdint.h>\n\n// FxHash64: 1 rotate/xor/multiply step (fast, weak low-bit avalanche on clustered keys)\nstatic inline uint64_t fxhash64_word(uint64_t state, uint64_t word)\n{\n    const uint64_t rot5 = (state << 5) | (state >> 59);\n    return (rot5 ^ word) * 0x517cc1b727220a95ULL;\n}\n\n// wyhash core primitive: 64x64 -> 128-bit widening product XOR-folded (non-bijective MUM)\nstatic inline uint64_t wyhash_mum(uint64_t a, uint64_t b)\n{\n    __uint128_t r = (__uint128_t)a * (__uint128_t)b;\n    return (uint64_t)r ^ (uint64_t)(r >> 64);\n}"
+        },
+        {
+          "title": "5. The same two AES rounds on x86-64 and Arm64",
+          "meta": "src/PerfectHash/PhAes.h @ 4f8e0bb5 · lines 224–257",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PhAes.h#L224-L257",
+          "start_line": 224,
+          "note_html": "<p>Both paths pre-whiten the input with key 0. On x86-64, an explicit XOR does this before two <code>AESENC</code> instructions add keys 1 and 2 after MixColumns. On Arm64, <code>AESE</code> adds its key before SubBytes, so the two <code>AESE</code>/<code>AESMC</code> pairs take keys 0 and 1. An explicit XOR adds key 2. Both paths XOR the two 64-bit halves to produce the hash.</p>",
+          "code": "static inline\nuint64_t\nPhAesHashHardware(\n    _In_ const PH_AES_KEYS *Keys,\n    _In_ uint64_t Low,\n    _In_ uint64_t High\n    )\n{\n#if defined(__x86_64__) || defined(_M_X64)\n    __m128i State = _mm_set_epi64x((int64_t)High, (int64_t)Low);\n\n    State = _mm_xor_si128(State, _mm_loadu_si128(\n        (const __m128i *)Keys->Round[0]));\n    State = _mm_aesenc_si128(State, _mm_loadu_si128(\n        (const __m128i *)Keys->Round[1]));\n    State = _mm_aesenc_si128(State, _mm_loadu_si128(\n        (const __m128i *)Keys->Round[2]));\n    State = _mm_xor_si128(State, _mm_srli_si128(State, 8));\n    return (uint64_t)_mm_cvtsi128_si64(State);\n#elif defined(__aarch64__) || defined(_M_ARM64)\n    uint64x2_t Pair = vsetq_lane_u64(High, vdupq_n_u64(Low), 1);\n    uint8x16_t State = vreinterpretq_u8_u64(Pair);\n\n    State = vaesmcq_u8(vaeseq_u8(State, vld1q_u8(\n        (const uint8_t *)Keys->Round[0])));\n    State = vaesmcq_u8(vaeseq_u8(State, vld1q_u8(\n        (const uint8_t *)Keys->Round[1])));\n    State = veorq_u8(State, vld1q_u8((const uint8_t *)Keys->Round[2]));\n    Pair = vreinterpretq_u64_u8(State);\n    return vgetq_lane_u64(Pair, 0) ^ vgetq_lane_u64(Pair, 1);\n#else\n    return PhAesHashSoftware(Keys, Low, High);\n#endif\n}"
         }
       ]
     },
@@ -145,7 +153,7 @@
       "title": "GraphImpl3 Packed 32-Bit XOR-Chain Peeling, +33 Cache-Line uTag Skew & Endpoint-True Scoring",
       "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphImpl3.cpp",
       "repo_label": "tpn/perfecthash (GraphImpl3.cpp)",
-      "summary_html": "<p>Three low-level insights drive PerfectHash's CPU solver and large-table lookup speed: packing vertex degree and XOR-accumulated edge IDs into a single 32-bit word with register-carried chain peeling, skewing Bank 2 by <code>+33</code> cache lines to defeat L1d virtual-address way-predictor aliasing, and scoring true endpoint cache-line reuse before assignment.</p>",
+      "summary_html": "<p>GraphImpl3 packs degree and an XOR of incident edge IDs into one 32-bit word. FastRange places Bank 2 at line 33 within a 4 KiB page to limit cache conflicts in large tables. The locality scorer measures endpoint cache-line reuse before assignment.</p>",
       "blocks": [
         {
           "title": "1. GraphImpl3: Packed (Degree8 << 24) | XorEdge24 & Register-Carried Chain Peeling",
@@ -156,12 +164,12 @@
           "code": "#include <stdint.h>\n\n#define PH_PACKED_DEGREE_ONE      0x01000000u\n#define PH_PACKED_DEGREE_MAX_MASK 0xFF000000u\n#define PH_PACKED_EDGE_MASK       0x00FFFFFFu\n\nstatic inline bool GraphTryAddPackedEdge(uint32_t *Vertices, uint32_t Edge, uint32_t V1, uint32_t V2)\n{\n    if (((Vertices[V1] & Vertices[V2]) & PH_PACKED_DEGREE_MAX_MASK) == PH_PACKED_DEGREE_MAX_MASK) {\n        return false; // promote to wide Vertices3 only if degree reaches 255\n    }\n    Vertices[V1] = (Vertices[V1] + PH_PACKED_DEGREE_ONE) ^ Edge;\n    Vertices[V2] = (Vertices[V2] + PH_PACKED_DEGREE_ONE) ^ Edge;\n    return true;\n}\n\n// When (Vertices[V] >> 24) == 1, sole incident edge is (Vertices[V] & PH_PACKED_EDGE_MASK);\n// peeling follows Neighbor = Pair.Vertex1 ^ Pair.Vertex2 ^ V directly in a register loop."
         },
         {
-          "title": "2. Zero-ALU +33 Cache-Line Inter-Bank Skew (Defeating Zen 4 uTag Self-Eviction)",
-          "meta": "src/PerfectHash/Graph.c @ 14b6026a · Cuts 25.04 -> 4.00 cycles/load on page-strided hits",
-          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c",
-          "start_line": 1,
-          "note_html": "<p>Processors with linear-address L1d micro-tag way predictors (such as AMD Zen 4's <code>uTag(VA) = VA[19:12] ^ (VA[24:20] &lt;&lt; 3)</code>) suffer way-aliasing evictions when Bank 1 and Bank 2 start on aligned page multiples. Rounding Bank 1 so Bank 2 begins at a <code>+33</code> cache-line (<code>2,112 B mod 4,096</code>) offset breaks set and <code>uTag</code> collisions at zero lookup-instruction cost.</p>",
-          "code": "#include <stdint.h>\n\nstatic inline uint64_t PhChm01SkewBank(uint64_t Bank, bool Assigned16)\n{\n    const uint64_t PageElements   = Assigned16 ? 2048ULL : 1024ULL; // 4,096 B\n    const uint64_t TargetElements = Assigned16 ? 1056ULL : 528ULL;  // +33 cache lines (2,112 B)\n\n    if (Bank > 8ULL * PageElements) {\n        Bank += (TargetElements - Bank) & (PageElements - 1ULL);\n    }\n    return Bank;\n}"
+          "title": "2. Moving Bank 2 away from a 4 KiB boundary",
+          "meta": "src/PerfectHash/Chm01.h @ 4f8e0bb5 · lines 196–210",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/Chm01.h#L196-L210",
+          "start_line": 196,
+          "note_html": "<p>Above 32 KiB, the default FastRange layout rounds the first bank up to a size congruent to 2,112 bytes modulo 4,096. The table stores this size, so lookup needs no extra arithmetic. The rule targets set and way-predictor contention when both banks would start on page boundaries. Uniform probes at unaligned sizes showed no consistent benefit from a 33-line offset.</p>",
+          "code": "FORCEINLINE\nULONGLONG\nPhChm01SkewBank(\n    _In_ ULONGLONG Bank,\n    _In_ BOOLEAN Assigned16\n    )\n{\n    ULONGLONG Page = Assigned16 ? 2048 : 1024;\n    ULONGLONG Target = Assigned16 ? 1056 : 528;\n\n    if (Bank > 8 * Page) {\n        Bank += (Target - Bank) & (Page - 1);\n    }\n    return Bank;\n}"
         },
         {
           "title": "3. Endpoint-True, Tree-Color-Invariant Windowed Locality Scoring (W256 & J_hw)",
@@ -176,34 +184,142 @@
     {
       "id": "perfecthash-gpu-and-rawdog-kernels",
       "eyebrow": "First-Party Code Exhibit · GPU Chm02, PilotMphfCuda & RawDog Micro-JIT",
-      "title": "Carry-Free Packed GPU Atomics, Dual-atomicMin Cuckoo Proposals & 2048-Slot RawDog JIT",
-      "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu",
-      "repo_label": "tpn/perfecthash (src/PerfectHashCuda)",
-      "summary_html": "<p>Porting hypergraph peeling or cuckoo displacement naively to GPUs runs straight into 64-bit <code>atomicCAS</code> spin-loops on high-degree hubs and torn multi-slot victim buckets during parallel eviction. PerfectHash eliminates both bottlenecks with carry-free L2 atomic arithmetic and two-phase transactional claims.</p>",
+      "title": "Link64, packed peeling, CUDA pilot placement and the RawDog VA ring",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Link64.cuh",
+      "repo_label": "Link64 on GitHub",
+      "summary_html": "<p><code>Chm02</code> can check a forest by joining roots with <code>Link64</code> or by peeling leaves in <code>Graph.cu</code>. The first three excerpts trace those paths. The final two show how CompactPilot settles competing claims on the GPU and how the CPU JIT varies executable addresses across builds.</p>",
       "blocks": [
         {
-          "title": "1. Chm02 Carry-Free Packed Modular-Sum Incidence: Single fetch_add / fetch_sub",
-          "meta": "src/PerfectHashCuda/Graph.cu @ 14b6026a · 33.9x-67.6x speedup on hub contention",
-          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu",
-          "start_line": 1,
-          "note_html": "<p>Packing <code>((uint64_t)Edge &lt;&lt; 32) | 1ULL</code> lets L2 ROP hardware accumulate degree in the lower 32 bits and the modular sum of incident edge IDs in the upper 32 bits with a single 64-bit <code>fetch_add</code>. Because wrapping mod <code>2^32</code> in the upper half cannot carry below bit 32, and degree never underflows <code>0</code>, peeling uses a single <code>cuda::atomic_ref&lt;uint64_t, cuda::thread_scope_device&gt;::fetch_sub</code> and reads <code>NewState &gt;&gt; 32</code> directly when degree hits <code>1</code>.</p>",
-          "code": "#include <cuda/atomic>\n#include <stdint.h>\n\n__device__ __forceinline__ uint64_t GraphCuPackIncidence(uint32_t Edge)\n{\n    return (static_cast<uint64_t>(Edge) << 32) | 1ULL;\n}\n\n__device__ __forceinline__ void GraphCuInsertEndpoint(uint64_t *Vertices, uint32_t V, uint32_t Edge)\n{\n    cuda::atomic_ref<uint64_t, cuda::thread_scope_device> Word(Vertices[V]);\n    Word.fetch_add(GraphCuPackIncidence(Edge), cuda::memory_order_relaxed);\n}\n\n__device__ __forceinline__ bool GraphCuPeelEndpoint(\n    uint64_t *Vertices, uint32_t Neighbor, uint32_t PeeledEdge, uint32_t *OutSoleEdge)\n{\n    cuda::atomic_ref<uint64_t, cuda::thread_scope_device> Word(Vertices[Neighbor]);\n    const uint64_t Delta = GraphCuPackIncidence(PeeledEdge);\n    const uint64_t NewState = Word.fetch_sub(Delta, cuda::memory_order_relaxed) - Delta;\n    if (static_cast<uint32_t>(NewState) == 1u) {\n        *OutSoleEdge = static_cast<uint32_t>(NewState >> 32);\n        return true; // exact 2 -> 1 transition linearizes to a single winning thread\n    }\n    return false;\n}"
+          "title": "1. Link64 joins two roots with a weighted link",
+          "meta": "src/PerfectHashCuda/Link64.cuh @ 4f8e0bb5 · lines 493–526",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Link64.cuh#L493-L526",
+          "start_line": 493,
+          "note_html": "<p>In the direct bipartite path, negate the Bank B values so each key specifies a difference. The two finds accumulate offsets to the roots. Equal roots signal a cycle. Otherwise <code>Link64Swap</code> compares the larger root’s word with zero and installs the smaller parent plus one and a 32-bit delta together. If a competing edge wins, the thread resumes the finds. The signed branch handles the single-space layout.</p>",
+          "code": "        First = Link64Find<Signed>(Link, First, SumFirst, NegateFirst);\n        Second = Link64Find<Signed>(Link, Second, SumSecond, NegateSecond);\n        if (First == Second) {\n            return false;\n        }\n\n        if constexpr (Signed) {\n            const uint32_t Constant = Target - SumFirst - SumSecond;\n            const bool SecondIsHigh = Second > First;\n            const uint32_t NegateHigh = SecondIsHigh ? NegateSecond :\n                                                       NegateFirst;\n\n            High = SecondIsHigh ? Second : First;\n            Low = SecondIsHigh ? First : Second;\n            Delta = NegateHigh ? (0u - Constant) : Constant;\n            Sign = (NegateFirst ^ NegateSecond) ^ LINK64_SIGN_BIT;\n        } else {\n            const uint32_t Constant = SumFirst - SumSecond - Target;\n\n            if (Second > First) {\n                High = Second;\n                Low = First;\n                Delta = Constant;\n            } else {\n                High = First;\n                Low = Second;\n                Delta = 0u - Constant;\n            }\n        }\n\n        if (Link64Swap(Link, High, 0ULL,\n                       Link64Pack((Low + 1u) | Sign, Delta))) {\n            return true;\n        }"
         },
         {
-          "title": "2. PilotMphfCuda: Monotone Integer Quadratic Skew & Dual-atomicMin Propose-Commit",
-          "meta": "src/PerfectHashCuda/PilotMphfCuda.cu @ 14b6026a · 610-948 Mkeys/s at ~2.67 bits/key",
-          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/PilotMphfCuda.cu",
-          "start_line": 1,
-          "note_html": "<p>Monotone integer skew <code>Sq - (Sq &gt;&gt; 2) + (Rem &gt;&gt; 2)</code> concentrates ~60% of keys into the front ~30% heavy buckets without floating-point logs or lookup tables, preserving global sort order so one <code>DeviceRadixSort</code> builds CSR bucket ranges and checks duplicates. Unplaced buckets then propose 8-bit pilots against an immutable round snapshot, arbitrating target slots <em>and</em> whole victim buckets via dual <code>atomicMin</code> claims so two evictors can never partially tear a multi-key bucket.</p>",
-          "code": "#include <stdint.h>\n\n// Monotone integer quadratic skew on [0, 2^32): concentrates heavy buckets first\nstatic inline uint32_t PhPilotQuadraticSkew32(uint32_t Rem, uint32_t BucketsPerPart)\n{\n    const uint32_t Sq = (uint32_t)(((uint64_t)Rem * (uint64_t)Rem) >> 32);\n    const uint32_t Skew = Sq - (Sq >> 2) + (Rem >> 2);\n    return (uint32_t)(((uint64_t)Skew * (uint64_t)BucketsPerPart) >> 32);\n}\n\n// Dual-domain claim arbitration (target slots [0, Slots) + victim buckets [Slots, Slots + Buckets)):\n// PackClaim = (Score << 20) | BucketId; a bucket commits its new 8-bit pilot iff it wins\n// atomicMin on EVERY target slot it occupies AND on EVERY distinct victim bucket it displaces."
+          "title": "2. Bank B reads one finished Bank A value",
+          "meta": "src/PerfectHashCuda/Link64.cuh @ 4f8e0bb5 · lines 767–778",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Link64.cuh#L767-L778",
+          "start_line": 767,
+          "note_html": "<p>Bank A has the lower vertex numbers. In a direct two-bank build every link descends, and every edge starts with an endpoint in A. A linked B vertex therefore has its parent in A. The stream runs the A kernel first. This second kernel decodes the parent, adds the delta and negates the result to undo the sign convention.</p>",
+          "code": "#pragma unroll 1\n    for (; Next < NumberOfVertices; Next += Stride) {\n        const uint32_t Vertex = (uint32_t)Next;\n        const LINK64 Word = Link[Vertex];\n        uint32_t Value = 0;\n\n        if ((uint32_t)Word != 0) {\n            Value = 0u - ((uint32_t)(Word >> 32) +\n                          (uint32_t)Assigned[(uint32_t)Word - 1u]);\n        }\n        Assigned[Vertex] = (AssignedType)(Value & AssignedMask);\n    }"
         },
         {
-          "title": "3. RawDog Micro-JIT: Immediate Bytecode Emission & 17-Page Rotating VA Arena",
-          "meta": "src/PerfectHash/ChmOnline01RawDog.c @ 14b6026a · 15-58 us JIT compile, 18.4x Cortex-X925 stall fix",
-          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDog.c",
-          "start_line": 1,
-          "note_html": "<p>Recycling the exact same virtual page across repeated <code>mmap</code>/<code>munmap</code> JIT compiles triggered severe branch-target-buffer and I-cache invalidation stalls on Arm Cortex-X925 (<code>18.4x</code> scalar / <code>4.8x</code> SIMD slowdown). Rotating executable hint addresses across 2,048 slots spaced by 17 pages (prime to L1i/BTB/ITLB sets) eliminated the stall completely.</p>",
-          "code": "#include <stddef.h>\n#include <stdint.h>\n\nstatic inline void *RawDogNextRotatingExecHint(uintptr_t BaseAnchor, size_t PageSize, unsigned *SlotCounter)\n{\n    const size_t PrimePageStride = 17u * PageSize; // coprime to power-of-two I-cache & BTB sets\n    const uintptr_t Slot = (uintptr_t)((*SlotCounter)++ & 2047u);\n    return (void *)(BaseAnchor + Slot * PrimePageStride);\n}"
+          "title": "3. Retained peeling detects the transition from two edges to one",
+          "meta": "src/PerfectHashCuda/Graph.cu @ 4f8e0bb5 · lines 888–905",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Graph.cu#L888-L905",
+          "start_line": 888,
+          "note_html": "<p>The low half counts incidences and the high half sums their edge IDs modulo 2<sup>k</sup>, with <code>k</code> bits per field. Removing a live edge subtracts both fields in one atomic operation. A previous degree of two leaves a single edge ID. The degree bound is <code>N &lt; 2^k</code> for loop-free graphs or <code>2N &lt; 2^k</code> if loops can contribute twice.</p>",
+          "code": "template<typename GraphType>\nFORCEINLINE\nDEVICE\nbool\nGraphCuRemoveIncidentEdge(\n    _Inout_ typename GraphType::Vertex3Type *Vertex,\n    _In_ typename GraphType::EdgeType Edge\n    )\n{\n    using PackedType = typename GraphType::AtomicVertex3CASType;\n    using DegreeType = typename GraphType::DegreeType;\n\n    const PackedType Delta = GraphCuIncidence<GraphType>(Edge);\n    const PackedType Previous = atomicAdd((PackedType *)Vertex,\n                                          PackedType(0) - Delta);\n\n    return (DegreeType)Previous == 2;\n}"
+        },
+        {
+          "title": "4. CompactPilot claims slots and entire victim buckets",
+          "meta": "src/PerfectHashCuda/PilotMphfCuda.cu @ 4f8e0bb5 · lines 568–591",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/PilotMphfCuda.cu#L568-L591",
+          "start_line": 568,
+          "note_html": "<p>Each proposal uses <code>atomicMin</code> on its target slots. When a slot has an owner, the proposal also claims that owner’s bucket in a second region of the array. The commit kernel checks every required claim before eviction. This prevents two proposals from independently displacing different keys of the same bucket.</p>",
+          "code": "        if (Pilot != Empty) {\n            for (Offset = Lane; Offset < Degree; Offset += 32) {\n                uint32_t Key = Start + Offset;\n                size_t Slot = Base + SlotForHash(Solver.Hashes[Key],\n                                                 Pilot,\n                                                 Solver.Slots);\n\n                atomicMin(Solver.Claims + Slot, Claim);\n                if (Evict) {\n                    uint32_t Owner = Solver.Owners[Slot];\n                    uint32_t Victim = Empty;\n\n                    if (Owner != Empty) {\n                        Victim = First + (Owner & BucketMask);\n                        atomicMin(Solver.Claims + Solver.TotalSlots + Victim,\n                                  Claim);\n                    }\n                    Solver.Victims[Key] = Victim;\n                }\n            }\n        }\n        if (!Lane) {\n            Solver.Proposals[Index] = { Bucket, Pilot, Evict };\n        }"
+        },
+        {
+          "title": "5. RawDog rotates virtual address hints by 17 runtime pages",
+          "meta": "src/PerfectHash/ChmOnline01RawDogEmit.c @ 4f8e0bb5 · lines 218–258",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/ChmOnline01RawDogEmit.c#L218-L258",
+          "start_line": 218,
+          "note_html": "<p>On POSIX, the emitter, patched templates and CompactPilot share this hint generator. A 17-page stride visits every residue modulo 16 and leaves room for mappings of 1 to 16 pages. Larger mappings skip the hint. The mask selects 2,048 slots, or 64 if the full window probe failed. The operating system can relocate a hint, in which case RawDog probes for a new window.</p>",
+          "code": "    *ObservedStateOut = 0u;\n    Stride = (SIZE_T)17u * RuntimePageSize;\n    if (AllocSize >= Stride) {\n        return NULL;\n    }\n\n    HintState = __atomic_load_n(&RawDogExecHintState, __ATOMIC_RELAXED);\n    if (HintState == 0u) {\n        NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);\n        if (NewState != 0u) {\n            Expected = 0u;\n            if (__atomic_compare_exchange_n(&RawDogExecHintState,\n                                            &Expected,\n                                            NewState,\n                                            FALSE,\n                                            __ATOMIC_RELAXED,\n                                            __ATOMIC_RELAXED)) {\n                HintState = NewState;\n            } else {\n                HintState = Expected;\n            }\n        }\n    }\n\n    *ObservedStateOut = HintState;\n    Anchor = HintState & ~(ULONG_PTR)1u;\n    if (Anchor == 0u) {\n        return NULL;\n    }\n\n    SlotMask = ((HintState & 1u) != 0u) ? 63u : 2047u;\n    Slot = (__atomic_fetch_add(&RawDogExecHintSlot,\n                               1u,\n                               __ATOMIC_RELAXED) &\n            SlotMask) + 1u;\n    Offset = (SIZE_T)Slot * Stride;\n    if (Anchor <= Offset + AllocSize) {\n        return NULL;\n    }\n\n    return (PVOID)(Anchor - Offset);"
+        }
+      ]
+    },
+    {
+      "id": "perfecthash-algebraic-rot31-twoeq64",
+      "eyebrow": "First-Party Code Exhibit · CPU and CUDA",
+      "title": "How Rot31 and TwoEq64 recover a prescribed ordinal",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h",
+      "repo_label": "PerfectHashAlgebraic.h on GitHub",
+      "summary_html": "<p>Both solvers use the prime <code>P = 2^31 − 1</code>. A query reads two independent table words and recovers the member’s position in the input. Rot31 stores one residue per vertex. TwoEq64 packs two residues into a bucket and can peel a pair of edges at once. Callers must check membership separately.</p>",
+      "blocks": [
+        {
+          "title": "1. A rotation supplies the multiplier",
+          "meta": "include/PerfectHash/PerfectHashAlgebraic.h @ 4f8e0bb5 · lines 220–229",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h#L220-L229",
+          "start_line": 220,
+          "note_html": "<p>Since <code>2^31 ≡ 1</code> modulo <code>P</code>, wrapping the high bits around multiplies a canonical residue by <code>2^Shift</code>. A pattern of 31 ones rotates to itself. Reducing that representation of zero is a separate operation.</p>",
+          "code": "PH_ALGEBRAIC_INLINE\nuint32_t\nPhAlgebraicRot31(\n    _In_ uint32_t Value,\n    _In_ uint32_t Shift\n    )\n{\n    return ((Value << Shift) | (Value >> (31 - Shift))) &\n           PH_ALGEBRAIC_MERSENNE31;\n}"
+        },
+        {
+          "title": "2. A cycle can fix the root value",
+          "meta": "src/PerfectHashAlgebraic/AlgebraicRot31.h @ 4f8e0bb5 · lines 391–416",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicRot31.h#L391-L416",
+          "start_line": 391,
+          "note_html": "<p>A cycle with zero net shift cancels its root and requires a zero constant. For any of the other 30 shifts, <code>2^NetShift − 1</code> has an inverse. The solver checks the resulting value against an existing pin or tries to install it atomically. A shift field of 31 marks a pinned root.</p>",
+          "code": "            Root = Path1.Root;\n            NetShift = PhRot31SubShift(LeftShift, Path2.Shift);\n            if (NetShift == 0) {\n                return (Constant == 0 ?\n                        PhRot31EdgeRedundant : PhRot31EdgeInconsistent);\n            }\n\n            PinValue = PhAlgebraicRot31(\n                PhAlgebraicMulP(Constant,\n                                PhRot31InverseOfPowerMinusOne(NetShift)),\n                PhRot31SubShift(0, Path2.Shift)\n            );\n\n            if (Path1.Pinned || Path2.Pinned) {\n                Left = (Path1.Pinned ?\n                        Path1.PinnedValue : Path2.PinnedValue);\n                return (Left == PinValue ?\n                        PhRot31EdgeChecked : PhRot31EdgeInconsistent);\n            }\n\n            OpenWord = PhRot31PackWord(Root, 0, 0);\n            NewWord = PhRot31PackWord(Root, PH_ROT31_PINNED, PinValue);\n            OldWord = PH_ROT31_CAS64(&Words[Root], OpenWord, NewWord);\n            if (OldWord == OpenWord) {\n                return PhRot31EdgePinned;\n            }"
+        },
+        {
+          "title": "3. Two power sums recover both remaining edges",
+          "meta": "src/PerfectHashAlgebraic/AlgebraicTwoEq64.h @ 4f8e0bb5 · lines 88–113",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicTwoEq64.h#L88-L113",
+          "start_line": 88,
+          "note_html": "<p>At degree two, <code>Sum = x + y</code> and <code>SumSquares = x² + y²</code>. The discriminant is <code>(x − y)²</code>. Integer comparisons correct the floating-point square root before the decoder obtains the smaller and larger edge ordinals.</p>",
+          "code": "PH_TWOEQ64_INLINE\nvoid\nPhTwoEq64DecodePair(\n    _In_ uint32_t Sum,\n    _In_ uint64_t SumSquares,\n    _Out_ uint32_t *Edge1,\n    _Out_ uint32_t *Edge2\n    )\n{\n    uint64_t Discriminant;\n    uint64_t Root;\n\n    Discriminant = 2 * SumSquares - (uint64_t)Sum * Sum;\n    Root = (uint64_t)sqrt((double)Discriminant);\n\n    while (Root * Root > Discriminant) {\n        Root--;\n    }\n\n    while ((Root + 1) * (Root + 1) <= Discriminant) {\n        Root++;\n    }\n\n    *Edge1 = (uint32_t)((Sum - Root) >> 1);\n    *Edge2 = (uint32_t)((Sum + Root) >> 1);\n}"
+        },
+        {
+          "title": "4. The two slopes must differ",
+          "meta": "src/PerfectHashAlgebraic/AlgebraicTwoEq64.h @ 4f8e0bb5 · lines 152–170",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicTwoEq64.h#L152-L170",
+          "start_line": 152,
+          "note_html": "<p>The bucket solves <code>A + Slope × B = Residual</code> twice by subtracting the equations. Equal slopes make this step singular. With base seed 0, four buckets per bank and two slope bits, keys <code>{0, 207}</code> both select vertices 1 and 7 with slope 3. Identical left sides would have to yield both 0 and 1, even though the 3-core is empty.</p>",
+          "code": "PH_TWOEQ64_INLINE\nPH_TWOEQ64_BUCKET\nPhTwoEq64SolveTwo(\n    _In_ uint32_t Residual1,\n    _In_ uint32_t Slope1,\n    _In_ uint32_t Residual2,\n    _In_ uint32_t Slope2\n    )\n{\n    PH_TWOEQ64_BUCKET Bucket;\n\n    Bucket.B = PhAlgebraicMulP(\n        PhAlgebraicSubP(Residual1, Residual2),\n        PhAlgebraicInverseP(PhAlgebraicSubP(Slope1, Slope2))\n    );\n    Bucket.A = PhAlgebraicSubP(Residual1,\n                               PhAlgebraicMulP(Slope1, Bucket.B));\n    return Bucket;\n}"
+        },
+        {
+          "title": "5. Two bucket loads feed one packed addition",
+          "meta": "include/PerfectHash/PerfectHashAlgebraic.h @ 4f8e0bb5 · lines 402–419",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h#L402-L419",
+          "start_line": 402,
+          "note_html": "<p>Each half stores a residue below <code>P</code>, so adding the low halves cannot carry into the high halves. The low sum gives the constant term and the high sum gives the coefficient of the key’s slope. With at most 16 slope bits, one fold at bit 31 and one conditional subtraction suffice.</p>",
+          "code": "PH_ALGEBRAIC_INLINE\nuint32_t\nPhTwoEq64Combine(\n    _In_ uint64_t Word1,\n    _In_ uint64_t Word2,\n    _In_ uint32_t Slope\n    )\n{\n    uint64_t Sums = Word1 + Word2;\n    uint64_t Wide;\n    uint32_t Result;\n\n    Wide = (Sums & 0xffffffffull) + (uint64_t)Slope * (Sums >> 32);\n    Result = (uint32_t)(Wide & PH_ALGEBRAIC_MERSENNE31) +\n             (uint32_t)(Wide >> 31);\n    return (Result >= PH_ALGEBRAIC_MERSENNE31 ?\n            Result - PH_ALGEBRAIC_MERSENNE31 : Result);\n}"
+        }
+      ]
+    },
+    {
+      "id": "perfecthash-unwind-and-live-hooks",
+      "eyebrow": "First-Party Code Exhibit · Windows telemetry",
+      "title": "From a program counter to a Windows unwind record",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/RESULTS.md#containing-unwind-ranges",
+      "repo_label": "Unwind study and results",
+      "summary_html": "<p>The benchmark resolves program counters to ordinals in a fixed set of unwind records. Its 600 test DLLs contain 76,800 records. Known return addresses support exact lookup, while arbitrary samples require a range check. The live hook agent uses a separate index over function starts.</p>",
+      "blocks": [
+        {
+          "title": "1. The Windows baseline returns a pointer",
+          "meta": "examples/windows-unreal-dll-study/unwind_windows.cpp @ 4f8e0bb5 · lines 257–276",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/unwind_windows.cpp#L257-L276",
+          "start_line": 257,
+          "note_html": "<p>The benchmark calls <code>RtlLookupFunctionEntry</code> with either NULL or a worker-local history table. Timings include the conversion from a returned pointer to the same global ordinal that the indexed methods produce. They exclude registration and stack walking.</p>",
+          "code": "uint32_t NativeCursor::operator()(uint64_t pc)\n{\n    DWORD64 base;\n    auto entry = state.lookup(pc, &base, history ? &cache : nullptr);\n    if (!entry) {\n        return UINT32_MAX;\n    }\n    Table table;\n    if (state.functions.empty()) {\n        table = state.tables.at(base);\n    } else {\n        check(base == (pc & ~(granule - 1)), \"incorrect native slab base\");\n        table = {reinterpret_cast<uint64_t>(state.functions.data()),\n                 static_cast<uint32_t>(state.functions.size()), 0};\n    }\n    const auto delta = reinterpret_cast<uint64_t>(entry) - table.address;\n    check(delta % sizeof(*entry) == 0 && delta / sizeof(*entry) < table.count,\n          \"incorrect native function pointer\");\n    return table.first + static_cast<uint32_t>(delta / sizeof(*entry));\n}"
+        },
+        {
+          "title": "2. Check the full return address before accepting the slot",
+          "meta": "examples/windows-unreal-dll-study/unwind_index.hpp @ 4f8e0bb5 · lines 116–140",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/unwind_index.hpp#L116-L140",
+          "start_line": 116,
+          "note_html": "<p>A CompactPilot slot can belong to another address, so the table retains the full virtual address as a tag. A miss falls back to the block index. On a Threadripper PRO 7975WX, this order raised scalar interior-PC time from 18.02 to 27.99 ns.</p>",
+          "code": "class Returns {\n    struct Site { uint64_t va; uint32_t ordinal; };\n    Pilot<Site, 0> index;\n    const Blocks& blocks;\n    CheckLeaf check;\n\n    static uint32_t exact(const Site& site, uint64_t pc)\n    {\n        return site.va == pc ? site.ordinal : miss;\n    }\n\npublic:\n    Returns(const Directory& data, const Blocks& fallback, CheckLeaf simd);\n    uint32_t probe(uint64_t pc) const { return exact(index.get(pc), pc); }\n    void probe_batch(const uint64_t* pcs, size_t n, uint32_t* out) const\n    {\n        index.batch(pcs, n, out, exact);\n    }\n    uint32_t lookup(uint64_t pc) const\n    {\n        const auto result = probe(pc);\n        return result == miss ? blocks.lookup(pc, check) : result;\n    }\n    void batch(const uint64_t* pcs, size_t n, uint32_t* out) const;\n};"
+        },
+        {
+          "title": "3. Check disjoint ranges in each 256-byte block",
+          "meta": "examples/windows-unreal-dll-study/unwind_index.cpp @ 4f8e0bb5 · lines 140–159",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/unwind_index.cpp#L140-L159",
+          "start_line": 140,
+          "note_html": "<p>The block key drops eight low address bits. Each occupied block lists all intersecting runs, including functions that begin in earlier blocks. A SIMD leaf checks up to eight ranges and returns a bit mask. A set bit selects the owning ordinal. A gap returns a miss.</p>",
+          "code": "uint32_t Blocks::resolve(const Slice& slice, uint64_t pc, CheckLeaf check) const\n{\n    if (slice.key != (pc >> 8)) return miss;\n    const auto rva = static_cast<uint32_t>(pc - slice.base);\n    for (uint32_t i = 0; i < slice.count; i += 8) {\n        const auto group = slice.first + i / 8;\n        const auto mask = check(leaves[group], rva);\n        if (mask) {\n            // A single bit can match in the disjoint runs.\n#ifdef _MSC_VER\n            unsigned long lane;\n            _BitScanForward(&lane, mask);\n#else\n            const auto lane = __builtin_ctz(mask);\n#endif\n            return owners[group][lane];\n        }\n    }\n    return miss;\n}"
+        },
+        {
+          "title": "4. Live hooks index function starts in .pdata",
+          "meta": "src/PhTelemetry/WinHookPdata.c @ 4f8e0bb5 · lines 519–538",
+          "source_url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPdata.c#L519-L538",
+          "start_line": 519,
+          "note_html": "<p>The agent uses <code>XorShiftMultiplyRX</code> bucket pilots for function-start RVAs. On a miss, it searches for the preceding start and checks the exclusive end. The record size is eight bytes for Arm64 and twelve for x64.</p>",
+          "code": "const void *\nPhLookupPdata(\n    _In_ PCPH_PDATA_INDEX Index,\n    _In_ uint32_t Rva\n    )\n{\n    uint32_t Ordinal;\n\n    if (Rva >= Index->Size) {\n        return NULL;\n    }\n    Ordinal = PhLookupPilot(&Index->Starts, Rva);\n    if (Ordinal == UINT32_MAX) {\n        Ordinal = PhPredecessor(Index, Rva);\n        if (Ordinal == UINT32_MAX || Rva >= Index->Ends[Ordinal]) {\n            return NULL;\n        }\n    }\n    return Index->Records + Ordinal * (Index->Arm64 ? 8 : 12);\n}"
         }
       ]
     }

@@ -17,7 +17,7 @@ from perfecthash.docs.build_research_catalog import (
     build_research_search_entries,
     render_research_markdown_for_llms,
 )
-from perfecthash.docs.fleet import gpu_receipts, sota_receipts
+from perfecthash.docs.fleet import FORBIDDEN_CATALOG_TERMS, gpu_receipts, sota_receipts
 from perfecthash.docs.stage_research_assets import (
     EXHIBITS_MANIFEST_PATH,
     SHA256_RE,
@@ -36,6 +36,34 @@ RESEARCH_DIR = GUIDE_DIR / "research"
 HAS_REPO_TREE = RESEARCH_DIR.is_dir()
 
 
+def test_research_public_names() -> None:
+    for allowed in (
+        "ph bolt",
+        "DGX Spark",
+        "RTX Spark N1X",
+        "MacBook Air",
+        "Apache Spark",
+        "air-gapped",
+        "Intel Tiger Lake",
+    ):
+        assert not FORBIDDEN_CATALOG_TERMS.search(allowed)
+    for private in (
+        "nv1",
+        "nv4",
+        "bolt",
+        "volt",
+        "viper",
+        "tornado",
+        "spark",
+        "dgx",
+        "leopard",
+        "air",
+        "tiger",
+    ):
+        assert FORBIDDEN_CATALOG_TERMS.search(private)
+        assert FORBIDDEN_PUBLIC_TERMS.search(f"ssh {private}")
+
+
 @pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
 def test_research_catalog_parity_and_lineage_integrity() -> None:
     catalog = build_catalog()
@@ -51,11 +79,36 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     assert json.loads(js_payload) == catalog
 
     papers = catalog["papers"]
-    assert len(papers) >= 75
-    assert len(catalog["chronology"]) >= 45
+    assert len(papers) == 107
+    assert len(catalog["chronology"]) == 52
     assert len(catalog["foundations"]) == 6
     assert len(catalog["novel_categories"]) == 2
-    assert len(catalog["novel"]) == 15
+    assert Counter(c["category_id"] for c in catalog["novel"]) == {
+        "algorithmic": 6,
+        "engineering": 9,
+    }
+    novel = {c["id"]: c for c in catalog["novel"]}
+    assert len(novel) == 15
+    assert "odd-seeds-and-c2-sieve" not in novel
+    assert "c2" in novel["equal-sum-xsmrx"]["solution_html"]
+    algebra = novel["mersenne31-rot31-twoeq64"]
+    assert {
+        (c.get("paper_id"), c.get("page")) for c in algebra["closest_prior_citations"]
+    } >= {
+        ("chm97", 125),
+        ("hm93", 8),
+        ("dp08", 13),
+        ("dw19block", 4),
+        ("psw96", 3),
+        ("eg07", 8),
+    }
+    for card in novel.values():
+        for link in card["source_links"]:
+            match = re.fullmatch(
+                r"https://github\.com/tpn/perfecthash/blob/[0-9a-f]{40}/([^#]+)(?:#.*)?",
+                link["url"],
+            )
+            assert match and (REPO_ROOT / match[1]).is_file(), link
     assert len(catalog["boundaries"]) == 7
     assert len(catalog["tooltips"]) >= 88
     assert len(catalog["sota_matrix"]) >= 40
@@ -69,13 +122,33 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     }
 
     # Verify OpenAlex citation metadata and single-cell SOTA benchmark structure
-    for item in catalog["chronology"]:
-        cinfo = item["citation_info"]
-        assert cinfo["kind"] in {"openalex", "codebase"}
-        if cinfo["kind"] == "openalex":
-            assert isinstance(cinfo["cited_by_count"], int)
-            assert cinfo["cited_by_count"] >= 0
-            assert cinfo["openalex_id"].startswith("W")
+    citations = {i["id"]: i["citation_info"] for i in catalog["chronology"]}
+    assert Counter(c["kind"] for c in citations.values()) == {
+        "group": 26,
+        "openalex": 24,
+        "versioned": 2,
+    }
+    for info in citations.values():
+        if info["kind"] in {"group", "versioned"}:
+            assert info["cited_by_count"] is None and info["openalex_id"] is None
+            assert info["display_label"] and info["works"]
+            assert [w["bibtex_key"] for w in info["works"]] == info["work_keys"]
+        for work in info.get("works", [info]):
+            assert work["title"]
+            if work["kind"] == "openalex":
+                assert isinstance(work["cited_by_count"], int)
+                assert work["cited_by_count"] >= 0
+                assert re.fullmatch(r"W[0-9]+", work["openalex_id"])
+            else:
+                assert work["cited_by_count"] is None and work["openalex_id"] is None
+    assert {
+        w["bibtex_key"]: w["cited_by_count"] for w in citations["gpu_jit_2026"]["works"]
+    } == {
+        "mccoy2026warpspeed": 3,
+        "dortmann2026cuckoogpu": 3,
+        "tpde26": 5,
+        "perfecthash_code": None,
+    }
 
     for cat in catalog["sota_explorer"]["categories"]:
         assert cat["systems"]
@@ -102,7 +175,7 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     # Verify Novel view prose stays broken into digestible Foundations-sized paragraphs
     for nov in catalog["novel"]:
         for field in ("problem_html", "hurts_html", "solution_html"):
-            paragraphs = re.findall(r"<p[^>]*>(.*?)</p>", nov[field], flags=re.S)
+            paragraphs = re.findall(r"<p\b[^>]*>(.*?)</p>", nov[field], flags=re.S)
             assert paragraphs, f"{nov['id']}.{field} missing <p> blocks"
             for para_html in paragraphs:
                 plain = html.unescape(re.sub(r"<[^>]+>", "", para_html)).strip()
@@ -119,7 +192,19 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     assert "### Four Distinct Lookup Tasks Primer" in llm_md
     assert "### Cross-Hardware Apples-to-Apples SOTA Benchmark Explorer" in llm_md
     assert "## Section 3: Novel Contributions in PerfectHash" in llm_md
-    assert "0.043 ns/key SIMD Hash Co-Design" in llm_md
+    assert "SIMD hash co-design" in llm_md
+    assert "No Known Prior Art" not in llm_md
+    assert "2011 reprint" in llm_md and "2026 merged journal record" in llm_md
+    assert (
+        "Cuckoo Hashing (2001) · 326 OpenAlex citations · "
+        "https://doi.org/10.1007/3-540-44676-1_10"
+    ) in llm_md
+    assert (
+        "Cuckoo Hashing (2004) · 1315 OpenAlex citations · "
+        "https://doi.org/10.1016/j.jalgor.2003.12.002"
+    ) in llm_md
+    assert "Theorem 11, eq. (7), p. 13" in llm_md
+    assert "RtlLookupFunctionEntry" in llm_md
     assert "## Section 4: Engineering Boundaries & Where Current SOTA Wins" in llm_md
     assert FORBIDDEN_PUBLIC_TERMS.search(llm_md) is None
     assert "\u2014" not in llm_md

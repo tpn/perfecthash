@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pdfs_repository": "tpn/pdfs",
-  "pdfs_commit": "b2cfe13ae301bb7ce14ff65edccc73cb2e513675",
+  "pdfs_commit": "5b5b20a8d94c82d71b59759c8a7de0c40e87d207",
   "pdfjs": {
     "version": "6.4.299",
     "url": "https://github.com/mozilla/pdf.js/releases/download/v6.4.299/pdfjs-6.4.299-dist.zip",
@@ -483,11 +483,11 @@
     },
     "pachash23": {
       "id": "pachash23",
-      "year": 2023,
-      "pdfs_repo_path": "Perfect Hashing/2023 - PaCHash - Packed and Compressed Hash Tables (2208.07560).pdf",
-      "sha256": "a523cc50bc9fa82a7d56e896002fd11343ce0629b210dbd1c3a9fba1f9bcd624",
-      "bytes": 458144,
-      "pages": 39
+      "pdfs_repo_path": "Perfect Hashing/2023 - PaCHash - Packed and Compressed Hash Tables (2205.04745).pdf",
+      "sha256": "42170432c0a6170c362af2e8ba1b5d8436cc410ec6140ba0f0f1e2698191b315",
+      "bytes": 976959,
+      "pages": 23,
+      "year": 2023
     },
     "bght23": {
       "id": "bght23",
@@ -648,6 +648,222 @@
       "sha256": "ec549d29668568d94277c1b42dabcdef155bfd8be0722b86468856d3f0aa6dbe",
       "bytes": 422166,
       "pages": 13
+    },
+    "dp08": {
+      "id": "dp08",
+      "pdfs_repo_path": "Perfect Hashing/2008 - Succinct Data Structures for Retrieval and Approximate Membership (0803.3693).pdf",
+      "sha256": "37b0131d8deb1685856e7b9a72599a6bc260734373f1c27bfe006fc8f34214ef",
+      "bytes": 286750,
+      "pages": 19,
+      "year": 2008
+    },
+    "porat09": {
+      "id": "porat09",
+      "pdfs_repo_path": "Perfect Hashing/2009 - An Optimal Bloom Filter Replacement Based on Matrix Solving (0804.1845).pdf",
+      "sha256": "34534b1f854bd34eb27d91d284e04e2ac36aa28d2eb3603500b2376b681f2630",
+      "bytes": 143181,
+      "pages": 13,
+      "year": 2009
+    },
+    "dw19": {
+      "id": "dw19",
+      "pdfs_repo_path": "Perfect Hashing/2019 - Dense Peelable Random Uniform Hypergraphs (1907.04749).pdf",
+      "sha256": "fef05490cfa2b0c99a6e5cebade168fa2a3a282f379acfac4d03f674d120143d",
+      "bytes": 716280,
+      "pages": 16,
+      "year": 2019
+    },
+    "psw96": {
+      "id": "psw96",
+      "pdfs_repo_path": "Perfect Hashing/1996 - Sudden Emergence of a Giant k-Core in a Random Graph (psw96).pdf",
+      "sha256": "e373011fe3c65b1be9a0524cd1b90225d213f42f0e12430e1c069d3e901e2165",
+      "bytes": 323996,
+      "pages": 36,
+      "year": 1996
+    },
+    "kutzelnigg06": {
+      "id": "kutzelnigg06",
+      "pdfs_repo_path": "Perfect Hashing/2006 - Bipartite Random Graphs and Cuckoo Hashing (dmtcs.3486).pdf",
+      "sha256": "298bcca5ddd26d4dd5a93d8e59bc0ee9b7b8172dee24e9973f7b574b5c48148b",
+      "bytes": 143771,
+      "pages": 4,
+      "year": 2006
+    },
+    "eg07": {
+      "id": "eg07",
+      "pdfs_repo_path": "Perfect Hashing/2007 - Straggler Identification in Round-Trip Data Streams via Newton’s Identities and Invertible Bloom Filters (0704.3313).pdf",
+      "sha256": "952b1b11822661a434e555084585c9114bacaa2edbbe546839945acf74b54056",
+      "bytes": 948319,
+      "pages": 18,
+      "year": 2007
+    },
+    "jt16": {
+      "id": "jt16",
+      "pdfs_repo_path": "Perfect Hashing/2016 - A Randomized Concurrent Algorithm for Disjoint Set Union (1612.01514).pdf",
+      "sha256": "f6b110e26168613f53759b12977b007626e5acb343870d6e1bf9928fdfeb7f4b",
+      "bytes": 325537,
+      "pages": 18,
+      "year": 2016
+    },
+    "connectit21": {
+      "id": "connectit21",
+      "pdfs_repo_path": "Perfect Hashing/2021 - ConnectIt - A Framework for Static and Incremental Parallel Graph Connectivity Algorithms (2008.03909).pdf",
+      "sha256": "ea77fc46ff46c7a31b6c7dd55b6f7e5da7a9599a41fb1f4fac0f61cc2c33737f",
+      "bytes": 2023432,
+      "pages": 37,
+      "year": 2021
+    },
+    "ahle20": {
+      "id": "ahle20",
+      "pdfs_repo_path": "Perfect Hashing/2020 - The Power of Hashing with Mersenne Primes (2008.08654).pdf",
+      "sha256": "528230cdc2762ad5f1f9399754a6b0f8fce3e553e31841ffad1cb06c2f6a5c7c",
+      "bytes": 317140,
+      "pages": 25,
+      "year": 2020
+    },
+    "lipp20": {
+      "id": "lipp20",
+      "pdfs_repo_path": "Perfect Hashing/2020 - Take A Way - Exploring the Security Implications of AMD’s Cache Way Predictors (takeaway).pdf",
+      "sha256": "bdc2ca9f2486fc7388a5dd5b2452f6e702ef1599810a9958b96430de85af8403",
+      "bytes": 728397,
+      "pages": 13,
+      "year": 2020
+    },
+    "no05": {
+      "id": "no05",
+      "pdfs_repo_path": "Perfect Hashing/2005 - Proof-producing Congruence Closure (rta05).pdf",
+      "sha256": "a6fbfb544606d354b3c1c400fee6715d3269011d924df08492a7ed2da5eac16b",
+      "bytes": 228205,
+      "pages": 16,
+      "year": 2005
+    },
+    "dw19block": {
+      "id": "dw19block",
+      "pdfs_repo_path": "Perfect Hashing/2019 - Constant-Time Retrieval with O(log m) Extra Bits (LIPIcs.STACS.2019.24).pdf",
+      "sha256": "7061b84dee4582c4db5d8c06c5abeb49875b26c6cf697eb6ffbacddb616fbb3f",
+      "bytes": 706994,
+      "pages": 16,
+      "year": 2019
+    },
+    "no03": {
+      "id": "no03",
+      "pdfs_repo_path": "Perfect Hashing/2003 - Congruence Closure with Integer Offsets (lpar03).pdf",
+      "sha256": "31439276d96494f7468e7d94ce5383306d2d6b09ffb089bd45f4921a56898b71",
+      "bytes": 141947,
+      "pages": 13,
+      "year": 2003
+    },
+    "tarjan79": {
+      "id": "tarjan79",
+      "pdfs_repo_path": "Perfect Hashing/1979 - Applications of Path Compression on Balanced Trees (tarjan79).pdf",
+      "sha256": "2e1b6a61785f327bae16ac67a01a46506f487c42df789bcfa5a1ff96a794e05b",
+      "bytes": 1584197,
+      "pages": 26,
+      "year": 1979
+    },
+    "othello": {
+      "id": "othello",
+      "pdfs_repo_path": "Perfect Hashing/2018 - Memory-Efficient and Ultra-Fast Network Lookup and Forwarding Using Othello Hashing (1608.05699).pdf",
+      "sha256": "25f5b0bccb83499fac9f4f6cad200a7dc8913bdadab90295378a9c321d256b2d",
+      "bytes": 4694703,
+      "pages": 14,
+      "year": 2018
+    },
+    "schellbach09": {
+      "id": "schellbach09",
+      "pdfs_repo_path": "Perfect Hashing/2009 - On Risks of Using a High Performance Hashing Scheme with Common Universal Classes (schellbach09).pdf",
+      "sha256": "c06404519d1eed8180287b4fae86c5f84395c8cdd2fa08d24744b65671cb7116",
+      "bytes": 888532,
+      "pages": 81,
+      "year": 2009
+    },
+    "patrascu12": {
+      "id": "patrascu12",
+      "pdfs_repo_path": "Perfect Hashing/2012 - The Power of Simple Tabulation Hashing (1011.5200).pdf",
+      "sha256": "22cdc81d93679b1e873bdec963f79d9103f2662e8327da3b93bafe0ab5289cbb",
+      "bytes": 648907,
+      "pages": 48,
+      "year": 2012
+    },
+    "blelloch2012": {
+      "id": "blelloch2012",
+      "pdfs_repo_path": "Internally Deterministic Parallel Algorithms Can Be Fast - 2012 (BFGS12).pdf",
+      "sha256": "64e6a0dafec7593150d6c1c688a4e066640b51d180738a60cf0be65422d3f126",
+      "bytes": 277196,
+      "pages": 12,
+      "year": 2012
+    },
+    "bos11": {
+      "id": "bos11",
+      "pdfs_repo_path": "Efficient Hashing using the AES Instruction Set - 2011 (69170507).pdf",
+      "sha256": "255a21f805a320a0b7a00abdec4fb73ba49183e3a83e6b1c46f5bb696067585c",
+      "bytes": 339621,
+      "pages": 16,
+      "year": 2011
+    },
+    "detours99": {
+      "id": "detours99",
+      "pdfs_repo_path": "Detours - Binary Interception of Win32 Functions - 1999 (huntusenixnt99).pdf",
+      "sha256": "bd224cbecf767843b8153b6df22b6fa1e3c9a7e90161106436158e7aa019e82c",
+      "bytes": 100045,
+      "pages": 9,
+      "year": 1999
+    },
+    "gueron10": {
+      "id": "gueron10",
+      "pdfs_repo_path": "Intel Advanced Encryption Standard (AES) New Instructions Set - White Paper - Rev 3.0, May 2010 (323641-001).pdf",
+      "sha256": "e5d654b9c214c3ea7f9a9d6ac5d96f85edb97560f57fb9f7daa2d5532b2025e2",
+      "bytes": 330553,
+      "pages": 81,
+      "year": 2010
+    },
+    "hermann2023": {
+      "id": "hermann2023",
+      "pdfs_repo_path": "Perfect Hashing/2023 - Accelerating Minimal Perfect Hash Function Construction Using GPU Parallelization (KIT-1000164413).pdf",
+      "sha256": "653ab708360726f0b8346946513df80ba194b5812a66e0adfa3328ef31819df8",
+      "bytes": 992314,
+      "pages": 86,
+      "year": 2023
+    },
+    "llvm04": {
+      "id": "llvm04",
+      "pdfs_repo_path": "LLVM - A Compilation Framework for Lifelong Program Analysis and Transformation - 2004 (2004-01-30-CGO-LLVM).pdf",
+      "sha256": "0352543b42fca1c88c3a74b3223a9da68f686435a64d3321450bda4655e4965c",
+      "bytes": 206829,
+      "pages": 12,
+      "year": 2004
+    },
+    "mcnellis18": {
+      "id": "mcnellis18",
+      "pdfs_repo_path": "2018 CppCon Unwinding the Stack - Exploring how C++ Exceptions work on Windows - James McNellis.pdf",
+      "sha256": "e7ba3e3b338e5b68e374309e8c595fbe5de680445a0513f948f7a574ca0de0ca",
+      "bytes": 1164143,
+      "pages": 190,
+      "year": 2018
+    },
+    "singh22": {
+      "id": "singh22",
+      "pdfs_repo_path": "Perfect Hashing/2022 - An Efficient Parallel Implementation of a Perfect Hashing Method for Hypergraphs (singhUcar-GrAPL2022).pdf",
+      "sha256": "b9ca7a79a385c07c81a60234449db42d2fe2017d8c8635cd261a9ad8ab3e228a",
+      "bytes": 1520071,
+      "pages": 11,
+      "year": 2022
+    },
+    "stadium2015": {
+      "id": "stadium2015",
+      "pdfs_repo_path": "Perfect Hashing/2015 - Stadium Hashing - Scalable and Flexible Hashing on GPUs (stash).pdf",
+      "sha256": "9e238b998f919b7ea7bddd60f46dc7d50f396d2357e7ab9c48b2a927aee32f04",
+      "bytes": 630884,
+      "pages": 12,
+      "year": 2015
+    },
+    "tarjan72": {
+      "id": "tarjan72",
+      "pdfs_repo_path": "Depth-First Search and Linear Graph Algorithms - Tarjan (1972).pdf",
+      "sha256": "805ecefd154b5958fc14d468810a545f5395516a23a69a48b177cc7d1a8c0267",
+      "bytes": 1529323,
+      "pages": 15,
+      "year": 1972
     }
   }
 }

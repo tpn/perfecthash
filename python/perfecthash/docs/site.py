@@ -214,7 +214,9 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
     chapters = _chapters()
 
     plat_cnt = 21
-    gpu_cnt = 12
+    gpu_cnt = 15
+    usecase_cnt = 15
+    paper_cnt = len(load_papers_manifest()["papers"])
     bench_json = GUIDE_DIR / "benchmarks" / "data.json"
     if not bench_json.is_file():
         from . import build_benchmarks_data
@@ -227,6 +229,7 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             if isinstance(meta, dict):
                 plat_cnt = int(meta.get("platform_count") or plat_cnt)
                 gpu_cnt = int(meta.get("gpu_count") or gpu_cnt)
+                usecase_cnt = int(meta.get("usecase_count") or usecase_cnt)
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
 
@@ -318,7 +321,7 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         ),
         (
             "- 1960-2026 perfect hashing & fast hash function literature, "
-            "80 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code "
+            f"{paper_cnt} primary PDFs, OpenAlex citation lineage, CMPH/nbperf code "
             "autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash "
             "contributions, and candid SOTA engineering boundaries: "
             f"[Research, Lineage & Novel Contributions]({base}/research/)"
@@ -328,7 +331,7 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "SIMD/HashKeys scaling, multi-core & multi-GPU solving, "
             f"{gpu_cnt}-GPU CUDA CompactPilot vs. cuco::static_map crossovers, "
             "head-to-head SOTA matrices, candid engineering boundaries, and "
-            "14 real-world examples/ competitor matchups: "
+            f"{usecase_cnt} workload comparisons including Windows unwind lookup. "
             f"[Benchmarks & SOTA Performance Explorer]({base}/benchmarks/)"
         ),
         (

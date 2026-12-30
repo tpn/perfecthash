@@ -951,7 +951,8 @@
         return;
       }
       const params = new URLSearchParams(h);
-      const t = params.get("tab");
+      const tab = params.get("tab");
+      const t = tab === "use-cases" ? "usecases" : tab;
       if (t && TABS.some((x) => x.id === t)) state.tab = t;
       const cat = params.get("cat");
       if (cat && data.sota_explorer.categories.some((c) => c.id === cat)) state.sotaCategory = cat;
@@ -1901,7 +1902,7 @@
         <div class="phb-card">
           <h3 class="phb-card-title">Monotone Bank-1 · 1% hot keys</h3>
           <div class="phb-controls phb-fleet-controls">${sizeChoices("hotKeys", [1000000, 10000000])}</div>
-          <p class="phb-card-sub">Attempt 1 gives a hot vertex the free root in each eligible tree. Only measured sizes appear.</p>
+          <p class="phb-card-sub">The first attempt combines a monotone Bank-1 multiplier with hot-key pinning in eligible trees. The gain measures both changes together.</p>
           ${fleetGrid("hot", hot, [
             ["base", "Baseline", "Gp/s"], ["pin", "Pinned", "Gp/s"], ["speed", "Gain", "×"],
           ])}

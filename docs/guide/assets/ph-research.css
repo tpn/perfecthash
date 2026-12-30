@@ -950,6 +950,7 @@ html[data-bs-theme="dark"] .ph-toc-link.is-active {
  * ============================================================================ */
 
 .ph-lineage-graph-wrap {
+  container-type: inline-size;
   border: 1px solid var(--phr-border);
   border-radius: 12px;
   background: var(--phr-bg);
@@ -1074,6 +1075,21 @@ html[data-bs-theme="dark"] .ph-toc-link.is-active {
   flex-shrink: 0;
   align-items: center;
   gap: 0.36rem;
+}
+
+/* Keep the citation label visible beside the reader and on narrow screens.
+   Reserve space for two rows of actions so hover never moves the graph. */
+@container (max-width: 600px) {
+  .ph-lg-inspector {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: 8.5rem;
+    gap: 0.3rem;
+  }
+
+  .ph-lg-insp-actions {
+    flex-wrap: wrap;
+  }
 }
 
 .ph-lg-canvas {
@@ -1494,6 +1510,22 @@ html[data-bs-theme="dark"] .ph-year-badge {
   background: var(--phr-panel-alt);
 }
 
+.ph-cite-works[open] {
+  flex-basis: 100%;
+}
+
+.ph-cite-works summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.ph-cite-works ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  font-size: 0.83rem;
+  color: var(--phr-muted);
+}
+
 .ph-winner-chip {
   color: var(--phr-warn);
   border-color: rgba(245, 158, 11, 0.4);
@@ -1570,6 +1602,8 @@ html[data-bs-theme="dark"] .ph-novel-badge-eng {
 .ph-source-pill,
 .ph-repo-pill {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 0.25rem;
   font-size: 0.74rem;
@@ -1786,6 +1820,17 @@ html[data-bs-theme="dark"] .ph-entry-body a[data-source] {
 
 .ph-mini-table tr:last-child td {
   border-bottom: none;
+}
+
+@media (max-width: 650px) {
+  .ph-mini-table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  #quarto-document-content .ph-mini-table td > code {
+    white-space: nowrap;
+  }
 }
 
 .ph-applies-item span {

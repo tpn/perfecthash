@@ -31,18 +31,15 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         ),
     },
     "order-preserving": {
-        "eyebrow": "Lookup Contract C2 · Direct Caller-Prescribed IDs",
-        "title": "Order-Preserving / Prescribed-ID Perfect Hash",
+        "eyebrow": "Lookup Contract C2 · Input Ordinals",
+        "title": "Order-preserving perfect hash",
         "html": (
-            "<p>Most compact MPHFs assign each key an <em>arbitrary</em> slot"
-            " determined by the solver; if you want key <code>k</code> to return your"
-            " own row ID or enum value, you must pay an extra <code>32 bits/key</code>"
-            " and a dependent memory read into a side <code>Perm[slot]</code>"
-            " array.</p><p>An <strong>order-preserving</strong> construction (such as"
-            " <code>CHM92</code> and PerfectHash <code>Chm01</code>/<code>Chm02</code>)"
-            " solves directly for your target IDs inside the vertex table so"
-            " <code>(Assigned[v1] + Assigned[v2])</code> returns the exact prescribed"
-            " ID immediately, with no secondary <code>Perm[]</code> array.</p>"
+            "<p>Each member maps to its zero-based position in the build input."
+            " For sorted input, that position is its rank. Chm01 recovers it as"
+            " <code>(Assigned[v1] + Assigned[v2]) &amp; IndexMask</code> without a"
+            " permutation array.</p><p>Repeated values and sparse offsets still"
+            " need a separate array. A 32-bit payload adds 32 bits/key and a"
+            " dependent read indexed by the ordinal.</p>"
         ),
     },
     "mmphf": {
@@ -238,10 +235,11 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "title": "Peeling / Acyclicity Threshold (c = V / N)",
         "html": (
             "<p>Sharp vertex-to-key ratios discovered in random graph"
-            " theory:</p><ul><li><strong>Random 2-graphs (<code>CHM92</code>):</strong>"
+            " theory:</p><ul><li><strong>Equal-bank bipartite graphs (<code>CHM92"
+            "</code>):</strong>"
             " Must have <code>V &gt; 2.00N</code> to stay acyclic with constant"
-            " probability (at <code>V = 2.09N</code>, uniform random graphs succeed"
-            " ~31% of the time per draw: <code>&radic;(1 -"
+            " probability (at <code>V = 2.09N</code>, the limiting probability is"
+            " about 29%, given by <code>&radic;(1 -"
             " (2N/V)^2)</code>).</li><li><strong>Random 3-hypergraphs"
             " (<code>MWHC96</code>, <code>BDZ07</code>, <code>Xor"
             " Filter</code>):</strong> Peel with high probability above <code>V"
@@ -278,11 +276,10 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "html": (
             "<p>A 2-graph is 1-orientable if every connected component contains"
             " <strong>at most one cycle</strong> (trees plus unicyclic components)."
-            " While <code>CHM</code> requires 0 cycles (<code>V &gt; 2N</code>),"
-            " 2-choice cuckoo tables and <code>ShockHash</code> only require"
-            " 1-orientability (assigning each edge to one of its two endpoints), which"
-            " holds all the way down to <code>V &gt; 1.00N</code> until a component"
-            " acquires two cycles.</p>"
+            " The usual CHM solver accepts forests. Two-choice cuckoo hashing"
+            " and ShockHash can also assign each edge in a unicyclic component"
+            " to a distinct endpoint. Counting vertices alone cannot rule out"
+            " a component with two cycles.</p>"
         ),
     },
     "erdos-renyi": {
@@ -446,8 +443,9 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
             " the same sum and do not wrap across a bucket boundary, a single-multiply"
             " leg maps them to bins with identical bucket sums. Four keys can collide"
             " in opposite pairs across Bank 1 and Bank 2, forming a 4-edge loop"
-            " (<code>K_{2,2}</code>) on 87% to 97% of random draws at tight"
-            " <code>2.10N</code> sizing unless upper bits are folded down first.</p>"
+            " (<code>K_{2,2}</code>). The rate depends on the key set and bank"
+            " sizes. A right-xorshift before the multiply can reduce the number"
+            " of these cycles on structured addresses.</p>"
         ),
     },
     "cross-ring-mixing": {
@@ -856,14 +854,11 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "eyebrow": "Silicon Microarchitecture · AMD Zen 4 / Zen 5 L1d",
         "title": "Linear-Address L1d Way Predictor (uTag)",
         "html": (
-            "<p>To save power and hit 4-cycle L1d load latency, processors like AMD Zen"
-            " 4 fold virtual address bits <code>VA[19:12] ^ (VA[24:20] &lt;&lt;"
-            " 3)</code> into an 8-bit micro-tag (<code>uTag</code>) that allows only"
-            " <strong>one</strong> L1d line per <code>(set, uTag)</code> pair. Two"
-            " page-aligned banks separated by exact <code>uTag</code> strides evict"
-            " each other on 100% of accesses (<code>4 -> 25 cycles/load</code>) even"
-            " when 6 of 8 cache ways sit empty; skewing Bank 2 by <code>+33</code>"
-            " cache lines eliminates this collision completely at zero ALU cost.</p>"
+            "<p>Some AMD processors use a short virtual-address tag to predict a"
+            " cache way. Addresses that share both set and tag may contend. Moving"
+            " a"
+            " bank changes the alignment, but timing alone cannot identify the"
+            " predictor as the cause.</p>"
         ),
     },
     "dtlb-reach": {
@@ -1079,11 +1074,10 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "eyebrow": "GPU Runtime Compilation Latency",
         "title": "CUDA NVRTC vs. Direct PTX / Precompiled Descriptor",
         "html": (
-            "<p>Invoking NVIDIA's full C++-to-PTX runtime compiler (<code>NVRTC</code>)"
-            " takes ~30 to 90 ms per table. Emitting minimal <code>PTX</code> text"
-            " directly from C (<code>RawDog PTX</code>, ~0.12 ms warm driver-cache"
-            " load) or passing a 192-byte POD table descriptor to precompiled"
-            " shape-specialized kernels eliminates the C++ frontend tax completely.</p>"
+            "<p>NVRTC compiles CUDA C++. RawDog emits PTX directly, leaving the"
+            " driver to generate machine code. A cache hit measures reuse of a"
+            " previous compilation. An offline cubin already contains machine"
+            " code.</p>"
         ),
     },
     "device-view": {
@@ -1135,15 +1129,11 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "eyebrow": "External Bibliometric Metric · OpenAlex Snapshot",
         "title": "Tracked Academic Citation Count (OpenAlex)",
         "html": (
-            "<p>Total incoming academic citations tracked by <a"
-            ' href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>'
-            " (snapshot December 2026) for the milestone's canonical published DOI or"
-            " journal edition.</p><p>We never self-estimate citation counts. Pure"
-            " open-source software milestones without a standalone academic paper (such"
-            " as Bob Jenkins' <code>lookup3</code>, NetBSD <code>nbperf</code>, and"
-            " <code>MurmurHash3</code>) are explicitly labeled <code>Codebase</code>"
-            " and sized by their in-corpus lineage connections when citation sizing is"
-            " selected.</p>"
+            "<p>Each OpenAlex count belongs to one indexed work at the snapshot"
+            " date. Groups list sources separately. Edition labels identify"
+            " reprints"
+            " and merged journal records. An absent count is unknown. Codebase"
+            " labels identify software.</p>"
         ),
     },
     "col-system": {
@@ -1230,6 +1220,84 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
             "<p>Percentage of absent keys reported as present. The twelve new"
             " platforms checked 100,000 disjoint negatives outside the member"
             " timing loop. The original series lists rates in its notes.</p>"
+        ),
+    },
+    "mersenne-31-rot31": {
+        "eyebrow": "Algebraic Family · Affine Two-Graph Over 2^31 - 1",
+        "title": "Rot31 (Rotation Hashing Modulo a Mersenne Prime)",
+        "html": (
+            "<p>An order-preserving perfect hash that stores one 31-bit residue per"
+            " vertex and computes modulo the Mersenne prime <code>P = 2^31 -"
+            " 1</code>. A circular 31-bit left rotation by <code>K</code> multiplies"
+            " a residue by <code>2^K</code> modulo <code>P</code>, so a lookup is"
+            " <code>Rot31(Table[v1], K) - Table[v2]</code> with <code>K</code> in"
+            " <code>[1, 30]</code> chosen by the key.</p><p>Paths compose to affine"
+            " maps. A cycle whose net rotation is not a multiple of 31 has one"
+            " solution and fixes its component's value, where an additive two-graph"
+            " would reject the seed. A cycle with zero net rotation is redundant or"
+            " a contradiction. Space is the same <code>2.10</code> cells per key as"
+            " <code>Chm01</code>.</p>"
+        ),
+    },
+    "twoeq64-peeling": {
+        "eyebrow": "Algebraic Family · Two Unknowns per Bucket",
+        "title": "TwoEq64 and Power-Sum Peeling",
+        "html": (
+            "<p>An order-preserving perfect hash whose buckets each hold two"
+            " residues <code>(A, B)</code> in one 64-bit word. A key picks one"
+            " bucket per bank and a 16-bit slope <code>S</code>, and the lookup is"
+            " <code>(A1 + A2) + S * (B1 + B2)</code> modulo <code>2^31 - 1</code>. A"
+            " bucket can absorb two keys with different slopes, which brings space"
+            " to <code>44.8</code> or <code>40.0 bits/key</code>.</p><p>The builder"
+            " peels buckets of degree one and two. Each bucket keeps a count, a sum"
+            " and a sum of squares of its remaining key ordinals. Newton's identity"
+            " recovers both keys of a degree-two bucket from those sums, so no"
+            " adjacency list is stored. Two keys with equal slopes in one bucket can"
+            " fail a seed.</p>"
+        ),
+    },
+    "link64-wuf": {
+        "eyebrow": "GPU Solver · Peeling-Free Two-Graph Construction",
+        "title": "Link64 (Lock-Free Weighted Union-Find)",
+        "html": (
+            "<p>The default CUDA Chm02 solver uses a parent and potential difference"
+            " packed into one 64-bit word. A compare-and-swap links the larger root"
+            " under the smaller. Equal roots signal a cycle. On a direct two-bank"
+            " graph, the lower root is always in Bank A. Two stream-ordered passes"
+            " can therefore resolve A and then B.</p>"
+        ),
+    },
+    "green-context-vmm": {
+        "eyebrow": "GPU Topology · Die-Local Compute and Memory",
+        "title": "Green Contexts and Virtual Memory Management Placement",
+        "html": (
+            "<p>A CUDA green context confines work to a subset of multiprocessors."
+            " On supported devices, virtual memory management (VMM) can place"
+            " allocations in the same locality domain. The tested configuration used"
+            " 2 MiB granules. Splitting compute alone can leave memory traffic"
+            " crossing between dies.</p>"
+        ),
+    },
+    "l2-persist-window": {
+        "eyebrow": "GPU Cache Policy · Persisting L2 Lines",
+        "title": "Persisting L2 Access Window",
+        "html": (
+            "<p>A CUDA stream can give an address range priority for retention in"
+            " L2. Device limits cap the window and the reserved share. The"
+            " full-device helper also caps the window at half of L2 on multi-domain"
+            " GPUs. The CompactPilot <code>persist_keys</code> comparison combines"
+            " that policy with streaming key loads.</p>"
+        ),
+    },
+    "prewhitened-aes": {
+        "eyebrow": "CPU Hash · Cross-ISA Bit-Exact AES Rounds",
+        "title": "Pre-Whitened Hardware AES Hash",
+        "html": (
+            "<p>The CPU mixer XORs a 128-bit input with the first key, then performs"
+            " two AES rounds. x86 AESENC adds a key at the end of a round. Arm64"
+            " AESE adds it at the start. Placing the XOR accordingly makes the x86,"
+            " Arm64 and portable C implementations agree bit for bit. The mixer is"
+            " for static indexing.</p>"
         ),
     },
 }

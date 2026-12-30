@@ -3,13 +3,13 @@
 globalThis.PERFECTHASH_RESEARCH_DATA = {
   "schema_version": "2.0.0",
   "pdfs_repository": "tpn/pdfs",
-  "pdfs_commit": "b2cfe13ae301bb7ce14ff65edccc73cb2e513675",
-  "citation_snapshot_label": "OpenAlex · Dec 2026",
+  "pdfs_commit": "5b5b20a8d94c82d71b59759c8a7de0c40e87d207",
+  "citation_snapshot_label": "OpenAlex · 30 Dec 2026 UTC",
   "section_headers": {
     "chronology": {
       "eyebrow": "1960-2026 Literature, Forensic Code Audits & Citation Lineage",
       "title": "Chronological Progression of Perfect Hashing",
-      "subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>80 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>52 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition."
+      "subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>107 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>52 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition."
     },
     "foundations": {
       "eyebrow": "Prior-Art Foundations & Cross-Hardware Empirical Synthesis",
@@ -17,9 +17,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "subtitle_html": "How PerfectHash adapts six proven results from algorithms and systems research while stripping away integer divisions, byte-at-a-time loops, and multi-millisecond JIT passes. Start with the plain-English lookup task primer below, explore the heat-mapped cross-hardware SOTA benchmark table (also charted interactively alongside CPU/GPU fleets and <code>examples/</code> matchups in the <a href=\"../benchmarks/\">Benchmarks Hub</a>), and inspect the six core pillars underneath the engine."
     },
     "novel": {
-      "eyebrow": "First-Party Research & Microarchitectural Engineering (No Known Prior Art)",
+      "eyebrow": "First-party research and engineering alongside the closest prior art",
       "title": "Novel Contributions in PerfectHash",
-      "subtitle_html": "Across our survey through the <a href=\"papers/mphf_survey26.pdf#page=1\" data-source=\"1\" data-source-id=\"mphf_survey26\" data-page=\"1\" data-source-label=\"mphf_survey26 (p. 1) · 2026 ACM Computing Surveys MPHF synthesis\">2026 ACM Computing Surveys MPHF synthesis</a>, we separated the mechanisms PerfectHash <em>adapts</em> (credited in What We Build Upon) from <strong>15 first-party contributions</strong> with no identified prior art, organized into <strong>Algorithmic &amp; Mathematical Advancements</strong> versus <strong>Systems, Silicon &amp; Runtime Engineering</strong>."
+      "subtitle_html": "Our survey runs through the <a href=\"papers/mphf_survey26.pdf#page=1\" data-source=\"1\" data-source-id=\"mphf_survey26\" data-page=\"1\" data-source-label=\"mphf_survey26 (p. 1) · 2026 MPHF survey\">2026 MPHF survey</a>. What We Build Upon credits the techniques PerfectHash adapts. Each of the <strong>15 first-party contributions</strong> below identifies its closest precedents. The first six cover algorithms, proofs and measurements on structured keys. The other nine show how hardware and runtime constraints shaped the implementation and where those choices paid off."
     },
     "boundaries": {
       "eyebrow": "Candid Workload Fit & Alternative Recommendations",
@@ -27,7 +27,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "subtitle_html": "No static perfect hash dominates every workload. Backed by the same primary papers and December 2026 cross-hardware re-benchmarks, these seven boundary studies show every regime where existing SOTA structures (<code>SwissTable</code>, <code>cuco::static_map</code>, <code>PtrHash</code>, <code>PHastR</code>, <code>Consensus</code>, <code>Binary Fuse8</code>, or domain-specific tries and k-mer indexes) outperform PerfectHash."
     }
   },
-  "hero_subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>80 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>52 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition.",
+  "hero_subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>107 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>52 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition.",
   "quick_exhibits": [
     {
       "paper_id": "chm92",
@@ -637,10 +637,10 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     },
     "pachash23": {
       "id": "pachash23",
-      "year": 2023,
-      "sha256": "a523cc50bc9fa82a7d56e896002fd11343ce0629b210dbd1c3a9fba1f9bcd624",
-      "bytes": 458144,
-      "pages": 39
+      "sha256": "42170432c0a6170c362af2e8ba1b5d8436cc410ec6140ba0f0f1e2698191b315",
+      "bytes": 976959,
+      "pages": 23,
+      "year": 2023
     },
     "bght23": {
       "id": "bght23",
@@ -781,6 +781,195 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "sha256": "ec549d29668568d94277c1b42dabcdef155bfd8be0722b86468856d3f0aa6dbe",
       "bytes": 422166,
       "pages": 13
+    },
+    "dp08": {
+      "id": "dp08",
+      "sha256": "37b0131d8deb1685856e7b9a72599a6bc260734373f1c27bfe006fc8f34214ef",
+      "bytes": 286750,
+      "pages": 19,
+      "year": 2008
+    },
+    "porat09": {
+      "id": "porat09",
+      "sha256": "34534b1f854bd34eb27d91d284e04e2ac36aa28d2eb3603500b2376b681f2630",
+      "bytes": 143181,
+      "pages": 13,
+      "year": 2009
+    },
+    "dw19": {
+      "id": "dw19",
+      "sha256": "fef05490cfa2b0c99a6e5cebade168fa2a3a282f379acfac4d03f674d120143d",
+      "bytes": 716280,
+      "pages": 16,
+      "year": 2019
+    },
+    "psw96": {
+      "id": "psw96",
+      "sha256": "e373011fe3c65b1be9a0524cd1b90225d213f42f0e12430e1c069d3e901e2165",
+      "bytes": 323996,
+      "pages": 36,
+      "year": 1996
+    },
+    "kutzelnigg06": {
+      "id": "kutzelnigg06",
+      "sha256": "298bcca5ddd26d4dd5a93d8e59bc0ee9b7b8172dee24e9973f7b574b5c48148b",
+      "bytes": 143771,
+      "pages": 4,
+      "year": 2006
+    },
+    "eg07": {
+      "id": "eg07",
+      "sha256": "952b1b11822661a434e555084585c9114bacaa2edbbe546839945acf74b54056",
+      "bytes": 948319,
+      "pages": 18,
+      "year": 2007
+    },
+    "jt16": {
+      "id": "jt16",
+      "sha256": "f6b110e26168613f53759b12977b007626e5acb343870d6e1bf9928fdfeb7f4b",
+      "bytes": 325537,
+      "pages": 18,
+      "year": 2016
+    },
+    "connectit21": {
+      "id": "connectit21",
+      "sha256": "ea77fc46ff46c7a31b6c7dd55b6f7e5da7a9599a41fb1f4fac0f61cc2c33737f",
+      "bytes": 2023432,
+      "pages": 37,
+      "year": 2021
+    },
+    "ahle20": {
+      "id": "ahle20",
+      "sha256": "528230cdc2762ad5f1f9399754a6b0f8fce3e553e31841ffad1cb06c2f6a5c7c",
+      "bytes": 317140,
+      "pages": 25,
+      "year": 2020
+    },
+    "lipp20": {
+      "id": "lipp20",
+      "sha256": "bdc2ca9f2486fc7388a5dd5b2452f6e702ef1599810a9958b96430de85af8403",
+      "bytes": 728397,
+      "pages": 13,
+      "year": 2020
+    },
+    "no05": {
+      "id": "no05",
+      "sha256": "a6fbfb544606d354b3c1c400fee6715d3269011d924df08492a7ed2da5eac16b",
+      "bytes": 228205,
+      "pages": 16,
+      "year": 2005
+    },
+    "dw19block": {
+      "id": "dw19block",
+      "sha256": "7061b84dee4582c4db5d8c06c5abeb49875b26c6cf697eb6ffbacddb616fbb3f",
+      "bytes": 706994,
+      "pages": 16,
+      "year": 2019
+    },
+    "no03": {
+      "id": "no03",
+      "sha256": "31439276d96494f7468e7d94ce5383306d2d6b09ffb089bd45f4921a56898b71",
+      "bytes": 141947,
+      "pages": 13,
+      "year": 2003
+    },
+    "tarjan79": {
+      "id": "tarjan79",
+      "sha256": "2e1b6a61785f327bae16ac67a01a46506f487c42df789bcfa5a1ff96a794e05b",
+      "bytes": 1584197,
+      "pages": 26,
+      "year": 1979
+    },
+    "othello": {
+      "id": "othello",
+      "sha256": "25f5b0bccb83499fac9f4f6cad200a7dc8913bdadab90295378a9c321d256b2d",
+      "bytes": 4694703,
+      "pages": 14,
+      "year": 2018
+    },
+    "schellbach09": {
+      "id": "schellbach09",
+      "sha256": "c06404519d1eed8180287b4fae86c5f84395c8cdd2fa08d24744b65671cb7116",
+      "bytes": 888532,
+      "pages": 81,
+      "year": 2009
+    },
+    "patrascu12": {
+      "id": "patrascu12",
+      "sha256": "22cdc81d93679b1e873bdec963f79d9103f2662e8327da3b93bafe0ab5289cbb",
+      "bytes": 648907,
+      "pages": 48,
+      "year": 2012
+    },
+    "blelloch2012": {
+      "id": "blelloch2012",
+      "sha256": "64e6a0dafec7593150d6c1c688a4e066640b51d180738a60cf0be65422d3f126",
+      "bytes": 277196,
+      "pages": 12,
+      "year": 2012
+    },
+    "bos11": {
+      "id": "bos11",
+      "sha256": "255a21f805a320a0b7a00abdec4fb73ba49183e3a83e6b1c46f5bb696067585c",
+      "bytes": 339621,
+      "pages": 16,
+      "year": 2011
+    },
+    "detours99": {
+      "id": "detours99",
+      "sha256": "bd224cbecf767843b8153b6df22b6fa1e3c9a7e90161106436158e7aa019e82c",
+      "bytes": 100045,
+      "pages": 9,
+      "year": 1999
+    },
+    "gueron10": {
+      "id": "gueron10",
+      "sha256": "e5d654b9c214c3ea7f9a9d6ac5d96f85edb97560f57fb9f7daa2d5532b2025e2",
+      "bytes": 330553,
+      "pages": 81,
+      "year": 2010
+    },
+    "hermann2023": {
+      "id": "hermann2023",
+      "sha256": "653ab708360726f0b8346946513df80ba194b5812a66e0adfa3328ef31819df8",
+      "bytes": 992314,
+      "pages": 86,
+      "year": 2023
+    },
+    "llvm04": {
+      "id": "llvm04",
+      "sha256": "0352543b42fca1c88c3a74b3223a9da68f686435a64d3321450bda4655e4965c",
+      "bytes": 206829,
+      "pages": 12,
+      "year": 2004
+    },
+    "mcnellis18": {
+      "id": "mcnellis18",
+      "sha256": "e7ba3e3b338e5b68e374309e8c595fbe5de680445a0513f948f7a574ca0de0ca",
+      "bytes": 1164143,
+      "pages": 190,
+      "year": 2018
+    },
+    "singh22": {
+      "id": "singh22",
+      "sha256": "b9ca7a79a385c07c81a60234449db42d2fe2017d8c8635cd261a9ad8ab3e228a",
+      "bytes": 1520071,
+      "pages": 11,
+      "year": 2022
+    },
+    "stadium2015": {
+      "id": "stadium2015",
+      "sha256": "9e238b998f919b7ea7bddd60f46dc7d50f396d2357e7ab9c48b2a927aee32f04",
+      "bytes": 630884,
+      "pages": 12,
+      "year": 2015
+    },
+    "tarjan72": {
+      "id": "tarjan72",
+      "sha256": "805ecefd154b5958fc14d468810a545f5395516a23a69a48b177cc7d1a8c0267",
+      "bytes": 1529323,
+      "pages": 15,
+      "year": 1972
     }
   },
   "tooltips": {
@@ -795,9 +984,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "html": "<p>Maps <code>N</code> fixed keys into <code>M &ge; N</code> slots with zero collisions, allowing a small fraction of unused slots (load factor <code>N / M &lt; 1</code>) in exchange for faster construction or simpler lookup math.</p>"
     },
     "order-preserving": {
-      "eyebrow": "Lookup Contract C2 · Direct Caller-Prescribed IDs",
-      "title": "Order-Preserving / Prescribed-ID Perfect Hash",
-      "html": "<p>Most compact MPHFs assign each key an <em>arbitrary</em> slot determined by the solver; if you want key <code>k</code> to return your own row ID or enum value, you must pay an extra <code>32 bits/key</code> and a dependent memory read into a side <code>Perm[slot]</code> array.</p><p>An <strong>order-preserving</strong> construction (such as <code>CHM92</code> and PerfectHash <code>Chm01</code>/<code>Chm02</code>) solves directly for your target IDs inside the vertex table so <code>(Assigned[v1] + Assigned[v2])</code> returns the exact prescribed ID immediately, with no secondary <code>Perm[]</code> array.</p>"
+      "eyebrow": "Lookup Contract C2 · Input Ordinals",
+      "title": "Order-preserving perfect hash",
+      "html": "<p>Each member maps to its zero-based position in the build input. For sorted input, that position is its rank. Chm01 recovers it as <code>(Assigned[v1] + Assigned[v2]) &amp; IndexMask</code> without a permutation array.</p><p>Repeated values and sparse offsets still need a separate array. A 32-bit payload adds 32 bits/key and a dependent read indexed by the ordinal.</p>"
     },
     "mmphf": {
       "eyebrow": "Lookup Contract C2-Rank · Sorted Order",
@@ -872,7 +1061,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "peeling-threshold": {
       "eyebrow": "Random Graph Phase Transition",
       "title": "Peeling / Acyclicity Threshold (c = V / N)",
-      "html": "<p>Sharp vertex-to-key ratios discovered in random graph theory:</p><ul><li><strong>Random 2-graphs (<code>CHM92</code>):</strong> Must have <code>V &gt; 2.00N</code> to stay acyclic with constant probability (at <code>V = 2.09N</code>, uniform random graphs succeed ~31% of the time per draw: <code>&radic;(1 - (2N/V)^2)</code>).</li><li><strong>Random 3-hypergraphs (<code>MWHC96</code>, <code>BDZ07</code>, <code>Xor Filter</code>):</strong> Peel with high probability above <code>V &approx; 1.23N</code> (and down to <code>~1.125N</code> with segmented spatial coupling in <code>Binary Fuse8</code> filters).</li></ul>"
+      "html": "<p>Sharp vertex-to-key ratios discovered in random graph theory:</p><ul><li><strong>Equal-bank bipartite graphs (<code>CHM92</code>):</strong> Must have <code>V &gt; 2.00N</code> to stay acyclic with constant probability (at <code>V = 2.09N</code>, the limiting probability is about 29%, given by <code>&radic;(1 - (2N/V)^2)</code>).</li><li><strong>Random 3-hypergraphs (<code>MWHC96</code>, <code>BDZ07</code>, <code>Xor Filter</code>):</strong> Peel with high probability above <code>V &approx; 1.23N</code> (and down to <code>~1.125N</code> with segmented spatial coupling in <code>Binary Fuse8</code> filters).</li></ul>"
     },
     "cyclomatic-number": {
       "eyebrow": "Graph Metric · Excess Cycle Count",
@@ -887,7 +1076,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "orientability": {
       "eyebrow": "Cuckoo & ShockHash Threshold",
       "title": "1-Orientability (Pseudoforest)",
-      "html": "<p>A 2-graph is 1-orientable if every connected component contains <strong>at most one cycle</strong> (trees plus unicyclic components). While <code>CHM</code> requires 0 cycles (<code>V &gt; 2N</code>), 2-choice cuckoo tables and <code>ShockHash</code> only require 1-orientability (assigning each edge to one of its two endpoints), which holds all the way down to <code>V &gt; 1.00N</code> until a component acquires two cycles.</p>"
+      "html": "<p>A 2-graph is 1-orientable if every connected component contains <strong>at most one cycle</strong> (trees plus unicyclic components). The usual CHM solver accepts forests. Two-choice cuckoo hashing and ShockHash can also assign each edge in a unicyclic component to a distinct endpoint. Counting vertices alone cannot rule out a component with two cycles.</p>"
     },
     "erdos-renyi": {
       "eyebrow": "1960 Mathematical Foundation",
@@ -952,7 +1141,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "equal-sum-4cycle": {
       "eyebrow": "PerfectHash Algebraic Finding · Why 1-Mul Stalls",
       "title": "Equal-Sum 4-Cycles (K₂,₂)",
-      "html": "<p>Because modular multiplication distributes over addition (<code>s*k1 + s*k2 == s*k3 + s*k4 mod 2^32</code>), whenever two pairs of keys share the same sum and do not wrap across a bucket boundary, a single-multiply leg maps them to bins with identical bucket sums. Four keys can collide in opposite pairs across Bank 1 and Bank 2, forming a 4-edge loop (<code>K_{2,2}</code>) on 87% to 97% of random draws at tight <code>2.10N</code> sizing unless upper bits are folded down first.</p>"
+      "html": "<p>Because modular multiplication distributes over addition (<code>s*k1 + s*k2 == s*k3 + s*k4 mod 2^32</code>), whenever two pairs of keys share the same sum and do not wrap across a bucket boundary, a single-multiply leg maps them to bins with identical bucket sums. Four keys can collide in opposite pairs across Bank 1 and Bank 2, forming a 4-edge loop (<code>K_{2,2}</code>). The rate depends on the key set and bank sizes. A right-xorshift before the multiply can reduce the number of these cycles on structured addresses.</p>"
     },
     "cross-ring-mixing": {
       "eyebrow": "Hash Algebra · Breaking Two Linearities at Once",
@@ -1117,7 +1306,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "utag-way-predictor": {
       "eyebrow": "Silicon Microarchitecture · AMD Zen 4 / Zen 5 L1d",
       "title": "Linear-Address L1d Way Predictor (uTag)",
-      "html": "<p>To save power and hit 4-cycle L1d load latency, processors like AMD Zen 4 fold virtual address bits <code>VA[19:12] ^ (VA[24:20] &lt;&lt; 3)</code> into an 8-bit micro-tag (<code>uTag</code>) that allows only <strong>one</strong> L1d line per <code>(set, uTag)</code> pair. Two page-aligned banks separated by exact <code>uTag</code> strides evict each other on 100% of accesses (<code>4 -> 25 cycles/load</code>) even when 6 of 8 cache ways sit empty; skewing Bank 2 by <code>+33</code> cache lines eliminates this collision completely at zero ALU cost.</p>"
+      "html": "<p>Some AMD processors use a short virtual-address tag to predict a cache way. Addresses that share both set and tag may contend. Moving a bank changes the alignment, but timing alone cannot identify the predictor as the cause.</p>"
     },
     "dtlb-reach": {
       "eyebrow": "Virtual Memory Translation Bottleneck",
@@ -1212,7 +1401,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "nvrtc-vs-ptx": {
       "eyebrow": "GPU Runtime Compilation Latency",
       "title": "CUDA NVRTC vs. Direct PTX / Precompiled Descriptor",
-      "html": "<p>Invoking NVIDIA's full C++-to-PTX runtime compiler (<code>NVRTC</code>) takes ~30 to 90 ms per table. Emitting minimal <code>PTX</code> text directly from C (<code>RawDog PTX</code>, ~0.12 ms warm driver-cache load) or passing a 192-byte POD table descriptor to precompiled shape-specialized kernels eliminates the C++ frontend tax completely.</p>"
+      "html": "<p>NVRTC compiles CUDA C++. RawDog emits PTX directly, leaving the driver to generate machine code. A cache hit measures reuse of a previous compilation. An offline cubin already contains machine code.</p>"
     },
     "device-view": {
       "eyebrow": "Zero-Copy Header-Only GPU Handle",
@@ -1237,7 +1426,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "openalex-citations": {
       "eyebrow": "External Bibliometric Metric · OpenAlex Snapshot",
       "title": "Tracked Academic Citation Count (OpenAlex)",
-      "html": "<p>Total incoming academic citations tracked by <a href=\"https://openalex.org\" target=\"_blank\" rel=\"noopener\">OpenAlex</a> (snapshot December 2026) for the milestone's canonical published DOI or journal edition.</p><p>We never self-estimate citation counts. Pure open-source software milestones without a standalone academic paper (such as Bob Jenkins' <code>lookup3</code>, NetBSD <code>nbperf</code>, and <code>MurmurHash3</code>) are explicitly labeled <code>Codebase</code> and sized by their in-corpus lineage connections when citation sizing is selected.</p>"
+      "html": "<p>Each OpenAlex count belongs to one indexed work at the snapshot date. Groups list sources separately. Edition labels identify reprints and merged journal records. An absent count is unknown. Codebase labels identify software.</p>"
     },
     "col-system": {
       "eyebrow": "Column Guide · Evaluated Implementation",
@@ -1278,6 +1467,36 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "eyebrow": "Column Guide · Approximate Membership",
       "title": "Observed False Positives (%)",
       "html": "<p>Percentage of absent keys reported as present. The twelve new platforms checked 100,000 disjoint negatives outside the member timing loop. The original series lists rates in its notes.</p>"
+    },
+    "mersenne-31-rot31": {
+      "eyebrow": "Algebraic Family · Affine Two-Graph Over 2^31 - 1",
+      "title": "Rot31 (Rotation Hashing Modulo a Mersenne Prime)",
+      "html": "<p>An order-preserving perfect hash that stores one 31-bit residue per vertex and computes modulo the Mersenne prime <code>P = 2^31 - 1</code>. A circular 31-bit left rotation by <code>K</code> multiplies a residue by <code>2^K</code> modulo <code>P</code>, so a lookup is <code>Rot31(Table[v1], K) - Table[v2]</code> with <code>K</code> in <code>[1, 30]</code> chosen by the key.</p><p>Paths compose to affine maps. A cycle whose net rotation is not a multiple of 31 has one solution and fixes its component's value, where an additive two-graph would reject the seed. A cycle with zero net rotation is redundant or a contradiction. Space is the same <code>2.10</code> cells per key as <code>Chm01</code>.</p>"
+    },
+    "twoeq64-peeling": {
+      "eyebrow": "Algebraic Family · Two Unknowns per Bucket",
+      "title": "TwoEq64 and Power-Sum Peeling",
+      "html": "<p>An order-preserving perfect hash whose buckets each hold two residues <code>(A, B)</code> in one 64-bit word. A key picks one bucket per bank and a 16-bit slope <code>S</code>, and the lookup is <code>(A1 + A2) + S * (B1 + B2)</code> modulo <code>2^31 - 1</code>. A bucket can absorb two keys with different slopes, which brings space to <code>44.8</code> or <code>40.0 bits/key</code>.</p><p>The builder peels buckets of degree one and two. Each bucket keeps a count, a sum and a sum of squares of its remaining key ordinals. Newton's identity recovers both keys of a degree-two bucket from those sums, so no adjacency list is stored. Two keys with equal slopes in one bucket can fail a seed.</p>"
+    },
+    "link64-wuf": {
+      "eyebrow": "GPU Solver · Peeling-Free Two-Graph Construction",
+      "title": "Link64 (Lock-Free Weighted Union-Find)",
+      "html": "<p>The default CUDA Chm02 solver uses a parent and potential difference packed into one 64-bit word. A compare-and-swap links the larger root under the smaller. Equal roots signal a cycle. On a direct two-bank graph, the lower root is always in Bank A. Two stream-ordered passes can therefore resolve A and then B.</p>"
+    },
+    "green-context-vmm": {
+      "eyebrow": "GPU Topology · Die-Local Compute and Memory",
+      "title": "Green Contexts and Virtual Memory Management Placement",
+      "html": "<p>A CUDA green context confines work to a subset of multiprocessors. On supported devices, virtual memory management (VMM) can place allocations in the same locality domain. The tested configuration used 2 MiB granules. Splitting compute alone can leave memory traffic crossing between dies.</p>"
+    },
+    "l2-persist-window": {
+      "eyebrow": "GPU Cache Policy · Persisting L2 Lines",
+      "title": "Persisting L2 Access Window",
+      "html": "<p>A CUDA stream can give an address range priority for retention in L2. Device limits cap the window and the reserved share. The full-device helper also caps the window at half of L2 on multi-domain GPUs. The CompactPilot <code>persist_keys</code> comparison combines that policy with streaming key loads.</p>"
+    },
+    "prewhitened-aes": {
+      "eyebrow": "CPU Hash · Cross-ISA Bit-Exact AES Rounds",
+      "title": "Pre-Whitened Hardware AES Hash",
+      "html": "<p>The CPU mixer XORs a 128-bit input with the first key, then performs two AES rounds. x86 AESENC adds a key at the end of a round. Arm64 AESE adds it at the start. Placing the XOR accordingly makes the x86, Arm64 and portable C implementations agree bit for bit. The mixer is for static indexing.</p>"
     }
   },
   "sota_explorer": {
@@ -84671,9 +84890,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "id": "erdos60",
       "era": "era1",
       "year": 1960,
-      "short_label": "Erdos-Renyi Random Graphs",
+      "short_label": "Erdős–Rényi Random Graphs",
       "title": "On the Evolution of Random Graphs",
-      "authors": "Paul Erdos, Alfred Renyi",
+      "authors": "Pál Erdős, Alfréd Rényi",
       "venue": "Publications of the Mathematical Institute of the Hungarian Academy of Sciences, 1960",
       "topic": "graphs",
       "topic_label": "2-Graphs & Order-Preserving",
@@ -84683,37 +84902,63 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "erdos60",
-          "page": 5,
-          "label": "p. 5 · Tree Threshold (E < V/2)"
+          "page": 28,
+          "label": "Subcritical component structure (p. 28)"
         },
         {
           "paper_id": "erdos60",
-          "page": 20,
-          "label": "p. 20 · Cycle Emergence"
+          "page": 40,
+          "label": "Giant component (p. 40)"
+        },
+        {
+          "paper_id": "psw96",
+          "page": 3,
+          "label": "Pittel, Spencer and Wormald · k-core threshold (p. 3)"
         }
       ],
       "repos": [],
       "builds_upon": [],
       "perfecthash_links": [
         {
-          "label": "Chm01 & Chm02 2.09N Fixed Sizing",
+          "label": "Chm01 and Chm02 graph sizing",
           "href": "#foundation-order-preserving-2graphs",
           "jump_view": "foundations",
           "target_id": "order-preserving-2graphs"
         }
       ],
-      "summary_html": "<p>Thirty-two years before graph-based perfect hashing existed, Erdős and Rényi mapped out the exact <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"erdos-renyi\" aria-expanded=\"false\">phase transition</span> of random graphs as edges are added to <code>V</code> vertices. As long as edge count stays below <code>V / 2</code> (so vertex count <code>V &gt; 2N</code>), connected components are overwhelmingly small trees and the probability that the entire graph is completely <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"acyclic\" aria-expanded=\"false\">cycle-free</span> converges to a positive constant <code>&radic;(1 - (2N / V)^2)</code>.</p><p>Cross <code>V = 2N</code> from above and a cyclic giant <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"2-core\" aria-expanded=\"false\">2-core</span> crystallizes abruptly. Every 2-graph perfect hash algorithm from <code>CHM92</code> to PerfectHash <code>Chm01</code> lives directly inside that subcritical <code>V &approx; 2.09N</code> window.</p>",
+      "summary_html": "<p>Erdős and Rényi studied a simple graph with <code>N</code> distinct edges chosen uniformly among <code>V</code> vertices. At a fixed density below half an edge per vertex, each connected component is a tree or contains just one cycle with high probability. Above that <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"erdos-renyi\" aria-expanded=\"false\">threshold</span>, one component grows to contain a positive fraction of the vertices.</p><p>Even one cycle can block leaf peeling. The chance of a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"acyclic\" aria-expanded=\"false\">cycle-free</span> draw depends on how the edges are sampled. CHM later distinguished unrestricted, loop-free and bipartite draws. Pittel, Spencer and Wormald studied a different threshold, where repeated removal of vertices of degree below <code>k</code> leaves a large core for <code>k &ge; 3</code>.</p>",
       "built_upon_by": [
         "chm92",
         "cuckoo01"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W3142570770",
-        "cited_by_count": 488,
-        "doi": "https://doi.org/10.1515/9781400841356.38",
-        "note": "1960 Hungarian Acad. Sci. paper (Princeton Press DOI reprint; companion 1959 On Random Graphs I W4312512934 has 8,022 OpenAlex citations)",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "versioned",
+        "bibtex_key": "erdos60",
+        "title": "On the Evolution of Random Graphs",
+        "doi": null,
+        "openalex_id": null,
+        "cited_by_count": null,
+        "count_scope": "reprint",
+        "openalex_doi": "https://doi.org/10.1515/9781400841356.38",
+        "openalex_year": 2011,
+        "work_keys": [
+          "erdos60"
+        ],
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "erdos60",
+            "title": "On the Evolution of Random Graphs",
+            "doi": null,
+            "openalex_id": "W3142570770",
+            "cited_by_count": 489,
+            "count_scope": "reprint",
+            "openalex_doi": "https://doi.org/10.1515/9781400841356.38",
+            "openalex_year": 2011
+          }
+        ],
+        "display_label": "See edition",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84738,7 +84983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "repos": [],
       "builds_upon": [],
-      "summary_html": "<p>Introduced the original <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate membership filter</span>: instead of storing full keys to reject misses, set <code>k</code> hashed bit positions per key inside an <code>m</code>-bit array. Queries inspect those <code>k</code> bits with zero false negatives and false-positive rate <code>&epsilon;</code> using <code>~1.44 log2(1 / &epsilon;)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits/key</span>.</p><p>For static key sets, modern peeling-based filters (<code>Xor</code>, <code>Ribbon</code>, and <code>Binary Fuse8</code> filters) replace Bloom's <code>k</code> scattered bit probes with 3 word-aligned fingerprint XORs in 25% less memory.</p>",
+      "summary_html": "<p>A Bloom filter represents a set with a bit array. Inserting a key sets <code>k</code> bits. Any clear bit at query time rules out membership. If all are set, another key may still account for each bit. With an optimal number of hashes the filter needs about <code>1.44 log2(1 / &epsilon;)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits/key</span> for false-positive rate <code>&epsilon;</code>.</p><p>For static sets, Xor8 and Binary Fuse8 query three fingerprint locations. Ribbon uses a banded system. All three support <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate membership</span>.</p>",
       "built_upon_by": [
         "bloomier04",
         "iblt11",
@@ -84747,10 +84992,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2102201073",
-        "cited_by_count": 8905,
+        "bibtex_key": "bloom70",
+        "title": "Space/Time Trade-offs in Hash Coding with Allowable Errors",
         "doi": "https://doi.org/10.1145/362686.362692",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2123845384",
+        "cited_by_count": 8911,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/362686.362692",
+        "openalex_year": 1970,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84799,10 +85049,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2093386596",
-        "cited_by_count": 2783,
+        "bibtex_key": "carter79",
+        "title": "Universal Classes of Hash Functions",
         "doi": "https://doi.org/10.1016/0022-0000(79)90044-8",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2052207834",
+        "cited_by_count": 2785,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1016/0022-0000(79)90044-8",
+        "openalex_year": 1979,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84812,7 +85067,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year_display": "1980 - 1989",
       "short_label": "Cichelli Backtracking MPHF",
       "title": "Minimal Perfect Hash Functions Made Simple (& Early Backtracking Follow-Ups)",
-      "authors": "Richard J. Cichelli (with Sebesta & Taylor 1986; Sager / Fox 1985-1989)",
+      "authors": "Richard J. Cichelli, with follow-ups by Gary Haggard and Kevin Karplus, Nick Cercone and Max Krause",
       "venue": "Communications of the ACM 23(1), 1980",
       "topic": "buckets",
       "topic_label": "Bucket-Pilot & Cuckoo MPHFs",
@@ -84828,27 +85083,68 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "paper_id": "sebesta86",
           "page": 1,
-          "label": "Sebesta 1986 (p. 1)"
+          "label": "Haggard and Karplus · 1986 (p. 1)"
         },
         {
           "paper_id": "informal89",
           "page": 1,
-          "label": "Search Analysis 1989 (p. 1)"
+          "label": "Cercone and Krause · 1989 (p. 1)"
         }
       ],
       "repos": [],
       "builds_upon": [],
-      "summary_html": "<p>Cichelli popularized practical <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span> for compiler reserved words (like the 36 Pascal keywords) using a tiny formula: <code>h(w) = length(w) + g[first_char(w)] + g[last_char(w)]</code>, ordering words by character frequency and searching for small integer character weights <code>g[c]</code> via depth-first backtracking.</p><p><strong>The catch:</strong> Whenever two words share length, first character, and last character (or past ~50 to 60 words where backtracking blows up exponentially), Cichelli's search stalls completely.</p>",
+      "summary_html": "<p>Cichelli builds a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hash</span> for compiler keywords using <code>length(w) + g[first(w)] + g[last(w)]</code>. A backtracking search assigns small integers to the character weights. Two words of equal length with the same first and last characters always collide, whatever weights the search tries.</p>",
       "built_upon_by": [
         "gperf90",
         "fch90"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2076038910",
-        "cited_by_count": 150,
-        "doi": "https://doi.org/10.1145/358808.358813",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "cichelli80",
+          "haggard86",
+          "informal89"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "cichelli80",
+            "title": "Minimal Perfect Hash Functions Made Simple",
+            "doi": "https://doi.org/10.1145/358808.358813",
+            "openalex_id": "W2051922558",
+            "cited_by_count": 150,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/358808.358813",
+            "openalex_year": 1980
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "haggard86",
+            "title": "Finding Minimal Perfect Hash Functions",
+            "doi": "https://doi.org/10.1145/953055.5899",
+            "openalex_id": "W1975524459",
+            "cited_by_count": 10,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/953055.5899",
+            "openalex_year": 1986
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "informal89",
+            "title": "An Informal Analysis of Perfect Hash Function Search",
+            "doi": "https://doi.org/10.1016/0893-9659(89)90071-2",
+            "openalex_id": "W2055858121",
+            "cited_by_count": 0,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1016/0893-9659(89)90071-2",
+            "openalex_year": 1989
+          }
+        ],
+        "display_label": "3 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84887,10 +85183,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
+        "bibtex_key": "fks84",
+        "title": "Storing a Sparse Table with O(1) Worst Case Access Time",
+        "doi": "https://doi.org/10.1145/828.1884",
         "openalex_id": "W2165621523",
         "cited_by_count": 947,
-        "doi": "https://doi.org/10.1145/828.1884",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/828.1884",
+        "openalex_year": 1984,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84898,8 +85199,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "era": "era1",
       "year": 1987,
       "short_label": "Ebert Edge-Oriented Graphs",
-      "title": "A Versatile Graph Structure for Edge-Oriented Graph Algorithms",
-      "authors": "Jurgen Ebert",
+      "title": "A Versatile Data Structure for Edge-Oriented Graph Algorithms",
+      "authors": "Jürgen Ebert",
       "venue": "Communications of the ACM 30(6), 1987",
       "topic": "graphs",
       "topic_label": "2-Graphs & Order-Preserving",
@@ -84909,22 +85210,32 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "ebert87",
-          "page": 2,
-          "label": "p. 2 · Flat Array Forward/Reverse Star"
+          "page": 5,
+          "label": "Signed edge identifiers and incidence chains (p. 5)"
+        },
+        {
+          "paper_id": "tarjan72",
+          "page": 1,
+          "label": "Tarjan · depth-first search (p. 1)"
         }
       ],
       "repos": [],
       "builds_upon": [],
-      "summary_html": "<p>Standardized flat integer-indexed edge and incidence arrays (avoiding heap-allocated node pointers) for fast degree tracking and traversal in undirected graphs. Early <code>CHM92</code>, <code>CMPH</code>, <code>nbperf v1</code>, and PerfectHash <code>GraphImpl1</code>/<code>GraphImpl2</code> all started from flat array-indexed adjacency lists before packed <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xor-trick\" aria-expanded=\"false\">XOR-incidence</span> arrays eliminated the per-edge link arrays altogether.</p>",
+      "summary_html": "<p>Ebert assigns each edge a stable integer identifier. The sign records the direction of traversal, and two arrays link the edges incident to each vertex. Parallel edges retain distinct identities. A builder can enumerate all neighbors in time proportional to the degree.</p><p>PerfectHash <code>GraphImpl1</code> uses an offset to distinguish the endpoints. For peeling, <code>GraphImpl3</code> only needs to recover an edge at degree one, so it can replace the lists with a degree and an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xor-trick\" aria-expanded=\"false\">XOR accumulator</span>.</p>",
       "built_upon_by": [
         "chm92"
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2038941276",
+        "bibtex_key": "ebert87",
+        "title": "A Versatile Data Structure for Edge-Oriented Graph Algorithms",
+        "doi": "https://doi.org/10.1145/214762.214769",
+        "openalex_id": "W1996070410",
         "cited_by_count": 44,
-        "doi": "https://doi.org/10.1145/23556.23557",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/214762.214769",
+        "openalex_year": 1987,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84977,10 +85288,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "built_upon_by": [],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W1569304141",
-        "cited_by_count": 49,
+        "bibtex_key": "gperf90",
+        "title": "GPERF: A Perfect Hash Function Generator",
         "doi": null,
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2473765264",
+        "cited_by_count": 49,
+        "count_scope": "one_work",
+        "openalex_doi": null,
+        "openalex_year": 1990,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -84989,9 +85305,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year": 1992,
       "year_display": "1990 / 1992",
       "short_label": "FCH Skewed Buckets",
-      "title": "Practical Minimal Perfect Hash Functions for Large Databases (FCH)",
+      "title": "Practical Minimal Perfect Hashing Functions for Large Databases and the FCH family",
       "authors": "Edward A. Fox, Lenwood S. Heath, Qi Fan Chen, Amjad M. Daoud",
-      "venue": "Virginia Tech TR-90-41 (1990) & Communications of the ACM 35(1), 1992",
+      "venue": "Virginia Tech TR-90-41 (1990), Communications of the ACM and SIGIR (1992)",
       "topic": "buckets",
       "topic_label": "Bucket-Pilot & Cuckoo MPHFs",
       "contract": "c1_slot",
@@ -85000,13 +85316,13 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "fch90",
-          "page": 8,
-          "label": "p. 8 · Mapping, Ordering, Searching"
+          "page": 9,
+          "label": "Virginia Tech report · dependency graph (p. 9)"
         },
         {
-          "paper_id": "fch90",
-          "page": 14,
-          "label": "p. 14 · 60/30 Skew Split"
+          "paper_id": "pthash21",
+          "page": 3,
+          "label": "PTHash account of FCH · 60/30 skew (p. 3)"
         }
       ],
       "repos": [
@@ -85027,7 +85343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "target_id": "bucket-pilot-cuckoo"
         }
       ],
-      "summary_html": "<p>Introduced the three-step <em>Mapping, Ordering, Searching</em> blueprint that almost every 2021-2026 bucket-placement MPHF still follows. FCH hashes ~60% of keys into the first ~30% of buckets (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"skew-bucketing\" aria-expanded=\"false\">skewed heavy-first bucketing</span>), sorts buckets from largest to smallest, and searches for per-bucket displacement offsets that slide all keys of each bucket into free slots of <code>[0, N)</code>.</p><p><strong>The catch:</strong> Original FCH used uncached linear displacement searches that degraded sharply below ~2.6 bits/key until <code>CHD (2009)</code> and <code>PTHash (2021)</code> modernized pilot search and compression.</p>",
+      "summary_html": "<p>The Virginia Tech report by Fox, Heath, Chen and Daoud uses a dependency graph to schedule difficult groups early. The related three-author FCH algorithm by Fox, Chen and Heath places the largest buckets first.</p><p>As PTHash recounts, FCH maps about 60% of keys into 30% of buckets. This <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"skew-bucketing\" aria-expanded=\"false\">skew</span> leaves many small groups for the last few free slots. A displacement for each bucket must place all its keys without a collision.</p>",
       "built_upon_by": [
         "pagh99",
         "cmph_bmz05",
@@ -85037,11 +85353,50 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "phobic24"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2159373174",
-        "cited_by_count": 133,
-        "doi": "https://doi.org/10.1145/129617.129623",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "fch90",
+          "fox92",
+          "fox1992fch"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "bibliographic",
+            "bibtex_key": "fch90",
+            "title": "Practical Minimal Perfect Hashing Functions for Large Databases",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "fox92",
+            "title": "Practical Minimal Perfect Hash Functions for Large Databases",
+            "doi": "https://doi.org/10.1145/129617.129623",
+            "openalex_id": "W2086559686",
+            "cited_by_count": 133,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/129617.129623",
+            "openalex_year": 1992
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "fox1992fch",
+            "title": "A Faster Algorithm for Constructing Minimal Perfect Hash Functions",
+            "doi": "https://doi.org/10.1145/133160.133209",
+            "openalex_id": "W2010986907",
+            "cited_by_count": 61,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/133160.133209",
+            "openalex_year": 1992
+          }
+        ],
+        "display_label": "3 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85065,13 +85420,48 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "chm92",
-          "page": 3,
-          "label": "p. 3 · Tree Traversal Assignment"
+          "page": 4,
+          "label": "Tree traversal and assignment (p. 4)"
         },
         {
           "paper_id": "chm92",
+          "page": 6,
+          "label": "Acyclicity in different graph models (p. 6)"
+        },
+        {
+          "paper_id": "chm92",
+          "page": 9,
+          "label": "Table 1 · Mapping, assignment and total time (p. 9)"
+        },
+        {
+          "paper_id": "tarjan79",
+          "page": 1,
+          "label": "Tarjan · path compression and path products (p. 1)"
+        },
+        {
+          "paper_id": "no03",
+          "page": 11,
+          "label": "Nieuwenhuis and Oliveras · representative offsets (p. 11)"
+        },
+        {
+          "paper_id": "no05",
           "page": 5,
-          "label": "p. 5 · V = 2.09N Probability"
+          "label": "Nieuwenhuis and Oliveras · explaining unions (p. 5)"
+        },
+        {
+          "paper_id": "jt16",
+          "page": 6,
+          "label": "Jayanti and Tarjan · splitting (p. 6)"
+        },
+        {
+          "paper_id": "connectit21",
+          "page": 35,
+          "label": "ConnectIt · asynchronous union-find (p. 35)"
+        },
+        {
+          "paper_id": "blelloch2012",
+          "page": 8,
+          "label": "Deterministic reservations (p. 8)"
         }
       ],
       "repos": [
@@ -85093,10 +85483,10 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "target_id": "order-preserving-2graphs"
         }
       ],
-      "summary_html": "<p>The direct theoretical foundation of PerfectHash's <code>Chm01</code> (CPU) and <code>Chm02</code> (CUDA GPU) engines. CHM maps each key <code>k_i</code> to an edge <code>(h1(k_i), h2(k_i))</code> in a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"2-graph\" aria-expanded=\"false\">random 2-graph</span> with <code>V &approx; 2.09N</code> vertices. Whenever the graph is <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"acyclic\" aria-expanded=\"false\">acyclic</span> (~31% of uniform random draws), a single linear-time tree walk sets root vertices to <code>0</code> and assigns each child <code>g[child] = target_id - g[parent]</code> so that <code>g[h1(k_i)] + g[h2(k_i)]</code> recovers <em>any</em> caller-prescribed target value directly.</p><p>Because CHM is natively <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"order-preserving\" aria-expanded=\"false\">order-preserving</span>, requires only two completely independent memory reads (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">MLP = 2</span>), and has zero branches or bitfield unpacking, a hardware-specialized CHM table remains the lowest-latency prescribed-ID lookup structure known whenever <code>2.09N</code> entries fit in L1/L2/L3 cache or GPU shared/L2 memory.</p>",
+      "summary_html": "<p>CHM maps each key to an edge in a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"2-graph\" aria-expanded=\"false\">random graph</span>. On a forest, set a root to zero and assign <code>g[child] = target - g[parent]</code> modulo the key count. Adding two independently loaded endpoint values modulo that count recovers the prescribed ID. The <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"order-preserving\" aria-expanded=\"false\">input order</span> can be arbitrary.</p><p>CHM uses set union to detect cycles early. PerfectHash preserves the two endpoint reads in <code>Chm01</code> and <code>Chm02</code> and can reduce the sum with an index mask. The related work below traces how path compression, offsets and parallel linking support other ways of assigning the endpoint values.</p>",
       "perf": {
         "contract_label": "C2 Caller-Prescribed ID (31K to 100K keys, zero Perm[] indirection)",
-        "claimed_html": "Built 524,288 keys in ~23 seconds on a 1992 Sun SPARCstation 2 at <code>V = 2.09N</code> (~2.5 attempts average).",
+        "claimed_html": "For 524,288 keys at <code>V = 3N</code>, CHM averaged 1.736 attempts and 32.907 seconds on a Sun SPARCstation 2. Table 1 reports 22.493 seconds for mapping and 10.414 seconds for assignment.",
         "rerun_html": "Legacy CHM implementations paid heavy division + string-hash overhead: <code>CMPH 2.0.2 CHM</code> takes <code>9.70-16.34 ns/key</code> and <code>nbperf CHM</code> takes <code>1.92-3.13 ns/key</code> at 100K keys.",
         "perfecthash_html": "<strong>PerfectHash Chm01:</strong> <code>0.42-0.54 ns/key</code> at 31K keys (Zen 5 / M1 / Cortex-X925) and <code>0.87-0.99 ns/key</code> (<code>3.4-4.4 cyc</code>) at 100K keys; <strong>GPU Chm02:</strong> <code>48+ Gkeys/s</code> AOT / <code>888 Gkeys/s</code> in SMEM."
       },
@@ -85109,10 +85499,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2006905122",
+        "bibtex_key": "chm92",
+        "title": "An Optimal Algorithm for Generating Minimal Perfect Hash Functions",
+        "doi": "https://doi.org/10.1016/0020-0190(92)90220-P",
+        "openalex_id": "W2146005787",
         "cited_by_count": 131,
-        "doi": "https://doi.org/10.1016/0020-0190(92)90220-p",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1016/0020-0190(92)90220-p",
+        "openalex_year": 1992,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85142,8 +85537,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "hm93",
-          "page": 1,
-          "label": "Obstacles 1993 (p. 1)"
+          "page": 8,
+          "label": "Havas and Majewski · cyclic assignments, Theorem 5 (p. 8)"
         },
         {
           "paper_id": "hmwc94",
@@ -85154,6 +85549,11 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "paper_id": "chm97",
           "page": 1,
           "label": "1997 Survey (p. 1)"
+        },
+        {
+          "paper_id": "chm97",
+          "page": 125,
+          "label": "CHM · cyclic assignments, Theorem 6.11 (p. 125)"
         }
       ],
       "repos": [
@@ -85165,10 +85565,10 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "builds_upon": [
         "chm92"
       ],
-      "summary_html": "<p>Generalized <code>CHM92</code> from 2-graphs to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"r-hypergraph\" aria-expanded=\"false\">r-uniform hypergraphs</span> where each key connects <code>r = 3</code> hashed vertices and is solved by greedy <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"peeling\" aria-expanded=\"false\">degree-1 hypergraph peeling</span>. Increasing endpoints from 2 to 3 slashes the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"peeling-threshold\" aria-expanded=\"false\">peeling threshold</span> from <code>V &gt; 2.00N</code> down to <code>V &approx; 1.23N</code> (almost halving array slots).</p><p><strong>The catch:</strong> Every lookup must issue <strong>3 random memory reads</strong> (<code>g[h1] + g[h2] + g[h3]</code>) instead of 2 (+50% cache/DRAM bandwidth), which is why 2-graph <code>Chm01</code> runs 2.6x to 3.8x faster at 100K keys than modern vectorized <code>sux MWHC</code>.</p>",
+      "summary_html": "<p>MWHC maps each key to an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"r-hypergraph\" aria-expanded=\"false\">edge with r endpoints</span>. The builder removes an edge at a degree-one vertex, then replays removals in reverse. Each removed edge has a free variable that can satisfy its prescribed output. With three endpoints the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"peeling-threshold\" aria-expanded=\"false\">peeling threshold</span> is about <code>1.23N</code> vertices. Lookup needs three reads.</p><p>For ordinary graphs, cycles can admit particular assignments. Consider a simple bipartite graph with <code>N</code> edges labeled by a permutation of <code>0..N-1</code>. Havas and Majewski show it suffices for the alternating sum on every basis cycle in each biconnected component to vanish modulo <code>N</code>. The CHM survey gives the same condition in Theorem 6.11.</p>",
       "perf": {
         "contract_label": "C2 Caller-Prescribed 32-Bit ID (100K u32 keys)",
-        "claimed_html": "Reduced order-preserving vertex ratio from <code>2.09N</code> (2-graph) down to <code>1.23N</code> (3-hypergraph).",
+        "claimed_html": "MWHC reports a peeling threshold near <code>1.23N</code> vertices for three endpoints per key.",
         "rerun_html": "<strong>Modern Rust <code>sux MWHC</code> (39.36 bpk):</strong> Batch <code>3.79 ns</code> (<code>16.9 cyc</code>) Zen 4 · <code>3.18 ns</code> Xeon 8570 · <code>2.23 ns</code> Cortex-X925; chain <code>14.15-19.53 ns/step</code>.",
         "perfecthash_html": "<strong>PerfectHash Chm01 (67.21 bpk, 2 loads vs 3):</strong> Batch <code>0.99 ns</code> Zen 4 · <code>0.99 ns</code> Xeon 8570 · <code>0.87 ns</code> Cortex-X925 (<strong>2.6x-3.8x faster</strong>)."
       },
@@ -85176,17 +85576,70 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "bloomier04",
         "cmph_bmz05",
         "nbperf09",
+        "mmph14",
         "iblt11",
         "peeling14",
-        "mmph14",
         "gov16"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2098744105",
-        "cited_by_count": 135,
-        "doi": "https://doi.org/10.1093/comjnl/39.6.547",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "mwhc96",
+          "hm93",
+          "hmwc94",
+          "chm97"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "mwhc96",
+            "title": "A Family of Perfect Hashing Methods",
+            "doi": "https://doi.org/10.1093/comjnl/39.6.547",
+            "openalex_id": "W2080388000",
+            "cited_by_count": 135,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1093/comjnl/39.6.547",
+            "openalex_year": 1996
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "hm93",
+            "title": "Graph Theoretic Obstacles to Perfect Hashing",
+            "doi": null,
+            "openalex_id": "W7248213222",
+            "cited_by_count": 0,
+            "count_scope": "one_work",
+            "openalex_doi": null,
+            "openalex_year": 1993
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "hmwc94",
+            "title": "Graphs, Hypergraphs and Hashing",
+            "doi": "https://doi.org/10.1007/3-540-57899-4_49",
+            "openalex_id": "W1897694601",
+            "cited_by_count": 30,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/3-540-57899-4_49",
+            "openalex_year": 1994
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "chm97",
+            "title": "Perfect Hashing",
+            "doi": "https://doi.org/10.1016/S0304-3975(96)00146-6",
+            "openalex_id": "W2914015934",
+            "cited_by_count": 176,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1016/s0304-3975(96)00146-6",
+            "openalex_year": 1997
+          }
+        ],
+        "display_label": "4 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85207,6 +85660,21 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "paper_id": "vcode96",
           "page": 1,
           "label": "p. 1 · Zero-IR In-Place Emission"
+        },
+        {
+          "paper_id": "llvm04",
+          "page": 3,
+          "label": "LLVM · SSA form (p. 3)"
+        },
+        {
+          "paper_id": "detours99",
+          "page": 1,
+          "label": "Detours · preserving the original function (p. 1)"
+        },
+        {
+          "paper_id": "mcnellis18",
+          "page": 181,
+          "label": "Windows unwind data (p. 181)"
         }
       ],
       "repos": [
@@ -85230,10 +85698,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2125823577",
-        "cited_by_count": 173,
+        "bibtex_key": "engler96vcode",
+        "title": "VCODE: A Retargetable, Extensible, Very Fast Dynamic Code Generation System",
         "doi": "https://doi.org/10.1145/231379.231411",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2018016444",
+        "cited_by_count": 173,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/231379.231411",
+        "openalex_year": 1996,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85252,8 +85725,13 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "multiplyshift97",
-          "page": 3,
-          "label": "p. 3 · Lemma 2.1 ((a * x) >> (w - l))"
+          "page": 9,
+          "label": "Multiply-shift · Lemma 2.4 (p. 9)"
+        },
+        {
+          "paper_id": "schellbach09",
+          "page": 39,
+          "label": "Schellbach dissertation · multiplicative classes (p. 39)"
         }
       ],
       "repos": [],
@@ -85266,9 +85744,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "href": "#foundation-hash-primitives",
           "jump_view": "foundations",
           "target_id": "hash-primitives"
+        },
+        {
+          "label": "Equal sums and seeded xorshift",
+          "href": "#novel-equal-sum-xsmrx",
+          "jump_view": "novel",
+          "target_id": "equal-sum-xsmrx"
         }
       ],
-      "summary_html": "<p>Proved one of the most consequential lemmas in practical hashing: on a <code>w</code>-bit binary CPU, multiplying an integer key <code>x</code> by a uniformly random <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">odd w-bit seed</span> <code>a</code> modulo <code>2^w</code> and right-shifting by <code>w - l</code> bits maps into <code>[0, 2^l)</code> with provable <code>2 / 2^l</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"universal-hashing\" aria-expanded=\"false\">near-universal</span> collision probability and <strong>zero integer divisions</strong>.</p><p>This 2-instruction primitive directly underpins PerfectHash's <code>MultiplyShiftRX</code> (the fastest L1 hash in our 6-hash family), though on tightly clustered keys with high <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"additive-energy\" aria-expanded=\"false\">additive energy</span> a single modular multiply preserves <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">equal-sum 4-cycles</span> unless paired with pre-multiply xorshift or post-rotate multiplication.</p>",
+      "summary_html": "<p>Choose a uniformly random <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">odd multiplier</span> and keep the high <code>l</code> bits of the product modulo <code>2^w</code>. Lemma 2.4 bounds the collision probability for any distinct pair by <code>2 / 2^l</code>.</p><p>This <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"universal-hashing\" aria-expanded=\"false\">pairwise bound</span> leaves open how often a whole graph has a cycle. Schellbach's dissertation gives examples of cuckoo placement failure for multiplicative families. PerfectHash measures the effect of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">equal-sum quadruples</span> on address sets and adds a seeded xorshift before multiplication.</p>",
       "code_sample": {
         "title": "Dietzfelbinger Multiply-Shift (1 scalar odd multiply + 1 right shift)",
         "lang_badge": "C11 · Universal Binary Word Hash (~4 cycles scalar ALU latency)",
@@ -85283,10 +85767,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2054565895",
-        "cited_by_count": 249,
+        "bibtex_key": "dhkp97",
+        "title": "A Reliable Randomized Algorithm for the Closest-Pair Problem",
         "doi": "https://doi.org/10.1006/jagm.1997.0873",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2144399314",
+        "cited_by_count": 249,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1006/jagm.1997.0873",
+        "openalex_year": 1997,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85340,11 +85829,36 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "siphash12"
       ],
       "citation_info": {
-        "kind": "codebase",
+        "kind": "group",
+        "work_keys": [
+          "jenkins97",
+          "lookup3"
+        ],
+        "openalex_id": null,
         "cited_by_count": null,
         "doi": null,
-        "note": "Public-domain C hash codebase (lookup2.c / lookup3.c, Dr. Dobb's Journal 1997)",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "works": [
+          {
+            "kind": "bibliographic",
+            "bibtex_key": "jenkins97",
+            "title": "A Hash Function for Hash Table Lookup",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "lookup3",
+            "title": "lookup3.c",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85379,10 +85893,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W1518229763",
+        "bibtex_key": "pagh99",
+        "title": "Hash and Displace: Efficient Evaluation of Minimal Perfect Hash Functions",
+        "doi": "https://doi.org/10.1007/3-540-48447-7_5",
+        "openalex_id": "W1845395494",
         "cited_by_count": 42,
-        "doi": "https://doi.org/10.1007/3-540-48447-7_6",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1007/3-540-48447-7_5",
+        "openalex_year": 1999,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85402,13 +85921,23 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "cuckoo01",
-          "page": 2,
-          "label": "ESA 2001 (p. 2 · 2-Choice Eviction)"
+          "page": 4,
+          "label": "ESA 2001 (p. 4 · Two-choice eviction)"
         },
         {
           "paper_id": "cuckoo04",
           "page": 1,
           "label": "J. Alg. 2004 (p. 1)"
+        },
+        {
+          "paper_id": "kutzelnigg06",
+          "page": 1,
+          "label": "Kutzelnigg · bipartite random graphs (p. 1)"
+        },
+        {
+          "paper_id": "patrascu12",
+          "page": 5,
+          "label": "Simple tabulation and cuckoo hashing (p. 5)"
         }
       ],
       "repos": [],
@@ -85424,7 +85953,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "target_id": "pilot-mphf-cuda"
         }
       ],
-      "summary_html": "<p>Showed that giving each key two independent candidate locations <code>(h1(k), h2(k))</code> and resolving insertion collisions by <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cuckoo-eviction\" aria-expanded=\"false\">kicking out the existing occupant</span> to its alternate location yields worst-case 2-probe parallel lookups without FKS's serial descriptor indirection (succeeding below 50% load for 2-choice 1-item cells, and above 95% load once generalized to multi-slot buckets or <code>d &ge; 3</code> choices).</p><p>Two decades later, cuckoo displacement returned inside compact MPHFs (<code>SicHash</code>, <code>ShockHash</code>, <code>PtrHash</code>, and PerfectHash <code>CompactPilot</code>) to pack bucket pilots to 99% slot occupancy.</p>",
+      "summary_html": "<p>A key occupies one of two candidate cells. A lookup checks both cells and compares keys. An insertion can <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cuckoo-eviction\" aria-expanded=\"false\">displace a resident</span> to its other location. If the chain grows too long, the builder rehashes.</p><p>Each key is an edge in a bipartite graph. A component with more edges than vertices cannot place all its keys. Trees and single-cycle components can. PtrHash and PerfectHash <code>CompactPilot</code> adapt displacement to move entire buckets during construction.</p>",
       "built_upon_by": [
         "cuckoofilter14",
         "slabhash18",
@@ -85435,11 +85964,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "gpu_jit_2026"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2132836518",
-        "cited_by_count": 1314,
-        "doi": "https://doi.org/10.1016/j.jalgor.2003.12.002",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "cuckoo01",
+          "cuckoo04"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "cuckoo01",
+            "title": "Cuckoo Hashing",
+            "doi": "https://doi.org/10.1007/3-540-44676-1_10",
+            "openalex_id": "W4255148642",
+            "cited_by_count": 326,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/3-540-44676-1_10",
+            "openalex_year": 2001
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "cuckoo04",
+            "title": "Cuckoo Hashing",
+            "doi": "https://doi.org/10.1016/j.jalgor.2003.12.002",
+            "openalex_id": "W2912601938",
+            "cited_by_count": 1315,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1016/j.jalgor.2003.12.002",
+            "openalex_year": 2004
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85490,11 +86048,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "gpu_jit_2026"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2146241755",
-        "cited_by_count": 797,
-        "doi": "https://doi.org/10.18637/jss.v008.i14",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "marsaglia03",
+          "vigna16"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "marsaglia03",
+            "title": "Xorshift RNGs",
+            "doi": "https://doi.org/10.18637/jss.v008.i14",
+            "openalex_id": "W4240267682",
+            "cited_by_count": 799,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.18637/jss.v008.i14",
+            "openalex_year": 2003
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "vigna16",
+            "title": "An Experimental Exploration of Marsaglia's xorshift Generators, Scrambled",
+            "doi": "https://doi.org/10.1145/2845077",
+            "openalex_id": "W1768180846",
+            "cited_by_count": 77,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/2845077",
+            "openalex_year": 2016
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85513,8 +86100,18 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "bloomier04",
-          "page": 3,
-          "label": "p. 3 · Peeling + XOR Retrieval"
+          "page": 4,
+          "label": "Masked XOR retrieval (p. 4)"
+        },
+        {
+          "paper_id": "dp08",
+          "page": 13,
+          "label": "Dietzfelbinger and Pagh · Theorem 11, eq. (7) (p. 13)"
+        },
+        {
+          "paper_id": "porat09",
+          "page": 8,
+          "label": "Porat · solving binary systems (p. 8)"
         }
       ],
       "repos": [],
@@ -85522,7 +86119,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "bloom70",
         "mwhc96"
       ],
-      "summary_html": "<p>Formulated <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static function retrieval</span> for associating <code>r</code>-bit values with a static set of keys without storing the keys: peel a random <code>k</code>-hypergraph and solve for vertex words so <code>A[h1(k)] ^ ... ^ A[hk(k)]</code> equals each key's target <code>r</code>-bit payload (or an <code>r</code>-bit fingerprint to double as a static <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">AMQ filter</span>, directly anticipating 2020 <code>Xor Filters</code>).</p>",
+      "summary_html": "<p>A Bloomier filter encodes a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">function on a fixed set of keys</span>. Looking up a member combines several table entries and a mask by XOR to recover its exact value. An unknown key usually decodes to an invalid value. Later work by Dietzfelbinger and Pagh studies weighted retrieval over finite fields. Porat studies binary systems.</p>",
       "built_upon_by": [
         "iblt11",
         "gov16",
@@ -85531,10 +86128,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2154032539",
-        "cited_by_count": 449,
+        "bibtex_key": "bloomier04",
+        "title": "The Bloomier Filter: An Efficient Data Structure for Static Support Lookup Tables",
         "doi": null,
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2069074882",
+        "cited_by_count": 449,
+        "count_scope": "one_work",
+        "openalex_doi": null,
+        "openalex_year": 2004,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85543,9 +86145,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year": 2005,
       "year_display": "2004 - 2009",
       "short_label": "BMZ, BDZ & SourceForge CMPH",
-      "title": "BMZ (2004/2005), BRZ (2006), BDZ (2007) & The SourceForge CMPH Library",
-      "authors": "Fabiano C. Botelho, Rasmus Pagh, Yoshiharu Kohayakawa, Davi Reis, Nivio Ziviani",
-      "venue": "WEA 2005 (BMZ), ALENEX 2007 (BRZ), WADS 2007 (BDZ) & cmph.sourceforge.net",
+      "title": "BMZ, external-memory construction, BDZ and the CMPH library",
+      "authors": "Fabiano C. Botelho, Yoshiharu Kohayakawa, Rasmus Pagh, Nivio Ziviani",
+      "venue": "WEA 2005, 2006 external-memory manuscript, WADS 2007 and the CMPH library",
       "topic": "peeling",
       "topic_label": "Hypergraph Peeling & Linear Systems",
       "contract": "c1_slot",
@@ -85564,12 +86166,12 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "paper_id": "brz06",
           "page": 1,
-          "label": "BRZ 2006 (p. 1 · External Memory)"
+          "label": "Botelho, Kohayakawa and Ziviani · external memory (p. 1)"
         },
         {
           "paper_id": "bdz07",
-          "page": 3,
-          "label": "BDZ 2007 (p. 3 · 1.23N 3-Graph + Rank)"
+          "page": 5,
+          "label": "BDZ · Assigning and ranking vertices (p. 5)"
         }
       ],
       "repos": [
@@ -85613,11 +86215,70 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "peeling14"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2118824024",
-        "cited_by_count": 145,
-        "doi": "https://doi.org/10.1007/978-3-540-73951-7_13",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "bdz07",
+          "bmz05",
+          "brz06",
+          "bmz04",
+          "cmph"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "bdz07",
+            "title": "Simple and Space-Efficient Minimal Perfect Hash Functions",
+            "doi": "https://doi.org/10.1007/978-3-540-73951-7_13",
+            "openalex_id": "W104648112",
+            "cited_by_count": 145,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/978-3-540-73951-7_13",
+            "openalex_year": 2007
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "bmz05",
+            "title": "A Practical Minimal Perfect Hashing Method",
+            "doi": "https://doi.org/10.1007/11427186_42",
+            "openalex_id": "W2120933912",
+            "cited_by_count": 33,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/11427186_42",
+            "openalex_year": 2005
+          },
+          {
+            "kind": "bibliographic",
+            "bibtex_key": "brz06",
+            "title": "An Approach for Minimal Perfect Hash Functions for Very Large Databases",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "bibliographic",
+            "bibtex_key": "bmz04",
+            "title": "A New Algorithm for Constructing Minimal Perfect Hash Functions",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "cmph",
+            "title": "CMPH – C Minimal Perfect Hashing Library",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          }
+        ],
+        "display_label": "5 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85655,10 +86316,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "built_upon_by": [],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2141781139",
-        "cited_by_count": 177,
+        "bibtex_key": "spatial2006",
+        "title": "Perfect Spatial Hashing",
         "doi": "https://doi.org/10.1145/1141911.1141926",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2135525032",
+        "cited_by_count": 176,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/1141911.1141926",
+        "openalex_year": 2006,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85703,10 +86369,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2163372051",
-        "cited_by_count": 181,
+        "bibtex_key": "chd09",
+        "title": "Hash, Displace, and Compress",
         "doi": "https://doi.org/10.1007/978-3-642-04128-0_61",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W62638829",
+        "cited_by_count": 181,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1007/978-3-642-04128-0_61",
+        "openalex_year": 2009,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85764,11 +86435,86 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "gpu_jit_2026"
       ],
       "citation_info": {
-        "kind": "codebase",
+        "kind": "group",
+        "work_keys": [
+          "nbperf09",
+          "nbperf21"
+        ],
+        "openalex_id": null,
         "cited_by_count": null,
         "doi": null,
-        "note": "NetBSD usr.bin/nbperf C generator codebase (Sonnenberger 2009 / 2021)",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "works": [
+          {
+            "kind": "codebase",
+            "bibtex_key": "nbperf09",
+            "title": "Add nbperf(1), a Minimal Perfect Hash Function Generator",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "documentation",
+            "bibtex_key": "nbperf21",
+            "title": "nbperf(1) – Compute a Perfect Hash Function",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
+      }
+    },
+    {
+      "id": "mmph14",
+      "era": "era2",
+      "year": 2009,
+      "short_label": "Monotone MPHFs (BBPV)",
+      "title": "Monotone Minimal Perfect Hashing: Searching a Sorted Table with O(1) Accesses",
+      "authors": "Djamal Belazzougui, Paolo Boldi, Rasmus Pagh, Sebastiano Vigna",
+      "venue": "ACM–SIAM SODA 2009",
+      "topic": "splitting",
+      "topic_label": "RecSplit, Learned & Sub-2-Bit",
+      "contract": "c2_rank",
+      "contract_label": "Monotone Sorted Rank",
+      "paper_id": "mmph14",
+      "citations": [
+        {
+          "paper_id": "mmph14",
+          "page": 3,
+          "label": "Bucketing with longest common prefixes (p. 3)"
+        }
+      ],
+      "repos": [
+        {
+          "label": "vigna/Sux4J (LcpMonotone...)",
+          "url": "https://github.com/vigna/Sux4J"
+        },
+        {
+          "label": "vigna/sux-rs",
+          "url": "https://github.com/vigna/sux-rs"
+        }
+      ],
+      "builds_upon": [
+        "mwhc96"
+      ],
+      "summary_html": "<p>A <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmphf\" aria-expanded=\"false\">monotone minimal perfect hash</span> returns each key's position in sorted order. Belazzougui and colleagues group consecutive keys into buckets and use each bucket's longest common prefix to identify it. Combining the bucket number with the key's offset gives its global rank. A nonmember can still produce an arbitrary answer.</p>",
+      "built_upon_by": [
+        "lemonhash23"
+      ],
+      "citation_info": {
+        "kind": "openalex",
+        "bibtex_key": "mmph09",
+        "title": "Monotone Minimal Perfect Hashing: Searching a Sorted Table with O(1) Accesses",
+        "doi": "https://doi.org/10.1137/1.9781611973068.86",
+        "openalex_id": "W4250711110",
+        "cited_by_count": 118,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1137/1.9781611973068.86",
+        "openalex_year": 2009,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85825,11 +86571,48 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "splitmix14"
       ],
       "citation_info": {
-        "kind": "codebase",
+        "kind": "group",
+        "work_keys": [
+          "murmurhash3",
+          "stafford11",
+          "splitmix14"
+        ],
+        "openalex_id": null,
         "cited_by_count": null,
         "doi": null,
-        "note": "SMHasher & MurmurHash3 public-domain codebase (Appleby 2010 / Stafford 2011)",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "works": [
+          {
+            "kind": "codebase",
+            "bibtex_key": "murmurhash3",
+            "title": "MurmurHash3",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "documentation",
+            "bibtex_key": "stafford11",
+            "title": "Better Bit Mixing: Improving on MurmurHash3's 64-Bit Finalizer",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "splitmix14",
+            "title": "Fast Splittable Pseudorandom Number Generators",
+            "doi": "https://doi.org/10.1145/2660193.2660195",
+            "openalex_id": "W2011998344",
+            "cited_by_count": 89,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/2660193.2660195",
+            "openalex_year": 2014
+          }
+        ],
+        "display_label": "3 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85848,13 +86631,18 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "iblt11",
-          "page": 3,
-          "label": "p. 3 · (count, keySum, valueSum) Cells"
+          "page": 7,
+          "label": "Cell counts and sums (p. 7)"
         },
         {
           "paper_id": "iblt11",
-          "page": 5,
-          "label": "p. 5 · Listing / Peeling Pure Cells"
+          "page": 9,
+          "label": "Listing and peeling singletons (p. 9)"
+        },
+        {
+          "paper_id": "eg07",
+          "page": 8,
+          "label": "Eppstein and Goodrich · Newton's identities (p. 8)"
         }
       ],
       "repos": [],
@@ -85863,16 +86651,21 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "mwhc96",
         "bloomier04"
       ],
-      "summary_html": "<p>Stored <code>(count, keyXorSum, valueXorSum)</code> in each hashed bucket of a <code>k</code>-choice sketch: any bucket with <code>count == 1</code> exposes its exact sole <code>key</code> and <code>value</code> so it can be peeled out of its sibling buckets by XOR subtraction. Two years later, Belazzougui, Vigna, and co-authors adapted this exact fixed-cell XOR accumulator to speed up MPHF hypergraph peeling.</p>",
+      "summary_html": "<p>Goodrich and Mitzenmacher store a count, a key sum and a value sum in each cell. In the basic table, a singleton reveals one key-value pair. Removing that pair from the other cells can expose more singletons. Listing stops when the table empties or the process stalls.</p><p>Eppstein and Goodrich earlier showed how power sums recover a small set of outstanding IDs. TwoEq64 uses this idea locally to identify the two remaining edges at a bucket.</p>",
       "built_upon_by": [
         "peeling14"
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2104834135",
+        "bibtex_key": "goodrich2011",
+        "title": "Invertible Bloom Lookup Tables",
+        "doi": "https://doi.org/10.1109/ALLERTON.2011.6120248",
+        "openalex_id": "W2037633400",
         "cited_by_count": 282,
-        "doi": "https://doi.org/10.1109/allerton.2011.6120248",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1109/allerton.2011.6120248",
+        "openalex_year": 2011,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85916,10 +86709,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2102481058",
-        "cited_by_count": 456,
+        "bibtex_key": "philox11",
+        "title": "Parallel Random Numbers: As Easy as 1, 2, 3",
         "doi": "https://doi.org/10.1145/2063384.2063405",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2075075402",
+        "cited_by_count": 457,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/2063384.2063405",
+        "openalex_year": 2011,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -85960,17 +86758,22 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "built_upon_by": [],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2154994483",
-        "cited_by_count": 322,
+        "bibtex_key": "siphash12",
+        "title": "SipHash: A Fast Short-Input PRF",
         "doi": "https://doi.org/10.1007/978-3-642-34931-7_28",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W1496476314",
+        "cited_by_count": 322,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1007/978-3-642-34931-7_28",
+        "openalex_year": 2012,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
       "id": "city_xxh_wy",
       "era": "era3",
       "year": 2012,
-      "year_display": "2011 - 2019",
+      "year_display": "2011 - 2023",
       "short_label": "CityHash, XXH3, wyhash & GxHash",
       "title": "High-Throughput Wide-Word & AES String Hashes (CityHash, Strongly Universal Strings, XXH3, wyhash, GxHash)",
       "authors": "Geoff Pike & Jyrki Alakuijala (2011); Yann Collet (2012/2019); Daniel Lemire & Owen Kaser (2014); Wang Yi (2019); O. Beaumont (2023)",
@@ -85994,6 +86797,21 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "exhibit_id": "hash-primitives-evolution",
           "label": "Code Exhibit · FxHash / wyhash / GxHash"
+        },
+        {
+          "paper_id": "bos11",
+          "page": 8,
+          "label": "Bos et al. · block hashing throughput (p. 8)"
+        },
+        {
+          "paper_id": "gueron10",
+          "page": 40,
+          "label": "Intel · AES round instructions (p. 40)"
+        },
+        {
+          "paper_id": "ahle20",
+          "page": 4,
+          "label": "Ahle et al. · Mersenne reduction (p. 4)"
         }
       ],
       "repos": [
@@ -86014,14 +86832,91 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "multiplyshift97",
         "murmur3_10"
       ],
-      "summary_html": "<p>Replaced byte-by-byte loops with 64x64-&gt;128-bit folded multiplies (<code>wyhash</code>), SIMD stripe accumulators (<code>XXH3</code>), and single-cycle hardware AES rounds (<code>GxHash</code>). Contemporary 64-bit MPHFs (<code>PTHash</code>, <code>PtrHash</code>, <code>PHastR</code>) use <code>XXH3</code>, <code>wyhash</code>, <code>FxHash</code>, or <code>GxHash</code> to reduce variable-length strings or 64-bit keys down to a master 64-bit hash before bucket assignment, whereas PerfectHash <code>PhString</code> and <code>PhPrefix</code> extract discriminative head/tail SIMD byte slices directly without scanning interior string bytes.</p>",
+      "summary_html": "<p>String hashes can process many bytes at once. <code>wyhash</code> folds a wide product, <code>XXH3</code> accumulates stripes with SIMD, and <code>GxHash</code> uses hardware AES rounds. Their throughput on a stream of blocks and the latency of a dependent table probe measure different work.</p><p>PerfectHash can extract selected bytes from a string or mix bounded 16-byte slices using two AES rounds. For <code>CompactPilot</code> the optional AES path can mix a 128-bit key directly.</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2075126815",
-        "cited_by_count": 26,
-        "doi": "https://doi.org/10.1093/comjnl/bxt070",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "stringhash14",
+          "cityhash12",
+          "xxhash",
+          "wyhash",
+          "gxhash",
+          "fxhash",
+          "ahash"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "stringhash14",
+            "title": "Strongly Universal String Hashing Is Fast",
+            "doi": "https://doi.org/10.1093/comjnl/bxt070",
+            "openalex_id": "W2150574820",
+            "cited_by_count": 26,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1093/comjnl/bxt070",
+            "openalex_year": 2013
+          },
+          {
+            "kind": "presentation",
+            "bibtex_key": "cityhash12",
+            "title": "CityHash: Fast Hash Functions for Strings",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "xxhash",
+            "title": "xxHash and XXH3",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "wyhash",
+            "title": "wyhash",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "gxhash",
+            "title": "GxHash",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "fxhash",
+            "title": "rustc-hash (FxHash)",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "ahash",
+            "title": "aHash",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          }
+        ],
+        "display_label": "7 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86057,6 +86952,16 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "exhibit_id": "nbperf-xor-and-int32-autopsy",
           "label": "Code Exhibit · nbperf & GraphImpl3 XOR Peeling"
+        },
+        {
+          "paper_id": "dw19",
+          "page": 1,
+          "label": "Dietzfelbinger and Walzer · dense peelable hypergraphs (p. 1)"
+        },
+        {
+          "paper_id": "singh22",
+          "page": 6,
+          "label": "Singh and Uçar · parallel hypergraph construction (p. 6)"
         }
       ],
       "repos": [
@@ -86078,64 +86983,47 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "target_id": "xor-peeling-mystery"
         }
       ],
-      "summary_html": "<p><strong>The paper behind the XOR-edge peeling trick.</strong> Section 4.1 (<a href=\"papers/peeling14.pdf#page=4\" data-source=\"1\" data-source-id=\"peeling14\" data-page=\"4\" data-source-label=\"peeling14 (p. 4) · read p. 4 inline\">read p. 4 inline</a>) formalized replacing variable-length per-vertex adjacency lists during hypergraph peeling with a single fixed-width tuple <code>(degree, xor_endpoints)</code>, explicitly coining the name <em>packed incidence list</em> (\"the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xor-trick\" aria-expanded=\"false\">XOR trick</span>\"). Even in their in-memory control (<code>Standard+XOR</code>), dropping linked-list pointers halved working memory from ~50+ bytes/key to 26.8 bytes/key and accelerated linear-time peeling.</p><p>Sonnenberger later adopted this exact in-memory <code>v-&gt;edges ^= edge</code> pattern in NetBSD <code>nbperf v2</code> (Jan 2021), and PerfectHash compressed it further into a single 32-bit word <code>(Degree8 &lt;&lt; 24) | XorEdge24</code> with register-carried chain-following in <code>GraphImpl3</code>.</p>",
+      "summary_html": "<p>In <a href=\"papers/peeling14.pdf#page=4\" data-source=\"1\" data-source-id=\"peeling14\" data-page=\"4\" data-source-label=\"peeling14 (p. 4) · Section 4.1\">Section 4.1</a>, Belazzougui and colleagues replace each incidence list with a degree and XORs of the other endpoints. Once the degree falls to one, the XORs identify the remaining edge. Their <code>Standard+XOR</code> implementation used about 26.76 bytes/key compared with 34.62 bytes/key for CMPH and ran up to three times as fast.</p><p>NetBSD <code>nbperf</code> uses the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xor-trick\" aria-expanded=\"false\">XOR trick</span> with edge IDs. PerfectHash <code>GraphImpl3</code> can pack the degree and an XOR of 24-bit edge IDs into a single word.</p>",
       "built_upon_by": [
         "gov16",
         "xor_binaryfuse_ribbon",
         "gpu_jit_2026"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2066086424",
-        "cited_by_count": 36,
-        "doi": "https://doi.org/10.1109/dcc.2014.48",
-        "snapshot_label": "OpenAlex · Dec 2026"
-      }
-    },
-    {
-      "id": "mmph14",
-      "era": "era3",
-      "year": 2014,
-      "year_display": "2009 / 2014",
-      "short_label": "Monotone MPHFs (BBPV)",
-      "title": "Monotone Minimal Perfect Hashing: Searching a Sorted Table with O(1) Accesses",
-      "authors": "Djamal Belazzougui, Paolo Boldi, Rasmus Pagh, Sebastiano Vigna",
-      "venue": "ACM-SIAM SODA 2009 & Journal / Chapter Edition (2014)",
-      "topic": "splitting",
-      "topic_label": "RecSplit, Learned & Sub-2-Bit",
-      "contract": "c2_rank",
-      "contract_label": "Monotone Sorted Rank",
-      "paper_id": "mmph14",
-      "citations": [
-        {
-          "paper_id": "mmph14",
-          "page": 2,
-          "label": "p. 2 · Bucketing + Longest Common Prefix"
-        }
-      ],
-      "repos": [
-        {
-          "label": "vigna/Sux4J (LcpMonotone...)",
-          "url": "https://github.com/vigna/Sux4J"
-        },
-        {
-          "label": "vigna/sux-rs",
-          "url": "https://github.com/vigna/sux-rs"
-        }
-      ],
-      "builds_upon": [
-        "mwhc96"
-      ],
-      "summary_html": "<p>Established <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmphf\" aria-expanded=\"false\">monotone minimal perfect hashing</span> for sorted string/integer tables: partition sorted keys into fixed-size blocks, map each block's longest common prefix (or high bits) through compact <code>MWHC</code> static retrieval tables, and resolve local offsets in ~3 to 11 bits/key without storing the full keys (~8.5 ns/key on modern EPYC for <code>LcpMmphf</code>).</p>",
-      "built_upon_by": [
-        "lemonhash23"
-      ],
-      "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2118832320",
-        "cited_by_count": 118,
-        "doi": "https://doi.org/10.1137/1.9781611973068.86",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "peeling14",
+          "jiang2014peeling"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "peeling14",
+            "title": "Cache-Oblivious Peeling of Random Hypergraphs",
+            "doi": "https://doi.org/10.1109/DCC.2014.48",
+            "openalex_id": "W2087426910",
+            "cited_by_count": 36,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/dcc.2014.48",
+            "openalex_year": 2014
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "jiang2014peeling",
+            "title": "Parallel Peeling Algorithms",
+            "doi": "https://doi.org/10.1145/2612669.2612674",
+            "openalex_id": "W2004336221",
+            "cited_by_count": 14,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/2612669.2612674",
+            "openalex_year": 2014
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86190,10 +87078,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2052126259",
-        "cited_by_count": 87,
+        "bibtex_key": "splitmix14",
+        "title": "Fast Splittable Pseudorandom Number Generators",
         "doi": "https://doi.org/10.1145/2660193.2660195",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2011998344",
+        "cited_by_count": 89,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/2660193.2660195",
+        "openalex_year": 2014,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86235,11 +87128,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Showed that 4-slot cache-line cuckoo buckets reach ~95% occupancy with dynamic deletes (via <code>h2 = h1 ^ hash(fingerprint)</code>), while Breslow et al.'s <code>Horton Tables</code> (2016) packed static GPU/CPU bucketed hash tables to ~95%+ load by steering overflow items via tiny in-bucket remap vectors.</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2130494485",
-        "cited_by_count": 996,
-        "doi": "https://doi.org/10.1145/2674005.2674994",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "cuckoofilter14",
+          "horton2016"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "cuckoofilter14",
+            "title": "Cuckoo Filter: Practically Better Than Bloom",
+            "doi": "https://doi.org/10.1145/2674005.2674994",
+            "openalex_id": "W1967373117",
+            "cited_by_count": 996,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/2674005.2674994",
+            "openalex_year": 2014
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "horton2016",
+            "title": "Horton Tables: Fast Hash Tables for In-Memory Data-Intensive Computing",
+            "doi": null,
+            "openalex_id": "W2412012631",
+            "cited_by_count": 59,
+            "count_scope": "one_work",
+            "openalex_doi": null,
+            "openalex_year": 2016
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86286,11 +87208,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Thorup synthesized two decades of theoretical fast hashing (prove-strong multiply-add-shift and cache-resident character tabulation for high-independence bounds), while Lemire and Kaser exploited x86 <code>PCLMULQDQ</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"clmul\" aria-expanded=\"false\">carry-less polynomial multiplication</span> in <code>CLHash</code> (<code>0.84-1.19 ns</code> batched across Xeon 8570, Zen 4, and Cortex-X925).</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2963943487",
-        "cited_by_count": 54,
-        "doi": "https://doi.org/10.48550/arxiv.1504.06804",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "thorup15",
+          "clhash16"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "thorup15",
+            "title": "High Speed Hashing for Integers and Strings",
+            "doi": "https://doi.org/10.48550/arXiv.1504.06804",
+            "openalex_id": "W1821505243",
+            "cited_by_count": 54,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.48550/arxiv.1504.06804",
+            "openalex_year": 2015
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "clhash16",
+            "title": "Faster 64-Bit Universal Hashing Using Carry-Less Multiplications",
+            "doi": "https://doi.org/10.1007/s13389-015-0110-5",
+            "openalex_id": "W2121404865",
+            "cited_by_count": 36,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/s13389-015-0110-5",
+            "openalex_year": 2015
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86362,10 +87313,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2294957367",
+        "bibtex_key": "gov16",
+        "title": "Fast Scalable Construction of (Minimal Perfect Hash) Functions",
+        "doi": "https://doi.org/10.1007/978-3-319-38851-9_23",
+        "openalex_id": "W2299825835",
         "cited_by_count": 54,
-        "doi": "https://doi.org/10.1007/978-3-319-38851-9_12",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1007/978-3-319-38851-9_23",
+        "openalex_year": 2016,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86406,10 +87362,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "built_upon_by": [],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2591808233",
+        "bibtex_key": "bbhash17",
+        "title": "Fast and Scalable Minimal Perfect Hashing for Massive Key Sets",
+        "doi": "https://doi.org/10.4230/LIPIcs.SEA.2017.25",
+        "openalex_id": "W2593474041",
         "cited_by_count": 122,
-        "doi": "https://doi.org/10.4230/lipics.sea.2017.25",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.4230/lipics.sea.2017.25",
+        "openalex_year": 2017,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86418,7 +87379,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year": 2017,
       "year_display": "2017 / 2018",
       "short_label": "Othello Hashing",
-      "title": "Memory-Efficient and Ultra-Fast Network Lookup and Forwarding using Othello Hashing",
+      "title": "A Concise Forwarding Information Base and Othello Hashing",
       "authors": "Ye Yu, Djamal Belazzougui, Chen Qian, Qin Zhang",
       "venue": "IEEE ICNP 2017 & IEEE/ACM Transactions on Networking 26(3), 2018",
       "topic": "graphs",
@@ -86429,13 +87390,18 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "othello17",
-          "page": 2,
-          "label": "p. 2 · Bipartite 2-Graph A[h1] ^ B[h2]"
+          "page": 3,
+          "label": "Concise · bipartite XOR (p. 3)"
         },
         {
           "paper_id": "othello17",
           "page": 10,
-          "label": "p. 10 · 4-Core Packet Forwarding"
+          "label": "Concise · forwarding with four threads (p. 10)"
+        },
+        {
+          "paper_id": "othello",
+          "page": 1,
+          "label": "Othello · preprint of the journal article (p. 1)"
         }
       ],
       "repos": [
@@ -86454,14 +87420,43 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "href": "../examples/net-hft/"
         }
       ],
-      "summary_html": "<p>Applied <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bipartite-graph\" aria-expanded=\"false\">bipartite</span> acyclic 2-graphs to FIB/SDN packet forwarding, combining the two vertex tables with bitwise <code>XOR</code> (<code>A[h1(k)] ^ B[h2(k)]</code>) instead of <code>CHM92</code>'s modular addition.</p><p>In our controlled Zen 4 comparison (<code>P4</code> benchmark, identical banks and seeds), scalar <code>+</code> and <code>^</code> tied within 0.4% to 2%, while PerfectHash's immediate-specialized <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rawdog-jit\" aria-expanded=\"false\">RawDog SIMD</span> emitter beat the runtime C++ Othello control by 1.4x to 1.9x (<code>1.05</code> vs. <code>2.04 ns/key</code> at 100K; <code>120.6</code> vs. <code>142.6 ns/step</code> 50M pointer chase).</p>",
+      "summary_html": "<p>Applied <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bipartite-graph\" aria-expanded=\"false\">bipartite</span> acyclic 2-graphs to FIB/SDN packet forwarding, combining the two vertex tables with bitwise <code>XOR</code> (<code>A[h1(k)] ^ B[h2(k)]</code>) instead of <code>CHM92</code>'s modular addition.</p><p>In our Zen 4 comparison with identical banks and seeds, scalar <code>+</code> and <code>^</code> differed by 0.4% to 2%. At 100K keys, PerfectHash <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rawdog-jit\" aria-expanded=\"false\">RawDog SIMD</span> took 1.05 ns/key and the runtime C++ Othello control took 2.04 ns/key. A 50M-key pointer chase took 120.6 and 142.6 ns/step respectively.</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2754524276",
-        "cited_by_count": 58,
-        "doi": "https://doi.org/10.1109/tnet.2018.2818709",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "othello17",
+          "othello"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "othello17",
+            "title": "A Concise Forwarding Information Base for Scalable and Fast Name Lookups",
+            "doi": "https://doi.org/10.1109/ICNP.2017.8117530",
+            "openalex_id": "W2769105849",
+            "cited_by_count": 16,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/icnp.2017.8117530",
+            "openalex_year": 2017
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "othello",
+            "title": "Memory-Efficient and Ultra-Fast Network Lookup and Forwarding Using Othello Hashing",
+            "doi": "https://doi.org/10.1109/TNET.2018.2820067",
+            "openalex_id": "W2964315738",
+            "cited_by_count": 58,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/tnet.2018.2820067",
+            "openalex_year": 2018
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86471,8 +87466,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year_display": "2015 - 2022",
       "short_label": "SlabHash & Learned Hash Studies",
       "title": "Dynamic GPU SlabHash (2018), Stadium Hashing (2015) & Can Learned Models Replace Hash Functions? (2018/2022)",
-      "authors": "Saman Ashkiani, Martin Farach-Colton, John D. Owens (2018); Tim Kraska et al. (2018); Ibrahim Sabek et al. (2022)",
-      "venue": "Eurographics 2015 (Stadium), IPDPS 2018 (SlabHash), SIGMOD 2018 & PVLDB 2022",
+      "authors": "Farzad Khorasani et al. (2015), Saman Ashkiani, Martin Farach-Colton and John D. Owens (2018), Tim Kraska et al. (2018), Ibrahim Sabek et al. (2022)",
+      "venue": "PACT 2015 (Stadium), IPDPS 2018 (SlabHash), SIGMOD 2018 and PVLDB 2022",
       "topic": "gpu",
       "topic_label": "GPU Hash Tables & MPHFs",
       "contract": "c3_checked",
@@ -86493,6 +87488,11 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "paper_id": "learned_hash22",
           "page": 1,
           "label": "Sabek 2022 (p. 1 · Learned vs. Classic Hash)"
+        },
+        {
+          "paper_id": "stadium2015",
+          "page": 1,
+          "label": "Stadium Hashing · PACT 2015 (p. 1)"
         }
       ],
       "repos": [
@@ -86511,11 +87511,64 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "lemonhash23"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2765331426",
-        "cited_by_count": 102,
-        "doi": "https://doi.org/10.1109/ipdps.2018.00052",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "slabhash2018",
+          "kraska18learned",
+          "learned_hash22",
+          "stadium2015"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "slabhash2018",
+            "title": "A Dynamic Hash Table for the GPU",
+            "doi": "https://doi.org/10.1109/IPDPS.2018.00052",
+            "openalex_id": "W2766204176",
+            "cited_by_count": 102,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/ipdps.2018.00052",
+            "openalex_year": 2018
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "kraska18learned",
+            "title": "The Case for Learned Index Structures",
+            "doi": "https://doi.org/10.1145/3183713.3196909",
+            "openalex_id": "W2773466258",
+            "cited_by_count": 1568,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/3183713.3196909",
+            "openalex_year": 2018
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "learned_hash22",
+            "title": "Can Learned Models Replace Hash Functions?",
+            "doi": "https://doi.org/10.14778/3570690.3570702",
+            "openalex_id": "W4317767740",
+            "cited_by_count": 31,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.14778/3570690.3570702",
+            "openalex_year": 2022
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "stadium2015",
+            "title": "Stadium Hashing: Scalable and Flexible Hashing on GPUs",
+            "doi": "https://doi.org/10.1109/PACT.2015.13",
+            "openalex_id": "W2268177516",
+            "cited_by_count": 47,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/pact.2015.13",
+            "openalex_year": 2015
+          }
+        ],
+        "display_label": "4 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86575,10 +87628,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2806730464",
-        "cited_by_count": 94,
+        "bibtex_key": "lemire19",
+        "title": "Fast Random Integer Generation in an Interval",
         "doi": "https://doi.org/10.1145/3230636",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2803763401",
+        "cited_by_count": 94,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1145/3230636",
+        "openalex_year": 2019,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86625,10 +87683,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W2981854150",
-        "cited_by_count": 70,
+        "bibtex_key": "recsplit20",
+        "title": "RecSplit: Minimal Perfect Hashing via Recursive Splitting",
         "doi": "https://doi.org/10.1137/1.9781611976007.14",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "openalex_id": "W2980862352",
+        "cited_by_count": 70,
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1137/1.9781611976007.14",
+        "openalex_year": 2020,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86639,7 +87702,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "short_label": "Xor, Ribbon & Binary Fuse8 Filters",
       "title": "Xor Filters (2020), Ribbon Filters & BuRR (2021-2022), and Binary Fuse8 Filters (2022)",
       "authors": "Thomas Mueller Graf, Daniel Lemire (2020, 2022); Peter C. Dillinger, Lorenz Hübschle-Schneider, Peter Sanders, Stefan Walzer (2021, 2022)",
-      "venue": "ACM JEA 25 (2020), PVLDB 14 (2021), SEA 2022 (BuRR) & ACM JEA 27 (2022)",
+      "venue": "ACM JEA 25 (2020), Ribbon arXiv preprint (2021), SEA 2022 (BuRR) and ACM JEA 27 (2022)",
       "topic": "retrieval",
       "topic_label": "Static Retrieval & AMQ Filters",
       "contract": "c3_filter",
@@ -86664,7 +87727,12 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "paper_id": "binaryfuse22",
           "page": 5,
-          "label": "Graf & Lemire 2022 (p. 5 · Segmented 1.125N)"
+          "label": "Graf & Lemire 2022 · Segmented 1.125N (p. 5)"
+        },
+        {
+          "paper_id": "dw19block",
+          "page": 4,
+          "label": "Two-block retrieval rows · STACS 2019 (p. 4)"
         }
       ],
       "repos": [
@@ -86711,11 +87779,64 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "sichash_pachash23"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W2995572665",
-        "cited_by_count": 205,
-        "doi": "https://doi.org/10.1145/3376122",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "binaryfuse22",
+          "xorfilters20",
+          "ribbon21",
+          "burr22"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "binaryfuse22",
+            "title": "Binary Fuse Filters: Fast and Smaller Than Xor Filters",
+            "doi": "https://doi.org/10.1145/3510449",
+            "openalex_id": "W4214926007",
+            "cited_by_count": 67,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/3510449",
+            "openalex_year": 2022
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "xorfilters20",
+            "title": "Xor Filters: Faster and Smaller Than Bloom and Cuckoo Filters",
+            "doi": "https://doi.org/10.1145/3376122",
+            "openalex_id": "W2994941531",
+            "cited_by_count": 206,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/3376122",
+            "openalex_year": 2020
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "ribbon21",
+            "title": "Ribbon Filter: Practically Smaller Than Bloom and Xor",
+            "doi": "https://doi.org/10.48550/arXiv.2103.02515",
+            "openalex_id": "W3135704582",
+            "cited_by_count": 74,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.48550/arxiv.2103.02515",
+            "openalex_year": 2021
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "burr22",
+            "title": "Fast Succinct Retrieval and Approximate Membership Using Ribbon",
+            "doi": "https://doi.org/10.4230/LIPIcs.SEA.2022.4",
+            "openalex_id": "W3197479795",
+            "cited_by_count": 56,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.4230/lipics.sea.2022.4",
+            "openalex_year": 2021
+          }
+        ],
+        "display_label": "4 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86776,11 +87897,60 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "bght23"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W3127987183",
-        "cited_by_count": 51,
-        "doi": "https://doi.org/10.1109/hipc50609.2020.00024",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "warpcore2020",
+          "onesweep2022",
+          "cucollections",
+          "cucollectionsbench"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "warpcore2020",
+            "title": "WarpCore: A Library for Fast Hash Tables on GPUs",
+            "doi": "https://doi.org/10.1109/HiPC50609.2020.00015",
+            "openalex_id": "W3085044619",
+            "cited_by_count": 51,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/hipc50609.2020.00015",
+            "openalex_year": 2020
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "onesweep2022",
+            "title": "Onesweep: A Faster Least Significant Digit Radix Sort for GPUs",
+            "doi": "https://doi.org/10.48550/arXiv.2206.01784",
+            "openalex_id": "W4281753892",
+            "cited_by_count": 36,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.48550/arxiv.2206.01784",
+            "openalex_year": 2022
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "cucollections",
+            "title": "cuCollections (cuco)",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "cucollectionsbench",
+            "title": "cuCollections (cuco) at revision e7283ed941ba",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          }
+        ],
+        "display_label": "4 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86841,11 +88011,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "phast25"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W3155966826",
-        "cited_by_count": 72,
-        "doi": "https://doi.org/10.1145/3404835.3462849",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "pthash21",
+          "pthashhem24"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "pthash21",
+            "title": "PTHash: Revisiting FCH Minimal Perfect Hashing",
+            "doi": "https://doi.org/10.1145/3404835.3462849",
+            "openalex_id": "W3156632946",
+            "cited_by_count": 72,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/3404835.3462849",
+            "openalex_year": 2021
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "pthashhem24",
+            "title": "Parallel and External-Memory Construction of Minimal Perfect Hash Functions With PTHash",
+            "doi": "https://doi.org/10.1109/TKDE.2023.3303341",
+            "openalex_id": "W3165970085",
+            "cited_by_count": 29,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/tkde.2023.3303341",
+            "openalex_year": 2023
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86872,6 +88071,11 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "paper_id": "gpurecsplit22",
           "page": 1,
           "label": "Bez 2022 Thesis (p. 1 · GPU RecSplit)"
+        },
+        {
+          "paper_id": "hermann2023",
+          "page": 33,
+          "label": "Hermann · randomized pilot eviction (p. 33)"
         }
       ],
       "repos": [
@@ -86898,11 +88102,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "consensus25"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4286214141",
-        "cited_by_count": 15,
-        "doi": "https://doi.org/10.4230/lipics.esa.2023.19",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "simdrecsplit23",
+          "gpurecsplit22"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "simdrecsplit23",
+            "title": "High Performance Construction of RecSplit Based Minimal Perfect Hash Functions",
+            "doi": "https://doi.org/10.4230/LIPIcs.ESA.2023.19",
+            "openalex_id": "W4312052771",
+            "cited_by_count": 15,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.4230/lipics.esa.2023.19",
+            "openalex_year": 2022
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "gpurecsplit22",
+            "title": "Perfect Hash Function Generation on the GPU with RecSplit",
+            "doi": "https://doi.org/10.5445/IR/1000152719",
+            "openalex_id": "W6931618334",
+            "cited_by_count": 2,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.5445/ir/1000152719",
+            "openalex_year": 2022
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86921,13 +88154,13 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "citations": [
         {
           "paper_id": "sichash23",
-          "page": 3,
-          "label": "SicHash (p. 3 · Mixed 4/6/8-Choice Cuckoo)"
+          "page": 5,
+          "label": "SicHash · Mixed 2/4/8-choice cuckoo hashing (p. 5)"
         },
         {
           "paper_id": "pachash23",
-          "page": 3,
-          "label": "PaCHash (p. 3 · Contiguous Variable-Length Bins)"
+          "page": 6,
+          "label": "PaCHash · contiguous bins (p. 6)"
         }
       ],
       "repos": [
@@ -86944,17 +88177,46 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "cuckoo01",
         "xor_binaryfuse_ribbon"
       ],
-      "summary_html": "<p><code>SicHash</code> married <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"irregular-cuckoo\" aria-expanded=\"false\">multi-choice cuckoo hashing</span> (packing keys to ~97% load using mixed 4/6/8 choices) with compact <code>BuRR</code> Ribbon retrieval tables that remember which cuckoo choice each key used (~2.0-2.4 bpk, ~50-65 ns/query). Companion <code>PaCHash</code> stored variable-length objects contiguously in external memory/NVMe blocks using an Elias-Fano bin-threshold index so point fetches read a single block.</p>",
+      "summary_html": "<p><code>SicHash</code> builds small <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"irregular-cuckoo\" aria-expanded=\"false\">irregular cuckoo tables</span>. A key can have two, four or eight choices, so its choice takes one, two or three bits to encode. A retrieval structure supplies those bits at query time.</p><p><code>PaCHash</code> packs variable-length objects into contiguous bins. An in-memory index narrows a lookup to a range of blocks. That range can include an extra block even for a small object.</p>",
       "built_upon_by": [
         "shockhash24",
         "kperfect_25_26"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4315784833",
-        "cited_by_count": 22,
-        "doi": "https://doi.org/10.1137/1.9781611977561.ch15",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "sichash23",
+          "pachash23"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "sichash23",
+            "title": "SicHash – Small Irregular Cuckoo Tables for Perfect Hashing",
+            "doi": "https://doi.org/10.1137/1.9781611977561.ch15",
+            "openalex_id": "W4315784833",
+            "cited_by_count": 22,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1137/1.9781611977561.ch15",
+            "openalex_year": 2023
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "pachash23",
+            "title": "PaCHash: Packed and Compressed Hash Tables",
+            "doi": "https://doi.org/10.1137/1.9781611977561.ch14",
+            "openalex_id": "W4315779781",
+            "cited_by_count": 14,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1137/1.9781611977561.ch14",
+            "openalex_year": 2023
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -86964,8 +88226,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year_display": "2023 - 2024",
       "short_label": "BGHT / BCHT & Compact GPU Cuckoo",
       "title": "Analyzing and Implementing GPU Hash Tables (BGHT / BCHT) & Compact Parallel GPU Hash Tables",
-      "authors": "Muhammad A. Awad, Saman Ashkiani, Serban D. Porumbescu, Martin Farach-Colton, John D. Owens (2023); Tim Hegeman et al. (2024)",
-      "venue": "ACM PPoPP 2023 & Euro-Par 2024",
+      "authors": "Muhammad A. Awad, Saman Ashkiani, Serban D. Porumbescu, Martín Farach-Colton and John D. Owens (2023), Steef Hegeman et al. (2024)",
+      "venue": "SIAM APOCS 2023 and Euro-Par 2024",
       "topic": "gpu",
       "topic_label": "GPU Hash Tables & MPHFs",
       "contract": "c3_checked",
@@ -86975,7 +88237,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "paper_id": "bght23",
           "page": 4,
-          "label": "PPoPP 2023 (p. 4 · 3-Choice Bucketed Cuckoo)"
+          "label": "APOCS 2023 · Bucketed cuckoo hashing (p. 4)"
         },
         {
           "paper_id": "compact_gpu24",
@@ -86994,14 +88256,43 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "slabhash18",
         "warpcore20"
       ],
-      "summary_html": "<p>Proved that 3-choice cache-line-aligned bucketed cuckoo tables (<code>BCHT</code>) outperform Robin Hood and linear probing on static GPU key-value workloads (<code>1.39</code> average hit probes, up to ~0.99 load factor in Hegeman et al. 2024), while still storing full keys inside buckets (<code>~100-200+ bpk</code>) and inspecting up to 3 separate buckets on negative queries.</p>",
+      "summary_html": "<p>Awad and colleagues compare static GPU hash tables. Bucketed cuckoo hashing lets builders move keys during placement. Iceberg hashing keeps placements stable. A miss can require probing each candidate bucket. Hegeman and colleagues examine compact layouts for parallel GPU hash tables.</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4360988781",
-        "cited_by_count": 20,
-        "doi": "https://doi.org/10.1145/3588897",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "bght2023",
+          "hegeman2024compact"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "bght2023",
+            "title": "Analyzing and Implementing GPU Hash Tables",
+            "doi": "https://doi.org/10.1137/1.9781611977578.ch3",
+            "openalex_id": "W4315784911",
+            "cited_by_count": 20,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1137/1.9781611977578.ch3",
+            "openalex_year": 2023
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "hegeman2024compact",
+            "title": "Compact Parallel Hash Tables on the GPU",
+            "doi": "https://doi.org/10.1007/978-3-031-69766-1_16",
+            "openalex_id": "W4401861778",
+            "cited_by_count": 3,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/978-3-031-69766-1_16",
+            "openalex_year": 2024
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87044,11 +88335,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Fits a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"learned-spline\" aria-expanded=\"false\">PGM piecewise-linear spline</span> to sorted 64-bit integers or string prefixes so keys land directly inside order-preserving local buckets in <strong>~2.95 bits/key</strong> for smooth integer distributions (far smaller than classic <code>LcpMmphf</code>). Follow-up PVLDB 2026 work extends spline-guided bucketing to compressible static functions whose values correlate with key order.</p><p><strong>The catch:</strong> Evaluating the spline segment search + bucket rank retrieval takes ~175 to 181 ns/key on Zen 4 at 50M keys (~18x slower than batched <code>Chm01 RawDog x8</code>).</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4386614331",
-        "cited_by_count": 13,
-        "doi": "https://doi.org/10.4230/lipics.esa.2023.46",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "lemonhash23",
+          "learned_sf26"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "lemonhash23",
+            "title": "Learned Monotone Minimal Perfect Hashing",
+            "doi": "https://doi.org/10.4230/LIPIcs.ESA.2023.46",
+            "openalex_id": "W4366835641",
+            "cited_by_count": 13,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.4230/lipics.esa.2023.46",
+            "openalex_year": 2023
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "learned_sf26",
+            "title": "Learned Static Function Data Structures",
+            "doi": "https://doi.org/10.14778/3796195.3796205",
+            "openalex_id": "W4415927674",
+            "cited_by_count": 5,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.14778/3796195.3796205",
+            "openalex_year": 2026
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87102,11 +88422,52 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "consensus25"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4387933128",
-        "cited_by_count": 12,
-        "doi": "https://doi.org/10.1137/1.9781611977929.15",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "shockhash25",
+          "shockhash24",
+          "fips24"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "shockhash25",
+            "title": "ShockHash: Near Optimal-Space Minimal Perfect Hashing Beyond Brute-Force",
+            "doi": "https://doi.org/10.1007/s00453-025-01321-z",
+            "openalex_id": "W4412848376",
+            "cited_by_count": 12,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/s00453-025-01321-z",
+            "openalex_year": 2025
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "shockhash24",
+            "title": "ShockHash: Towards Optimal-Space Minimal Perfect Hashing Beyond Brute-Force",
+            "doi": "https://doi.org/10.1137/1.9781611977929.15",
+            "openalex_id": "W4390589993",
+            "cited_by_count": 23,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1137/1.9781611977929.15",
+            "openalex_year": 2024
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "fips24",
+            "title": "Fast and Space-Efficient Perfect Hashing",
+            "doi": "https://doi.org/10.5445/IR/1000176432",
+            "openalex_id": "W6912801401",
+            "cited_by_count": 6,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.5445/ir/1000176432",
+            "openalex_year": 2024
+          }
+        ],
+        "display_label": "3 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87174,11 +88535,33 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "gpu_jit_2026"
       ],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4402621355",
-        "cited_by_count": 18,
-        "doi": "https://doi.org/10.4230/lipics.esa.2024.69",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "versioned",
+        "bibtex_key": "phobic24",
+        "title": "PHOBIC: Perfect Hashing With Optimized Bucket Sizes and Interleaved Coding",
+        "doi": "https://doi.org/10.4230/LIPIcs.ESA.2024.69",
+        "openalex_id": null,
+        "cited_by_count": null,
+        "count_scope": "merged_journal_record",
+        "openalex_doi": "https://doi.org/10.1145/3849725",
+        "openalex_year": 2026,
+        "work_keys": [
+          "phobic24"
+        ],
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "phobic24",
+            "title": "PHOBIC: Perfect Hashing With Optimized Bucket Sizes and Interleaved Coding",
+            "doi": "https://doi.org/10.4230/LIPIcs.ESA.2024.69",
+            "openalex_id": "W4396820912",
+            "cited_by_count": 18,
+            "count_scope": "merged_journal_record",
+            "openalex_doi": "https://doi.org/10.1145/3849725",
+            "openalex_year": 2026
+          }
+        ],
+        "display_label": "See edition",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87198,12 +88581,22 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "paper_id": "ptrhash25",
           "page": 4,
-          "label": "p. 4 · Fixed uint8_t Pilots + Cuckoo Eviction"
+          "label": "Fixed-width pilot bytes (p. 4)"
         },
         {
           "paper_id": "ptrhash25",
           "page": 8,
-          "label": "p. 8 · 32-Ahead Streaming Prefetch"
+          "label": "Remapping overflow slots (p. 8)"
+        },
+        {
+          "paper_id": "ptrhash25",
+          "page": 18,
+          "label": "Streaming and batched prefetch (p. 18)"
+        },
+        {
+          "paper_id": "lipp20",
+          "page": 4,
+          "label": "Hardware context · AMD way prediction (p. 4)"
         }
       ],
       "repos": [
@@ -87226,7 +88619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "target_id": "bucket-pilot-cuckoo"
         }
       ],
-      "summary_html": "<p>Asked a sharp systems question: what if we stop bit-compressing variable-width pilots altogether, cap every bucket's <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pilot-byte\" aria-expanded=\"false\">pilot at an uncompressed 8-bit uint8_t</span> (<code>0..255</code>), and whenever all 256 pilot bytes collide, use <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cuckoo-eviction\" aria-expanded=\"false\">cuckoo displacement</span> to kick out the lightest colliding bucket? Combined with <code>GxHash</code>/<code>FxHash</code> and a 32-ahead software-prefetch ring buffer (<code>index_stream&lt;32&gt;</code>), <code>PtrHash</code> saturated DRAM read bandwidth (~8.6 ns/key at 1B keys in 2.12-3.00 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits/key</span>).</p><p><strong>Where PerfectHash builds further:</strong> <code>PtrHash</code> is CPU-only (recursive cuckoo chains tear victim buckets if parallelized naively on GPUs), uses <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> rank/select remapping, and stops prefetching at the slot boundary. PerfectHash adds transactional multi-block GPU cuckoo construction (<code>PilotMphfCuda</code>), flat <code>uint32_t Remap[]</code>, multi-ISA <code>RawDog</code> C/WASM/CUDA views, and 3-stage fused key-verification prefetching (<code>D32</code>).</p>",
+      "summary_html": "<p>PtrHash spends one <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pilot-byte\" aria-expanded=\"false\">pilot byte</span> per bucket. If every pilot conflicts, a weighted <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cuckoo-eviction\" aria-expanded=\"false\">eviction</span> cost protects larger buckets that are harder to place. Overflow slots map into gaps through a plain array or a compact <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> representation. Streaming prefetches pilots several queries ahead.</p><p>PerfectHash <code>CompactPilot</code> adopts byte pilots and a plain 32-bit remap. For checked lookups the <code>D32</code> pipeline also prefetches the stored key for verification. Independent queries can overlap these accesses. A serial chain must wait for each returned key.</p>",
       "perf": {
         "contract_label": "C1 Slot vs. C2 Prescribed ID vs. C3 Checked Exact Lookup",
         "claimed_html": "2.12-3.00 bpk; 8.6-8.8 ns/key streamed at 1B keys on Core i7-10750H (2.6 GHz pinned).",
@@ -87241,10 +88634,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W4407519822",
+        "bibtex_key": "ptrhash25",
+        "title": "PtrHash: Minimal Perfect Hashing at RAM Throughput",
+        "doi": "https://doi.org/10.4230/LIPIcs.SEA.2025.21",
+        "openalex_id": "W4415035165",
         "cited_by_count": 15,
-        "doi": "https://doi.org/10.4230/lipics.sea.2025.21",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.4230/lipics.sea.2025.21",
+        "openalex_year": 2025,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87254,7 +88652,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "short_label": "PHast (Overlapping Seed Windows)",
       "title": "PHast: Perfect Hashing Made Fast",
       "authors": "Piotr Beling, Peter Sanders",
-      "venue": "arXiv:2504.17918, 2025",
+      "venue": "ALENEX 2026, preprint arXiv:2504.17918 (2025)",
       "topic": "buckets",
       "topic_label": "Bucket-Pilot & Cuckoo MPHFs",
       "contract": "c1_slot",
@@ -87284,10 +88682,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W4409821356",
+        "bibtex_key": "phast25",
+        "title": "PHast – Perfect Hashing Made Fast",
+        "doi": "https://doi.org/10.1137/1.9781611978957.1",
+        "openalex_id": "W7118894901",
         "cited_by_count": 6,
-        "doi": "https://doi.org/10.48550/arxiv.2504.17918",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.1137/1.9781611978957.1",
+        "openalex_year": 2026,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87330,10 +88733,15 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "built_upon_by": [],
       "citation_info": {
         "kind": "openalex",
-        "openalex_id": "W4408914321",
+        "bibtex_key": "consensus25",
+        "title": "Combined Search and Encoding for Seeds, with an Application to Minimal Perfect Hashing",
+        "doi": "https://doi.org/10.4230/LIPIcs.ESA.2025.109",
+        "openalex_id": "W4407385151",
         "cited_by_count": 18,
-        "doi": "https://doi.org/10.4230/lipics.esa.2025.72",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "count_scope": "one_work",
+        "openalex_doi": "https://doi.org/10.4230/lipics.esa.2025.109",
+        "openalex_year": 2025,
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87343,7 +88751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "year_display": "2025 - 2026",
       "short_label": "Minimal & Non-Minimal k-PHF",
       "title": "Engineering Minimal k-Perfect Hash Functions (2025) & Non-Minimal k-Perfect Hashing for Fast Static Hash Tables (2026)",
-      "authors": "Stefan Hermann, Dimitrios Kirmayer, Ragnar Groot Koerkamp, Hans-Peter Lehmann, Peter Sanders, Stefan Walzer",
+      "authors": "Stefan Hermann, Sebastian Kirmayer, Ragnar Groot Koerkamp, Hans-Peter Lehmann, Peter Sanders, Stefan Walzer",
       "venue": "ESA 2025 (arXiv:2504.20001) & ESA 2026 (arXiv:2607.07257)",
       "topic": "buckets",
       "topic_label": "Bucket-Pilot & Cuckoo MPHFs",
@@ -87379,11 +88787,40 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Revived <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"k-perfect\" aria-expanded=\"false\">k-perfect hashing</span>: instead of spending ~2.5 bits/key to isolate every key into its own 1-element slot before fetching a cache line anyway, map <code>N</code> keys via a tiny sub-bit <code>PtrHash</code>-style pilot table into cache-line bins of capacity <code>k = 8</code> or <code>16</code> (~90-97% load) and finish with a single branchless SIMD comparison across that one cache line.</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4411034219",
-        "cited_by_count": 4,
-        "doi": "https://doi.org/10.1137/1.9781611978339.11",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "nonmin_kphf26",
+          "min_kphf25"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "nonmin_kphf26",
+            "title": "Non-Minimal k-Perfect Hashing: Tight Lower Bounds and an Application to Fast Static Hash Tables",
+            "doi": "https://doi.org/10.4230/LIPIcs.ESA.2026.20",
+            "openalex_id": "W7167981652",
+            "cited_by_count": 1,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.4230/lipics.esa.2026.20",
+            "openalex_year": 2026
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "min_kphf25",
+            "title": "Engineering Minimal k-Perfect Hash Functions",
+            "doi": "https://doi.org/10.4230/LIPIcs.ESA.2025.99",
+            "openalex_id": "W4417174694",
+            "cited_by_count": 4,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.4230/lipics.esa.2025.99",
+            "openalex_year": 2025
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87436,11 +88873,52 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       },
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W4412398412",
-        "cited_by_count": 20,
-        "doi": "https://doi.org/10.1145/3797036",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "mphfsurvey26",
+          "vfunc",
+          "phastr"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "mphfsurvey26",
+            "title": "Modern Minimal Perfect Hashing: A Survey",
+            "doi": "https://doi.org/10.1145/3797036",
+            "openalex_id": "W7128614633",
+            "cited_by_count": 20,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/3797036",
+            "openalex_year": 2026
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "vfunc",
+            "title": "ε-Cost Sharding: Scaling Hypergraph-Based Data Structures to Trillions of Keys",
+            "doi": "https://doi.org/10.48550/arXiv.2503.18397",
+            "openalex_id": "W4414452381",
+            "cited_by_count": 5,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.48550/arxiv.2503.18397",
+            "openalex_year": 2025
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "phastr",
+            "title": "PHastR: Faster Minimal Perfect Hashing with Rotated Layouts",
+            "doi": "https://doi.org/10.48550/arXiv.2610.17833",
+            "openalex_id": "W7221829096",
+            "cited_by_count": 1,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.48550/arxiv.2610.17833",
+            "openalex_year": 2026
+          }
+        ],
+        "display_label": "3 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     },
     {
@@ -87448,9 +88926,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "era": "era4",
       "year": 2026,
       "short_label": "WarpSpeed, Cuckoo-GPU, TPDE & PerfectHash",
-      "title": "2026 Systems Context: Concurrent GPU Tables (WarpSpeed, Cuckoo-GPU), Fast Compiler Backends (TPDE) & PerfectHash",
-      "authors": "Hunter McCoy & Prashant Pandey (ALENEX 2026); Cuckoo-GPU (2026); Tobias Schwarz, Tobias Kamm, Alexis Engelke (CGO 2026); Trent Nelson (PerfectHash 2018-2026)",
-      "venue": "ALENEX 2026, CGO 2026 & tpn/perfecthash (Apache-2.0)",
+      "title": "GPU Hash Tables and Filters (WarpSpeed, Cuckoo-GPU), Fast Compiler Backends (TPDE) and PerfectHash",
+      "authors": "Hunter McCoy and Prashant Pandey (WarpSpeed), Tim Dortmann, Markus Vieth and Bertil Schmidt (Cuckoo-GPU), Tobias Schwarz, Tobias Kamm and Alexis Engelke (TPDE), Trent Nelson (PerfectHash)",
+      "venue": "ALENEX 2026, ICPP 2026, CGO 2026 and tpn/perfecthash (Apache-2.0)",
       "topic": "gpu",
       "topic_label": "GPU Hash Tables & Micro-JIT",
       "contract": "c2_id",
@@ -87507,21 +88985,71 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "perfecthash_links": [
         {
-          "label": "Explore All 14 Novel Contributions",
+          "label": "Explore All 15 Novel Contributions",
           "href": "#novel-equal-sum-xsmrx",
           "jump_view": "novel",
           "target_id": "equal-sum-xsmrx"
         }
       ],
-      "summary_html": "<p>On GPUs, <code>WarpSpeed</code> (ALENEX 2026) and <code>Cuckoo-GPU</code> pushed dynamic concurrent tag-assisted tables and filters, while on CPUs <code>TPDE</code> (CGO 2026) highlighted the 10x-to-20x compile-latency gap between single-pass code emission and general LLVM passes.</p><p><strong>Where PerfectHash sits across the entire 1960-2026 arc:</strong> Rather than chasing one scalar metric (like squeezing 1.56 down to 1.44 bpk at 100 ns query cost), PerfectHash pairs two complementary fixed-geometry engines, <strong><code>Chm01</code>/<code>Chm02</code></strong> (sub-nanosecond prescribed-ID 2-graphs with zero <code>Perm[]</code>) and <strong><code>CompactPilot</code></strong> (<code>~2.66 bpk</code> transactional GPU/CPU 8-bit pilot-cuckoo MPHF), compiled on demand across x86-64, Arm64/SVE2, WebAssembly <code>SIMD128</code>, CUDA <code>device_view</code>/PTX, Linux eBPF/XDP, and <code>II = 1</code> SystemVerilog RTL.</p>",
+      "summary_html": "<p>WarpSpeed supports concurrent GPU hash tables. Cuckoo-GPU accelerates approximate membership filters. TPDE tackles compilation from an existing intermediate representation. A preliminary analysis handles loops and liveness before a single code-generation pass.</p><p>PerfectHash specializes static lookups. <code>Chm01</code>, <code>Chm02</code>, <code>Rot31</code> and <code>TwoEq64</code> recover prescribed IDs with two table loads. <code>CompactPilot</code> stores a smaller index and lets the solver choose slots. RawDog emits specialized probes, and CUDA device views let a kernel query a table already in GPU memory.</p>",
       "built_upon_by": [],
       "citation_info": {
-        "kind": "openalex",
-        "openalex_id": "W7131102593",
-        "cited_by_count": 8,
-        "doi": "https://doi.org/10.1109/cgo68049.2026.11395208",
-        "note": "Combined OpenAlex citations across TPDE CGO'26 (5) and WarpSpeed ALENEX'26 (3)",
-        "snapshot_label": "OpenAlex · Dec 2026"
+        "kind": "group",
+        "work_keys": [
+          "mccoy2026warpspeed",
+          "dortmann2026cuckoogpu",
+          "tpde26",
+          "perfecthash_code"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "mccoy2026warpspeed",
+            "title": "WarpSpeed: A High-Performance Library for Concurrent GPU Hash Tables",
+            "doi": "https://doi.org/10.1137/1.9781611978957.2",
+            "openalex_id": "W7119058965",
+            "cited_by_count": 3,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1137/1.9781611978957.2",
+            "openalex_year": 2026
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "dortmann2026cuckoogpu",
+            "title": "Cuckoo-GPU: Accelerating Cuckoo Filters on Modern GPUs",
+            "doi": "https://doi.org/10.1145/3832810.3832822",
+            "openalex_id": "W7138207751",
+            "cited_by_count": 3,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1145/3832810.3832822",
+            "openalex_year": 2026
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "tpde26",
+            "title": "TPDE: A Fast Adaptable Compiler Back-End Framework",
+            "doi": "https://doi.org/10.1109/CGO68049.2026.11395208",
+            "openalex_id": "W7131102593",
+            "cited_by_count": 5,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1109/cgo68049.2026.11395208",
+            "openalex_year": 2026
+          },
+          {
+            "kind": "codebase",
+            "bibtex_key": "perfecthash_code",
+            "title": "PerfectHash: High-Performance Perfect Hashing Library",
+            "doi": null,
+            "openalex_id": null,
+            "cited_by_count": null,
+            "count_scope": null
+          }
+        ],
+        "display_label": "4 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
       }
     }
   ],
@@ -87529,14 +89057,14 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     {
       "id": "order-preserving-2graphs",
       "toc_label": "Order-Preserving 2-Graphs",
-      "pillar_tag": "Foundation 1 · Direct Caller-ID Retrieval",
-      "subsystem": "Chm01 (CPU) & Chm02 (CUDA)",
-      "title": "From CHM92 Acyclic 2-Graphs to Sub-Nanosecond Caller-ID Lookups Without Perm[]",
+      "pillar_tag": "Foundation 1 · Direct Ordinal Lookup",
+      "subsystem": "Chm01 (CPU), Chm02 (CUDA), Rot31 & TwoEq64",
+      "title": "From CHM92 to two-load ordinal lookup and compact slots",
       "citations": [
         {
           "paper_id": "erdos60",
-          "page": 5,
-          "label": "Erdos & Renyi 1960 (p. 5)"
+          "page": 28,
+          "label": "Erdős & Rényi 1960 (p. 28)"
         },
         {
           "paper_id": "chm92",
@@ -87550,8 +89078,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "othello17",
-          "page": 2,
-          "label": "Othello 2017 (p. 2 · XOR Control)"
+          "page": 3,
+          "label": "Concise 2017 (p. 3 · Bipartite XOR)"
         }
       ],
       "links": [
@@ -87561,7 +89089,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": false
         }
       ],
-      "body_html": "<p>Modern MPHF literature largely focuses on squeezing <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits per key</span> from <code>2.6</code> toward the <code>1.4427 bpk</code> theoretical floor when returning an <em>arbitrary</em> solver-chosen slot in <code>0 .. N-1</code>. In systems software (symbol resolvers, database dictionary IDs, compiler opcode dispatch, packet routing, HFT order books), callers frequently need key <code>k</code> to return a <strong>specific caller-chosen ID</strong>. Attaching a <code>32 bits/key</code> <code>Perm[slot]</code> array behind an arbitrary-slot MPHF adds a dependent second memory read that cannot start until the MPHF finishes.</p><p>PerfectHash builds on <a href=\"papers/chm92.pdf#page=2\" data-source=\"1\" data-source-id=\"chm92\" data-page=\"2\" data-source-label=\"chm92 (p. 2) · Czech, Havas, and Majewski (1992)\">Czech, Havas, and Majewski (1992)</a> because an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"order-preserving\" aria-expanded=\"false\">order-preserving</span> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"2-graph\" aria-expanded=\"false\">2-graph</span> folds the target mapping directly into the two vertex weights: <code>Assigned[v1] + Assigned[v2]</code> returns your exact ID in a single parallel step (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">MLP = 2</span>, zero dependent second hop, and 2 random loads instead of 3-hypergraph <code>MWHC</code>/<code>VFunc</code>'s 3 loads). Up to ~1M-10M keys (where <code>Assigned16</code>/<code>Assigned32</code> fits inside L1/L2/L3 cache or 96 MiB <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"3d-vcache\" aria-expanded=\"false\">3D V-Cache</span>), this eliminates an entire serialized cache hop.</p>"
+      "body_html": "<p>Recent MPHF literature mostly works on moving <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits per key</span> from <code>2.6</code> toward the <code>1.4427</code> floor for a slot the solver chooses. Systems software often needs something else: key <code>k</code> must return its <strong>position in the build input</strong>. Putting a <code>32 bits/key</code> <code>Perm[slot]</code> array behind an arbitrary-slot MPHF adds a second memory read that cannot start until the first finishes.</p><p>PerfectHash builds on <a href=\"papers/chm92.pdf#page=2\" data-source=\"1\" data-source-id=\"chm92\" data-page=\"2\" data-source-label=\"chm92 (p. 2) · Czech, Havas and Majewski (1992)\">Czech, Havas and Majewski (1992)</a>. An <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"order-preserving\" aria-expanded=\"false\">order-preserving</span> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"2-graph\" aria-expanded=\"false\">2-graph</span> folds the ordinal into two vertex weights. In Chm01, <code>(Assigned[v1] + Assigned[v2]) &amp; IndexMask</code> recovers the ordinal with two independent loads (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">MLP = 2</span>) where three-vertex <code>MWHC</code> and <code>VFunc</code> need three. While the table fits in cache, up to roughly 1M to 10M keys, that removes a serialized cache hop.</p><p>Three engines now complement each other. <code>Chm01</code> and <code>Chm02</code> are the additive two-graphs on CPU and CUDA, at <code>33.6</code> or <code>67.2 bits/key</code>. <code>Rot31</code> and <code>TwoEq64</code> keep two loads and change the algebra to arithmetic modulo <code>2^31 - 1</code>, which can resolve compatible cycles or bring space down to <code>40.0 bits/key</code>. <code>CompactPilot</code> covers tables too large for either, at about <code>2.6 bits/key</code> for a solver-chosen slot. The default two-graph hash in <code>v1.0</code> is <code>XorShiftMultiplyRX</code> with FastRange.</p>"
     },
     {
       "id": "xor-peeling-mystery",
@@ -87576,8 +89104,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "iblt11",
-          "page": 3,
-          "label": "IBLT 2011 (p. 3)"
+          "page": 7,
+          "label": "IBLT 2011 (p. 7)"
         },
         {
           "paper_id": "peeling14",
@@ -87607,14 +89135,14 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": true
         }
       ],
-      "body_html": "<p>PerfectHash's original CPU solver (<code>GraphImpl1</code>, 2018) used classic linked-list adjacency chains. In 2020, <code>GraphImpl2</code> adopted Joerg Sonnenberger's clean array-based BFS assignment from NetBSD <code>nbperf v1</code> (<code>3.54x</code> faster on <code>System32</code>). Then in January 2021, Sonnenberger committed <code>graph2.c</code> rev 1.5 (<code>nbperf v2</code>), replacing linked lists with <code>v-&gt;edges ^= edge; ++v-&gt;degree;</code>. When asked by email where that idea originated, Sonnenberger recalled seeing it in a paper whose title had slipped his mind.</p><p>Tracing the literature pins down both pieces of that lineage:</p><ul><li><strong>Where the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xor-trick\" aria-expanded=\"false\">XOR incidence trick</span> was formalized for peeling:</strong> <a href=\"papers/peeling14.pdf#page=4\" data-source=\"1\" data-source-id=\"peeling14\" data-page=\"4\" data-source-label=\"peeling14 (p. 4) · Belazzougui, Boldi, Ottaviano, Venturini, and Vigna (2013/2014, §4.1, p. 4)\">Belazzougui, Boldi, Ottaviano, Venturini, and Vigna (2013/2014, §4.1, p. 4)</a> explicitly defined the <code>(degree, xor_endpoints)</code> representation for hypergraph MPHF peeling, naming it the <em>packed incidence list</em> (\"the XOR trick\") after XOR-cell peeling in <a href=\"papers/iblt11.pdf#page=3\" data-source=\"1\" data-source-id=\"iblt11\" data-page=\"3\" data-source-label=\"iblt11 (p. 3) · Invertible Bloom Lookup Tables (2011)\">Invertible Bloom Lookup Tables (2011)</a>.</li><li><strong>The Java Gaussian-elimination cousin:</strong> Two years later, <a href=\"papers/gov16.pdf#page=6\" data-source=\"1\" data-source-id=\"gov16\" data-page=\"6\" data-source-label=\"gov16 (p. 6) · Genuzio, Ottaviano, and Vigna (SEA 2016)\">Genuzio, Ottaviano, and Vigna (SEA 2016)</a> pushed 3-hypergraphs past the peeling threshold via <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"broadword-swar\" aria-expanded=\"false\">broadword</span> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"lazy-gaussian\" aria-expanded=\"false\">lazy Gaussian elimination</span> over <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"f3-system\" aria-expanded=\"false\">F_3</span> in <code>Sux4J</code>, trading runtime query latency (~110-210 ns) for ~2.23-bit compactness.</li></ul><p>PerfectHash kept linear-time 2-graph peeling and compressed the XOR representation further in <code>GraphImpl3</code>: packing <code>(Degree8 &lt;&lt; 24) | XorEdge24</code> into a single 32-bit word, walking newly exposed degree-1 chains directly in CPU registers, recording <code>PeeledVertices</code> for bitmap-free reverse assignment, and resetting only dirty cache lines.</p>"
+      "body_html": "<p>PerfectHash's original CPU solver (<code>GraphImpl1</code>, 2018) used classic linked-list adjacency chains. In 2020, <code>GraphImpl2</code> adopted Joerg Sonnenberger's clean array-based BFS assignment from NetBSD <code>nbperf v1</code> (<code>3.54x</code> faster on <code>System32</code>). Then in January 2021, Sonnenberger committed <code>graph2.c</code> rev 1.5 (<code>nbperf v2</code>), replacing linked lists with <code>v-&gt;edges ^= edge; ++v-&gt;degree;</code>. When asked by email where that idea originated, Sonnenberger recalled seeing it in a paper whose title had slipped his mind.</p><p>Tracing the literature pins down both pieces of that lineage:</p><ul><li><strong>Where the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xor-trick\" aria-expanded=\"false\">XOR incidence trick</span> was formalized for peeling:</strong> <a href=\"papers/peeling14.pdf#page=4\" data-source=\"1\" data-source-id=\"peeling14\" data-page=\"4\" data-source-label=\"peeling14 (p. 4) · Belazzougui, Boldi, Ottaviano, Venturini, and Vigna (2013/2014, §4.1, p. 4)\">Belazzougui, Boldi, Ottaviano, Venturini, and Vigna (2013/2014, §4.1, p. 4)</a> explicitly defined the <code>(degree, xor_endpoints)</code> representation for hypergraph MPHF peeling, naming it the <em>packed incidence list</em> (\"the XOR trick\") after sum-based listing in <a href=\"papers/iblt11.pdf#page=9\" data-source=\"1\" data-source-id=\"iblt11\" data-page=\"9\" data-source-label=\"iblt11 (p. 9) · Invertible Bloom Lookup Tables (2011)\">Invertible Bloom Lookup Tables (2011)</a>.</li><li><strong>The Java Gaussian-elimination cousin:</strong> Two years later, <a href=\"papers/gov16.pdf#page=6\" data-source=\"1\" data-source-id=\"gov16\" data-page=\"6\" data-source-label=\"gov16 (p. 6) · Genuzio, Ottaviano, and Vigna (SEA 2016)\">Genuzio, Ottaviano, and Vigna (SEA 2016)</a> pushed 3-hypergraphs past the peeling threshold via <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"broadword-swar\" aria-expanded=\"false\">broadword</span> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"lazy-gaussian\" aria-expanded=\"false\">lazy Gaussian elimination</span> over <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"f3-system\" aria-expanded=\"false\">F_3</span> in <code>Sux4J</code>, trading runtime query latency (~110-210 ns) for ~2.23-bit compactness.</li></ul><p>PerfectHash kept linear-time 2-graph peeling and compressed the XOR representation further in <code>GraphImpl3</code>: packing <code>(Degree8 &lt;&lt; 24) | XorEdge24</code> into a single 32-bit word, walking newly exposed degree-1 chains directly in CPU registers, recording <code>PeeledVertices</code> for bitmap-free reverse assignment, and resetting only dirty cache lines.</p>"
     },
     {
       "id": "hash-primitives",
       "toc_label": "Fast Seeded Mixers",
       "pillar_tag": "Foundation 3 · Word-Level Integer Mixers",
-      "subsystem": "Curated Symmetric 6-Hash Family, SplitMix64 & Philox",
-      "title": "Moving Past 'Jenkins Is Good Enough': Universal Multiply-Shift, Marsaglia Xorshift, SplitMix64 & Philox",
+      "subsystem": "Curated Symmetric 6-Hash Family, SplitMix64, Philox & Opt-In CPU AES",
+      "title": "From multiply-shift and xorshift to opt-in hardware AES",
       "citations": [
         {
           "exhibit_id": "hash-primitives-evolution",
@@ -87652,7 +89180,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": false
         }
       ],
-      "body_html": "<p>Classic MPHF generators (<code>CMPH</code>, <code>nbperf</code>, early <code>CHD</code>/<code>BDZ</code>) spent 18 to 25 serial <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"arx\" aria-expanded=\"false\">ARX</span> instructions in Bob Jenkins' <code>lookup2</code>/<code>lookup3</code> on every integer lookup, while dynamic hash tables adopted 26-cycle <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prf\" aria-expanded=\"false\">keyed SipHash-2-4</span> to defend against adversarial hash-flooding inserts. Static perfect hashing enjoys a friendlier threat model: the entire key set is verified collision-free before queries begin.</p><p>PerfectHash builds directly on <a href=\"papers/multiplyshift97.pdf#page=3\" data-source=\"1\" data-source-id=\"multiplyshift97\" data-page=\"3\" data-source-label=\"multiplyshift97 (p. 3) · Dietzfelbinger Multiply-Shift (1997)\">Dietzfelbinger Multiply-Shift (1997)</a>, <a href=\"papers/marsaglia03.pdf#page=1\" data-source=\"1\" data-source-id=\"marsaglia03\" data-page=\"1\" data-source-label=\"marsaglia03 (p. 1) · Marsaglia Xorshift (2003)\">Marsaglia Xorshift (2003)</a>, <code>MurmurHash3</code> / <a href=\"papers/splitmix14.pdf#page=13\" data-source=\"1\" data-source-id=\"splitmix14\" data-page=\"13\" data-source-label=\"splitmix14 (p. 13) · SplitMix64 (2014)\">SplitMix64 (2014)</a>, and <a href=\"papers/philox11.pdf#page=7\" data-source=\"1\" data-source-id=\"philox11\" data-page=\"7\" data-source-label=\"philox11 (p. 7) · Philox (2011)\">Philox (2011)</a>: <code>CompactPilot</code> mixes 64-bit keys with <code>SplitMix64</code>, GPU <code>Chm02</code> draws parallel candidate seeds from <code>Philox4x32-10</code>, and 2-graph lookups use six curated 2-to-5-instruction symmetric integer mixers that lower 1-to-1 into SIMD vector lanes.</p>"
+      "body_html": "<p>Classic MPHF generators (<code>CMPH</code>, <code>nbperf</code>, early <code>CHD</code>/<code>BDZ</code>) spent 18 to 25 serial <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"arx\" aria-expanded=\"false\">ARX</span> instructions in Bob Jenkins' <code>lookup2</code>/<code>lookup3</code> on every integer lookup, while dynamic hash tables adopted 26-cycle <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prf\" aria-expanded=\"false\">keyed SipHash-2-4</span> to defend against hash-flooding inserts. Static perfect hashing has a friendlier threat model: the entire key set is verified collision-free before queries begin.</p><p>PerfectHash builds on <a href=\"papers/multiplyshift97.pdf#page=3\" data-source=\"1\" data-source-id=\"multiplyshift97\" data-page=\"3\" data-source-label=\"multiplyshift97 (p. 3) · Dietzfelbinger Multiply-Shift (1997)\">Dietzfelbinger Multiply-Shift (1997)</a>, <a href=\"papers/marsaglia03.pdf#page=1\" data-source=\"1\" data-source-id=\"marsaglia03\" data-page=\"1\" data-source-label=\"marsaglia03 (p. 1) · Marsaglia Xorshift (2003)\">Marsaglia Xorshift (2003)</a>, <code>MurmurHash3</code> and <a href=\"papers/splitmix14.pdf#page=13\" data-source=\"1\" data-source-id=\"splitmix14\" data-page=\"13\" data-source-label=\"splitmix14 (p. 13) · SplitMix64 (2014)\">SplitMix64 (2014)</a>, and <a href=\"papers/philox11.pdf#page=7\" data-source=\"1\" data-source-id=\"philox11\" data-page=\"7\" data-source-label=\"philox11 (p. 7) · Philox (2011)\">Philox (2011)</a>. Two-graph lookups use six curated symmetric mixers of 2 to 5 instructions that lower one-to-one into SIMD lanes; <code>XorShiftMultiplyRX</code> is the <code>v1.0</code> default. <code>CompactPilot</code> mixes 64-bit keys with <code>SplitMix64</code>, and GPU <code>Chm02</code> draws candidate seeds from <code>Philox4x32-10</code>.</p><p>An opt-in CPU path adds two <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prewhitened-aes\" aria-expanded=\"false\">pre-whitened AES rounds</span> for <code>CompactPilot</code> and for long <code>PhString</code> slices, in the tradition of aHash and GxHash. It produces identical results on x86, Arm64 and portable C. It stays opt-in because <code>SplitMix64</code> is what the GPU, WASM and serialized formats share, and because AES does not help 64-bit keys on every CPU.</p>"
     },
     {
       "id": "fastrange-vs-modulus",
@@ -87678,7 +89206,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": true
         }
       ],
-      "body_html": "<p>Traditional CHM implementations faced an ugly trade-off: use integer modulus <code>hash % V</code> for smooth <code>V = ceil(2.09N)</code> sizing (paying ~20-cycle hardware <code>div</code> instructions on every leg, as in <code>CMPH</code> and <code>nbperf</code>), or round <code>V</code> up to a power of two for single-cycle <code>&amp; Mask</code> masking. Power-of-two rounding hits a <strong>4x memory cliff</strong> right at <code>N = 32,768</code>: vertex count jumps from <code>65,536</code> to <code>131,072</code> <em>and</em> element width doubles from <code>uint16_t</code> to <code>uint32_t</code> (<code>128 KiB -&gt; 512 KiB</code>).</p><p>Adopting <a href=\"papers/fastrange19.pdf#page=2\" data-source=\"1\" data-source-id=\"fastrange19\" data-page=\"2\" data-source-label=\"fastrange19 (p. 2) · Lemire FastRange32 (2019)\">Lemire FastRange32 (2019)</a> across two disjoint <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bipartite-graph\" aria-expanded=\"false\">bipartite</span> banks (<code>[0, M1)</code> and <code>[M1, M1 + M2)</code>) retired modulus masking completely: vertex counts scale smoothly at <code>~2.10N</code> with zero divisions, 2-byte <code>Assigned16</code> tables stay active all the way to <code>65,536</code> keys, and literal key <code>0</code> can never self-loop.</p>"
+      "body_html": "<p>Traditional CHM implementations had two options. Integer modulus, <code>hash % V</code>, allows smooth <code>V = ceil(2.09N)</code> sizing and pays a roughly 20-cycle <code>div</code> on every leg, as in <code>CMPH</code> and <code>nbperf</code>. Rounding <code>V</code> up to a power of two allows a one-cycle mask and hits a <strong>4x memory cliff</strong> when crossing <code>N = 32,768</code>, where the vertex count doubles and the element width doubles with it (<code>128 KiB -&gt; 512 KiB</code>).</p><p><a href=\"papers/fastrange19.pdf#page=2\" data-source=\"1\" data-source-id=\"fastrange19\" data-page=\"2\" data-source-label=\"fastrange19 (p. 2) · Lemire FastRange32 (2019)\">Lemire FastRange32 (2019)</a> across two disjoint <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bipartite-graph\" aria-expanded=\"false\">bipartite</span> banks, <code>[0, M1)</code> and <code>[M1, M1 + M2)</code>, removes both costs. Vertex counts scale smoothly near <code>2.10N</code> with no division, 2-byte <code>Assigned16</code> tables stay in use up to <code>65,536</code> keys, and literal key <code>0</code> can never self-loop.</p><p><code>XorShiftMultiplyRX</code> with FastRange is the <code>v1.0</code> default in the Python package, the CLI, the Rust crate and the WASM SDK. Native automatic sizing applies a <code>+33</code>-line Bank-2 skew above <code>32 KiB</code> of Bank 1. WASM defaults to <code>fastrange</code>. Select <code>fastrange_skew</code> to enable the skew.</p><p>Classic power-of-two sizing remains available and is a reasonable choice for small tables where scalar latency is the only goal, because a plain mask is cheaper than a multiply-high and a few thousand keys are cache-resident either way.</p>"
     },
     {
       "id": "bucket-pilot-cuckoo",
@@ -87720,7 +89248,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": false
         }
       ],
-      "body_html": "<p>Once key count climbs into the tens or hundreds of millions (<code>50M-1B</code> keys), a <code>67.2 bpk</code> 2-graph outgrows L3 cache (<code>~420 MiB</code> at 50M keys), whereas a compact ~2.6-bit index fits 50M keys in ~16.7 MiB (staying resident inside L3 cache or GPU L2). PerfectHash's <code>CompactPilot</code> tier stands directly on <a href=\"papers/fch90.pdf#page=8\" data-source=\"1\" data-source-id=\"fch90\" data-page=\"8\" data-source-label=\"fch90 (p. 8) · FCH\">FCH</a>, <a href=\"papers/pthash21.pdf#page=4\" data-source=\"1\" data-source-id=\"pthash21\" data-page=\"4\" data-source-label=\"pthash21 (p. 4) · PTHash\">PTHash</a>, <a href=\"papers/phobic24.pdf#page=5\" data-source=\"1\" data-source-id=\"phobic24\" data-page=\"5\" data-source-label=\"phobic24 (p. 5) · PHOBIC\">PHOBIC</a>, and especially <a href=\"papers/ptrhash25.pdf#page=4\" data-source=\"1\" data-source-id=\"ptrhash25\" data-page=\"4\" data-source-label=\"ptrhash25 (p. 4) · PtrHash (SEA 2025)\">PtrHash (SEA 2025)</a>: it adopts skewed heavy-first buckets, uncompressed 8-bit <code>uint8_t</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pilot-byte\" aria-expanded=\"false\">pilots</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cuckoo-eviction\" aria-expanded=\"false\">bucket-cuckoo eviction</span>, and 32-ahead <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"d32-prefetch\" aria-expanded=\"false\">streaming software prefetch</span>.</p><p>Where <code>CompactPilot</code> diverges is cross-target simplicity and GPU parallelism: we replace <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> rank/select bit-scans with a flat <code>uint32_t Remap[]</code> array (~1% overflow slots) and floating-point/LUT bucket skew with pure integer quadratic math so the identical layout executes branchlessly in CPU SIMD, 40 KiB WebAssembly, and zero-copy CUDA <code>device_view</code> kernels.</p>"
+      "body_html": "<p>Once key count climbs into the tens or hundreds of millions (<code>50M-1B</code> keys), a <code>67.2 bpk</code> 2-graph outgrows L3 cache (<code>420 MB</code> at 50M keys), whereas a compact 2.67-bit index fits 50M keys in 16.7 MB (within many CPUs' L3 or GPUs' L2 caches). PerfectHash's <code>CompactPilot</code> tier stands directly on <a href=\"papers/fch90.pdf#page=8\" data-source=\"1\" data-source-id=\"fch90\" data-page=\"8\" data-source-label=\"fch90 (p. 8) · FCH\">FCH</a>, <a href=\"papers/pthash21.pdf#page=4\" data-source=\"1\" data-source-id=\"pthash21\" data-page=\"4\" data-source-label=\"pthash21 (p. 4) · PTHash\">PTHash</a>, <a href=\"papers/phobic24.pdf#page=5\" data-source=\"1\" data-source-id=\"phobic24\" data-page=\"5\" data-source-label=\"phobic24 (p. 5) · PHOBIC\">PHOBIC</a>, and especially <a href=\"papers/ptrhash25.pdf#page=4\" data-source=\"1\" data-source-id=\"ptrhash25\" data-page=\"4\" data-source-label=\"ptrhash25 (p. 4) · PtrHash (SEA 2025)\">PtrHash (SEA 2025)</a>. It uses skewed heavy-first buckets, uncompressed byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pilot-byte\" aria-expanded=\"false\">pilots</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cuckoo-eviction\" aria-expanded=\"false\">bucket-cuckoo eviction</span> and <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"d32-prefetch\" aria-expanded=\"false\">32-key software prefetch</span>.</p><p><a href=\"papers/ptrhash25.pdf#page=8\" data-source=\"1\" data-source-id=\"ptrhash25\" data-page=\"8\" data-source-label=\"ptrhash25 (p. 8) · PtrHash\">PtrHash</a> describes plain and <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> remaps. CompactPilot uses a flat <code>uint32_t Remap[]</code> array and integer quadratic bucket skew. CPU SIMD, WebAssembly and CUDA <code>device_view</code> kernels can share this layout.</p><p>On CPUs, an opt-in path uses two pre-whitened AES rounds and a tableless pilot mix, <code>((Pilot + 1) * C) | 1</code>. A 128-bit key fits in one AES block. SplitMix64 remains the portable default for GPU, WASM and PhDict. PtrHash DefaultFast still leads on several 32- and 64-bit CPU workloads. See Boundary 3.</p>"
     },
     {
       "id": "rawdog-jit",
@@ -87756,7 +89284,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": false
         }
       ],
-      "body_html": "<p>Generic table-driven C functions load seeds, shift counts, masks, and base pointers out of a runtime struct and dispatch through switch or function pointers, losing 30% to 3x throughput on hot L1/L2 batches. Full compiler backends like LLVM OrcJIT or CUDA NVRTC recover ahead-of-time speed, at the cost of tens of megabytes of binary dependencies and 5 to 90 milliseconds of compile latency.</p><p>Following <a href=\"papers/vcode96.pdf#page=1\" data-source=\"1\" data-source-id=\"vcode96\" data-page=\"1\" data-source-label=\"vcode96 (p. 1) · Engler VCODE (1996)\">Engler VCODE (1996)</a>'s direct-emission philosophy (and echoing <a href=\"papers/tpde26.pdf#page=1\" data-source=\"1\" data-source-id=\"tpde26\" data-page=\"1\" data-source-label=\"tpde26 (p. 1) · TPDE (CGO 2026)\">TPDE (CGO 2026)</a>'s critique of multi-pass compiler overhead), <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rawdog-jit\" aria-expanded=\"false\">RawDog</span> emits immediate-specialized machine loops directly into memory in <strong>15 to 58 &mu;s</strong> on x86-64 and Arm64, synthesizes ~500-954 byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"wasm-simd128\" aria-expanded=\"false\">WebAssembly SIMD128</span> modules in sub-millisecond time in browsers, and emits direct CUDA PTX without NVRTC.</p>"
+      "body_html": "<p>Generic table-driven C functions load seeds, shift counts, masks, and base pointers out of a runtime struct and dispatch through a switch or function pointers, adding overhead to hot L1/L2 batches. LLVM OrcJIT and CUDA NVRTC can specialize the loop, but compilation can dominate a short run.</p><p>Following <a href=\"papers/vcode96.pdf#page=1\" data-source=\"1\" data-source-id=\"vcode96\" data-page=\"1\" data-source-label=\"vcode96 (p. 1) · Engler VCODE (1996)\">Engler VCODE (1996)</a>'s direct-emission philosophy (and echoing <a href=\"papers/tpde26.pdf#page=1\" data-source=\"1\" data-source-id=\"tpde26\" data-page=\"1\" data-source-label=\"tpde26 (p. 1) · TPDE (CGO 2026)\">TPDE (CGO 2026)</a>'s critique of multi-pass compiler overhead), <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rawdog-jit\" aria-expanded=\"false\">RawDog</span> emits immediate-specialized machine loops directly into memory in <strong>15 to 58 &mu;s</strong> on x86-64 and Arm64, synthesizes ~500-954 byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"wasm-simd128\" aria-expanded=\"false\">WebAssembly SIMD128</span> modules in sub-millisecond time in browsers, and emits direct CUDA PTX without NVRTC.</p>"
     }
   ],
   "novel_categories": [
@@ -87765,14 +89293,14 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "eyebrow": "Part I · Theory, Algebra & Parallel Synchronization",
       "title": "Algorithmic & Mathematical Advancements",
       "toc_group": "Algorithmic & Math",
-      "description_html": "Closed-form random-graph and modular-algebra laws, linearizable lock-free GPU atomic protocols, TLB-bounded subcritical bipartite sizing, and constant-time parallel prefix algorithms."
+      "description_html": "Equal-sum cycles in address sets, two Mersenne-prime ordinal solvers, parallel GPU construction, bank sizing within DTLB reach and shared-graph prefix probes."
     },
     {
       "id": "engineering",
       "eyebrow": "Part II · Microarchitecture, Micro-JITs & Parallel Search",
       "title": "Systems, Silicon & Runtime Engineering",
       "toc_group": "Systems & Silicon",
-      "description_html": "Hardware-level optimizations and empirical search pipelines targeting L1d way predictors, CPU Branch Target Buffers, DRAM MSHR pipelines, W^X browser sandboxes, cross-ISA bit-permutation units, parallel multi-predicate graph auto-tuning, and FPGA/XDP/mmap deployment."
+      "description_html": "Measurements and implementations across cache and branch predictors, SIMD instruction sets, browser sandboxes, GPU memory domains, FPGA, XDP, memory-mapped tables and Windows unwind directories."
     }
   ],
   "novel": [
@@ -87780,139 +89308,228 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "id": "equal-sum-xsmrx",
       "category_id": "algorithmic",
       "toc_label": "Equal-Sum 4-Cycles & XSMRX",
-      "badge": "Algorithmic 1 · Hash & Cycle Algebra",
-      "area": "Structured-Key Acyclicity",
-      "title": "Equal-Sum 1/B^2 Four-Cycle Law & Cross-Ring Pre-Multiply Mixing (XorShiftMultiplyRX)",
+      "badge": "Algorithmic 1 · Seed Algebra & Structured-Key Construction",
+      "area": "Structured-Key Acyclicity & Seed Search",
+      "title": "Equal-sum four-cycles, odd seeds and XorShiftMultiplyRX on structured keys",
       "closest_prior_citations": [
         {
           "paper_id": "multiplyshift97",
           "page": 3,
-          "label": "Closest: Dietzfelbinger 1997 (p. 3)"
+          "label": "Multiply-shift (p. 3)"
+        },
+        {
+          "paper_id": "schellbach09",
+          "page": 39,
+          "label": "Schellbach on dense keys (p. 39)"
+        },
+        {
+          "paper_id": "marsaglia03",
+          "page": 1,
+          "label": "Xorshift (p. 1)"
+        },
+        {
+          "paper_id": "bip_shockhash24",
+          "page": 4,
+          "label": "Bipartite ShockHash (p. 4)"
         },
         {
           "exhibit_id": "perfecthash-curated-6hash",
-          "label": "Code Exhibit · 6-Hash Algebra"
+          "label": "Code Exhibit · Six integer mixers"
         }
       ],
       "source_links": [
         {
           "label": "include/PerfectHash/PerfectHash.h",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h#L2329-L2408"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHash.h"
         },
         {
           "label": "src/PerfectHash/GraphAvxHash.hpp",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphAvxHash.hpp"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/GraphAvxHash.hpp"
+        },
+        {
+          "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/FixedSeed1Contraction.cu"
+        },
+        {
+          "label": "src/PerfectHash/Graph.c",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/Graph.c"
+        },
+        {
+          "label": "src/PhTelemetry/WinHookPdata.c",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPdata.c"
         }
       ],
-      "problem_html": "<p>Textbook hash analyses assume keys behave like uniform random integers. Real systems integer keys rarely look like uniform, Poisson, Gaussian, or Zipf curves: <strong>virtual addresses (<code>VA</code>s), heap and slab pointers, aligned array or file byte offsets, and subnet blocks</strong> share constant high-bit region prefixes, snap low bits to power-of-two hardware alignment grids (<code>4 B</code>, <code>8 B</code>, <code>16 B</code>, <code>64 B</code> cache lines, <code>4 KiB</code> pages), and step through middle bits in bursty local arithmetic strides (<code>+16</code>, <code>+32</code>, <code>+48</code>, <code>+64</code>) separated by cold address gaps.</p><p>When we fed real virtual-address tables into Dietzfelbinger's single-multiply <code>MultiplyShiftRX</code> (the lowest-latency, most SIMD-amenable hash in PerfectHash), classic power-of-two solving took <code>31,956</code> attempts on <code>HologramWorld-31016</code> (<code>200,385</code> on pre-odd-seed <code>MultiplyShiftR</code>). A 20M-trial 4x B300 measurement gives odd-seed <code>MultiplyShiftRX</code> a solve ratio of <code>p = 0.00299%</code> (<code>1 in 33,453</code>), meaning a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"geometric-solve-bound\" aria-expanded=\"false\">geometric 99.9% budget</span> of <code>N_99.9% = 231,082</code> draws.</p><p>On 283K-key <code>msedge-283263</code> (<code>V = 1,048,576</code>, <code>8.83 &times; 10^13</code> additive quadruples), single-node CPU search ran <code>&gt;17.2 CPU-hours</code> without solving and <code>209M</code> unbiased random 4x B300 draws saw zero hits, yet solutions <em>do</em> exist. Fixed-<code>Seed1</code> collision contraction across <code>19.33B</code> candidates on 4x B200 and 4x B300 found <strong>7 independently verified <code>MultiplyShiftRX</code> solutions</strong> (<code>p = 3.62 &times; 10^-10</code> = <strong>1 in 2.76 billion</strong>, <code>N_99.9% = 19.1 billion</code>), hitting the first verified solution in <strong>24.5 to 25.0 seconds</strong>.</p>",
-      "hurts_html": "<p>Aligned, bursty arithmetic strides pack hundreds of billions to tens of trillions of high-<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"additive-energy\" aria-expanded=\"false\">additive-energy</span> equal-sum quadruples (<code>k1 + k2 == k3 + k4</code>) into ordinary address sets. Because mod-<code>2^32</code> multiplication distributes linearly over integer addition, any quadruple whose multiplied values do not carry across a bucket boundary preserves its bucket sum on <em>both</em> hash legs simultaneously, creating <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">K_{2,2} 4-cycles</span> at rate <code>&propto; 1 / B^2</code>.</p><p>Splitting vertices into tight <code>2.10N</code> bipartite FastRange banks narrows <code>B</code> (<code>2x</code> on <code>HologramWorld-31016</code>, <code>3.53x</code> on <code>msedge-283263</code>) and amplifies 4-cycle density <strong>4x to 12.4x</strong>, driving <code>msedge-283263</code> <code>2.10N</code> single-multiply <code>min &beta;_1</code> to <code>447</code> even after <code>c2</code> sieving.</p><p>Think of Formula 1 lap times: once a lookup already runs at <code>~0.5 ns/key</code>, shaving the final <code>~0.05-0.10 ns/key</code> (one extra xorshift, 1 to 2 cycles) hits an exponential solve-effort wall, jumping from single-digit draws to hundreds of thousands or billions of attempts.</p>",
-      "solution_html": "<p>This yields a crisp engineering split. For <strong>offline table generation chasing absolute minimum lookup latency</strong> with multi-GPU compute (4x/8x NVIDIA B200 or B300 nodes) or offline patience, <code>MultiplyShiftRX</code> delivers the speed-of-light 2-op/leg SIMD kernel (<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>, <code>0.363-0.417 ns/key</code> AOT lookup). <code>HologramWorld-31016</code> solves in <code>43 ms</code> on 1x RTX 5080, and <code>msedge-283263</code> solves end-to-end in <code>26.4 s</code> on 4x B200 via <code>Chm02 --UseFixedSeed1Contraction</code> (fastest sweep hit in <code>24.5-25.0 s</code> on 4x B200/B300; ~<code>12.5-13.2 s</code> projected on 8x B200/B300).</p><p>If you are willing to pay <strong>one extra <code>GF(2)</code> right-xorshift</strong> (<code>+2</code> native SIMD ops, <code>1-2</code> cycles per leg, <code>0.053 ns/key</code> AVX-512 <code>HashKeys</code>), <code>XorShiftMultiplyRX</code> performs <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cross-ring-mixing\" aria-expanded=\"false\">cross-ring mixing</span> before odd multiplication, shattering additive linearity.</p><p>That single pre-multiply xorshift lifts solve odds by <strong>4 to 9 orders of magnitude</strong>: from <code>1 in 33,453</code> and <strong>1 in 2.76 billion</strong> up to <code>1 in 1.7</code> to <code>1 in 4.6</code> on Classic Pow2 (<code>21.96%-58.10%</code>, <code>N_99.9% = 8 to 28</code>) and <code>1 in 3.2</code> to <code>1 in 4.0</code> across symmetric and asymmetric FastRange layouts (<code>25.25%-31.65%</code>, <code>N_99.9% = 19 to 24</code>).</p><table class=\"ph-mini-table\"><thead><tr><th>Dataset &amp; Layout</th><th>Hash &amp; Mode</th><th>Solve Ratio p</th><th>Solve Odds</th><th>N_99.9%</th></tr></thead><tbody><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftR</code> (raw / odd)</td><td><code>0.00044%</code> / <code>0.00169%</code></td><td><code>1 in 224,774</code> / <code>1 in 59,011</code></td><td><code>1.55M</code> / <code>408K</code></td></tr><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftRX</code> (odd / c2 sieve)</td><td><code>0.00299%</code> / <code>0.0601%</code></td><td><code>1 in 33,453</code> / <code>1 in 1,663</code></td><td><code>231K</code> / <code>11.5K</code></td></tr><tr><td><code>HologramWorld-31016</code> FastRange</td><td><code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td><td><code>0.00053%</code> / <code>26.85%-31.65%</code></td><td><code>1 in 188,725</code> / <code>1 in 3.2-3.7</code></td><td><code>1.30M</code> / <code>19-23</code></td></tr><tr><td><code>msedge-283263</code> Pow2</td><td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td><td><code>3.62e-10</code></td><td><strong>1 in 2.76 billion</strong></td><td><code>19.1B</code></td></tr><tr><td><code>msedge-283263</code> Pow2 / FastRange</td><td><code>XorShiftMultiplyRX</code></td><td><code>58.10%</code> / <code>25.25%-29.78%</code></td><td><code>1 in 1.7</code> / <code>1 in 3.4-4.0</code></td><td><code>8</code> / <code>20-24</code></td></tr></tbody></table>",
-      "applies_html": "<p class=\"ph-applies-intro\">Any static key set with shared high-bit prefixes, power-of-two byte/page alignment, or local arithmetic runs exhibits elevated additive energy and benefits directly from <code>XorShiftMultiplyRX</code>:</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Virtual Addresses &amp; Code PCs</strong><span>JIT code-cache maps, profiler &amp; stack-unwinder program counters, shared-library symbol offsets, and binary relocation tables.</span></div><div class=\"ph-applies-item\"><strong>Heap, Slab &amp; Arena Pointers</strong><span>Live object pointers from size-class allocators (<code>jemalloc</code>, <code>mimalloc</code>, <code>tcmalloc</code>), ECS game pools, and compiler AST/IR arenas.</span></div><div class=\"ph-applies-item\"><strong>GPU Buffers &amp; Paged KV-Caches</strong><span>CUDA device tensor slice addresses, LLM paged-attention KV-cache block pointers, and bindless descriptor handles.</span></div><div class=\"ph-applies-item\"><strong>Storage, Columnar &amp; Mmap Offsets</strong><span><code>mmap</code> record byte offsets, Parquet/Arrow/Lance page &amp; row-group offsets, B-tree page IDs, and <code>4 KiB</code> LBAs.</span></div><div class=\"ph-applies-item\"><strong>Network Prefixes &amp; Hardware MMIO</strong><span>Allocated IPv4/IPv6 CIDR subnet blocks, BGP route prefixes, VLAN flow keys, and strided PCIe BAR / MMIO register maps.</span></div><div class=\"ph-applies-item\"><strong>Composite IDs &amp; Quantized Ticks</strong><span>Bit-packed <code>(shard &lt;&lt; k) | seq</code> primary keys, order-book price-tick ladders, and fixed-cadence sensor timestamps.</span></div></div>",
+      "problem_html": "<p>Textbook analyses assume keys behave like uniform random integers. Virtual addresses, RVAs, heap pointers, file offsets and subnet blocks do not. They share high-bit prefixes, snap low bits to <code>16 B</code>, <code>64 B</code> or <code>4 KiB</code> grids, and advance in short arithmetic strides. Such sets are full of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"additive-energy\" aria-expanded=\"false\">equal-sum quadruples</span> with <code>k1 + k2 == k3 + k4</code>.</p><p>With Dietzfelbinger's single-multiply <code>MultiplyShiftRX</code>, classic power-of-two solving took <code>31,956</code> attempts on <code>HologramWorld-31016</code>. A 20M-trial measurement on 4x NVIDIA B300 puts the solve ratio at <code>1 in 33,453</code>. On the 283K-key <code>msedge-283263</code> set, <code>209M</code> unbiased random draws found nothing. Fixed-<code>Seed1</code> contraction later found 7 verified solutions in <code>19.33B</code> candidates, a conditional rate of <code>1 in 2.76 billion</code>.</p>",
+      "hurts_html": "<p>Multiplication modulo <code>2^32</code> preserves equal sums. Without a carry across a bucket boundary, each leg preserves the bucket sum too. That makes the coincidences needed for an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">equal-sum four-cycle</span> much more likely. The measured rate scales as <code>1/B^2</code> for <code>B</code> buckets per leg. Dietzfelbinger and Schellbach (SODA 2009) studied related failures for cuckoo hashing on dense key sets.</p><p>Moving to tight FastRange banks raises the estimated density by 4x on HologramWorld and 12.4x on msedge. Odd multipliers have another trap. Every odd seed maps <code>0x80000000</code> to itself modulo <code>2^32</code>. In a single vertex space with equal shifts, that key always self-loops.</p>",
+      "solution_html": "<p>One right-xorshift before the odd multiply, <code>(Key ^ (Key &gt;&gt; Shift)) * OddSeed</code>, mixes the <code>GF(2)</code> and integer rings and disrupts the additive structure (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cross-ring-mixing\" aria-expanded=\"false\">cross-ring mixing</span>). It costs one to two cycles per leg. The measured solve rates for the two fixtures range from <code>1 in 1.7</code> to <code>1 in 4.6</code>. <code>XorShiftMultiplyRX</code> with FastRange is the <code>v1.0</code> default in the Python package, CLI, Rust crate and WASM SDK.</p><p>The same family holds up outside two-graphs. The Windows hook agent's bucket-pilot tables in <code>WinHookPdata.c</code> hash unwind RVAs with scalar 64-bit <code>XorShiftMultiplyRX</code> at both levels. On 64 stress sets of 2,048 page-aligned RVAs with varying high address bits, it solved <code>64/64</code> on the first attempt. <code>MultiplyShiftR</code> solved <code>0/64</code> within the same <code>32 &times; 4,096</code> attempt budget.</p><p>When the single-multiply kernel is still wanted for its two operations per leg, three steps keep it reachable. Normalize seeds to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">odd multipliers</span> with an alternating singly-even leg, which avoids the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"fixed-point-80000000\" aria-expanded=\"false\">0x80000000 fixed point</span>. A decoupled <code>O(K1 + K2)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"c2-sieve\" aria-expanded=\"false\">c2 histogram sieve</span> ranks legs in L1 before any graph is built. Fixed-<code>Seed1</code> contraction then collapses a low-collision first leg into about 32K spanning-star pairs.</p><p>With early rejection, candidates check about 1,830 pairs on average, and 4x NVIDIA B200 sustain <code>24.9M</code> candidates per second. The production <code>Chm02 --UseFixedSeed1Contraction</code> run solved <code>msedge-283263</code> end to end in <code>26.4 s</code>. That is four datacenter GPUs to save about <code>0.010 ns/key</code> of vertex hashing (<code>0.043</code> against <code>0.053 ns/key</code> on AVX-512), which is why <code>XorShiftMultiplyRX</code> is the default.</p><p>Marsaglia's xorshift and the MurmurHash3 and SplitMix64 finalizers precede the mixer. Bipartite ShockHash also screens seed pools. Here the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"c2-sieve\" aria-expanded=\"false\">c2 score</span> counts colliding pairs per leg. On HologramWorld it raised the observed success rate 20.1x. The table gives empirical rates and geometric budgets assuming independent draws at each rate.</p><table class=\"ph-mini-table\"><thead><tr><th>Dataset &amp; Layout</th><th>Hash &amp; Mode</th><th>Solve Ratio p</th><th>Solve Odds</th><th>N_99.9%</th></tr></thead><tbody><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftR</code> (raw / odd)</td><td><code>0.00044%</code> / <code>0.00169%</code></td><td><code>1 in 224,774</code> / <code>1 in 59,011</code></td><td><code>1.55M</code> / <code>408K</code></td></tr><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftRX</code> (odd / c2 sieve)</td><td><code>0.00299%</code> / <code>0.0601%</code></td><td><code>1 in 33,453</code> / <code>1 in 1,663</code></td><td><code>231K</code> / <code>11.5K</code></td></tr><tr><td><code>HologramWorld-31016</code> FastRange</td><td><code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td><td><code>0.00053%</code> / <code>26.85%-31.65%</code></td><td><code>1 in 188,725</code> / <code>1 in 3.2-3.7</code></td><td><code>1.30M</code> / <code>19-23</code></td></tr><tr><td><code>msedge-283263</code> Pow2</td><td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td><td><code>3.62e-10</code></td><td><strong>1 in 2.76 billion</strong></td><td><code>19.1B</code></td></tr><tr><td><code>msedge-283263</code> Pow2 / FastRange</td><td><code>XorShiftMultiplyRX</code></td><td><code>58.10%</code> / <code>25.25%-29.78%</code></td><td><code>1 in 1.7</code> / <code>1 in 3.4-4.0</code></td><td><code>8</code> / <code>20-24</code></td></tr></tbody></table>",
+      "applies_html": "<p class=\"ph-applies-intro\">When keys share prefixes, alignment or local strides, test <code>XorShiftMultiplyRX</code>:</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Virtual Addresses &amp; Code PCs</strong><span>JIT code-cache maps, profiler &amp; stack-unwinder program counters, shared-library symbol offsets, and binary relocation tables.</span></div><div class=\"ph-applies-item\"><strong>Heap, Slab &amp; Arena Pointers</strong><span>Live object pointers from size-class allocators (<code>jemalloc</code>, <code>mimalloc</code>, <code>tcmalloc</code>), ECS game pools, and compiler AST/IR arenas.</span></div><div class=\"ph-applies-item\"><strong>GPU Buffers &amp; Paged KV-Caches</strong><span>CUDA device tensor slice addresses, LLM paged-attention KV-cache block pointers, and bindless descriptor handles.</span></div><div class=\"ph-applies-item\"><strong>Storage, Columnar &amp; Mmap Offsets</strong><span><code>mmap</code> record byte offsets, Parquet/Arrow/Lance page &amp; row-group offsets, B-tree page IDs, and <code>4 KiB</code> LBAs.</span></div><div class=\"ph-applies-item\"><strong>Network Prefixes &amp; Hardware MMIO</strong><span>Allocated IPv4/IPv6 CIDR subnet blocks, BGP route prefixes, VLAN flow keys, and strided PCIe BAR / MMIO register maps.</span></div><div class=\"ph-applies-item\"><strong>Composite IDs &amp; Quantized Ticks</strong><span>Bit-packed <code>(shard &lt;&lt; k) | seq</code> primary keys, order-book price-tick ladders, and fixed-cadence sensor timestamps.</span></div></div>",
       "code_sample": {
         "title": "XorShiftMultiplyRX: 3 scalar / 3 native SIMD ops per leg",
         "lang_badge": "C11 / AVX-512 / NEON / WASM SIMD128",
         "code": "static inline uint32_t XorShiftMultiplyRxFastRange(\n    uint32_t Key, uint32_t OddSeed, unsigned Shift, uint32_t BankSize)\n{\n    const uint32_t Mixed = (Key ^ (Key >> Shift)) * (OddSeed | 1u);\n    return (uint32_t)(((uint64_t)Mixed * (uint64_t)BankSize) >> 32);\n}"
       },
       "impact": {
-        "contract_label": "Exact Solve Ratios, Geometric N_99.9% Bounds & Blackwell GPU Runtimes",
-        "claimed_html": "<code>MultiplyShiftRX</code> Classic Pow2: <code>HologramWorld-31016</code> <code>1 in 33,453</code> (<code>p = 0.00299%</code>, <code>N_99.9% = 231K</code>, <code>43 ms</code> 1x RTX 5080); <code>msedge-283263</code> <strong>1 in 2.76 billion</strong> (<code>p = 3.62e-10</code>, <code>N_99.9% = 19.1B</code>, solved in <strong>24.5-25.0 s</strong> on 4x B200/B300).",
-        "rerun_html": "Paying +1 xorshift (<code>XorShiftMultiplyRX</code>, 1-2 cyc): <code>HologramWorld-31016</code> jumps to <code>1 in 3.2-4.6</code> (<code>p = 21.96%-31.65%</code>, <code>N_99.9% = 19-28</code>); <code>msedge-283263</code> hits <code>1 in 1.7</code> Pow2 (<code>58.10%</code>) / <code>1 in 3.4-4.0</code> FastRange (<code>N_99.9% = 8-24</code>).",
-        "perfecthash_html": "13,637-table OS binary corpus solves <strong>26.8x</strong> faster (<code>4.15</code> draws/table); 24-table worst-case VA suite takes <strong>417x less CPU</strong> at <code>0.053 ns/key</code> SIMD hash &amp; <code>0.42-0.55 ns/key</code> lookup."
+        "contract_label": "First draws on HologramWorld and msedge across four layouts",
+        "claimed_html": "MSR, MSRX and the two Mulshrolate variants produced 0 forests in 320 draws. Equal-sum witnesses appeared in 319 failures.",
+        "rerun_html": "XSMRX and MXSMRX gave 64 forests in 160 draws. Ten of the 96 failures contained an equal-sum witness.",
+        "perfecthash_html": "AVX-512 vertex hashing cost 0.053 ns/key for XSMRX versus 0.043 for MSRX. On 13,637 OS binary tables, solving was 26.8x faster at 4.15 draws per table."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Textbook hash analyses assume keys behave like uniform random integers. Real systems integer keys rarely look like uniform, Poisson, Gaussian, or Zipf curves: <strong>virtual addresses (<code>VA</code>s), heap and slab pointers, aligned array or file byte offsets, and subnet blocks</strong> share constant high-bit region prefixes, snap low bits to power-of-two hardware alignment grids (<code>4 B</code>, <code>8 B</code>, <code>16 B</code>, <code>64 B</code> cache lines, <code>4 KiB</code> pages), and step through middle bits in bursty local arithmetic strides (<code>+16</code>, <code>+32</code>, <code>+48</code>, <code>+64</code>) separated by cold address gaps.</p><p>When we fed real virtual-address tables into Dietzfelbinger's single-multiply <code>MultiplyShiftRX</code> (the lowest-latency, most SIMD-amenable hash in PerfectHash), classic power-of-two solving took <code>31,956</code> attempts on <code>HologramWorld-31016</code> (<code>200,385</code> on pre-odd-seed <code>MultiplyShiftR</code>). A 20M-trial 4x B300 measurement gives odd-seed <code>MultiplyShiftRX</code> a solve ratio of <code>p = 0.00299%</code> (<code>1 in 33,453</code>), meaning a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"geometric-solve-bound\" aria-expanded=\"false\">geometric 99.9% budget</span> of <code>N_99.9% = 231,082</code> draws.</p><p>On 283K-key <code>msedge-283263</code> (<code>V = 1,048,576</code>, <code>8.83 &times; 10^13</code> additive quadruples), single-node CPU search ran <code>&gt;17.2 CPU-hours</code> without solving and <code>209M</code> unbiased random 4x B300 draws saw zero hits, yet solutions <em>do</em> exist. Fixed-<code>Seed1</code> collision contraction across <code>19.33B</code> candidates on 4x B200 and 4x B300 found <strong>7 independently verified <code>MultiplyShiftRX</code> solutions</strong> (<code>p = 3.62 &times; 10^-10</code> = <strong>1 in 2.76 billion</strong>, <code>N_99.9% = 19.1 billion</code>), hitting the first verified solution in <strong>24.5 to 25.0 seconds</strong>.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Aligned, bursty arithmetic strides pack hundreds of billions to tens of trillions of high-<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"additive-energy\" aria-expanded=\"false\">additive-energy</span> equal-sum quadruples (<code>k1 + k2 == k3 + k4</code>) into ordinary address sets. Because mod-<code>2^32</code> multiplication distributes linearly over integer addition, any quadruple whose multiplied values do not carry across a bucket boundary preserves its bucket sum on <em>both</em> hash legs simultaneously, creating <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">K_{2,2} 4-cycles</span> at rate <code>&propto; 1 / B^2</code>.</p><p>Splitting vertices into tight <code>2.10N</code> bipartite FastRange banks narrows <code>B</code> (<code>2x</code> on <code>HologramWorld-31016</code>, <code>3.53x</code> on <code>msedge-283263</code>) and amplifies 4-cycle density <strong>4x to 12.4x</strong>, driving <code>msedge-283263</code> <code>2.10N</code> single-multiply <code>min &beta;_1</code> to <code>447</code> even after <code>c2</code> sieving.</p><p>Think of Formula 1 lap times: once a lookup already runs at <code>~0.5 ns/key</code>, shaving the final <code>~0.05-0.10 ns/key</code> (one extra xorshift, 1 to 2 cycles) hits an exponential solve-effort wall, jumping from single-digit draws to hundreds of thousands or billions of attempts.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>This yields a crisp engineering split. For <strong>offline table generation chasing absolute minimum lookup latency</strong> with multi-GPU compute (4x/8x NVIDIA B200 or B300 nodes) or offline patience, <code>MultiplyShiftRX</code> delivers the speed-of-light 2-op/leg SIMD kernel (<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>, <code>0.363-0.417 ns/key</code> AOT lookup). <code>HologramWorld-31016</code> solves in <code>43 ms</code> on 1x RTX 5080, and <code>msedge-283263</code> solves end-to-end in <code>26.4 s</code> on 4x B200 via <code>Chm02 --UseFixedSeed1Contraction</code> (fastest sweep hit in <code>24.5-25.0 s</code> on 4x B200/B300; ~<code>12.5-13.2 s</code> projected on 8x B200/B300).</p><p>If you are willing to pay <strong>one extra <code>GF(2)</code> right-xorshift</strong> (<code>+2</code> native SIMD ops, <code>1-2</code> cycles per leg, <code>0.053 ns/key</code> AVX-512 <code>HashKeys</code>), <code>XorShiftMultiplyRX</code> performs <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cross-ring-mixing\" aria-expanded=\"false\">cross-ring mixing</span> before odd multiplication, shattering additive linearity.</p><p>That single pre-multiply xorshift lifts solve odds by <strong>4 to 9 orders of magnitude</strong>: from <code>1 in 33,453</code> and <strong>1 in 2.76 billion</strong> up to <code>1 in 1.7</code> to <code>1 in 4.6</code> on Classic Pow2 (<code>21.96%-58.10%</code>, <code>N_99.9% = 8 to 28</code>) and <code>1 in 3.2</code> to <code>1 in 4.0</code> across symmetric and asymmetric FastRange layouts (<code>25.25%-31.65%</code>, <code>N_99.9% = 19 to 24</code>).</p><table class=\"ph-mini-table\"><thead><tr><th>Dataset &amp; Layout</th><th>Hash &amp; Mode</th><th>Solve Ratio p</th><th>Solve Odds</th><th>N_99.9%</th></tr></thead><tbody><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftR</code> (raw / odd)</td><td><code>0.00044%</code> / <code>0.00169%</code></td><td><code>1 in 224,774</code> / <code>1 in 59,011</code></td><td><code>1.55M</code> / <code>408K</code></td></tr><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftRX</code> (odd / c2 sieve)</td><td><code>0.00299%</code> / <code>0.0601%</code></td><td><code>1 in 33,453</code> / <code>1 in 1,663</code></td><td><code>231K</code> / <code>11.5K</code></td></tr><tr><td><code>HologramWorld-31016</code> FastRange</td><td><code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td><td><code>0.00053%</code> / <code>26.85%-31.65%</code></td><td><code>1 in 188,725</code> / <code>1 in 3.2-3.7</code></td><td><code>1.30M</code> / <code>19-23</code></td></tr><tr><td><code>msedge-283263</code> Pow2</td><td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td><td><code>3.62e-10</code></td><td><strong>1 in 2.76 billion</strong></td><td><code>19.1B</code></td></tr><tr><td><code>msedge-283263</code> Pow2 / FastRange</td><td><code>XorShiftMultiplyRX</code></td><td><code>58.10%</code> / <code>25.25%-29.78%</code></td><td><code>1 in 1.7</code> / <code>1 in 3.4-4.0</code></td><td><code>8</code> / <code>20-24</code></td></tr></tbody></table></div></div><div class=\"ph-novel-step ph-novel-step-applies\"><span class=\"ph-novel-step-lbl\">What This Applies To &middot; Real-World Key Sets Beyond Textbook Curves</span><div><p class=\"ph-applies-intro\">Any static key set with shared high-bit prefixes, power-of-two byte/page alignment, or local arithmetic runs exhibits elevated additive energy and benefits directly from <code>XorShiftMultiplyRX</code>:</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Virtual Addresses &amp; Code PCs</strong><span>JIT code-cache maps, profiler &amp; stack-unwinder program counters, shared-library symbol offsets, and binary relocation tables.</span></div><div class=\"ph-applies-item\"><strong>Heap, Slab &amp; Arena Pointers</strong><span>Live object pointers from size-class allocators (<code>jemalloc</code>, <code>mimalloc</code>, <code>tcmalloc</code>), ECS game pools, and compiler AST/IR arenas.</span></div><div class=\"ph-applies-item\"><strong>GPU Buffers &amp; Paged KV-Caches</strong><span>CUDA device tensor slice addresses, LLM paged-attention KV-cache block pointers, and bindless descriptor handles.</span></div><div class=\"ph-applies-item\"><strong>Storage, Columnar &amp; Mmap Offsets</strong><span><code>mmap</code> record byte offsets, Parquet/Arrow/Lance page &amp; row-group offsets, B-tree page IDs, and <code>4 KiB</code> LBAs.</span></div><div class=\"ph-applies-item\"><strong>Network Prefixes &amp; Hardware MMIO</strong><span>Allocated IPv4/IPv6 CIDR subnet blocks, BGP route prefixes, VLAN flow keys, and strided PCIe BAR / MMIO register maps.</span></div><div class=\"ph-applies-item\"><strong>Composite IDs &amp; Quantized Ticks</strong><span>Bit-packed <code>(shard &lt;&lt; k) | seq</code> primary keys, order-book price-tick ladders, and fixed-cadence sensor timestamps.</span></div></div></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Textbook analyses assume keys behave like uniform random integers. Virtual addresses, RVAs, heap pointers, file offsets and subnet blocks do not. They share high-bit prefixes, snap low bits to <code>16 B</code>, <code>64 B</code> or <code>4 KiB</code> grids, and advance in short arithmetic strides. Such sets are full of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"additive-energy\" aria-expanded=\"false\">equal-sum quadruples</span> with <code>k1 + k2 == k3 + k4</code>.</p><p>With Dietzfelbinger's single-multiply <code>MultiplyShiftRX</code>, classic power-of-two solving took <code>31,956</code> attempts on <code>HologramWorld-31016</code>. A 20M-trial measurement on 4x NVIDIA B300 puts the solve ratio at <code>1 in 33,453</code>. On the 283K-key <code>msedge-283263</code> set, <code>209M</code> unbiased random draws found nothing. Fixed-<code>Seed1</code> contraction later found 7 verified solutions in <code>19.33B</code> candidates, a conditional rate of <code>1 in 2.76 billion</code>.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Multiplication modulo <code>2^32</code> preserves equal sums. Without a carry across a bucket boundary, each leg preserves the bucket sum too. That makes the coincidences needed for an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">equal-sum four-cycle</span> much more likely. The measured rate scales as <code>1/B^2</code> for <code>B</code> buckets per leg. Dietzfelbinger and Schellbach (SODA 2009) studied related failures for cuckoo hashing on dense key sets.</p><p>Moving to tight FastRange banks raises the estimated density by 4x on HologramWorld and 12.4x on msedge. Odd multipliers have another trap. Every odd seed maps <code>0x80000000</code> to itself modulo <code>2^32</code>. In a single vertex space with equal shifts, that key always self-loops.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>One right-xorshift before the odd multiply, <code>(Key ^ (Key &gt;&gt; Shift)) * OddSeed</code>, mixes the <code>GF(2)</code> and integer rings and disrupts the additive structure (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cross-ring-mixing\" aria-expanded=\"false\">cross-ring mixing</span>). It costs one to two cycles per leg. The measured solve rates for the two fixtures range from <code>1 in 1.7</code> to <code>1 in 4.6</code>. <code>XorShiftMultiplyRX</code> with FastRange is the <code>v1.0</code> default in the Python package, CLI, Rust crate and WASM SDK.</p><p>The same family holds up outside two-graphs. The Windows hook agent's bucket-pilot tables in <code>WinHookPdata.c</code> hash unwind RVAs with scalar 64-bit <code>XorShiftMultiplyRX</code> at both levels. On 64 stress sets of 2,048 page-aligned RVAs with varying high address bits, it solved <code>64/64</code> on the first attempt. <code>MultiplyShiftR</code> solved <code>0/64</code> within the same <code>32 &times; 4,096</code> attempt budget.</p><p>When the single-multiply kernel is still wanted for its two operations per leg, three steps keep it reachable. Normalize seeds to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">odd multipliers</span> with an alternating singly-even leg, which avoids the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"fixed-point-80000000\" aria-expanded=\"false\">0x80000000 fixed point</span>. A decoupled <code>O(K1 + K2)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"c2-sieve\" aria-expanded=\"false\">c2 histogram sieve</span> ranks legs in L1 before any graph is built. Fixed-<code>Seed1</code> contraction then collapses a low-collision first leg into about 32K spanning-star pairs.</p><p>With early rejection, candidates check about 1,830 pairs on average, and 4x NVIDIA B200 sustain <code>24.9M</code> candidates per second. The production <code>Chm02 --UseFixedSeed1Contraction</code> run solved <code>msedge-283263</code> end to end in <code>26.4 s</code>. That is four datacenter GPUs to save about <code>0.010 ns/key</code> of vertex hashing (<code>0.043</code> against <code>0.053 ns/key</code> on AVX-512), which is why <code>XorShiftMultiplyRX</code> is the default.</p><p>Marsaglia's xorshift and the MurmurHash3 and SplitMix64 finalizers precede the mixer. Bipartite ShockHash also screens seed pools. Here the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"c2-sieve\" aria-expanded=\"false\">c2 score</span> counts colliding pairs per leg. On HologramWorld it raised the observed success rate 20.1x. The table gives empirical rates and geometric budgets assuming independent draws at each rate.</p><table class=\"ph-mini-table\"><thead><tr><th>Dataset &amp; Layout</th><th>Hash &amp; Mode</th><th>Solve Ratio p</th><th>Solve Odds</th><th>N_99.9%</th></tr></thead><tbody><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftR</code> (raw / odd)</td><td><code>0.00044%</code> / <code>0.00169%</code></td><td><code>1 in 224,774</code> / <code>1 in 59,011</code></td><td><code>1.55M</code> / <code>408K</code></td></tr><tr><td><code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftRX</code> (odd / c2 sieve)</td><td><code>0.00299%</code> / <code>0.0601%</code></td><td><code>1 in 33,453</code> / <code>1 in 1,663</code></td><td><code>231K</code> / <code>11.5K</code></td></tr><tr><td><code>HologramWorld-31016</code> FastRange</td><td><code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td><td><code>0.00053%</code> / <code>26.85%-31.65%</code></td><td><code>1 in 188,725</code> / <code>1 in 3.2-3.7</code></td><td><code>1.30M</code> / <code>19-23</code></td></tr><tr><td><code>msedge-283263</code> Pow2</td><td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td><td><code>3.62e-10</code></td><td><strong>1 in 2.76 billion</strong></td><td><code>19.1B</code></td></tr><tr><td><code>msedge-283263</code> Pow2 / FastRange</td><td><code>XorShiftMultiplyRX</code></td><td><code>58.10%</code> / <code>25.25%-29.78%</code></td><td><code>1 in 1.7</code> / <code>1 in 3.4-4.0</code></td><td><code>8</code> / <code>20-24</code></td></tr></tbody></table></div></div><div class=\"ph-novel-step ph-novel-step-applies\"><span class=\"ph-novel-step-lbl\">What This Applies To &middot; Real-World Key Sets Beyond Textbook Curves</span><div><p class=\"ph-applies-intro\">When keys share prefixes, alignment or local strides, test <code>XorShiftMultiplyRX</code>:</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Virtual Addresses &amp; Code PCs</strong><span>JIT code-cache maps, profiler &amp; stack-unwinder program counters, shared-library symbol offsets, and binary relocation tables.</span></div><div class=\"ph-applies-item\"><strong>Heap, Slab &amp; Arena Pointers</strong><span>Live object pointers from size-class allocators (<code>jemalloc</code>, <code>mimalloc</code>, <code>tcmalloc</code>), ECS game pools, and compiler AST/IR arenas.</span></div><div class=\"ph-applies-item\"><strong>GPU Buffers &amp; Paged KV-Caches</strong><span>CUDA device tensor slice addresses, LLM paged-attention KV-cache block pointers, and bindless descriptor handles.</span></div><div class=\"ph-applies-item\"><strong>Storage, Columnar &amp; Mmap Offsets</strong><span><code>mmap</code> record byte offsets, Parquet/Arrow/Lance page &amp; row-group offsets, B-tree page IDs, and <code>4 KiB</code> LBAs.</span></div><div class=\"ph-applies-item\"><strong>Network Prefixes &amp; Hardware MMIO</strong><span>Allocated IPv4/IPv6 CIDR subnet blocks, BGP route prefixes, VLAN flow keys, and strided PCIe BAR / MMIO register maps.</span></div><div class=\"ph-applies-item\"><strong>Composite IDs &amp; Quantized Ticks</strong><span>Bit-packed <code>(shard &lt;&lt; k) | seq</code> primary keys, order-book price-tick ladders, and fixed-cadence sensor timestamps.</span></div></div></div></div></div>"
     },
     {
-      "id": "odd-seeds-and-c2-sieve",
+      "id": "mersenne31-rot31-twoeq64",
       "category_id": "algorithmic",
-      "toc_label": "Odd Seeds & c2 Histogram Sieve",
-      "badge": "Algorithmic 2 · Seed Manifold & Sieving",
-      "area": "Bijective Multipliers & L1 Histogram Screening",
-      "title": "Odd-Multiplier Bijection, 0x80000000 Fixed-Point Escape & Decoupled L1 c2 Seed Sieving",
+      "toc_label": "Rot31 & TwoEq64 (Mersenne-31)",
+      "badge": "Algorithmic 2 · Order-Preserving Algebra Over a Mersenne Prime",
+      "area": "PerfectHashAlgebraic (Shared CPU and CUDA)",
+      "title": "Rot31 and TwoEq64 over the Mersenne prime 2³¹ - 1",
       "closest_prior_citations": [
         {
-          "paper_id": "bip_shockhash24",
-          "page": 4,
-          "label": "Closest: Bipartite ShockHash Pool (p. 4)"
+          "exhibit_id": "perfecthash-algebraic-rot31-twoeq64",
+          "label": "Code Exhibit · Rot31 & TwoEq64"
         },
         {
-          "exhibit_id": "perfecthash-curated-6hash",
-          "label": "Code Exhibit · Seed Normalization & Sieve"
+          "paper_id": "chm97",
+          "page": 125,
+          "label": "CHM · Theorem 6.11 (p. 125)"
+        },
+        {
+          "paper_id": "hm93",
+          "page": 8,
+          "label": "Havas & Majewski · Theorem 5 (p. 8)"
+        },
+        {
+          "paper_id": "dp08",
+          "page": 13,
+          "label": "Dietzfelbinger & Pagh · Theorem 11 (p. 13)"
+        },
+        {
+          "paper_id": "dw19block",
+          "page": 4,
+          "label": "Two-block retrieval (p. 4)"
+        },
+        {
+          "paper_id": "psw96",
+          "page": 3,
+          "label": "3-core threshold (p. 3)"
+        },
+        {
+          "paper_id": "eg07",
+          "page": 8,
+          "label": "Newton identities (p. 8)"
         }
       ],
       "source_links": [
         {
-          "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
-          "url": "https://github.com/tpn/perfecthash/blob/main/src/PerfectHashCuda/FixedSeed1Contraction.cu"
+          "label": "include/PerfectHash/PerfectHashAlgebraic.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h"
         },
         {
-          "label": "src/PerfectHash/Graph.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c"
+          "label": "src/PerfectHashAlgebraic/AlgebraicRot31.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicRot31.h"
         },
         {
-          "label": "include/PerfectHash/PerfectHash.h",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h"
+          "label": "src/PerfectHashAlgebraic/AlgebraicTwoEq64.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicTwoEq64.h"
+        },
+        {
+          "label": "include/PerfectHash/PerfectHashAlgebraicCuda.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraicCuda.h"
         }
       ],
-      "problem_html": "<p>When drawing raw 32-bit random multipliers for ultra-minimal 2-instruction single-multiply AOT kernels, half of all seeds are even (destroying high key bits), and <em>every</em> odd multiplier mod <code>2^32</code> shares a hidden algebraic fixed point at <code>x = 0x80000000</code> (<code>(2k + 1) * 2^31 &equiv; 2^31 mod 2^32</code>).</p>",
-      "hurts_html": "<p>On non-bipartite tables or equal-shift legs containing sentinel/flag bit <code>0x80000000</code>, every odd seed deterministically self-loops or collides across legs, while testing <code>K1 * K2</code> candidate seed pairs via full 2-graph construction wastes quadratic memory traffic in L2/L3 cache.</p>",
-      "solution_html": "<p>We normalize multipliers to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">bijective odd seeds</span> paired with an alternating singly-even leg to escape the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"fixed-point-80000000\" aria-expanded=\"false\">0x80000000 fixed point</span>, then run a decoupled <code>O(K1 + K2)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"c2-sieve\" aria-expanded=\"false\">L1/L2 c2 pair-collision histogram sieve</span> to select sub-Poisson low-collision legs before building any 2-graph.</p><p>For extreme offline <code>MultiplyShiftRX</code> targets, we apply <strong>Fixed-<code>Seed1</code> collision contraction</strong> (shipped in <code>Chm02 --UseFixedSeed1Contraction</code>): contracting a low-<code>Q_2</code> Leg-1 seed's colliding buckets into ~32K spanning-star pairs catches equal-sum 4-cycles in ~1,830 pairs per candidate (<code>57x</code> less work than full 283K-key checking, sustaining <code>24.9M graphs/s</code> on 4x B200 and ~<code>50M/s</code> on 8x B200).</p>",
+      "problem_html": "<p>Given a member key, return its position in the input. An additive CHM solver accepts a forest because every labeling then works. At 2.10 vertices per key, only about 30% of draws are forests in the <a href=\"papers/chm92.pdf#page=6\" data-source=\"1\" data-source-id=\"chm92\" data-page=\"6\" data-source-label=\"chm92 (p. 6) · equal-bank random model\">equal-bank random model</a>. Each failed draw costs another pass. The 32-bit table occupies 67.2 bits/key, or 420 MB for 50M keys.</p><p>Some cycles allow a particular labeling. In a bipartite graph without parallel edges, zero alternating sum modulo the label count on each basis cycle suffices under the hypotheses of <a href=\"papers/hm93.pdf#page=8\" data-source=\"1\" data-source-id=\"hm93\" data-page=\"8\" data-source-label=\"hm93 (p. 8) · Havas and Majewski (1993), Theorem 5, p. 8\">Havas and Majewski (1993), Theorem 5, p. 8</a> and <a href=\"papers/chm97.pdf#page=125\" data-source=\"1\" data-source-id=\"chm97\" data-page=\"125\" data-source-label=\"chm97 (p. 125) · CHM97, Theorem 6.11, p. 125\">CHM97, Theorem 6.11, p. 125</a>. What if the edge equation itself could determine the free value in a component?</p>",
+      "hurts_html": "<p>A compact slot map such as <code>CompactPilot+Row</code> fetches the prescribed row after computing the slot. That dependency matters when the table fits in cache. Three-vertex retrieval can save space, but each lookup reads three cells. Both solvers below read two words independently and return the build ordinal. Callers must check membership separately.</p>",
+      "solution_html": "<p>Both CPU and CUDA use <code>P = 2^31 - 1</code>. A 31-bit rotation by <code>K</code> multiplies a canonical residue by <code>2^K</code> modulo <code>P</code>. The all-ones pattern must reduce to zero. <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mersenne-31-rot31\" aria-expanded=\"false\">Rot31</span> assigns each key a rotation from 1 through 30 and computes <code>Rot31(G[a], K) - G[b]</code>. Paths compose to affine maps.</p><p>Of 31 possible net shifts around a cycle, 30 force a unique root. Zero shift requires zero residual. This counts shifts, without assuming equal likelihood. All forced values in a component must agree. Aspvall and Shiloach (1980) studied two-variable equations. Here concurrent union-find packs a 28-bit parent, 5-bit shift and 31-bit offset into one atomic word. All 60,000 CPU and GPU executions on 10,000 cyclic graphs agreed with an independent oracle.</p><p><span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"twoeq64-peeling\" aria-expanded=\"false\">TwoEq64</span> packs two residues <code>(A, B)</code> into a 64-bit bucket. A key with slope <code>S</code> returns <code>(A1 + A2) + S * (B1 + B2)</code> modulo <code>P</code>. Two distinct slopes give independent equations at a degree-two bucket. At 0.70 or 0.625 buckets/key that costs 44.8 or 40.0 bits/key. Rot31 retains 67.2 bits/key.</p><p>Rot31 supports at most <code>2^28 - 1</code> vertices. TwoEq64 accepts up to <code>2^31 - 2</code> keys. Both return the input ordinal. Each uses one 64-bit multiply-mix and two multiply-high reductions for the endpoints. Rot31 uses another multiply-high reduction to select a rotation from 1 through 30. A nonmember can produce any residue below P.</p><p>The builder alternates banks, peeling degrees one and two. Each bucket keeps a count, sum and sum of squares of incident ordinals. At degree two, <code>2(x² + y²) - (x + y)² = (x - y)²</code> recovers the pair without adjacency lists. <a href=\"papers/eg07.pdf#page=8\" data-source=\"1\" data-source-id=\"eg07\" data-page=\"8\" data-source-label=\"eg07 (p. 8) · Eppstein and Goodrich (2007)\">Eppstein and Goodrich (2007)</a> use Newton identities for straggler recovery.</p><p>Dietzfelbinger and Pagh (2008) describe weighted finite-field retrieval in <a href=\"papers/dp08.pdf#page=13\" data-source=\"1\" data-source-id=\"dp08\" data-page=\"13\" data-source-label=\"dp08 (p. 13) · Theorem 11, eq. (7), p. 13\">Theorem 11, eq. (7), p. 13</a>. Aumüller, Dietzfelbinger and Rink (ESA 2009) studied partitioning. <a href=\"papers/dw19block.pdf#page=4\" data-source=\"1\" data-source-id=\"dw19block\" data-page=\"4\" data-source-label=\"dw19block (p. 4) · Dietzfelbinger and Walzer (STACS 2019)\">Dietzfelbinger and Walzer (STACS 2019)</a> describe a two-block row. Their assumptions do not give a success bound for this slope distribution.</p><p>An empty 3-core is necessary. The simple random graph threshold of <a href=\"papers/psw96.pdf#page=3\" data-source=\"1\" data-source-id=\"psw96\" data-page=\"3\" data-source-label=\"psw96 (p. 3) · Pittel, Spencer and Wormald (1996)\">Pittel, Spencer and Wormald (1996)</a> corresponds to about 0.597 buckets/key, a reference for this bipartite experiment. Across an 8,750-trial sweep, at 1.25 cells/key both 12- and 16-bit slopes solved 100% of sampled empty-core graphs on the first seed (200/200 at 100K and 50/50 at 1M per width).</p><p>The minimal counterexample has keys <code>{0, 207}</code>, base seed 0 and four buckets per bank. Both edges select endpoints (1, 7) and two-bit slope 3. The same left-hand side would have to equal both 0 and 1. The 3-core is empty, yet no assignment exists. With 16-bit slopes the pair solves.</p>",
       "code_sample": {
-        "title": "Decoupled L1 pair-collision score c2 = sum(count * (count - 1) / 2)",
-        "lang_badge": "C11 · L1-Resident Seed Sieve",
-        "code": "uint64_t ScoreLegPairCollisions(const uint32_t *Keys, uint32_t N, uint32_t Seed, uint32_t M)\n{\n    uint64_t PairCollisions = 0;\n    for (uint32_t i = 0; i < N; ++i) {\n        uint32_t Bucket = FastRange32(Keys[i] * (Seed | 1u), M);\n        PairCollisions += Histogram[Bucket]++;\n    }\n    return PairCollisions;\n}"
+        "title": "Two loads per lookup, arithmetic modulo P = 2^31 - 1",
+        "lang_badge": "Lookup equations · schematic",
+        "code": "// Arithmetic modulo 2^31 - 1, with key-derived rotation and slope.\nRot31Index = Rot31(G[Vertex1], Rotation) - G[Vertex2];\n\nBucket1 = Table[Vertex1];\nBucket2 = Table[Vertex2];\nTwoEq64Index = (Bucket1.A + Bucket2.A) +\n               Slope * (Bucket1.B + Bucket2.B);"
       },
       "impact": {
-        "contract_label": "Measured Solve-Probability Multipliers & Geometric N_99.9% Reductions (4x B200/B300)",
-        "claimed_html": "Raw <code>MultiplyShiftR</code> on <code>HologramWorld-31016</code>: <code>p = 0.00044%</code> (<code>1 in 224,774</code>, <code>N_99.9% = 1.55M</code>); odd-seed + shift normalization lifts <code>p</code> <strong>3.81x</strong> to <code>1 in 59,011</code> (<code>N_99.9% = 408K</code>).",
-        "rerun_html": "GPU <code>c2</code> sieving on <code>HologramWorld-31016</code> <code>MultiplyShiftRX</code> lifts <code>p</code> <strong>20.1x</strong> (<code>1 in 33,453 -&gt; 1 in 1,663</code>, <code>N_99.9% = 11,483</code>; <code>315</code> winners in <code>1.28 s</code> on 4x B300); <code>2.10N</code> FastRange <code>Mulshrolate4RX</code> hits <code>p = 0.00053%</code> (<code>N_99.9% = 1.30M</code>, <code>0.43 s</code> 1x RTX 5080).",
-        "perfecthash_html": "Fixed-<code>Seed1</code> collision contraction (<code>Chm02 --UseFixedSeed1Contraction</code>) solves <code>HologramWorld-31016</code> in <code>69 ms</code> and 283K <code>msedge-283263</code> end-to-end in <strong>26.4 s</strong> on 4x B200 (<code>24.9M/s</code>; 7 earlier sweep winners in <code>19.33B</code> draws, <strong>1 in 2.76 billion</strong>, fastest hit <code>24.5-25.0 s</code>)."
+        "contract_label": "Resident 32-bit keys · build wall time and member probes",
+        "claimed_html": "On B200 at 1M keys, CompactPilot+Row reached 117.8 Gprobes/s. Two independent reads gave 128.4 for Rot31 and 129.0 for TwoEq64-1.25. At 50M the row map led, 61.4 versus 29.3 and 35.4.",
+        "rerun_html": "RTX 5080, 50M resident keys<br>Rot31 <strong>41.9 ms</strong><br>TwoEq64-1.40 <strong>91.8 ms</strong><br>TwoEq64-1.25 <strong>102.5 ms</strong>",
+        "perfecthash_html": "In the separate <a href=\"../benchmarks/#tab=gpu\">GPU fleet</a>, Rot31 built 50M keys in <strong>5.47 ms</strong> on B200, <strong>4.78 ms</strong> on B300 and <strong>5.73 ms</strong> on GB300. Host input includes staging and costs more."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>When drawing raw 32-bit random multipliers for ultra-minimal 2-instruction single-multiply AOT kernels, half of all seeds are even (destroying high key bits), and <em>every</em> odd multiplier mod <code>2^32</code> shares a hidden algebraic fixed point at <code>x = 0x80000000</code> (<code>(2k + 1) * 2^31 &equiv; 2^31 mod 2^32</code>).</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>On non-bipartite tables or equal-shift legs containing sentinel/flag bit <code>0x80000000</code>, every odd seed deterministically self-loops or collides across legs, while testing <code>K1 * K2</code> candidate seed pairs via full 2-graph construction wastes quadratic memory traffic in L2/L3 cache.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>We normalize multipliers to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">bijective odd seeds</span> paired with an alternating singly-even leg to escape the <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"fixed-point-80000000\" aria-expanded=\"false\">0x80000000 fixed point</span>, then run a decoupled <code>O(K1 + K2)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"c2-sieve\" aria-expanded=\"false\">L1/L2 c2 pair-collision histogram sieve</span> to select sub-Poisson low-collision legs before building any 2-graph.</p><p>For extreme offline <code>MultiplyShiftRX</code> targets, we apply <strong>Fixed-<code>Seed1</code> collision contraction</strong> (shipped in <code>Chm02 --UseFixedSeed1Contraction</code>): contracting a low-<code>Q_2</code> Leg-1 seed's colliding buckets into ~32K spanning-star pairs catches equal-sum 4-cycles in ~1,830 pairs per candidate (<code>57x</code> less work than full 283K-key checking, sustaining <code>24.9M graphs/s</code> on 4x B200 and ~<code>50M/s</code> on 8x B200).</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Given a member key, return its position in the input. An additive CHM solver accepts a forest because every labeling then works. At 2.10 vertices per key, only about 30% of draws are forests in the <a href=\"papers/chm92.pdf#page=6\" data-source=\"1\" data-source-id=\"chm92\" data-page=\"6\" data-source-label=\"chm92 (p. 6) · equal-bank random model\">equal-bank random model</a>. Each failed draw costs another pass. The 32-bit table occupies 67.2 bits/key, or 420 MB for 50M keys.</p><p>Some cycles allow a particular labeling. In a bipartite graph without parallel edges, zero alternating sum modulo the label count on each basis cycle suffices under the hypotheses of <a href=\"papers/hm93.pdf#page=8\" data-source=\"1\" data-source-id=\"hm93\" data-page=\"8\" data-source-label=\"hm93 (p. 8) · Havas and Majewski (1993), Theorem 5, p. 8\">Havas and Majewski (1993), Theorem 5, p. 8</a> and <a href=\"papers/chm97.pdf#page=125\" data-source=\"1\" data-source-id=\"chm97\" data-page=\"125\" data-source-label=\"chm97 (p. 125) · CHM97, Theorem 6.11, p. 125\">CHM97, Theorem 6.11, p. 125</a>. What if the edge equation itself could determine the free value in a component?</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>A compact slot map such as <code>CompactPilot+Row</code> fetches the prescribed row after computing the slot. That dependency matters when the table fits in cache. Three-vertex retrieval can save space, but each lookup reads three cells. Both solvers below read two words independently and return the build ordinal. Callers must check membership separately.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>Both CPU and CUDA use <code>P = 2^31 - 1</code>. A 31-bit rotation by <code>K</code> multiplies a canonical residue by <code>2^K</code> modulo <code>P</code>. The all-ones pattern must reduce to zero. <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mersenne-31-rot31\" aria-expanded=\"false\">Rot31</span> assigns each key a rotation from 1 through 30 and computes <code>Rot31(G[a], K) - G[b]</code>. Paths compose to affine maps.</p><p>Of 31 possible net shifts around a cycle, 30 force a unique root. Zero shift requires zero residual. This counts shifts, without assuming equal likelihood. All forced values in a component must agree. Aspvall and Shiloach (1980) studied two-variable equations. Here concurrent union-find packs a 28-bit parent, 5-bit shift and 31-bit offset into one atomic word. All 60,000 CPU and GPU executions on 10,000 cyclic graphs agreed with an independent oracle.</p><p><span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"twoeq64-peeling\" aria-expanded=\"false\">TwoEq64</span> packs two residues <code>(A, B)</code> into a 64-bit bucket. A key with slope <code>S</code> returns <code>(A1 + A2) + S * (B1 + B2)</code> modulo <code>P</code>. Two distinct slopes give independent equations at a degree-two bucket. At 0.70 or 0.625 buckets/key that costs 44.8 or 40.0 bits/key. Rot31 retains 67.2 bits/key.</p><p>Rot31 supports at most <code>2^28 - 1</code> vertices. TwoEq64 accepts up to <code>2^31 - 2</code> keys. Both return the input ordinal. Each uses one 64-bit multiply-mix and two multiply-high reductions for the endpoints. Rot31 uses another multiply-high reduction to select a rotation from 1 through 30. A nonmember can produce any residue below P.</p><p>The builder alternates banks, peeling degrees one and two. Each bucket keeps a count, sum and sum of squares of incident ordinals. At degree two, <code>2(x² + y²) - (x + y)² = (x - y)²</code> recovers the pair without adjacency lists. <a href=\"papers/eg07.pdf#page=8\" data-source=\"1\" data-source-id=\"eg07\" data-page=\"8\" data-source-label=\"eg07 (p. 8) · Eppstein and Goodrich (2007)\">Eppstein and Goodrich (2007)</a> use Newton identities for straggler recovery.</p><p>Dietzfelbinger and Pagh (2008) describe weighted finite-field retrieval in <a href=\"papers/dp08.pdf#page=13\" data-source=\"1\" data-source-id=\"dp08\" data-page=\"13\" data-source-label=\"dp08 (p. 13) · Theorem 11, eq. (7), p. 13\">Theorem 11, eq. (7), p. 13</a>. Aumüller, Dietzfelbinger and Rink (ESA 2009) studied partitioning. <a href=\"papers/dw19block.pdf#page=4\" data-source=\"1\" data-source-id=\"dw19block\" data-page=\"4\" data-source-label=\"dw19block (p. 4) · Dietzfelbinger and Walzer (STACS 2019)\">Dietzfelbinger and Walzer (STACS 2019)</a> describe a two-block row. Their assumptions do not give a success bound for this slope distribution.</p><p>An empty 3-core is necessary. The simple random graph threshold of <a href=\"papers/psw96.pdf#page=3\" data-source=\"1\" data-source-id=\"psw96\" data-page=\"3\" data-source-label=\"psw96 (p. 3) · Pittel, Spencer and Wormald (1996)\">Pittel, Spencer and Wormald (1996)</a> corresponds to about 0.597 buckets/key, a reference for this bipartite experiment. Across an 8,750-trial sweep, at 1.25 cells/key both 12- and 16-bit slopes solved 100% of sampled empty-core graphs on the first seed (200/200 at 100K and 50/50 at 1M per width).</p><p>The minimal counterexample has keys <code>{0, 207}</code>, base seed 0 and four buckets per bank. Both edges select endpoints (1, 7) and two-bit slope 3. The same left-hand side would have to equal both 0 and 1. The 3-core is empty, yet no assignment exists. With 16-bit slopes the pair solves.</p></div></div></div>"
     },
     {
       "id": "gpu-chm02-peeling",
       "category_id": "algorithmic",
-      "toc_label": "Carry-Free GPU Modular Atomics",
-      "badge": "Algorithmic 3 · Lock-Free GPU Peeling",
+      "toc_label": "Link64 Union-Find & GPU Peeling",
+      "badge": "Algorithmic 3 · Lock-Free GPU Two-Graph Construction",
       "area": "CUDA Chm02 Order-Preserving Solver",
-      "title": "Carry-Free Packed Modular-Sum GPU Incidence ((Edge << 32) | 1)",
+      "title": "Link64 weighted union-find, fixed-bank retries and GPU peeling",
       "closest_prior_citations": [
+        {
+          "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
+          "label": "Code Exhibit · GPU kernels & RawDog VA ring"
+        },
+        {
+          "paper_id": "tarjan79",
+          "page": 1,
+          "label": "Path compression (p. 1)"
+        },
+        {
+          "paper_id": "no03",
+          "page": 11,
+          "label": "Integer offsets (p. 11)"
+        },
+        {
+          "paper_id": "no05",
+          "page": 5,
+          "label": "Proof production (p. 5)"
+        },
+        {
+          "paper_id": "jt16",
+          "page": 6,
+          "label": "Concurrent linking (p. 6)"
+        },
+        {
+          "paper_id": "connectit21",
+          "page": 35,
+          "label": "ConnectIt (p. 35)"
+        },
         {
           "paper_id": "peeling14",
           "page": 4,
-          "label": "Closest: CPU XOR Trick 2014 (p. 4)"
+          "label": "Packed incidence (p. 4)"
         },
         {
           "paper_id": "parpeel14",
           "page": 1,
-          "label": "Closest: Parallel Peeling 2014 (p. 1)"
-        },
-        {
-          "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-          "label": "Code Exhibit · Graph.cu Atomic Kernel"
+          "label": "Parallel peeling (p. 1)"
         }
       ],
       "source_links": [
         {
           "label": "src/PerfectHashCuda/Graph.cu",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Graph.cu"
+        },
+        {
+          "label": "src/PerfectHashCuda/Link64.cu",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Link64.cu"
+        },
+        {
+          "label": "src/PerfectHashCuda/Link64Contraction.cu",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Link64Contraction.cu"
         }
       ],
-      "problem_html": "<p>On a CPU, the 2014 XOR peeling trick updates <code>degree</code> and <code>xor_edges</code> sequentially. GPU hardware has no fused <code>atomicAdd(degree) + atomicXor(edges)</code> instruction: parallel GPU peelers must either use two separate atomics (opening a race window where a thread sees <code>degree == 1</code> before a neighbor's <code>atomicXor</code> lands) or wrap a packed 64-bit word in an <code>atomicCAS</code> retry loop.</p>",
-      "hurts_html": "<p>When thousands of GPU threads peel 1M to 10M keys concurrently, high-degree hub vertices turn 64-bit <code>atomicCAS</code> loops into severe SM-side compare-and-swap storms, stalling Blackwell B200/B300 solves at <code>2,961 ms</code>.</p>",
-      "solution_html": "<p>We replace bitwise XOR with <strong>carry-free modular integer addition</strong> inside one 64-bit word: <code>(uint64_t(Edge) &lt;&lt; 32) | 1ULL</code>, updated via a single hardware <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"l2-rop-atomic\" aria-expanded=\"false\">L2 ROP fetch_add</span> on insert and one <code>fetch_sub</code> on peel.</p><p>Because upper-half mod-<code>2^32</code> sums cannot carry downward and positive degrees in <code>[31:0]</code> never borrow across bit 32, the sole thread observing the <code>2 -&gt; 1</code> transition reads the exact remaining edge from bits <code>[63:32]</code> linearizably with zero CAS loops.</p>",
+      "problem_html": "<p>A two-graph table is solved when every key's two vertices hold values that sum to the key's index. The classic route proves the graph acyclic by peeling degree-one vertices round by round, then assigns in reverse peel order. On a GPU a round can require grid-wide synchronization, the round count follows the longest path, and the reverse pass needs the peel order stored.</p><p>Peeling also needs a degree and an incidence value updated together. The CPU XOR trick of <a href=\"papers/peeling14.pdf#page=4\" data-source=\"1\" data-source-id=\"peeling14\" data-page=\"4\" data-source-label=\"peeling14 (p. 4) · Belazzougui et al. (2014)\">Belazzougui et al. (2014)</a> does that sequentially. GPUs have no fused add-and-XOR atomic, so a parallel peeler must coordinate both updates.</p>",
+      "hurts_html": "<p>High-degree vertices make threads retry competing updates. A late cycle can waste most of a peel, and the next seed starts over. Even a much faster kernel can leave host staging, synchronization and retries as the main costs of a synchronous call.</p>",
+      "solution_html": "<p>The default <code>Chm02</code> solver, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"link64-wuf\" aria-expanded=\"false\">Link64</span>, negates the potential on Bank B, so each ordinal satisfies <code>P(a) - P(b) = i</code>. One 64-bit word holds the parent plus one and a 32-bit potential difference. A zero word denotes a root. A device-scope compare-and-swap links the larger root under the smaller. Failed links retry both walks. Equal roots signal a cycle.</p><p>Parents strictly decrease and a linked word never returns to zero. On the direct bipartite graph the smaller root always belongs to Bank A, so Bank B vertices have no children. One kernel resolves A by walking paths. A second reads one link and the finished A value for each B vertex. The stream orders the kernels. Neither pass needs an internal barrier.</p><p>For small graphs the screen tests candidates in shared memory. After two failed worker draws on at least 4M keys, eligible two-bank first-winner searches can hold Bank A fixed. Subtracting successive equations at each A vertex replaces a group of <code>d</code> edges with <code>d - 1</code> differences on B. Keeping loops and parallel edges preserves cycle rank. A winning draw replays the full graph.</p><p>Canonical output sets the greatest original leaf in each nontrivial tree to zero, matching the ascending <code>Chm01</code> peel on all <strong>16,291/16,291</strong> modeled forests. A hot-key profile may choose another zero.</p><p>The retained <code>Graph.cu</code> peeler supports diagnostics and validation. Packing a degree and modular edge sum allows one <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"l2-rop-atomic\" aria-expanded=\"false\">atomic addition</span> per incidence. A <code>k</code>-bit degree field needs <code>2N &lt; 2^k</code> if loops count twice. Disjoint banks or screened loops need only <code>N &lt; 2^k</code> for that field.</p><p><a href=\"papers/tarjan79.pdf#page=1\" data-source=\"1\" data-source-id=\"tarjan79\" data-page=\"1\" data-source-label=\"tarjan79 (p. 1) · Tarjan (1979)\">Tarjan (1979)</a> accumulated path products. Nieuwenhuis and Oliveras describe <a href=\"papers/no03.pdf#page=11\" data-source=\"1\" data-source-id=\"no03\" data-page=\"11\" data-source-label=\"no03 (p. 11) · integer offsets (2003)\">integer offsets (2003)</a> and <a href=\"papers/no05.pdf#page=5\" data-source=\"1\" data-source-id=\"no05\" data-page=\"5\" data-source-label=\"no05 (p. 5) · proof production (2005)\">proof production (2005)</a>. <a href=\"papers/jt16.pdf#page=6\" data-source=\"1\" data-source-id=\"jt16\" data-page=\"6\" data-source-label=\"jt16 (p. 6) · Jayanti and Tarjan (2016)\">Jayanti and Tarjan (2016)</a> studied randomized concurrent linking. <a href=\"papers/connectit21.pdf#page=35\" data-source=\"1\" data-source-id=\"connectit21\" data-page=\"35\" data-source-label=\"connectit21 (p. 35) · ConnectIt\">ConnectIt</a> compares multicore connectivity algorithms. Link64 combines ordered linking with ordinal differences and the two-bank resolve.</p>",
       "code_sample": {
-        "title": "Linearizable single-atomic GPU degree + edge sum (zero CAS loops)",
+        "title": "Retained GPU peeling path · packed degree and modular edge sum",
         "lang_badge": "CUDA C++17 · cuda::atomic_ref<uint64_t> L2 ROP",
         "code": "// Packed 64-bit vertex state: bits [63:32] = mod-2^32 sum of incident Edge IDs,\n//                             bits [31:0]  = live vertex Degree.\nusing DeviceAtomic64 = cuda::atomic_ref<uint64_t, cuda::thread_scope_device>;\n\n__device__ __forceinline__ uint64_t PackEdgeIncidence(uint32_t Edge)\n{\n    return (static_cast<uint64_t>(Edge) << 32) | 1ULL;\n}\n\n// 1. Insert edge: one 64-bit fetch_add increments Degree [31:0] and adds Edge to [63:32].\n__device__ __forceinline__ void GraphCuAddEdge(\n    uint64_t *Vertices, uint32_t Vertex, uint32_t Edge)\n{\n    DeviceAtomic64(Vertices[Vertex]).fetch_add(\n        PackEdgeIncidence(Edge), cuda::memory_order_relaxed);\n}\n\n// 2. Peel leaf edge from neighbor: one 64-bit fetch_sub decrements Degree and subtracts\n//    Edge without borrowing across bit 32. When Degree drops 2 -> 1, bits [63:32] hold\n//    the neighbor's sole remaining Edge ID directly.\n__device__ __forceinline__ bool GraphCuPeelNeighbor(\n    uint64_t *Vertices, uint32_t Neighbor, uint32_t Edge, uint32_t *OutNextLeafEdge)\n{\n    const uint64_t Delta = PackEdgeIncidence(Edge);\n    const uint64_t NewState = DeviceAtomic64(Vertices[Neighbor]).fetch_sub(\n        Delta, cuda::memory_order_relaxed) - Delta;\n\n    if (static_cast<uint32_t>(NewState) == 1u) {\n        *OutNextLeafEdge = static_cast<uint32_t>(NewState >> 32);\n        return true;\n    }\n    return false;\n}"
       },
       "impact": {
-        "contract_label": "CUDA Chm02 1M-10M Order-Preserving 2-Graph Construction",
-        "claimed_html": "64-bit <code>atomicCAS</code> spin-peeling stalled at <code>2,961 ms</code> under hub contention.",
-        "rerun_html": "Single-instruction <code>fetch_sub</code> modular-sum cuts hub solves <strong>33.9x-67.6x</strong> (down to <code>67.7 ms</code>).",
-        "perfecthash_html": "10M-key GPU peel speeds up <strong>3.76x</strong> on RTX 5080 and <strong>9.44x-9.52x</strong> on B200/GB300 (793 ms end-to-end 10M solve)."
+        "contract_label": "Chm02 versus Graph.cu peeling · paired RTX 5080 runs",
+        "claimed_html": "At 100K and 50M keys across 32- and 64-bit inputs, Link64 was <strong>2.67x-2.78x</strong> faster by summed CUPTI kernel time and <strong>1.02x-1.05x</strong> by synchronous host API wall time.",
+        "rerun_html": "At 50M, Bank-A contraction sped up repeated forest tests by <strong>1.17x</strong> at 8 draws and <strong>1.54x</strong> at 16, including setup. It lost at 1-4 draws. All draws ran even after a success.",
+        "perfecthash_html": "Standalone 10M device solves in the fleet took <strong>0.640 ms</strong> on B200, <strong>0.598 ms</strong> on B300 and <strong>0.675 ms</strong> on GB300. These exclude host transfers."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>On a CPU, the 2014 XOR peeling trick updates <code>degree</code> and <code>xor_edges</code> sequentially. GPU hardware has no fused <code>atomicAdd(degree) + atomicXor(edges)</code> instruction: parallel GPU peelers must either use two separate atomics (opening a race window where a thread sees <code>degree == 1</code> before a neighbor's <code>atomicXor</code> lands) or wrap a packed 64-bit word in an <code>atomicCAS</code> retry loop.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>When thousands of GPU threads peel 1M to 10M keys concurrently, high-degree hub vertices turn 64-bit <code>atomicCAS</code> loops into severe SM-side compare-and-swap storms, stalling Blackwell B200/B300 solves at <code>2,961 ms</code>.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>We replace bitwise XOR with <strong>carry-free modular integer addition</strong> inside one 64-bit word: <code>(uint64_t(Edge) &lt;&lt; 32) | 1ULL</code>, updated via a single hardware <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"l2-rop-atomic\" aria-expanded=\"false\">L2 ROP fetch_add</span> on insert and one <code>fetch_sub</code> on peel.</p><p>Because upper-half mod-<code>2^32</code> sums cannot carry downward and positive degrees in <code>[31:0]</code> never borrow across bit 32, the sole thread observing the <code>2 -&gt; 1</code> transition reads the exact remaining edge from bits <code>[63:32]</code> linearizably with zero CAS loops.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>A two-graph table is solved when every key's two vertices hold values that sum to the key's index. The classic route proves the graph acyclic by peeling degree-one vertices round by round, then assigns in reverse peel order. On a GPU a round can require grid-wide synchronization, the round count follows the longest path, and the reverse pass needs the peel order stored.</p><p>Peeling also needs a degree and an incidence value updated together. The CPU XOR trick of <a href=\"papers/peeling14.pdf#page=4\" data-source=\"1\" data-source-id=\"peeling14\" data-page=\"4\" data-source-label=\"peeling14 (p. 4) · Belazzougui et al. (2014)\">Belazzougui et al. (2014)</a> does that sequentially. GPUs have no fused add-and-XOR atomic, so a parallel peeler must coordinate both updates.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>High-degree vertices make threads retry competing updates. A late cycle can waste most of a peel, and the next seed starts over. Even a much faster kernel can leave host staging, synchronization and retries as the main costs of a synchronous call.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>The default <code>Chm02</code> solver, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"link64-wuf\" aria-expanded=\"false\">Link64</span>, negates the potential on Bank B, so each ordinal satisfies <code>P(a) - P(b) = i</code>. One 64-bit word holds the parent plus one and a 32-bit potential difference. A zero word denotes a root. A device-scope compare-and-swap links the larger root under the smaller. Failed links retry both walks. Equal roots signal a cycle.</p><p>Parents strictly decrease and a linked word never returns to zero. On the direct bipartite graph the smaller root always belongs to Bank A, so Bank B vertices have no children. One kernel resolves A by walking paths. A second reads one link and the finished A value for each B vertex. The stream orders the kernels. Neither pass needs an internal barrier.</p><p>For small graphs the screen tests candidates in shared memory. After two failed worker draws on at least 4M keys, eligible two-bank first-winner searches can hold Bank A fixed. Subtracting successive equations at each A vertex replaces a group of <code>d</code> edges with <code>d - 1</code> differences on B. Keeping loops and parallel edges preserves cycle rank. A winning draw replays the full graph.</p><p>Canonical output sets the greatest original leaf in each nontrivial tree to zero, matching the ascending <code>Chm01</code> peel on all <strong>16,291/16,291</strong> modeled forests. A hot-key profile may choose another zero.</p><p>The retained <code>Graph.cu</code> peeler supports diagnostics and validation. Packing a degree and modular edge sum allows one <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"l2-rop-atomic\" aria-expanded=\"false\">atomic addition</span> per incidence. A <code>k</code>-bit degree field needs <code>2N &lt; 2^k</code> if loops count twice. Disjoint banks or screened loops need only <code>N &lt; 2^k</code> for that field.</p><p><a href=\"papers/tarjan79.pdf#page=1\" data-source=\"1\" data-source-id=\"tarjan79\" data-page=\"1\" data-source-label=\"tarjan79 (p. 1) · Tarjan (1979)\">Tarjan (1979)</a> accumulated path products. Nieuwenhuis and Oliveras describe <a href=\"papers/no03.pdf#page=11\" data-source=\"1\" data-source-id=\"no03\" data-page=\"11\" data-source-label=\"no03 (p. 11) · integer offsets (2003)\">integer offsets (2003)</a> and <a href=\"papers/no05.pdf#page=5\" data-source=\"1\" data-source-id=\"no05\" data-page=\"5\" data-source-label=\"no05 (p. 5) · proof production (2005)\">proof production (2005)</a>. <a href=\"papers/jt16.pdf#page=6\" data-source=\"1\" data-source-id=\"jt16\" data-page=\"6\" data-source-label=\"jt16 (p. 6) · Jayanti and Tarjan (2016)\">Jayanti and Tarjan (2016)</a> studied randomized concurrent linking. <a href=\"papers/connectit21.pdf#page=35\" data-source=\"1\" data-source-id=\"connectit21\" data-page=\"35\" data-source-label=\"connectit21 (p. 35) · ConnectIt\">ConnectIt</a> compares multicore connectivity algorithms. Link64 combines ordered linking with ordinal differences and the two-bank resolve.</p></div></div></div>"
     },
     {
       "id": "pilot-mphf-cuda",
@@ -87941,7 +89558,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "source_links": [
         {
           "label": "src/PerfectHashCuda/PilotMphfCuda.cu",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/PilotMphfCuda.cu"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/PilotMphfCuda.cu"
         }
       ],
       "problem_html": "<p>CPU <code>PtrHash</code> achieves compact 8-bit pilots by allowing heavy buckets to evict already-placed victim buckets via sequential cuckoo chains.</p><p>Parallelizing multi-key bucket cuckooing across GPU thread blocks naively causes <strong>partial-bucket tearing</strong>: Block A evicts key 1 of Victim V while Block B simultaneously evicts key 3 of Victim V, corrupting the slot ownership map. To avoid this, <code>PHOBIC-GPU</code> disables cuckoo eviction completely on GPUs.</p>",
@@ -87963,47 +89580,56 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     {
       "id": "asymmetric-bipartite-law",
       "category_id": "algorithmic",
-      "toc_label": "Asymmetric Bipartite & DTLB Law",
+      "toc_label": "Asymmetric Banks & Stream64",
       "badge": "Algorithmic 5 · Graph & TLB Phase Law",
       "area": "Two-Constraint Subcritical Sizing",
-      "title": "Two-Constraint Subcritical Asymmetric Bipartite Law (a1 * a2 >= 1.10 + Hardware DTLB Reach)",
+      "title": "Asymmetric banks, DTLB reach and Stream64 prefetch",
       "closest_prior_citations": [
         {
           "paper_id": "chm92",
-          "page": 5,
-          "label": "Closest: Equal-Sized CHM92 (p. 5)"
+          "page": 6,
+          "label": "Bipartite model (p. 6)"
         },
         {
           "paper_id": "bip_shockhash24",
           "page": 4,
-          "label": "Closest: Equal Bipartite ShockHash (p. 4)"
+          "label": "Bipartite ShockHash (p. 4)"
+        },
+        {
+          "paper_id": "ptrhash25",
+          "page": 18,
+          "label": "Streaming prefetch (p. 18)"
         }
       ],
       "source_links": [
         {
           "label": "docs/asymmetric-bipartite-sizing.md",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/asymmetric-bipartite-sizing.md"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/asymmetric-bipartite-sizing.md"
         },
         {
           "label": "src/PerfectHash/Graph.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/Graph.c"
+        },
+        {
+          "label": "include/PerfectHash/PerfectHashOnlineJit.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashOnlineJit.h"
         }
       ],
-      "problem_html": "<p>Every bipartite 2-graph construction in prior literature divides vertices into two equal banks (<code>M1 = M2 &approx; 1.05N</code>). Once a table grows past L2 or L3 cache (2M to 50M keys), both banks spill out of cache simultaneously, forcing every lookup to pay <em>two</em> cold LLC or DRAM misses.</p>",
-      "hurts_html": "<p>When we shrank Bank 1 aggressively at 1M keys (<code>M1 = 0.20N, M2 = 5.50N</code>, pinning Bank 1 inside <code>781 KiB</code> of L2 cache while expanding Bank 2 to <code>21.0 MiB</code>), NVIDIA Grace Neoverse-V2 unexpectedly ran <strong>1.12x slower</strong> (<code>11.5%</code> higher time per key) under <code>4 KiB</code> OS pages.</p><p>Spanning <code>~5,372</code> 4 KiB pages in Bank 2 (<code>5,580</code> across the skewed table) blew past L2 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"dtlb-reach\" aria-expanded=\"false\">DTLB page reach</span>, trading one saved cache miss for expensive multi-level page-table walks.</p>",
-      "solution_html": "<p>We derived the joint two-constraint sizing law: random bipartite 2-graphs stay in the subcritical regime whenever the <em>product</em> of bank ratios satisfies <code>&alpha;_1 &alpha;_2 = (M1 / N)(M2 / N) &ge; 1.10</code> (giving asymptotic solve probability <code>p_&infin; = sqrt(1 - 1 / (&alpha;_1 &alpha;_2)) = 30.15%</code> at the <code>1.10</code> threshold, and higher above it), subject to bounding Bank 2's byte span within hardware L2 DTLB reach.</p><p>Empirically with <code>XorShiftMultiplyRX</code> across <code>HologramWorld-31016</code> and <code>msedge-283263</code>, holding <code>&alpha;_1 &alpha;_2 = 1.10</code> preserves (and slightly improves) the geometric solve ratio across all three benchmarked ratio pairs:</p><ul><li><strong>Symmetric (<code>1.05N / 1.05N</code>):</strong> solves in <code>1 in 3.7-4.0</code> draws (<code>p = 25.3%-26.9%</code>, <code>N_99.9% = 23-24</code>).</li><li><strong>Moderate asymmetry (<code>0.44N / 2.50N</code>, <code>L3</code> preset):</strong> solves in <code>1 in 3.6-3.9</code> draws (<code>p = 25.9%-27.9%</code>, <code>N_99.9% = 22-24</code>).</li><li><strong>Aggressive asymmetry (<code>0.20N / 5.50N</code>):</strong> solves in <code>1 in 3.2-3.4</code> draws (<code>p = 29.8%-31.7%</code>, <code>N_99.9% = 19-20</code>).</li></ul><p>On <code>4 KiB</code> pages, presets cap Bank 2 at <code>8 MiB</code> whenever <code>1.05N</code> entries fit (flooring Bank 1 at <code>0.44N</code> when that cap engages, while <code>Auto</code> switches to <code>L3</code>'s <code>0.44N / 2.50N</code> split above that threshold). When <code>64 KiB</code> or <code>2 MiB</code> large pages expand DTLB reach, explicit <code>0.20N / 5.50N</code> on identical Grace silicon flips from <strong>1.12x slower</strong> to <strong>1.15x faster</strong> than equal banks (a <strong>1.28x speedup</strong> from page size alone).</p>",
+      "problem_html": "<p>With two equal banks, a large random lookup can miss cache twice. Can we keep the first bank hot without spending too many pages on the second?</p>",
+      "hurts_html": "<p>Shrinking Bank 1 is the obvious fix and it can backfire. At 1M keys we set <code>M1 = 0.20N</code> and <code>M2 = 5.50N</code>, which keeps Bank 1 in <code>781 KiB</code> of L2 and grows Bank 2 to <code>21.0 MiB</code>. On NVIDIA Grace Neoverse-V2 with <code>4 KiB</code> pages the table ran <strong>1.12x slower</strong>. Bank 2 spans <code>about 5,372</code> pages, more than the L2 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"dtlb-reach\" aria-expanded=\"false\">DTLB</span> covers, so page walks can offset a saved cache miss.</p>",
+      "solution_html": "<p>In the random bipartite multigraph model, let <code>a = M1/N</code> and <code>b = M2/N</code>. The subcritical regime is <code>ab &gt; 1</code>, with limiting forest probability <code>sqrt(1 - 1/(ab))</code>. The product can stay fixed while the bank sizes change. A product of 1.10 gives a 30.15% reference probability. It is a design margin.</p><p>With <code>XorShiftMultiplyRX</code> on HologramWorld and msedge the measured odds were</p><ul><li><code>1.05N / 1.05N</code> · 1 in 3.7 to 4.0</li><li><code>0.44N / 2.50N</code> · 1 in 3.6 to 3.9</li><li><code>0.20N / 5.50N</code> · 1 in 3.2 to 3.4</li></ul><p>Keep the large bank within DTLB reach. On Grace the 0.20/5.50 split at 1M keys went from 1.12x slower than equal banks on 4 KiB pages to 1.15x faster on larger pages. A 0.44/2.50 split already costs 2.94N vertices against 2.10N. Small tables can stay symmetric.</p><p>Like <a href=\"papers/ptrhash25.pdf#page=18\" data-source=\"1\" data-source-id=\"ptrhash25\" data-page=\"18\" data-source-label=\"ptrhash25 (p. 18) · PtrHash streaming\">PtrHash streaming</a>, <code>PhOnlineJitIndex32BatchStreaming</code> works ahead of the query stream. Stream64 prefetches only Bank 2, 64 keys ahead, when the small bank is likely to remain in cache. It requires an asymmetric FastRange layout.</p>",
       "code_sample": {
         "title": "Product-threshold subcritical check + TLB-bounded bank split",
         "lang_badge": "C11 · Asymmetric Bipartite Geometry",
-        "code": "// Subcritical regime holds whenever (M1 / N) * (M2 / N) >= 1.10 (p_inf >= 30.15%)\n// Pin Bank 1 inside fast L2/L3 cache while keeping Bank 2 inside L2 DTLB reach:\nuint32_t M1 = (uint32_t)ceil(0.44 * (double)NumberOfKeys); // Hot cache-pinned bank\nuint32_t M2 = (uint32_t)ceil(2.50 * (double)NumberOfKeys); // Cold bank (a1*a2 = 1.10)"
+        "code": "// The model needs a product above 1. This split targets 1.10.\nuint32_t M1 = (uint32_t)ceil(0.44 * (double)NumberOfKeys);\nuint32_t M2 = (uint32_t)ceil(2.50 * (double)NumberOfKeys);"
       },
       "impact": {
-        "contract_label": "2M-10M Chm01 Lookups Across 18 CPU Profiles",
-        "claimed_html": "Equal <code>M1 = M2 = 1.05N</code> banks incur 2 cold LLC/DRAM misses; unbounded asymmetry thrashes 4 KiB DTLBs.",
-        "rerun_html": "TLB-bounded <code>M1 = 0.44N, M2 = 2.50N</code> asymmetry wins on <strong>18 of 18 tested CPU hosts</strong> at 10M keys.",
-        "perfecthash_html": "Speeds up 10M uniform batch lookups up to <strong>1.29x</strong> on Zen 4 (<strong>1.25x</strong> on Cortex-X925) and skewed Zipf(1.2) lookups up to <strong>1.45x</strong>."
+        "contract_label": "Prefetch policy · 1M shuffled 32-bit member probes",
+        "claimed_html": "Dual-bank prefetch warms both banks. With the 0.44/2.50 split, Stream64 took 14.6% longer on Zen 4.",
+        "rerun_html": "At 0.20/5.50, where Bank 1 fits in cache, Stream64 cut Zen 4 time by <strong>16.6%</strong> versus dual-bank prefetch. At 10M it took 1.7% longer.",
+        "perfecthash_html": "A separate Cortex-X925 comparison at 0.20/5.50 found <strong>15.6%</strong> lower time at 1M shuffled hits. Measure the intended split, page size and table size together."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Every bipartite 2-graph construction in prior literature divides vertices into two equal banks (<code>M1 = M2 &approx; 1.05N</code>). Once a table grows past L2 or L3 cache (2M to 50M keys), both banks spill out of cache simultaneously, forcing every lookup to pay <em>two</em> cold LLC or DRAM misses.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>When we shrank Bank 1 aggressively at 1M keys (<code>M1 = 0.20N, M2 = 5.50N</code>, pinning Bank 1 inside <code>781 KiB</code> of L2 cache while expanding Bank 2 to <code>21.0 MiB</code>), NVIDIA Grace Neoverse-V2 unexpectedly ran <strong>1.12x slower</strong> (<code>11.5%</code> higher time per key) under <code>4 KiB</code> OS pages.</p><p>Spanning <code>~5,372</code> 4 KiB pages in Bank 2 (<code>5,580</code> across the skewed table) blew past L2 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"dtlb-reach\" aria-expanded=\"false\">DTLB page reach</span>, trading one saved cache miss for expensive multi-level page-table walks.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>We derived the joint two-constraint sizing law: random bipartite 2-graphs stay in the subcritical regime whenever the <em>product</em> of bank ratios satisfies <code>&alpha;_1 &alpha;_2 = (M1 / N)(M2 / N) &ge; 1.10</code> (giving asymptotic solve probability <code>p_&infin; = sqrt(1 - 1 / (&alpha;_1 &alpha;_2)) = 30.15%</code> at the <code>1.10</code> threshold, and higher above it), subject to bounding Bank 2's byte span within hardware L2 DTLB reach.</p><p>Empirically with <code>XorShiftMultiplyRX</code> across <code>HologramWorld-31016</code> and <code>msedge-283263</code>, holding <code>&alpha;_1 &alpha;_2 = 1.10</code> preserves (and slightly improves) the geometric solve ratio across all three benchmarked ratio pairs:</p><ul><li><strong>Symmetric (<code>1.05N / 1.05N</code>):</strong> solves in <code>1 in 3.7-4.0</code> draws (<code>p = 25.3%-26.9%</code>, <code>N_99.9% = 23-24</code>).</li><li><strong>Moderate asymmetry (<code>0.44N / 2.50N</code>, <code>L3</code> preset):</strong> solves in <code>1 in 3.6-3.9</code> draws (<code>p = 25.9%-27.9%</code>, <code>N_99.9% = 22-24</code>).</li><li><strong>Aggressive asymmetry (<code>0.20N / 5.50N</code>):</strong> solves in <code>1 in 3.2-3.4</code> draws (<code>p = 29.8%-31.7%</code>, <code>N_99.9% = 19-20</code>).</li></ul><p>On <code>4 KiB</code> pages, presets cap Bank 2 at <code>8 MiB</code> whenever <code>1.05N</code> entries fit (flooring Bank 1 at <code>0.44N</code> when that cap engages, while <code>Auto</code> switches to <code>L3</code>'s <code>0.44N / 2.50N</code> split above that threshold). When <code>64 KiB</code> or <code>2 MiB</code> large pages expand DTLB reach, explicit <code>0.20N / 5.50N</code> on identical Grace silicon flips from <strong>1.12x slower</strong> to <strong>1.15x faster</strong> than equal banks (a <strong>1.28x speedup</strong> from page size alone).</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>With two equal banks, a large random lookup can miss cache twice. Can we keep the first bank hot without spending too many pages on the second?</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Shrinking Bank 1 is the obvious fix and it can backfire. At 1M keys we set <code>M1 = 0.20N</code> and <code>M2 = 5.50N</code>, which keeps Bank 1 in <code>781 KiB</code> of L2 and grows Bank 2 to <code>21.0 MiB</code>. On NVIDIA Grace Neoverse-V2 with <code>4 KiB</code> pages the table ran <strong>1.12x slower</strong>. Bank 2 spans <code>about 5,372</code> pages, more than the L2 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"dtlb-reach\" aria-expanded=\"false\">DTLB</span> covers, so page walks can offset a saved cache miss.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>In the random bipartite multigraph model, let <code>a = M1/N</code> and <code>b = M2/N</code>. The subcritical regime is <code>ab &gt; 1</code>, with limiting forest probability <code>sqrt(1 - 1/(ab))</code>. The product can stay fixed while the bank sizes change. A product of 1.10 gives a 30.15% reference probability. It is a design margin.</p><p>With <code>XorShiftMultiplyRX</code> on HologramWorld and msedge the measured odds were</p><ul><li><code>1.05N / 1.05N</code> · 1 in 3.7 to 4.0</li><li><code>0.44N / 2.50N</code> · 1 in 3.6 to 3.9</li><li><code>0.20N / 5.50N</code> · 1 in 3.2 to 3.4</li></ul><p>Keep the large bank within DTLB reach. On Grace the 0.20/5.50 split at 1M keys went from 1.12x slower than equal banks on 4 KiB pages to 1.15x faster on larger pages. A 0.44/2.50 split already costs 2.94N vertices against 2.10N. Small tables can stay symmetric.</p><p>Like <a href=\"papers/ptrhash25.pdf#page=18\" data-source=\"1\" data-source-id=\"ptrhash25\" data-page=\"18\" data-source-label=\"ptrhash25 (p. 18) · PtrHash streaming\">PtrHash streaming</a>, <code>PhOnlineJitIndex32BatchStreaming</code> works ahead of the query stream. Stream64 prefetches only Bank 2, 64 keys ahead, when the small bank is likely to remain in cache. It requires an asymmetric FastRange layout.</p></div></div></div>"
     },
     {
       "id": "parallel-prefix-hashing",
@@ -88011,7 +89637,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "toc_label": "Shared-CHM Prefix (PhPrefix)",
       "badge": "Algorithmic 6 · Shared-Graph String & Prefix Indexing",
       "area": "PhString, PrefixRoots & Shared Chm01",
-      "title": "Per-Length Byte-Slice Projection (PhString), 16 KiB Length-Mask Filtering & Shared-Chm01 Multi-Length Prefix Probing (PhPrefix)",
+      "title": "One graph for many prefix lengths and bounded AES windows",
       "closest_prior_citations": [
         {
           "paper_id": "gperf90",
@@ -88027,73 +89653,90 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "source_links": [
         {
           "label": "src/PhString/PhString.cpp",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PhString/PhString.cpp"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhString/PhString.cpp"
         },
         {
-          "label": "docs/guide/strings-and-prefixes.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/strings-and-prefixes.qmd"
+          "label": "docs/guide/user-guide/strings-and-prefixes/index.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/guide/user-guide/strings-and-prefixes/index.qmd"
         },
         {
-          "label": "docs/guide/examples-ai-llm.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples-ai-llm.qmd"
+          "label": "docs/guide/examples/ai-llm/index.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/guide/examples/ai-llm/index.qmd"
+        },
+        {
+          "label": "include/PerfectHash/PhString.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PhString.h"
+        },
+        {
+          "label": "src/PerfectHash/PhAes.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PhAes.h"
         }
       ],
-      "problem_html": "<p>In-register SIMD prefix tables (such as our earlier 16-entry NTFS <code>STRING_TABLE</code>) only fit tiny fixed dictionaries, whereas general perfect hashes require one known key length per query. At 30K to 250K variable-length byte strings, applications normally fall back to pointer-chasing radix tries, <code>ZeroTrie</code>, or Aho-Corasick automata.</p>",
-      "hurts_html": "<p>Byte-at-a-time trie walks create a serial chain of data-dependent branches and cache loads on miss-heavy scans, while probing separate hash tables for every possible prefix length multiplies setup memory and cache footprint by the number of distinct lengths.</p>",
-      "solution_html": "<p><code>PhString</code> selects up to 8 distinguishing head/tail byte offsets per populated length (lowering 16-byte windows to one <code>PSHUFB</code> / <code>TBL</code> shuffle), mixes <code>(Tag, Length)</code> into 32-bit codes, and solves <strong>one shared bipartite <code>Chm01</code> <code>XorShiftMultiplyRX</code> 2-graph</strong> across all lengths (backed by sorted alias ranges and exact byte verification).</p><p><code>PhPrefix</code> guards that shared graph with exact <code>L &le; 2</code> tables plus a <code>&le; 16 KiB</code> 64-bit length-eligibility bitmap (<code>PrefixRoots</code>), skipping the graph on <code>&gt;50%</code> of misses and gathering 8 to 16 surviving length codes in parallel across AVX-512 / SVE2 / AVX2 lanes when dense candidate lengths remain.</p>",
+      "problem_html": "<p>In-register SIMD prefix tables, such as our earlier 16-entry NTFS <code>STRING_TABLE</code>, fit only tiny fixed dictionaries, and general perfect hashes need one known key length per query. At 30K to 250K variable-length byte strings, applications usually fall back to pointer-chasing radix tries, <code>ZeroTrie</code> or Aho-Corasick automata.</p>",
+      "hurts_html": "<p>A byte-at-a-time trie walk is a serial chain of data-dependent branches and cache loads, which is slowest on miss-heavy scans. Probing a separate hash table for every possible prefix length multiplies setup memory and cache footprint by the number of distinct lengths.</p><p>For strings of 16 bytes or more, the projection has more input to mix before the graph is probed, which matters most on miss-heavy batches of long C++ and LLVM symbols.</p>",
+      "solution_html": "<p><code>PhString</code> selects up to 8 distinguishing head and tail byte offsets per populated length, which lowers a 16-byte window to one <code>PSHUFB</code> or <code>TBL</code> shuffle. It mixes <code>(Tag, Length)</code> into 32-bit codes and solves <strong>one shared bipartite <code>Chm01</code> graph</strong> across all lengths with <code>XorShiftMultiplyRX</code>, backed by sorted alias ranges and exact byte verification.</p><p><code>PhPrefix</code> guards the shared graph with exact tables for <code>L &le; 2</code> and a 64-bit length-eligibility bitmap of at most <code>16 KiB</code> (<code>PrefixRoots</code>). The bitmap lets more than half of all misses return without touching the graph. When several candidate lengths survive, 8 to 16 length codes are gathered in parallel across AVX-512, SVE2 or AVX2 lanes.</p><p>For strings of 16 bytes or more, the opt-in <code>PH_STRING_CREATE_FLAG_AES</code> projects one or two bounded <code>16 B</code> slices through <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prewhitened-aes\" aria-expanded=\"false\">pre-whitened hardware AES</span>. Slices stay inside <code>[0, Length)</code>, so longest-prefix and shortest-prefix probes keep their guarantees, and strings under 16 bytes take the original path. Miss-heavy batches of C++ and LLVM symbols ran <strong>2.02x to 2.92x</strong> faster.</p><p>The flag is opt-in because the gain is not uniform. On the Intel Xeon E5-2698 v4, hit and prefix probes on long symbols got slower, and short-string controls varied by up to <code>4.30%</code>. Hosts without AES instructions fall back to a bit-exact software round, which is correct and slower.</p><p>GNU gperf selects distinguishing positions for one keyword set. Here selection happens per length. AES-based string mixers such as aHash and GxHash provide the precedent for hashing a bounded slice.</p>",
       "applies_label": "Candid Empirical Boundaries &middot; Where PhPrefix Wins vs. Where Tries &amp; Tokenizers Win",
-      "applies_html": "<div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Wins: Miss-Heavy Flat Prefix Dictionaries</strong><span>At 250K prefixes (95% misses), <code>PrefixRoots</code> + shared <code>Chm01</code> runs in <code>38.2 ns</code> on Zen 4 and <code>31.7 ns</code> on Arm GB10 (<strong>2.78x-3.20x faster</strong> than Rust <code>ZeroTrie</code>; <strong>3.0x-3.4x faster</strong> shuffled table lookup than C++ <code>libphonenumber</code> <code>std::map</code>).</span></div><div class=\"ph-applies-item\"><strong>Boundary: Nested CIDR &amp; Deep URL Trees</strong><span>Probe work still scales with surviving populated lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by <code>6.6x</code>, and radix tries still lead on deep HTTP/URL 95%-miss paths.</span></div><div class=\"ph-applies-item\"><strong>Boundary: End-to-End LLM BPE (<code>tiktoken</code>) &amp; WordPiece</strong><span>Resident GPU SMEM <code>CompactPilot</code> piece lookup beats matched <code>cuco</code> <strong>1.80x-1.88x</strong> (<code>0.19 vs 0.34 ms</code>), yet piece lookup is only 2%-3.5% of BPE wall time: UTF-8 regex pre-splitting and sequential BPE pair merges dominate, so multi-threaded Rust <code>tiktoken</code> and cached WordPiece tries win end-to-end.</span></div></div>",
+      "applies_html": "<div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Wins: Miss-Heavy Flat Prefix Dictionaries</strong><span>At 250K prefixes (95% misses), <code>PrefixRoots</code> + shared <code>Chm01</code> runs in <code>38.2 ns</code> on Zen 4 and <code>31.7 ns</code> on Arm Cortex-X925 (<strong>2.78x-3.20x faster</strong> than Rust <code>ZeroTrie</code>; <strong>3.0x-3.4x faster</strong> shuffled table lookup than C++ <code>libphonenumber</code> <code>std::map</code>).</span></div><div class=\"ph-applies-item\"><strong>Boundary: Nested CIDR &amp; Deep URL Trees</strong><span>Probe work still scales with surviving populated lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by <code>6.6x</code>, and radix tries still lead on deep HTTP/URL 95%-miss paths.</span></div><div class=\"ph-applies-item\"><strong>Boundary: End-to-End LLM BPE (<code>tiktoken</code>) &amp; WordPiece</strong><span>Resident GPU SMEM <code>CompactPilot</code> piece lookup beats matched <code>cuco</code> <strong>1.80x-1.88x</strong> (<code>0.19 vs 0.34 ms</code>), yet piece lookup is only 2%-3.5% of BPE wall time: UTF-8 regex pre-splitting and sequential BPE pair merges dominate, so multi-threaded Rust <code>tiktoken</code> and cached WordPiece tries win end-to-end.</span></div></div>",
       "code_sample": {
         "title": "16 KiB length-eligibility bitmap + AVX-512 gather into shared Chm01 2-graph (PhString.cpp)",
         "lang_badge": "C++17 · src/PhString/PhString.cpp",
         "code": "// 1. Intersect 64-bit length masks from <= 16 KiB PrefixRoots byte-pair columns:\nuint64_t Bits = Roots.Candidates(Query) & (UINT64_MAX >> (64 - EligibleLengths));\nif (!Bits) return ShortTerminalFallback; // >50% of misses exit before touching Chm01\n\n// 2. Dense lengths: project 16 lengths & gather directly from shared Chm01 Assigned[]:\n__m512i V1   = _mm512_i32gather_epi32(HashLeg(K, G.PreA, G.A, 0),        G.Assigned.data(), 4);\n__m512i V2   = _mm512_i32gather_epi32(HashLeg(K, G.PreB, G.B, G.Second), G.Assigned.data(), 4);\n__m512i Slot = _mm512_and_si512(_mm512_add_epi32(V1, V2), _mm512_set1_epi32(G.IndexMask));\n__mmask16 Eq = _mm512_cmpeq_epi32_mask(K, _mm512_i32gather_epi32(Slot, TableCodes, 4));"
       },
       "impact": {
-        "contract_label": "250K Prefix Scans, NANPA Exchange Routing & GPU BPE Piece Kernels",
-        "claimed_html": "Pointer-chasing tries branch per character; probing one MPHF per prefix length multiplies table footprint.",
-        "rerun_html": "<code>PhPrefix</code> beats Rust <code>ZeroTrie</code> by <strong>2.78x on Zen 4</strong> (<code>38.2 vs 106.1 ns</code>) and <strong>3.20x on Arm GB10</strong> on 250K 95%-miss scans.",
-        "perfecthash_html": "Beats C++ <code>libphonenumber</code> map lookup <strong>3.0x-3.4x</strong> shuffled; GPU SMEM <code>CompactPilot</code> piece lookup beats <code>cuco</code> <strong>1.80x-1.88x</strong> (while pre-split + merges still cap full BPE vs. <code>tiktoken</code>)."
+        "contract_label": "Prefix and symbol batches",
+        "claimed_html": "Against ZeroTrie at 250K prefixes and 95% misses, the shared graph was 2.78x-3.20x faster.",
+        "rerun_html": "In a Zen 4 test of 1,452 symbols longer than 16 bytes, AES windows gave 1.14x on hits and 1.75x at 95% misses.",
+        "perfecthash_html": "The gains depend on the machine and key distribution. Keep the original path for short strings and compare tries for deeply nested prefixes."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>In-register SIMD prefix tables (such as our earlier 16-entry NTFS <code>STRING_TABLE</code>) only fit tiny fixed dictionaries, whereas general perfect hashes require one known key length per query. At 30K to 250K variable-length byte strings, applications normally fall back to pointer-chasing radix tries, <code>ZeroTrie</code>, or Aho-Corasick automata.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Byte-at-a-time trie walks create a serial chain of data-dependent branches and cache loads on miss-heavy scans, while probing separate hash tables for every possible prefix length multiplies setup memory and cache footprint by the number of distinct lengths.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p><code>PhString</code> selects up to 8 distinguishing head/tail byte offsets per populated length (lowering 16-byte windows to one <code>PSHUFB</code> / <code>TBL</code> shuffle), mixes <code>(Tag, Length)</code> into 32-bit codes, and solves <strong>one shared bipartite <code>Chm01</code> <code>XorShiftMultiplyRX</code> 2-graph</strong> across all lengths (backed by sorted alias ranges and exact byte verification).</p><p><code>PhPrefix</code> guards that shared graph with exact <code>L &le; 2</code> tables plus a <code>&le; 16 KiB</code> 64-bit length-eligibility bitmap (<code>PrefixRoots</code>), skipping the graph on <code>&gt;50%</code> of misses and gathering 8 to 16 surviving length codes in parallel across AVX-512 / SVE2 / AVX2 lanes when dense candidate lengths remain.</p></div></div><div class=\"ph-novel-step ph-novel-step-applies\"><span class=\"ph-novel-step-lbl\">Candid Empirical Boundaries &middot; Where PhPrefix Wins vs. Where Tries &amp; Tokenizers Win</span><div><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Wins: Miss-Heavy Flat Prefix Dictionaries</strong><span>At 250K prefixes (95% misses), <code>PrefixRoots</code> + shared <code>Chm01</code> runs in <code>38.2 ns</code> on Zen 4 and <code>31.7 ns</code> on Arm GB10 (<strong>2.78x-3.20x faster</strong> than Rust <code>ZeroTrie</code>; <strong>3.0x-3.4x faster</strong> shuffled table lookup than C++ <code>libphonenumber</code> <code>std::map</code>).</span></div><div class=\"ph-applies-item\"><strong>Boundary: Nested CIDR &amp; Deep URL Trees</strong><span>Probe work still scales with surviving populated lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by <code>6.6x</code>, and radix tries still lead on deep HTTP/URL 95%-miss paths.</span></div><div class=\"ph-applies-item\"><strong>Boundary: End-to-End LLM BPE (<code>tiktoken</code>) &amp; WordPiece</strong><span>Resident GPU SMEM <code>CompactPilot</code> piece lookup beats matched <code>cuco</code> <strong>1.80x-1.88x</strong> (<code>0.19 vs 0.34 ms</code>), yet piece lookup is only 2%-3.5% of BPE wall time: UTF-8 regex pre-splitting and sequential BPE pair merges dominate, so multi-threaded Rust <code>tiktoken</code> and cached WordPiece tries win end-to-end.</span></div></div></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>In-register SIMD prefix tables, such as our earlier 16-entry NTFS <code>STRING_TABLE</code>, fit only tiny fixed dictionaries, and general perfect hashes need one known key length per query. At 30K to 250K variable-length byte strings, applications usually fall back to pointer-chasing radix tries, <code>ZeroTrie</code> or Aho-Corasick automata.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>A byte-at-a-time trie walk is a serial chain of data-dependent branches and cache loads, which is slowest on miss-heavy scans. Probing a separate hash table for every possible prefix length multiplies setup memory and cache footprint by the number of distinct lengths.</p><p>For strings of 16 bytes or more, the projection has more input to mix before the graph is probed, which matters most on miss-heavy batches of long C++ and LLVM symbols.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p><code>PhString</code> selects up to 8 distinguishing head and tail byte offsets per populated length, which lowers a 16-byte window to one <code>PSHUFB</code> or <code>TBL</code> shuffle. It mixes <code>(Tag, Length)</code> into 32-bit codes and solves <strong>one shared bipartite <code>Chm01</code> graph</strong> across all lengths with <code>XorShiftMultiplyRX</code>, backed by sorted alias ranges and exact byte verification.</p><p><code>PhPrefix</code> guards the shared graph with exact tables for <code>L &le; 2</code> and a 64-bit length-eligibility bitmap of at most <code>16 KiB</code> (<code>PrefixRoots</code>). The bitmap lets more than half of all misses return without touching the graph. When several candidate lengths survive, 8 to 16 length codes are gathered in parallel across AVX-512, SVE2 or AVX2 lanes.</p><p>For strings of 16 bytes or more, the opt-in <code>PH_STRING_CREATE_FLAG_AES</code> projects one or two bounded <code>16 B</code> slices through <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prewhitened-aes\" aria-expanded=\"false\">pre-whitened hardware AES</span>. Slices stay inside <code>[0, Length)</code>, so longest-prefix and shortest-prefix probes keep their guarantees, and strings under 16 bytes take the original path. Miss-heavy batches of C++ and LLVM symbols ran <strong>2.02x to 2.92x</strong> faster.</p><p>The flag is opt-in because the gain is not uniform. On the Intel Xeon E5-2698 v4, hit and prefix probes on long symbols got slower, and short-string controls varied by up to <code>4.30%</code>. Hosts without AES instructions fall back to a bit-exact software round, which is correct and slower.</p><p>GNU gperf selects distinguishing positions for one keyword set. Here selection happens per length. AES-based string mixers such as aHash and GxHash provide the precedent for hashing a bounded slice.</p></div></div><div class=\"ph-novel-step ph-novel-step-applies\"><span class=\"ph-novel-step-lbl\">Candid Empirical Boundaries &middot; Where PhPrefix Wins vs. Where Tries &amp; Tokenizers Win</span><div><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Wins: Miss-Heavy Flat Prefix Dictionaries</strong><span>At 250K prefixes (95% misses), <code>PrefixRoots</code> + shared <code>Chm01</code> runs in <code>38.2 ns</code> on Zen 4 and <code>31.7 ns</code> on Arm Cortex-X925 (<strong>2.78x-3.20x faster</strong> than Rust <code>ZeroTrie</code>; <strong>3.0x-3.4x faster</strong> shuffled table lookup than C++ <code>libphonenumber</code> <code>std::map</code>).</span></div><div class=\"ph-applies-item\"><strong>Boundary: Nested CIDR &amp; Deep URL Trees</strong><span>Probe work still scales with surviving populated lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by <code>6.6x</code>, and radix tries still lead on deep HTTP/URL 95%-miss paths.</span></div><div class=\"ph-applies-item\"><strong>Boundary: End-to-End LLM BPE (<code>tiktoken</code>) &amp; WordPiece</strong><span>Resident GPU SMEM <code>CompactPilot</code> piece lookup beats matched <code>cuco</code> <strong>1.80x-1.88x</strong> (<code>0.19 vs 0.34 ms</code>), yet piece lookup is only 2%-3.5% of BPE wall time: UTF-8 regex pre-splitting and sequential BPE pair merges dominate, so multi-threaded Rust <code>tiktoken</code> and cached WordPiece tries win end-to-end.</span></div></div></div></div></div>"
     },
     {
       "id": "utag-skew-and-vcache",
       "category_id": "engineering",
-      "toc_label": "+33CL uTag & Cold-Leg-First",
+      "toc_label": "Auto +33CL uTag Skew & X3D Hints",
       "badge": "Engineering 1 · L1d Way-Predictor & MSHR Co-Design",
       "area": "+33 Cache-Line Skew, Cold-Leg-First & 3D V-Cache",
-      "title": "Zero-ALU +33 Cache-Line uTag Skew, Cold-Leg-First MSHR Issuing & Asymmetric 3D V-Cache Steering",
+      "title": "Automatic +33-line bank skew, cold loads and X3D affinity",
       "closest_prior_citations": [
         {
+          "paper_id": "lipp20",
+          "page": 4,
+          "label": "Lipp et al. · Take A Way (p. 4)"
+        },
+        {
           "exhibit_id": "perfecthash-cpu-peeling-and-locality",
-          "label": "Code Exhibit · PhChm01SkewBank & Load Order"
+          "label": "Code Exhibit · Cache placement"
         }
       ],
       "source_links": [
         {
           "label": "src/PerfectHash/ChmOnline01RawDogEmit.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDogEmit.c"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/ChmOnline01RawDogEmit.c"
         },
         {
           "label": "docs/asymmetric-bipartite-sizing.md",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/asymmetric-bipartite-sizing.md"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/asymmetric-bipartite-sizing.md"
+        },
+        {
+          "label": "src/PerfectHash/Chm01.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/Chm01.h"
         }
       ],
-      "problem_html": "<p>On AMD Zen 4, page-aligned or contiguously packed bipartite banks suffered sudden 6x load slowdowns even when total table size was well below L1d capacity, and asymmetric tables read their small L1-hot bank first before issuing the slow DRAM bank read.</p>",
-      "hurts_html": "<p>Hardware performance counters traced the Zen 4 cliff to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"utag-way-predictor\" aria-expanded=\"false\">L1d linear-address uTag aliasing</span>: Zen 4 folds virtual address bits <code>VA[19:12] ^ (VA[24:20] &lt;&lt; 3)</code> into a single-entry way predictor, causing Bank 1 and Bank 2 loads to evict each other on every lookup (<code>4.00 -&gt; 25.04 cycles/load</code>) while 6 of 8 L1d ways sat idle.</p><p>Meanwhile, reading the hot bank first delayed entering the cold DRAM address into an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">MSHR</span>.</p>",
-      "solution_html": "<p>When cache skew or an asymmetric FastRange preset is active (<code>--UseCacheSkew</code> / <code>--FastRangeAsymmetryPreset</code>) and Bank 1 exceeds <code>32 KiB</code>, Bank 1 pads so Bank 2's static base address sits <code>+33</code> cache lines (<code>2,112 B mod 4,096</code>, co-prime to L1d set counts and <code>uTag</code> folds) past a 4 KiB boundary, adding <strong>zero extra ALU instructions</strong> at query time.</p><p>Across all bipartite tables, <code>RawDog</code> and generated C/C++17/Rust emit the colder Bank-2 load <em>first</em> automatically, and benchmark harnesses (<code>--ccd=auto</code>) steer 16-80 MiB working sets onto 96 MiB <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"3d-vcache\" aria-expanded=\"false\">3D V-Cache CCDs</span>.</p>",
+      "problem_html": "<p>Page-aligned banks can put corresponding entries in the same L1 data-cache set. With a 4 KiB alignment, a Zen 4 microbenchmark showed loads rising from 4.00 to 25.04 cycles even with spare cache capacity. Page-aligned <code>FindBestGraph</code> trials need protection against this placement effect.</p>",
+      "hurts_html": "<p><a href=\"papers/lipp20.pdf#page=4\" data-source=\"1\" data-source-id=\"lipp20\" data-page=\"4\" data-source-label=\"lipp20 (p. 4) · Lipp et al. (2020)\">Lipp et al. (2020)</a> describe <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"utag-way-predictor\" aria-expanded=\"false\">uTag way prediction</span> on earlier AMD cores. A collision in both set and short address tag could explain the aligned slowdown. The timing alone cannot establish the cause. Separately, issuing the small bank first delays allocation of a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">miss status holding register</span> for the cold read.</p>",
+      "solution_html": "<p>For native FastRange auto-sizing above 32 KiB of Bank 1, <code>PhChm01SkewBank</code> grows the bank until the start of Bank 2 is 2,112 bytes modulo 4,096 from the table base. This +33CL target separates corresponding offsets on aligned pages. It adds no lookup instructions. Use <code>--DisableCacheSkew</code> for a control. Literal seeds and explicit table sizes can bypass automatic sizing.</p><p>RawDog schedules the colder Bank-2 load first. Cache padding and early loads are established techniques. The choices here are the threshold, the offset and the affinity policy.</p><p>On dual-CCD X3D processors such as the AMD Ryzen 9 7950X3D, <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code> returns a recommended CPU set for a table size and does not change the caller's affinity. Tables up to <code>1 MiB</code> are steered to the higher-frequency CCD and larger tables to the CCD with <code>96 MiB</code> of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"3d-vcache\" aria-expanded=\"false\">3D V-Cache</span>. <code>--TuneBestGraph</code> pins its timing trials the same way.</p>",
       "code_sample": {
-        "title": "Compile/JIT-time base-pointer skew + Cold-Leg-First MSHR load schedule",
-        "lang_badge": "C11 / RawDog Emitter",
-        "code": "// Solved once at table setup: +33 cache lines (2,112 bytes) breaks L1d set + Zen uTag aliasing\nconst uint32_t *Bank1 = AssignedBase;\nconst uint32_t *Bank2 = (const uint32_t *)((const uint8_t *)Bank2Raw + 33u * 64u);\n\n// Hot lookup path (0 extra ALU ops; cold Bank 2 enters MSHR before hot Bank 1 hit):\nuint32_t Cold = Bank2[Vertex2];\nuint32_t Hot  = Bank1[Vertex1];\nreturn Cold + Hot;"
+        "title": "Target offset for Bank 2 with 32-bit entries",
+        "lang_badge": "C · layout calculation",
+        "code": "// A 4 KiB page holds 1,024 entries. Line 33 starts at entry 528.\nif (Bank > 8 * 1024) {\n    Bank += (528u - Bank) & 1023u;\n}"
       },
       "impact": {
-        "contract_label": "Zen 4 uTag De-Aliasing & Dual-CCD Ryzen 9 7950X3D",
-        "claimed_html": "Page-aligned bipartite banks degrade from <code>4.00</code> to <code>25.04 cycles/load</code> under Zen 4 <code>uTag</code> collisions.",
-        "rerun_html": "<code>+33CL</code> static pointer skew restores <strong>4.00-cycle L1d hits</strong> with zero lookup instructions.",
-        "perfecthash_html": "Steering 10M-key <code>Chm01</code> tables onto 96 MiB 3D V-Cache delivers flat <strong>3.91 ns/key (2.50x speedup)</strong>."
+        "contract_label": "Bank placement and core affinity",
+        "claimed_html": "The aligned case showed 25.04 cycles/load versus 4.00 with skew. Uniform fixed layouts showed no reproducible spike at offsets of 0 or 64 lines.",
+        "rerun_html": "Relative to zero, 33 lines changed uniform probe time by +0.73% at 100K and -0.25% at 1M. Automatic sizing can also change the winning seed.",
+        "perfecthash_html": "On a Ryzen 9 7950X3D the V-Cache CCD reached 3.91 ns/key for a 10M-key Chm01 table, 2.50x the throughput of the frequency CCD."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>On AMD Zen 4, page-aligned or contiguously packed bipartite banks suffered sudden 6x load slowdowns even when total table size was well below L1d capacity, and asymmetric tables read their small L1-hot bank first before issuing the slow DRAM bank read.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Hardware performance counters traced the Zen 4 cliff to <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"utag-way-predictor\" aria-expanded=\"false\">L1d linear-address uTag aliasing</span>: Zen 4 folds virtual address bits <code>VA[19:12] ^ (VA[24:20] &lt;&lt; 3)</code> into a single-entry way predictor, causing Bank 1 and Bank 2 loads to evict each other on every lookup (<code>4.00 -&gt; 25.04 cycles/load</code>) while 6 of 8 L1d ways sat idle.</p><p>Meanwhile, reading the hot bank first delayed entering the cold DRAM address into an <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">MSHR</span>.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>When cache skew or an asymmetric FastRange preset is active (<code>--UseCacheSkew</code> / <code>--FastRangeAsymmetryPreset</code>) and Bank 1 exceeds <code>32 KiB</code>, Bank 1 pads so Bank 2's static base address sits <code>+33</code> cache lines (<code>2,112 B mod 4,096</code>, co-prime to L1d set counts and <code>uTag</code> folds) past a 4 KiB boundary, adding <strong>zero extra ALU instructions</strong> at query time.</p><p>Across all bipartite tables, <code>RawDog</code> and generated C/C++17/Rust emit the colder Bank-2 load <em>first</em> automatically, and benchmark harnesses (<code>--ccd=auto</code>) steer 16-80 MiB working sets onto 96 MiB <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"3d-vcache\" aria-expanded=\"false\">3D V-Cache CCDs</span>.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Page-aligned banks can put corresponding entries in the same L1 data-cache set. With a 4 KiB alignment, a Zen 4 microbenchmark showed loads rising from 4.00 to 25.04 cycles even with spare cache capacity. Page-aligned <code>FindBestGraph</code> trials need protection against this placement effect.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p><a href=\"papers/lipp20.pdf#page=4\" data-source=\"1\" data-source-id=\"lipp20\" data-page=\"4\" data-source-label=\"lipp20 (p. 4) · Lipp et al. (2020)\">Lipp et al. (2020)</a> describe <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"utag-way-predictor\" aria-expanded=\"false\">uTag way prediction</span> on earlier AMD cores. A collision in both set and short address tag could explain the aligned slowdown. The timing alone cannot establish the cause. Separately, issuing the small bank first delays allocation of a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mlp-mshr\" aria-expanded=\"false\">miss status holding register</span> for the cold read.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>For native FastRange auto-sizing above 32 KiB of Bank 1, <code>PhChm01SkewBank</code> grows the bank until the start of Bank 2 is 2,112 bytes modulo 4,096 from the table base. This +33CL target separates corresponding offsets on aligned pages. It adds no lookup instructions. Use <code>--DisableCacheSkew</code> for a control. Literal seeds and explicit table sizes can bypass automatic sizing.</p><p>RawDog schedules the colder Bank-2 load first. Cache padding and early loads are established techniques. The choices here are the threshold, the offset and the affinity policy.</p><p>On dual-CCD X3D processors such as the AMD Ryzen 9 7950X3D, <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code> returns a recommended CPU set for a table size and does not change the caller's affinity. Tables up to <code>1 MiB</code> are steered to the higher-frequency CCD and larger tables to the CCD with <code>96 MiB</code> of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"3d-vcache\" aria-expanded=\"false\">3D V-Cache</span>. <code>--TuneBestGraph</code> pins its timing trials the same way.</p></div></div></div>"
     },
     {
       "id": "rawdog-native-va-ring",
@@ -88101,7 +89744,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "toc_label": "RawDog JIT & 17-Page VA Ring",
       "badge": "Engineering 2 · Microsecond Native JIT & BTB Fix",
       "area": "x86-64 / Arm64 RawDog & 17-Page VA Ring",
-      "title": "Sub-60 us Multi-ISA RawDog Native Vector JIT & Co-Prime 17-Page BTB-Safe Virtual-Address Ring",
+      "title": "RawDog native code generation and the unified 17-page VA hint ring",
       "closest_prior_citations": [
         {
           "paper_id": "vcode96",
@@ -88121,76 +89764,89 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "source_links": [
         {
           "label": "src/PerfectHash/ChmOnline01RawDog.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDog.c"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/ChmOnline01RawDog.c"
         },
         {
           "label": "src/PerfectHash/ChmOnline01RawDogEmit.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDogEmit.c"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/ChmOnline01RawDogEmit.c"
         }
       ],
-      "problem_html": "<p>Interpreted struct-driven lookup functions lose 30% to 3x throughput loading seeds and masks from memory, while LLVM OrcJIT adds megabytes of binary dependencies and 2 to 15 ms compile latency.</p><p>Worse, when our zero-dependency <code>RawDog</code> micro-JIT compiled repeated tables on Armv9 Cortex-X925, Linux recycled the exact same <code>mmap</code> virtual page after <code>munmap</code>, triggering a mystifying <strong>18.4x lookup throughput collapse</strong>.</p>",
-      "hurts_html": "<p>Even after architectural <code>__builtin___clear_cache</code> (<code>DC CVAU + IC IVAU + ISB</code>), Cortex-X925's <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"btb-icache\" aria-expanded=\"false\">Branch Target Buffer and micro-op predictor</span> retained stale branch target state keyed by the recycled virtual address across rapid JIT tear-down/rebuild cycles.</p>",
-      "solution_html": "<p><code>RawDog</code> automatically detects host vector capabilities (<code>PerfectHashJitMaxIsaAuto</code>: x86-64 Scalar/SSE4.1/AVX2/AVX-512 via <code>CPUID + XCR0</code>, Arm64 <code>UBFX</code>/NEON/SVE2 via <code>AT_HWCAP2</code>) and emits immediate-specialized machine loops in <strong>15 to 58 &mu;s</strong>.</p><p>On POSIX hosts, sub-17-page <code>Chm01</code> allocations rotate non-fixed address hints across a 2,048-slot (or compact 64-slot fallback) co-prime <strong>17-page-stride virtual-address hint ring</strong>, avoiding recycled-VA BTB and VIPT I-cache tag aliasing across consecutive JIT compilations.</p>",
+      "problem_html": "<p>Generic lookup functions may spend more time loading seeds and masks than mixing keys. LLVM OrcJIT specializes loops at the cost of megabytes of dependencies and 2 to 15 ms of compile latency. <code>RawDog</code> emits machine code directly, following Engler's <a href=\"papers/vcode96.pdf#page=1\" data-source=\"1\" data-source-id=\"vcode96\" data-page=\"1\" data-source-label=\"vcode96 (p. 1) · VCODE (1996)\">VCODE (1996)</a>.</p><p>Direct emission exposed a placement effect. When <code>RawDog</code> compiled table after table on Arm Cortex-X925, Linux returned the same <code>mmap</code> page after each <code>munmap</code>, and lookup throughput fell <strong>18.4x</strong>.</p>",
+      "hurts_html": "<p>The architectural instruction-cache flush ran correctly. Reusing a virtual address may still expose stale <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"btb-icache\" aria-expanded=\"false\">branch predictor state</span>. The first workaround rotated only single-page Chm01 allocations. Multi-page CompactPilot code and patched templates could still reuse the previous address.</p>",
+      "solution_html": "<p>RawDog checks CPU and OS support before choosing an x86-64 scalar, SSE4.1, AVX2 or AVX-512 path, or an Arm64 scalar, NEON or SVE2 path. It specializes the loop in <strong>15 to 58 &mu;s</strong>. On x64 the by-value <code>Scalar32</code> path is 87 instructions, down from 107.</p><p>Eligible POSIX executable allocations now request a non-fixed address from one rotating ring of 2,048 slots spaced 17 pages apart. A slot is 17 pages wide, so any request of 1 to 16 pages fits in one. Seventeen is co-prime to the 16 page colors, so consecutive compilations cycle through every color and repeat a hint after 2,048 allocations if the full ring is available. Under a tight <code>RLIMIT_AS</code> the ring falls back to 64 slots.</p><p>The ring covers <code>Chm01</code>, the POSIX <code>mmap</code> paths for <code>CompactPilot</code> (<code>D32</code>, <code>Scalar32</code> and AES), and the 15 sentinel-patched template blobs.</p><p>The operating system may ignore a hint. Larger allocations bypass the ring. Direct emission follows VCODE and shares the single-pass goal of <a href=\"papers/tpde26.pdf#page=1\" data-source=\"1\" data-source-id=\"tpde26\" data-page=\"1\" data-source-label=\"tpde26 (p. 1) · TPDE\">TPDE</a>.</p>",
       "code_sample": {
-        "title": "Automatic 2,048-slot, 17-page-stride rotating VA hint ring (ChmOnline01RawDogEmit.c)",
-        "lang_badge": "C11 · POSIX / Arm64 BTB De-Aliasing",
-        "code": "// Probed once automatically via PROT_NONE VMA window (falls back to 64 slots under tight RLIMIT_AS):\nconst size_t Stride = (size_t)17u * RuntimePageSize; // Cycles PC[15:12] across all 16 page colors\nuint32_t Slot = (__atomic_fetch_add(&RawDogExecHintSlot, 1u, __ATOMIC_RELAXED) & SlotMask) + 1u;\nvoid *HintAddress = (void *)(Anchor - (size_t)Slot * Stride);\nuint8_t *Code = (uint8_t *)VirtualAlloc(HintAddress, AllocSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);"
+        "title": "Rotate address hints for POSIX allocations of 1 to 16 pages",
+        "lang_badge": "C · schematic",
+        "code": "Stride = 17u * RuntimePageSize;\nif (AllocSize < Stride) {\n    Slot = (__atomic_fetch_add(&RawDogExecHintSlot, 1u,\n                               __ATOMIC_RELAXED) & SlotMask) + 1u;\n    Hint = (void *)(Anchor - Slot * Stride);\n}"
       },
       "impact": {
-        "contract_label": "20-Profile Multi-Architecture Native CPU Fleet",
-        "claimed_html": "LLVM OrcJIT takes <code>2-15 ms</code>; recycled-VA <code>mmap</code> triggers an <code>18.4x</code> Cortex-X925 BTB stall.",
-        "rerun_html": "<code>RawDog</code> compiles in <strong>15.4-58 &mu;s</strong> (<code>24x-154x</code> faster than LLVM) with zero BTB regressions.",
-        "perfecthash_html": "Matches or beats <code>clang/gcc -O3</code> AOT on <strong>16 of 20</strong> CPU profiles (<code>0.417 ns/key</code> Zen 5, <code>0.472 ns/key</code> Apple M1)."
+        "contract_label": "Native compilation and lookup",
+        "claimed_html": "Earlier LLVM OrcJIT runs took 2-15 ms. RawDog emitted code in 15-58 µs. Rotating hints avoided the 18.4x Cortex-X925 slowdown seen with a recycled address.",
+        "rerun_html": "In a separate Zen 4 comparison, setup took 34.47 µs for RawDog versus 5,131 µs for LLVM MCJIT.",
+        "perfecthash_html": "RawDog took 1.0074 ns/key against 0.9984 for matched precompiled code. The difference fell inside the A/A range, so these measurements show no setup payback."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Interpreted struct-driven lookup functions lose 30% to 3x throughput loading seeds and masks from memory, while LLVM OrcJIT adds megabytes of binary dependencies and 2 to 15 ms compile latency.</p><p>Worse, when our zero-dependency <code>RawDog</code> micro-JIT compiled repeated tables on Armv9 Cortex-X925, Linux recycled the exact same <code>mmap</code> virtual page after <code>munmap</code>, triggering a mystifying <strong>18.4x lookup throughput collapse</strong>.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Even after architectural <code>__builtin___clear_cache</code> (<code>DC CVAU + IC IVAU + ISB</code>), Cortex-X925's <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"btb-icache\" aria-expanded=\"false\">Branch Target Buffer and micro-op predictor</span> retained stale branch target state keyed by the recycled virtual address across rapid JIT tear-down/rebuild cycles.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p><code>RawDog</code> automatically detects host vector capabilities (<code>PerfectHashJitMaxIsaAuto</code>: x86-64 Scalar/SSE4.1/AVX2/AVX-512 via <code>CPUID + XCR0</code>, Arm64 <code>UBFX</code>/NEON/SVE2 via <code>AT_HWCAP2</code>) and emits immediate-specialized machine loops in <strong>15 to 58 &mu;s</strong>.</p><p>On POSIX hosts, sub-17-page <code>Chm01</code> allocations rotate non-fixed address hints across a 2,048-slot (or compact 64-slot fallback) co-prime <strong>17-page-stride virtual-address hint ring</strong>, avoiding recycled-VA BTB and VIPT I-cache tag aliasing across consecutive JIT compilations.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Generic lookup functions may spend more time loading seeds and masks than mixing keys. LLVM OrcJIT specializes loops at the cost of megabytes of dependencies and 2 to 15 ms of compile latency. <code>RawDog</code> emits machine code directly, following Engler's <a href=\"papers/vcode96.pdf#page=1\" data-source=\"1\" data-source-id=\"vcode96\" data-page=\"1\" data-source-label=\"vcode96 (p. 1) · VCODE (1996)\">VCODE (1996)</a>.</p><p>Direct emission exposed a placement effect. When <code>RawDog</code> compiled table after table on Arm Cortex-X925, Linux returned the same <code>mmap</code> page after each <code>munmap</code>, and lookup throughput fell <strong>18.4x</strong>.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>The architectural instruction-cache flush ran correctly. Reusing a virtual address may still expose stale <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"btb-icache\" aria-expanded=\"false\">branch predictor state</span>. The first workaround rotated only single-page Chm01 allocations. Multi-page CompactPilot code and patched templates could still reuse the previous address.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>RawDog checks CPU and OS support before choosing an x86-64 scalar, SSE4.1, AVX2 or AVX-512 path, or an Arm64 scalar, NEON or SVE2 path. It specializes the loop in <strong>15 to 58 &mu;s</strong>. On x64 the by-value <code>Scalar32</code> path is 87 instructions, down from 107.</p><p>Eligible POSIX executable allocations now request a non-fixed address from one rotating ring of 2,048 slots spaced 17 pages apart. A slot is 17 pages wide, so any request of 1 to 16 pages fits in one. Seventeen is co-prime to the 16 page colors, so consecutive compilations cycle through every color and repeat a hint after 2,048 allocations if the full ring is available. Under a tight <code>RLIMIT_AS</code> the ring falls back to 64 slots.</p><p>The ring covers <code>Chm01</code>, the POSIX <code>mmap</code> paths for <code>CompactPilot</code> (<code>D32</code>, <code>Scalar32</code> and AES), and the 15 sentinel-patched template blobs.</p><p>The operating system may ignore a hint. Larger allocations bypass the ring. Direct emission follows VCODE and shares the single-pass goal of <a href=\"papers/tpde26.pdf#page=1\" data-source=\"1\" data-source-id=\"tpde26\" data-page=\"1\" data-source-label=\"tpde26 (p. 1) · TPDE\">TPDE</a>.</p></div></div></div>"
     },
     {
       "id": "simd-hash-abi-and-mem2reg",
       "category_id": "engineering",
-      "toc_label": "0.043 ns SIMD ABI & mem2reg",
-      "badge": "Engineering 3 · Vector Hash Algebra, C ABI & mem2reg",
+      "toc_label": "SIMD ABI, mem2reg & Bit-Exact AES",
+      "badge": "Engineering 3 · Vector Hash Algebra, C ABI, mem2reg & CPU AES",
       "area": "GraphAvxHash, Index32Batch & CUDA SROA/mem2reg",
-      "title": "0.043 ns/key SIMD Hash Co-Design, Zero-Spill Pointer-Batch ABIs & AOT/CUDA mem2reg Register Fusion",
+      "title": "SIMD hash co-design, register-only batches and bit-exact CPU AES",
       "closest_prior_citations": [
         {
           "paper_id": "multiplyshift97",
           "page": 3,
-          "label": "Closest: Scalar Multiply-Shift 1997 (p. 3)"
+          "label": "Multiply-shift (p. 3)"
+        },
+        {
+          "paper_id": "ptrhash25",
+          "page": 4,
+          "label": "PtrHash (p. 4)"
+        },
+        {
+          "exhibit_id": "hash-primitives-evolution",
+          "label": "Code Exhibit · Hash primitives & PhAes.h"
         },
         {
           "exhibit_id": "perfecthash-curated-6hash",
-          "label": "Code Exhibit · 6-Hash SIMD Algebra"
+          "label": "Code Exhibit · Six integer mixers"
         }
       ],
       "source_links": [
         {
           "label": "src/PerfectHash/GraphAvxHash.hpp",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphAvxHash.hpp"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/GraphAvxHash.hpp"
         },
         {
           "label": "src/PerfectHash/ChmOnline01RawDogEmit.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDogEmit.c"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/ChmOnline01RawDogEmit.c"
         },
         {
           "label": "include/PerfectHash/PerfectHashCudaDeviceView.cuh",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
+        },
+        {
+          "label": "src/PerfectHash/PhAes.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PhAes.h"
         }
       ],
-      "problem_html": "<p>Vectorizing perfect-hash lookups across 8 to 16 SIMD lanes hits two classic traps: (1) byte-loop or per-lane variable-shift mixers stall vector ALUs, and (2) passing <code>N = 16</code> keys and 16 output pointers by value across a C vtable boundary (our early 33-argument <code>Index32x16(Jit, Key1..Key16, &amp;Out1..&amp;Out16)</code> ABI) overflows the 4 to 6 integer argument registers of Win64 and System V x86-64.</p>",
-      "hurts_html": "<p>Spilling 27 to 29 of those 33 C parameters onto the stack forces <strong>60+ stack-frame memory operations per 16 keys</strong> (caller <code>[rsp + disp]</code> stores, scalar reloads to pack one <code>ZMM</code> vector, and 16 indirect pointer stores), drowning a 10-instruction vector hash in stack traffic.</p><p>On CUDA GPUs, any un-promoted local array or descriptor struct spills to <code>.local</code> stack memory backed by high-latency global HBM/GDDR7.</p>",
-      "solution_html": "<p>First, all six curated PerfectHash mixers use uniform immediate shift distances across lanes, lowering 1-to-1 into native <code>vpmulld + vpsrld + vpxord</code>, Arm NEON/SVE2, and WASM <code>v128</code> instructions (reaching <strong>0.043-0.053 ns/key</strong>, or <code>18.9-23.3 Gkeys/s</code>, on AVX-512 2-vertex generation).</p><p>Second, across dynamic C/JIT boundaries, <code>Index32x16Ptr</code> and <code>Index32Batch(Jit, Keys, Outputs, Count)</code> pass just 2 to 3 pointers in volatile GPRs while <code>RawDog</code> hoists bank bases (<code>R10</code>, <code>RDI</code>) and broadcast seed vectors (<code>zmm3..zmm7</code>) once before the loop, issuing contiguous <code>vmovdqu32</code> loads/stores without touching <code>RSP</code>.</p><p>Third, in AOT C++23/Rust inline headers and CUDA <code>__forceinline__ device_view</code> kernels, compiler <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"sroa-mem2reg\" aria-expanded=\"false\">SROA and mem2reg</span> keep keys, descriptors, and returned slots 100% inside SSA vector or warp VGPR registers with zero intermediate memory round-trips.</p>",
+      "problem_html": "<p>Vectorizing perfect-hash lookups across 8 to 16 lanes runs into two familiar problems. Byte-loop or per-lane variable-shift mixers stall vector ALUs. Passing 16 keys and 16 output pointers by value, as our early 33-argument <code>Index32x16</code> entry point did, overflows the 4 to 6 integer argument registers of Win64 and System V.</p><p><code>CompactPilot</code> has a third. Its default 64-bit mixer, <code>SplitMix64</code>, needs two 64-bit multiplies. AVX2 has no 64-bit vector multiply, and pilot mixing through a 256-entry lookup table costs a second gather per vector on SVE2.</p>",
+      "hurts_html": "<p>Spilling 27 to 29 of 33 parameters forces more than 60 stack operations per 16 keys, which buries a 10-instruction vector hash. On CUDA, any local array or descriptor struct the compiler cannot promote spills to <code>.local</code> memory backed by device DRAM.</p><p>On the Intel Xeon E5-2698 v4, each <code>SplitMix64</code> multiply is emulated with three <code>vpmuludq</code> cross-products plus shifts and adds, six <code>vpmuludq</code> per key vector in all. On Arm Cortex-X925 the pilot table gather doubles the gather count of the hot loop from one to two.</p>",
+      "solution_html": "<p>All six curated mixers use the same immediate shift distance in every lane, so they lower one-to-one into <code>vpmulld</code>, <code>vpsrld</code> and <code>vpxord</code>, their NEON and SVE2 equivalents, and WASM <code>v128</code>. AVX-512 two-vertex hashing reaches <strong>0.043 to 0.053 ns/key</strong>. Multiply-shift is <a href=\"papers/multiplyshift97.pdf#page=3\" data-source=\"1\" data-source-id=\"multiplyshift97\" data-page=\"3\" data-source-label=\"multiplyshift97 (p. 3) · Dietzfelbinger (1997)\">Dietzfelbinger (1997)</a>; the co-design is in choosing variants that vectorize without per-lane shifts.</p><p>Across C and JIT boundaries, <code>Index32x16Ptr</code> and <code>Index32Batch(Jit, Keys, Outputs, Count)</code> pass two or three pointers in volatile registers. <code>RawDog</code> hoists bank bases and broadcast seed vectors once before the measured AVX-512 loop, which has no stack accesses. In inline C++23 and Rust headers and in CUDA <code>device_view</code> kernels, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"sroa-mem2reg\" aria-expanded=\"false\">SROA and mem2reg</span> keep keys, descriptors and slots in registers.</p><p>For <code>CompactPilot</code> on CPUs, <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> selects a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prewhitened-aes\" aria-expanded=\"false\">pre-whitened AES hash</span> from <code>PhAes.h</code>: XOR a first key, then two AES rounds. Pre-whitening is what makes it portable. x86 <code>AESENC</code> adds its round key after the round and Arm64 <code>AESE</code> adds it before, so <code>AESENC(X ^ K0, K1)</code> equals <code>AESE(X, K0)</code>, <code>AESMC</code>, <code>EOR K1</code>, and both equal a portable C Rijndael round.</p><p>The AES path also uses a tableless pilot mix, <code>((Pilot + 1) * C) | 1</code>. That removes the lookup-table gather on SVE2, leaving one gather per vector on Cortex-X925, and AES-NI avoids emulating 64-bit vector multiplies on the Xeon. <code>SplitMix64</code> remains the default, because AES tables are CPU-only: GPU export, WASM and <code>PhDict</code> serialization need the portable mixer.</p><p>The gain depends on key width. Against stock <code>CompactPilot</code>, AES moved 64-bit slot lookups by <code>0.90x</code> to <code>1.05x</code>: slightly ahead on the Xeon and Cortex-X925, slightly behind on both Zen 4 systems. The larger effect is on 128-bit keys and is covered under Engineering 6.</p><p>Hardware AES hashing follows aHash, Meow Hash and GxHash. PtrHash pairs GxHash with a tableless pilot mix. The shared round convention here lets the same non-cryptographic CPU table work across instruction sets.</p>",
       "code_sample": {
         "title": "33-arg stack-spill C ABI vs. 3-register RawDog leaf vs. SROA/mem2reg inline fusion",
         "lang_badge": "C11 / AVX-512 / CUDA C++17",
         "code": "// 1. Retired on hot paths: 33-arg C vtable spills 27-29 args to [rsp] on Win64 / SysV:\n// HRESULT Index32x16(Jit, K1..K16, &Out1..&Out16); // ~60+ stack loads/stores per 16 keys\n\n// 2. Dynamic C / RawDog JIT leaf: 3 GPR args (Keys, Outputs, Count), 0 RSP stack touches;\n//    R10 = Bank1, RDI = Bank2, zmm3..zmm7 = broadcast seeds hoisted once outside loop:\n__m512i K  = _mm512_loadu_si512(Keys + Offset); // 1 unaligned vector load, 0 stack spills\n__m512i V1 = _mm512_srli_epi32(_mm512_mullo_epi32(_mm512_xor_si512(K, _mm512_srli_epi32(K, R1)), S1), Sh);\n__m512i V2 = _mm512_srli_epi32(_mm512_mullo_epi32(_mm512_xor_si512(K, _mm512_srli_epi32(K, R2)), S2), Sh);\n\n// 3. AOT inline & CUDA __forceinline__ device_view: SROA + mem2reg promote View & Slot to\n//    pure registers (0 .local HBM spills), fusing lookup directly into consumer math:\n__device__ __forceinline__ float FusedProbe(device_view<uint32_t> View, const float *Weights, uint32_t Key)\n{\n    return Weights[View.find(Key)]; // Key, View fields & slot stay 100% in warp VGPRs\n}"
       },
       "impact": {
-        "contract_label": "SIMD Vertex Hashing, C Batch ABI & Inlined AOT / CUDA Fusion",
-        "claimed_html": "33-arg scalar C vector calls spill 27-29 args to <code>[rsp]</code>; un-inlined GPU structs spill to <code>.local</code> HBM.",
-        "rerun_html": "AVX-512 <code>HashKeys</code> hits <strong>0.043 ns/key (23.3 Gkeys/s)</strong> on <code>MSRX</code> and <strong>0.053 ns/key (18.9 Gkeys/s)</strong> on <code>XSMRX</code> (+0.010 ns/key for 4 to 9 orders of magnitude easier solving on clustered VAs; <strong>20x-54x</strong> over scalar).",
-        "perfecthash_html": "Zero-spill <code>RawDog</code> batch hits <strong>0.498-0.534 ns/key</strong>; <code>mem2reg</code>-inlined AOT hits <strong>0.363-0.459 ns/key</strong> and 0-spill GPU <code>device_view</code> hits <strong>46.3-48.0 Gprobes/s</strong>."
+        "contract_label": "Hash throughput and CPU parity",
+        "claimed_html": "Across 16 keys, the old 33-argument call spilled 27-29 arguments. The RawDog batch measured 0.498-0.534 ns/key with pointer arguments.",
+        "rerun_html": "Inline AOT reached 0.363-0.459 ns/key. CUDA device_view reached 46.3-48.0 Gprobes/s.",
+        "perfecthash_html": "Portable C, AESENC and VAESENC agreed on 1,048,576 blocks. Software AES, hardware AES and D32 matched for 22.2 million member slots. The Arm listing in that check was cross-compiled."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Vectorizing perfect-hash lookups across 8 to 16 SIMD lanes hits two classic traps: (1) byte-loop or per-lane variable-shift mixers stall vector ALUs, and (2) passing <code>N = 16</code> keys and 16 output pointers by value across a C vtable boundary (our early 33-argument <code>Index32x16(Jit, Key1..Key16, &amp;Out1..&amp;Out16)</code> ABI) overflows the 4 to 6 integer argument registers of Win64 and System V x86-64.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Spilling 27 to 29 of those 33 C parameters onto the stack forces <strong>60+ stack-frame memory operations per 16 keys</strong> (caller <code>[rsp + disp]</code> stores, scalar reloads to pack one <code>ZMM</code> vector, and 16 indirect pointer stores), drowning a 10-instruction vector hash in stack traffic.</p><p>On CUDA GPUs, any un-promoted local array or descriptor struct spills to <code>.local</code> stack memory backed by high-latency global HBM/GDDR7.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>First, all six curated PerfectHash mixers use uniform immediate shift distances across lanes, lowering 1-to-1 into native <code>vpmulld + vpsrld + vpxord</code>, Arm NEON/SVE2, and WASM <code>v128</code> instructions (reaching <strong>0.043-0.053 ns/key</strong>, or <code>18.9-23.3 Gkeys/s</code>, on AVX-512 2-vertex generation).</p><p>Second, across dynamic C/JIT boundaries, <code>Index32x16Ptr</code> and <code>Index32Batch(Jit, Keys, Outputs, Count)</code> pass just 2 to 3 pointers in volatile GPRs while <code>RawDog</code> hoists bank bases (<code>R10</code>, <code>RDI</code>) and broadcast seed vectors (<code>zmm3..zmm7</code>) once before the loop, issuing contiguous <code>vmovdqu32</code> loads/stores without touching <code>RSP</code>.</p><p>Third, in AOT C++23/Rust inline headers and CUDA <code>__forceinline__ device_view</code> kernels, compiler <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"sroa-mem2reg\" aria-expanded=\"false\">SROA and mem2reg</span> keep keys, descriptors, and returned slots 100% inside SSA vector or warp VGPR registers with zero intermediate memory round-trips.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Vectorizing perfect-hash lookups across 8 to 16 lanes runs into two familiar problems. Byte-loop or per-lane variable-shift mixers stall vector ALUs. Passing 16 keys and 16 output pointers by value, as our early 33-argument <code>Index32x16</code> entry point did, overflows the 4 to 6 integer argument registers of Win64 and System V.</p><p><code>CompactPilot</code> has a third. Its default 64-bit mixer, <code>SplitMix64</code>, needs two 64-bit multiplies. AVX2 has no 64-bit vector multiply, and pilot mixing through a 256-entry lookup table costs a second gather per vector on SVE2.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Spilling 27 to 29 of 33 parameters forces more than 60 stack operations per 16 keys, which buries a 10-instruction vector hash. On CUDA, any local array or descriptor struct the compiler cannot promote spills to <code>.local</code> memory backed by device DRAM.</p><p>On the Intel Xeon E5-2698 v4, each <code>SplitMix64</code> multiply is emulated with three <code>vpmuludq</code> cross-products plus shifts and adds, six <code>vpmuludq</code> per key vector in all. On Arm Cortex-X925 the pilot table gather doubles the gather count of the hot loop from one to two.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>All six curated mixers use the same immediate shift distance in every lane, so they lower one-to-one into <code>vpmulld</code>, <code>vpsrld</code> and <code>vpxord</code>, their NEON and SVE2 equivalents, and WASM <code>v128</code>. AVX-512 two-vertex hashing reaches <strong>0.043 to 0.053 ns/key</strong>. Multiply-shift is <a href=\"papers/multiplyshift97.pdf#page=3\" data-source=\"1\" data-source-id=\"multiplyshift97\" data-page=\"3\" data-source-label=\"multiplyshift97 (p. 3) · Dietzfelbinger (1997)\">Dietzfelbinger (1997)</a>; the co-design is in choosing variants that vectorize without per-lane shifts.</p><p>Across C and JIT boundaries, <code>Index32x16Ptr</code> and <code>Index32Batch(Jit, Keys, Outputs, Count)</code> pass two or three pointers in volatile registers. <code>RawDog</code> hoists bank bases and broadcast seed vectors once before the measured AVX-512 loop, which has no stack accesses. In inline C++23 and Rust headers and in CUDA <code>device_view</code> kernels, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"sroa-mem2reg\" aria-expanded=\"false\">SROA and mem2reg</span> keep keys, descriptors and slots in registers.</p><p>For <code>CompactPilot</code> on CPUs, <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> selects a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prewhitened-aes\" aria-expanded=\"false\">pre-whitened AES hash</span> from <code>PhAes.h</code>: XOR a first key, then two AES rounds. Pre-whitening is what makes it portable. x86 <code>AESENC</code> adds its round key after the round and Arm64 <code>AESE</code> adds it before, so <code>AESENC(X ^ K0, K1)</code> equals <code>AESE(X, K0)</code>, <code>AESMC</code>, <code>EOR K1</code>, and both equal a portable C Rijndael round.</p><p>The AES path also uses a tableless pilot mix, <code>((Pilot + 1) * C) | 1</code>. That removes the lookup-table gather on SVE2, leaving one gather per vector on Cortex-X925, and AES-NI avoids emulating 64-bit vector multiplies on the Xeon. <code>SplitMix64</code> remains the default, because AES tables are CPU-only: GPU export, WASM and <code>PhDict</code> serialization need the portable mixer.</p><p>The gain depends on key width. Against stock <code>CompactPilot</code>, AES moved 64-bit slot lookups by <code>0.90x</code> to <code>1.05x</code>: slightly ahead on the Xeon and Cortex-X925, slightly behind on both Zen 4 systems. The larger effect is on 128-bit keys and is covered under Engineering 6.</p><p>Hardware AES hashing follows aHash, Meow Hash and GxHash. PtrHash pairs GxHash with a tableless pilot mix. The shared round convention here lets the same non-cryptographic CPU table work across instruction sets.</p></div></div></div>"
     },
     {
       "id": "rawdog-wasm-and-ptx",
@@ -88198,43 +89854,52 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "toc_label": "RawDog-WASM & Direct PTX",
       "badge": "Engineering 4 · Browser W^X & NVRTC Bypass",
       "area": "RawDog-WASM SIMD128, RawDog PTX & device_view",
-      "title": "W^X-Safe RawDog-WASM SIMD128 Bytecode Synthesizer, Pure-C RawDog PTX & 192-Byte CUDA device_view",
+      "title": "RawDog WebAssembly SIMD128, the npm SDK and direct PTX emission",
       "closest_prior_citations": [
         {
           "paper_id": "warpcore20",
           "page": 3,
-          "label": "Closest: cuco Static Descriptor (p. 3)"
+          "label": "WarpCore (p. 3)"
+        },
+        {
+          "paper_id": "vcode96",
+          "page": 1,
+          "label": "VCODE (p. 1)"
         },
         {
           "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-          "label": "Code Exhibit · RawDog PTX & device_view"
+          "label": "Code Exhibit · GPU kernels & RawDog VA ring"
         }
       ],
       "source_links": [
         {
           "label": "wasm/js/rawdog-wasm-jit.mjs",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/wasm/js/rawdog-wasm-jit.mjs"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/wasm/js/rawdog-wasm-jit.mjs"
         },
         {
           "label": "include/PerfectHash/PerfectHashCudaDeviceView.cuh",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
+        },
+        {
+          "label": "src/PerfectHash/PerfectHashCudaPtxEmit.c",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PerfectHashCudaPtxEmit.c"
         }
       ],
-      "problem_html": "<p>Desktop and mobile browsers (iOS Safari WebKit, Android Chrome V8, Firefox) strictly enforce W^X sandboxing that forbids user-space <code>PROT_EXEC</code> machine-code buffers, while on GPUs, invoking NVIDIA's C++ runtime compiler (<code>NVRTC</code>) costs <code>31 to 90 ms</code> per specialized table.</p>",
-      "hurts_html": "<p>WebAssembly applications are ordinarily stuck with generic struct-driven AOT loops that reload hash constants from linear memory, and interactive GPU analytics pipelines spend 2x to 5x longer compiling NVRTC C++ templates than solving the actual graph.</p>",
-      "solution_html": "<p>In browsers, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"wasm-simd128\" aria-expanded=\"false\">RawDog-WASM</span> synthesizes a valid, self-contained <code>~500-954</code> byte <code>.wasm</code> binary module containing immediate <code>v128</code> SIMD128 constants in <code>0.2-0.8 ms</code> (compiled to native Arm NEON / x86 AVX by the browser's own W^X engine).</p><p>On GPUs, pure-C <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"nvrtc-vs-ptx\" aria-expanded=\"false\">RawDog PTX</span> emits minimal PTX directly without NVRTC, paired with a header-only 192-byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"device-view\" aria-expanded=\"false\">device_view</span> handle for zero-copy inline kernel fusion.</p>",
+      "problem_html": "<p>Browsers enforce W^X, so a page cannot execute a native buffer it wrote itself. A CUDA application can compile a kernel for each table with NVRTC, but the compile can dominate a short run.</p>",
+      "hurts_html": "<p>Generic WebAssembly loops reload constants from linear memory. Specializing them once can save work on every probe. On a GPU, timing only a reload of cached PTX conceals the cost of specializing a new table.</p>",
+      "solution_html": "<p>In browsers, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"wasm-simd128\" aria-expanded=\"false\">RawDog-WASM</span> synthesizes a self-contained <code>.wasm</code> module of about 500 to 954 bytes with the table's constants as immediate <code>v128</code> operands, in <code>0.2 to 0.8 ms</code>. The browser's own engine compiles it to NEON or AVX, so W^X is respected. The <code>perfecthash</code> npm package ships this as a standalone WASM and SIMD128 SDK, with <code>.phwasm1</code> bundles and a checked <code>lookupExact</code>.</p><p>On GPUs, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"nvrtc-vs-ptx\" aria-expanded=\"false\">RawDog PTX</span> follows the direct-emission approach of VCODE. Pure C emits PTX with the table constants embedded. New constants require new code. The driver can reuse a compiled result for identical PTX. A precompiled kernel can instead accept the 192-byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"device-view\" aria-expanded=\"false\">device_view</span> handle as data.</p><p>The GPU comparison used isolated caches, distinct PTX digests and separate priming processes. Kernel times were close to 0.028 ns/key in all four cases. The measured savings did not establish a crossover against offline loading.</p>",
       "code_sample": {
         "title": "Header-only zero-copy CUDA inline lookup (PerfectHashCudaDeviceView.cuh)",
         "lang_badge": "CUDA C++17 · 192-Byte POD Handle",
         "code": "__global__ void ProbeDimensionJoin(\n    perfecthash::cuda::device_view<uint64_t> DimIndex,\n    const uint64_t *FactKeys, uint32_t *OutSlots, uint32_t Count)\n{\n    uint32_t Tid = blockIdx.x * blockDim.x + threadIdx.x;\n    if (Tid < Count) OutSlots[Tid] = DimIndex.find(FactKeys[Tid]);\n}"
       },
       "impact": {
-        "contract_label": "Browser WebAssembly & CUDA Runtime Latency",
-        "claimed_html": "<code>clang -O3 -msimd128</code> AOT struct dispatch runs at ~1.71 ns/key; NVRTC takes 31-90 ms.",
-        "rerun_html": "<code>RawDog-WASM SIMD128</code> compiles in <code>0.3 ms</code> and runs <strong>2.06x faster</strong> (<code>0.83 ns/key</code>).",
-        "perfecthash_html": "Warm <code>RawDog PTX</code> loads in <strong>0.12 ms (200x-268x faster than NVRTC)</strong>; <code>device_view</code> eliminates kernel launch &amp; PCIe hops."
+        "contract_label": "RTX 5080 compile and load medians · browser throughput measured separately",
+        "claimed_html": "Offline cubin <strong>0.10 ms</strong><br>NVRTC <strong>115.8 ms</strong>",
+        "rerun_html": "Fresh RawDog PTX <strong>22.5 ms</strong> (5.1x faster than NVRTC)<br>Driver-cached RawDog PTX <strong>0.14 ms</strong>",
+        "perfecthash_html": "RawDog-WASM SIMD128 reached 0.83 ns/key versus 1.71 ns/key for AOT struct dispatch in the browser test."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Desktop and mobile browsers (iOS Safari WebKit, Android Chrome V8, Firefox) strictly enforce W^X sandboxing that forbids user-space <code>PROT_EXEC</code> machine-code buffers, while on GPUs, invoking NVIDIA's C++ runtime compiler (<code>NVRTC</code>) costs <code>31 to 90 ms</code> per specialized table.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>WebAssembly applications are ordinarily stuck with generic struct-driven AOT loops that reload hash constants from linear memory, and interactive GPU analytics pipelines spend 2x to 5x longer compiling NVRTC C++ templates than solving the actual graph.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>In browsers, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"wasm-simd128\" aria-expanded=\"false\">RawDog-WASM</span> synthesizes a valid, self-contained <code>~500-954</code> byte <code>.wasm</code> binary module containing immediate <code>v128</code> SIMD128 constants in <code>0.2-0.8 ms</code> (compiled to native Arm NEON / x86 AVX by the browser's own W^X engine).</p><p>On GPUs, pure-C <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"nvrtc-vs-ptx\" aria-expanded=\"false\">RawDog PTX</span> emits minimal PTX directly without NVRTC, paired with a header-only 192-byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"device-view\" aria-expanded=\"false\">device_view</span> handle for zero-copy inline kernel fusion.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Browsers enforce W^X, so a page cannot execute a native buffer it wrote itself. A CUDA application can compile a kernel for each table with NVRTC, but the compile can dominate a short run.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Generic WebAssembly loops reload constants from linear memory. Specializing them once can save work on every probe. On a GPU, timing only a reload of cached PTX conceals the cost of specializing a new table.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>In browsers, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"wasm-simd128\" aria-expanded=\"false\">RawDog-WASM</span> synthesizes a self-contained <code>.wasm</code> module of about 500 to 954 bytes with the table's constants as immediate <code>v128</code> operands, in <code>0.2 to 0.8 ms</code>. The browser's own engine compiles it to NEON or AVX, so W^X is respected. The <code>perfecthash</code> npm package ships this as a standalone WASM and SIMD128 SDK, with <code>.phwasm1</code> bundles and a checked <code>lookupExact</code>.</p><p>On GPUs, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"nvrtc-vs-ptx\" aria-expanded=\"false\">RawDog PTX</span> follows the direct-emission approach of VCODE. Pure C emits PTX with the table constants embedded. New constants require new code. The driver can reuse a compiled result for identical PTX. A precompiled kernel can instead accept the 192-byte <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"device-view\" aria-expanded=\"false\">device_view</span> handle as data.</p><p>The GPU comparison used isolated caches, distinct PTX digests and separate priming processes. Kernel times were close to 0.028 ns/key in all four cases. The measured savings did not establish a crossover against offline loading.</p></div></div></div>"
     },
     {
       "id": "d32-checked-ring-and-tag8",
@@ -88246,22 +89911,22 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "closest_prior_citations": [
         {
           "paper_id": "ptrhash25",
-          "page": 8,
-          "label": "Closest: 1-Stage Pilot Stream in PtrHash (p. 8)"
+          "page": 18,
+          "label": "PtrHash streaming (p. 18)"
         },
         {
           "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-          "label": "Code Exhibit · CheckedRow Pipeline"
+          "label": "Code Exhibit · GPU kernels & RawDog VA ring"
         }
       ],
       "source_links": [
         {
           "label": "include/PerfectHash/PerfectHashOnlineJit.h",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHashOnlineJit.h"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashOnlineJit.h"
         },
         {
-          "label": "docs/guide/checked-lookups.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/checked-lookups.qmd"
+          "label": "docs/guide/user-guide/checked-lookups/index.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/guide/user-guide/checked-lookups/index.qmd"
         }
       ],
       "problem_html": "<p>SOTA MPHF streaming loops (like <code>PtrHash::index_stream&lt;32&gt;</code>) prefetch bucket pilots 32 queries ahead, stopping as soon as they compute the <code>0 .. N-1</code> slot index. When callers need verified exact membership on 50M-key tables (~400 MiB in DRAM), reading <code>Keys[slot]</code> to verify the key hits cold DRAM unprefetched.</p>",
@@ -88270,7 +89935,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "code_sample": {
         "title": "3-stage software-pipelined D32 exact lookup ring",
         "lang_badge": "C11 · D32 Dual-Hop Prefetch Ring",
-        "code": "// Stage 1 (i + 32): prefetch pilot / vertex cache line\nPrefetchPilot(Table, MixKey(Keys[i + 32]));\n// Stage 2 (i + 16): resolve candidate slot & prefetch OrderedKeys[slot]\nuint32_t MidSlot = ResolveSlotFromWarmPilot(Table, Ring[mid]);\n__builtin_prefetch(&OrderedKeys[MidSlot], 0, 1);\n// Stage 3 (i): both pilot and OrderedKeys[slot] are now L1-resident\nOut[i] = (OrderedKeys[Slot] == Keys[i]) ? Slot : UINT32_MAX;"
+        "code": "// Stage 1 (i + 32): prefetch pilot / vertex cache line\nPrefetchPilot(Table, MixKey(Keys[i + 32]));\n// Stage 2 (i + 16): resolve candidate slot & prefetch OrderedKeys[slot]\nuint32_t MidSlot = ResolveSlotFromWarmPilot(Table, Ring[mid]);\nif (MidSlot < Count) {\n    __builtin_prefetch(&OrderedKeys[MidSlot], 0, 1);\n}\n// Stage 3 (i): both pilot and OrderedKeys[slot] were prefetched\nOut[i] = (Slot < Count && OrderedKeys[Slot] == Keys[i]) ? Slot : UINT32_MAX;"
       },
       "impact": {
         "contract_label": "50M-500M 64-Bit Verified Exact Lookups",
@@ -88283,41 +89948,54 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     {
       "id": "cross-isa-downsizing",
       "category_id": "engineering",
-      "toc_label": "Cross-ISA 64/128-Bit Downsizing",
-      "badge": "Engineering 6 · Hardware Bit-Extract Kernels",
+      "toc_label": "64/128-Bit Downsizing & Native Table128",
+      "badge": "Engineering 6 · Wide-Key Kernels",
       "area": "BMI2 PEXT, Armv9 SVE2 BitPerm & Loop-Free CUDA",
-      "title": "Constant-Time Cross-ISA 64/128-Bit Injective Downsizing (BMI2 PEXT, Armv9 SVE2 BEXT & Dual-Mode CUDA)",
+      "title": "Injective bit extraction and native 128-bit CompactPilot lookup",
       "closest_prior_citations": [
         {
-          "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-          "label": "Code Exhibit · 6-Stage Parallel Bit Extract"
+          "paper_id": "ptrhash25",
+          "page": 4,
+          "label": "PtrHash (p. 4)"
+        },
+        {
+          "exhibit_id": "hash-primitives-evolution",
+          "label": "Code Exhibit · Hash primitives & PhAes.h"
         }
       ],
       "source_links": [
         {
           "label": "src/PerfectHash/Downsize64Sve2.c",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Downsize64Sve2.c"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/Downsize64Sve2.c"
         },
         {
           "label": "src/PerfectHash/PerfectHashCudaSourceEmit.h",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/PerfectHashCudaSourceEmit.h"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PerfectHashCudaSourceEmit.h"
+        },
+        {
+          "label": "src/PerfectHash/PhAes.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PhAes.h"
+        },
+        {
+          "label": "include/PerfectHash/PerfectHashOnlineJit.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashOnlineJit.h"
         }
       ],
-      "problem_html": "<p>Real systems keys are frequently sparse 64-bit pointers/handles or 128-bit UUIDv4/IPv6 addresses that vary in &le;32 distinguishing bit positions. Hashing wide keys <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"injective-projection\" aria-expanded=\"false\">non-injectively</span> risks pre-solver collisions, whereas portable C bit-by-bit extraction loops execute up to 32 dependent iterations per key on Arm CPUs and GPUs lacking x86 BMI2 <code>PEXT</code>.</p>",
-      "hurts_html": "<p>Scalar bit-loop downsizing spent more time extracting bits than looking up the hash table on Arm servers, and variable-count bit loops caused <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"warp-divergence\" aria-expanded=\"false\">warp divergence</span> on CUDA GPUs.</p>",
-      "solution_html": "<p>We pair offline <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"crit-bit\" aria-expanded=\"false\">critical-bit mask discovery</span> with architecture-native constant-time bit gather on CPUs: 3-cycle x86-64 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pext-bext\" aria-expanded=\"false\">BMI2 _pext_u64</span>, 4-vector unrolled Armv9 <code>FEAT_SVE_BitPerm</code> (<code>svbext_u64 + svuzp1_u32</code>), and two-limb 128-bit <code>PhDownsizeKeys128</code>.</p><p>On CUDA GPUs, a loop-free dual-mode downsizer fuses contiguous bit-run shift/masks for <code>&le; 8</code> runs and switches to a 6-stage butterfly bit compress for <code>&gt; 8</code> runs.</p>",
+      "problem_html": "<p>Many real keys are sparse 64-bit pointers and handles or 128-bit UUIDs and IPv6 addresses that differ in 32 or fewer bit positions. Hashing them <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"injective-projection\" aria-expanded=\"false\">non-injectively</span> risks collisions before the solver starts. Portable bit-by-bit extraction runs up to 32 dependent iterations per key on Arm CPUs and GPUs, which lack x86 <code>PEXT</code>.</p><p>Projection is also work at query time. For 128-bit keys the stock <code>CompactPilot</code> path projects first and hashes second, and the original scalar entry point took 160 instructions per lookup.</p>",
+      "hurts_html": "<p>Scalar bit-loop downsizing spent more time extracting bits than probing the table on Arm servers, and variable-count bit loops caused <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"warp-divergence\" aria-expanded=\"false\">warp divergence</span> on CUDA. For 128-bit keys, projection plus a 64-bit mixer runs before either table load can start.</p>",
+      "solution_html": "<p>For keys with a small distinguishing mask, offline <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"crit-bit\" aria-expanded=\"false\">critical-bit discovery</span> is paired with one constant-time bit gather per platform: 3-cycle <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pext-bext\" aria-expanded=\"false\">BMI2 PEXT</span> on x86-64, four-vector unrolled <code>svbext_u64</code> on Armv9 SVE2, two-limb <code>PhDownsizeKeys128</code>, and a loop-free CUDA downsizer that fuses contiguous bit runs for 8 or fewer runs and uses a 6-stage butterfly compress above that.</p><p>For keys without one, <code>CompactPilot</code> indexes 128-bit pairs natively. <code>PhOnlineJitIndex128</code> takes both limbs by value. Python and Rust expose <code>Table128</code>. The AVX2 loop computes shard offsets in advance. At width 16, RawDog selects VAES-512 <code>D32</code> for direct AES pairs on supported CPUs when pilots and remaps total at least 256 KiB.</p><p>With <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>, a 128-bit key maps into a single AES block and needs no projection. Median 128-bit slot lookups ran <code>1.52x</code> faster than stock on the Intel Xeon E5-2698 v4, <code>2.80x</code> on Arm Cortex-X925, and <code>1.19x</code> and <code>1.75x</code> on the AMD Ryzen Threadripper PRO 7975WX under Linux and Windows. All 336 <code>CompactPilot</code> builds in the study solved on the first attempt, aligned 128-bit addresses included.</p><p>The comparison with Rust <code>PtrHash DefaultFast</code> on these wide cases is mixed. Across 48 cases the AES path won 22 on unchecked slots, 28 on exact hits and 30 on mixed traffic, and <code>PtrHash</code> still led every 1M-key serial chain. The AES path is CPU-only, so GPU export of such a table returns <code>PH_E_NOT_IMPLEMENTED</code>.</p>",
       "code_sample": {
         "title": "Armv9 FEAT_SVE_BitPerm 64->32 vectorized parallel bit extract",
         "lang_badge": "C11 · Armv9 SVE2 (Grace / Cortex-X925)",
         "code": "svuint64_t MaskVec = svdup_u64(Bitmap64);\nsvuint64_t Lo = svbext_u64(svld1_u64(Pg, Keys + i),             MaskVec);\nsvuint64_t Hi = svbext_u64(svld1_u64(Pg, Keys + i + Lanes64),   MaskVec);\nsvst1_u32(Pg32, Out32 + i, svuzp1_u32(svreinterpret_u32(Lo), svreinterpret_u32(Hi)));"
       },
       "impact": {
-        "contract_label": "64-Bit & 128-Bit Injective Projection Throughput",
-        "claimed_html": "Portable scalar bit-extraction loops bottleneck Arm64 and diverge across GPU warps.",
-        "rerun_html": "Armv9 SVE2 <code>svbext_u64</code> speeds up batch 64-bit downsizing <strong>13.8x to 18.6x</strong> on NVIDIA Grace.",
-        "perfecthash_html": "Dual-mode run-fused / 6-stage CUDA bit compress executes in constant instructions with <strong>zero warp divergence</strong>."
+        "contract_label": "Direct pairs and lossless projection",
+        "claimed_html": "Use PEXT or BEXT when a mask distinguishes every member. A projected hit still needs full-width verification for an exact query.",
+        "rerun_html": "For direct x64 pairs, passing the key by value cut the path from 160 to 86 instructions. The AES design follows earlier hardware mixers such as GxHash.",
+        "perfecthash_html": "On Zen 4 the new 128-bit scalar slot comparison gave 1.78x-1.89x, but the dependent chain ranged from 0.93x to 1.01x. The default won the 1M mixed exact test."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Real systems keys are frequently sparse 64-bit pointers/handles or 128-bit UUIDv4/IPv6 addresses that vary in &le;32 distinguishing bit positions. Hashing wide keys <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"injective-projection\" aria-expanded=\"false\">non-injectively</span> risks pre-solver collisions, whereas portable C bit-by-bit extraction loops execute up to 32 dependent iterations per key on Arm CPUs and GPUs lacking x86 BMI2 <code>PEXT</code>.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Scalar bit-loop downsizing spent more time extracting bits than looking up the hash table on Arm servers, and variable-count bit loops caused <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"warp-divergence\" aria-expanded=\"false\">warp divergence</span> on CUDA GPUs.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>We pair offline <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"crit-bit\" aria-expanded=\"false\">critical-bit mask discovery</span> with architecture-native constant-time bit gather on CPUs: 3-cycle x86-64 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pext-bext\" aria-expanded=\"false\">BMI2 _pext_u64</span>, 4-vector unrolled Armv9 <code>FEAT_SVE_BitPerm</code> (<code>svbext_u64 + svuzp1_u32</code>), and two-limb 128-bit <code>PhDownsizeKeys128</code>.</p><p>On CUDA GPUs, a loop-free dual-mode downsizer fuses contiguous bit-run shift/masks for <code>&le; 8</code> runs and switches to a 6-stage butterfly bit compress for <code>&gt; 8</code> runs.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Many real keys are sparse 64-bit pointers and handles or 128-bit UUIDs and IPv6 addresses that differ in 32 or fewer bit positions. Hashing them <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"injective-projection\" aria-expanded=\"false\">non-injectively</span> risks collisions before the solver starts. Portable bit-by-bit extraction runs up to 32 dependent iterations per key on Arm CPUs and GPUs, which lack x86 <code>PEXT</code>.</p><p>Projection is also work at query time. For 128-bit keys the stock <code>CompactPilot</code> path projects first and hashes second, and the original scalar entry point took 160 instructions per lookup.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Scalar bit-loop downsizing spent more time extracting bits than probing the table on Arm servers, and variable-count bit loops caused <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"warp-divergence\" aria-expanded=\"false\">warp divergence</span> on CUDA. For 128-bit keys, projection plus a 64-bit mixer runs before either table load can start.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>For keys with a small distinguishing mask, offline <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"crit-bit\" aria-expanded=\"false\">critical-bit discovery</span> is paired with one constant-time bit gather per platform: 3-cycle <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"pext-bext\" aria-expanded=\"false\">BMI2 PEXT</span> on x86-64, four-vector unrolled <code>svbext_u64</code> on Armv9 SVE2, two-limb <code>PhDownsizeKeys128</code>, and a loop-free CUDA downsizer that fuses contiguous bit runs for 8 or fewer runs and uses a 6-stage butterfly compress above that.</p><p>For keys without one, <code>CompactPilot</code> indexes 128-bit pairs natively. <code>PhOnlineJitIndex128</code> takes both limbs by value. Python and Rust expose <code>Table128</code>. The AVX2 loop computes shard offsets in advance. At width 16, RawDog selects VAES-512 <code>D32</code> for direct AES pairs on supported CPUs when pilots and remaps total at least 256 KiB.</p><p>With <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>, a 128-bit key maps into a single AES block and needs no projection. Median 128-bit slot lookups ran <code>1.52x</code> faster than stock on the Intel Xeon E5-2698 v4, <code>2.80x</code> on Arm Cortex-X925, and <code>1.19x</code> and <code>1.75x</code> on the AMD Ryzen Threadripper PRO 7975WX under Linux and Windows. All 336 <code>CompactPilot</code> builds in the study solved on the first attempt, aligned 128-bit addresses included.</p><p>The comparison with Rust <code>PtrHash DefaultFast</code> on these wide cases is mixed. Across 48 cases the AES path won 22 on unchecked slots, 28 on exact hits and 30 on mixed traffic, and <code>PtrHash</code> still led every 1M-key serial chain. The AES path is CPU-only, so GPU export of such a table returns <code>PH_E_NOT_IMPLEMENTED</code>.</p></div></div></div>"
     },
     {
       "id": "tree-color-locality",
@@ -88325,7 +90003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "toc_label": "Multi-Graph Search & Crossovers",
       "badge": "Engineering 7 · Parallel Graph Search & Auto-Tuning",
       "area": "--FindBestGraph, 79 Predicates & --TuneBestGraph",
-      "title": "Parallel Best-Graph Search (--FindBestGraph), Multi-Predicate Workload Crossovers & Hardware-in-the-Loop Auto-Tuning (--TuneBestGraph)",
+      "title": "Best-graph search, hardware timing and Link64 hot-key pinning",
       "closest_prior_citations": [
         {
           "paper_id": "chm92",
@@ -88340,23 +90018,31 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "source_links": [
         {
           "label": "src/PerfectHash/GraphCoverage.cpp",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphCoverage.cpp"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/GraphCoverage.cpp"
         },
         {
-          "label": "docs/guide/cache-locality.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/cache-locality.qmd"
+          "label": "docs/guide/user-guide/cache-locality/index.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/guide/user-guide/cache-locality/index.qmd"
         },
         {
           "label": "docs/chm02-cache-search.md",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/chm02-cache-search.md"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/chm02-cache-search.md"
+        },
+        {
+          "label": "src/PerfectHashCuda/Graph.cu",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Graph.cu"
+        },
+        {
+          "label": "src/PerfectHash/GraphTune.h",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/GraphTune.h"
         }
       ],
       "hurts_label": "Why No Single Static Predicate Wins",
       "solution_label": "Our Approach &middot; Parallel Multi-Predicate Search &amp; AB/BA Auto-Tuning",
       "applies_label": "Empirical Crossover Map &amp; Open Frontier &middot; Where Each Predicate Wins (and Inverts)",
-      "problem_html": "<p>Every published 2-graph and hypergraph generator since <code>CHM92</code> (<code>CMPH</code>, <code>nbperf</code>, <code>sux</code>) stops on the <em>first</em> random seed that peels acyclically (<code>--FirstGraphWins</code>).</p><p>Yet distinct valid seeds for the exact same key set scatter <code>(v1(x), v2(x))</code> memory loads across noticeably different 64B cache lines, L2 cache sets, 32B GPU sectors, and OS DTLB pages, leaving 15% to 30%+ of steady-state lookup throughput unrealized on build-once, query-billions static tables.</p>",
-      "hurts_html": "<p>When we built parallel multi-core CPU and GPU search harnesses to evaluate <strong>79 candidate coverage and endpoint predicates</strong> across <strong>18 to 23 CPU profiles</strong>, we found that <strong>no single static mathematical objective wins universally</strong>.</p><p>Optimizing sliding-window reuse for ordered scans loses on <code>8/8</code> CPUs under uniform random queries; 4 KiB page-packing gains vanish on 2 MiB huge pages; and at <code>512 MiB</code>, the <em>exact same</em> solved graph speeds up Intel CPUs while slowing down AMD Zen 4 and Arm Cortex-X925 due to opaque L2/L3 hardware prefetcher interactions.</p>",
-      "solution_html": "<p>Rather than treating graph locality as closed by one static formula, PerfectHash frames best-graph discovery as a parallel empirical search pipeline. Multi-threaded <code>--FindBestGraph</code> screens raw <code>(v1, v2)</code> load endpoints <em>before</em> <code>Assign()</code> (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"tree-color-invariance\" aria-expanded=\"false\">invariant to tree-root assignment</span>, skipping <code>&gt;99.8%</code> of non-improving acyclic draws lock-free) across regime-matched objectives (<code>W256</code>, <code>ReadConcentration</code>, <code>J_hw</code>, <code>P256</code>, <code>--KeysSubset</code>).</p><p>When static predictors conflict on the deployment host, <code>--TuneBestGraph</code> retains orthogonal predicate finalists simultaneously and runs page-aligned <code>AB/BA</code> RawDog JIT timing trials in place, promoting a challenger only if it improves both paired round directions and lowers overall median time by <code>&ge; 1.5%</code>.</p>",
+      "problem_html": "<p>Two-graph and hypergraph generators since <a href=\"papers/chm92.pdf#page=3\" data-source=\"1\" data-source-id=\"chm92\" data-page=\"3\" data-source-label=\"chm92 (p. 3) · CHM92\">CHM92</a>, including <code>CMPH</code>, <code>nbperf</code> and <code>sux</code>, stop at the first seed that peels. Other valid seeds for the same key set place the two loads on different 64 B lines, L2 sets, 32 B GPU sectors and pages. On tables that are built once and queried billions of times, that choice left 15% to 30% or more of lookup throughput unused.</p>",
+      "hurts_html": "<p>No single predicate wins everywhere. We scored <strong>79 coverage and endpoint predicates</strong> on <strong>18 to 23 CPU profiles</strong>. Optimizing sliding-window reuse for ordered scans loses on <code>8/8</code> CPUs under uniform random queries. Gains from 4 KiB page packing vanish on 2 MiB pages. At <code>512 MiB</code> the same solved graph is faster on Intel CPUs and slower on AMD Zen 4 and Arm Cortex-X925, which we attribute to prefetcher differences we cannot observe directly.</p>",
+      "solution_html": "<p>PerfectHash treats best-graph discovery as a parallel empirical search. Multi-threaded <code>--FindBestGraph</code> scores raw <code>(v1, v2)</code> endpoints before <code>Assign()</code>, which is valid because the score is <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"tree-color-invariance\" aria-expanded=\"false\">invariant to tree-root assignment</span>, and skips more than <code>99.8%</code> of non-improving acyclic draws. Objectives are matched to the access regime: <code>W256</code>, <code>ReadConcentration</code>, <code>J_hw</code>, <code>P256</code> and <code>--KeysSubset</code>.</p><p>Adding a constant on Bank A and subtracting it on Bank B preserves all edge sums and addresses. Across six assignments per graph, <code>EndpointUsedLines</code>, <code>W256</code>, <code>P256</code> and <code>J_hw</code> were bit-identical. On 100 HologramWorld graphs at 0.20/5.50, the median Rank ratio was 1.65x while paired lookup time shifted just +0.006%.</p><p>Like empirical autotuners such as ATLAS and FFTW, <code>--TuneBestGraph</code> times finalists on the deployment machine. A challenger must beat the primary in both paired directions and have a four-round median at least 1.5% lower.</p><p>On the GPU, <code>--KeysSubset</code> lets Link64 pin the smallest requested Bank-A vertex per component to zero by shifting the two banks in opposite directions. Pinning changes values only. On each worker's first attempt with sorted keys and <code>MultiplyShiftRX</code>, a monotone Bank-A multiplier can also change endpoint placement if the degree screen passes. The fleet measured these two changes together.</p>",
       "applies_html": "<p class=\"ph-applies-intro\">Across 23 x86-64 and Arm64 processor profiles, four workload crossovers govern which predicate wins (and why large-table cross-silicon analytical modeling remains an active open frontier):</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Ordered &amp; Clustered Scans (<code>W256</code>)</strong><span>Minimizing 64B lines per 256-key sliding window drops lines/window <code>503 -&gt; 312</code> (<strong>1.18x faster</strong> across 8 CPUs), yet loses <code>8/8</code> under uniform random probes.</span></div><div class=\"ph-applies-item\"><strong>Uniform Random &amp; Hot Subsets (<code>&Sigma; Hits^2</code> / <code>--KeysSubset</code>)</strong><span>Global endpoint read concentration and profiled <code>--KeysSubset</code> packing beat <code>W256</code> on random traffic and phase-skewed working sets.</span></div><div class=\"ph-applies-item\"><strong>4 KiB DTLB vs. Skewed L2 Sets (<code>P256</code> &amp; <code>J_hw</code>)</strong><span><code>P256</code> cuts Zen 4 L1 DTLB misses <strong>3.7x</strong> on 4 KiB pages (polarizing <code>62W / 45L</code> across corpora); <code>J_hw</code> penalizes L2 <code>&chi;^2</code> set crowding (winning <code>16/19</code> Zipfian hosts).</span></div><div class=\"ph-applies-item\"><strong>Open Frontier: <code>&ge; 128 MiB</code> Silicon Inversion</strong><span>The identical 512 MiB graph runs <strong>1.19x faster</strong> on Xeon / 11th Gen Core yet <strong>1.09x-1.21x slower</strong> on Zen 4 and Cortex-X925, motivating empirical <code>--TuneBestGraph</code> auto-tuning.</span></div></div>",
       "code_sample": {
         "title": "Parallel pre-Assign() multi-predicate shortlist + balanced AB/BA hardware auto-tuner",
@@ -88364,100 +90050,120 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "code": "// Stage 1 (Parallel Solve): score raw (Vertex1, Vertex2) load endpoints before Assign();\n// reject >99.8% of losing graphs lock-free while retaining orthogonal predicate leaders:\nUpdateShortlistIfBetter(&Shortlist[SLOT_W256],  ScoreWindowedLines256(Edges, N),  Graph);\nUpdateShortlistIfBetter(&Shortlist[SLOT_CONC],  ScoreReadConcentration(Edges, N), Graph);\nUpdateShortlistIfBetter(&Shortlist[SLOT_P256],  ScoreWindowedPages256(Edges, N),  Graph);\n\n// Stage 2 (--TuneBestGraph): time unique finalists against fixed Primary baseline via\n// 4-round AB/BA RawDog JIT trials; require wins in both paired directions\n// (rounds 1+3 and 2+4) plus >= 1.5% lower 4-round median time:\nif (Ticks13(Challenger) < Ticks13(Primary) &&\n    Ticks24(Challenger) < Ticks24(Primary) &&\n    MedianTicks(Challenger) <= 0.985 * BaselineMedian &&\n    MedianTicks(Challenger) < FastestMedian) {\n    FastestMedian = MedianTicks(Challenger);\n    Winner = Challenger;\n}"
       },
       "impact": {
-        "contract_label": "Parallel Multi-Predicate Graph Search Across 18-23 CPU Profiles",
-        "claimed_html": "Prior MPHF builders stop on the first valid seed; single static heuristics invert across access regimes and CPU prefetchers.",
-        "rerun_html": "Pre-<code>Assign()</code> screening skips <strong>&gt;99.8%</strong> of losing assignments; <code>W256</code> wins <strong>1.18x</strong> on sorted streams and <code>P256</code> cuts Zen 4 L1 DTLB misses <strong>3.7x</strong>.",
-        "perfecthash_html": "<code>J_hw</code> wins on <strong>16 of 19</strong> skewed-traffic hosts, while <code>--TuneBestGraph</code> <code>AB/BA</code> timing captures up to <strong>1.17x</strong> at 512 MiB where static predictors invert."
+        "contract_label": "Ordered, random and profiled probes",
+        "claimed_html": "The same 512 MiB graph improved Intel lookup time and lost on Zen 4 and Cortex-X925. CPU timing recovered up to 1.17x.",
+        "rerun_html": "With 1% hot keys at 1M, the monotone bank and pinning together raised probe throughput versus baseline by factors of 1.32x on B200, 1.29x on B300 and 1.21x on GB300.",
+        "perfecthash_html": "At 10M keys the same comparison gave only 1.03x-1.04x. Recheck the target size and distribution before choosing a profile."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Every published 2-graph and hypergraph generator since <code>CHM92</code> (<code>CMPH</code>, <code>nbperf</code>, <code>sux</code>) stops on the <em>first</em> random seed that peels acyclically (<code>--FirstGraphWins</code>).</p><p>Yet distinct valid seeds for the exact same key set scatter <code>(v1(x), v2(x))</code> memory loads across noticeably different 64B cache lines, L2 cache sets, 32B GPU sectors, and OS DTLB pages, leaving 15% to 30%+ of steady-state lookup throughput unrealized on build-once, query-billions static tables.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why No Single Static Predicate Wins</span><div><p>When we built parallel multi-core CPU and GPU search harnesses to evaluate <strong>79 candidate coverage and endpoint predicates</strong> across <strong>18 to 23 CPU profiles</strong>, we found that <strong>no single static mathematical objective wins universally</strong>.</p><p>Optimizing sliding-window reuse for ordered scans loses on <code>8/8</code> CPUs under uniform random queries; 4 KiB page-packing gains vanish on 2 MiB huge pages; and at <code>512 MiB</code>, the <em>exact same</em> solved graph speeds up Intel CPUs while slowing down AMD Zen 4 and Arm Cortex-X925 due to opaque L2/L3 hardware prefetcher interactions.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Approach &middot; Parallel Multi-Predicate Search &amp; AB/BA Auto-Tuning</span><div><p>Rather than treating graph locality as closed by one static formula, PerfectHash frames best-graph discovery as a parallel empirical search pipeline. Multi-threaded <code>--FindBestGraph</code> screens raw <code>(v1, v2)</code> load endpoints <em>before</em> <code>Assign()</code> (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"tree-color-invariance\" aria-expanded=\"false\">invariant to tree-root assignment</span>, skipping <code>&gt;99.8%</code> of non-improving acyclic draws lock-free) across regime-matched objectives (<code>W256</code>, <code>ReadConcentration</code>, <code>J_hw</code>, <code>P256</code>, <code>--KeysSubset</code>).</p><p>When static predictors conflict on the deployment host, <code>--TuneBestGraph</code> retains orthogonal predicate finalists simultaneously and runs page-aligned <code>AB/BA</code> RawDog JIT timing trials in place, promoting a challenger only if it improves both paired round directions and lowers overall median time by <code>&ge; 1.5%</code>.</p></div></div><div class=\"ph-novel-step ph-novel-step-applies\"><span class=\"ph-novel-step-lbl\">Empirical Crossover Map &amp; Open Frontier &middot; Where Each Predicate Wins (and Inverts)</span><div><p class=\"ph-applies-intro\">Across 23 x86-64 and Arm64 processor profiles, four workload crossovers govern which predicate wins (and why large-table cross-silicon analytical modeling remains an active open frontier):</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Ordered &amp; Clustered Scans (<code>W256</code>)</strong><span>Minimizing 64B lines per 256-key sliding window drops lines/window <code>503 -&gt; 312</code> (<strong>1.18x faster</strong> across 8 CPUs), yet loses <code>8/8</code> under uniform random probes.</span></div><div class=\"ph-applies-item\"><strong>Uniform Random &amp; Hot Subsets (<code>&Sigma; Hits^2</code> / <code>--KeysSubset</code>)</strong><span>Global endpoint read concentration and profiled <code>--KeysSubset</code> packing beat <code>W256</code> on random traffic and phase-skewed working sets.</span></div><div class=\"ph-applies-item\"><strong>4 KiB DTLB vs. Skewed L2 Sets (<code>P256</code> &amp; <code>J_hw</code>)</strong><span><code>P256</code> cuts Zen 4 L1 DTLB misses <strong>3.7x</strong> on 4 KiB pages (polarizing <code>62W / 45L</code> across corpora); <code>J_hw</code> penalizes L2 <code>&chi;^2</code> set crowding (winning <code>16/19</code> Zipfian hosts).</span></div><div class=\"ph-applies-item\"><strong>Open Frontier: <code>&ge; 128 MiB</code> Silicon Inversion</strong><span>The identical 512 MiB graph runs <strong>1.19x faster</strong> on Xeon / 11th Gen Core yet <strong>1.09x-1.21x slower</strong> on Zen 4 and Cortex-X925, motivating empirical <code>--TuneBestGraph</code> auto-tuning.</span></div></div></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Two-graph and hypergraph generators since <a href=\"papers/chm92.pdf#page=3\" data-source=\"1\" data-source-id=\"chm92\" data-page=\"3\" data-source-label=\"chm92 (p. 3) · CHM92\">CHM92</a>, including <code>CMPH</code>, <code>nbperf</code> and <code>sux</code>, stop at the first seed that peels. Other valid seeds for the same key set place the two loads on different 64 B lines, L2 sets, 32 B GPU sectors and pages. On tables that are built once and queried billions of times, that choice left 15% to 30% or more of lookup throughput unused.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why No Single Static Predicate Wins</span><div><p>No single predicate wins everywhere. We scored <strong>79 coverage and endpoint predicates</strong> on <strong>18 to 23 CPU profiles</strong>. Optimizing sliding-window reuse for ordered scans loses on <code>8/8</code> CPUs under uniform random queries. Gains from 4 KiB page packing vanish on 2 MiB pages. At <code>512 MiB</code> the same solved graph is faster on Intel CPUs and slower on AMD Zen 4 and Arm Cortex-X925, which we attribute to prefetcher differences we cannot observe directly.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Approach &middot; Parallel Multi-Predicate Search &amp; AB/BA Auto-Tuning</span><div><p>PerfectHash treats best-graph discovery as a parallel empirical search. Multi-threaded <code>--FindBestGraph</code> scores raw <code>(v1, v2)</code> endpoints before <code>Assign()</code>, which is valid because the score is <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"tree-color-invariance\" aria-expanded=\"false\">invariant to tree-root assignment</span>, and skips more than <code>99.8%</code> of non-improving acyclic draws. Objectives are matched to the access regime: <code>W256</code>, <code>ReadConcentration</code>, <code>J_hw</code>, <code>P256</code> and <code>--KeysSubset</code>.</p><p>Adding a constant on Bank A and subtracting it on Bank B preserves all edge sums and addresses. Across six assignments per graph, <code>EndpointUsedLines</code>, <code>W256</code>, <code>P256</code> and <code>J_hw</code> were bit-identical. On 100 HologramWorld graphs at 0.20/5.50, the median Rank ratio was 1.65x while paired lookup time shifted just +0.006%.</p><p>Like empirical autotuners such as ATLAS and FFTW, <code>--TuneBestGraph</code> times finalists on the deployment machine. A challenger must beat the primary in both paired directions and have a four-round median at least 1.5% lower.</p><p>On the GPU, <code>--KeysSubset</code> lets Link64 pin the smallest requested Bank-A vertex per component to zero by shifting the two banks in opposite directions. Pinning changes values only. On each worker's first attempt with sorted keys and <code>MultiplyShiftRX</code>, a monotone Bank-A multiplier can also change endpoint placement if the degree screen passes. The fleet measured these two changes together.</p></div></div><div class=\"ph-novel-step ph-novel-step-applies\"><span class=\"ph-novel-step-lbl\">Empirical Crossover Map &amp; Open Frontier &middot; Where Each Predicate Wins (and Inverts)</span><div><p class=\"ph-applies-intro\">Across 23 x86-64 and Arm64 processor profiles, four workload crossovers govern which predicate wins (and why large-table cross-silicon analytical modeling remains an active open frontier):</p><div class=\"ph-applies-grid\"><div class=\"ph-applies-item\"><strong>Ordered &amp; Clustered Scans (<code>W256</code>)</strong><span>Minimizing 64B lines per 256-key sliding window drops lines/window <code>503 -&gt; 312</code> (<strong>1.18x faster</strong> across 8 CPUs), yet loses <code>8/8</code> under uniform random probes.</span></div><div class=\"ph-applies-item\"><strong>Uniform Random &amp; Hot Subsets (<code>&Sigma; Hits^2</code> / <code>--KeysSubset</code>)</strong><span>Global endpoint read concentration and profiled <code>--KeysSubset</code> packing beat <code>W256</code> on random traffic and phase-skewed working sets.</span></div><div class=\"ph-applies-item\"><strong>4 KiB DTLB vs. Skewed L2 Sets (<code>P256</code> &amp; <code>J_hw</code>)</strong><span><code>P256</code> cuts Zen 4 L1 DTLB misses <strong>3.7x</strong> on 4 KiB pages (polarizing <code>62W / 45L</code> across corpora); <code>J_hw</code> penalizes L2 <code>&chi;^2</code> set crowding (winning <code>16/19</code> Zipfian hosts).</span></div><div class=\"ph-applies-item\"><strong>Open Frontier: <code>&ge; 128 MiB</code> Silicon Inversion</strong><span>The identical 512 MiB graph runs <strong>1.19x faster</strong> on Xeon / 11th Gen Core yet <strong>1.09x-1.21x slower</strong> on Zen 4 and Cortex-X925, motivating empirical <code>--TuneBestGraph</code> auto-tuning.</span></div></div></div></div></div>"
     },
     {
       "id": "gpu-scorer-and-tail-bounding",
       "category_id": "engineering",
-      "toc_label": "807 GB/s GPU Locality Scorer",
-      "badge": "Engineering 8 · GPU Bandwidth & Many-Core Scaling",
-      "area": "Coverage.cu, Threshold2Bitset & 64T Straggler Cutoffs",
-      "title": "807 GB/s On-GPU Spatial Scorer (Coverage.cu), Threshold2Bitset Leaf Pruning, Single-CTA Tail Handoff & 64-Core Straggler Bounding",
+      "toc_label": "GPU Scoring, Die Locality & L2 Persistence",
+      "badge": "Engineering 8 · GPU Memory Topology & Bandwidth",
+      "area": "Coverage.cu, CuLocality & Persisting L2 Windows",
+      "title": "GPU Spatial Scoring, Dual-Die Locality Domains & L2 Pilot Persistence",
       "closest_prior_citations": [
         {
           "paper_id": "parpeel14",
           "page": 1,
-          "label": "Closest: Parallel Peeling Rounds (p. 1)"
+          "label": "Parallel peeling (p. 1)"
+        },
+        {
+          "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
+          "label": "Code Exhibit · GPU kernels & RawDog VA ring"
         }
       ],
       "source_links": [
         {
           "label": "src/PerfectHashCuda/Coverage.cu",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Coverage.cu"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Coverage.cu"
         },
         {
           "label": "src/PerfectHashCuda/Threshold2Bitset.cuh",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Threshold2Bitset.cuh"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/Threshold2Bitset.cuh"
         },
         {
           "label": "src/PerfectHash/PilotMphf.cpp",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/PilotMphf.cpp"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHash/PilotMphf.cpp"
+        },
+        {
+          "label": "src/PerfectHashCuda/CuLocality.c",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashCuda/CuLocality.c"
         }
       ],
-      "problem_html": "<p>At multi-million-key scale, two GPU bottlenecks dominated graph search and peeling: copying candidate GPU graphs over PCIe to score locality choked on D2H bandwidth, and GPU peeling ran full-grid <code>grid.sync()</code> barriers even when fewer than 256 tail leaves remained.</p><p>Meanwhile, 64-thread CPU <code>CompactPilot</code> builds stalled waiting for a single unlucky max-load binomial shard straggler.</p>",
-      "hurts_html": "<p>PCIe transfers, sparse 64-bit degree initialization, tail grid barriers, and extreme-value CPU shard stragglers left 80% to 95% of GPU memory bandwidth and CPU worker threads sitting idle at the end of every build.</p>",
-      "solution_html": "<p>On GPU, we keep candidate graphs 100% device-resident while <code>Coverage.cu</code> scores 62 cache-line, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"32b-sector\" aria-expanded=\"false\">32B GDDR sector</span>, and page predicates at <strong>807.3 GB/s</strong> (returning a 272-byte struct), and prune ~95% of Round-0 leaves in 2 bits/vertex via <code>Threshold2Bitset</code> before <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cooperative-grid\" aria-expanded=\"false\">retiring all CTAs except Block 0</span> for the tail.</p><p>On CPU, dual eviction-chain cutoffs bound many-core <code>CompactPilot</code> shard stragglers.</p>",
+      "problem_html": "<p>Scoring candidate graphs for locality by copying them to the host is limited by PCIe device-to-host bandwidth. Scoring them on the device removes the copy and exposes the next limit, which is where on the device the work runs.</p><p>A large datacenter GPU is no longer one uniform pool. NVIDIA B200 and GB200 are built from two dies, each with its own multiprocessors, its own share of the L2 cache and its own memory. A default launch spreads threads and allocations across both, so a solver's atomics and probes routinely cross the die boundary.</p>",
+      "hurts_html": "<p>Splitting compute alone can leave atomics crossing the link between dies. In one B200 two-seed test at 10M keys, splitting compute by SM count without matching memory placement took 35.6% longer than two streams. For small tables, staging the data can take longer than solving the graph.</p>",
+      "solution_html": "<p><code>Coverage.cu</code> keeps candidate graphs on the device and scores 62 cache-line, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"32b-sector\" aria-expanded=\"false\">32 B sector</span> and page predicates at <strong>807.3 GB/s</strong>, returning a 272-byte result. <code>Threshold2Bitset</code> prunes about 95% of first-round leaves in 2 bits per vertex, and the peeling tail <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cooperative-grid\" aria-expanded=\"false\">retires all blocks except one</span> once fewer than 256 leaves remain.</p><p>On a suitable coherent host link <code>CuLocality</code> can use host pages directly through 16,384 keys. On supported dual-die devices, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"green-context-vmm\" aria-expanded=\"false\">green contexts and VMM</span> pair compute resources and memory in one locality domain. The tested placement used 2 MiB granules. The driver supplies the granularity. If placement fails the worker can use the ordinary stream.</p><p>For CompactPilot, <code>persist_keys</code> combines a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"l2-persist-window\" aria-expanded=\"false\">persisting L2 window</span> over the pilots with streaming loads of the probe keys. Device limits constrain the request. On multi-domain GPUs the full-device helper also caps it at half of L2. The comparisons change both policies together.</p>",
       "code_sample": {
-        "title": "Single-CTA cooperative tail handoff inside CUDA peeling loop",
-        "lang_badge": "CUDA C++17 · Graph.cu",
-        "code": "// Once active leaf frontier shrinks below 256, retire Blocks 1..G-1 and finish on SM 0:\nif (RemainingFrontier <= 256u) {\n    if (blockIdx.x != 0) return;\n    PeelResidualTailSingleCtaShared(SharedQueue, RemainingFrontier); // __syncthreads() only\n}"
+        "title": "B200 · 10M keys, two-seed solve",
+        "lang_badge": "Fleet timings · ms",
+        "code": "Two streams                   1.2393\nSplit by SM count             1.6804\nDomain split with placed VMM  1.4789"
       },
       "impact": {
-        "contract_label": "GPU Locality Search & 64-Thread Billion-Key CPU Scaling",
-        "claimed_html": "Host D2H graph scoring chokes on PCIe; unguarded 64-thread shard tails stall on binomial max-load outliers.",
-        "rerun_html": "<code>Coverage.cu</code> reaches <strong>84.2% of RTX 5080 peak GDDR7 bandwidth (85x-147x faster)</strong>, speeding up ordered GPU probes <strong>1.20x</strong> (<code>48.0 Gkeys/s</code>).",
-        "perfecthash_html": "CPU straggler cutoffs slash 64-thread 50M tail build time <strong>23.3x</strong>, solving <strong>1 billion keys in 5.38 s</strong>."
+        "contract_label": "CompactPilot · 100M member probes",
+        "claimed_html": "RTX 5080, 64-bit keys. Half and full L2 requests both clamped to 29,325,568 pilot bytes. The 32-bit runs fell to 0.66x baseline throughput.",
+        "rerun_html": "With 64-bit keys, the combined policy gave <strong>1.22x-1.27x</strong> on RTX 5080. The separate H100 fleet run reached <strong>1.35x</strong> (16.63 to 22.51 Gprobes/s).",
+        "perfecthash_html": "The runs cannot isolate the window's effect. Separately, a 64-worker CPU cutoff shortened the 50M build tail 23.3x and built 1 billion keys in 5.38 s."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>At multi-million-key scale, two GPU bottlenecks dominated graph search and peeling: copying candidate GPU graphs over PCIe to score locality choked on D2H bandwidth, and GPU peeling ran full-grid <code>grid.sync()</code> barriers even when fewer than 256 tail leaves remained.</p><p>Meanwhile, 64-thread CPU <code>CompactPilot</code> builds stalled waiting for a single unlucky max-load binomial shard straggler.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>PCIe transfers, sparse 64-bit degree initialization, tail grid barriers, and extreme-value CPU shard stragglers left 80% to 95% of GPU memory bandwidth and CPU worker threads sitting idle at the end of every build.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>On GPU, we keep candidate graphs 100% device-resident while <code>Coverage.cu</code> scores 62 cache-line, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"32b-sector\" aria-expanded=\"false\">32B GDDR sector</span>, and page predicates at <strong>807.3 GB/s</strong> (returning a 272-byte struct), and prune ~95% of Round-0 leaves in 2 bits/vertex via <code>Threshold2Bitset</code> before <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cooperative-grid\" aria-expanded=\"false\">retiring all CTAs except Block 0</span> for the tail.</p><p>On CPU, dual eviction-chain cutoffs bound many-core <code>CompactPilot</code> shard stragglers.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Scoring candidate graphs for locality by copying them to the host is limited by PCIe device-to-host bandwidth. Scoring them on the device removes the copy and exposes the next limit, which is where on the device the work runs.</p><p>A large datacenter GPU is no longer one uniform pool. NVIDIA B200 and GB200 are built from two dies, each with its own multiprocessors, its own share of the L2 cache and its own memory. A default launch spreads threads and allocations across both, so a solver's atomics and probes routinely cross the die boundary.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Splitting compute alone can leave atomics crossing the link between dies. In one B200 two-seed test at 10M keys, splitting compute by SM count without matching memory placement took 35.6% longer than two streams. For small tables, staging the data can take longer than solving the graph.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p><code>Coverage.cu</code> keeps candidate graphs on the device and scores 62 cache-line, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"32b-sector\" aria-expanded=\"false\">32 B sector</span> and page predicates at <strong>807.3 GB/s</strong>, returning a 272-byte result. <code>Threshold2Bitset</code> prunes about 95% of first-round leaves in 2 bits per vertex, and the peeling tail <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cooperative-grid\" aria-expanded=\"false\">retires all blocks except one</span> once fewer than 256 leaves remain.</p><p>On a suitable coherent host link <code>CuLocality</code> can use host pages directly through 16,384 keys. On supported dual-die devices, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"green-context-vmm\" aria-expanded=\"false\">green contexts and VMM</span> pair compute resources and memory in one locality domain. The tested placement used 2 MiB granules. The driver supplies the granularity. If placement fails the worker can use the ordinary stream.</p><p>For CompactPilot, <code>persist_keys</code> combines a <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"l2-persist-window\" aria-expanded=\"false\">persisting L2 window</span> over the pilots with streaming loads of the probe keys. Device limits constrain the request. On multi-domain GPUs the full-device helper also caps it at half of L2. The comparisons change both policies together.</p></div></div></div>"
     },
     {
       "id": "rtl-xdp-mmap-targets",
       "category_id": "engineering",
-      "toc_label": "II=1 FPGA RTL, XDP & Mmap",
-      "badge": "Engineering 9 · Silicon, Kernel & Zero-Build Targets",
-      "area": "SystemVerilog II=1, Linux eBPF/XDP & Mmap Sidecars",
-      "title": "Cross-Target Synthesis: II = 1 Dual-Bank SystemVerilog RTL, Verifier-Safe Linux XDP & Zero-Build Mmap Sidecars",
+      "toc_label": "RTL, XDP, Mmap & .pdata Unwind",
+      "badge": "Engineering 9 · Silicon, Kernel, Zero-Build & Unwind Targets",
+      "area": "Static deployment and .pdata",
+      "title": "FPGA, XDP, memory-mapped tables and Windows unwind indexes",
       "closest_prior_citations": [
         {
-          "paper_id": "othello17",
+          "paper_id": "othello",
           "page": 2,
-          "label": "Closest: Software SDN Othello 2017 (p. 2)"
+          "label": "Othello forwarding (p. 2)"
+        },
+        {
+          "exhibit_id": "perfecthash-unwind-and-live-hooks",
+          "label": "Code Exhibit · Unwind and live hooks"
         }
       ],
       "source_links": [
         {
           "label": "docs/systemverilog-synthesis.md",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/systemverilog-synthesis.md"
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/systemverilog-synthesis.md"
         },
         {
-          "label": "docs/guide/examples-net-hft.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples-net-hft.qmd"
+          "label": "docs/guide/examples/net-hft/index.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/guide/examples/net-hft/index.qmd"
         },
         {
-          "label": "docs/guide/examples-hpc-systems.qmd",
-          "url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/docs/guide/examples-hpc-systems.qmd"
+          "label": "docs/guide/examples/hpc-systems/index.qmd",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/docs/guide/examples/hpc-systems/index.qmd"
+        },
+        {
+          "label": "examples/windows-unreal-dll-study/RESULTS.md",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/RESULTS.md#containing-unwind-ranges"
+        },
+        {
+          "label": "src/PhTelemetry/WinHookPdata.c",
+          "url": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPdata.c"
         }
       ],
-      "problem_html": "<p>Existing MPHF libraries stop at user-space C/C++/Rust structs. They cannot be synthesized directly into stall-free FPGA hardware pipelines, are rejected by the Linux kernel eBPF/XDP verifier whenever collision loops appear, and lose to dynamic hash maps on single-pass (<code>K = 1</code>) CLI or analytics startups if built at process launch.</p>",
-      "hurts_html": "<p>Hardware packet engines stall on single-bank RAM port arbitration, XDP packet filters drop back to slower user-space sockets or large tries, and Parquet/ELF loaders repeatedly rebuild identical static dictionaries across processes.</p>",
-      "solution_html": "<p>PerfectHash lowers solved bipartite tables directly into <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"ii1-bram\" aria-expanded=\"false\">II = 1 SystemVerilog RTL</span> (mapping Bank 1 and Bank 2 onto separate dual-port FPGA Block RAMs or 1-cycle combinatorial <code>LUT6</code> logic with wired shifts/XORs) and 615-instruction loop-free <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xdp-verifier\" aria-expanded=\"false\">Linux 6.17 eBPF/XDP programs</span> with live RCU map hot-swap.</p><p>For storage and dynamic linking, it emits pointer-free <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmap-sidecar\" aria-expanded=\"false\">zero-build mmap sidecars</span> for Parquet footers and ELF <code>.ph.hash</code> symbol sections, reducing runtime build cost to zero so <code>K* = 1</code>.</p>",
+      "problem_html": "<p>A fixed key set can justify a build before deployment. Windows <code>.pdata</code> illustrates the limit. A known return address is an exact key, while an interior program counter (PC) can fall anywhere in a function or in padding.</p>",
+      "hurts_html": "<p><code>RtlLookupFunctionEntry</code> also handles changing modules. The 600-DLL benchmark compared its null-history path with prebuilt indexes. As with ELF unwind directories, the caller must keep those indexes current.</p>",
+      "solution_html": "<p>Like Othello forwarding tables, solved maps can move work off the query path. Targets include <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"ii1-bram\" aria-expanded=\"false\">dual-bank FPGA RTL</span> at one lookup per clock, loop-free <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xdp-verifier\" aria-expanded=\"false\">XDP</span> with live map replacement, and <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmap-sidecar\" aria-expanded=\"false\">memory-mapped sidecars</span> for Parquet and ELF.</p><p>Index known returns directly. For arbitrary PCs, look up a 256 B block and check ranges with SIMD. Trying the return table first raised synthetic Linux batch time from 10.57 to 24.11 ns/query with 10% padding misses. The Windows scalar penalty was +9.97 ns.</p><p>The <a href=\"../blog/live-hooking-falcon-bms/\">live deployment with over 42,000 hooks</a> passes the ordinal directly from each detour.</p>",
       "code_sample": {
         "title": "Synthesized II = 1 dual-BRAM SystemVerilog lookup stage",
         "lang_badge": "SystemVerilog-2012 · II = 1 FPGA Pipeline",
         "code": "always_ff @(posedge clk) begin\n    // Stage 1: constant-seed cross-ring mix + FastRange high-multiply\n    v1_q <= fastrange32(((key_in ^ (key_in >> SHIFT1)) * SEED1), M1);\n    v2_q <= fastrange32(((key_in ^ (key_in >> SHIFT2)) * SEED2), M2);\n    // Stage 2: independent Bank1/Bank2 BRAM reads (0 port conflicts, 1 key/clock)\n    id_out <= bram_bank1[v1_q] + bram_bank2[v2_q];\nend"
       },
       "impact": {
-        "contract_label": "Hardware RTL, Kernel XDP & Single-Pass Mmap Deployments",
-        "claimed_html": "Single-bank RAM tables stall hardware pipelines; runtime builds fail <code>K = 1</code> single-pass break-even.",
-        "rerun_html": "Dual-bank RTL achieves guaranteed <strong>II = 1 (one lookup every clock cycle)</strong>; 5M <code>/128</code> IPv6 XDP wins <strong>1.42x</strong> in <strong>2.06x less RAM</strong>.",
-        "perfecthash_html": "Zero-build <code>mmap</code> Parquet sidecars win <strong>4.02x even at K = 1</strong>; ELF <code>.ph.hash</code> speeds up late-scope <code>dlsym</code> <strong>1.36x</strong>."
+        "contract_label": "Windows · four systems versus RtlLookupFunctionEntry",
+        "claimed_html": "600 DLLs, known returns<br>Scalar <strong>7.9x-25.4x</strong><br>Batch <strong>26.3x-81.2x</strong>",
+        "rerun_html": "Interior PCs, 256 B blocks<br>Scalar <strong>3.2x-8.8x</strong><br>Batch <strong>8.1x-20.4x</strong>",
+        "perfecthash_html": "2,048 dynamic 64 KiB JIT slabs at 32 threads<br><strong>18.5x-58.7x</strong> aggregate throughput across scalar and batch paths."
       },
-      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>Existing MPHF libraries stop at user-space C/C++/Rust structs. They cannot be synthesized directly into stall-free FPGA hardware pipelines, are rejected by the Linux kernel eBPF/XDP verifier whenever collision loops appear, and lose to dynamic hash maps on single-pass (<code>K = 1</code>) CLI or analytics startups if built at process launch.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p>Hardware packet engines stall on single-bank RAM port arbitration, XDP packet filters drop back to slower user-space sockets or large tries, and Parquet/ELF loaders repeatedly rebuild identical static dictionaries across processes.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>PerfectHash lowers solved bipartite tables directly into <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"ii1-bram\" aria-expanded=\"false\">II = 1 SystemVerilog RTL</span> (mapping Bank 1 and Bank 2 onto separate dual-port FPGA Block RAMs or 1-cycle combinatorial <code>LUT6</code> logic with wired shifts/XORs) and 615-instruction loop-free <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xdp-verifier\" aria-expanded=\"false\">Linux 6.17 eBPF/XDP programs</span> with live RCU map hot-swap.</p><p>For storage and dynamic linking, it emits pointer-free <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmap-sidecar\" aria-expanded=\"false\">zero-build mmap sidecars</span> for Parquet footers and ELF <code>.ph.hash</code> symbol sections, reducing runtime build cost to zero so <code>K* = 1</code>.</p></div></div></div>"
+      "body_html": "<div class=\"ph-novel-arc\"><div class=\"ph-novel-step ph-novel-step-problem\"><span class=\"ph-novel-step-lbl\">The Problem Hit</span><div><p>A fixed key set can justify a build before deployment. Windows <code>.pdata</code> illustrates the limit. A known return address is an exact key, while an interior program counter (PC) can fall anywhere in a function or in padding.</p></div></div><div class=\"ph-novel-step ph-novel-step-hurts\"><span class=\"ph-novel-step-lbl\">Why It Hurts</span><div><p><code>RtlLookupFunctionEntry</code> also handles changing modules. The 600-DLL benchmark compared its null-history path with prebuilt indexes. As with ELF unwind directories, the caller must keep those indexes current.</p></div></div><div class=\"ph-novel-step ph-novel-step-solution\"><span class=\"ph-novel-step-lbl\">Our Solution</span><div><p>Like Othello forwarding tables, solved maps can move work off the query path. Targets include <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"ii1-bram\" aria-expanded=\"false\">dual-bank FPGA RTL</span> at one lookup per clock, loop-free <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"xdp-verifier\" aria-expanded=\"false\">XDP</span> with live map replacement, and <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmap-sidecar\" aria-expanded=\"false\">memory-mapped sidecars</span> for Parquet and ELF.</p><p>Index known returns directly. For arbitrary PCs, look up a 256 B block and check ranges with SIMD. Trying the return table first raised synthetic Linux batch time from 10.57 to 24.11 ns/query with 10% padding misses. The Windows scalar penalty was +9.97 ns.</p><p>The <a href=\"../blog/live-hooking-falcon-bms/\">live deployment with over 42,000 hooks</a> passes the ordinal directly from each detour.</p></div></div></div>"
     }
   ],
   "boundaries": [
@@ -88561,8 +90267,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "ptrhash25",
-          "page": 8,
-          "label": "PtrHash (p. 8 · Streaming Prefetch)"
+          "page": 18,
+          "label": "PtrHash (p. 18 · Streaming Prefetch)"
         }
       ],
       "links": [
@@ -88572,17 +90278,17 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": true
         }
       ],
-      "body_html": "<p>Here <code>0 .. N-1</code> is the <strong>output array index returned by the hash</strong>, not the input keys (contiguous input integers <code>0 .. N-1</code> would just index <code>Array[Key]</code> directly without hashing). Instead, your inputs are <code>N</code> <strong>sparse, scattered keys</strong> (64-bit asset GUIDs, pointers, URLs, or k-mers), and nobody outside your lookup table cares <em>which</em> slot <code>0 .. N-1</code> each key owns because you permute your payload array once at build time (<code>DenseAssets[MphfSlot(Guid)] = Asset</code>) to match whatever collision-free permutation the solver found.</p><p>When <code>34-67 bits/key</code> fits in cache, <code>Chm01</code> (<code>0.42-0.99 ns/key</code>) already runs <strong>1.5x-2.6x faster</strong> than <code>PtrHash</code> while returning exact caller IDs. Within the sub-3-bit <strong>~2.4-2.7 bits/key tier</strong>, <code>PerfectHash CompactPilot</code> wins 100K pipelined batch throughput on AMD Zen 4 (<code>1.563 vs 2.540 ns/key</code>) and spans C, 40 KiB WASM, 3-stage checked <code>D32</code>, and 948 Mkeys/s GPU builds, whereas <strong>Rust <code>PtrHash</code> wins CPU-only unchecked slot lookups on Intel Xeon, Arm Cortex-X925, and serial dependent chains across all three CPUs</strong> by pairing 1-round hardware AES (<code>GxHash</code>: x86 <code>AESENC</code> / Arm <code>AESE + AESMC</code>, <code>5.4 cycles/key</code> on X925) with tableless pilot mixing and cacheline-local Elias-Fano overflow slots.</p>",
+      "body_html": "<p>Here <code>0 .. N-1</code> is the <strong>output index returned by the hash</strong>, not the input keys. The inputs are <code>N</code> sparse, scattered keys such as 64-bit asset GUIDs, pointers, URLs or k-mers. Nobody outside the table cares which slot a key owns, because the payload array is permuted once at build time (<code>DenseAssets[MphfSlot(Guid)] = Asset</code>) to match whatever collision-free assignment the solver found.</p><p>When <code>34 to 67 bits/key</code> fits in cache, <code>Chm01</code> at <code>0.42 to 0.99 ns/key</code> is <strong>1.5x to 2.6x faster</strong> than <code>PtrHash</code> and returns exact caller IDs. In the sub-3-bit tier, <code>CompactPilot</code> wins 100K pipelined batches on AMD Zen 4 (<code>1.563</code> against <code>2.540 ns/key</code>) in the original CPU panel.</p><p><strong>Rust <code>PtrHash DefaultFast</code> still wins CPU-only unchecked slot lookups for 32- and 64-bit keys on Intel Xeon and Arm Cortex-X925</strong>, and it led all twelve 1M-key serial dependent chains in our December 2026 runs. PtrHash supports hardware AES hashing with GxHash, tableless pilot mixing and cache-line-local Elias-Fano overflow slots. The fleet runs in the explorer used FxHash.</p><p>On 1M 128-bit keys under Linux on Zen 4, a serial PtrHash probe took about 40 instructions against 86 for the by-value <code>PhOnlineJitIndex128</code> path. The opt-in <code>PILOT_AES</code> path narrows that gap where keys are wide. On 128-bit keys it won 22 of 48 unchecked slot cases, 28 of 48 exact-hit cases and 30 of 48 mixed cases against <code>PtrHash DefaultFast</code>, and it solved aligned 128-bit addresses on the first attempt where sixteen <code>PtrHash</code> builds timed out in our harness. For 64-bit slots on Zen 4, stock <code>SplitMix64</code> remains the faster PerfectHash configuration.</p>",
       "code_sample": {
         "title": "Sparse input keys -> solver-chosen output slot in 0..N-1 (payload permuted once at build time)",
         "lang_badge": "C11 · Unordered Dense-Array MPHF Pattern",
         "code": "// Sparse 64-bit input keys (NOT contiguous integers 0..3):\nconst uint64_t AssetGuids[4] = {\n    0x9f3a8102c44d1091ULL, // \"hero_mesh\"   -> solver may assign slot 2\n    0x0012ab99402077efULL, // \"skybox_hdr\"  -> solver may assign slot 0\n    0x7c88d100a2143308ULL, // \"footstep_wav\"-> solver may assign slot 3\n    0xf1049923bb810042ULL, // \"ui_font_ttf\" -> solver may assign slot 1\n};\n\n// Build once: permute payload array into the ~2.5-bit/key MPHF's chosen slot order:\nfor (size_t Index = 0; Index < 4; ++Index) {\n    uint32_t ChosenSlot = LookupMphfSlot(Mphf, AssetGuids[Index]); // in 0..3\n    DenseAssets[ChosenSlot] = SourceAssets[Index];\n}\n\n// Hot runtime query (for known-valid GUIDs): 100%-dense payload array, no Perm[] indirection:\nAssetHandle Result = DenseAssets[LookupMphfSlot(Mphf, QueryGuid)];"
       },
       "perf": {
-        "contract_label": "100K Sparse u32 Keys -> Solver-Chosen Slot (0..N-1) · 1 Core",
+        "contract_label": "CPU slot lookup · 100K sparse 32-bit batches and 1M dependency chains",
         "claimed_html": "<strong>Constraint:</strong> Sub-3-bit Rust CPU-only <code>Key -&gt; [0, N)</code> MPHF (payload permuted at build; no GPU/WASM/C ABI needed).",
-        "rerun_html": "<code>PtrHash</code> leads Intel Xeon (<code>1.90 vs 2.19 ns</code>), Arm X925 (<code>1.40 vs 2.57 ns</code>), 1T build (<code>15.7-22.8 Mk/s</code>), and all 3 serial chains.",
-        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>PtrHash</code> in Rust for sub-3-bit CPU-only slot maps; use <code>Chm01</code> (<code>0.87-0.99 ns</code>) when <code>34-67 bpk</code> fits cache or caller IDs are fixed."
+        "rerun_html": "<code>PtrHash</code> leads Intel Xeon (<code>1.90 vs 2.19 ns</code>), Arm X925 (<code>1.40 vs 2.57 ns</code>), 1T build (<code>15.7-22.8 Mk/s</code>), and all 12 serial 1M-key chains.",
+        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>PtrHash</code> in Rust for sub-3-bit CPU-only slot maps on 32- and 64-bit keys; consider <code>CompactPilot</code> with <code>PILOT_AES</code> for 128-bit keys and aligned addresses; use <code>Chm01</code> (<code>0.87-0.99 ns</code>) when <code>34-67 bpk</code> fits cache or caller IDs are fixed."
       }
     },
     {
@@ -88635,8 +90341,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     },
     {
       "id": "half-ram-static-functions",
-      "toc_label": "Half-RAM Functions & Rank",
-      "boundary_tag": "Boundary 5 · Half-RAM Caller-ID Tables (>65K Keys) & Monotone Sorted Rank",
+      "toc_label": "Below 40 bits/key & sorted rank",
+      "boundary_tag": "Boundary 5 · Caller-ID Tables Below 40 bits/key (>65K Keys) & Monotone Sorted Rank",
       "winner_label": "SOTA Winners: sux-rs VFunc / PHunc (~34-35 bpk) & LeMonHash (Monotone Rank)",
       "title": "32-Bit Static Functions Under Tight Cache Budgets & Order-Preserving Sorted Rank (MMPHF)",
       "citations": [
@@ -88647,8 +90353,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "mmph14",
-          "page": 2,
-          "label": "Monotone MPHF 2009/2014 (p. 2)"
+          "page": 3,
+          "label": "Monotone MPHF 2009 (p. 3)"
         },
         {
           "paper_id": "lemonhash23",
@@ -88668,12 +90374,12 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": true
         }
       ],
-      "body_html": "<p>Up to <code>65,536</code> keys, bipartite FastRange <code>Chm01</code> stores 16-bit vertex weights (<code>~33.6 bits/key</code>). Past <code>65,536</code> keys, <code>Chm01</code> widens each of its <code>~2.10N</code> vertices to <code>uint32_t</code>, jumping to <strong>67.2 bits/key</strong> (2.10 &times; 32 bits). By contrast, 3-hypergraph retrieval (<code>VFunc</code>, <code>~1.10N</code> vertices) and MPHF + value arrays (<code>PHunc</code> or <code>PtrHash + Perm[]</code>) stay near <strong>34.1 to 35.4 bits/key</strong> (~half the RAM).</p><p>Similarly, if your keys are already sorted on disk and you want <code>rank(k)</code> without storing an explicit <code>32 bits/key</code> permutation at all, monotone minimal perfect hashes like <code>LeMonHash</code> exploit piecewise-linear key correlations in just ~2.5 to 4 bits/key total (at ~60-175 ns query latency).</p>",
+      "body_html": "<p>Up to <code>65,536</code> keys, bipartite FastRange <code>Chm01</code> stores 16-bit vertex weights at about <code>33.6 bits/key</code>. Past that it widens each of its <code>2.10N</code> vertices to 32 bits and jumps to <strong>67.2 bits/key</strong>. For input ordinals, <code>TwoEq64</code> uses two parallel 64-bit loads and costs <code>44.8 bits/key</code> by default or <strong>40.0 bits/key</strong> at 1.25 cells per key.</p><p>Arbitrary 32-bit payloads, such as repeated values or sparse offsets, need a separate array indexed by that ordinal. This dependent read adds 32 bits/key of storage, bringing TwoEq64 to 76.8 or 72.0 bits/key. For the same payload, <code>sux-rs VFunc</code> uses three vertex reads at 35.39 bits/key. <code>PHunc</code> uses an MPHF and a value array at 34.07 bits/key.</p><p>If keys are already sorted on disk and the goal is <code>rank(k)</code> with no stored permutation, monotone minimal perfect hashes such as <code>LeMonHash</code> exploit key correlations and need about 2.5 to 4 bits/key in total, at roughly 60 to 175 ns per query. PerfectHash has nothing in that range.</p>",
       "perf": {
-        "contract_label": "100K-50M Caller-Chosen 32-Bit Values & Sorted Rank",
-        "claimed_html": "<strong>Constraint:</strong> &gt;65K keys with 32-bit values under a tight L2/L3 byte budget, or sorted rank in &lt;5 bpk.",
-        "rerun_html": "<code>sux-rs PHunc</code> (<code>34.07 bpk</code>) and <code>VFunc</code> (<code>35.39 bpk</code>) cut <code>Chm01</code>'s <code>67.21 bpk</code> memory footprint nearly in half.",
-        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>VFunc</code> / <code>PHunc</code> / <code>CompactPilot + Perm[]</code> when halving RAM keeps the table in L3; use <code>LeMonHash</code> for compact sorted rank."
+        "contract_label": "Ordinals, 32-bit payloads and sorted rank",
+        "claimed_html": "For more than 65,536 keys, distinguish an ordinal from a payload before comparing memory budgets.",
+        "rerun_html": "At 1.25 cells/key, <code>TwoEq64</code> uses 40.0 bits/key for ordinals and 72.0 with a 32-bit value array.",
+        "perfecthash_html": "Use <code>TwoEq64</code> for two-load ordinals at 40 to 45 bits/key. Below 40 bits/key for arbitrary 32-bit values, consider <code>VFunc</code> or <code>PHunc</code>. For compact sorted rank, use <code>LeMonHash</code>."
       }
     },
     {
@@ -88711,12 +90417,12 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": true
         }
       ],
-      "body_html": "<p>Engineers occasionally reach for a perfect hash table when all they actually do with the result is check whether a key exists before probing an expensive SSTable, disk page, or remote RPC. Storing an MPHF plus full 32- or 64-bit keys costs <code>35 to 100 bits/key</code>, and even an unchecked 2-graph + 1-byte tag costs <code>~42 to 75 bits/key</code>.</p><p>If a tiny ~0.38% false-positive rate is acceptable and you do <em>not</em> use the returned <code>0 .. N-1</code> slot index to address an array, <strong><code>Binary Fuse8</code></strong> (<code>9.51 bpk</code>, <code>1.61 to 2.47 ns/key</code>, <code>45 to 73 Mkeys/s</code> 1T build) or RocksDB's <strong><code>Ribbon</code></strong> filter (~7.7-8.6 bpk) is dramatically smaller and faster to construct.</p>",
+      "body_html": "<p>Engineers sometimes reach for a perfect hash when all they do with the result is check whether a key exists before an expensive SSTable read, disk page or RPC. An MPHF plus full 32- or 64-bit keys costs <code>35 to 100 bits/key</code>. An unchecked two-graph with a 1-byte tag costs about <code>42 to 75 bits/key</code>.</p><p>The smallest PerfectHash configuration for this job is <code>CompactPilot</code> with an 8-bit fingerprint per slot. At 100K keys it uses <code>10.55 bits/key</code> at a false-positive rate near 1/256. It also returns a slot index. If the index is not needed, <strong><code>Binary Fuse8</code></strong> at <code>9.51 bits/key</code> (<code>1.61 to 2.47 ns/key</code>, <code>45 to 73 Mkeys/s</code> single-thread build) and RocksDB's <strong><code>Ribbon</code></strong> at about <code>7.7 bits/key</code> are smaller, and Binary Fuse8 is faster to build.</p>",
       "perf": {
         "contract_label": "100K u32 Boolean Membership Pre-Filter (~0.38% False Positives)",
         "claimed_html": "<strong>Constraint:</strong> Pure <code>bool probably_contains(key)</code> check without payload indexing.",
-        "rerun_html": "<code>Binary Fuse8</code> is <strong>7.9x smaller</strong> (<code>9.51 vs 75.21 bpk</code>), <strong>26%-31% faster</strong> to query, and <strong>5x-6.5x faster</strong> to build.",
-        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>Binary Fuse8</code> (speed) or <code>Ribbon</code> (minimum RAM); reserve PerfectHash <code>Tag8</code> for cases that also need an ID on hits."
+        "rerun_html": "Against <code>CompactPilot</code> with an 8-bit fingerprint (10.55 bits/key), <code>Binary Fuse8</code> at 9.51 bits/key saves about 10%. The <code>Ribbon</code> estimate of 7.7 bits/key saves about 27%.",
+        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>Binary Fuse8</code> (speed) or <code>Ribbon</code> (minimum RAM) for pure membership; use <code>CompactPilot</code> with an 8-bit fingerprint or <code>Tag8</code> when a hit must also return a slot or ID."
       }
     },
     {
