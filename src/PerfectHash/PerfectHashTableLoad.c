@@ -560,7 +560,7 @@ Return Value:
     //
 
     AssignedSize = (TableInfoOnDisk->Flags.UsingAssigned16 ?
-                    sizeof(USHORT) : sizeof(ULONG));
+                    (ULONG)sizeof(USHORT) : (ULONG)sizeof(ULONG));
     if (TableInfoOnDisk->AssignedElementSizeInBytes != 0 &&
         TableInfoOnDisk->AssignedElementSizeInBytes != AssignedSize) {
         Result = PH_E_INVARIANT_CHECK_FAILED;

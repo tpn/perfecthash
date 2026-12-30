@@ -285,7 +285,7 @@ Return Value:
             break;
         }
         Result = IsDebuggerAttached(&Type);
-        if (FAILED(Result)) {
+        if (FAILED(Result) && Result != PH_E_UNKNOWN_DEBUGGER) {
             PH_ERROR(WaitForDebuggerAttach_IsDebuggerAttachedFailed, Result);
             break;
         }
@@ -349,7 +349,7 @@ Return Value:
             break;
         }
         Result = IsDebuggerAttached(&Type);
-        if (FAILED(Result)) {
+        if (FAILED(Result) && Result != PH_E_UNKNOWN_DEBUGGER) {
             PH_ERROR(WaitForDebuggerDetach_IsDebuggerAttachedFailed, Result);
             break;
         }
