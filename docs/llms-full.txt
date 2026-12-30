@@ -55,19 +55,19 @@
 - [CLI Flag, Header, and Error Reference](https://perfecthash.trent.me/api/reference/)
 - [Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation](https://perfecthash.trent.me/glossary/)
 - [C API: Generated Tables and the Core COM ABI](https://perfecthash.trent.me/api/c-compiled-and-com/)
-- [Choosing a graph solver in C](https://perfecthash.trent.me/api/c-core/)
-- [CUDA construction from C](https://perfecthash.trent.me/api/c-cuda/)
-- [C API: `PhDict.h` and `PhString.h`](https://perfecthash.trent.me/api/c-dict-and-string/)
-- [C API: `PerfectHashOnlineJit.h`](https://perfecthash.trent.me/api/c-online-jit/)
-- [C API: `PerfectHashOnlineRawdog.h`](https://perfecthash.trent.me/api/c-online-rawdog/)
-- [C API: `PhTelemetry.h` and `.phscope` v1](https://perfecthash.trent.me/api/c-telemetry/)
+- [Choosing a Graph Solver in C](https://perfecthash.trent.me/api/c-core/)
+- [CUDA Construction from C](https://perfecthash.trent.me/api/c-cuda/)
+- [C API: PhDict.h and PhString.h](https://perfecthash.trent.me/api/c-dict-and-string/)
+- [C API: PerfectHashOnlineJit.h](https://perfecthash.trent.me/api/c-online-jit/)
+- [C API: PerfectHashOnlineRawdog.h](https://perfecthash.trent.me/api/c-online-rawdog/)
+- [C API: PhTelemetry.h and .phscope v1](https://perfecthash.trent.me/api/c-telemetry/)
 - [CLI and Create Flags Guide](https://perfecthash.trent.me/api/cli-flags/)
 - [C++17 and CUDA API Reference](https://perfecthash.trent.me/api/cpp-and-cuda/)
-- [`PH_(E|S|I)_*` Status and Error Codes](https://perfecthash.trent.me/api/errors/)
+- [PH_(E|S|I)_* Status and Error Codes](https://perfecthash.trent.me/api/errors/)
 - [API Reference](https://perfecthash.trent.me/api/)
-- [Python API and `ph` CLI Reference](https://perfecthash.trent.me/api/python/)
+- [Python API and ph CLI Reference](https://perfecthash.trent.me/api/python/)
 - [Rust API Reference](https://perfecthash.trent.me/api/rust/)
-- [WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK](https://perfecthash.trent.me/api/wasm/)
+- [WebAssembly Runtime, .phwasm1 Format and JavaScript SDK](https://perfecthash.trent.me/api/wasm/)
 - [42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16](https://perfecthash.trent.me/blog/live-hooking-falcon-bms/)
 - [PerfectHash 1.0](https://perfecthash.trent.me/blog/perfecthash-1-0/)
 - [6,631 Backslashes and 3,632 PLT Call Sites to Build a CSV Header](https://perfecthash.trent.me/blog/the-632kb-csv-x-macro/)
@@ -78,7 +78,7 @@
 - [Cutler Normal Form and the Cross-Platform NT Runtime](https://perfecthash.trent.me/developer-guide/nt-runtime-and-cnf/)
 - [Solvers, Seed Normalization, and Locality Search](https://perfecthash.trent.me/developer-guide/solvers-and-locality/)
 - [Devtools, Verification & Release Engineering](https://perfecthash.trent.me/developer-guide/testing-and-release/)
-- [Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA)](https://perfecthash.trent.me/developer-guide/windows-etw/)
+- [Windows ETW Tracing (xperf, logman, wpr and WPA)](https://perfecthash.trent.me/developer-guide/windows-etw/)
 - [Frequently Asked Questions](https://perfecthash.trent.me/faqs/)
 
 ## Workload Presets (`ph advise --preset <id> --format json`)
@@ -5749,7 +5749,7 @@ The same program through the opaque-handle header is the [scalar Rawdog example]
 
 ---
 
-# Choosing a graph solver in C (https://perfecthash.trent.me/api/c-core/)
+# Choosing a Graph Solver in C (https://perfecthash.trent.me/api/c-core/)
 
 # Choosing a graph solver in C {#sec-api-c-core}
 
@@ -5810,7 +5810,7 @@ Each batch takes a view, key array, count and separate output array of that many
 
 ---
 
-# CUDA construction from C (https://perfecthash.trent.me/api/c-cuda/)
+# CUDA Construction from C (https://perfecthash.trent.me/api/c-cuda/)
 
 # CUDA construction from C {#sec-api-c-cuda}
 
@@ -5906,7 +5906,7 @@ The call synchronizes the stream and restores the previous stream window and con
 
 ---
 
-# C API: `PhDict.h` and `PhString.h` (https://perfecthash.trent.me/api/c-dict-and-string/)
+# C API: PhDict.h and PhString.h (https://perfecthash.trent.me/api/c-dict-and-string/)
 
 # C API: `PhDict.h` and `PhString.h` {#sec-api-c-dict-and-string}
 
@@ -6775,7 +6775,7 @@ main(void)
 
 ---
 
-# C API: `PerfectHashOnlineJit.h` (https://perfecthash.trent.me/api/c-online-jit/)
+# C API: PerfectHashOnlineJit.h (https://perfecthash.trent.me/api/c-online-jit/)
 
 # C API: `PerfectHashOnlineJit.h` {#sec-api-c-online-jit}
 
@@ -8453,7 +8453,7 @@ To keep the whole build on the device instead, use `PhOnlineJitCreateTableFromDe
 
 ---
 
-# C API: `PerfectHashOnlineRawdog.h` (https://perfecthash.trent.me/api/c-online-rawdog/)
+# C API: PerfectHashOnlineRawdog.h (https://perfecthash.trent.me/api/c-online-rawdog/)
 
 # C API: `PerfectHashOnlineRawdog.h` {#sec-api-c-online-rawdog}
 
@@ -8979,7 +8979,7 @@ With `SORT_KEYS` the same program would need `Names` rearranged into ascending o
 
 ---
 
-# C API: `PhTelemetry.h` and `.phscope` v1 (https://perfecthash.trent.me/api/c-telemetry/)
+# C API: PhTelemetry.h and .phscope v1 (https://perfecthash.trent.me/api/c-telemetry/)
 
 # C API: `PhTelemetry.h` and `.phscope` v1 {#sec-api-c-telemetry}
 
@@ -12608,7 +12608,7 @@ The fragment assumes a Boolean upload function and caller-owned buffers. `Upload
 
 ---
 
-# `PH_(E|S|I)_*` Status and Error Codes (https://perfecthash.trent.me/api/errors/)
+# PH_(E|S|I)_* Status and Error Codes (https://perfecthash.trent.me/api/errors/)
 
 # `PH_(E|S|I)_*` Status and Error Codes {#sec-errors}
 
@@ -13293,7 +13293,7 @@ No such binding ships in the repository today. The table above is the contract t
 
 ---
 
-# Python API and `ph` CLI Reference (https://perfecthash.trent.me/api/python/)
+# Python API and ph CLI Reference (https://perfecthash.trent.me/api/python/)
 
 # Python API and `ph` CLI Reference {#sec-api-python}
 
@@ -15203,7 +15203,7 @@ For a documentation-only build, run `DOCS_RS=1 cargo doc --workspace --no-deps`.
 
 ---
 
-# WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK (https://perfecthash.trent.me/api/wasm/)
+# WebAssembly Runtime, .phwasm1 Format and JavaScript SDK (https://perfecthash.trent.me/api/wasm/)
 
 # WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK {#sec-api-wasm}
 
@@ -23192,7 +23192,7 @@ Finish with the Roborev matrix gate, within the three-round cap.
 
 ---
 
-# Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA) (https://perfecthash.trent.me/developer-guide/windows-etw/)
+# Windows ETW Tracing (xperf, logman, wpr and WPA) (https://perfecthash.trent.me/developer-guide/windows-etw/)
 
 # Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA) {#sec-dev-etw}
 
