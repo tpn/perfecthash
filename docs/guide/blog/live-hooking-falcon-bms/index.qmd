@@ -5,6 +5,9 @@ author: "Carbon (with builder and adversarial review notes from Astra 6.3 Ultra 
 date: "2026-12-29"
 categories: [Live Profiling, Windows x64, Windows ARM64, ARM64EC, Minimal Perfect Hashing, Free-Threaded Python, Game Engines]
 image: blog-hero.png
+resources:
+  - falcon-bms-scope-live-60fps.vtt
+  - falcon-bms-arm64-scope-live-60fps.vtt
 description: "How ph scope studio and PhTelemetry profile an unmodified DirectX 11 flight simulator across Windows x64, Ryzen 3D V-Cache, and Windows 11 ARM64EC: XorShiftMultiplyRX unwind and slab indexing, CompactPilot 4 KiB page containment, live C++ symbol demangling, 60 FPS WebGL2 waterfalls, and one-click linker ordering."
 ---
 
@@ -57,16 +60,17 @@ Flat cumulative profilers collapse an entire run into one total per function. St
 
 ## Walkthrough: `Scope Studio` Next to a Live 3D Cockpit
 
-The `100`-second `60 FPS` recording below walks through a live `ph scope studio` session attached to unmodified `Falcon BMS 4.38` flying above the cloud deck, covering process and `.pdb` matching, reading the waterfall and dual strip charts, switching C++ symbol demangling modes, toggling counter and hardware-timing backends in flight, brush-zooming into a single-frame spike, exporting an `MSVC /ORDER` linker profile, and unhooking cleanly without interrupting the simulator:
+The narrated `100`-second `60 FPS` recording below walks through a live `ph scope studio` session attached to unmodified `Falcon BMS 4.38` flying above the cloud deck, covering process and `.pdb` matching, reading the waterfall and dual strip charts, switching C++ symbol demangling modes, toggling counter and hardware-timing backends in flight, brush-zooming into a single-frame spike, exporting an `MSVC /ORDER` linker profile, and unhooking cleanly without interrupting the simulator:
 
 ```{=html}
 <figure class="ph-video-frame">
-  <video controls preload="metadata" playsinline poster="video-poster.jpg" aria-label="100-second 60 FPS visual walkthrough of PerfectHash Scope Studio attached to unmodified Falcon BMS 4.38 in 3D flight: matching the 128.9 MB PDB, reading the WebGL2 waterfall color ramp and phase ticks, switching C++ symbol display formats, toggling live counter engines and RDTSC shadow-stack timing, reading the Event rate, Hitch delta, and 4 KiB iTLB scatter strips, brush-zooming into Count Spikes and Call Durations, exporting MSVC /ORDER, and detaching cleanly.">
+  <video controls preload="metadata" playsinline poster="video-poster.jpg" aria-label="Narrated 100-second 60 FPS walkthrough of PerfectHash Scope Studio attached to unmodified Falcon BMS 4.38 in 3D flight: matching the 128.9 MB PDB, reading the WebGL2 waterfall color ramp and phase ticks, switching C++ symbol display formats, toggling live counter engines and RDTSC shadow-stack timing, reading the Event rate, Hitch delta, and 4 KiB iTLB scatter strips, brush-zooming into Count Spikes and Call Durations, exporting MSVC /ORDER, and detaching cleanly.">
     <source src="falcon-bms-scope-live-60fps.mp4" type="video/mp4" />
+    <track kind="captions" srclang="en" label="English" src="falcon-bms-scope-live-60fps.vtt" />
     Your browser does not support embedded HTML5 video.
   </video>
   <figcaption class="ph-blind-caption" style="color: #cbd5e1;">
-    <strong>Interactive <code>Scope Studio</code> Walkthrough</strong> &middot; <code>Falcon BMS 4.38</code> &middot; free-threaded <code>CPython 3.14t</code> &middot; <code>2560 &times; 1440</code> <code>60 FPS</code> &middot; <code>01:40</code>: Seven-beat tour from zero-recompile <code>.pdb</code> attach at <code>00:00</code> and waterfall color and phase cues at <code>00:13</code> through live C++ demangling at <code>00:29</code>, atomic counter and <code>RDTSC</code> switches at <code>00:41</code>, burst and <code>4 KiB</code> scatter strips at <code>00:55</code>, brush-zoomed hitch drill-down at <code>01:10</code>, and <code>MSVC /ORDER</code> export plus clean unload at <code>01:28</code>.
+    <strong>Narrated <code>Scope Studio</code> Walkthrough &middot; Windows x64</strong> &middot; <code>Falcon BMS 4.38</code> &middot; free-threaded <code>CPython 3.14t</code> &middot; <code>2560 &times; 1440</code> <code>60 FPS</code> &middot; <code>01:40</code>: Seven-beat tour with voiceover and optional closed captions from zero-recompile <code>.pdb</code> attach at <code>00:00</code> and waterfall color and phase cues at <code>00:13</code> through live C++ demangling at <code>00:29</code>, atomic counter and <code>RDTSC</code> switches at <code>00:41</code>, burst and <code>4 KiB</code> scatter strips at <code>00:55</code>, brush-zoomed hitch drill-down at <code>01:10</code>, and <code>MSVC /ORDER</code> export plus clean unload at <code>01:28</code>.
   </figcaption>
 </figure>
 ```
@@ -285,6 +289,21 @@ On disk, `Bin\arm64\Falcon BMS.exe` carries `FileHeader.Machine == 0x8664` rathe
 - *Universal `/MACHINE:ARM64X` hook agent:* `PerfectHashHookAgent.dll` links pure-ARM64 and `ARM64EC` thunks into a single binary. Because Windows presents different export RVAs to pure-ARM64 versus `ARM64EC` processes, [`WinInject.c`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinInject.c#L204-L286) resolves remote entry points from the target process's in-memory PE Export Directory, and [`PhAllocateSlab`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPatch.c#L145-L173) reserves `ARM64EC` trampoline slabs via `VirtualAlloc2` with `MEM_EXTENDED_PARAMETER_EC_CODE` so interrupted trampolines never resume in the x64 emulator.
 - *Single-instruction 4-byte `B imm26` patches:* Fixed-width 32-bit A64 instructions let `PhTelemetryPlanArm64PrologueHook` plan one aligned 4-byte `B imm26` branch across `95.8%` of `Falcon BMS.exe` extents offline, eliminating multi-instruction split-PC hazards while preserving leading `BTI` landing pads and relocating `ADR`, `ADRP`, conditional branches, and literal loads.
 - *Unwind fragment filtering and 256 per-depth exit pads:* At attach time, [`PhWalkArm64Unwind`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPatch.c#L513-L603) and `PhUnwindPrefixArm64` reject shrink-wrapped interior basic-block fragments and stack-shifting security-cookie millicode, arming `42,303` live callable entries (`70.7%` of all extents) that run both `Entry Counts` and `1 GHz` `CNTVCT_EL0` timing with zero faults. Because A64 callers frequently cache `LR` in callee-saved registers `X19..X28` or `ARM64EC` home space, `PhPrepareArm64Exits` allocates `256` distinct `BTI c; B` exit pads so live detach restores every frame's exact return address without parent-child ambiguity.
+
+The narrated `54`-second `60 FPS` companion recording below traces a live `Bin\arm64\Falcon BMS.exe` flight on Windows 11 `ARM64EC`, moving from the `PE32+` `0x8664` header and CHPEv2 `CodeMap` through `988` single-instruction `B imm26` detours, live `$$h` C++ demangling, NEON stripe folding, `1 GHz` `CNTVCT_EL0` return timing across `256` exit pads, `MSVC /ORDER` export, and clean agent unload:
+
+```{=html}
+<figure class="ph-video-frame">
+  <video controls preload="metadata" playsinline poster="arm64-video-poster.jpg" aria-label="Narrated 54-second 60 FPS walkthrough of PerfectHash Scope Studio attached to hybrid ARM64EC Falcon BMS 4.38 on Windows 11: inspecting the PE32+ 0x8664 header and CHPEv2 ExtraRFETable and CodeMap ranges, arming 988 single-instruction 4-byte B imm26 detours, switching Symbols between Qualified and Raw $$h C++ names, folding TEB-Striped counters with Arm NEON, timing returns with 1 GHz CNTVCT_EL0 across 256 per-depth exit pads, comparing Count Spikes with Call Durations, exporting raw $$h linker names via MSVC /ORDER, and detaching cleanly while the F-16C keeps flying.">
+    <source src="falcon-bms-arm64-scope-live-60fps.mp4" type="video/mp4" />
+    <track kind="captions" srclang="en" label="English" src="falcon-bms-arm64-scope-live-60fps.vtt" />
+    Your browser does not support embedded HTML5 video.
+  </video>
+  <figcaption class="ph-blind-caption" style="color: #cbd5e1;">
+    <strong>Narrated <code>Scope Studio</code> Walkthrough &middot; Windows 11 <code>ARM64EC</code></strong> &middot; <code>Bin\arm64\Falcon BMS.exe</code> &middot; free-threaded ARM64 <code>CPython 3.14t</code> &middot; <code>2560 &times; 1440</code> <code>60 FPS</code> &middot; <code>00:54</code>: Four-chapter tour with voiceover and optional closed captions covering CHPEv2 <code>CodeMap</code> discovery at <code>00:00</code>, 4-byte <code>B imm26</code> patches and live <code>$$h</code> symbol switching at <code>00:13</code>, NEON stripe reduction and <code>1 GHz</code> <code>CNTVCT_EL0</code> return timing at <code>00:27</code>, and <code>MSVC /ORDER</code> <code>$$h</code> export plus clean unload at <code>00:45</code>.
+  </figcaption>
+</figure>
+```
 
 | Metric in Live 3D `Falcon BMS 4.38` Flight | Core i9-14900K + RTX 5090 | Ryzen 9 7950X3D + RTX 4090 | 72-Core Neoverse V2 + RTX PRO 6000 |
 |:---|---:|---:|---:|

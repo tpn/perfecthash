@@ -45,15 +45,25 @@
       "mime": "image/png",
       "sha256": "dcb03c9027ffa6435f2173047b9fa88b68fafabdeb1e4b06016daf4ee71d1e92"
     },
+    "blog/live-hooking-falcon-bms/arm64-video-poster.jpg": {
+      "bytes": 1582868,
+      "mime": "image/jpeg",
+      "sha256": "7130afe102ec28e5f5408164a06a9d17e67e4bd5dd00cad1b37d3e36e701f942"
+    },
     "blog/live-hooking-falcon-bms/blog-hero.png": {
       "bytes": 2661560,
       "mime": "image/png",
       "sha256": "b004b7bf752c38cd89baae8a62a5bc35a68860020c377c4eee0e13613cf985ce"
     },
-    "blog/live-hooking-falcon-bms/falcon-bms-scope-live-60fps.mp4": {
-      "bytes": 54500977,
+    "blog/live-hooking-falcon-bms/falcon-bms-arm64-scope-live-60fps.mp4": {
+      "bytes": 37673347,
       "mime": "video/mp4",
-      "sha256": "5a278c2e8991deb74a02b87a44e5b7a3c0090ecbd515a2beb11a26b174f617fe"
+      "sha256": "e05ba73db757c8ae04952d8313c73a793654b3e3b17306afe6a1a226a7509356"
+    },
+    "blog/live-hooking-falcon-bms/falcon-bms-scope-live-60fps.mp4": {
+      "bytes": 56570957,
+      "mime": "video/mp4",
+      "sha256": "711b5feca3fbefa8478d27f1e6d3821cf83a503f5360de4da3c5e285123b4c20"
     },
     "blog/live-hooking-falcon-bms/scope-studio-ui-annotated.png": {
       "bytes": 823658,
