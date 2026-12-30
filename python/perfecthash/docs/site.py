@@ -213,6 +213,23 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
 
     chapters = _chapters()
 
+    plat_cnt = 21
+    gpu_cnt = 12
+    bench_json = GUIDE_DIR / "benchmarks" / "data.json"
+    if not bench_json.is_file():
+        from . import build_benchmarks_data
+
+        bench_json = build_benchmarks_data.BENCHMARKS_DATA_JSON_PATH
+    if bench_json.is_file():
+        try:
+            raw_bench = json.loads(bench_json.read_text(encoding="utf-8"))
+            meta = raw_bench.get("meta") if isinstance(raw_bench, dict) else None
+            if isinstance(meta, dict):
+                plat_cnt = int(meta.get("platform_count") or plat_cnt)
+                gpu_cnt = int(meta.get("gpu_count") or gpu_cnt)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+
     llms_lines = [
         "# PerfectHash User Guide & Configuration Advisor",
         "",
@@ -307,11 +324,12 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             f"[Research, Lineage & Novel Contributions]({base}/research/)"
         ),
         (
-            "- Cross-architecture CPU leaderboards (20 platforms), SIMD/HashKeys "
-            "scaling, multi-core & multi-GPU solving, 8-GPU CUDA CompactPilot vs. "
-            "cuco::static_map crossovers, head-to-head SOTA matrices, candid "
-            "engineering boundaries, and 14 real-world examples/ competitor "
-            f"matchups: [Benchmarks & SOTA Performance Explorer]({base}/benchmarks/)"
+            f"- Cross-architecture CPU leaderboards ({plat_cnt} platforms), "
+            "SIMD/HashKeys scaling, multi-core & multi-GPU solving, "
+            f"{gpu_cnt}-GPU CUDA CompactPilot vs. cuco::static_map crossovers, "
+            "head-to-head SOTA matrices, candid engineering boundaries, and "
+            "14 real-world examples/ competitor matchups: "
+            f"[Benchmarks & SOTA Performance Explorer]({base}/benchmarks/)"
         ),
         (
             "- Engineering dispatches, deep-dive autopsies, and multi-agent "

@@ -54,6 +54,158 @@ HASH_SHORT = {
     "CompactPilot": "Pilot",
 }
 
+# Bit-verified 64-bit device-input PilotMphfCuda fleet measurements (seed
+# 0x2021050819811025ULL; FNV-1a packed digests 279d5f7d7120a2c7 @ 1M,
+# 4769771e7d9b3986 @ 10M, cf0bc92804dc2925 @ 50M) supplementing the original
+# 8-GPU companion dataset.
+SUPPLEMENTAL_GPU_PILOT_FLEET: tuple[dict[str, Any], ...] = (
+    {
+        "gpu": "RTX 5090",
+        "n_keys": 1_000_000,
+        "build_mkeys_s": 305.4,
+        "build_scaling_mkeys_s": 305.4,
+        "build_fixed_mkeys_s": 219.9,
+        "probe_gprobes_s": 67.36,
+    },
+    {
+        "gpu": "RTX 5090",
+        "n_keys": 10_000_000,
+        "build_mkeys_s": 512.4,
+        "build_scaling_mkeys_s": 512.4,
+        "build_fixed_mkeys_s": 416.6,
+        "probe_gprobes_s": 90.24,
+    },
+    {
+        "gpu": "RTX 5090",
+        "n_keys": 50_000_000,
+        "build_mkeys_s": 573.1,
+        "build_scaling_mkeys_s": 573.1,
+        "build_fixed_mkeys_s": 511.1,
+        "probe_gprobes_s": 97.37,
+    },
+    {
+        "gpu": "RTX 5070",
+        "n_keys": 1_000_000,
+        "build_mkeys_s": 245.1,
+        "build_scaling_mkeys_s": 245.1,
+        "build_fixed_mkeys_s": 196.4,
+        "probe_gprobes_s": 47.67,
+    },
+    {
+        "gpu": "RTX 5070",
+        "n_keys": 10_000_000,
+        "build_mkeys_s": 245.5,
+        "build_scaling_mkeys_s": 245.5,
+        "build_fixed_mkeys_s": 233.7,
+        "probe_gprobes_s": 49.36,
+    },
+    {
+        "gpu": "RTX 5070",
+        "n_keys": 50_000_000,
+        "build_mkeys_s": 298.3,
+        "build_scaling_mkeys_s": 298.3,
+        "build_fixed_mkeys_s": 281.8,
+        "probe_gprobes_s": 36.60,
+    },
+    {
+        "gpu": "RTX Spark N1X",
+        "n_keys": 1_000_000,
+        "build_mkeys_s": 134.9,
+        "build_scaling_mkeys_s": 134.9,
+        "build_fixed_mkeys_s": 109.8,
+        "probe_gprobes_s": 28.19,
+    },
+    {
+        "gpu": "RTX Spark N1X",
+        "n_keys": 10_000_000,
+        "build_mkeys_s": 118.8,
+        "build_scaling_mkeys_s": 118.8,
+        "build_fixed_mkeys_s": 116.7,
+        "probe_gprobes_s": 20.69,
+    },
+    {
+        "gpu": "RTX Spark N1X",
+        "n_keys": 50_000_000,
+        "build_mkeys_s": 172.1,
+        "build_scaling_mkeys_s": 172.1,
+        "build_fixed_mkeys_s": 155.8,
+        "probe_gprobes_s": 17.71,
+    },
+    {
+        "gpu": "RTX A2000 Laptop",
+        "n_keys": 1_000_000,
+        "build_mkeys_s": 66.9,
+        "build_scaling_mkeys_s": 66.9,
+        "build_fixed_mkeys_s": 65.8,
+        "probe_gprobes_s": 11.65,
+    },
+    {
+        "gpu": "RTX A2000 Laptop",
+        "n_keys": 10_000_000,
+        "build_mkeys_s": 37.3,
+        "build_scaling_mkeys_s": 37.3,
+        "build_fixed_mkeys_s": 35.6,
+        "probe_gprobes_s": 4.60,
+    },
+    {
+        "gpu": "RTX A2000 Laptop",
+        "n_keys": 50_000_000,
+        "build_mkeys_s": 45.6,
+        "build_scaling_mkeys_s": 45.6,
+        "build_fixed_mkeys_s": 45.1,
+        "probe_gprobes_s": 1.67,
+    },
+)
+
+
+def _enrich_gpu_pilot_row(raw: dict[str, Any]) -> dict[str, Any]:
+    gname = str(raw.get("gpu", ""))
+    gid = str(raw.get("hw_id") or "") or GPU_NAME_TO_ID.get(
+        gname, f"gpu-{gname.lower().replace(' ', '-')}"
+    )
+    gprof = GPU_PROFILES.get(gid, {})
+    canonical_gpu = str(gprof.get("short_name") or gname)
+    return {
+        "gpu": canonical_gpu,
+        "hw_id": gid,
+        "release_year": gprof.get("release_year"),
+        "msrp_usd": gprof.get("msrp_usd"),
+        "msrp_label": gprof.get("msrp_label") or "\u2014",
+        "msrp_scope": gprof.get("msrp_scope") or "",
+        "n_keys": int(raw["n_keys"]),
+        "build_mkeys_s": round(float(raw["build_mkeys_s"]), 1),
+        "build_scaling_mkeys_s": _round_or_none(
+            _fnum(raw.get("build_scaling_mkeys_s")), 1
+        ),
+        "build_fixed_mkeys_s": _round_or_none(_fnum(raw.get("build_fixed_mkeys_s")), 1),
+        "probe_gprobes_s": _round_or_none(_fnum(raw.get("probe_gprobes_s")), 2),
+    }
+
+
+def _merge_supplemental_gpu_pilot_fleet(
+    rows: list[dict[str, Any]],
+    *,
+    supplemental: tuple[dict[str, Any], ...] = SUPPLEMENTAL_GPU_PILOT_FLEET,
+) -> list[dict[str, Any]]:
+    """Merge supplemental GPU rows without overriding imported measurements."""
+    by_key: dict[tuple[str, int], dict[str, Any]] = {}
+    ordered_keys: list[tuple[str, int]] = []
+    imported_by_key: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in rows:
+        enriched = _enrich_gpu_pilot_row(row)
+        key = (enriched["hw_id"], enriched["n_keys"])
+        if key not in imported_by_key:
+            ordered_keys.append(key)
+        imported_by_key[key] = enriched
+    for sup in supplemental:
+        enriched = _enrich_gpu_pilot_row(sup)
+        key = (enriched["hw_id"], enriched["n_keys"])
+        if key not in imported_by_key and key not in by_key:
+            ordered_keys.append(key)
+        by_key[key] = enriched
+    by_key.update(imported_by_key)
+    return [by_key[k] for k in ordered_keys]
+
 
 def _read_repo_text(repo: Path, rel_path: str, git_ref: str | None) -> str:
     if git_ref:
@@ -361,6 +513,23 @@ def _extract_cpu_run_breakdowns(
 
         # Emit tier summary row for this platform
         if best_by_tier:
+            rd_scalar_cands = [
+                v
+                for v in (
+                    best_by_tier.get("RawDog_Emitted_Scalar_Batch", {}).get("ns"),
+                    best_by_tier.get("RawDog_Scalar_API", {}).get("ns"),
+                )
+                if v is not None
+            ]
+            pilot_cands = [
+                v
+                for v in (
+                    best_by_tier.get("CompactPilot_RawDog", {}).get("ns"),
+                    best_by_tier.get("CompactPilot_C_Prefetch", {}).get("ns"),
+                    _fnum(entry.get("pilot_31k_ns")),
+                )
+                if v is not None
+            ]
             tier_entry: dict[str, Any] = {
                 "platform_slug": slug,
                 "hw_id": slug,
@@ -381,10 +550,8 @@ def _extract_cpu_run_breakdowns(
                 "aot_c_shared_ns": _round_or_none(
                     best_by_tier.get("AOT_C_Shared", {}).get("ns"), 3
                 ),
-                "rawdog_scalar_ns": _round_or_none(
-                    best_by_tier.get("RawDog_Emitted_Scalar_Batch", {}).get("ns")
-                    or best_by_tier.get("RawDog_Scalar_API", {}).get("ns"),
-                    3,
+                "rawdog_scalar_ns": (
+                    _round_or_none(min(rd_scalar_cands), 3) if rd_scalar_cands else None
                 ),
                 "rawdog_simd_ns": _round_or_none(
                     best_by_tier.get("RawDog_SIMD", {}).get("ns"), 3
@@ -403,11 +570,8 @@ def _extract_cpu_run_breakdowns(
                 "c_portable_ns": _round_or_none(
                     best_by_tier.get("C_Portable_Scalar", {}).get("ns"), 3
                 ),
-                "pilot_31k_ns": _round_or_none(
-                    best_by_tier.get("CompactPilot_RawDog", {}).get("ns")
-                    or best_by_tier.get("CompactPilot_C_Prefetch", {}).get("ns")
-                    or _fnum(entry.get("pilot_31k_ns")),
-                    3,
+                "pilot_31k_ns": (
+                    _round_or_none(min(pilot_cands), 3) if pilot_cands else None
                 ),
             }
             tier_rows.append(tier_entry)
@@ -431,6 +595,7 @@ def _extract_cpu_run_breakdowns(
                 if comp_us and comp_us > 0:
                     compile_points.append(
                         {
+                            "hw_id": slug,
                             "platform_label": plat_label,
                             "cpu_model": cpu_model,
                             "family": family,
@@ -447,6 +612,7 @@ def _extract_cpu_run_breakdowns(
         for (n_keys, mode_group), sinfo in sorted(best_by_scale.items()):
             scale_rows.append(
                 {
+                    "hw_id": slug,
                     "platform_label": plat_label,
                     "cpu_model": cpu_model,
                     "family": family,
@@ -461,9 +627,19 @@ def _extract_cpu_run_breakdowns(
 
         # Emit SIMD width summary per platform
         if best_by_width:
-            w_scalar = best_by_width.get(
-                ("RawDog_Emitted_Scalar_Batch", 1, "scalar")
-            ) or best_by_width.get(("RawDog_Scalar_API", 1, "scalar"))
+            w_scalar_cands = [
+                v
+                for v in (
+                    best_by_width.get(("RawDog_Emitted_Scalar_Batch", 1, "scalar")),
+                    best_by_width.get(("RawDog_Scalar_API", 1, "scalar")),
+                )
+                if v is not None
+            ]
+            w_scalar = (
+                min(w_scalar_cands, key=lambda d: float(d["ns"]))
+                if w_scalar_cands
+                else None
+            )
             w_aot = best_by_width.get(("AOT_CPP_Native_Scalar", 1, "native"))
             # Best RawDog_SIMD per width 4, 8, 16
             w_by_num: dict[int, dict[str, Any]] = {}
@@ -512,27 +688,38 @@ def _extract_cpu_run_breakdowns(
         # Emit HashKeys summary per platform
         if best_hk:
             hk_by_isa: dict[str, dict[str, float]] = defaultdict(dict)
+            hk_raw_by_isa: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
             for (isa_name, hname), hinfo in best_hk.items():
                 hk_by_isa[isa_name][hname] = round(float(hinfo["ns"]), 4)
-            # Pick best scalar and best vector ISA for the table
-            scalar_best = min(
-                (v for v in hk_by_isa.get("Scalar", {}).values()), default=None
+                hk_raw_by_isa[isa_name][hname] = hinfo
+            # Pick best scalar and best vector ISA for the table using unrounded ns
+            scalar_best_raw = min(
+                (
+                    float(info["ns"])
+                    for info in hk_raw_by_isa.get("Scalar", {}).values()
+                ),
+                default=None,
             )
             best_vec_isa = ""
-            best_vec_ns: float | None = None
+            best_vec_ns_raw: float | None = None
+            best_vec_gkeys_raw: float | None = None
             best_vec_hash = ""
-            for isa_name, hmap in hk_by_isa.items():
+            for isa_name, raw_map in hk_raw_by_isa.items():
                 if isa_name.lower() == "scalar":
                     continue
-                for hname, val in hmap.items():
-                    if best_vec_ns is None or val < best_vec_ns:
-                        best_vec_ns = val
+                for hname, raw_info in raw_map.items():
+                    val_raw = float(raw_info["ns"])
+                    if best_vec_ns_raw is None or val_raw < best_vec_ns_raw:
+                        best_vec_ns_raw = val_raw
+                        best_vec_gkeys_raw = float(
+                            raw_info.get("gkeys_s") or (1.0 / val_raw)
+                        )
                         best_vec_isa = isa_name
                         best_vec_hash = hname
-            if best_vec_ns is not None:
+            if best_vec_ns_raw is not None and best_vec_gkeys_raw is not None:
                 speedup = (
-                    round(scalar_best / best_vec_ns, 2)
-                    if scalar_best and best_vec_ns > 0
+                    round(scalar_best_raw / best_vec_ns_raw, 2)
+                    if scalar_best_raw and best_vec_ns_raw > 0
                     else None
                 )
                 hashkeys_rows.append(
@@ -548,9 +735,11 @@ def _extract_cpu_run_breakdowns(
                         "family": family,
                         "best_isa": best_vec_isa,
                         "best_hash": best_vec_hash,
-                        "best_ns": round(best_vec_ns, 4),
-                        "best_gkeys_s": round(1.0 / best_vec_ns, 2),
-                        "scalar_ns": round(scalar_best, 4) if scalar_best else None,
+                        "best_ns": round(best_vec_ns_raw, 4),
+                        "best_gkeys_s": round(best_vec_gkeys_raw, 2),
+                        "scalar_ns": (
+                            round(scalar_best_raw, 4) if scalar_best_raw else None
+                        ),
                         "simd_speedup_x": speedup,
                         "per_hash_best_isa_ns": {
                             h: hk_by_isa.get(best_vec_isa, {}).get(h)
@@ -861,6 +1050,7 @@ def _extract_solving_and_gpu(
             "rows": seed_rows,
         },
     }
+    gpu_fleet_pilot = _merge_supplemental_gpu_pilot_fleet(gpu_fleet_pilot)
     gpu = {
         "pilot_fleet": gpu_fleet_pilot,
         "gb300_join_vs_cuco": gb300_join_points,
@@ -1346,6 +1536,7 @@ def _build_headline_kpis(
     leaderboard: list[dict[str, Any]],
     gpu: dict[str, Any],
     sota_boundaries: list[dict[str, Any]],
+    scalar_jit: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     top_cpu = leaderboard[0] if leaderboard else {}
     best_hk = min(
@@ -1357,6 +1548,16 @@ def _build_headline_kpis(
         (r for r in leaderboard if r.get("jit_warm_us")),
         key=lambda r: float(r["jit_warm_us"]),
         default={},
+    )
+    llvm_ratios = [
+        float(t["llvm_warm_us"]) / float(t["rawdog_warm_us"])
+        for t in (scalar_jit or {}).get("tiers", [])
+        if t.get("llvm_warm_us") and t.get("rawdog_warm_us")
+    ]
+    llvm_ratio_txt = (
+        f"({round(min(llvm_ratios))}x-{round(max(llvm_ratios))}x faster than LLVM)"
+        if llvm_ratios
+        else "(zero external compiler)"
     )
     gpu_fleet: list[dict[str, Any]] = gpu.get("pilot_fleet", [])
     best_gpu_build: dict[str, Any] = max(
@@ -1393,7 +1594,7 @@ def _build_headline_kpis(
             "value": f"{best_jit.get('jit_warm_us', 16.4):.1f} us",
             "sub": (
                 f"Warm machine-code emit on {best_jit.get('cpu_model', 'Apple M1')} "
-                "(24x-154x faster than LLVM)"
+                f"{llvm_ratio_txt}"
             ),
             "tone": "accent",
             "tab": "scalar",
@@ -1438,9 +1639,33 @@ def _load_research_sota() -> (
     if not CATALOG_JSON_PATH.is_file():
         sync_research_catalog_files()
     raw = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+    explorer = raw.get("sota_explorer", {})
+    sota_matrix: list[dict[str, Any]] = []
+    for cat in explorer.get("categories", []):
+        for sys_entry in cat.get("systems", []):
+            for run in sys_entry.get("runs", []):
+                sota_matrix.append(
+                    {
+                        "category_id": cat["id"],
+                        "machine_id": run.get("machine_id", ""),
+                        "is_perfecthash": sys_entry["is_perfecthash"],
+                        "system_html": sys_entry["system_html"],
+                        "bpk": sys_entry.get("bpk"),
+                        "hardware": run.get("machine_label", ""),
+                        "batch_ns": run.get("batch_ns"),
+                        "chain_ns": run.get("chain_ns"),
+                        "cycles": run.get("cycles"),
+                        "ipc": run.get("ipc"),
+                        "build_mkeys_s": run.get("build_mkeys_s"),
+                        "fpr_pct": run.get("fpr_pct"),
+                        "notes_html": sys_entry.get("notes_html", ""),
+                    }
+                )
+    if not sota_matrix:
+        sota_matrix = raw.get("sota_matrix", [])
     return (
-        raw.get("sota_explorer", {}),
-        raw.get("sota_matrix", []),
+        explorer,
+        sota_matrix,
         raw.get("boundaries", []),
     )
 
@@ -1511,7 +1736,7 @@ def sync_benchmarks_from_repo(
         enriched_lb, hw_meta_by_slug, gpu.get("pilot_fleet", [])
     )
 
-    gpu_names = sorted({r["gpu"] for r in gpu.get("pilot_fleet", [])})
+    gpu_ids = sorted({r["hw_id"] for r in gpu.get("pilot_fleet", []) if r.get("hw_id")})
 
     payload: dict[str, Any] = {
         "schema_version": "1.1",
@@ -1522,13 +1747,13 @@ def sync_benchmarks_from_repo(
             "benchmarks_repo_short_commit": repo_commit[:8],
             "platform_count": len(enriched_lb),
             "run_count": run_count,
-            "gpu_count": len(gpu_names),
+            "gpu_count": len(gpu_ids),
             "hardware_count": len(hardware_catalog),
             "sota_rows": len(sota_matrix),
             "boundary_count": len(boundaries),
             "usecase_count": len(use_cases),
         },
-        "headline_kpis": _build_headline_kpis(enriched_lb, gpu, boundaries),
+        "headline_kpis": _build_headline_kpis(enriched_lb, gpu, boundaries, scalar_jit),
         "hardware_catalog": hardware_catalog,
         "leaderboard": enriched_lb,
         "scalar_jit": scalar_jit,
@@ -1561,6 +1786,12 @@ def sync_benchmarks_assets() -> tuple[Path, Path]:
     payload["sota_matrix"] = sota_matrix
     payload["boundaries"] = boundaries
     payload["use_cases"] = _build_use_cases()
+    gpu_obj = payload.setdefault("gpu", {})
+    gpu_obj["pilot_fleet"] = _merge_supplemental_gpu_pilot_fleet(
+        gpu_obj.get("pilot_fleet", [])
+    )
+    gpu_ids = sorted({r["hw_id"] for r in gpu_obj["pilot_fleet"] if r.get("hw_id")})
+    payload["meta"]["gpu_count"] = len(gpu_ids)
     # Preserve any live observed cache/clock telemetry already in hardware_catalog
     existing_hw = payload.get("hardware_catalog", {})
     hw_meta_stub: dict[str, dict[str, Any]] = {}
@@ -1583,6 +1814,7 @@ def sync_benchmarks_assets() -> tuple[Path, Path]:
         payload.get("leaderboard", []),
         payload.get("gpu", {}),
         boundaries,
+        payload.get("scalar_jit", {}),
     )
     return _write_data_files(payload)
 
@@ -1603,9 +1835,28 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
     use_cases = data.get("use_cases", [])
     boundaries = data.get("boundaries", [])
     sota_cats = data.get("sota_explorer", {}).get("categories", [])
+    gpu_by_id: dict[str, str] = {}
+    for r in data.get("gpu", {}).get("pilot_fleet", []):
+        gid = r.get("hw_id") or r.get("gpu")
+        if gid and r.get("gpu"):
+            gpu_by_id[str(gid)] = str(r["gpu"])
+    gpu_names = sorted(gpu_by_id.values())
+    gpu_count = len(gpu_by_id)
+    warm_vals = sorted(
+        float(t["rawdog_warm_us"])
+        for t in data.get("scalar_jit", {}).get("tiers", [])
+        if t.get("rawdog_warm_us") is not None and float(t["rawdog_warm_us"]) > 0
+    )
+    if warm_vals:
+        med_warm = warm_vals[len(warm_vals) // 2]
+        warm_summary = (
+            f"from {warm_vals[0]:.1f} us, median {med_warm:.1f} us warm compile"
+        )
+    else:
+        warm_summary = "microsecond warm compile"
 
     cpus_text = ", ".join(
-        f"{r['cpu_model']} ({r['os']}, {r['best_ns']} ns/key)" for r in lb[:12]
+        f"{r['cpu_model']} ({r['os']}, {r['best_ns']} ns/key)" for r in lb
     )
     usecase_text = " ".join(
         f"{u['workload']} vs {u['competitor']} ({u['verdict_label']}): {u['headline']}"
@@ -1628,7 +1879,7 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "objectID": "benchmarks/",
             "href": "benchmarks/",
             "title": page_title,
-            "section": "Overview & 20-Platform Hardware Leaderboard",
+            "section": f"Overview & {len(lb)}-Platform Hardware Leaderboard",
             "text": (
                 "Cross-architecture CPU lookup leaderboard primed from "
                 f"perfecthash-benchmarks across {len(lb)} platforms: {cpus_text}."
@@ -1640,11 +1891,11 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "title": page_title,
             "section": "Scalar & Online JIT Lookup Latency",
             "text": (
-                "AOT C++17 native vs RawDog microsecond online JIT (16-37 us compile) "
-                "vs"
-                "LLVM MCJIT vs C Portable across MultiplyShiftRX, MultiplyShiftR, "
-                "XorShiftMultiplyRX, Mulshrolate2RX, MultiplyXorShiftMultiplyRX, "
-                "Mulshrolate4RX, and CompactPilot from 31K to 10M keys."
+                f"AOT C++17 native vs RawDog microsecond online JIT ({warm_summary}) "
+                "vs LLVM MCJIT vs C Portable across MultiplyShiftRX, "
+                "MultiplyShiftR, XorShiftMultiplyRX, Mulshrolate2RX, "
+                "MultiplyXorShiftMultiplyRX, Mulshrolate4RX, and CompactPilot from "
+                "31K to 10M keys."
             ),
         },
         {
@@ -1654,9 +1905,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "section": "Vector / SIMD Scaling & HashKeys Speed-of-Light",
             "text": (
                 "RawDog SIMD x4/x8/x16 lookup scaling and pure GraphHashKeys AVX-512, "
-                "AVX2,"
-                "NEON, and SVE2 vector hashing throughput up to 24.18 Gkeys/s (0.041 "
-                "ns/key)."
+                "AVX2, NEON, and SVE2 vector hashing throughput up to 24.18 Gkeys/s "
+                "(0.041 ns/key)."
             ),
         },
         {
@@ -1667,9 +1917,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "text": (
                 "CompactPilot multi-core CPU construction scaling (1M, 10M, 50M keys), "
                 "GraphImpl2 vs GraphImpl3 cache/cycle telemetry, 20-seed zero-retry "
-                "determinism,"
-                "and 1/2/4/8-GPU Blackwell B300 Chm02 search scaling (7.61x warm "
-                "speedup)."
+                "determinism, and 1/2/4/8-GPU Blackwell B300 Chm02 search scaling "
+                "(7.65x warm speedup)."
             ),
         },
         {
@@ -1678,13 +1927,10 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "title": page_title,
             "section": "GPU CUDA, Shared Memory & cuco::static_map Crossover",
             "text": (
-                "8-GPU PilotMphfCuda fleet (V100, RTX A6000, GB10, RTX 5080, B200, "
-                "B300,"
-                "GB200, GB300) up to 1,016 Mkeys/s build and 219.8 Gprobes/s lookup, "
-                "GB300"
+                f"{gpu_count}-GPU PilotMphfCuda fleet ({', '.join(gpu_names)}) "
+                "up to 1,016 Mkeys/s build and 219.8 Gprobes/s lookup, GB300 "
                 "persist-L2 join vs cuco::static_map, RTX 5080 RawDog PTX vs AOT vs "
-                "NVRTC,"
-                "checked lookup, and break-even K* pass curves."
+                "NVRTC, checked lookup, and break-even K* pass curves."
             ),
         },
         {
