@@ -6,12 +6,12 @@
   "use strict";
 
   const CURATED_HASHES = [
-    { key: "MultiplyShiftRX", short: "MSRX" },
-    { key: "MultiplyShiftR", short: "MSR" },
-    { key: "XorShiftMultiplyRX", short: "XSMRX" },
-    { key: "Mulshrolate2RX", short: "M2RX" },
-    { key: "MultiplyXorShiftMultiplyRX", short: "MXSMRX" },
-    { key: "Mulshrolate4RX", short: "M4RX" },
+    { key: "MultiplyShiftRX", short: "MSRX", desc: "Symmetric 32-bit multiply + shared right shift per vertex leg (no AND mask)" },
+    { key: "MultiplyShiftR", short: "MSR", desc: "Symmetric 32-bit multiply + per-leg right shift + vertex mask / FastRange" },
+    { key: "XorShiftMultiplyRX", short: "XSMRX", desc: "Symmetric bitwise XOR-shift + 32-bit multiply + shared right shift per leg" },
+    { key: "Mulshrolate2RX", short: "M2RX", desc: "Symmetric 32-bit multiply + rotate-right + shared right shift (1 multiply + 1 rotate per leg)" },
+    { key: "MultiplyXorShiftMultiplyRX", short: "MXSMRX", desc: "Symmetric 2-multiply XOR-shift mixer per leg (multiply, XOR-shift, multiply, right shift)" },
+    { key: "Mulshrolate4RX", short: "M4RX", desc: "Symmetric 2-multiply rotate mixer per leg (multiply, rotate-right, multiply, right shift)" },
   ];
 
   const SERIES_COLORS = [
@@ -40,6 +40,158 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function stripHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/<[^>]+>/g, "")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&ndash;/g, "\u2013")
+      .replace(/&mdash;/g, "\u2014")
+      .replace(/&times;/g, "\u00d7")
+      .replace(/&mu;/g, "\u00b5")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function fmtArch(arch, compact) {
+    const a = String(arch || "").toLowerCase();
+    if (a === "x86_64" || a === "amd64" || a === "x64") {
+      return compact ? "x64" : "x86-64";
+    }
+    if (a === "aarch64" || a === "arm64") {
+      return "ARM64";
+    }
+    return String(arch || "");
+  }
+
+  function shortOs(os) {
+    const s = String(os || "");
+    if (s === "Windows") return "Win";
+    return s;
+  }
+
+  function hwDisplayName(hwCatalog, hwId, fallback) {
+    const hw = hwId && hwCatalog ? hwCatalog[hwId] : null;
+    return (hw && hw.name) || fallback || hwId || "";
+  }
+
+  function hwShortName(hwCatalog, hwId, fallback) {
+    const hw = hwId && hwCatalog ? hwCatalog[hwId] : null;
+    if (hw && hw.short_name) return hw.short_name;
+    return String(fallback || "")
+      .replace(/^(?:AMD Ryzen |AMD |Intel |NVIDIA |Apple |ARM |Broadcom )/i, "")
+      .trim();
+  }
+
+  function appendAxisSuffix(base, suffix) {
+    const b = String(base || "").trim();
+    if (!suffix) return b;
+    const m = b.match(/^(.*)\(([^()]+)\)$/);
+    if (m) {
+      return `${m[1]}(${m[2].trim()} \u00b7 ${suffix})`;
+    }
+    return `${b} (${suffix})`;
+  }
+
+  function formatBarAxisLabel(hwCatalog, hwId, fallback, suffix, maxChars) {
+    const limit = maxChars || 34;
+    const full = appendAxisSuffix(hwDisplayName(hwCatalog, hwId, fallback), suffix);
+    if (full.length <= limit) return full;
+    const shortBase = hwShortName(hwCatalog, hwId, fallback);
+    const compact = appendAxisSuffix(shortBase, suffix);
+    if (compact.length <= limit) return compact;
+    const suf = suffix ? ` (${suffix})` : "";
+    const budget = Math.max(6, limit - suf.length);
+    return `${shortBase.slice(0, budget - 1).trimEnd()}\u2026${suf}`;
+  }
+
+  function wrapAxisWords(label, maxLineChars) {
+    const s = String(label || "").trim();
+    if (!s || s.length <= maxLineChars) return [s];
+    const words = s.split(/\s+/);
+    if (words.length === 1) {
+      const hy = s.indexOf("-");
+      if (hy > 2 && hy + 1 < s.length && hy + 1 <= maxLineChars) {
+        const p1 = s.slice(0, hy + 1);
+        const p2 = s.slice(hy + 1);
+        return [
+          p1,
+          p2.length > maxLineChars ? p2.slice(0, maxLineChars - 1) + "\u2026" : p2,
+        ];
+      }
+      return [s.slice(0, maxLineChars - 1) + "\u2026"];
+    }
+    let bestSplit = 1;
+    let bestScore = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const l1 = words.slice(0, i).join(" ");
+      const l2 = words.slice(i).join(" ");
+      const over =
+        Math.max(0, l1.length - maxLineChars) * 10 +
+        Math.max(0, l2.length - maxLineChars) * 10;
+      const diff = Math.abs(l1.length - l2.length) + over;
+      if (diff < bestScore) {
+        bestScore = diff;
+        bestSplit = i;
+      }
+    }
+    let line1 = words.slice(0, bestSplit).join(" ");
+    let line2 = words.slice(bestSplit).join(" ");
+    if (line1.length > maxLineChars + 1) {
+      line1 = line1.slice(0, maxLineChars) + "\u2026";
+    }
+    if (line2.length > maxLineChars + 1) {
+      line2 = line2.slice(0, maxLineChars) + "\u2026";
+    }
+    return [line1, line2];
+  }
+
+  function resolveSotaHwId(hwStr, hwCatalog, preferKind) {
+    if (!hwStr || !hwCatalog) return "";
+    const s = String(hwStr).toLowerCase();
+    const matchesKind = (id) =>
+      Boolean(hwCatalog[id]) && (!preferKind || hwCatalog[id].kind === preferKind);
+    if (s.includes("n1x")) {
+      const n1xId = preferKind === "gpu" ? "nvidia-n1x-gpu" : "arm-cortex-x925-n1x";
+      if (matchesKind(n1xId)) return n1xId;
+    }
+    if (s.includes("gb10")) {
+      const gb10Id = preferKind === "cpu" ? "arm-cortex-x925-gb10" : "nvidia-gb10";
+      if (matchesKind(gb10Id)) return gb10Id;
+    }
+    if (/\bm1\b/.test(s) && matchesKind("apple-m1")) return "apple-m1";
+    const candidates = [
+      ["zen 5", "amd-epyc-9575f"],
+      ["9575f", "amd-epyc-9575f"],
+      ["zen 4", "amd-threadripper-pro-7975wx"],
+      ["7975wx", "amd-threadripper-pro-7975wx"],
+      ["8570", "intel-xeon-platinum-8570"],
+      ["6980p", "intel-xeon-6980p"],
+      ["14900k", "intel-core-i9-14900k"],
+      ["cortex-x925", "arm-cortex-x925-gb10"],
+      ["x925", "arm-cortex-x925-gb10"],
+      ["grace", "nvidia-grace-neoverse-v2"],
+      ["5090", "nvidia-rtx-5090"],
+      ["5080", "nvidia-rtx-5080"],
+      ["5070", "nvidia-rtx-5070"],
+      ["gb300", "nvidia-gb300"],
+      ["b300", "nvidia-b300"],
+      ["gb200", "nvidia-gb200"],
+      ["b200", "nvidia-b200"],
+      ["a6000", "nvidia-rtx-a6000"],
+      ["a2000", "nvidia-rtx-a2000-laptop"],
+      ["v100", "nvidia-v100"],
+      ["orin", preferKind === "gpu" ? "nvidia-jetson-orin" : "arm-cortex-a78ae-orin"],
+    ];
+    for (const [needle, id] of candidates) {
+      if (s.includes(needle) && matchesKind(id)) return id;
+    }
+    return "";
   }
 
   function fmtNum(val, digits) {
@@ -213,7 +365,12 @@
   function renderHorizontalBarChart(items, opts) {
     if (!items.length) return `<div class="phb-empty">No matching measurements for current filter.</div>`;
     const width = opts.width || 1120;
-    const padL = opts.padL || 245;
+    const preparedLabels = items.map((item) =>
+      item.label.length > 36 ? item.label.slice(0, 35) + "\u2026" : item.label
+    );
+    const maxChars = Math.max(...preparedLabels.map((s) => s.length), 10);
+    const minPadL = opts.padL != null ? opts.padL : 140;
+    const padL = Math.max(minPadL, Math.min(325, Math.ceil(maxChars * 6.35) + 20));
     const padR = opts.padR || 95;
     const padT = 14;
     const padB = 32;
@@ -240,11 +397,22 @@
     items.forEach((item, idx) => {
       const y = padT + idx * rowH;
       const bw = Math.max(2, (item.value / maxVal) * plotW);
-      const label = item.label.length > 34 ? item.label.slice(0, 33) + "\u2026" : item.label;
+      const label = preparedLabels[idx];
       const tipRows = esc(JSON.stringify(item.tipRows || []));
-      const hwAttr = item.hwId ? ` data-hw-id="${esc(item.hwId)}"` : "";
+      const tipTitle = esc(item.tipTitle || item.label);
+      const hwAttr = item.hwId
+        ? ` data-hw-id="${esc(item.hwId)}" data-hw-jump="${esc(item.hwId)}"`
+        : "";
+      const hasTip = Boolean(item.hwId || item.tipTitle || (item.tipRows && item.tipRows.length));
+      const grpCls = item.hwId ? ' class="phb-svg-hw-group"' : "";
+      const grpTip = hasTip ? ` data-tip-title="${tipTitle}" data-tip-rows="${tipRows}"${hwAttr}` : "";
+      svg += `<g${grpCls}${grpTip}>`;
+      if (hasTip) {
+        svg += `<rect x="2" y="${y.toFixed(1)}" width="${(padL - 4).toFixed(1)}" height="${rowH}" fill="transparent"/>`;
+      }
       svg += `<text class="phb-svg-label" x="${padL - 10}" y="${(y + rowH / 2 + 3.5).toFixed(1)}" text-anchor="end">${esc(label)}</text>`;
-      svg += `<rect class="phb-bar" x="${padL}" y="${(y + (rowH - barH) / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="3.5" fill="${item.color || SERIES_COLORS[0]}" data-tip-title="${esc(item.tipTitle || item.label)}" data-tip-rows="${tipRows}"${hwAttr}/>`;
+      svg += `</g>`;
+      svg += `<rect class="phb-bar" x="${padL}" y="${(y + (rowH - barH) / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="3.5" fill="${item.color || SERIES_COLORS[0]}" data-tip-title="${tipTitle}" data-tip-rows="${tipRows}"${hwAttr}/>`;
       svg += `<text class="phb-svg-val" x="${(padL + bw + 7).toFixed(1)}" y="${(y + rowH / 2 + 3.5).toFixed(1)}">${esc(item.valueLabel)}</text>`;
     });
 
@@ -254,14 +422,9 @@
 
   function renderGroupedBarChart(groups, seriesDefs, opts) {
     if (!groups.length) return `<div class="phb-empty">No matching data.</div>`;
-    const width = opts.width || 760;
-    const height = opts.height || 300;
-    const padL = 56;
+    const width = opts.width || 880;
     const padR = 18;
     const padT = 18;
-    const padB = 58;
-    const plotW = width - padL - padR;
-    const plotH = height - padT - padB;
     const allVals = [];
     groups.forEach((g) => {
       seriesDefs.forEach((s) => {
@@ -271,6 +434,29 @@
     });
     const maxVal = niceMax(Math.max(...allVals, 1));
     const ticks = 4;
+    const yDigits = opts.digits == null ? 2 : opts.digits;
+    const yTickStrs = [];
+    for (let i = 0; i <= ticks; i++) {
+      yTickStrs.push(fmtNum(maxVal * (i / ticks), yDigits));
+    }
+    const maxTickChars = Math.max(...yTickStrs.map((s) => s.length), 4);
+    const padL = Math.max(58, Math.ceil(maxTickChars * 6.5) + 30);
+    const plotW = width - padL - padR;
+    const gw = plotW / groups.length;
+    const maxCharsPerLine = Math.max(9, Math.floor((gw - 10) / 5.85));
+    const wrappedLabels = groups.map((g) => wrapAxisWords(g.label, maxCharsPerLine));
+    const hasTwoLines = wrappedLabels.some((lines) => lines.length > 1);
+    const hasSubLabels = groups.some((g) => Boolean(g.subLabel));
+    const padB = hasTwoLines
+      ? hasSubLabels
+        ? 68
+        : 54
+      : hasSubLabels
+        ? 56
+        : 42;
+    const baseHeight = opts.height || 305;
+    const height = baseHeight + Math.max(0, padB - 56);
+    const plotH = height - padT - padB;
 
     let svg = `<svg class="phb-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(opts.ariaLabel || "Grouped bar chart")}">`;
     for (let i = 0; i <= ticks; i++) {
@@ -285,7 +471,6 @@
       svg += `<text x="14" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 14 ${(padT + plotH / 2).toFixed(1)})">${esc(opts.yLabel)}</text>`;
     }
 
-    const gw = plotW / groups.length;
     const innerPad = gw * 0.14;
     const availW = gw - innerPad * 2;
     const bw = Math.max(6, Math.min(24, availW / seriesDefs.length - 3));
@@ -294,26 +479,41 @@
     groups.forEach((g, gIdx) => {
       const cx = padL + gIdx * gw + gw / 2;
       const startX = cx - clusterW / 2;
-      const hwAttr = g.hwId ? ` data-hw-id="${esc(g.hwId)}"` : "";
+      const hwAttr = g.hwId
+        ? ` data-hw-id="${esc(g.hwId)}" data-hw-jump="${esc(g.hwId)}"`
+        : "";
+      const groupSummaryRows = [];
       seriesDefs.forEach((s, sIdx) => {
         const val = g.values[s.key];
         if (val == null) return;
+        const valStr = `${fmtNum(val, opts.digits == null ? 3 : opts.digits)} ${opts.unit || ""}`.trim();
+        groupSummaryRows.push([s.label, valStr]);
         const bh = Math.max(2, (val / maxVal) * plotH);
         const x = startX + sIdx * (bw + 3);
         const y = padT + plotH - bh;
         const tipRows = esc(
           JSON.stringify([
-            [s.label, `${fmtNum(val, opts.digits == null ? 3 : opts.digits)} ${opts.unit || ""}`.trim()],
+            [s.label, valStr],
             ...(g.extraTip || []),
           ])
         );
         svg += `<rect class="phb-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${s.color}" data-tip-title="${esc(g.fullLabel || g.label)}" data-tip-rows="${tipRows}"${hwAttr}/>`;
       });
-      const lbl = g.label.length > 16 ? g.label.slice(0, 15) + "\u2026" : g.label;
-      svg += `<text class="phb-svg-label" x="${cx.toFixed(1)}" y="${padT + plotH + 16}" text-anchor="middle">${esc(lbl)}</text>`;
+
+      const lines = wrappedLabels[gIdx];
+      const axisTipRows = esc(JSON.stringify([...groupSummaryRows, ...(g.extraTip || [])]));
+      const grpCls = g.hwId ? ' class="phb-svg-hw-group"' : "";
+      svg += `<g${grpCls} data-tip-title="${esc(g.fullLabel || g.label)}" data-tip-rows="${axisTipRows}"${hwAttr}>`;
+      svg += `<rect x="${(padL + gIdx * gw + 2).toFixed(1)}" y="${(padT + plotH + 2).toFixed(1)}" width="${Math.max(8, gw - 4).toFixed(1)}" height="${(padB - 4).toFixed(1)}" fill="transparent"/>`;
+      lines.forEach((ln, lIdx) => {
+        const ly = padT + plotH + 15 + lIdx * 12;
+        svg += `<text class="phb-svg-label" x="${cx.toFixed(1)}" y="${ly}" text-anchor="middle">${esc(ln)}</text>`;
+      });
       if (g.subLabel) {
-        svg += `<text x="${cx.toFixed(1)}" y="${padT + plotH + 29}" text-anchor="middle">${esc(g.subLabel)}</text>`;
+        const sy = padT + plotH + 15 + lines.length * 12;
+        svg += `<text class="phb-svg-sublabel" x="${cx.toFixed(1)}" y="${sy}" text-anchor="middle">${esc(g.subLabel)}</text>`;
       }
+      svg += `</g>`;
     });
 
     svg += `</svg>`;
@@ -330,11 +530,9 @@
     if (!points.length) return `<div class="phb-empty">No matching points.</div>`;
     const width = opts.width || 780;
     const height = opts.height || 305;
-    const padL = 60;
     const padR = 32;
-    const padT = 20;
+    const padT = 22;
     const padB = 44;
-    const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
     const logX = Boolean(opts.logX);
@@ -347,6 +545,16 @@
     const maxX = opts.maxX != null ? opts.maxX : logX ? Math.pow(10, Math.ceil(Math.log10(Math.max(...xs)))) : niceMax(Math.max(...xs) * 1.08);
     const minY = logY ? Math.pow(10, Math.floor(Math.log10(Math.min(...ys)))) : 0;
     const maxY = logY ? Math.pow(10, Math.ceil(Math.log10(Math.max(...ys)))) : niceMax(Math.max(...ys) * 1.12);
+
+    const yTickStrs = [];
+    for (let i = 0; i <= 4; i++) {
+      const frac = i / 4;
+      const tv = logY ? Math.pow(10, Math.log10(minY) + frac * (Math.log10(maxY) - Math.log10(minY))) : minY + frac * (maxY - minY);
+      yTickStrs.push(opts.yFmt ? opts.yFmt(tv) : fmtNum(tv, opts.yDigits == null ? 1 : opts.yDigits));
+    }
+    const maxYChars = Math.max(...yTickStrs.map((s) => s.length), 4);
+    const padL = Math.max(60, Math.ceil(maxYChars * 6.5) + 30);
+    const plotW = width - padL - padR;
 
     const sx = (v) => {
       if (logX) {
@@ -417,23 +625,95 @@
       });
     }
 
+    const placedBoxes = [];
+    const validPts = [];
     points.forEach((p) => {
       if (p.x == null || p.y == null || (logX && p.x <= 0) || (logY && p.y <= 0)) return;
       const cx = sx(p.x);
       const cy = sy(p.y);
       const r = p.highlight ? 6.5 : 5;
+      placedBoxes.push({ x1: cx - r - 2, y1: cy - r - 2, x2: cx + r + 2, y2: cy + r + 2 });
+      validPts.push({ p, cx, cy, r });
+    });
+
+    function boxOverlapArea(a, b) {
+      const ox = Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
+      const oy = Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+      return ox * oy;
+    }
+
+    validPts.forEach(({ p, cx, cy, r }) => {
       const tipRows = esc(JSON.stringify(p.tipRows || []));
-      const hwAttr = p.hwId ? ` data-hw-id="${esc(p.hwId)}"` : "";
+      const hwAttr = p.hwId
+        ? ` data-hw-id="${esc(p.hwId)}" data-hw-jump="${esc(p.hwId)}"`
+        : "";
       if (p.highlight) {
         svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r + 3.2}" fill="none" stroke="${p.color}" stroke-width="1.5" stroke-opacity="0.5"/>`;
       }
       svg += `<circle class="phb-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${p.color}" stroke="var(--phb-bg)" stroke-width="1.4" data-tip-title="${esc(p.tipTitle || p.label)}" data-tip-rows="${tipRows}"${hwAttr}/>`;
-      if (p.annotate) {
-        const dx = p.annotateDx != null ? p.annotateDx : 8;
-        const dy = p.annotateDy != null ? p.annotateDy : 3;
-        const anchor = p.annotateAnchor || "start";
-        svg += `<text class="phb-svg-label" x="${(cx + dx).toFixed(1)}" y="${(cy + dy).toFixed(1)}" text-anchor="${anchor}">${esc(p.annotate)}</text>`;
+    });
+
+    validPts.forEach(({ p, cx, cy }) => {
+      if (!p.annotate) return;
+      const txtW = p.annotate.length * 6.55 + 10;
+      const txtH = 14.5;
+      const prefDx = p.annotateDx != null ? p.annotateDx : 9;
+      const prefDy = p.annotateDy != null ? p.annotateDy : 3.5;
+      const prefAnchor = p.annotateAnchor || "start";
+      const candidates = [
+        { dx: prefDx, dy: prefDy, anchor: prefAnchor },
+        { dx: 9, dy: 3.5, anchor: "start" },
+        { dx: -9, dy: 3.5, anchor: "end" },
+        { dx: 0, dy: -11, anchor: "middle" },
+        { dx: 0, dy: 16, anchor: "middle" },
+        { dx: 9, dy: -9, anchor: "start" },
+        { dx: -9, dy: -9, anchor: "end" },
+        { dx: 9, dy: 15, anchor: "start" },
+        { dx: -9, dy: 15, anchor: "end" },
+        { dx: 9, dy: -23, anchor: "start" },
+        { dx: -9, dy: -23, anchor: "end" },
+        { dx: 9, dy: 28, anchor: "start" },
+        { dx: -9, dy: 28, anchor: "end" },
+        { dx: 0, dy: -24, anchor: "middle" },
+        { dx: 0, dy: 29, anchor: "middle" },
+        { dx: 9, dy: -37, anchor: "start" },
+        { dx: -9, dy: -37, anchor: "end" },
+        { dx: 9, dy: 41, anchor: "start" },
+        { dx: -9, dy: 41, anchor: "end" },
+      ];
+      let best = candidates[0];
+      let bestCost = Infinity;
+      for (const cand of candidates) {
+        const tx = cx + cand.dx;
+        const ty = cy + cand.dy;
+        const x1 =
+          cand.anchor === "end"
+            ? tx - txtW
+            : cand.anchor === "middle"
+              ? tx - txtW / 2
+              : tx;
+        const box = { x1, y1: ty - txtH + 3, x2: x1 + txtW, y2: ty + 3 };
+        let cost = 0;
+        if (box.x1 < padL + 3) cost += (padL + 3 - box.x1) * 400;
+        if (box.x2 > width - 4) cost += (box.x2 - (width - 4)) * 400;
+        if (box.y1 < 3) cost += (3 - box.y1) * 400;
+        if (box.y2 > padT + plotH - 3) cost += (box.y2 - (padT + plotH - 3)) * 500;
+        for (const other of placedBoxes) {
+          cost += boxOverlapArea(box, other) * 12;
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = { ...cand, box };
+          if (cost === 0) break;
+        }
       }
+      if (best.box) placedBoxes.push(best.box);
+      const tipRows = esc(JSON.stringify(p.tipRows || []));
+      const hwAttr = p.hwId
+        ? ` data-hw-id="${esc(p.hwId)}" data-hw-jump="${esc(p.hwId)}"`
+        : "";
+      const lblCls = p.hwId ? "phb-svg-label phb-svg-hw-label" : "phb-svg-label";
+      svg += `<text class="${lblCls}" x="${(cx + best.dx).toFixed(1)}" y="${(cy + best.dy).toFixed(1)}" text-anchor="${best.anchor}" data-tip-title="${esc(p.tipTitle || p.annotate)}" data-tip-rows="${tipRows}"${hwAttr}>${esc(p.annotate)}</text>`;
     });
 
     svg += `</svg>`;
@@ -453,11 +733,9 @@
     if (!validSeries.length) return `<div class="phb-empty">No matching series.</div>`;
     const width = opts.width || 780;
     const height = opts.height || 300;
-    const padL = 60;
     const padR = 24;
     const padT = 18;
     const padB = 44;
-    const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
     const xCats = opts.xCategories || null;
@@ -473,6 +751,13 @@
     const maxX = xCats ? Math.max(1, xCats.length - 1) : Math.max(...allX);
     const minY = 0;
     const maxY = niceMax(Math.max(...allY, 1) * 1.08);
+    const yTickStrs = [];
+    for (let i = 0; i <= 4; i++) {
+      yTickStrs.push(fmtNum(minY + (i / 4) * (maxY - minY), opts.yDigits == null ? 1 : opts.yDigits));
+    }
+    const maxYChars = Math.max(...yTickStrs.map((s) => s.length), 4);
+    const padL = Math.max(60, Math.ceil(maxYChars * 6.5) + 30);
+    const plotW = width - padL - padR;
 
     const sx = (xVal) => {
       if (xCats) {
@@ -514,6 +799,8 @@
       pts.forEach((p) => {
         const cx = sx(p.x);
         const cy = sy(p.y);
+        const hwId = p.hwId || s.hwId || "";
+        const hwAttr = hwId ? ` data-hw-id="${esc(hwId)}" data-hw-jump="${esc(hwId)}"` : "";
         const tipRows = esc(
           JSON.stringify([
             [opts.xTipLabel || "X", opts.xFmt ? opts.xFmt(p.x) : String(p.x)],
@@ -521,16 +808,18 @@
             ...(p.extraTip || []),
           ])
         );
-        svg += `<circle class="phb-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="${s.color}" stroke="var(--phb-bg)" stroke-width="1.3" data-tip-title="${esc(s.label)}" data-tip-rows="${tipRows}"/>`;
+        svg += `<circle class="phb-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="${s.color}" stroke="var(--phb-bg)" stroke-width="1.3" data-tip-title="${esc(s.label)}" data-tip-rows="${tipRows}"${hwAttr}/>`;
       });
     });
 
     svg += `</svg>`;
     const legend = `<div class="phb-legend">${validSeries
-      .map(
-        (s) =>
-          `<span class="phb-legend-item"><span class="phb-legend-swatch" style="background:${s.color}"></span>${esc(s.label)}</span>`
-      )
+      .map((s) => {
+        const hwAttr = s.hwId
+          ? ` data-hw-id="${esc(s.hwId)}" data-hw-jump="${esc(s.hwId)}" data-tip-title="${esc(s.label)}"`
+          : "";
+        return `<span class="phb-legend-item"${hwAttr}><span class="phb-legend-swatch" style="background:${s.color}"></span>${esc(s.label)}</span>`;
+      })
       .join("")}</div>`;
     return `${legend}<div class="phb-chart-wrap">${svg}</div>`;
   }
@@ -577,7 +866,10 @@
         const cls = [c.num ? "is-num" : "", c.sortable !== false ? "is-sortable" : "", isSorted ? "is-sorted" : ""]
           .filter(Boolean)
           .join(" ");
-        return `<th class="${cls}" data-sort-table="${esc(tableId)}" data-sort-key="${esc(c.key)}" data-sort-default="${esc(c.defaultDir || "asc")}">${esc(c.label)}${c.sortable !== false ? `<span class="phb-sort-ind">${arrow}</span>` : ""}</th>`;
+        const tipAttrs = c.tipTitle
+          ? ` data-tip-title="${esc(c.tipTitle)}" data-tip-rows="${esc(JSON.stringify(c.tipRows || []))}"`
+          : "";
+        return `<th class="${cls}" data-sort-table="${esc(tableId)}" data-sort-key="${esc(c.key)}" data-sort-default="${esc(c.defaultDir || "asc")}"${tipAttrs}>${esc(c.label)}${c.sortable !== false ? `<span class="phb-sort-ind">${arrow}</span>` : ""}</th>`;
       })
       .join("");
 
@@ -727,21 +1019,25 @@
         .filter((r) => r[state.overviewMetric] != null)
         .slice()
         .sort((a, b) => (mDef.asc ? a[state.overviewMetric] - b[state.overviewMetric] : b[state.overviewMetric] - a[state.overviewMetric]))
-        .map((r) => ({
-          label: `${r.cpu_model} (${r.os})`,
-          hwId: r.hw_id || r.platform_slug,
-          value: Number(r[state.overviewMetric]),
-          valueLabel: `${fmtNum(r[state.overviewMetric], mDef.digits)} ${mDef.unit}`,
-          color: FAMILY_COLORS[r.family] || SERIES_COLORS[0],
-          tipTitle: `${r.cpu_model} (${r.os} \u00b7 ${r.arch})`,
-          tipRows: [
-            ["Best 31K Lookup", `${fmtNum(r.best_ns, 3)} ns/key (${fmtNum(r.best_gkeys_s, 2)} Gkeys/s)`],
-            ["Winning Tier", `${r.best_tier} \u00b7 ${r.best_hash}`],
-            ["RawDog JIT Warm", r.jit_warm_us != null ? `${fmtNum(r.jit_warm_us, 1)} \u00b5s (${fmtNum(r.jit_best_ns, 3)} ns)` : "\u2014"],
-            ["Peak HashKeys", r.hk_best_gkeys_s != null ? `${fmtNum(r.hk_best_gkeys_s, 2)} Gkeys/s (${r.hk_best_isa})` : "\u2014"],
-            ["CompactPilot 31K", r.pilot_31k_ns != null ? `${fmtNum(r.pilot_31k_ns, 3)} ns/key` : "\u2014"],
-          ],
-        }));
+        .map((r) => {
+          const hwId = r.hw_id || r.platform_slug;
+          const dispName = hwDisplayName(hwCatalog, hwId, r.cpu_model);
+          return {
+            label: formatBarAxisLabel(hwCatalog, hwId, r.cpu_model, r.os, 35),
+            hwId,
+            value: Number(r[state.overviewMetric]),
+            valueLabel: `${fmtNum(r[state.overviewMetric], mDef.digits)} ${mDef.unit}`,
+            color: FAMILY_COLORS[r.family] || SERIES_COLORS[0],
+            tipTitle: `${dispName} (${r.os} \u00b7 ${fmtArch(r.arch)})`,
+            tipRows: [
+              ["Best 31K Lookup", `${fmtNum(r.best_ns, 3)} ns/key (${fmtNum(r.best_gkeys_s, 2)} Gkeys/s)`],
+              ["Winning Tier", `${r.best_tier} \u00b7 ${r.best_hash}`],
+              ["RawDog JIT Warm", r.jit_warm_us != null ? `${fmtNum(r.jit_warm_us, 1)} \u00b5s (${fmtNum(r.jit_best_ns, 3)} ns)` : "\u2014"],
+              ["Peak HashKeys", r.hk_best_gkeys_s != null ? `${fmtNum(r.hk_best_gkeys_s, 2)} Gkeys/s (${r.hk_best_isa})` : "\u2014"],
+              ["CompactPilot 31K", r.pilot_31k_ns != null ? `${fmtNum(r.pilot_31k_ns, 3)} ns/key` : "\u2014"],
+            ],
+          };
+        });
 
       const summaryCols = [
         {
@@ -753,13 +1049,15 @@
         {
           key: "cpu_model",
           label: "CPU / Platform",
-          render: (r) =>
-            hwNameCell(
-              r.hw_id || r.platform_slug,
-              r.cpu_model,
-              `${r.os} \u00b7 ${r.arch}${r.microarchitecture ? " \u00b7 " + r.microarchitecture : ""}`,
+          render: (r) => {
+            const hwId = r.hw_id || r.platform_slug;
+            return hwNameCell(
+              hwId,
+              hwDisplayName(hwCatalog, hwId, r.cpu_model),
+              `${r.os} \u00b7 ${fmtArch(r.arch)}${r.microarchitecture ? " \u00b7 " + r.microarchitecture : ""}`,
               [["Best 31K Lookup", `${fmtNum(r.best_ns, 3)} ns/key (${fmtNum(r.best_gkeys_s, 2)} Gkeys/s)`]]
-            ),
+            );
+          },
         },
         {
           key: "release_year",
@@ -771,33 +1069,85 @@
           key: "msrp_usd",
           label: "MSRP ($)",
           num: true,
+          tipTitle: "Approximate Launch MSRP ($USD)",
+          tipRows: [["Scope", "1KU tray CPU, GPU MSRP, or base system MSRP for integrated SoCs"]],
           render: (r) =>
             `<span title="${esc(r.msrp_scope || "Approx. launch MSRP")}">${esc(r.msrp_label || fmtUsd(r.msrp_usd))}</span>`,
         },
-        { key: "best_ns", label: "Best ns", num: true, heat: "lower", digits: 3 },
-        { key: "best_gkeys_s", label: "Gk/s", num: true, heat: "higher", digits: 2 },
+        {
+          key: "best_ns",
+          label: "Best (ns)",
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: "Best 31K Lookup Latency",
+          tipRows: [["Metric", "ns/key across all tiers & 6 hashes (lower is faster)"]],
+        },
+        {
+          key: "best_gkeys_s",
+          label: "Gk/s",
+          num: true,
+          heat: "higher",
+          digits: 2,
+          tipTitle: "Peak 31K Lookup Throughput",
+          tipRows: [["Metric", "Billion lookups/sec on a single thread (higher is faster)"]],
+        },
         {
           key: "best_tier",
           label: "Winning Hash \u00b7 Tier",
           render: (r) =>
             `<code>${esc(r.best_hash)}</code><span class="phb-cell-sub">${esc(r.best_tier)}${r.winning_compiler ? " \u00b7 " + esc(r.winning_compiler) : ""}</span>`,
         },
-        { key: "jit_best_ns", label: "JIT ns", num: true, heat: "lower", digits: 3 },
-        { key: "jit_warm_us", label: "JIT \u00b5s", num: true, heat: "lower", digits: 1 },
-        { key: "hk_best_gkeys_s", label: "HK Gk/s", num: true, heat: "higher", digits: 2 },
-        { key: "pilot_31k_ns", label: "Pilot ns", num: true, heat: "lower", digits: 3 },
+        {
+          key: "jit_best_ns",
+          label: "JIT (ns)",
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: "Best Online JIT Lookup Latency",
+          tipRows: [["Metric", "Fastest RawDog / LLVM online JIT lookup (ns/key, lower is faster)"]],
+        },
+        {
+          key: "jit_warm_us",
+          label: "JIT (\u00b5s)",
+          num: true,
+          heat: "lower",
+          digits: 1,
+          tipTitle: "Warm Online JIT Compile Latency",
+          tipRows: [["Metric", "Microseconds to emit executable machine code (lower is faster)"]],
+        },
+        {
+          key: "hk_best_gkeys_s",
+          label: "HK (Gk/s)",
+          num: true,
+          heat: "higher",
+          digits: 2,
+          tipTitle: "Peak SIMD HashKeys Throughput",
+          tipRows: [["Metric", "Pure GraphHashKeys vertex hashing rate (Gkeys/s, higher is faster)"]],
+        },
+        {
+          key: "pilot_31k_ns",
+          label: "Pilot (ns)",
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: "CompactPilot 31K Lookup Latency",
+          tipRows: [["Metric", "~2.68 bits/key minimal perfect hash lookup (ns/key, lower is faster)"]],
+        },
       ];
 
       const hashCols = [
         {
           key: "cpu_model",
           label: "CPU / Platform",
-          render: (r) =>
-            hwNameCell(
-              r.hw_id || r.platform_slug,
-              r.cpu_model,
-              `${r.os} \u00b7 ${r.arch}`
-            ),
+          render: (r) => {
+            const hwId = r.hw_id || r.platform_slug;
+            return hwNameCell(
+              hwId,
+              hwDisplayName(hwCatalog, hwId, r.cpu_model),
+              `${r.os} \u00b7 ${fmtArch(r.arch)}`
+            );
+          },
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
         {
@@ -806,13 +1156,26 @@
           num: true,
           render: (r) => esc(r.msrp_label || fmtUsd(r.msrp_usd)),
         },
-        { key: "best_ns", label: "Best", num: true, heat: "lower", digits: 3 },
-        ...CURATED_HASHES.map((h) => ({
-          key: `h_${h.key}`,
-          label: `${h.short}`,
+        {
+          key: "best_ns",
+          label: "Best (ns)",
           num: true,
           heat: "lower",
           digits: 3,
+          tipTitle: "Best 31K Lookup Across All 6 Hashes",
+          tipRows: [["Unit", "ns/key (lower is faster)"]],
+        },
+        ...CURATED_HASHES.map((h) => ({
+          key: `h_${h.key}`,
+          label: `${h.short} (ns)`,
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: h.key,
+          tipRows: [
+            ["Role", h.desc],
+            ["Unit", "31K lookup latency in ns/key (lower is faster)"],
+          ],
           getValue: (r) => (r.hashes_best_ns || {})[h.key],
         })),
       ];
@@ -904,34 +1267,47 @@
       };
       const paretoPts = data.scalar_jit.compile_pareto
         .filter((p) => p.compile_us > 0 && p.ns_per_key > 0 && p.ns_per_key < 8)
-        .map((p) => ({
-          x: p.compile_us,
-          y: p.ns_per_key,
-          color: engineColors[p.engine] || SERIES_COLORS[0],
-          highlight: p.engine === "RawDog JIT" && p.ns_per_key < 0.55,
-          tipTitle: `${p.cpu_model} \u00b7 ${p.engine}`,
-          tipRows: [
-            ["Compile Time", `${fmtNum(p.compile_us, 1)} \u00b5s`],
-            ["Lookup Latency", `${fmtNum(p.ns_per_key, 3)} ns/key`],
-            ["Hash / ISA", `${p.hash} \u00b7 ${p.isa || "native"}`],
-            ["Tier", p.tier],
-          ],
-        }));
+        .map((p) => {
+          const hwId = p.hw_id || resolveSotaHwId(p.cpu_model, hwCatalog);
+          const dispName = hwDisplayName(hwCatalog, hwId, p.cpu_model);
+          return {
+            x: p.compile_us,
+            y: p.ns_per_key,
+            hwId,
+            color: engineColors[p.engine] || SERIES_COLORS[0],
+            highlight: p.engine === "RawDog JIT" && p.ns_per_key < 0.55,
+            tipTitle: `${dispName} \u00b7 ${p.engine}`,
+            tipRows: [
+              ["Compile Time", `${fmtNum(p.compile_us, 1)} \u00b5s`],
+              ["Lookup Latency", `${fmtNum(p.ns_per_key, 3)} ns/key`],
+              ["Hash / ISA", `${p.hash} \u00b7 ${p.isa || "native"}`],
+              ["Tier", p.tier],
+            ],
+          };
+        });
 
+      const scaleLabelByKey = {};
+      data.scalar_jit.tiers.forEach((t) => {
+        const hwId = t.hw_id || t.platform_slug;
+        scaleLabelByKey[t.platform_label] = `${hwDisplayName(hwCatalog, hwId, t.cpu_model)} (${t.os})`;
+      });
       const scalePlatforms = Array.from(new Set(data.scalar_jit.scale_ladder.map((r) => r.platform_label)));
       if (!scalePlatforms.includes(state.scaleCpu) && scalePlatforms.length) {
         state.scaleCpu = scalePlatforms[0];
       }
+      const scaleHwId = (data.scalar_jit.tiers.find((t) => t.platform_label === state.scaleCpu) || {}).hw_id || "";
       const scaleFiltered = data.scalar_jit.scale_ladder.filter((r) => r.platform_label === state.scaleCpu);
       const scaleModes = ["Chm01 AOT Native", "Chm01 RawDog JIT", "CompactPilot"];
       const scaleSeries = scaleModes.map((mode, idx) => ({
         label: mode,
+        hwId: scaleHwId,
         color: SERIES_COLORS[idx],
         points: scaleFiltered
           .filter((r) => r.mode === mode)
           .map((r) => ({
             x: r.n_keys,
             y: r.ns_per_key,
+            hwId: scaleHwId,
             extraTip: [["Tier", `${r.tier} (${r.hash})`]],
           })),
       }));
@@ -940,25 +1316,46 @@
         {
           key: "cpu_model",
           label: "CPU / Platform",
-          render: (r) => hwNameCell(r.hw_id || r.platform_slug, r.cpu_model, `${r.os} \u00b7 ${r.arch}`),
+          render: (r) => {
+            const hwId = r.hw_id || r.platform_slug;
+            return hwNameCell(
+              hwId,
+              hwDisplayName(hwCatalog, hwId, r.cpu_model),
+              `${r.os} \u00b7 ${fmtArch(r.arch)}`
+            );
+          },
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
-        { key: "aot_native_scalar_ns", label: "AOT Scalar", num: true, heat: "lower", digits: 3 },
-        { key: "aot_native_batch_ns", label: "AOT Batch", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_scalar_ns", label: "RawDog Scalar", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_simd_ns", label: "RawDog SIMD", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_warm_us", label: "RawDog \u00b5s", num: true, heat: "lower", digits: 1 },
-        { key: "llvm_batch_ns", label: "LLVM MCJIT", num: true, heat: "lower", digits: 3 },
-        { key: "llvm_warm_us", label: "LLVM \u00b5s", num: true, heat: "lower", digits: 0 },
-        { key: "c_portable_ns", label: "C Portable", num: true, heat: "lower", digits: 3 },
-        { key: "pilot_31k_ns", label: "Pilot 31K", num: true, heat: "lower", digits: 3 },
+        { key: "aot_native_scalar_ns", label: "AOT Scalar (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "aot_native_batch_ns", label: "AOT Batch (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "rawdog_scalar_ns", label: "RawDog x1 (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "rawdog_simd_ns", label: "RawDog SIMD (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "rawdog_warm_us", label: "RawDog (\u00b5s)", num: true, heat: "lower", digits: 1 },
+        { key: "llvm_batch_ns", label: "LLVM JIT (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "llvm_warm_us", label: "LLVM (\u00b5s)", num: true, heat: "lower", digits: 0 },
+        { key: "c_portable_ns", label: "C Portable (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "pilot_31k_ns", label: "Pilot 31K (ns)", num: true, heat: "lower", digits: 3 },
       ];
+
+      const warmVals = data.scalar_jit.tiers
+        .map((t) => t.rawdog_warm_us)
+        .filter((v) => v != null && v > 0)
+        .sort((a, b) => a - b);
+      const warmSummaryHtml = warmVals.length
+        ? `from <code>${fmtNum(warmVals[0], 1)} \u00b5s</code>, median <code>${fmtNum(warmVals[Math.floor(warmVals.length / 2)], 1)} \u00b5s</code> warm`
+        : "microsecond warm";
+      const llvmRatios = data.scalar_jit.tiers
+        .filter((t) => t.llvm_warm_us > 0 && t.rawdog_warm_us > 0)
+        .map((t) => t.llvm_warm_us / t.rawdog_warm_us);
+      const llvmRatioHtml = llvmRatios.length
+        ? `${Math.round(Math.min(...llvmRatios))}\u00d7\u2013${Math.round(Math.max(...llvmRatios))}\u00d7 faster than LLVM`
+        : "orders of magnitude faster than LLVM";
 
       return `
         <div class="phb-section-intro">
           <div>
             <h2>Scalar Lookup Latency &amp; Microsecond Online JIT</h2>
-            <p>Comparing ahead-of-time C++17/C11 tables against dependency-free <code>RawDog</code> machine-code emission (<code>15\u201358 \u00b5s</code> warm) and LLVM MCJIT across all 20 CPU profiles and key scales from 31K (L1/L2) through 10M (L3/DRAM).</p>
+            <p>Comparing ahead-of-time C++17/C11 tables against dependency-free <code>RawDog</code> machine-code emission (${warmSummaryHtml}) and LLVM MCJIT across all ${data.scalar_jit.tiers.length} CPU profiles and key scales from 31K (L1/L2) through 10M (L3/DRAM).</p>
           </div>
         </div>
 
@@ -967,7 +1364,7 @@
             <div class="phb-card-hdr">
               <div>
                 <h3 class="phb-card-title">Compile Time vs. Lookup Latency Pareto (Log-X)</h3>
-                <p class="phb-card-sub">Bottom-left is optimal. <code>RawDog</code> hits AOT-class lookup speed (<code>0.42\u20130.68 ns/key</code>) while compiling 24\u00d7\u2013154\u00d7 faster than LLVM and 4,000\u00d7+ faster than <code>cc</code>.</p>
+                <p class="phb-card-sub">Bottom-left is optimal. <code>RawDog</code> hits AOT-class lookup speed (<code>0.42\u20130.68 ns/key</code>) while compiling ${llvmRatioHtml} and 4,000\u00d7+ faster than <code>cc</code>.</p>
               </div>
             </div>
             ${renderScatterChart(paretoPts, {
@@ -988,7 +1385,7 @@
               </div>
               <select class="phb-select" data-scale-cpu aria-label="Select CPU platform">
                 ${scalePlatforms
-                  .map((p) => `<option value="${esc(p)}" ${p === state.scaleCpu ? "selected" : ""}>${esc(p)}</option>`)
+                  .map((p) => `<option value="${esc(p)}" ${p === state.scaleCpu ? "selected" : ""}>${esc(scaleLabelByKey[p] || p)}</option>`)
                   .join("")}
               </select>
             </div>
@@ -1021,54 +1418,78 @@
     // Tab 3: Vector / SIMD & HashKeys
     // ------------------------------------------------------------------------
     function renderSimd() {
-      const hkItems = data.simd_vector.hashkeys.map((r) => ({
-        label: `${r.cpu_model} (${r.best_isa})`,
-        hwId: r.hw_id,
-        value: r.best_gkeys_s,
-        valueLabel: `${fmtNum(r.best_gkeys_s, 2)} Gk/s`,
-        color: FAMILY_COLORS[r.family] || SERIES_COLORS[1],
-        tipTitle: `${r.cpu_model} \u00b7 ${r.best_isa}`,
-        tipRows: [
-          ["Peak HashKeys", `${fmtNum(r.best_gkeys_s, 2)} Gkeys/s (${fmtNum(r.best_ns, 4)} ns/key)`],
-          ["Winning Hash", r.best_hash],
-          ["Scalar Baseline", r.scalar_ns != null ? `${fmtNum(r.scalar_ns, 4)} ns/key` : "\u2014"],
-          ["SIMD Speedup", r.simd_speedup_x != null ? `${fmtNum(r.simd_speedup_x, 2)}x vs scalar` : "\u2014"],
-        ],
-      }));
+      const hkOsCounts = {};
+      data.simd_vector.hashkeys.forEach((r) => {
+        hkOsCounts[r.hw_id] = (hkOsCounts[r.hw_id] || 0) + 1;
+      });
+      const hkItems = data.simd_vector.hashkeys.map((r) => {
+        const dispName = hwDisplayName(hwCatalog, r.hw_id, r.cpu_model);
+        const suffix =
+          (hkOsCounts[r.hw_id] || 0) > 1
+            ? `${shortOs(r.os)} \u00b7 ${r.best_isa}`
+            : r.best_isa;
+        return {
+          label: formatBarAxisLabel(hwCatalog, r.hw_id, r.cpu_model, suffix, 35),
+          hwId: r.hw_id,
+          value: r.best_gkeys_s,
+          valueLabel: `${fmtNum(r.best_gkeys_s, 2)} Gk/s`,
+          color: FAMILY_COLORS[r.family] || SERIES_COLORS[1],
+          tipTitle: `${dispName} (${r.os} \u00b7 ${r.best_isa})`,
+          tipRows: [
+            ["Peak HashKeys", `${fmtNum(r.best_gkeys_s, 2)} Gkeys/s (${fmtNum(r.best_ns, 4)} ns/key)`],
+            ["Winning Hash", r.best_hash],
+            ["Scalar Baseline", r.scalar_ns != null ? `${fmtNum(r.scalar_ns, 4)} ns/key` : "\u2014"],
+            ["SIMD Speedup", r.simd_speedup_x != null ? `${fmtNum(r.simd_speedup_x, 2)}x vs scalar` : "\u2014"],
+          ],
+        };
+      });
 
-      const widthTop = data.simd_vector.width_scaling.slice(0, 8).map((r) => ({
-        label: r.cpu_model.replace(/AMD |Intel |NVIDIA |Apple |ARM /g, ""),
-        fullLabel: `${r.cpu_model} (${r.os})`,
-        hwId: r.hw_id,
-        subLabel: r.arch,
-        values: {
-          x1: r.rawdog_x1_ns,
-          x4: r.rawdog_x4_ns,
-          x8: r.rawdog_x8_ns,
-          x16: r.rawdog_x16_ns,
-        },
-        extraTip: [
-          ["AOT Native Scalar", r.aot_scalar_ns != null ? `${fmtNum(r.aot_scalar_ns, 3)} ns/key` : "\u2014"],
-        ],
-      }));
+      const widthTop = data.simd_vector.width_scaling.slice(0, 8).map((r) => {
+        const dispName = hwDisplayName(hwCatalog, r.hw_id, r.cpu_model);
+        return {
+          label: hwShortName(hwCatalog, r.hw_id, r.cpu_model),
+          fullLabel: `${dispName} (${r.os} \u00b7 ${fmtArch(r.arch)})`,
+          hwId: r.hw_id,
+          subLabel: `${shortOs(r.os)} \u00b7 ${fmtArch(r.arch, true)}`,
+          values: {
+            x1: r.rawdog_x1_ns,
+            x4: r.rawdog_x4_ns,
+            x8: r.rawdog_x8_ns,
+            x16: r.rawdog_x16_ns,
+          },
+          extraTip: [
+            ["AOT Native Scalar", r.aot_scalar_ns != null ? `${fmtNum(r.aot_scalar_ns, 3)} ns/key` : "\u2014"],
+          ],
+        };
+      });
 
       const hkCols = [
         {
           key: "cpu_model",
           label: "CPU / Platform",
-          render: (r) => hwNameCell(r.hw_id, r.cpu_model, `${r.os} \u00b7 ${r.best_isa}`),
+          render: (r) =>
+            hwNameCell(
+              r.hw_id,
+              hwDisplayName(hwCatalog, r.hw_id, r.cpu_model),
+              `${r.os} \u00b7 ${r.best_isa}`
+            ),
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
-        { key: "best_gkeys_s", label: "Peak Gk/s", num: true, heat: "higher", digits: 2 },
-        { key: "best_ns", label: "Best ns", num: true, heat: "lower", digits: 4 },
-        { key: "scalar_ns", label: "Scalar ns", num: true, heat: "lower", digits: 4 },
+        { key: "best_gkeys_s", label: "Peak (Gk/s)", num: true, heat: "higher", digits: 2 },
+        { key: "best_ns", label: "Best (ns)", num: true, heat: "lower", digits: 4 },
+        { key: "scalar_ns", label: "Scalar (ns)", num: true, heat: "lower", digits: 4 },
         { key: "simd_speedup_x", label: "SIMD Gain", num: true, heat: "higher", fmt: (v) => `${fmtNum(v, 2)}x` },
         ...CURATED_HASHES.map((h) => ({
           key: `hk_${h.key}`,
-          label: `${h.short}`,
+          label: `${h.short} (ns)`,
           num: true,
           heat: "lower",
           digits: 4,
+          tipTitle: `${h.key} (HashKeys SIMD)`,
+          tipRows: [
+            ["Role", h.desc],
+            ["Unit", "Pure vertex hashing latency in ns/key (lower is faster)"],
+          ],
           getValue: (r) => (r.per_hash_best_isa_ns || {})[h.key],
         })),
       ];
@@ -1077,14 +1498,43 @@
         {
           key: "cpu_model",
           label: "CPU / Platform",
-          render: (r) => hwNameCell(r.hw_id, r.cpu_model, `${r.os} \u00b7 ${r.arch}`),
+          render: (r) =>
+            hwNameCell(
+              r.hw_id,
+              hwDisplayName(hwCatalog, r.hw_id, r.cpu_model),
+              `${r.os} \u00b7 ${fmtArch(r.arch)}`
+            ),
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
-        { key: "aot_scalar_ns", label: "AOT Scalar", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_x1_ns", label: "RawDog x1", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_x4_ns", label: "RawDog x4 (NEON/128)", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_x8_ns", label: "RawDog x8 (AVX2)", num: true, heat: "lower", digits: 3 },
-        { key: "rawdog_x16_ns", label: "RawDog x16 (AVX-512)", num: true, heat: "lower", digits: 3 },
+        { key: "aot_scalar_ns", label: "AOT Scalar (ns)", num: true, heat: "lower", digits: 3 },
+        { key: "rawdog_x1_ns", label: "RawDog x1 (ns)", num: true, heat: "lower", digits: 3 },
+        {
+          key: "rawdog_x4_ns",
+          label: "RawDog x4 (ns)",
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: "RawDog SIMD 4-Lane Batch",
+          tipRows: [["ISA", "128-bit NEON (ARM64) or 128-bit AVX (x86-64)"]],
+        },
+        {
+          key: "rawdog_x8_ns",
+          label: "RawDog x8 (ns)",
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: "RawDog SIMD 8-Lane Batch",
+          tipRows: [["ISA", "256-bit AVX2 (x86-64) or unrolled 2\u00d7128-bit NEON (ARM64)"]],
+        },
+        {
+          key: "rawdog_x16_ns",
+          label: "RawDog x16 (ns)",
+          num: true,
+          heat: "lower",
+          digits: 3,
+          tipTitle: "RawDog SIMD 16-Lane Batch",
+          tipRows: [["ISA", "512-bit AVX-512 / 2\u00d7AVX2 (x86-64) or 4\u00d7128-bit NEON (ARM64)"]],
+        },
       ];
 
       return `
@@ -1100,15 +1550,15 @@
             <div class="phb-card-hdr">
               <div>
                 <h3 class="phb-card-title">Peak Vector <code>HashKeys</code> Throughput (Gkeys/s)</h3>
-                <p class="phb-card-sub">Pure SIMD hashing pipeline without table gathers (higher is better).</p>
+                <p class="phb-card-sub">Pure SIMD hashing pipeline without table gathers (higher is better). Hover any CPU label or bar for hardware profile.</p>
               </div>
             </div>
             ${renderHorizontalBarChart(hkItems, {
-              width: 820,
+              width: 860,
               xLabel: "Throughput (Gkeys/s, higher is better)",
               digits: 1,
               rowH: 22,
-              padL: 220,
+              padL: 245,
             })}
           </div>
 
@@ -1116,7 +1566,7 @@
             <div class="phb-card-hdr">
               <div>
                 <h3 class="phb-card-title"><code>RawDog_SIMD</code> Lookup Latency by Vector Width (Top 8 CPUs)</h3>
-                <p class="phb-card-sub">End-to-end table lookup (<code>ns/key</code>, lower is better). Notice why wide AVX-512 gathers can trail AVX2/NEON on specific uArches.</p>
+                <p class="phb-card-sub">End-to-end table lookup (<code>ns/key</code>, lower is better). Hover any x-axis CPU label or bar for specs &amp; click to open its Hardware card.</p>
               </div>
             </div>
             ${renderGroupedBarChart(
@@ -1124,10 +1574,10 @@
               [
                 { key: "x1", label: "RawDog x1 (Scalar)", color: SERIES_COLORS[6] },
                 { key: "x4", label: "RawDog x4 (128-bit/NEON)", color: SERIES_COLORS[2] },
-                { key: "x8", label: "RawDog x8 (AVX2)", color: SERIES_COLORS[1] },
-                { key: "x16", label: "RawDog x16 (AVX-512)", color: SERIES_COLORS[0] },
+                { key: "x8", label: "RawDog x8 (AVX2/2\u00d7NEON)", color: SERIES_COLORS[1] },
+                { key: "x16", label: "RawDog x16 (AVX-512/4\u00d7NEON)", color: SERIES_COLORS[0] },
               ],
-              { yLabel: "Latency (ns/key, lower is better)", unit: "ns/key", digits: 3, height: 340 }
+              { width: 900, yLabel: "Latency (ns/key, lower is better)", unit: "ns/key", digits: 3, height: 340 }
             )}
           </div>
         </div>
@@ -1145,7 +1595,7 @@
         <div class="phb-card">
           <div class="phb-card-hdr">
             <div>
-              <h3 class="phb-card-title">Full 20-Platform SIMD Lookup Width Table (ns/key)</h3>
+              <h3 class="phb-card-title">Full ${data.simd_vector.width_scaling.length}-Platform SIMD Lookup Width Table (ns/key)</h3>
               <p class="phb-card-sub">Comparing AOT Native scalar against RawDog emitted scalar, x4, x8, and x16 vector paths.</p>
             </div>
           </div>
@@ -1162,43 +1612,52 @@
         (r) => r.keys === state.solvingKeys
       );
       const cpus = Array.from(new Set(cpRows.map((r) => r.cpu)));
-      const cpSeries = cpus.map((cpu, idx) => ({
-        label: cpu,
-        color: SERIES_COLORS[idx % SERIES_COLORS.length],
-        points: cpRows
-          .filter((r) => r.cpu === cpu)
-          .map((r) => ({
-            x: r.threads,
-            y: state.solvingMetric === "mkeys_per_s" ? r.mkeys_per_s : r.speedup_vs_1t_x,
-            extraTip: [
-              ["Solve Time", `${fmtNum(r.solve_ms, 1)} ms`],
-              ["Shards", String(r.shards)],
-              ["Speedup vs 1T", `${fmtNum(r.speedup_vs_1t_x, 2)}x`],
-            ],
-          })),
-      }));
+      const cpSeries = cpus.map((cpu, idx) => {
+        const cpuHwId = resolveSotaHwId(cpu, hwCatalog);
+        return {
+          label: cpu,
+          hwId: cpuHwId,
+          color: SERIES_COLORS[idx % SERIES_COLORS.length],
+          points: cpRows
+            .filter((r) => r.cpu === cpu)
+            .map((r) => ({
+              x: r.threads,
+              y: state.solvingMetric === "mkeys_per_s" ? r.mkeys_per_s : r.speedup_vs_1t_x,
+              hwId: cpuHwId,
+              extraTip: [
+                ["Solve Time", `${fmtNum(r.solve_ms, 1)} ms`],
+                ["Shards", String(r.shards)],
+                ["Speedup vs 1T", `${fmtNum(r.speedup_vs_1t_x, 2)}x`],
+              ],
+            })),
+        };
+      });
 
       const b300 = data.solving.b300_multigpu_chm02 || [];
       const b300Series = [
         {
           label: "Warm Search (s)",
+          hwId: "nvidia-b300",
           color: SERIES_COLORS[1],
           points: b300.map((r) => ({
             x: r.gpus,
             y: r.warm_search_s,
+            hwId: "nvidia-b300",
             extraTip: [["Warm Speedup", `${fmtNum(r.warm_speedup_x, 2)}x`]],
           })),
         },
         {
           label: "Warm Creation (s)",
+          hwId: "nvidia-b300",
           color: SERIES_COLORS[0],
-          points: b300.map((r) => ({ x: r.gpus, y: r.warm_creation_s })),
+          points: b300.map((r) => ({ x: r.gpus, y: r.warm_creation_s, hwId: "nvidia-b300" })),
         },
         {
           label: "Cold Wall Time (s, includes host init)",
+          hwId: "nvidia-b300",
           color: SERIES_COLORS[4],
           dashed: true,
-          points: b300.map((r) => ({ x: r.gpus, y: r.cold_wall_s })),
+          points: b300.map((r) => ({ x: r.gpus, y: r.cold_wall_s, hwId: "nvidia-b300" })),
         },
       ];
 
@@ -1350,7 +1809,7 @@
         value: Number(r[state.gpuFleetMetric]),
         valueLabel: `${fmtNum(r[state.gpuFleetMetric], state.gpuFleetMetric === "build_mkeys_s" ? 0 : 1)} ${fleetUnit}`,
         color: i < 2 ? "var(--phb-series-2)" : "var(--phb-series-1)",
-        tipTitle: `NVIDIA ${r.gpu} (${fmtKeys(r.n_keys)} 64-bit keys)`,
+        tipTitle: `${hwDisplayName(hwCatalog, r.hw_id, `NVIDIA ${r.gpu}`)} (${fmtKeys(r.n_keys)} 64-bit keys)`,
         tipRows: [
           ["Peak Construction", r.build_mkeys_s != null ? `${fmtNum(r.build_mkeys_s, 1)} Mkeys/s` : "\u2014"],
           ["Resident Lookup", r.probe_gprobes_s != null ? `${fmtNum(r.probe_gprobes_s, 2)} Gprobes/s` : "\u2014"],
@@ -1378,6 +1837,7 @@
         return {
           x: p.footprint_mb,
           y: p.gprobes_s,
+          hwId: "nvidia-gb300",
           series: p.series,
           color: gbSeriesColors[p.series] || SERIES_COLORS[0],
           highlight: p.series.startsWith("Pilot"),
@@ -1385,7 +1845,7 @@
           annotateDx: off.dx,
           annotateDy: off.dy,
           annotateAnchor: off.anchor,
-          tipTitle: `${p.series} \u00b7 ${p.label}`,
+          tipTitle: `GB300 \u00b7 ${p.series} (${p.label})`,
           tipRows: [
             ["Logical Footprint", `${fmtNum(p.footprint_mb, 1)} MB`],
             ["Join Throughput", `${fmtNum(p.gprobes_s, 2)} Gprobes/s`],
@@ -1395,9 +1855,10 @@
 
       const kstarSeries = (data.gpu.rtx5080_kstar_curves || []).map((c, idx) => ({
         label: c.series,
+        hwId: "nvidia-rtx-5080",
         color: idx === 0 ? "var(--phb-series-2)" : idx === 1 ? "var(--phb-series-4)" : SERIES_COLORS[(idx + 1) % SERIES_COLORS.length],
         dashed: idx > 0,
-        points: c.points.map((pt) => ({ x: pt.k, y: pt.ms })),
+        points: c.points.map((pt) => ({ x: pt.k, y: pt.ms, hwId: "nvidia-rtx-5080" })),
       }));
 
       const chkColors = {
@@ -1411,9 +1872,10 @@
         .map((p) => ({
           x: p.setup_ms,
           y: p.gprobes_s,
+          hwId: "nvidia-rtx-5080",
           color: chkColors[p.system] || SERIES_COLORS[0],
           highlight: p.system === "Pilot device_view",
-          tipTitle: `${p.system} (${p.variant})`,
+          tipTitle: `RTX 5080 \u00b7 ${p.system} (${p.variant})`,
           tipRows: [
             ["Setup / Prep", `${fmtNum(p.setup_ms, 2)} ms`],
             ["Checked Probe Rate", `${fmtNum(p.gprobes_s, 2)} Gprobes/s`],
@@ -1424,7 +1886,12 @@
         {
           key: "gpu",
           label: "NVIDIA GPU",
-          render: (r) => hwNameCell(r.hw_id, r.gpu, (hwCatalog[r.hw_id] || {}).architecture || ""),
+          render: (r) =>
+            hwNameCell(
+              r.hw_id,
+              hwDisplayName(hwCatalog, r.hw_id, r.gpu),
+              (hwCatalog[r.hw_id] || {}).architecture || ""
+            ),
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
         {
@@ -1434,12 +1901,30 @@
           render: (r) => `<span title="${esc(r.msrp_scope || "")}">${esc(r.msrp_label || fmtUsd(r.msrp_usd))}</span>`,
         },
         { key: "n_keys", label: "Keys", num: true, fmt: fmtKeys },
-        { key: "build_mkeys_s", label: "Build Mk/s", num: true, heat: "higher", digits: 1 },
-        { key: "probe_gprobes_s", label: "Lookup Gp/s", num: true, heat: "higher", digits: 2 },
+        {
+          key: "build_mkeys_s",
+          label: "Build (Mk/s)",
+          num: true,
+          heat: "higher",
+          digits: 1,
+          tipTitle: "Device CompactPilot Construction",
+          tipRows: [["Unit", "Million 64-bit keys/sec built on GPU (higher is faster)"]],
+        },
+        {
+          key: "probe_gprobes_s",
+          label: "Lookup (Gp/s)",
+          num: true,
+          heat: "higher",
+          digits: 2,
+          tipTitle: "Resident GPU Lookup Throughput",
+          tipRows: [["Unit", "Billion probes/sec in resident device table (higher is faster)"]],
+        },
       ];
 
       const drvGroups = (data.gpu.driver_latency || []).map((d) => ({
         label: d.device,
+        fullLabel: d.device,
+        hwId: resolveSotaHwId(d.device, hwCatalog, "gpu"),
         values: { cold: d.cold_ptx_ms, repeat: d.repeat_ptx_ms, cubin: d.cubin_ms },
       }));
 
@@ -1447,7 +1932,7 @@
         <div class="phb-section-intro">
           <div>
             <h2>CUDA GPU Construction, Shared-Memory Probes &amp; <code>cuco::static_map</code> Crossovers</h2>
-            <p>Device-native <code>CompactPilot</code> (~2.68 bpk) across 8 NVIDIA GPU generations (Volta V100 through Blackwell B300/GB300), hitting <strong>1,016 Mkeys/s</strong> build and <strong>219.8 Gprobes/s</strong> resident lookup, alongside candid break-even <code>K*</code> curves against <code>cuco::static_map</code>.</p>
+            <p>Device-native <code>CompactPilot</code> (~2.68 bpk) across ${data.meta.gpu_count} NVIDIA GPUs (Volta V100 through consumer &amp; datacenter Blackwell), hitting <strong>1,016 Mkeys/s</strong> build and <strong>219.8 Gprobes/s</strong> resident lookup, alongside candid break-even <code>K*</code> curves against <code>cuco::static_map</code>.</p>
           </div>
           <button type="button" class="phb-pill-badge" data-jump-tab="hardware">Inspect GPU Specs &amp; MSRP \u2192</button>
         </div>
@@ -1456,8 +1941,8 @@
           <div class="phb-card">
             <div class="phb-card-hdr">
               <div>
-                <h3 class="phb-card-title">8-GPU <code>PilotMphfCuda</code> Fleet</h3>
-                <p class="phb-card-sub">Zero-copy device-input 64-bit construction &amp; resident lookup throughput. Hover bars for GPU specs &amp; notes.</p>
+                <h3 class="phb-card-title">${data.meta.gpu_count}-GPU <code>PilotMphfCuda</code> Fleet</h3>
+                <p class="phb-card-sub">Zero-copy device-input 64-bit construction &amp; resident lookup throughput. Hover GPU labels or bars for specs &amp; notes.</p>
               </div>
               <div class="phb-controls" style="margin-bottom:0">
                 <div class="phb-pill-group">
@@ -1475,11 +1960,11 @@
               </div>
             </div>
             ${renderHorizontalBarChart(fleetItems, {
-              width: 780,
+              width: 820,
               xLabel: `${state.gpuFleetMetric === "build_mkeys_s" ? "Construction Throughput" : "Resident Probe Rate"} (${fleetUnit}, higher is better)`,
               digits: 0,
-              padL: 135,
-              rowH: 26,
+              padL: 150,
+              rowH: 24,
             })}
           </div>
 
@@ -1541,7 +2026,7 @@
             <div class="phb-card-hdr">
               <div>
                 <h3 class="phb-card-title">GPU Fleet Table (All Key Sizes)</h3>
-                <p class="phb-card-sub">Sortable heat-mapped measurements across 8 NVIDIA GPUs. Hover any GPU name for full specs &amp; narrative.</p>
+                <p class="phb-card-sub">Sortable heat-mapped measurements across ${data.meta.gpu_count} NVIDIA GPUs. Hover any GPU name for full specs &amp; narrative.</p>
               </div>
             </div>
             ${renderSortableTable("gpu_fleet", data.gpu.pilot_fleet, gpuCols, state.sorts)}
@@ -1580,21 +2065,40 @@
       const machines = cat.machines || [];
       const machineObj = machines.find((m) => m.id === state.sotaMachine);
       const rows = machineObj
-        ? catRows.filter((r) => r.hardware === machineObj.label || r.hardware === machineObj.full_label)
+        ? catRows.filter(
+            (r) =>
+              (r.machine_id && r.machine_id === machineObj.id) ||
+              r.hardware === machineObj.label ||
+              r.hardware === machineObj.full_label ||
+              r.hardware === machineObj.short
+          )
         : catRows;
 
+      const sotaPreferKind = cat.id.includes("gpu") ? "gpu" : "cpu";
       const speedCol = cat.columns.find((c) => c.key === "batch_ns") || cat.columns.find((c) => c.key === "build_mkeys_s");
       const scatterPts = rows
         .filter((r) => r.bpk != null && speedCol && r[speedCol.key] != null)
         .map((r) => {
-          const cleanName = r.system_html.replace(/<[^>]+>/g, "");
+          const cleanName = stripHtml(r.system_html);
+          const isCombinedB300 = cat.id === "gpu_50m_and_probe" && r.machine_id === "b300";
+          const sotaHwId = isCombinedB300
+            ? speedCol.key === "batch_ns"
+              ? "nvidia-gb300"
+              : "nvidia-b300"
+            : resolveSotaHwId(r.hardware, hwCatalog, sotaPreferKind);
+          const hwDisp = isCombinedB300
+            ? speedCol.key === "batch_ns"
+              ? "GB300"
+              : "B300"
+            : r.hardware;
           return {
             x: Number(r.bpk),
             y: Number(r[speedCol.key]),
+            hwId: sotaHwId,
             color: r.is_perfecthash ? "var(--phb-series-2)" : "var(--phb-series-4)",
             highlight: Boolean(r.is_perfecthash),
-            annotate: r.is_perfecthash ? `${cleanName.replace("PerfectHash ", "")} (${r.hardware})` : "",
-            tipTitle: `${cleanName} \u00b7 ${r.hardware}`,
+            annotate: r.is_perfecthash ? `${cleanName.replace("PerfectHash ", "")} (${hwDisp})` : "",
+            tipTitle: `${cleanName} \u00b7 ${isCombinedB300 ? "B300 (build) / GB300 (join probe)" : r.hardware}`,
             tipRows: [
               ["Space", `${fmtNum(r.bpk, 2)} bits/key`],
               [speedCol.label, `${fmtNum(r[speedCol.key], speedCol.decimals || 2)} ${speedCol.unit}`],
@@ -1608,11 +2112,21 @@
         {
           key: "system_html",
           label: "System",
-          getValue: (r) => r.system_html.replace(/<[^>]+>/g, ""),
+          getValue: (r) => stripHtml(r.system_html),
           render: (r) =>
             `${r.system_html}${r.is_perfecthash ? ' <span class="phb-tag phb-tag-arch">PerfectHash</span>' : ""}`,
         },
-        { key: "hardware", label: "Hardware" },
+        {
+          key: "hardware",
+          label: "Hardware",
+          render: (r) => {
+            if (cat.id === "gpu_50m_and_probe" && r.machine_id === "b300" && hwCatalog["nvidia-b300"] && hwCatalog["nvidia-gb300"]) {
+              return `${hwNameCell("nvidia-b300", "B300 (build)", "")} <span style="color:var(--phb-muted)">/</span> ${hwNameCell("nvidia-gb300", "GB300 (probe)", "")}`;
+            }
+            const sotaHwId = resolveSotaHwId(r.hardware, hwCatalog, sotaPreferKind);
+            return sotaHwId ? hwNameCell(sotaHwId, r.hardware, "") : esc(r.hardware);
+          },
+        },
         ...(cat.columns || []).map((c) => ({
           key: c.key,
           label: `${c.label} (${c.unit})`,
@@ -1814,7 +2328,7 @@
       const cpus = hwList.filter((h) => h.kind === "cpu");
       const gpus = hwList.filter((h) => h.kind === "gpu");
 
-      // Chart 1: CPU 31K Lookup Latency vs Release Year (2016 -> 2025)
+      // Chart 1: CPU 31K Lookup Latency vs Release Year (2016 -> 2026)
       const yearPts = cpus
         .filter((h) => h.release_year && h.best_ns)
         .map((h) => ({
@@ -1824,11 +2338,19 @@
           color: FAMILY_COLORS[h.family] || SERIES_COLORS[0],
           highlight: h.best_ns < 0.55 || h.release_year <= 2016,
           annotate:
-            ["amd-epyc-9575f", "intel-core-i9-14900k", "apple-m1", "arm-cortex-x925-gb10", "intel-xeon-e5-2698-v4", "arm-cortex-a78ae-orin"].includes(h.id)
+            [
+              "amd-epyc-9575f",
+              "intel-core-i9-14900k",
+              "apple-m1",
+              "arm-cortex-x925-n1x",
+              "arm-cortex-x925-gb10",
+              "intel-xeon-e5-2698-v4",
+              "arm-cortex-a78ae-orin",
+            ].includes(h.id)
               ? h.short_name
               : "",
-          annotateDx: ["intel-core-i9-14900k", "arm-cortex-x925-gb10"].includes(h.id) ? -8 : 8,
-          annotateDy: h.id === "amd-epyc-9575f" ? -9 : h.id === "arm-cortex-x925-gb10" ? -8 : 3,
+          annotateDx: ["intel-core-i9-14900k", "arm-cortex-x925-gb10"].includes(h.id) ? -9 : 9,
+          annotateDy: h.id === "amd-epyc-9575f" ? -9 : h.id === "arm-cortex-x925-gb10" ? -8 : 3.5,
           annotateAnchor: ["intel-core-i9-14900k", "arm-cortex-x925-gb10"].includes(h.id) ? "end" : "start",
           tipTitle: h.name,
           tipRows: [["Best 31K Lookup", `${fmtNum(h.best_ns, 3)} ns/key (${fmtNum(h.best_gkeys_s, 2)} Gkeys/s)`]],
@@ -1842,9 +2364,17 @@
           y: h.best_gkeys_s,
           hwId: h.id,
           color: FAMILY_COLORS[h.family] || SERIES_COLORS[0],
-          highlight: ["apple-m1", "intel-core-i9-14900k", "amd-epyc-9575f", "arm-cortex-a76-rpi5"].includes(h.id),
+          highlight: ["apple-m1", "intel-core-i9-14900k", "amd-epyc-9575f", "arm-cortex-a76-rpi5", "arm-cortex-x925-n1x"].includes(h.id),
           annotate:
-            ["apple-m1", "intel-core-i9-14900k", "amd-epyc-9575f", "arm-cortex-a76-rpi5", "arm-cortex-x925-gb10", "intel-xeon-6980p"].includes(h.id)
+            [
+              "apple-m1",
+              "intel-core-i9-14900k",
+              "amd-epyc-9575f",
+              "arm-cortex-a76-rpi5",
+              "arm-cortex-x925-n1x",
+              "arm-cortex-x925-gb10",
+              "intel-xeon-6980p",
+            ].includes(h.id)
               ? h.short_name
               : "",
           annotateDy: h.id === "apple-m1" ? 13 : -7,
@@ -1889,14 +2419,14 @@
           <div class="phb-card">
             <div class="phb-card-hdr">
               <div>
-                <h3 class="phb-card-title">10-Year CPU Lookup Progression (2016 \u2192 2025)</h3>
-                <p class="phb-card-sub">Best single-thread 31K lookup latency (<code>ns/key</code>, lower is faster) by launch year. Hover any dot for full CPU profile &amp; narrative.</p>
+                <h3 class="phb-card-title">10-Year CPU Lookup Progression (2016 \u2192 2026)</h3>
+                <p class="phb-card-sub">Best single-thread 31K lookup latency (<code>ns/key</code>, lower is faster) by launch year. Hover any dot or label for full CPU profile &amp; narrative.</p>
               </div>
             </div>
             ${renderScatterChart(yearPts, {
-              minX: 2015.5,
-              maxX: 2025.8,
-              xTickValues: [2016, 2018, 2020, 2022, 2024, 2025],
+              minX: 2015.4,
+              maxX: 2026.8,
+              xTickValues: [2016, 2018, 2020, 2022, 2024, 2026],
               xFmt: (v) => String(Math.round(v)),
               xLabel: "Release Year",
               yLabel: "Best 31K Lookup (ns/key, lower is better)",
