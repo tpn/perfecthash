@@ -68,14 +68,13 @@ protected:
 
         ASSERT_EQ(S_OK, PerfectHashBootstrap(&Factory, &PrintError,
                                              &PrintMessage, &Module));
-        ASSERT_EQ(S_OK, Factory->Vtbl->CreateInstance(
-            Factory, nullptr,
 #ifdef PH_WINDOWS
-            IID_PERFECT_HASH_ALLOCATOR,
+        const auto &Id = IID_PERFECT_HASH_ALLOCATOR;
 #else
-            &IID_PERFECT_HASH_ALLOCATOR,
+        const auto Id = &IID_PERFECT_HASH_ALLOCATOR;
 #endif
-            reinterpret_cast<void **>(&Allocator)));
+        ASSERT_EQ(S_OK, Factory->Vtbl->CreateInstance(
+            Factory, nullptr, Id, reinterpret_cast<void **>(&Allocator)));
         Vtbl = Allocator->Vtbl;
     }
 

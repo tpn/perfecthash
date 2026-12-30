@@ -25,7 +25,7 @@ Abstract:
 #endif
 
 EXTERN_C_BEGIN
-#include "stdafx.h"
+#include "PerfectHash/stdafx.h"
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 extern HRESULT PerfectHashDllCanUnloadNow(VOID);
 EXTERN_C_END

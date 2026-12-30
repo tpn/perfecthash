@@ -156,8 +156,11 @@ ReadTracerName(
     CHAR Buffer[MAX_PATH];
 
     *DebuggerType = DebuggerTypeNone;
-    if (!Stream || !fgets(Buffer, sizeof(Buffer), Stream)) {
+    if (!Stream) {
         return PH_E_SYSTEM_CALL_FAILED;
+    }
+    if (!fgets(Buffer, sizeof(Buffer), Stream)) {
+        return ferror(Stream) ? PH_E_SYSTEM_CALL_FAILED : S_FALSE;
     }
 
     //

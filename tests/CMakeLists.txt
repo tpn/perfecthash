@@ -183,9 +183,8 @@ target_link_libraries(perfecthash_native_safety_tests PRIVATE
 if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     target_sources(perfecthash_native_safety_tests PRIVATE
         NativeCompatSafety.cpp NativeTableSafety.cpp)
-    set_source_files_properties(NativeCompatSafety.cpp NativeTableSafety.cpp PROPERTIES
-        COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD
-        INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    set_source_files_properties(NativeCompatSafety.cpp NativeTableSafety.cpp
+        PROPERTIES COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD)
 endif()
 add_test(NAME perfecthash.native.safety COMMAND perfecthash_native_safety_tests)
 set_tests_properties(perfecthash.native.safety PROPERTIES LABELS fast)

@@ -556,6 +556,7 @@ SystemTimeToFileTime(
     struct tm Utc = { 0 };
     struct timeval Timeval;
     ULONGLONG Seconds;
+    INT Year;
 
     if (!SystemTime || !FileTime || SystemTime->wYear < 1601 ||
         SystemTime->wMilliseconds >= 1000) {
@@ -563,7 +564,18 @@ SystemTimeToFileTime(
         return FALSE;
     }
 
-    Utc.tm_year = SystemTime->wYear - 1900;
+    //
+    // Some timegm implementations reject years before 1900. Move
+    // pre-epoch dates forward one Gregorian cycle, which also avoids
+    // confusing 1969-12-31 23:59:59 with the error return of -1.
+    //
+
+    Year = SystemTime->wYear;
+    if (Year < 1970) {
+        Year += 400;
+    }
+
+    Utc.tm_year = Year - 1900;
     Utc.tm_mon = SystemTime->wMonth - 1;
     Utc.tm_mday = SystemTime->wDay;
     Utc.tm_hour = SystemTime->wHour;
@@ -575,18 +587,24 @@ SystemTimeToFileTime(
     // year) and counts that would set the high bit of the FILETIME.
     //
 
-    errno = 0;
     Timeval.tv_sec = timegm(&Utc);
-    Timeval.tv_usec = SystemTime->wMilliseconds * 1000;
-    Seconds = Timeval.tv_sec + SECONDS_IN_DAYS_BETWEEN_EPOCHS;
-    if ((Timeval.tv_sec == (time_t)-1 && errno != 0) ||
-        Utc.tm_year != SystemTime->wYear - 1900 ||
+    if (Timeval.tv_sec == (time_t)-1 ||
+        Utc.tm_year != Year - 1900 ||
         Utc.tm_mon != SystemTime->wMonth - 1 ||
         Utc.tm_mday != SystemTime->wDay ||
         Utc.tm_hour != SystemTime->wHour ||
         Utc.tm_min != SystemTime->wMinute ||
-        Utc.tm_sec != SystemTime->wSecond ||
-        Seconds > (INT64_MAX - Timeval.tv_usec * 10ULL) /
+        Utc.tm_sec != SystemTime->wSecond) {
+        SetLastError(E_INVALIDARG);
+        return FALSE;
+    }
+
+    if (SystemTime->wYear < 1970) {
+        Timeval.tv_sec -= 146097LL * 86400;
+    }
+    Timeval.tv_usec = SystemTime->wMilliseconds * 1000;
+    Seconds = Timeval.tv_sec + SECONDS_IN_DAYS_BETWEEN_EPOCHS;
+    if (Seconds > (INT64_MAX - Timeval.tv_usec * 10ULL) /
                   FILETIME_TICKS_PER_SECOND) {
         SetLastError(E_INVALIDARG);
         return FALSE;

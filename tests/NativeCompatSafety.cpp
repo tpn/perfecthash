@@ -23,7 +23,7 @@ Abstract:
 #endif
 
 EXTERN_C_BEGIN
-#include "stdafx.h"
+#include "PerfectHash/stdafx.h"
 
 VOID
 ConvertStructTimevalToFileTime(
@@ -56,7 +56,7 @@ TEST(NativeCompatSafety, TracerLookupHandlesNullAndEof)
     EXPECT_EQ(DebuggerTypeNone, Type);
     ASSERT_NE(nullptr, Stream);
     Type = DebuggerTypeGdb;
-    EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED, ReadTracerName(Stream.get(), &Type));
+    EXPECT_EQ(S_FALSE, ReadTracerName(Stream.get(), &Type));
     EXPECT_EQ(DebuggerTypeNone, Type);
 
     rewind(Stream.get());
