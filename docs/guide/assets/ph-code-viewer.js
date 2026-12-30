@@ -57,7 +57,7 @@
   ]);
 
   const SAL_RE =
-    /^_(?:In|Out|Inout|Ret|Deref|Field|Struct_size_bytes|Use_decl_annotations|Must_inspect_result|Success|No_competing_thread)(?:_[A-Za-z0-9_]+)*_$/;
+    /^_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|Enum_is_bitflag|Field|Frees_ptr|Guarded_by|In|Inout|Interlocked_operand|Must_inspect_result|No_competing_thread|Null|NullNull_terminated|Out|Outptr|Post|Pre|Printf_format_string|Readable_elements|Releases|Requires|Reserved|Ret|Return_type_success|Struct_size_bytes|Success|Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_$/;
 
   const PY_KEYWORDS = new Set([
     "False", "None", "True", "and", "as", "assert", "async", "await", "break",
@@ -2245,24 +2245,40 @@
         l2 = Number(lp[1] || lp[0]) || l1;
       }
       const bootSeq = state.openReqSeq;
+      const rawInitTarget = {
+        blobId: initBlob,
+        path: initCode,
+        rev: initRev,
+        startLine: l1,
+        endLine: l2,
+        symbol: initSym,
+      };
+      const deliverInitialTarget = (target) => {
+        if (isPortraitMobile()) {
+          showPortraitToast(target);
+        } else {
+          openTarget(target, { pushHistory: true });
+        }
+      };
       const resolveViaManifest = () => {
         loadManifest().then((mf) => {
-          if (!mf || bootSeq !== state.openReqSeq) return;
+          if (bootSeq !== state.openReqSeq) return;
+          if (!mf) {
+            if (isPortraitMobile()) showPortraitToast(rawInitTarget);
+            return;
+          }
           const files = mf.files || [];
           if (initBlob) {
             const byBlob = files.find((it) => it.blob_id === initBlob);
             if (byBlob) {
-              openTarget(
-                {
-                  blobId: byBlob.blob_id,
-                  path: byBlob.path,
-                  rev: byBlob.rev,
-                  startLine: l1,
-                  endLine: l2,
-                  symbol: initSym,
-                },
-                { pushHistory: true }
-              );
+              deliverInitialTarget({
+                blobId: byBlob.blob_id,
+                path: byBlob.path,
+                rev: byBlob.rev,
+                startLine: l1,
+                endLine: l2,
+                symbol: initSym,
+              });
               return;
             }
           }
@@ -2274,17 +2290,14 @@
                 )) ||
               files.find((it) => it.path === initCode);
             if (f) {
-              openTarget(
-                {
-                  blobId: f.blob_id,
-                  path: f.path,
-                  rev: f.rev,
-                  startLine: l1,
-                  endLine: l2,
-                  symbol: initSym,
-                },
-                { pushHistory: true }
-              );
+              deliverInitialTarget({
+                blobId: f.blob_id,
+                path: f.path,
+                rev: f.rev,
+                startLine: l1,
+                endLine: l2,
+                symbol: initSym,
+              });
               return;
             }
           }
@@ -2296,32 +2309,22 @@
           if (initSym && symMap && symMap[initSym]) {
             const s = symMap[initSym];
             const samePath = !initCode || s.path === initCode;
-            openTarget(
-              {
-                blobId: s.blob,
-                path: s.path,
-                rev: s.rev || initRev,
-                startLine: (samePath && l1) || s.line,
-                endLine: (samePath && l2) || s.end,
-                symbol: initSym,
-              },
-              { pushHistory: true }
-            );
+            deliverInitialTarget({
+              blobId: s.blob,
+              path: s.path,
+              rev: s.rev || initRev,
+              startLine: (samePath && l1) || s.line,
+              endLine: (samePath && l2) || s.end,
+              symbol: initSym,
+            });
+            return;
+          }
+          if (isPortraitMobile()) {
+            showPortraitToast(rawInitTarget);
           }
         });
       };
-      if (isPortraitMobile()) {
-        showPortraitToast({
-          blobId: initBlob,
-          path: initCode,
-          rev: initRev,
-          startLine: l1,
-          endLine: l2,
-          symbol: initSym,
-        });
-      } else {
-        resolveViaManifest();
-      }
+      resolveViaManifest();
     }
 
     syncFabVisibility();

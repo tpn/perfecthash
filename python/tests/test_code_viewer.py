@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from perfecthash._repo import resolve_repo_root
 from perfecthash.docs.code_viewer import (
     GITHUB_REPO_URL,
     RepoCodeIndex,
+    SymbolRecord,
     annotate_page_html,
 )
 
@@ -404,17 +407,23 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
         assert sym.is_definition is True
         assert sym.is_stub is False
 
+    def _span_text(sym_rec: SymbolRecord) -> str:
+        lines = (ROOT / sym_rec.path).read_text(encoding="utf-8").splitlines()
+        return "\n".join(lines[sym_rec.line - 1 : sym_rec.end_line])
+
     # 2. Same-file `#ifdef PH_ONLINE_ONLY` / `#else` stubs must lose to the real
     #    body and must never merge across unrelated functions in between.
     keys_load = index.resolve_symbol("PerfectHashKeysLoad", default_affinity)
     assert keys_load is not None
     assert keys_load.path == "src/PerfectHash/PerfectHashKeysLoad.c"
-    assert keys_load.line >= 250 and keys_load.is_stub is False
+    assert keys_load.is_stub is False
+    assert "PH_E_NOT_IMPLEMENTED" not in _span_text(keys_load)
 
     table_load = index.resolve_symbol("PerfectHashTableLoad", default_affinity)
     assert table_load is not None
     assert table_load.path == "src/PerfectHash/PerfectHashTableLoad.c"
-    assert table_load.line >= 100 and table_load.is_stub is False
+    assert table_load.is_stub is False
+    assert "PH_E_NOT_IMPLEMENTED" not in _span_text(table_load)
 
     stop_hook = index.resolve_symbol(
         "PhTelemetryStopWinLiveHookCapture",
@@ -422,35 +431,47 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
     )
     assert stop_hook is not None
     assert stop_hook.path == "src/PhTelemetry/WinInject.c"
-    assert (stop_hook.end_line - stop_hook.line) < 40
+    assert stop_hook.is_stub is False
+    stop_hook_body = _span_text(stop_hook)
+    assert "PH_TELEMETRY_NOT_IMPLEMENTED" not in stop_hook_body
+    assert "PhTelemetryPollWinLiveHookCapture" not in stop_hook_body
 
     # 3. Full internal struct definitions (`_Struct_size_bytes_` and leading-`_`
-    #    tags) must win over 3-line COM `Vtbl` or Rust `_private` opaque wrappers.
+    #    tags) must win over 3-line COM `Vtbl` (or `Vtbl` + `Lock`) and Rust
+    #    `_private` opaque wrappers.
     expected_structs = {
-        "PERFECT_HASH_CONTEXT": ("src/PerfectHash/PerfectHashContext.h", 50),
-        "PERFECT_HASH_KEYS": ("src/PerfectHash/PerfectHashKeys.h", 30),
-        "GRAPH": ("src/PerfectHash/Graph.h", 100),
-        "TABLE_INFO_ON_DISK": ("src/PerfectHash/PerfectHashPrivate.h", 50),
-        "PH_ONLINE_JIT_TABLE": ("src/PerfectHash/PerfectHashOnlineJitPrivate.h", 10),
-        "PH_DICT": ("src/PhDict/PhDictInternal.h", 10),
+        "PERFECT_HASH_CONTEXT": "src/PerfectHash/PerfectHashContext.h",
+        "PERFECT_HASH_KEYS": "src/PerfectHash/PerfectHashKeys.h",
+        "PERFECT_HASH_PATH": "src/PerfectHash/PerfectHashPath.h",
+        "PERFECT_HASH_DIRECTORY": "src/PerfectHash/PerfectHashDirectory.h",
+        "GRAPH": "src/PerfectHash/Graph.h",
+        "TABLE_INFO_ON_DISK": "src/PerfectHash/PerfectHashPrivate.h",
+        "PH_ONLINE_JIT_TABLE": "src/PerfectHash/PerfectHashOnlineJitPrivate.h",
+        "PH_DICT": "src/PhDict/PhDictInternal.h",
     }
-    for struct_name, (expected_path, min_span) in expected_structs.items():
+    for struct_name, expected_path in expected_structs.items():
         st = index.resolve_symbol(struct_name, default_affinity)
         assert st is not None, struct_name
         assert st.path == expected_path, f"{struct_name} resolved to {st.path}"
-        assert (st.end_line - st.line) >= min_span
+        assert st.is_stub is False
+        st_body = _span_text(st)
+        assert "_private: [u8; 0]" not in st_body
+        assert st_body.count(";") >= 3
 
     # 4. Preceding header mention must not hijack functions away from C/CUDA
     #    implementations, SAL tokens must not auto-link to empty fallback macros,
-    #    and manifest symbol jumps must resolve to real implementations.
+    #    and manifest symbol jumps (including historical revisions) must resolve
+    #    to real implementations.
     doc = (
         "<html><head></head><body><main>"
-        "<p>Declared in <code>include/PerfectHash/PerfectHashOnlineJit.h</code>: "
+        "<p>Declared in <code>include/PerfectHash/PerfectHashOnlineJit.h</code> "
+        "and <code>include/PerfectHash/no_sal2.h</code>: "
         "<code>PhOnlineJitCompileTableEx</code>, "
-        "<code>PhOnlineJitCreateTableFromDeviceKeys32Ex</code>, and "
-        "<code>_Out_opt_</code>.</p>"
+        "<code>PhOnlineJitCreateTableFromDeviceKeys32Ex</code>, "
+        "<code>_Out_opt_</code>, and <code>_Outptr_result_maybenull_</code>.</p>"
         "<p>Trace <code>PerfectHashContextTableCreate</code>, "
-        "<code>PerfectHashKeysLoad</code>, and "
+        "<code>PerfectHashKeysLoad</code>, "
+        "<code>3ab4d964:include/PerfectHash/PerfectHash.h</code>, and "
         "<code>src/PerfectHash/PerfectHashCompat.c</code>.</p>"
         "</main></body></html>"
     )
@@ -461,6 +482,7 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
         asset_prefix="../../",
     )
     assert "<code>_Out_opt_</code></a>" not in annotated
+    assert "<code>_Outptr_result_maybenull_</code></a>" not in annotated
     assert 'data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c"' in annotated
     assert 'data-ph-code-path="src/PerfectHashCuda/PilotMphfCuda.cu"' in annotated
     assert (
@@ -471,10 +493,313 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
 
     manifest = json.loads(index.write_bundles(tmp_path).read_text(encoding="utf-8"))
     syms = manifest["symbols"]
+    assert "_Outptr_result_maybenull_" not in syms
     assert (
         syms["PerfectHashContextTableCreate"]["path"]
         == "src/PerfectHash/PerfectHashContextTableCreate.c"
     )
-    assert syms["PerfectHashKeysLoad"]["line"] >= 250
+    assert syms["PerfectHashKeysLoad"]["line"] == keys_load.line
     assert syms["EnableLockMemoryPrivilege"]["path"] == "src/PerfectHash/RtlPrivilege.c"
     assert syms["RtlPrintSysError"]["path"] == "src/PerfectHash/RtlErrorHandling.c"
+    hist_syms = manifest["symbols_by_rev"].get("3ab4d964", {})
+    if (
+        subprocess.run(
+            ["git", "-C", str(ROOT), "cat-file", "-e", "3ab4d964^{commit}"],
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    ):
+        assert "PERFECT_HASH_DIRECTORY" in hist_syms
+        assert (
+            hist_syms["PERFECT_HASH_DIRECTORY"]["path"]
+            == "src/PerfectHash/PerfectHashDirectory.h"
+        )
+        assert hist_syms["PERFECT_HASH_DIRECTORY"]["is_stub"] is False
+
+
+def test_stub_detector_preserves_short_real_getters() -> None:
+    from perfecthash.docs.code_viewer import _is_c_stub_function
+
+    getter = ["int", "GetZero(void)", "{", "    return 0;", "}"]
+    assert _is_c_stub_function(getter, 1, len(getter), "src/Foo.c") is False
+
+    unref_stub = [
+        "HRESULT",
+        "Foo(int Bar)",
+        "{",
+        "    UNREFERENCED_PARAMETER(Bar);",
+        "    return S_OK;",
+        "}",
+    ]
+    assert _is_c_stub_function(unref_stub, 1, len(unref_stub), "src/Foo.c") is True
+
+    not_impl = ["HRESULT", "Foo(void)", "{", "    return PH_E_NOT_IMPLEMENTED;", "}"]
+    assert _is_c_stub_function(not_impl, 1, len(not_impl), "src/Foo.c") is True
+
+
+def test_code_viewer_js_portrait_and_stale_stub_url_restore() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not installed")
+    js_path = (
+        Path(__file__).resolve().parents[2]
+        / "docs"
+        / "guide"
+        / "assets"
+        / "ph-code-viewer.js"
+    )
+    script = """
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+class FakeClassList {
+  constructor() { this.set = new Set(); }
+  add(...ns) { ns.forEach((n) => n && this.set.add(n)); }
+  remove(...ns) { ns.forEach((n) => this.set.delete(n)); }
+  contains(n) { return this.set.has(n); }
+  toggle(n, force) {
+    const on = force === undefined ? !this.set.has(n) : Boolean(force);
+    if (on) this.set.add(n); else this.set.delete(n);
+    return on;
+  }
+}
+
+class FakeEl extends EventTarget {
+  constructor(tag = "DIV") {
+    super();
+    this.tagName = tag.toUpperCase();
+    this.attrs = new Map();
+    this.dataset = {};
+    this.style = { setProperty() {}, removeProperty() {} };
+    this.classList = new FakeClassList();
+    this.children = [];
+    this.parentElement = null;
+    this.parentNode = null;
+    this.hidden = false;
+    this._innerHTML = "";
+    this.textContent = "";
+    this.value = "";
+    this.href = "";
+    this.scrollTop = 0;
+    this.clientHeight = 600;
+  }
+  set innerHTML(html) {
+    this._innerHTML = String(html);
+    this.children = [];
+    const re = /data-(cv-[a-z-]+)(?:="([^"]*)")?/g;
+    let m;
+    while ((m = re.exec(this._innerHTML)) !== null) {
+      const child = new FakeEl("DIV");
+      child.setAttribute("data-" + m[1], m[2] || "");
+      child.parentElement = this;
+      child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  get innerHTML() { return this._innerHTML; }
+  setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
+  hasAttribute(k) { return this.attrs.has(k); }
+  appendChild(c) {
+    c.parentElement = this;
+    c.parentNode = this;
+    this.children.push(c);
+    return c;
+  }
+  insertAdjacentElement(_, c) { return this.appendChild(c); }
+  remove() {}
+  focus() {}
+  select() {}
+  getBoundingClientRect() { return { top: 0, height: 40, width: 800 }; }
+  closest() { return null; }
+  contains(t) {
+    for (let p = t; p; p = p.parentElement) if (p === this) return true;
+    return false;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const attrM = sel.match(/^(?:[a-z]+)?\\[([a-z0-9_-]+)(?:="([^"]*)")?\\]$/i);
+    const visit = (node) => {
+      for (const ch of node.children) {
+        if (
+          attrM &&
+          ch.hasAttribute(attrM[1]) &&
+          (attrM[2] === undefined || ch.getAttribute(attrM[1]) === attrM[2])
+        ) {
+          out.push(ch);
+        } else if (sel === "main" && ch.tagName === "MAIN") {
+          out.push(ch);
+        }
+        visit(ch);
+      }
+    };
+    visit(this);
+    return out;
+  }
+}
+
+(async () => {
+  const doc = new FakeEl("DOCUMENT");
+  doc.readyState = "complete";
+  doc.documentElement = new FakeEl("HTML");
+  doc.body = new FakeEl("BODY");
+  const quartoContent = new FakeEl("DIV");
+  const main = new FakeEl("MAIN");
+  const anchor = new FakeEl("A");
+  anchor.setAttribute("data-ph-code-blob", "realblob12345678");
+  anchor.setAttribute(
+    "data-ph-code-path",
+    "src/PerfectHash/PerfectHashContextTableCreate.c"
+  );
+  anchor.setAttribute("data-ph-code-rev", "7e1e1fe0");
+  main.appendChild(anchor);
+  quartoContent.appendChild(main);
+  const scriptEl = new FakeEl("SCRIPT");
+  scriptEl.setAttribute("data-ph-code-root", "/assets/code-viewer");
+  doc.body.appendChild(quartoContent);
+  doc.body.appendChild(scriptEl);
+  doc.appendChild(doc.documentElement);
+  doc.appendChild(doc.body);
+  doc.createElement = (t) => new FakeEl(t);
+  doc.createDocumentFragment = () => new FakeEl("FRAGMENT");
+  doc.createTextNode = (txt) => {
+    const n = new FakeEl("TEXT");
+    n.textContent = txt;
+    return n;
+  };
+  doc.getElementById = (id) => {
+    if (id === "quarto-content") return quartoContent;
+    if (id === "quarto-document-content") return main;
+    return null;
+  };
+  doc.querySelector = (sel) => {
+    if (sel === "script[data-ph-code-root]") return scriptEl;
+    return doc.body.querySelector(sel);
+  };
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+  const loc = new URL(
+    "https://perfecthash.trent.me/developer-guide/?code=src%2FPerfectHash%2FPerfectHashContextCreateStub.c&lines=23-52&symbol=PerfectHashContextTableCreate"
+  );
+  const win = new FakeEl("WINDOW");
+  win.innerWidth = 390;
+  win.innerHeight = 844;
+  win.scrollY = 0;
+  win.location = loc;
+  win.history = {
+    state: null,
+    pushState(_, __, href) { loc.href = new URL(href, loc).href; },
+    replaceState(_, __, href) { loc.href = new URL(href, loc).href; },
+  };
+  win.matchMedia = () => ({
+    matches:
+      win.innerWidth < 620 ||
+      (win.innerWidth < 900 && win.innerHeight >= win.innerWidth),
+  });
+  win.getComputedStyle = () => ({ display: "block", height: "56px" });
+  win.requestAnimationFrame = (cb) => { cb(); return 1; };
+  win.scrollTo = () => {};
+
+  const manifest = {
+    files: [
+      {
+        blob_id: "realblob12345678",
+        path: "src/PerfectHash/PerfectHashContextTableCreate.c",
+        rev: "7e1e1fe0",
+      },
+    ],
+    symbols: {
+      PerfectHashContextTableCreate: {
+        blob: "realblob12345678",
+        path: "src/PerfectHash/PerfectHashContextTableCreate.c",
+        rev: "7e1e1fe0",
+        line: 57,
+        end: 632,
+        kind: "function",
+      },
+    },
+    symbols_by_rev: {},
+  };
+  const blobPayload = {
+    blob_id: "realblob12345678",
+    path: "src/PerfectHash/PerfectHashContextTableCreate.c",
+    rev_short: "7e1e1fe0",
+    rev_full: "7e1e1fe088f2cc7f422eddc904d63cf4fb4badb7",
+    language: "c",
+    lang_label: "Cutler C",
+    line_count: 640,
+    content: Array.from({ length: 640 }, (_, i) => `/* line ${i + 1} */`).join("\\n"),
+    outline: [
+      {
+        name: "PerfectHashContextTableCreate",
+        kind: "function",
+        line: 57,
+        end_line: 632,
+        signature: "HRESULT PerfectHashContextTableCreate(...)",
+        doc: "Real implementation.",
+      },
+    ],
+  };
+
+  const fetchMock = async (u) => ({
+    ok: true,
+    json: async () => (String(u).endsWith("manifest.json") ? manifest : blobPayload),
+  });
+
+  const ctx = vm.createContext({
+    window: win,
+    document: doc,
+    URL,
+    URLSearchParams,
+    Event,
+    fetch: fetchMock,
+    localStorage: { getItem: () => null, setItem() {} },
+    navigator: { clipboard: { writeText: async () => {} } },
+    CSS: { escape: (s) => s },
+    performance: { now: () => 0 },
+    requestAnimationFrame: win.requestAnimationFrame,
+    setTimeout,
+    clearTimeout,
+  });
+  ctx.globalThis = ctx;
+  vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
+
+  await new Promise((r) => setTimeout(r, 20));
+  let st = ctx.PerfectHashCodeViewer.getState();
+  assert.equal(st.open, false);
+  assert.equal(st.pendingPortraitTarget.blobId, "realblob12345678");
+  assert.equal(
+    st.pendingPortraitTarget.path,
+    "src/PerfectHash/PerfectHashContextTableCreate.c"
+  );
+  assert.equal(st.pendingPortraitTarget.startLine, 57);
+  assert.equal(st.pendingPortraitTarget.endLine, 632);
+
+  // Rotate from portrait to landscape and verify viewer opens real target!
+  win.innerWidth = 844;
+  win.innerHeight = 390;
+  win.dispatchEvent(new Event("resize"));
+  await new Promise((r) => setTimeout(r, 20));
+
+  st = ctx.PerfectHashCodeViewer.getState();
+  assert.equal(st.open, true);
+  assert.equal(st.activeBlobId, "realblob12345678");
+  assert.equal(st.activePath, "src/PerfectHash/PerfectHashContextTableCreate.c");
+  assert.equal(st.focusStart, 57);
+  assert.equal(st.focusEnd, 632);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+    proc = subprocess.run(
+        [node, "-e", script, str(js_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout

@@ -482,9 +482,12 @@ NO_AUTOLINK_SYMBOLS = frozenset(
 )
 
 _SAL_TOKEN_RE = re.compile(
-    r"^_(?:In|Out|Inout|Ret|Deref|Field|Struct_size_bytes|Return_type_success|"
-    r"Use_decl_annotations|Must_inspect_result|Success|No_competing_thread|"
-    r"COM_Outptr|Writable_elements|Readable_elements)(?:_[A-Za-z0-9_]+)*_$"
+    r"^_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|"
+    r"Enum_is_bitflag|Field|Frees_ptr|Guarded_by|In|Inout|Interlocked_operand|"
+    r"Must_inspect_result|No_competing_thread|Null|NullNull_terminated|Out|"
+    r"Outptr|Post|Pre|Printf_format_string|Readable_elements|Releases|Requires|"
+    r"Reserved|Ret|Return_type_success|Struct_size_bytes|Success|"
+    r"Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_$"
 )
 
 _C_BANNER_RE = re.compile(
@@ -686,7 +689,9 @@ def _strip_c_comments(text: str) -> str:
     return re.sub(r"//.*$", "", no_block, flags=re.M)
 
 
-def _is_c_stub_function(lines: list[str], start_ln: int, end_ln: int) -> bool:
+def _is_c_stub_function(
+    lines: list[str], start_ln: int, end_ln: int, rel_path: str = ""
+) -> bool:
     span = lines[max(0, start_ln - 1) : end_ln]
     no_cmt = _strip_c_comments("\n".join(span))
     rets = [r.strip() for r in re.findall(r"\breturn\s+([^;]+);", no_cmt)]
@@ -702,22 +707,28 @@ def _is_c_stub_function(lines: list[str], start_ln: int, end_ln: int) -> bool:
             for st in stmts
             if not st.startswith(("UNREFERENCED_PARAMETER", "(void)"))
         ]
-        if len(non_unref) == 0:
-            return True
-        if len(non_unref) == 1 and _TRIVIAL_STUB_RET_RE.match(non_unref[0]):
-            return True
+        has_unref_cast = len(non_unref) < len(stmts)
+        if has_unref_cast or _is_stub_path(rel_path) or _is_compat_path(rel_path):
+            if len(non_unref) == 0:
+                return True
+            if len(non_unref) == 1 and _TRIVIAL_STUB_RET_RE.match(non_unref[0]):
+                return True
     return False
 
 
 def _is_c_opaque_vtbl_struct(lines: list[str], start_ln: int, end_ln: int) -> bool:
-    if (end_ln - start_ln + 1) > 6:
+    if (end_ln - start_ln + 1) > 7:
         return False
     no_cmt = _strip_c_comments("\n".join(lines[max(0, start_ln - 1) : end_ln]))
     if "{" not in no_cmt or "}" not in no_cmt:
         return False
     body_inner = no_cmt.split("{", 1)[1].rsplit("}", 1)[0]
     fields = [f.strip() for f in body_inner.split(";") if f.strip()]
-    return len(fields) == 1 and bool(re.search(r"\bVtbl$", fields[0]))
+    if not fields or not re.search(r"\bVtbl$", fields[0]):
+        return False
+    if len(fields) == 1:
+        return True
+    return len(fields) == 2 and bool(re.match(r"^SRWLOCK\s+\w+$", fields[1]))
 
 
 def _is_stub_path(rel_path: str) -> bool:
@@ -763,7 +774,11 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
             while end_i < n and lines[end_i].rstrip().endswith("\\"):
                 end_i += 1
             end_ln = min(n, end_i + 1)
-            if not name.startswith("_PERFECT_HASH_") and not name.endswith("_H"):
+            if (
+                not name.startswith("_PERFECT_HASH_")
+                and not name.endswith("_H")
+                and not (rel_path.endswith("no_sal2.h") and _SAL_TOKEN_RE.match(name))
+            ):
                 doc = _extract_preceding_slash_comment(lines, i)
                 span_lines = end_ln - start_ln + 1
                 sig = (
@@ -1089,7 +1104,9 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                                 signature=signature.rstrip("{").strip(),
                                 doc=doc,
                                 is_definition=True,
-                                is_stub=_is_c_stub_function(lines, fn_start_ln, end_ln),
+                                is_stub=_is_c_stub_function(
+                                    lines, fn_start_ln, end_ln, rel_path
+                                ),
                             )
                         )
                         i = max(i + 1, end_body + 1)
@@ -2072,7 +2089,8 @@ class RepoCodeIndex:
         blobs_dir.mkdir(parents=True, exist_ok=True)
 
         # Ensure intra-code symbol jumps never settle on a stub when a real
-        # HEAD implementation exists in another unreferenced core module.
+        # implementation exists in another unreferenced core module (matching
+        # historical bundle revisions first, falling back to HEAD).
         for rec in list(self._used_blobs.values()):
             for item in rec.outline:
                 if not item.get("is_stub", False) and not _is_stub_path(rec.path):
@@ -2085,7 +2103,26 @@ class RepoCodeIndex:
                         and not _is_aux_tree_path(cand.path)
                         and not cand.path.startswith("rust/perfecthash-sys/native/")
                     ):
-                        self.get_file_record("HEAD", cand.path, mark_used=True)
+                        loaded = None
+                        if rec.rev_full != self.head_full:
+                            hist_rec = self.get_file_record(
+                                rec.rev_full, cand.path, mark_used=False
+                            )
+                            if hist_rec is not None:
+                                l1, _, hit_it = self.lookup_symbol_at_rev(
+                                    hist_rec, item["name"]
+                                )
+                                if (
+                                    l1 > 0
+                                    and hit_it is not None
+                                    and hit_it.get("is_definition", True)
+                                    and not hit_it.get("is_stub", False)
+                                ):
+                                    loaded = self.get_file_record(
+                                        rec.rev_full, cand.path, mark_used=True
+                                    )
+                        if loaded is None:
+                            self.get_file_record("HEAD", cand.path, mark_used=True)
                         break
 
         used_by_rev_path: dict[tuple[str, str], FileRecord] = {
