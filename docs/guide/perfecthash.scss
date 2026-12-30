@@ -1555,6 +1555,11 @@ html.ph-lightbox-open {
 
 .ph-lightbox-video {
   background: #000;
+
+  &::cue {
+    font-size: 55%;
+    background-color: rgba(5, 7, 11, 0.82);
+  }
 }
 
 .ph-lightbox-overlay.is-zoomed .ph-lightbox-stage {

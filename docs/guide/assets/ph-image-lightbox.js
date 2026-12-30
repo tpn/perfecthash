@@ -546,8 +546,16 @@
     }
     const wasReady = activeVideoReady;
     const closedTime = videoEl.currentTime;
+    const closedTrackModes = Array.from(videoEl.textTracks || []).map(
+      function (t) {
+        return t.mode;
+      }
+    );
     activeVideoReady = false;
     videoEl.pause();
+    for (const trk of Array.from(videoEl.querySelectorAll("track"))) {
+      trk.remove();
+    }
     videoEl.removeAttribute("src");
     videoEl.load();
     videoEl.hidden = true;
@@ -556,6 +564,14 @@
       try {
         if (wasReady && Number.isFinite(closedTime) && closedTime >= 0) {
           activeInlineVideo.currentTime = closedTime;
+        }
+        const inlineTracks = activeInlineVideo.textTracks || [];
+        for (
+          let i = 0;
+          i < closedTrackModes.length && i < inlineTracks.length;
+          i += 1
+        ) {
+          inlineTracks[i].mode = closedTrackModes[i];
         }
       } catch (_) {
         // Ignore seek errors on unloaded media.
@@ -936,6 +952,11 @@
       const rate = inlineVid.playbackRate || 1;
       const muted = inlineVid.muted;
       const volume = inlineVid.volume;
+      const inlineTrackModes = Array.from(inlineVid.textTracks || []).map(
+        function (t) {
+          return t.mode;
+        }
+      );
       inlineVid.pause();
 
       nativeWidth = inlineVid.videoWidth || 2560;
@@ -947,16 +968,43 @@
       const poster = inlineVid.getAttribute("poster");
       if (poster) videoEl.setAttribute("poster", poster);
       else videoEl.removeAttribute("poster");
+      for (const srcTrack of Array.from(inlineVid.querySelectorAll("track"))) {
+        const clonedTrack = document.createElement("track");
+        for (const attr of ["kind", "srclang", "label"]) {
+          const val = srcTrack.getAttribute(attr);
+          if (val !== null) clonedTrack.setAttribute(attr, val);
+        }
+        if (srcTrack.hasAttribute("default")) {
+          clonedTrack.setAttribute("default", "");
+        }
+        const trackHref = srcTrack.src || srcTrack.getAttribute("src") || "";
+        if (trackHref) clonedTrack.src = trackHref;
+        videoEl.appendChild(clonedTrack);
+      }
       videoEl.src = vSrc;
       videoEl.playbackRate = rate;
       videoEl.muted = muted;
       videoEl.volume = volume;
+      const syncLightboxTrackModes = function () {
+        const lbTracks = videoEl.textTracks || [];
+        for (
+          let i = 0;
+          i < inlineTrackModes.length && i < lbTracks.length;
+          i += 1
+        ) {
+          try {
+            lbTracks[i].mode = inlineTrackModes[i];
+          } catch (_) {}
+        }
+      };
+      syncLightboxTrackModes();
       rawLink.href = vSrc;
       rawLink.hidden = !vSrc;
 
       pendingVideoMetaHandler = function () {
         pendingVideoMetaHandler = null;
         activeVideoReady = true;
+        syncLightboxTrackModes();
         if (resumeAt > 0 && resumeAt < (videoEl.duration || Infinity)) {
           try {
             videoEl.currentTime = resumeAt;
