@@ -1035,6 +1035,7 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         res = json.loads(proc.stdout)
         assert res["n1xCpu"] == "arm-cortex-x925-n1x"
