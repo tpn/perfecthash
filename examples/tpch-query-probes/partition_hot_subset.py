@@ -71,9 +71,10 @@ def main():
 def partition(candidate_dir: Path):
     candidate_root = os.path.realpath(candidate_dir)
     # Older extractors included the relative output directory in each path.
-    prefix = candidate_dir
-    if candidate_dir.is_absolute() and candidate_dir.is_relative_to(Path.cwd()):
-        prefix = candidate_dir.relative_to(Path.cwd())
+    try:
+        prefix = Path(os.path.relpath(candidate_dir))
+    except ValueError:  # Different Windows drives cannot share a relative path.
+        prefix = candidate_dir
 
     def resolve_summary_path(path_text: str) -> Path:
         path = Path(path_text)
@@ -98,6 +99,24 @@ def partition(candidate_dir: Path):
         name: resolve_summary_path(summary[name]["path"])
         for name in ("top1pct_distinct_keys", "top10pct_distinct_keys")
     }
+    inputs = {summary_path, build_path, probe_path, *subsets.values()}
+    outputs = {}
+    for tag in ("top1pct", "top10pct", "buildhit_top1pct", "buildhit_top10pct"):
+        paths = (
+            candidate_dir / f"build_hot_{tag}-64.keys",
+            candidate_dir / f"probe_hot_{tag}-64.bin",
+            candidate_dir / f"probe_cold_{tag}-64.bin",
+            candidate_dir / f"{tag}_partition_summary.json",
+        )
+        # All output names are direct children. Never overwrite a link or
+        # let an input selected by summary.json double as an output.
+        for path in paths:
+            if path.is_symlink() or path.resolve() in inputs or (
+                path.exists() and (not path.is_file() or path.stat().st_nlink > 1)
+            ):
+                raise ValueError(f"Unsafe partition output: {path}")
+        outputs[tag] = paths
+
     build_keys = set(read_u64_file(build_path))
     probe_count = summary["probe_stream"]["count"]
 
@@ -106,9 +125,7 @@ def partition(candidate_dir: Path):
         build_hot_distinct = sorted(set(probe_hot_distinct).intersection(build_keys))
 
         tag = "top10pct" if subset_name.startswith("top10") else "top1pct"
-        build_hot_path = candidate_dir / f"build_hot_{tag}-64.keys"
-        hot_probe_path = candidate_dir / f"probe_hot_{tag}-64.bin"
-        cold_probe_path = candidate_dir / f"probe_cold_{tag}-64.bin"
+        build_hot_path, hot_probe_path, cold_probe_path, out_path = outputs[tag]
 
         build_hot_count = write_u64_file(build_hot_path, build_hot_distinct)
         hot_probe_count, cold_probe_count = partition_probe_stream(
@@ -138,7 +155,6 @@ def partition(candidate_dir: Path):
               if summary["build_rows"] else 0.0,
         }
 
-        out_path = candidate_dir / f"{tag}_partition_summary.json"
         with out_path.open("w") as f:
             json.dump(derived, f, indent=2, sort_keys=True)
 
@@ -155,9 +171,7 @@ def partition(candidate_dir: Path):
         keep = max(1, math.ceil(build_count * fraction))
         hot_keys = sorted(key for key, _ in ranked_build_hits[:keep] if _ > 0)
 
-        build_hot_path = candidate_dir / f"build_hot_{tag}-64.keys"
-        hot_probe_path = candidate_dir / f"probe_hot_{tag}-64.bin"
-        cold_probe_path = candidate_dir / f"probe_cold_{tag}-64.bin"
+        build_hot_path, hot_probe_path, cold_probe_path, out_path = outputs[tag]
 
         build_hot_count = write_u64_file(build_hot_path, hot_keys)
         hot_probe_count, cold_probe_count = partition_probe_stream(
@@ -189,7 +203,6 @@ def partition(candidate_dir: Path):
             "max_hot_frequency": max((counts[k] for k in hot_keys), default=0),
         }
 
-        out_path = candidate_dir / f"{tag}_partition_summary.json"
         with out_path.open("w") as f:
             json.dump(derived, f, indent=2, sort_keys=True)
 

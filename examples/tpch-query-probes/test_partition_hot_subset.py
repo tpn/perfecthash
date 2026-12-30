@@ -71,6 +71,36 @@ class CandidatePaths(unittest.TestCase):
                     self.assertEqual(hot.read_bytes(), struct.pack("<Q", 11))
                     self.assertEqual(cold.read_bytes(), struct.pack("<Q", 22))
 
+    def test_old_relative_producer_outside_working_directory(self):
+        candidate = self.root.resolve()
+        self.write_summary(Path("..") / self.root)
+        Path("work").mkdir()
+        os.chdir("work")
+        partition(candidate)
+        hot = candidate / "probe_hot_top1pct-64.bin"
+        self.assertEqual(hot.read_bytes(), struct.pack("<Q", 11))
+
+    def test_output_alias_of_input(self):
+        output = self.root / "probe_cold_buildhit_top10pct-64.bin"
+        self.write_summary(override=("probe_stream", output.name))
+        output.write_bytes(struct.pack("<QQ", 11, 22))
+        with self.assertRaisesRegex(ValueError, "Unsafe partition output"):
+            partition(self.root)
+        self.assertEqual(output.read_bytes(), struct.pack("<QQ", 11, 22))
+        self.assertFalse((self.root / "build_hot_top1pct-64.keys").exists())
+
+    def test_output_link(self):
+        self.write_summary()
+        output = self.root / "buildhit_top10pct_partition_summary.json"
+        try:
+            output.symlink_to(self.outside.resolve())
+        except OSError as error:
+            self.skipTest(str(error))
+        with self.assertRaisesRegex(ValueError, "Unsafe partition output"):
+            partition(self.root)
+        self.assertEqual(self.outside.read_bytes(), struct.pack("<Q", 11))
+        self.assertFalse((self.root / "build_hot_top1pct-64.keys").exists())
+
     def check_escape(self, path):
         for key in (
             "build_keys",

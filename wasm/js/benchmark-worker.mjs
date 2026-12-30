@@ -5,7 +5,7 @@
 // Keeps iOS / iPadOS Safari UI responsive at 60-120Hz while isolating solver
 // and lookup timing from main-thread layout and paint interrupts.
 
-import { PerfectHashWasmEngine } from "./perfecthash-wasm.mjs";
+import { PerfectHashWasmEngine, supportsWasmSimd128 } from "./perfecthash-wasm.mjs";
 
 let enginePromise = null;
 let activeEngine = null;
@@ -40,7 +40,7 @@ async function ensureEngine(initPayload) {
         }
       }
       let aotWasmSource = null;
-      if (aotUrl && aotManifest) {
+      if (aotUrl && aotManifest && supportsWasmSimd128()) {
         try {
           const resp = await fetch(aotUrl.href, { mode: "same-origin" });
           if (resp.ok) aotWasmSource = resp;
@@ -65,6 +65,8 @@ async function ensureEngine(initPayload) {
 }
 
 self.addEventListener("message", async (event) => {
+  // Dedicated workers normally receive an empty origin. Independently check
+  // each asset URL and use same-origin fetch mode to constrain redirects.
   if (event.origin && self.location?.origin && event.origin !== self.location.origin) {
     return;
   }

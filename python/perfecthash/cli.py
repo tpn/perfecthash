@@ -40,6 +40,7 @@ from .models import (
 from .table import TableAlgorithm, build_table, normalize_table_algorithm
 from .wasm import (
     WasmAlgorithmMode,
+    WasmBundleMetadata,
     WasmLayoutMode,
     emit_esm_loader_snippet,
     format_wasm_bundle_markdown,
@@ -1119,6 +1120,19 @@ def advise(
     raise typer.Exit()
 
 
+def _inspect_runtime_bundle(source: Path | bytes) -> WasmBundleMetadata:
+    """Check the core's runtime limits before reporting or repacking a bundle."""
+    meta = inspect_wasm_bundle(source)
+    count = meta.number_of_keys
+    if (
+        count > 1 << 26
+        or (meta.algorithm_id == 1 and count >= meta.number_of_table_elements)
+        or (meta.algorithm_id == 2 and count > 64 * meta.number_of_table_elements)
+    ):
+        raise ValueError("Infeasible key count for the WASM table geometry")
+    return meta
+
+
 def _wasm_pack_paths(
     input_path: Path, output_path: Path, emit_mjs: bool
 ) -> tuple[Path, Path | None]:
@@ -1268,6 +1282,7 @@ def wasm_pack(
             max_solve_attempts=max_solve_attempts,
             rng_seed=rng_seed,
         )
+        meta = _inspect_runtime_bundle(bundle)
         bundle_path.parent.mkdir(parents=True, exist_ok=True)
         bundle_path.write_bytes(bundle)
         if mjs_path is not None:
@@ -1275,7 +1290,6 @@ def wasm_pack(
                 emit_esm_loader_snippet(output_path.name),
                 encoding="utf-8",
             )
-        meta = inspect_wasm_bundle(bundle)
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
@@ -1303,7 +1317,7 @@ def wasm_inspect(
 ) -> None:
     """Inspect a .phwasm binary bundle header and geometry."""
     try:
-        meta = inspect_wasm_bundle(bundle_path)
+        meta = _inspect_runtime_bundle(bundle_path)
     except (FileNotFoundError, OSError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2) from exc

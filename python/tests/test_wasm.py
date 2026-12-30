@@ -92,6 +92,29 @@ def _verify_bundle_in_wasm(bundle_path: Path, keys_bin_path: Path, count: int) -
     )
 
 
+@pytest.mark.parametrize(("algorithm", "count"), [(1, 2), (1, 0x40000001), (2, 65)])
+def test_cli_rejects_impossible_keyless_bundle(
+    tmp_path: Path, algorithm: int, count: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "tiny.phwasm1"
+    output = tmp_path / "copy.phwasm1"
+    bundle = bytearray(144)
+    if algorithm == 1:
+        # Two one-element FastRange banks can hold only a single edge.
+        fields = [0x31574850, 1, 1, 5, 3, 4, 4, 4, count, 2, 1, 1, 0, 0xFFFFFFFF]
+        struct.pack_into("<14I", bundle, 0, *fields)
+    else:
+        # A single pilot bucket has a capacity of 64 keys.
+        struct.pack_into("<10I", bundle, 0, 0x31574850, 1, 2, 0, 0, 4, 4, 0, count, 1)
+        struct.pack_into("<3I", bundle, 96, 1, 1, count)
+    struct.pack_into("<I", bundle, 128, 8)
+    path.write_bytes(bundle)
+    for args in (["inspect", str(path)], ["pack", str(path), "-o", str(output)]):
+        assert cli_main(["wasm", *args]) == 2
+        assert "table geometry" in capsys.readouterr().err
+    assert not output.exists()
+
+
 def test_pure_python_chm01_packer_wire_parity(tmp_path: Path) -> None:
     keys = [((i + 1) * 0x9E3779B1) & 0xFFFFFFFF for i in range(1024)]
     bundle = _solve_chm01_pure_python(
