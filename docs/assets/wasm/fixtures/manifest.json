@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "perfecthashCommit": "c26e09ddb298c78535653533d2bb50c57afaee5e",
+  "perfecthashCommit": "4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d",
   "toolchain": {
     "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
     "wasmLd": "Ubuntu LLD 18.1.3",
