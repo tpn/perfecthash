@@ -176,10 +176,15 @@ def test_sota_matrix_preserves_verified_measurements() -> None:
         )
         for row in captured:
             assert row["pinned"] is receipts[row["machine_id"]]["pinned"]
+    nbperf = [row for row in cpus if row["system_id"].startswith("nbperf")]
+    assert {r["machine_id"] for r in nbperf} == {*receipts, "zen4", "xeon", "x925"}
+    assert all(r["build_boundary"] == "source_generation" for r in nbperf)
     for row in cpus:
-        if row["system_id"].startswith("nbperf") and row["machine_id"] in receipts:
-            assert row["build_boundary"] == "source_generation"
-            assert "Compilation excluded" in row["notes_html"]
+        if row["system_id"].startswith("nbperf"):
+            assert (
+                "Compilation excluded" in row["notes_html"]
+                or "C emission" in row["notes_html"]
+            )
         elif row["protocol"].startswith("p5") and row["machine_id"] in receipts:
             assert row["build_boundary"] == "build_with_jit_and_layout"
     fp_rates = [

@@ -2375,16 +2375,22 @@
         .filter((r) => r.bpk != null && speedCol && r[speedCol.key] != null)
         .map((r) => {
           const cleanName = stripHtml(r.system_html);
+          const boundary = r.build_boundary?.replaceAll("_", " ");
+          const splitTiming = boundary && rows.length <= 8 && rows.some((other) =>
+            other.system_html === r.system_html && other.build_boundary !== r.build_boundary);
+          const label = cleanName.replace("PerfectHash ", "");
           return {
             x: Number(r.bpk),
             y: Number(r[speedCol.key]),
             hwId: r.hw_id,
             color: r.is_perfecthash ? "var(--phb-series-2)" : "var(--phb-series-4)",
             highlight: Boolean(r.is_perfecthash),
-            annotate: rows.length <= 8 && r.is_perfecthash ? cleanName.replace("PerfectHash ", "") : "",
+            annotate: rows.length <= 8 && r.is_perfecthash
+              ? (splitTiming ? `${label} · ${boundary}` : label) : "",
             tipTitle: `${cleanName} · ${r.hardware}`,
             tipRows: [
               ["Workload", r.case_label],
+              ...(boundary ? [["Build timing", boundary]] : []),
               ["Space", `${fmtNum(r.bpk, 2)} bits/key`],
               [speedCol.label, `${fmtNum(r[speedCol.key], speedCol.decimals || 2)} ${speedCol.unit}`],
               ...(r.chain_ns != null ? [["Serial Chain", `${fmtNum(r.chain_ns, 2)} ns/key`]] : []),

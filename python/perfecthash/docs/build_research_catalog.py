@@ -1349,7 +1349,11 @@ def _add_cpu_measurements(
                 machine_label=labels[run["machine_id"]],
                 system_id=system_id,
                 protocol="original" if is_scale else "p5_hits",
-                build_boundary="original",
+                build_boundary=(
+                    "source_generation"
+                    if system_id.startswith("nbperf")
+                    else "original"
+                ),
                 case_label=case,
                 output=output,
                 key_bits=bits,
