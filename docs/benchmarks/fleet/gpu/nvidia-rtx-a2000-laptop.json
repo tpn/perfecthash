@@ -1,0 +1,375 @@
+{
+  "schema_version": "2.0",
+  "commit": "40c8298942415f0a7e9971965709f95ea8eec203",
+  "measured_utc": "2026-12-30T01:17:04Z",
+  "hw_id": "nvidia-rtx-a2000-laptop",
+  "gpu_name": "NVIDIA RTX A2000 Laptop GPU",
+  "environment": "Linux x86_64 · CUDA 12.9 with 12.7 driver compatibility",
+  "device_props": {
+    "sm": "8.6",
+    "sm_count": 20,
+    "l2_bytes": 2097152,
+    "max_persisting_l2_bytes": 1441792,
+    "vram_bytes": 3981967360,
+    "locality_domains": 1,
+    "split_by_locality_domain": false,
+    "coherent_host": false,
+    "host_page_bytes": 4096
+  },
+  "pilot_mphf": [
+    {
+      "n_keys": 1000000,
+      "key_bits": 64,
+      "bpk": 2.669312,
+      "build_ms": 14.9021,
+      "build_mkeys_s": 67.1,
+      "probe_gprobes_s": 11.48,
+      "digest_fnv1a": "279d5f7d7120a2c7"
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 64,
+      "bpk": 2.669284,
+      "build_ms": 268.956,
+      "build_mkeys_s": 37.2,
+      "probe_gprobes_s": 4.6,
+      "digest_fnv1a": "4769771e7d9b3986"
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 64,
+      "bpk": 2.669302,
+      "build_ms": 1106.1904,
+      "build_mkeys_s": 45.2,
+      "probe_gprobes_s": 1.67,
+      "digest_fnv1a": "cf0bc92804dc2925"
+    }
+  ],
+  "pilot_persist_keys": [
+    {
+      "n_keys": 100000000,
+      "key_bits": 64,
+      "pilot_bytes": 29325568,
+      "normal_gprobes_s": 0.7407205,
+      "persist_gprobes_s": 0.732564,
+      "speedup_x": 0.9889884,
+      "l2_fraction": 1.0
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 64,
+      "pilot_bytes": 14662784,
+      "normal_gprobes_s": 0.7573055,
+      "persist_gprobes_s": 0.7506015,
+      "speedup_x": 0.9911476,
+      "l2_fraction": 1.0
+    }
+  ],
+  "link64": [
+    {
+      "n_keys": 4000,
+      "device_ms": 0.0278,
+      "device_mkeys_s": 143.884892,
+      "host_numa_ms": 0.0371,
+      "host_staged_ms": 0.04,
+      "host_zerocopy_ms": 0.6358,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 31000,
+      "device_ms": 0.0445,
+      "device_mkeys_s": 696.629213,
+      "host_numa_ms": 0.083,
+      "host_staged_ms": 0.1377,
+      "host_zerocopy_ms": 0.6314,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 100000,
+      "device_ms": 0.0901,
+      "device_mkeys_s": 1109.877913,
+      "host_numa_ms": 0.2934,
+      "host_staged_ms": 0.382,
+      "host_zerocopy_ms": 0.9786,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 1000000,
+      "device_ms": 3.5721,
+      "device_mkeys_s": 279.94737,
+      "host_numa_ms": 4.7625,
+      "host_staged_ms": 5.8519,
+      "host_zerocopy_ms": 6.6948,
+      "create_peel_solver_ms": 4.5085,
+      "create_link64_solver_ms": 3.5065,
+      "speedup_vs_peel_x": 1.2857550263795807,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 10000000,
+      "device_ms": 48.2235,
+      "device_mkeys_s": 207.367777,
+      "host_numa_ms": 58.334,
+      "host_staged_ms": 69.5822,
+      "host_zerocopy_ms": 76.1701,
+      "create_peel_solver_ms": 48.5015,
+      "create_link64_solver_ms": 48.4035,
+      "speedup_vs_peel_x": 1.0020246469780079,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 25000000,
+      "device_ms": 128.0396,
+      "device_mkeys_s": 195.252094,
+      "host_numa_ms": 153.0751,
+      "host_staged_ms": 180.595,
+      "host_zerocopy_ms": 194.1083,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    }
+  ],
+  "contraction": [
+    {
+      "n_keys": 10000000,
+      "direct_wuf_ms": 27.527809031,
+      "bank_a_contract_ms": 25.262129375,
+      "speedup_x": 1.089686804
+    }
+  ],
+  "algebraic_opph": [
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 15.96535,
+      "build_host_ms": 17.42365,
+      "build_mkeys_s": 62.635645,
+      "probe_gprobes_s": 10.18735,
+      "probe_persist_gprobes_s": 10.2042,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 15.7813,
+      "build_host_ms": 17.6753,
+      "build_mkeys_s": 63.366136,
+      "probe_gprobes_s": 2.54395,
+      "probe_persist_gprobes_s": 2.77525,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 3.5174,
+      "build_host_ms": 5.63965,
+      "build_mkeys_s": 284.300904,
+      "probe_gprobes_s": 1.02995,
+      "probe_persist_gprobes_s": 1.062,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 6.29035,
+      "build_host_ms": 7.90555,
+      "build_mkeys_s": 158.973666,
+      "probe_gprobes_s": 1.28525,
+      "probe_persist_gprobes_s": 1.28915,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 7.70555,
+      "build_host_ms": 9.26515,
+      "build_mkeys_s": 129.77659,
+      "probe_gprobes_s": 1.40785,
+      "probe_persist_gprobes_s": 1.41,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 270.13715,
+      "build_host_ms": 275.5412,
+      "build_mkeys_s": 37.018233,
+      "probe_gprobes_s": 4.87965,
+      "probe_persist_gprobes_s": 3.8668,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 281.2666,
+      "build_host_ms": 295.4589,
+      "build_mkeys_s": 35.553457,
+      "probe_gprobes_s": 0.83315,
+      "probe_persist_gprobes_s": 0.8928,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 43.62875,
+      "build_host_ms": 63.68105,
+      "build_mkeys_s": 229.206658,
+      "probe_gprobes_s": 0.7527,
+      "probe_persist_gprobes_s": 0.74765,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 73.77795,
+      "build_host_ms": 89.2032,
+      "build_mkeys_s": 135.541852,
+      "probe_gprobes_s": 0.76305,
+      "probe_persist_gprobes_s": 0.7588,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 83.96815,
+      "build_host_ms": 98.39555,
+      "build_mkeys_s": 119.092775,
+      "probe_gprobes_s": 0.7669,
+      "probe_persist_gprobes_s": 0.76295,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 1067.5415,
+      "build_host_ms": 1131.73625,
+      "build_mkeys_s": 46.836587,
+      "probe_gprobes_s": 1.6808,
+      "probe_persist_gprobes_s": 1.70165,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 1144.5683,
+      "build_host_ms": 1242.763,
+      "build_mkeys_s": 43.684593,
+      "probe_gprobes_s": 0.71025,
+      "probe_persist_gprobes_s": 0.70885,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 224.03,
+      "build_host_ms": 334.92645,
+      "build_mkeys_s": 223.184395,
+      "probe_gprobes_s": 0.73665,
+      "probe_persist_gprobes_s": 0.73085,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 383.68755,
+      "build_host_ms": 474.01495,
+      "build_mkeys_s": 130.314366,
+      "probe_gprobes_s": 0.73865,
+      "probe_persist_gprobes_s": 0.7334,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 446.12825,
+      "build_host_ms": 521.63985,
+      "build_mkeys_s": 112.075395,
+      "probe_gprobes_s": 0.7393,
+      "probe_persist_gprobes_s": 0.7339,
+      "attempts_mean": 1
+    }
+  ],
+  "hot_key_pinning": [
+    {
+      "n_keys": 1000000,
+      "hot_pct": 1.0,
+      "baseline_gprobes_s": 4.322384786,
+      "monotone_pinned_gprobes_s": 9.777114652,
+      "speedup_x": 2.261972299
+    }
+  ],
+  "runtime_lookups": {
+    "chm02_sym_gprobes_s": 6.922207701,
+    "chm02_asym_gprobes_s": 6.993863556,
+    "pilot_aligned32_gprobes_s": 20.183553775,
+    "pilot_aligned64_gprobes_s": 13.616455167,
+    "pilot_streaming64_gprobes_s": 12.893173184,
+    "rawdog_ptx_emit_us": 0.569,
+    "rawdog_ptx_load_ms": 19.074912,
+    "rawdog_ptx_sym_gprobes_s": 7.809342230695901,
+    "rawdog_ptx_asym_gprobes_s": 9.592505854800937,
+    "star_join_100_direct_us": 548.752,
+    "star_join_100_staged_us": 762.88,
+    "star_join_vs_pipeline_x": 2.339582683804773,
+    "gf2_8bit_build_us": 1690.408,
+    "gf2_8bit_gprobes_s": 5.13283193,
+    "gf2_16bit_build_us": 1680.1055000000001,
+    "gf2_16bit_gprobes_s": 2.73699625,
+    "shortlist_2048_ordered_ms": 143.20574599999998,
+    "shortlist_2048_ranked_ms": 5.560786,
+    "shortlist_2048_speedup_x": 25.758490469999998,
+    "star_join_100_direct_x": 3.127557116966341,
+    "star_join_100_staged_x": 2.339582683804773
+  },
+  "skips": {
+    "link64.partition": "Single locality domain.",
+    "link64.host_zerocopy_ms": "Managed memory is used for the in-place variant."
+  },
+  "runtime_lookups_commit": "4b9f128ae7c4578dacff03708f8b33682287d42c"
+}

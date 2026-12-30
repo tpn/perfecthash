@@ -246,7 +246,7 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
             " (<code>MWHC96</code>, <code>BDZ07</code>, <code>Xor"
             " Filter</code>):</strong> Peel with high probability above <code>V"
             " &approx; 1.23N</code> (and down to <code>~1.125N</code> with segmented"
-            " spatial coupling in <code>Binary Fuse</code> filters).</li></ul>"
+            " spatial coupling in <code>Binary Fuse8</code> filters).</li></ul>"
         ),
     },
     "cyclomatic-number": {
@@ -1150,16 +1150,14 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "eyebrow": "Column Guide · Evaluated Implementation",
         "title": "System / Data Structure Implementation",
         "html": (
-            "<p>The exact library, algorithm tier, and configuration benchmarked under"
-            " identical compiler flags (GCC 13.3 <code>-O3 -flto</code> for C/C++, Rust"
-            " 1.99.1 release profile for <code>sux-rs</code> and <code>PtrHash</code>,"
-            " and CUDA 13 on Hopper/Blackwell GPUs).</p><p>Rows highlighted in teal are"
-            " first-party <strong>PerfectHash</strong> configurations; all other rows"
-            " are external SOTA baselines compiled from upstream repositories.</p>"
+            "<p>Each system names a library and configuration. Teal marks"
+            " PerfectHash. Compare matching workloads, revisions and build"
+            " boundaries. Compilers, operating systems and library versions"
+            " can vary across platforms and studies.</p>"
         ),
     },
     "col-space-bpk": {
-        "eyebrow": "Column Guide · Lower Is Smaller (Heat-Mapped per Category)",
+        "eyebrow": "Column Guide · Lower Is Smaller",
         "title": "Memory Footprint in Bits per Key (bpk)",
         "html": (
             "<p>Total resident lookup-structure bits divided by the number of stored"
@@ -1174,29 +1172,23 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         ),
     },
     "col-hardware": {
-        "eyebrow": "Column Guide · Pinned Execution Host",
+        "eyebrow": "Column Guide · Execution Platform",
         "title": "Measured Processor or GPU Architecture",
         "html": (
-            "<p>All 100K-key CPU reruns execute on <strong>1 pinned physical"
-            " core</strong> and report the 7-round median across three"
-            " microarchitectures: AMD Zen 4 (<code>Threadripper PRO 7975WX</code>),"
-            " Intel Sapphire/Emerald Rapids (<code>Xeon Platinum 8570</code>), and"
-            " Armv9 (<code>Cortex-X925</code>).</p><p>GPU benchmarks measure full"
-            " device execution on <code>NVIDIA GeForce RTX 5080</code> and"
-            " <code>NVIDIA Blackwell B300 / GB300</code>.</p>"
+            "<p>Each CPU run uses one worker. Apple M1 had no hard pin."
+            " WSL2 pins refer to virtual CPUs. Hybrid-core and V-Cache placement"
+            " are unverified. Workstation and datacenter GB300 measurements use"
+            " different environments. Keep H100 PCIe and HBM3 samples separate.</p>"
         ),
     },
     "col-batch-ns": {
-        "eyebrow": "Column Guide · Lower Is Faster (Heat-Mapped per CPU)",
-        "title": "Pipelined Batch Lookup Time (ns / key)",
+        "eyebrow": "Column Guide · Independent Probes",
+        "title": "Batch Lookup Time and GPU Throughput",
         "html": (
-            "<p>Elapsed wall time per lookup across <code>&ge; 500,000</code>"
-            " independent shuffled member queries. <strong>Lower is faster</strong>"
-            " (except in GPU throughput mode where higher <code>Gprobes/s</code> is"
-            " faster, noted in the unit label).</p><p>Because consecutive queries do"
-            " not depend on the previous answer, superscalar CPUs overlap multiple"
-            " cache loads and SIMD lanes simultaneously, measuring sustained streaming"
-            " lookup throughput.</p>"
+            "<p>Elapsed time divided by the number of queries. Consecutive queries"
+            " are independent so memory accesses can overlap. On a GPU,"
+            " <code>0.01 ns/key</code> corresponds to <code>100 Gprobes/s</code>"
+            " across the device. Compare the same input, miss rate and output.</p>"
         ),
     },
     "col-chain-ns": {
@@ -1225,13 +1217,19 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "eyebrow": "Column Guide · Higher Is Faster Construction",
         "title": "Table Construction Throughput (Mkeys / s)",
         "html": (
-            "<p>End-to-end table build rate in <strong>millions of keys per"
-            " second</strong> (including PerfectHash online context setup and"
-            " <code>RawDog</code> micro-JIT emission, <code>CMPH</code> packing, or"
-            " <code>absl::flat_hash_map</code> insertion). <strong>Higher is"
-            " faster.</strong></p><p> CPU 100K reruns use a single pinned worker"
-            " thread; 50M GPU builds measure full host-input-to-table construction"
-            " throughput on the listed GPU.</p>"
+            "<p>Millions of keys processed per second in the indicated phase."
+            " E1 and P4 exclude code generation and side layouts. GPU solve,"
+            " resident build, host return, export and full setup have distinct"
+            " time boundaries. Compare only like phases.</p>"
+        ),
+    },
+    "col-fpr": {
+        "eyebrow": "Column Guide · Approximate Membership",
+        "title": "Observed False Positives (%)",
+        "html": (
+            "<p>Percentage of absent keys reported as present. The twelve new"
+            " platforms checked 100,000 disjoint negatives outside the member"
+            " timing loop. The original series lists rates in its notes.</p>"
         ),
     },
 }

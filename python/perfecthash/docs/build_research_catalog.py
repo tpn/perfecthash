@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from .._repo import resolve_repo_root
+from .fleet import FORBIDDEN_CATALOG_TERMS, gpu_receipts, sota_receipts
+from .fleet import FORBIDDEN_PUBLIC_TERMS as FORBIDDEN_PUBLIC_TERMS
 from .research_chronology import (
     CHRONOLOGY,
     CONTRACTS,
@@ -29,12 +31,6 @@ REPO_ROOT = resolve_repo_root()
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 RESEARCH_DIR = GUIDE_DIR / "research"
 ASSETS_DIR = GUIDE_DIR / "assets"
-
-FORBIDDEN_PUBLIC_TERMS = re.compile(
-    r"\b(?:gr100|vera\s+rubin|vera\s+olympus|vera_rubin|nvl72|sm\s*10\.7|"
-    r"nclsc|dlcluster|perfwg|case\.tpn\.nyc|gal\.tpn\.nyc)\b",
-    re.IGNORECASE,
-)
 
 
 def _build_section_headers(
@@ -172,7 +168,7 @@ def _cpu3_machines() -> list[dict[str, str]]:
         {
             "id": "x925",
             "label": "Cortex-X925",
-            "full_label": "Arm Cortex-X925",
+            "full_label": "Arm Cortex-X925 (GB10)",
             "short": "Cortex-X925",
         },
     ]
@@ -258,32 +254,16 @@ def _build_sota_explorer() -> dict[str, Any]:
         },
     ]
 
-    scale_cols = [
+    filter_cols.append(
         {
-            "key": "bpk",
-            "label": "Space",
-            "unit": "bpk",
+            "key": "fpr_pct",
+            "label": "False positives",
+            "unit": "%",
             "better": "lower",
-            "tip": "col-space-bpk",
-            "decimals": 2,
-        },
-        {
-            "key": "batch_ns",
-            "label": "Batch",
-            "unit": "ns/key",
-            "better": "lower",
-            "tip": "col-batch-ns",
-            "decimals": 2,
-        },
-        {
-            "key": "chain_ns",
-            "label": "Chain",
-            "unit": "ns/step",
-            "better": "lower",
-            "tip": "col-chain-ns",
-            "decimals": 2,
-        },
-    ]
+            "tip": "col-fpr",
+            "decimals": 3,
+        }
+    )
 
     gpu_cols = [
         {
@@ -300,7 +280,15 @@ def _build_sota_explorer() -> dict[str, Any]:
             "unit": "Mkeys/s",
             "better": "higher",
             "tip": "col-build-rate",
-            "decimals": 1,
+            "decimals": 3,
+        },
+        {
+            "key": "probe_gprobes_s",
+            "label": "Probe rate",
+            "unit": "Gprobes/s",
+            "better": "higher",
+            "tip": "col-batch-ns",
+            "decimals": 2,
         },
         {
             "key": "batch_ns",
@@ -316,37 +304,21 @@ def _build_sota_explorer() -> dict[str, Any]:
         {
             "id": "caller_id_100k",
             "tab_label": "Caller-Chosen ID (100K)",
-            "title": (
-                "Caller-Chosen ID / Static Function (100,000 u32 Keys, 1 Pinned Core)"
-            ),
+            "title": "Caller-Chosen ID / Static Function (100,000 u32 Keys)",
             "question_html": (
-                "<strong>What this measures:</strong> Returning a specific"
-                " caller-chosen 32-bit ID for each key in one step without a secondary"
-                " <code>Perm[slot]</code> array (7-pass median across three CPU"
-                " families)."
+                "Return a prescribed 32-bit ID for each member, directly or via"
+                " a slot-to-row array."
             ),
             "takeaway_html": (
-                "<code>PerfectHash Chm01</code> is <strong>2.2x to 3.6x faster</strong>"
-                " on pipelined batch lookups than every external C and Rust"
-                " implementation on all three processors (<code>0.87 to 0.99"
-                " ns/key</code>), while 3-hypergraph <code>sux-rs PHunc</code> and"
-                " <code>VFunc</code> cut memory in half (<code>34.1 to 35.4 bpk</code>"
-                " vs. <code>67.2 bpk</code>)."
+                "The original three platforms ran <code>Chm01</code> at"
+                " 0.87 to 0.99 ns per key in batches. On the twelve new platforms"
+                " it uses 67.84 bits per key. The <code>sux-rs PHunc</code> and"
+                " <code>VFunc</code> layouts use about half as much space."
             ),
             "highlights": [
-                {
-                    "axis": "Fastest Batch (All 3 CPUs)",
-                    "winner": "PerfectHash Chm01 (0.87-0.99 ns)",
-                },
-                {
-                    "axis": "Fastest Serial Chain",
-                    "winner": "Chm01 on Zen 4 & Xeon · nbperf on X925",
-                },
-                {"axis": "Smallest Memory", "winner": "sux-rs PHunc (34.07 bpk)"},
-                {
-                    "axis": "Fastest 1T Build",
-                    "winner": "sux-rs MWHC (16.5-26.4 Mkeys/s)",
-                },
+                {"axis": "New Chm01 tables", "winner": "67.84 bpk"},
+                {"axis": "CompactPilot + row", "winner": "34.55 bpk"},
+                {"axis": "sux-rs PHunc", "winner": "34.07 bpk"},
             ],
             "machines": _cpu3_machines(),
             "columns": cpu_cols,
@@ -578,38 +550,21 @@ def _build_sota_explorer() -> dict[str, Any]:
         {
             "id": "minimal_slot_100k",
             "tab_label": "Solver-Chosen Slot (100K)",
-            "title": (
-                "Solver-Chosen Output Slot (Sparse Key -> 0..N-1 · 100,000 u32 Keys, 1"
-                " Pinned Core)"
-            ),
+            "title": "Dense Output Slots (100,000 u32 Keys)",
             "question_html": (
-                "<strong>What this measures:</strong> Mapping <code>N</code> sparse"
-                " input keys onto dense output array slots <code>0 .. N-1</code> in"
-                " solver-chosen order (when you permute your payload array once at"
-                " build time instead of prescribing caller IDs)."
+                "Map every member to a distinct slot in <code>0 .. N-1</code>."
+                " A prescribed permutation can also fill this role."
             ),
             "takeaway_html": (
-                "No single library sweeps all columns here: <code>PerfectHash"
-                " CompactPilot</code> leads batch speed on AMD Zen 4 (<code>1.56"
-                " ns</code>), <code>PtrHash</code> leads batch speed on Intel Xeon"
-                " (<code>1.90 ns</code>) and Arm Cortex-X925 (<code>1.40 ns</code>)"
-                " plus dependent chains on all three CPUs, and <code>sux-rs"
-                " PHastR</code> wins smallest memory (<code>2.06 bpk</code>) and"
-                " single-core build rate."
+                "In the original series, <code>CompactPilot</code> led batch speed"
+                " on Zen 4 and <code>PtrHash</code> led on Xeon and Cortex-X925."
+                " The new runs use PtrHash 1.1.0 DefaultFast with Linear and FxHash."
+                " Compare independent batches and dependent chains separately."
             ),
             "highlights": [
-                {
-                    "axis": "Fastest Zen 4 Batch",
-                    "winner": "PerfectHash CompactPilot (1.56 ns)",
-                },
-                {
-                    "axis": "Fastest Xeon & Arm + Chains",
-                    "winner": "PtrHash (1.40-1.90 ns batch · 8.7-12.4 ns chain)",
-                },
-                {
-                    "axis": "Smallest Memory & Fastest Build",
-                    "winner": "sux-rs PHastR (2.06 bpk · up to 32 Mkeys/s)",
-                },
+                {"axis": "Original Zen 4", "winner": "CompactPilot 1.56 ns/key"},
+                {"axis": "New CompactPilot", "winner": "2.55 bpk"},
+                {"axis": "New sux-rs PHastR", "winner": "2.06 bpk"},
             ],
             "machines": _cpu3_machines(),
             "columns": cpu_cols,
@@ -804,36 +759,23 @@ def _build_sota_explorer() -> dict[str, Any]:
         {
             "id": "verified_exact_100k",
             "tab_label": "Verified Exact Map (100K)",
-            "title": (
-                "Verified Exact Lookup Rejecting Unknown Keys (100,000 u32 Keys, 1"
-                " Pinned Core)"
-            ),
+            "title": "Verified Exact Lookup (100,000 u32 Keys)",
             "question_html": (
-                "<strong>What this measures:</strong> Returning each member key's exact"
-                " 32-bit ID while verifying membership against stored keys so unknown"
-                " queries are guaranteed to return <code>MISS</code>."
+                "Verify the key before returning a 32-bit row ID or a miss."
+                " Only hits can drive the dependent chain."
             ),
             "takeaway_html": (
-                "<code>PerfectHash Chm01 Exact</code> leads both batch and serial-chain"
-                " lookup latency on every CPU (<code>2.09 to 2.93 ns/key</code>),"
-                " whereas mutable <code>absl::flat_hash_map</code> (SwissTable) is"
-                " slightly smaller at 100K keys (<code>94.4</code> vs. <code>99.2"
-                " bpk</code>) and inserts <strong>15x to 22x faster</strong> on a"
-                " single core."
+                "The original P5 measurements timed hits. In the new P5 stream"
+                " with 50% misses, <code>CompactPilot Checked</code> recorded the"
+                " lowest batch median on eight of eleven pinned platforms and"
+                " <code>Chm01 Checked</code> on three. E1 uses sorted members,"
+                " fixed probes and a separate build timer that excludes code"
+                " generation and side layouts."
             ),
             "highlights": [
-                {
-                    "axis": "Fastest Exact Batch & Chain",
-                    "winner": "PerfectHash Chm01 Exact (2.09-2.93 ns)",
-                },
-                {
-                    "axis": "Fastest 1T Build & Mutable",
-                    "winner": "absl::flat_hash_map (137.8-200.4 Mkeys/s)",
-                },
-                {
-                    "axis": "Smallest 100K Footprint",
-                    "winner": "absl::flat_hash_map (94.37 bpk)",
-                },
+                {"axis": "P5 hits", "winner": "Members only"},
+                {"axis": "P5 mixed", "winner": "50% verified misses"},
+                {"axis": "E1", "winner": "Sorted inputs, 50% misses"},
             ],
             "machines": _cpu3_machines(),
             "columns": cpu_cols,
@@ -954,32 +896,21 @@ def _build_sota_explorer() -> dict[str, Any]:
         {
             "id": "boolean_filter_100k",
             "tab_label": "Boolean Filters (100K)",
-            "title": (
-                "Approximate Boolean Membership Filters (100,000 u32 Keys,"
-                " ~0.25-0.43% FP)"
-            ),
+            "title": "Approximate Boolean Membership (100,000 u32 Keys)",
             "question_html": (
-                "<strong>What this measures:</strong> Answering"
-                " <code>probably_contains(key)</code> (yes/no only, no slot index or ID"
-                " returned; serial pointer chains do not apply)."
+                "Time member probes. Measure false positives separately against"
+                " 100,000 disjoint negatives."
             ),
             "takeaway_html": (
-                "When you only need a Boolean pre-filter, <strong><code>Binary"
-                " Fuse8</code> wins decisively</strong>: it uses <strong>7.9x less"
-                " memory</strong> (<code>9.51</code> vs. <code>75.21 bpk</code>),"
-                " probes faster (<code>1.61 to 2.47 ns</code>), and builds 5x to 6.5x"
-                " faster than attaching an 8-bit tag array to a 2-graph."
+                "Across the twelve new samples, observed false-positive rates"
+                " ranged from 0.275% to 0.457% with zero false negatives."
+                " <code>Binary Fuse8</code> had the lowest member batch median"
+                " on ten pinned platforms and <code>XOR8</code> on one."
             ),
             "highlights": [
-                {
-                    "axis": "Smallest & Fastest Filter",
-                    "winner": "Binary Fuse8 (9.51 bpk · 1.61-2.47 ns)",
-                },
-                {"axis": "Fastest Zen 4 Build", "winner": "Xor8 Filter (50.3 Mkeys/s)"},
-                {
-                    "axis": "Guidance",
-                    "winner": "Use Binary Fuse8 unless you also need a [0, N) slot/ID",
-                },
+                {"axis": "Binary Fuse8", "winner": "9.51 bpk"},
+                {"axis": "XOR8", "winner": "9.84 bpk"},
+                {"axis": "CompactPilot + tag", "winner": "10.55 bpk"},
             ],
             "machines": _cpu3_machines(),
             "columns": filter_cols,
@@ -1098,44 +1029,31 @@ def _build_sota_explorer() -> dict[str, Any]:
         },
         {
             "id": "scale_50m_dram",
-            "tab_label": "50M-Key DRAM Escape",
-            "title": "Large-Scale 50,000,000-Key Lookups Beyond L3 Cache",
+            "tab_label": "50M-Key Cache & DRAM",
+            "title": "Cache and DRAM at 50 Million Keys",
             "question_html": (
-                "<strong>What this measures:</strong> How cache spillover changes"
-                " trade-offs at <code>50M</code> keys (where a <code>67 bpk</code>"
-                " 2-graph is ~420 MiB in DRAM while a <code>~2.7 bpk</code> pilot index"
-                " is ~17 MiB inside L3 cache)."
+                "Some compact indexes still fit in cache at 50M. E1 samples"
+                " sorted members with replacement, using u32 keys or 62 varying"
+                " bits in u64 words. Two 8 GB boards omitted the wide series."
             ),
             "takeaway_html": (
-                "For arbitrary <code>0..N-1</code> slots at 50M keys, L3-resident"
-                " <code>PtrHash</code> (<code>2.95 ns</code>) and"
-                " <code>CompactPilot</code> (<code>3.68 ns</code>) dominate. For caller"
-                " IDs, <code>Chm01</code> beats <code>VFunc</code> 3.4x on batches"
-                " (<code>10.04</code> vs. <code>34.17 ns</code>) and saves <strong>~80"
-                " ns/step</strong> over <code>PtrHash + Perm[]</code> on serial chains"
-                " by avoiding a second dependent DRAM hop. For 50M 64-bit exact maps,"
-                " 3-stage <code>CompactPilot D32</code> beats"
-                " <code>absl::flat_hash_map</code> by 2.5x to 3.1x."
+                "In E1 u32 slot lookups, <code>PtrHash</code> led on eight"
+                " pinned platforms and <code>CompactPilot</code> on three."
+                " P4 assigns random prescribed IDs and measures fixed probes"
+                " separately from a 100-window chain covering every member."
+                " The new Chm01 chain uses scalar RawDog, the original used AOT."
+                " Both protocols exclude code generation and side layouts from builds."
             ),
             "highlights": [
-                {
-                    "axis": "50M Pure Slot Batch",
-                    "winner": "PtrHash DefaultFast (2.95 ns) · CompactPilot (3.68 ns)",
-                },
-                {
-                    "axis": "50M Serial Caller-ID Chain",
-                    "winner": "PerfectHash Chm01 (149.9 vs 230.3 ns/step)",
-                },
-                {
-                    "axis": "50M u64 Checked Exact",
-                    "winner": "CompactPilot D32 (8.96 ns Arm X925 · 10.20 ns Zen 4)",
-                },
+                {"axis": "E1 u32", "winner": "12 new platforms"},
+                {"axis": "E1 wide", "winner": "10 new platforms"},
+                {"axis": "P4 chain", "winner": "50M dependent steps"},
             ],
             "machines": [
                 {"id": "zen4", "label": "AMD Zen 4 (7975WX)", "short": "AMD Zen 4"},
                 {"id": "x925", "label": "Arm Cortex-X925 (SVE2)", "short": "Arm X925"},
             ],
-            "columns": scale_cols,
+            "columns": [col for col in cpu_cols if col["key"] != "cycles"],
             "systems": [
                 {
                     "id": "ptrhash_50m_c1",
@@ -1290,178 +1208,318 @@ def _build_sota_explorer() -> dict[str, Any]:
         {
             "id": "gpu_50m_and_probe",
             "tab_label": "GPU Build & Probe",
-            "title": (
-                "GPU 50M-Key MPHF Construction & Device-Resident Lookup Throughput"
-            ),
+            "title": "GPU Construction and Resident Probes",
             "question_html": (
-                "<strong>What this measures:</strong> Building 50M-key 64-bit MPHFs on"
-                " GPU and probing precompiled GPU-resident tables (elapsed kernel time"
-                " divided by total probes, so 0.015 ns/key = 66.7 Gkeys/s)."
+                "Compare matching inputs, outputs, devices and timing boundaries."
+                " Probe time per key is the reciprocal of aggregate throughput."
             ),
             "takeaway_html": (
-                "On RTX 5080, <code>PerfectHash PilotMphfCuda</code> builds 50M 64-bit"
-                " keys at <code>430.4 Mkeys/s</code> (<code>116.2 ms</code>, reaching"
-                " <strong>948 Mkeys/s</strong> on Blackwell B300): <strong>5.0x"
-                " faster</strong> than Vulkan <code>PHOBIC-GPU</code> and <strong>12.9x"
-                " faster</strong> than <code>GpuRecSplit</code>, while probing exact"
-                " device tables <strong>1.60x faster</strong> than"
-                " <code>cuco::static_map</code>."
+                "On RTX 5080 with 50M random u64 keys, CPU-queryable builds"
+                " took 116.2 ms for CompactPilot, 579.4 ms for PHOBIC-GPU and"
+                " 1,493.2 ms for GpuRecSplit. The 66.89 Gprobes/s CompactPilot"
+                " result used a separate resident build. No 50M cuco build was"
+                " verified. For 31,016 hologram keys, Chm02 best set up at"
+                " 0.868 Mkeys/s and cuco at load 0.5 reached 2.303 Mkeys/s."
             ),
             "highlights": [
+                {"axis": "Fleet", "winner": "15 GPU models + workstation comparison"},
+                {"axis": "10M dictionaries", "winner": "5 models including H100 PCIe"},
                 {
-                    "axis": "Fastest 50M GPU Build",
-                    "winner": "PilotMphfCuda (430.4 Mk/s RTX 5080 · 948 Mk/s B300)",
-                },
-                {
-                    "axis": "Fastest GPU MPHF Probe",
-                    "winner": "PilotMphfCuda device_view (0.0149 ns = 66.9 Gkeys/s)",
-                },
-                {
-                    "axis": "Fastest GPU Exact Probe",
-                    "winner": "Chm02 AOT (0.0342 ns vs 0.0549 ns cuco::static_map)",
+                    "axis": "GPU-assisted MPHFs",
+                    "winner": "RTX 5080, CPU probes excluded",
                 },
             ],
-            "machines": [
-                {
-                    "id": "rtx5080",
-                    "label": "NVIDIA GeForce RTX 5080",
-                    "short": "RTX 5080",
-                },
-                {
-                    "id": "b300",
-                    "label": "NVIDIA Blackwell B300 / GB300",
-                    "short": "Blackwell B300",
-                },
-            ],
+            "machines": [],
             "columns": gpu_cols,
-            "systems": [
-                {
-                    "id": "ph_pilot_cuda_50m",
-                    "is_perfecthash": True,
-                    "system_html": "PerfectHash <code>PilotMphfCuda</code>",
-                    "subtitle": "50M u64 · Transactional dual-atomicMin GPU cuckoo",
-                    "bpk": 2.67,
-                    "notes_html": (
-                        "116.2 ms on RTX 5080 (52.5 ms on B300); header-only"
-                        " <code>device_view</code> drives 46.3 Gprobes/s GB300 joins."
-                    ),
-                    "runs": [
-                        {
-                            "machine_id": "rtx5080",
-                            "machine_label": "RTX 5080",
-                            "build_mkeys_s": 430.4,
-                            "batch_ns": 0.0149,
-                        },
-                        {
-                            "machine_id": "b300",
-                            "machine_label": "Blackwell B300",
-                            "build_mkeys_s": 948.0,
-                            "batch_ns": 0.0216,
-                        },
-                    ],
-                },
-                {
-                    "id": "phobic_gpu_50m",
-                    "is_perfecthash": False,
-                    "system_html": "<code>PHOBIC-GPU</code> (Hermann et al. 2024)",
-                    "subtitle": (
-                        "50M u64 · Vulkan greedy pilot search (no cuckoo eviction)"
-                    ),
-                    "bpk": 2.81,
-                    "notes_html": (
-                        "579.4 ms build on the same RTX 5080 host; GPU-assisted"
-                        " construction with CPU query structure."
-                    ),
-                    "runs": [
-                        {
-                            "machine_id": "rtx5080",
-                            "machine_label": "RTX 5080",
-                            "build_mkeys_s": 86.3,
-                            "batch_ns": None,
-                        },
-                    ],
-                },
-                {
-                    "id": "gpurecsplit_50m",
-                    "is_perfecthash": False,
-                    "system_html": "<code>GpuRecSplit</code> (Bez et al. 2023)",
-                    "subtitle": "50M u64 · GPU recursive splitting (L=8, B=100)",
-                    "bpk": 1.81,
-                    "notes_html": (
-                        "Compact 1.81 bpk tree representation; 1,493.2 ms RTX 5080"
-                        " build time, variable-depth tree queries."
-                    ),
-                    "runs": [
-                        {
-                            "machine_id": "rtx5080",
-                            "machine_label": "RTX 5080",
-                            "build_mkeys_s": 33.5,
-                            "batch_ns": None,
-                        },
-                    ],
-                },
-                {
-                    "id": "ph_chm02_exact_gpu",
-                    "is_perfecthash": True,
-                    "system_html": "PerfectHash <code>Chm02 Exact</code>",
-                    "subtitle": "31,016 u32 · 16M probes (50% hits, global memory)",
-                    "bpk": 99.22,
-                    "notes_html": (
-                        "Branchless 2-load exact lookup with zero sentinel key"
-                        " reservation (29.2 Gprobes/s on RTX 5080)."
-                    ),
-                    "runs": [
-                        {
-                            "machine_id": "rtx5080",
-                            "machine_label": "RTX 5080",
-                            "build_mkeys_s": 868.0,
-                            "batch_ns": 0.0342,
-                        },
-                    ],
-                },
-                {
-                    "id": "cuco_static_map_gpu",
-                    "is_perfecthash": False,
-                    "system_html": "NVIDIA <code>cuco::static_map</code>",
-                    "subtitle": "31,016 u32 · 0.5 load open-addressed GPU map",
-                    "bpk": 128.00,
-                    "notes_html": (
-                        "Multi-billion keys/s single-pass CAS build; requires sentinel"
-                        " key and probes 1.60x slower once resident."
-                    ),
-                    "runs": [
-                        {
-                            "machine_id": "rtx5080",
-                            "machine_label": "RTX 5080",
-                            "build_mkeys_s": 2400.0,
-                            "batch_ns": 0.0549,
-                        },
-                    ],
-                },
-            ],
+            "systems": [],
         },
     ]
+    receipts = sota_receipts()
+    for cat in categories:
+        if cat["id"] == "gpu_50m_and_probe":
+            _add_gpu_measurements(cat, receipts["gpu_sota_competitors"])
+        else:
+            _add_cpu_measurements(cat, receipts)
     return {"categories": categories}
 
 
+def _group_measurements(cat: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    """Only share a system cell when the workload and observed space agree."""
+    systems: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for row in rows:
+        if not row["verified"]:
+            raise ValueError(f"Unverified measurement for {row['machine_id']}")
+        name = row["system"]
+        if row.get("requested_load") is not None:
+            name += f" (load {row['requested_load']:g})"
+        elif row.get("policy"):
+            name += f" ({row['policy']})"
+        notes = row.get("notes", "")
+        key = (row["system_id"], name, row["case_label"], row["bpk"], notes)
+        if key not in systems:
+            systems[key] = {
+                "id": f"{row['system_id']}_{len(systems) + 1}",
+                "system_id": row["system_id"],
+                "system_html": html.escape(name),
+                "subtitle": row["case_label"],
+                "is_perfecthash": row["is_perfecthash"],
+                "bpk": row["bpk"],
+                "notes_html": html.escape(notes),
+                "runs": [],
+            }
+        # The snapshots retain raw sample digests and the complete timing breakdown.
+        run = {
+            k: row[k]
+            for k in (
+                "machine_id",
+                "machine_label",
+                "system_id",
+                "protocol",
+                "case_label",
+                "source_commit",
+                "source_commit_scope",
+                "environment",
+                "pinned",
+                "n_keys",
+                "key_bits",
+                "output",
+                "miss_pct",
+                "n_probes",
+                "misses",
+                "input_group",
+                "requested_load",
+                "policy",
+                "device_sample",
+                "build_boundary",
+                "build_ms",
+                "build_mkeys_s",
+                "batch_ns",
+                "chain_ns",
+                "cycles",
+                "probe_gprobes_s",
+                "fpr_pct",
+                "compile_ms",
+                "layout_ms",
+                "ready_ms",
+            )
+            if k in row
+        }
+        systems[key]["runs"].append(run)
+    cat["systems"].extend(systems.values())
+
+
+def _add_cpu_measurements(
+    cat: dict[str, Any], receipts: dict[str, dict[str, Any]]
+) -> None:
+    cat["method_html"] = (
+        "One worker per platform. Of the twelve new runs, eleven used OS affinity"
+        " including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical"
+        " P-core and V-Cache placement were unverified. Apple M1 was unpinned and"
+        " excluded from pinned summaries. P5 takes the median of seven builds"
+        " with five traversals per sample. Unavailable counters show as n/a."
+    )
+    # Retain the original samples and their own space, hash and timing labels.
+    labels = {m["id"]: m["full_label"] for m in _cpu3_machines()}
+    for machine in cat["machines"]:
+        machine["label"] = labels[machine["id"]]
+    for system in cat["systems"]:
+        system_id = system["id"]
+        system["system_id"] = system_id
+        is_scale = cat["id"] == "scale_50m_dram"
+        if is_scale:
+            output = {"c1": "slot", "c2": "prescribed ID", "c3": "exact"}[
+                system_id[-2:]
+            ]
+            bits = 64 if output == "exact" else 32
+            case = f"Original · 50M u{bits} · {output}"
+        else:
+            output = {
+                "caller_id_100k": "caller ID",
+                "minimal_slot_100k": "slot",
+                "verified_exact_100k": "checked row",
+                "boolean_filter_100k": "boolean",
+            }[cat["id"]]
+            bits = 32
+            case = f"Original P5 · 100K u32 · {output} · hits"
+        system["subtitle"] = f"{case} · {system['subtitle']}"
+        for run in system["runs"]:
+            run.update(
+                machine_label=labels[run["machine_id"]],
+                system_id=system_id,
+                protocol="original" if is_scale else "p5_hits",
+                case_label=case,
+                output=output,
+                key_bits=bits,
+                n_keys=50_000_000 if is_scale else 100_000,
+                miss_pct=None if is_scale else 0,
+            )
+    rows = []
+    for mid, receipt in receipts.items():
+        if mid == "gpu_sota_competitors":
+            continue
+        cat.setdefault("protocols", receipt["protocols"])
+        label = receipt["machine_label"]
+        cat["machines"].append({"id": mid, "label": label, "short": label})
+        for item in receipt[cat["id"]]:
+            protocol = item["protocol"]
+            stage = {"p5_hits": "P5", "p5_mixed50": "P5", "e1": "E1", "p4": "P4"}[
+                protocol
+            ]
+            size = "50M" if item["n_keys"] == 50_000_000 else "100K"
+            mix = f"{item['miss_pct']:g}% misses" if item["miss_pct"] else "hits"
+            row = dict(
+                item,
+                environment=receipt["environment"],
+                pinned=receipt["pinned"],
+                source_commit=receipt["commit"],
+                case_label=(
+                    f"{stage} · {size} u{item['key_bits']} · {item['output']} · {mix}"
+                ),
+            )
+            if "false_positive_rate" in item:
+                row["fpr_pct"] = round(item["false_positive_rate"] * 100, 3)
+            if item["system_id"].startswith("ptrhash"):
+                row["notes"] = receipt["versions"]["PtrHash"]
+            elif protocol == "p4" and item["system_id"] == "ph_chm01_50m_c2":
+                row["notes"] = "Scalar RawDog chain, 100 windows."
+            rows.append(row)
+    _group_measurements(cat, rows)
+
+
+def _archived_gpu_run(item: dict[str, Any]) -> dict[str, Any]:
+    """Keep different devices, output contracts and timing boundaries distinct."""
+    row = item.copy()
+    if row["machine_id"] == "nvidia-gb300" and "WSL2" in row.get("environment", ""):
+        row["machine_id"] = "nvidia-gb300-workstation"
+        row["machine_label"] = "NVIDIA GB300 (Workstation WSL2)"
+    protocol = row["protocol"]
+    if "output" not in row:
+        if protocol in ("mphf", "fixed", "scaling"):
+            row["output"] = "slot"
+        elif (protocol in ("checked", "sf10") and "pilot" in row["system_id"]) or (
+            protocol == "runtime" and row["is_perfecthash"]
+        ):
+            row["output"] = "checked slot"
+        else:
+            row["output"] = "checked row"
+    count = row["n_keys"]
+    size = f"{count // 1_000_000}M" if count % 1_000_000 == 0 else f"{count:,}"
+    case = [protocol.upper(), f"{size} u{row['key_bits']}", row["output"]]
+    if row.get("input_group"):
+        case.append(row["input_group"].replace("_", " "))
+    if row.get("misses") is not None:
+        row["miss_pct"] = row["misses"] * 100 / row["n_probes"]
+        case.append(f"{row['miss_pct']:.2f}% misses" if row["misses"] else "hits")
+    if row.get("device_sample"):
+        case.append(f"device {row['device_sample']}")
+    row["case_label"] = " · ".join(case)
+    boundary = row.get("build_boundary", "probe only").replace("_", " ")
+    if protocol == "dictionary":
+        boundary += ", resident keys, ready time separate"
+    if row.get("query_device") == "CPU":
+        boundary += ", CPU queries excluded"
+    row["notes"] = f"Archive · {boundary}"
+    return row
+
+
+def _add_gpu_measurements(cat: dict[str, Any], archive: dict[str, Any]) -> None:
+    cat["method_html"] = (
+        "Fleet builds start on device. Link64 measures solving only."
+        " Archive rows keep their original revisions. Host return includes"
+        " encoding, host export also uploads the table and setup can include"
+        " allocations and transfers. Shifted MPHF inputs vary only 32 high bits."
+        " H100 PCIe and the HBM3 fleet sample are distinct, as are workstation"
+        " and datacenter GB300."
+    )
+    cat["protocols"] = {
+        key: note.replace("Paper 2", "GPU study")
+        for key, note in archive["protocols"].items()
+    }
+    rows = []
+    machines = {}
+    for gpu in gpu_receipts():
+        mid = gpu["hw_id"]
+        label = gpu["gpu_name"]
+        machines[mid] = label
+        for protocol in ("pilot_mphf", "algebraic_opph", "link64"):
+            for item in gpu[protocol]:
+                n = item["n_keys"]
+                if n < 1_000_000:
+                    continue
+                link = protocol == "link64"
+                family = "Link64" if link else item.get("family", "CompactPilot")
+                bits = item.get("key_bits", 32)
+                output = "slot" if family == "CompactPilot" else "caller ID"
+                stage = {
+                    "pilot_mphf": "Pilot",
+                    "algebraic_opph": "Algebraic",
+                    "link64": "Link64 solve",
+                }[protocol]
+                rate = item.get("probe_gprobes_s")
+                rows.append(
+                    {
+                        "machine_id": mid,
+                        "machine_label": label,
+                        "environment": gpu["environment"],
+                        "source_commit": gpu["commit"],
+                        "system_id": "ph_" + family.lower(),
+                        "system": "PerfectHash " + family,
+                        "is_perfecthash": True,
+                        "protocol": protocol,
+                        "case_label": f"{stage} · {n // 1_000_000}M u{bits} · {output}",
+                        "output": output,
+                        "n_keys": n,
+                        "key_bits": bits,
+                        "miss_pct": None if link else 0,
+                        "bpk": item.get("bpk"),
+                        "build_ms": (
+                            item["device_ms"]
+                            if link
+                            else item.get("build_dev_ms", item.get("build_ms"))
+                        ),
+                        "build_mkeys_s": (
+                            item["device_mkeys_s"] if link else item["build_mkeys_s"]
+                        ),
+                        "build_boundary": "device_solve" if link else "device_input",
+                        "probe_gprobes_s": rate,
+                        "batch_ns": 1 / rate if rate else None,
+                        "notes": (
+                            "Fleet · solve only" if link else "Fleet · device input"
+                        ),
+                        "verified": True,
+                    }
+                )
+    for item in archive[cat["id"]]:
+        row = _archived_gpu_run(item)
+        machines.setdefault(row["machine_id"], row["machine_label"])
+        rows.append(row)
+    cat["machines"] = [
+        {"id": mid, "label": label, "short": label} for mid, label in machines.items()
+    ]
+    _group_measurements(cat, rows)
+
+
 def _flatten_legacy_sota_matrix(explorer: dict[str, Any]) -> list[dict[str, Any]]:
-    """Keep a flat summary array for backward schema compatibility."""
-    flat: list[dict[str, Any]] = []
+    """Supply both hubs with the same single-observation rows."""
+    flat = []
     for cat in explorer["categories"]:
-        for sys_entry in cat["systems"]:
-            for run in sys_entry["runs"]:
+        for system in cat["systems"]:
+            for run in system["runs"]:
                 flat.append(
                     {
                         "category_id": cat["id"],
-                        "is_perfecthash": sys_entry["is_perfecthash"],
-                        "system_html": sys_entry["system_html"],
-                        "bpk": sys_entry["bpk"],
+                        "is_perfecthash": system["is_perfecthash"],
+                        "system_html": system["system_html"],
+                        "bpk": system["bpk"],
                         "hardware": run["machine_label"],
                         "batch_ns": run.get("batch_ns"),
                         "chain_ns": run.get("chain_ns"),
                         "cycles": run.get("cycles"),
+                        "ipc": run.get("ipc"),
                         "build_mkeys_s": run.get("build_mkeys_s"),
-                        "notes_html": sys_entry["notes_html"],
+                        "fpr_pct": run.get("fpr_pct"),
+                        "notes_html": system["notes_html"],
+                        **run,
                     }
                 )
     return flat
@@ -3180,7 +3238,7 @@ def _build_novel() -> list[dict[str, Any]]:
                 " an identity <code>Rows[slot] = slot</code> indirection array.</p>"
             ),
             "solution_html": (
-                "<p>We fuse untagged MPHF resolution and key verification into one"
+                "<p>We combine untagged MPHF resolution and key verification into one"
                 f" {tip('d32-prefetch', '3-stage D32 ring')}:</p>"
                 "<ul>"
                 "<li><strong>Stage 1 (<code>i + 32</code>):</strong> hashes keys and"
@@ -3423,7 +3481,7 @@ def _build_novel() -> list[dict[str, Any]]:
                 " Zipfian hosts).</span></div>"
                 '<div class="ph-applies-item"><strong>Open Frontier: <code>&ge; 128'
                 " MiB</code> Silicon Inversion</strong><span>The identical 512 MiB"
-                " graph runs <strong>1.19x faster</strong> on Intel Xeon / Tiger Lake"
+                " graph runs <strong>1.19x faster</strong> on Xeon / 11th Gen Core"
                 " yet <strong>1.09x-1.21x slower</strong> on Zen 4 and Cortex-X925,"
                 " motivating empirical <code>--TuneBestGraph</code>"
                 " auto-tuning.</span></div>"
@@ -4135,7 +4193,7 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 {
                     "paper_id": "binaryfuse22",
                     "page": 5,
-                    "label": "Binary Fuse 2022 (p. 5)",
+                    "label": "Graf & Lemire 2022 (p. 5)",
                 },
             ],
             "links": [
@@ -4265,7 +4323,10 @@ def build_catalog() -> dict[str, Any]:
     exhibits_manifest = json.loads(
         (RESEARCH_DIR / "exhibits.json").read_text(encoding="utf-8")
     )
+    # Source filenames belong to staging. The reader resolves PDFs by paper ID.
     papers = papers_manifest["papers"]
+    for paper in papers.values():
+        del paper["pdfs_repo_path"]
     exhibit_ids = {ex["id"] for ex in exhibits_manifest.get("exhibits", [])}
 
     # Deep-copy chronology entries, attach verified OpenAlex citation snapshots,
@@ -4426,7 +4487,7 @@ def _validate_catalog(
     serialized = json.dumps(catalog, ensure_ascii=False)
 
     # 1. Confidentiality & prose hygiene checks
-    bad_match = FORBIDDEN_PUBLIC_TERMS.search(serialized)
+    bad_match = FORBIDDEN_CATALOG_TERMS.search(serialized)
     if bad_match:
         raise ValueError(
             f"Confidentiality violation in research catalog: {bad_match.group(0)!r}"
@@ -4466,13 +4527,14 @@ def _validate_catalog(
     for cat in catalog["sota_explorer"]["categories"]:
         col_keys = [c["key"] for c in cat["columns"]]
         for sys_entry in cat["systems"]:
-            if not isinstance(sys_entry["bpk"], (int, float)):
+            # The Link64 receipt times the solver without reporting storage.
+            solve_only = sys_entry["system_id"] == "ph_link64"
+            if not isinstance(sys_entry["bpk"], (int, float)) and not (
+                solve_only and sys_entry["bpk"] is None
+            ):
                 raise ValueError(f"Non-numeric bpk in {sys_entry['id']}")
             for run in sys_entry["runs"]:
-                if (
-                    "/" in run["machine_label"]
-                    and "B300 / GB300" not in run["machine_label"]
-                ):
+                if "/" in run["machine_label"]:
                     raise ValueError(
                         f"Multi-machine slash string in {sys_entry['id']}:"
                         f" {run['machine_label']!r}"
@@ -4694,11 +4756,13 @@ def render_research_markdown_for_llms(base_url: str) -> str:
                 hl_str = "; ".join(
                     f"{h['axis']}: {h['winner']}" for h in cat["highlights"]
                 )
-                lines.append(f"Category winners: {hl_str}.")
+                lines.append(f"Highlights: {hl_str}.")
+            lines.append(strip_html(cat["method_html"]))
             cols = [c for c in cat.get("columns", []) if c["key"] != "bpk"]
             for sys_entry in cat.get("systems", []):
                 sys_name = strip_html(sys_entry["system_html"])
                 bpk_val = sys_entry["bpk"]
+                space = f"{bpk_val:.2f} bpk" if bpk_val is not None else "space n/a"
                 for run in sys_entry.get("runs", []):
                     metrics = []
                     for col in cols:
@@ -4707,8 +4771,11 @@ def render_research_markdown_for_llms(base_url: str) -> str:
                             fmt = f"{float(val):.{col.get('decimals', 2)}f}"
                             metrics.append(f"{col['label']}={fmt} {col['unit']}")
                     metric_str = ", ".join(metrics)
+                    if run.get("build_boundary"):
+                        metric_str += f" ({run['build_boundary']})"
                     lines.append(
-                        f"- {sys_name} ({bpk_val:.2f} bpk) on {run['machine_label']}: "
+                        f"- {sys_name} ({run['case_label']}, {space})"
+                        f" on {run['machine_label']}: "
                         f"{metric_str}"
                     )
             lines.append("")

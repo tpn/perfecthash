@@ -15,10 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from .._repo import resolve_repo_root
-from .build_research_catalog import (
-    FORBIDDEN_PUBLIC_TERMS,
-    sync_research_catalog_files,
-)
+from .build_research_catalog import sync_research_catalog_files
+from .fleet import FORBIDDEN_CATALOG_TERMS, RECEIPTS, gpu_receipts
 from .hardware_catalog import (
     CPU_PROFILES,
     GPU_NAME_TO_ID,
@@ -31,6 +29,7 @@ GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 CATALOG_JSON_PATH = GUIDE_DIR / "research" / "catalog.json"
 BENCHMARKS_DATA_JSON_PATH = GUIDE_DIR / "benchmarks" / "data.json"
 BENCHMARKS_DATA_JS_PATH = GUIDE_DIR / "assets" / "benchmarks-data.js"
+COMPANION_PATH = RECEIPTS / "companion.json"
 DEFAULT_BENCHMARKS_REPO = REPO_ROOT.parent / "perfecthash-benchmarks"
 BENCHMARKS_REPO_URL = "https://github.com/tpn/perfecthash-benchmarks"
 BENCHMARKS_PAGES_URL = "https://tpn.github.io/perfecthash-benchmarks"
@@ -54,157 +53,38 @@ HASH_SHORT = {
     "CompactPilot": "Pilot",
 }
 
-# Bit-verified 64-bit device-input PilotMphfCuda fleet measurements (seed
-# 0x2021050819811025ULL; FNV-1a packed digests 279d5f7d7120a2c7 @ 1M,
-# 4769771e7d9b3986 @ 10M, cf0bc92804dc2925 @ 50M) supplementing the original
-# 8-GPU companion dataset.
-SUPPLEMENTAL_GPU_PILOT_FLEET: tuple[dict[str, Any], ...] = (
-    {
-        "gpu": "RTX 5090",
-        "n_keys": 1_000_000,
-        "build_mkeys_s": 305.4,
-        "build_scaling_mkeys_s": 305.4,
-        "build_fixed_mkeys_s": 219.9,
-        "probe_gprobes_s": 67.36,
-    },
-    {
-        "gpu": "RTX 5090",
-        "n_keys": 10_000_000,
-        "build_mkeys_s": 512.4,
-        "build_scaling_mkeys_s": 512.4,
-        "build_fixed_mkeys_s": 416.6,
-        "probe_gprobes_s": 90.24,
-    },
-    {
-        "gpu": "RTX 5090",
-        "n_keys": 50_000_000,
-        "build_mkeys_s": 573.1,
-        "build_scaling_mkeys_s": 573.1,
-        "build_fixed_mkeys_s": 511.1,
-        "probe_gprobes_s": 97.37,
-    },
-    {
-        "gpu": "RTX 5070",
-        "n_keys": 1_000_000,
-        "build_mkeys_s": 245.1,
-        "build_scaling_mkeys_s": 245.1,
-        "build_fixed_mkeys_s": 196.4,
-        "probe_gprobes_s": 47.67,
-    },
-    {
-        "gpu": "RTX 5070",
-        "n_keys": 10_000_000,
-        "build_mkeys_s": 245.5,
-        "build_scaling_mkeys_s": 245.5,
-        "build_fixed_mkeys_s": 233.7,
-        "probe_gprobes_s": 49.36,
-    },
-    {
-        "gpu": "RTX 5070",
-        "n_keys": 50_000_000,
-        "build_mkeys_s": 298.3,
-        "build_scaling_mkeys_s": 298.3,
-        "build_fixed_mkeys_s": 281.8,
-        "probe_gprobes_s": 36.60,
-    },
-    {
-        "gpu": "RTX Spark N1X",
-        "n_keys": 1_000_000,
-        "build_mkeys_s": 134.9,
-        "build_scaling_mkeys_s": 134.9,
-        "build_fixed_mkeys_s": 109.8,
-        "probe_gprobes_s": 28.19,
-    },
-    {
-        "gpu": "RTX Spark N1X",
-        "n_keys": 10_000_000,
-        "build_mkeys_s": 118.8,
-        "build_scaling_mkeys_s": 118.8,
-        "build_fixed_mkeys_s": 116.7,
-        "probe_gprobes_s": 20.69,
-    },
-    {
-        "gpu": "RTX Spark N1X",
-        "n_keys": 50_000_000,
-        "build_mkeys_s": 172.1,
-        "build_scaling_mkeys_s": 172.1,
-        "build_fixed_mkeys_s": 155.8,
-        "probe_gprobes_s": 17.71,
-    },
-    {
-        "gpu": "RTX A2000 Laptop",
-        "n_keys": 1_000_000,
-        "build_mkeys_s": 66.9,
-        "build_scaling_mkeys_s": 66.9,
-        "build_fixed_mkeys_s": 65.8,
-        "probe_gprobes_s": 11.65,
-    },
-    {
-        "gpu": "RTX A2000 Laptop",
-        "n_keys": 10_000_000,
-        "build_mkeys_s": 37.3,
-        "build_scaling_mkeys_s": 37.3,
-        "build_fixed_mkeys_s": 35.6,
-        "probe_gprobes_s": 4.60,
-    },
-    {
-        "gpu": "RTX A2000 Laptop",
-        "n_keys": 50_000_000,
-        "build_mkeys_s": 45.6,
-        "build_scaling_mkeys_s": 45.6,
-        "build_fixed_mkeys_s": 45.1,
-        "probe_gprobes_s": 1.67,
-    },
-)
 
-
-def _enrich_gpu_pilot_row(raw: dict[str, Any]) -> dict[str, Any]:
-    gname = str(raw.get("gpu", ""))
-    gid = str(raw.get("hw_id") or "") or GPU_NAME_TO_ID.get(
-        gname, f"gpu-{gname.lower().replace(' ', '-')}"
-    )
-    gprof = GPU_PROFILES.get(gid, {})
-    canonical_gpu = str(gprof.get("short_name") or gname)
-    return {
-        "gpu": canonical_gpu,
-        "hw_id": gid,
-        "release_year": gprof.get("release_year"),
-        "msrp_usd": gprof.get("msrp_usd"),
-        "msrp_label": gprof.get("msrp_label") or "\u2014",
-        "msrp_scope": gprof.get("msrp_scope") or "",
-        "n_keys": int(raw["n_keys"]),
-        "build_mkeys_s": round(float(raw["build_mkeys_s"]), 1),
-        "build_scaling_mkeys_s": _round_or_none(
-            _fnum(raw.get("build_scaling_mkeys_s")), 1
-        ),
-        "build_fixed_mkeys_s": _round_or_none(_fnum(raw.get("build_fixed_mkeys_s")), 1),
-        "probe_gprobes_s": _round_or_none(_fnum(raw.get("probe_gprobes_s")), 2),
-    }
-
-
-def _merge_supplemental_gpu_pilot_fleet(
-    rows: list[dict[str, Any]],
-    *,
-    supplemental: tuple[dict[str, Any], ...] = SUPPLEMENTAL_GPU_PILOT_FLEET,
-) -> list[dict[str, Any]]:
-    """Merge supplemental GPU rows without overriding imported measurements."""
-    by_key: dict[tuple[str, int], dict[str, Any]] = {}
-    ordered_keys: list[tuple[str, int]] = []
-    imported_by_key: dict[tuple[str, int], dict[str, Any]] = {}
-    for row in rows:
-        enriched = _enrich_gpu_pilot_row(row)
-        key = (enriched["hw_id"], enriched["n_keys"])
-        if key not in imported_by_key:
-            ordered_keys.append(key)
-        imported_by_key[key] = enriched
-    for sup in supplemental:
-        enriched = _enrich_gpu_pilot_row(sup)
-        key = (enriched["hw_id"], enriched["n_keys"])
-        if key not in imported_by_key and key not in by_key:
-            ordered_keys.append(key)
-        by_key[key] = enriched
-    by_key.update(imported_by_key)
-    return [by_key[k] for k in ordered_keys]
+def _add_fleet(gpu: dict[str, Any]) -> None:
+    """Keep measured environments separate while sharing one profile per GPU."""
+    fleet = gpu_receipts()
+    pilots = []
+    for machine in fleet:
+        machine_id = machine["hw_id"]
+        gid = GPU_NAME_TO_ID[machine_id]
+        profile = GPU_PROFILES[gid]
+        label = profile["short_name"]
+        if machine_id != gid:
+            label = "GB300 (WSL2)"
+        elif gid == "nvidia-gb300":
+            label = "GB300 (Linux ARM64)"
+        machine["profile_id"] = gid
+        machine["label"] = label
+        for row in machine["pilot_mphf"]:
+            pilots.append(
+                {
+                    **row,
+                    "machine_id": machine_id,
+                    "environment": machine["environment"],
+                    "gpu": label,
+                    "hw_id": gid,
+                    "release_year": profile["release_year"],
+                    "msrp_usd": profile["msrp_usd"],
+                    "msrp_label": profile["msrp_label"],
+                    "msrp_scope": profile["msrp_scope"],
+                }
+            )
+    gpu["pilot_fleet"] = pilots
+    gpu["fleet"] = fleet
 
 
 def _read_repo_text(repo: Path, rel_path: str, git_ref: str | None) -> str:
@@ -339,6 +219,8 @@ def _extract_cpu_run_breakdowns(
             hw_meta_by_slug[slug] = hw
         prof = CPU_PROFILES.get(slug, {})
         cpu_model = str(entry.get("cpu_model", ""))
+        if slug == "arm-cortex-x925-n1x":
+            cpu_model = prof["name"]
         os_name = str(entry.get("os", ""))
         arch = str(entry.get("arch", ""))
         family = _arch_family(arch, cpu_model)
@@ -834,7 +716,6 @@ def _extract_solving_and_gpu(
 
     # --- Paper 2 GPU extracts ---
     b300_multigpu: list[dict[str, Any]] = []
-    gpu_fleet_pilot: list[dict[str, Any]] = []
     gb300_join_points: list[dict[str, Any]] = []
     rtx5080_backends: list[dict[str, Any]] = []
     rtx5080_checked: list[dict[str, Any]] = []
@@ -869,85 +750,6 @@ def _extract_solving_and_gpu(
                         "warm_speedup_x": round(base / ws, 2) if ws > 0 else 1.0,
                     }
                 )
-
-        elif "PilotMphfCuda" in title:
-            # Groups of 3 traces per button: Scaling, Fixed trials, Fixed queries
-            buttons = (
-                spec.get("layout", {}).get("updatemenus", [{}])[0].get("buttons", [])
-            )
-            for b_idx, btn in enumerate(buttons):
-                label = str(btn.get("label", ""))
-                if "device input" not in label or "64 bit" not in label:
-                    continue
-                if label.startswith("10,000,000"):
-                    n_keys = 10_000_000
-                elif label.startswith("50,000,000"):
-                    n_keys = 50_000_000
-                elif label.startswith("1,000,000"):
-                    n_keys = 1_000_000
-                else:
-                    continue
-                base_i = b_idx * 3
-                if base_i + 2 >= len(traces):
-                    continue
-                tr_scale = traces[base_i]
-                tr_fixed = traces[base_i + 1]
-                tr_query = traces[base_i + 2]
-
-                per_gpu: dict[str, dict[str, Any]] = {}
-                for gname, val in zip(
-                    tr_scale.get("text", []) or [],
-                    tr_scale.get("x", []) or [],
-                    strict=False,
-                ):
-                    per_gpu.setdefault(gname, {})["build_scaling_mkeys_s"] = round(
-                        float(val), 1
-                    )
-                for gname, val in zip(
-                    tr_fixed.get("text", []) or [],
-                    tr_fixed.get("x", []) or [],
-                    strict=False,
-                ):
-                    per_gpu.setdefault(gname, {})["build_fixed_mkeys_s"] = round(
-                        float(val), 1
-                    )
-                for gname, val in zip(
-                    tr_query.get("text", []) or [],
-                    tr_query.get("x", []) or [],
-                    strict=False,
-                ):
-                    per_gpu.setdefault(gname, {})["probe_gprobes_s"] = round(
-                        float(val), 2
-                    )
-                for gname, vals in per_gpu.items():
-                    best_build = max(
-                        v
-                        for v in (
-                            vals.get("build_scaling_mkeys_s"),
-                            vals.get("build_fixed_mkeys_s"),
-                            0.0,
-                        )
-                        if v is not None
-                    )
-                    gid = GPU_NAME_TO_ID.get(
-                        gname, f"gpu-{gname.lower().replace(' ', '-')}"
-                    )
-                    gprof = GPU_PROFILES.get(gid, {})
-                    gpu_fleet_pilot.append(
-                        {
-                            "gpu": gname,
-                            "hw_id": gid,
-                            "release_year": gprof.get("release_year"),
-                            "msrp_usd": gprof.get("msrp_usd"),
-                            "msrp_label": gprof.get("msrp_label") or "\u2014",
-                            "msrp_scope": gprof.get("msrp_scope") or "",
-                            "n_keys": n_keys,
-                            "build_mkeys_s": round(best_build, 1),
-                            "build_scaling_mkeys_s": vals.get("build_scaling_mkeys_s"),
-                            "build_fixed_mkeys_s": vals.get("build_fixed_mkeys_s"),
-                            "probe_gprobes_s": vals.get("probe_gprobes_s"),
-                        }
-                    )
 
         elif "GB300" in title and "Join throughput" in title:
             for tr in traces[:3]:
@@ -1036,6 +838,8 @@ def _extract_solving_and_gpu(
                     else ("repeat_ptx_ms" if "Repeat" in stage else "cubin_ms")
                 )
                 for dev, ms in zip(ys, xs, strict=False):
+                    if "GB10" in dev:
+                        dev = "GB10"
                     by_dev.setdefault(str(dev), {"device": str(dev)})[key] = round(
                         float(ms), 3
                     )
@@ -1050,9 +854,7 @@ def _extract_solving_and_gpu(
             "rows": seed_rows,
         },
     }
-    gpu_fleet_pilot = _merge_supplemental_gpu_pilot_fleet(gpu_fleet_pilot)
     gpu = {
-        "pilot_fleet": gpu_fleet_pilot,
         "gb300_join_vs_cuco": gb300_join_points,
         "rtx5080_backends": rtx5080_backends,
         "rtx5080_checked": rtx5080_checked,
@@ -1095,7 +897,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "example_dir": "examples/cpp-cuda-device-view-join-remap",
             "guide_href": "../examples/databases/",
             "advisor_preset": "gpu-columnar-join",
-            "ph_mode": "Device CompactPilot (~2.68 bpk, SMEM / Persist L2)",
+            "ph_mode": "Device CompactPilot (~2.67 bpk, SMEM / Persist L2)",
             "competitor": "NVIDIA cuco::static_map & Dynamic Linear Probing",
             "verdict": "crossover",
             "verdict_label": "Crossover (K* >= 24-800)",
@@ -1158,14 +960,14 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "example_dir": "examples/llm-inference-kernels",
             "guide_href": "../examples/ai-llm/",
             "advisor_preset": "llm-smem-routing",
-            "ph_mode": "CompactPilot staging::table / staging::pilots (~2.68 bpk)",
+            "ph_mode": "CompactPilot staging::table / staging::pilots (~2.67 bpk)",
             "competitor": "HBM Global cuco::static_map / Open Addressing",
             "verdict": "perfecthash-wins",
             "verdict_label": "PerfectHash Wins",
             "headline": (
                 "32K-400K 64-bit entries pack into per-block CUDA SMEM (~11-135 KiB)"
             ),
-            "ph_metric": "~2.68 bpk index eliminates uncoalesced HBM probe traffic",
+            "ph_metric": "~2.67 bpk index eliminates uncoalesced HBM probe traffic",
             "competitor_metric": (
                 "64-128+ bpk spills to HBM and suffers warp divergence on collisions"
             ),
@@ -1248,8 +1050,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "id": "ipv6-exact-host-vs-cidr-lpm",
             "domain": "Networking",
             "workload": (
-                "IPv6 /128 Exact Host Tables vs. Hierarchical CIDR Longest-Prefix "
-                "Match"
+                "IPv6 /128 Exact Host Tables vs. Hierarchical CIDR Longest-Prefix Match"
             ),
             "example_dir": "examples/networking-ipv6-xdp",
             "guide_href": "../examples/net-hft/",
@@ -1351,8 +1152,7 @@ def _build_use_cases() -> list[dict[str, Any]]:
             "guide_href": "../examples/hpc-systems/",
             "advisor_preset": "hpc-sparse-assembly",
             "ph_mode": (
-                "CompactPilot D32 Prefetch Batch (~2.68 bpk index + 64-bit "
-                "OrderedKeys)"
+                "CompactPilot D32 Prefetch Batch (~2.67 bpk index + 64-bit OrderedKeys)"
             ),
             "competitor": (
                 "absl::flat_hash_map (FEM) · SSHash/Fulgor (k-mers) · Morton/Octrees "
@@ -1415,18 +1215,14 @@ def _build_use_cases() -> list[dict[str, Any]]:
             ),
         },
         {
-            "id": "ph-scope-and-bolt",
+            "id": "ph-scope",
             "domain": "Systems & Profiling",
-            "workload": (
-                "Live Execution Profiling & LLVM BOLT LBR Profile Folding (ph scope & "
-                "ph bolt)"
-            ),
-            "example_dir": "python/perfecthash/bolt",
-            "guide_href": "../user-guide/scope-and-bolt/",
-            "advisor_preset": "scope-bolt-layout",
+            "workload": "Profile capture and LBR folding with ph scope",
+            "example_dir": "python/perfecthash/scope",
+            "guide_href": "../api/c-telemetry/",
+            "advisor_preset": None,
             "ph_mode": (
-                "Build-ID CompactPilot Function-Address Index + N-Buffered 10 ms "
-                "Rings"
+                "Build-ID CompactPilot Function-Address Index + N-Buffered 10 ms Rings"
             ),
             "competitor": "LLVM 19.1.7 perf2bolt & Default Linker Layout",
             "verdict": "perfecthash-wins",
@@ -1605,7 +1401,7 @@ def _build_headline_kpis(
             "sub": (
                 f"{best_gpu_build.get('gpu', 'B300')} "
                 f"({int(best_gpu_build.get('n_keys', 10000000)) // 1000000}M "
-                "64-bit keys) · ~2.68 bpk"
+                "64-bit keys) · ~2.67 bpk"
             ),
             "tone": "highlight",
             "tab": "gpu",
@@ -1636,43 +1432,21 @@ def _build_headline_kpis(
 def _load_research_sota() -> (
     tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]
 ):
-    if not CATALOG_JSON_PATH.is_file():
-        sync_research_catalog_files()
     raw = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
-    explorer = raw.get("sota_explorer", {})
-    sota_matrix: list[dict[str, Any]] = []
-    for cat in explorer.get("categories", []):
-        for sys_entry in cat.get("systems", []):
-            for run in sys_entry.get("runs", []):
-                sota_matrix.append(
-                    {
-                        "category_id": cat["id"],
-                        "machine_id": run.get("machine_id", ""),
-                        "is_perfecthash": sys_entry["is_perfecthash"],
-                        "system_html": sys_entry["system_html"],
-                        "bpk": sys_entry.get("bpk"),
-                        "hardware": run.get("machine_label", ""),
-                        "batch_ns": run.get("batch_ns"),
-                        "chain_ns": run.get("chain_ns"),
-                        "cycles": run.get("cycles"),
-                        "ipc": run.get("ipc"),
-                        "build_mkeys_s": run.get("build_mkeys_s"),
-                        "fpr_pct": run.get("fpr_pct"),
-                        "notes_html": sys_entry.get("notes_html", ""),
-                    }
-                )
-    if not sota_matrix:
-        sota_matrix = raw.get("sota_matrix", [])
-    return (
-        explorer,
-        sota_matrix,
-        raw.get("boundaries", []),
-    )
+    # The canonical flat matrix carries per-observation space, timing, workload
+    # and affinity metadata that cannot be recovered from system labels.
+    explorer = {
+        "categories": [
+            {k: v for k, v in cat.items() if k != "systems"}
+            for cat in raw["sota_explorer"]["categories"]
+        ]
+    }
+    return explorer, raw["sota_matrix"], raw["boundaries"]
 
 
 def _check_forbidden_terms(payload: dict[str, Any]) -> None:
     dumped = json.dumps(payload, ensure_ascii=False)
-    match = FORBIDDEN_PUBLIC_TERMS.search(dumped)
+    match = FORBIDDEN_CATALOG_TERMS.search(dumped)
     if match:
         raise RuntimeError(
             f"Forbidden internal term {match.group(0)!r} found in benchmarks payload."
@@ -1691,7 +1465,7 @@ def _write_data_files(payload: dict[str, Any]) -> tuple[Path, Path]:
     js_text = (
         "// Auto-generated from docs/guide/benchmarks/data.json by\n"
         "// perfecthash.docs.build_benchmarks_data. Run `ph docs sync-benchmarks`\n"
-        "// to refresh from perfecthash-benchmarks or `ph docs sync` to rebuild JS.\n"
+        "// to rebuild from the public snapshots under docs/benchmarks/fleet/.\n"
         f"globalThis.PERFECTHASH_BENCHMARKS_DATA = {dumped};\n"
     )
     BENCHMARKS_DATA_JS_PATH.write_text(js_text, encoding="utf-8", newline="\n")
@@ -1699,12 +1473,15 @@ def _write_data_files(payload: dict[str, Any]) -> tuple[Path, Path]:
 
 
 def sync_benchmarks_from_repo(
-    benchmarks_repo: Path = DEFAULT_BENCHMARKS_REPO,
+    benchmarks_repo: Path | None = None,
     *,
     git_ref: str | None = "origin/main",
 ) -> tuple[Path, Path]:
-    """Ingest datasets from perfecthash-benchmarks and the research catalog."""
-    repo = benchmarks_repo.resolve()
+    """Rebuild from versioned inputs, optionally refreshing the companion first."""
+    if benchmarks_repo is None and git_ref == "origin/main":
+        sync_research_catalog_files()
+        return sync_benchmarks_assets()
+    repo = (benchmarks_repo or DEFAULT_BENCHMARKS_REPO).resolve()
     if not repo.exists():
         raise FileNotFoundError(
             f"perfecthash-benchmarks repository not found at {repo}"
@@ -1729,17 +1506,10 @@ def sync_benchmarks_from_repo(
         _parse_paper2_specs(p2_html),
     )
 
-    sota_explorer, sota_matrix, boundaries = _load_research_sota()
-    use_cases = _build_use_cases()
+    sync_research_catalog_files()
     repo_commit = _get_repo_commit(repo, git_ref)
-    hardware_catalog = build_hardware_catalog(
-        enriched_lb, hw_meta_by_slug, gpu.get("pilot_fleet", [])
-    )
-
-    gpu_ids = sorted({r["hw_id"] for r in gpu.get("pilot_fleet", []) if r.get("hw_id")})
-
     payload: dict[str, Any] = {
-        "schema_version": "1.1",
+        "schema_version": "2.0",
         "meta": {
             "benchmarks_repo_url": BENCHMARKS_REPO_URL,
             "benchmarks_pages_url": BENCHMARKS_PAGES_URL,
@@ -1747,64 +1517,42 @@ def sync_benchmarks_from_repo(
             "benchmarks_repo_short_commit": repo_commit[:8],
             "platform_count": len(enriched_lb),
             "run_count": run_count,
-            "gpu_count": len(gpu_ids),
-            "hardware_count": len(hardware_catalog),
-            "sota_rows": len(sota_matrix),
-            "boundary_count": len(boundaries),
-            "usecase_count": len(use_cases),
         },
-        "headline_kpis": _build_headline_kpis(enriched_lb, gpu, boundaries, scalar_jit),
-        "hardware_catalog": hardware_catalog,
         "leaderboard": enriched_lb,
         "scalar_jit": scalar_jit,
         "simd_vector": simd_vector,
         "solving": solving,
         "gpu": gpu,
-        "sota_explorer": sota_explorer,
-        "sota_matrix": sota_matrix,
-        "boundaries": boundaries,
-        "use_cases": use_cases,
     }
-    return _write_data_files(payload)
+    # Only the observed public counters are needed to rebuild the profiles.
+    counters = ("l1d_cache_bytes", "l2_cache_bytes", "l3_cache_bytes", "max_clock_mhz")
+    payload["cpu_counters"] = {
+        slug: {k: hw[k] for k in counters if k in hw}
+        for slug, hw in hw_meta_by_slug.items()
+    }
+    _check_forbidden_terms(payload)
+    COMPANION_PATH.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return sync_benchmarks_assets()
 
 
 def sync_benchmarks_assets() -> tuple[Path, Path]:
-    """Refresh benchmarks-data.js from committed data.json and research SOTA."""
-    if not BENCHMARKS_DATA_JSON_PATH.is_file():
-        if DEFAULT_BENCHMARKS_REPO.exists():
-            return sync_benchmarks_from_repo(DEFAULT_BENCHMARKS_REPO)
-        raise FileNotFoundError(
-            f"Missing committed snapshot {BENCHMARKS_DATA_JSON_PATH}. "
-            "Run `ph docs sync-benchmarks` with perfecthash-benchmarks available."
-        )
-    payload = json.loads(BENCHMARKS_DATA_JSON_PATH.read_text(encoding="utf-8"))
+    """Build both outputs from the public companion, fleet and research inputs."""
+    payload = json.loads(COMPANION_PATH.read_text(encoding="utf-8"))
     sota_explorer, sota_matrix, boundaries = _load_research_sota()
-    payload["schema_version"] = "1.1"
-    payload["meta"].pop("paper1_companion_url", None)
-    payload["meta"].pop("paper2_companion_url", None)
     payload["sota_explorer"] = sota_explorer
     payload["sota_matrix"] = sota_matrix
     payload["boundaries"] = boundaries
     payload["use_cases"] = _build_use_cases()
-    gpu_obj = payload.setdefault("gpu", {})
-    gpu_obj["pilot_fleet"] = _merge_supplemental_gpu_pilot_fleet(
-        gpu_obj.get("pilot_fleet", [])
-    )
-    gpu_ids = sorted({r["hw_id"] for r in gpu_obj["pilot_fleet"] if r.get("hw_id")})
-    payload["meta"]["gpu_count"] = len(gpu_ids)
-    # Preserve any live observed cache/clock telemetry already in hardware_catalog
-    existing_hw = payload.get("hardware_catalog", {})
-    hw_meta_stub: dict[str, dict[str, Any]] = {}
+    _add_fleet(payload["gpu"])
+    pilots = payload["gpu"]["pilot_fleet"]
+    payload["meta"]["gpu_count"] = len({r["hw_id"] for r in pilots})
     hardware_catalog = build_hardware_catalog(
-        payload.get("leaderboard", []),
-        hw_meta_stub,
-        payload.get("gpu", {}).get("pilot_fleet", []),
+        payload["leaderboard"], payload.pop("cpu_counters"), pilots
     )
-    for hid, rec in hardware_catalog.items():
-        prev = existing_hw.get(hid, {})
-        for obs_k in ("observed_cache", "observed_clock", "observed_memory"):
-            if not rec.get(obs_k) and prev.get(obs_k):
-                rec[obs_k] = prev[obs_k]
     payload["hardware_catalog"] = hardware_catalog
     payload["meta"]["hardware_count"] = len(hardware_catalog)
     payload["meta"]["sota_rows"] = len(sota_matrix)
@@ -1837,11 +1585,11 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
     sota_cats = data.get("sota_explorer", {}).get("categories", [])
     gpu_by_id: dict[str, str] = {}
     for r in data.get("gpu", {}).get("pilot_fleet", []):
-        gid = r.get("hw_id") or r.get("gpu")
+        gid = r["machine_id"]
         if gid and r.get("gpu"):
             gpu_by_id[str(gid)] = str(r["gpu"])
     gpu_names = sorted(gpu_by_id.values())
-    gpu_count = len(gpu_by_id)
+    gpu_count = data["meta"]["gpu_count"]
     warm_vals = sorted(
         float(t["rawdog_warm_us"])
         for t in data.get("scalar_jit", {}).get("tiers", [])
@@ -1916,7 +1664,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "section": "Solving & Construction Scaling (CPU & Multi-GPU)",
             "text": (
                 "CompactPilot multi-core CPU construction scaling (1M, 10M, 50M keys), "
-                "GraphImpl2 vs GraphImpl3 cache/cycle telemetry, 20-seed zero-retry "
+                "Link64 vs peeling, Bank-A contraction, ranked refill, NVLink-C2C, "
+                "dual-die partitioning, GraphImpl2 vs GraphImpl3, 20-seed zero-retry "
                 "determinism, and 1/2/4/8-GPU Blackwell B300 Chm02 search scaling "
                 "(7.65x warm speedup)."
             ),
@@ -1928,7 +1677,8 @@ def build_benchmarks_search_entries() -> list[dict[str, Any]]:
             "section": "GPU CUDA, Shared Memory & cuco::static_map Crossover",
             "text": (
                 f"{gpu_count}-GPU PilotMphfCuda fleet ({', '.join(gpu_names)}) "
-                "up to 1,016 Mkeys/s build and 219.8 Gprobes/s lookup, GB300 "
+                "resident lookup, L2 persistence, hot keys, Rot31, TwoEq64, "
+                "GF(2), star join, GB300 "
                 "persist-L2 join vs cuco::static_map, RTX 5080 RawDog PTX vs AOT vs "
                 "NVRTC, checked lookup, and break-even K* pass curves."
             ),

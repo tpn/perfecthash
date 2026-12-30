@@ -153,43 +153,10 @@
 
   function resolveSotaHwId(hwStr, hwCatalog, preferKind) {
     if (!hwStr || !hwCatalog) return "";
-    const s = String(hwStr).toLowerCase();
-    const matchesKind = (id) =>
-      Boolean(hwCatalog[id]) && (!preferKind || hwCatalog[id].kind === preferKind);
-    if (s.includes("n1x")) {
-      const n1xId = preferKind === "gpu" ? "nvidia-n1x-gpu" : "arm-cortex-x925-n1x";
-      if (matchesKind(n1xId)) return n1xId;
-    }
-    if (s.includes("gb10")) {
-      const gb10Id = preferKind === "cpu" ? "arm-cortex-x925-gb10" : "nvidia-gb10";
-      if (matchesKind(gb10Id)) return gb10Id;
-    }
-    if (/\bm1\b/.test(s) && matchesKind("apple-m1")) return "apple-m1";
-    const candidates = [
-      ["zen 5", "amd-epyc-9575f"],
-      ["9575f", "amd-epyc-9575f"],
-      ["zen 4", "amd-threadripper-pro-7975wx"],
-      ["7975wx", "amd-threadripper-pro-7975wx"],
-      ["8570", "intel-xeon-platinum-8570"],
-      ["6980p", "intel-xeon-6980p"],
-      ["14900k", "intel-core-i9-14900k"],
-      ["cortex-x925", "arm-cortex-x925-gb10"],
-      ["x925", "arm-cortex-x925-gb10"],
-      ["grace", "nvidia-grace-neoverse-v2"],
-      ["5090", "nvidia-rtx-5090"],
-      ["5080", "nvidia-rtx-5080"],
-      ["5070", "nvidia-rtx-5070"],
-      ["gb300", "nvidia-gb300"],
-      ["b300", "nvidia-b300"],
-      ["gb200", "nvidia-gb200"],
-      ["b200", "nvidia-b200"],
-      ["a6000", "nvidia-rtx-a6000"],
-      ["a2000", "nvidia-rtx-a2000-laptop"],
-      ["v100", "nvidia-v100"],
-      ["orin", preferKind === "gpu" ? "nvidia-jetson-orin" : "arm-cortex-a78ae-orin"],
-    ];
-    for (const [needle, id] of candidates) {
-      if (s.includes(needle) && matchesKind(id)) return id;
+    const label = String(hwStr).trim().toLowerCase();
+    for (const hw of Object.values(hwCatalog)) {
+      if (preferKind && hw.kind !== preferKind) continue;
+      if (hw.aliases.some((name) => name.toLowerCase() === label)) return hw.id;
     }
     return "";
   }
@@ -346,7 +313,9 @@
         }
       });
       node.addEventListener("mousemove", moveTooltip);
-      node.addEventListener("mouseleave", hideTooltip);
+      node.addEventListener("mouseleave", (event) => {
+        if (!event.relatedTarget || !node.closest("tr[data-hw-id]")?.contains(event.relatedTarget)) hideTooltip();
+      });
     });
   }
 
@@ -379,7 +348,7 @@
     const height = padT + padB + items.length * rowH;
     const plotW = width - padL - padR;
     const maxVal = niceMax(Math.max(...items.map((d) => d.value)));
-    const ticks = 5;
+    const ticks = opts.ticks || 5;
 
     let svg = `<svg class="phb-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(opts.ariaLabel || "Bar chart")}">`;
     for (let i = 0; i <= ticks; i++) {
@@ -829,7 +798,7 @@
   // ==========================================================================
 
   function renderSortableTable(tableId, rows, columns, sortState) {
-    const st = sortState[tableId] || { key: columns[0].key, dir: columns[0].defaultDir || "asc" };
+    const st = columns.some((c) => c.key === sortState[tableId]?.key) ? sortState[tableId] : { key: columns[0].key, dir: columns[0].defaultDir || "asc" };
     const colDef = columns.find((c) => c.key === st.key) || columns[0];
 
     const ranges = {};
@@ -880,7 +849,7 @@
             const tds = columns
               .map((c) => {
                 const rawVal = c.getValue ? c.getValue(row) : row[c.key];
-                const cls = c.num ? ' class="is-num"' : "";
+                const cls = ` data-label="${esc(c.label)}"` + (c.num ? ' class="is-num"' : "");
                 if (c.render) return `<td${cls}>${c.render(row, ranges[c.key])}</td>`;
                 if (c.heat) {
                   if (rawVal == null) return `<td${cls}>\u2014</td>`;
@@ -895,12 +864,13 @@
                 return `<td${cls}>${esc(rawVal == null ? "\u2014" : rawVal)}</td>`;
               })
               .join("");
-            return `<tr${trCls}>${tds}</tr>`;
+            const link = row.hw_id ? ` data-hw-id="${esc(row.hw_id)}" data-hw-jump="${esc(row.hw_id)}" data-tip-title="${esc(row.hardware || row.gpu || row.cpu_model)}"` : "";
+            return `<tr${trCls}${link}>${tds}</tr>`;
           })
           .join("")
       : `<tr><td colspan="${columns.length}" class="phb-empty">No rows match the current filter.</td></tr>`;
 
-    return `<div class="phb-table-wrap"><table class="phb-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
+    return `<div class="phb-table-wrap" data-table="${esc(tableId)}"><table class="phb-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`;
   }
 
   // ==========================================================================
@@ -934,6 +904,17 @@
       gpuFleetMetric: "build_mkeys_s",
       sotaCategory: (data.sota_explorer.categories[0] || {}).id || "caller_id_100k",
       sotaMachine: "all",
+      sotaCase: "all",
+      sotaMetric: "batch_ns",
+      buildKeys: 10000000,
+      buildSolver: "link",
+      buildUnit: "ms",
+      buildPath: "device",
+      localityKeys: 10000000,
+      lookupFamily: "pilot",
+      lookupMetric: "resident",
+      lookupKeys: 10000000,
+      hotKeys: 1000000,
       ucVerdict: "all",
       ucDomain: "All",
       ucSearch: "",
@@ -1607,6 +1588,327 @@
     // ------------------------------------------------------------------------
     // Tab 4: Solving & Construction
     // ------------------------------------------------------------------------
+    // Measurement boundaries are selected before units or ranking. A missing
+    // run stays empty, even when another harness timed the same solver.
+    const fleet = data.gpu.fleet;
+    const sizes = [1000000, 10000000, 50000000];
+    const bySize = (rows, keys) => rows.find((r) => r.n_keys === keys) || {};
+    const algebra = (g, keys, family) =>
+      g.algebraic_opph.find((r) => r.n_keys === keys && r.family === family) || {};
+
+    function choices(field, label, options) {
+      return `<div class="phb-pill-group" role="group" aria-label="${esc(label)}">${options.map(([value, text]) => {
+        const active = state[field] === value;
+        return `<button type="button" class="phb-pill${active ? " is-active" : ""}" aria-pressed="${active}" data-fleet="${field}" data-value="${esc(value)}">${esc(text)}</button>`;
+      }).join("")}</div>`;
+    }
+
+    function selectField(attr, label, current, options) {
+      return `<label class="phb-select-label">${esc(label)}
+        <select class="phb-select" ${attr}>${options.map(([value, text]) =>
+          `<option value="${esc(value)}"${current === value ? " selected" : ""}>${esc(text)}</option>`
+        ).join("")}</select></label>`;
+    }
+
+    function fleetSelect(field, label, options) {
+      return selectField(`data-fleet="${field}"`, label, state[field], options);
+    }
+
+    function sizeChoices(field, values = sizes) {
+      return choices(field, "Key count", values.map((n) => [n, fmtKeys(n)]));
+    }
+
+    function rankChart(rows, key, title, unit, lower, digits) {
+      const narrow = window.innerWidth <= 560;
+      const ranked = rows.filter((r) => r[key] != null)
+        .sort((a, b) => lower ? a[key] - b[key] : b[key] - a[key]);
+      return renderHorizontalBarChart(ranked.map((r, i) => ({
+        label: r.gpu,
+        hwId: r.hw_id,
+        value: r[key],
+        valueLabel: fmtNum(r[key], digits),
+        color: SERIES_COLORS[i === 0 ? 1 : 0],
+        tipTitle: r.gpu,
+        tipRows: [[title, `${fmtNum(r[key], digits)} ${unit}`], ["Environment", r.environment]],
+      })), {
+        width: narrow ? 365 : 610, padL: 134, padR: 60, rowH: narrow ? 24 : 29,
+        digits: Math.min(2, digits), ticks: narrow ? 3 : 5,
+        ariaLabel: title, xLabel: `${title} (${unit}, ${lower ? "lower" : "higher"} is faster)`,
+      });
+    }
+
+    // Each column has its own zero-based scale. Ratios additionally show
+    // parity, so a slowdown remains visible even in the fastest row.
+    function fleetGrid(id, rows, metrics) {
+      const columns = [{
+        key: "gpu", label: "GPU",
+        render: (r) => hwNameCell(r.hw_id, r.gpu, r.detail),
+      }];
+      for (const [key, label, unit, digits = 2] of metrics) {
+        const values = rows.map((r) => r[key]).filter((v) => v != null);
+        if (!values.length) continue;
+        const ratio = unit === "×";
+        const max = Math.max(...values, ratio ? 1 : 0);
+        columns.push({
+          key, label: `${label} ${unit}`, num: true,
+          defaultDir: unit === "ms" || unit === "µs" ? "asc" : "desc",
+          render: (r) => {
+            const v = r[key];
+            if (v == null) return "—";
+            const color = ratio ? (v < 1 ? "var(--phb-warn)" : "var(--phb-win)") : SERIES_COLORS[0];
+            const fill = (v / max * 100).toFixed(2);
+            return `<span class="phb-reading">${fmtNum(v, digits)}
+              <svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true">
+                <rect width="${fill}" height="5" rx="1" fill="${color}"/>
+                ${ratio ? `<path d="M${100 / max} 0v5" stroke="currentColor" vector-effect="non-scaling-stroke"/>` : ""}
+              </svg></span>`;
+          },
+        });
+      }
+      return renderSortableTable(id, rows, columns, state.sorts);
+    }
+
+    function measurement(g, detail = "") {
+      return { gpu: g.label, hw_id: g.profile_id, environment: g.environment, detail };
+    }
+
+    const shardNote = `<p class="phb-reading-note"><strong>Why the rate rises.</strong>
+      At 1M keys four shards share a roughly 1.5–2.2 ms sort/scan floor. At 10M, 39 shards
+      give 84–188 SM GPUs more independent work and spread that CUB cost across ten times
+      as many keys. On B200 and datacenter GB300, 1M still finishes in about 2.4–2.5 ms, roughly
+      four times sooner. H100 takes 2.62 ms at 1M versus 13.83 ms at 10M. On GB10, N1X and RTX A2000 Laptop (20–48 SMs), the smaller
+      working set fits more readily in L2 and 1M beats 10M in Mkeys/s. N1X recovers at 50M.
+      These are measured curves. Cache pressure and parallelism are possible explanations.</p>`;
+
+    function constructionPanel() {
+      const keys = state.buildKeys;
+      const host = state.buildPath === "host";
+      const time = state.buildUnit === "ms";
+      const series = [
+        ["peel", "Chm02 peel"], ["wuf", "Link64 WUF"], ["link", "Link64 .GPU"],
+        ["bank", "Bank-A"], ["Rot31", "Rot31"], ["TwoEq64", "TwoEq64"],
+        ["TwoEq64-1.25", "TwoEq64-1.25"], ["CompactPilot", "CompactPilot"],
+      ];
+      const rows = fleet.map((g) => {
+        const link = bySize(g.link64, keys);
+        const bank = bySize(g.contraction, keys);
+        const row = measurement(g);
+        for (const [key] of series) {
+          let ms;
+          if (key === "peel") ms = !host && link.create_peel_solver_ms;
+          else if (key === "wuf") ms = !host && link.create_link64_solver_ms;
+          else if (key === "link") ms = host ? link.host_numa_ms : link.device_ms;
+          else if (key === "bank") ms = !host && bank.bank_a_contract_ms;
+          else {
+            const sample = algebra(g, keys, key);
+            ms = host ? sample.build_host_ms : sample.build_dev_ms;
+          }
+          row[key] = ms > 0 ? (time ? ms : keys / (ms * 1000)) : null;
+        }
+        return row;
+      });
+      const available = series.filter(([key]) => rows.some((r) => r[key] != null));
+      const [key, title] = available.find(([k]) => k === state.buildSolver) || available[0];
+      const unit = time ? "ms" : "Mkeys/s";
+      return `<div class="phb-card">
+        <h3 class="phb-card-title">Construction across ${data.meta.gpu_count} GPU models</h3>
+        <p class="phb-card-sub">Choose a solver to rank devices. Sort the columns below to compare methods within a timing boundary.</p>
+        <div class="phb-controls phb-fleet-controls">
+          ${sizeChoices("buildKeys", [1000000, 10000000, 25000000, 50000000])}
+          ${choices("buildUnit", "Construction metric", [["ms", "Time (ms)"], ["rate", "Throughput (Mkeys/s)"]])}
+          ${choices("buildPath", "Data movement", [["device", "Device-resident"], ["host", "Host → GPU → host"]])}
+          ${selectField('data-fleet="buildSolver"', "Rank by", key, available)}
+        </div>
+        <div class="phb-build-comparison">
+          ${rankChart(rows, key, title, unit, time, time ? 3 : 1)}
+          <div>
+            <h4>What the clock covers</h4>
+            <p>${host ? "Link64 includes NUMA host transfers. Algebraic builds use the host input and return path. The paired CLI and contraction tests have no host round trip." :
+              "Chm02 peel and Link64 WUF are paired PerfectHashCreate solver times at 1M and 10M. Link64 .GPU times a standalone solve. Bank-A times multi-draw contraction. Rates here express input keys per elapsed time."}</p>
+            <p>Rot31 and TwoEq64 preserve caller IDs. CompactPilot chooses slots. These are 32-bit inputs. The GPU tab measures a separate 64-bit Pilot build. Link64 and contraction stop at 25M, the other builders go from 10M to 50M.</p>
+            <h4>Where peeling catches up</h4>
+            <p>Link64 links roots with a packed parent and potential in one atomic update, avoiding repeated leaf passes. At 10M that saves time on RTX 5080 (1.52×), H100 (1.68×) and datacenter Blackwell (2.83–2.89×). Irregular parent walks and atomic retries can outweigh the savings. Jetson Orin reaches 0.91×, RTX A6000 0.99× and A2000 Laptop about 1×.</p>
+          </div>
+        </div>
+        ${fleetGrid("construction", rows, available.map(([k, name]) => [k, name, unit, time ? 3 : 1]))}
+        ${shardNote}
+      </div>`;
+    }
+
+    function accelerationPanel() {
+      const rows = fleet.map((g) => ({
+        ...measurement(g),
+        one: bySize(g.link64, 1000000).speedup_vs_peel_x,
+        ten: bySize(g.link64, 10000000).speedup_vs_peel_x,
+        bank10: bySize(g.contraction, 10000000).speedup_x,
+        bank25: bySize(g.contraction, 25000000).speedup_x,
+        refill: g.runtime_lookups.shortlist_2048_speedup_x,
+        replay: g.runtime_lookups_main_replay?.shortlist_2048_speedup_x,
+      }));
+      const ratios = rows.map((r) => r.refill).filter((v) => v != null);
+      return `<div class="phb-card">
+        <h3 class="phb-card-title">Solver acceleration · baseline time ÷ candidate time</h3>
+        <p class="phb-card-sub">Link64 versus peeling, Bank-A versus direct weighted union-find, ranked shortlist refill versus ordered search at 2,048 attempts. Each column scales independently. The tick marks parity. Amber bars mark slowdowns and — means unmeasured.</p>
+        ${fleetGrid("acceleration", rows, [
+          ["one", "Link64 1M", "×"], ["ten", "Link64 10M", "×"],
+          ["bank10", "Bank-A 10M", "×"], ["bank25", "Bank-A 25M", "×"],
+          ["refill", "Ranked", "×"], ["replay", "Replay", "×"],
+        ])}
+        <p class="phb-reading-note">Ranked refill ranges from ${fmtNum(Math.min(...ratios))}× to ${fmtNum(Math.max(...ratios))}×.
+          The earlier series spans about 12–26×. N1X, RTX PRO 6000 and workstation GB300 use the newer path.
+          Replay shows that path on the five datacenter GPUs. Compare revisions separately.
+          Bank-A reuses the first endpoint across retries. Setup can outweigh the savings. On workstation GB300, contraction took 163.12 ms at 10M versus 3.47 ms for direct WUF. A separate repeat traced most of the time to preparation.
+          In a separate fixed-multiplier search, <code>FixedSeed1Contraction</code> processed
+          <strong>24.9M graphs/s</strong> on 4× B200 for <code>msedge-283263</code>.</p>
+      </div>`;
+    }
+
+    function localityPanel() {
+      const keys = state.localityKeys;
+      const rows = fleet.filter((g) => "pair_ms" in bySize(g.link64, keys)).map((g) => {
+        const link = bySize(g.link64, keys);
+        const placement = link.partition_vmm_placement;
+        const path = g.environment.includes("WSL2") ? "WSL2" : g.device_props.coherent_host ? "NVLink-C2C" : "PCIe";
+        return {
+          ...measurement(g, placement ? `${path} · ${placement} VMM` : path),
+          local: link.host_numa_ms, staged: link.host_staged_ms, zero: link.host_zerocopy_ms,
+          pair: link.pair_ms, split: link.partition_ms, vmm: link.partition_vmm_ms,
+        };
+      });
+      return `<div class="phb-card">
+        <h3 class="phb-card-title">Host locality and dual-die Link64 scaling</h3>
+        <div class="phb-controls phb-fleet-controls">${sizeChoices("localityKeys", [4000, 31000, 100000, 1000000, 10000000, 25000000])}</div>
+        ${fleetGrid("locality", rows, [
+          ["local", "NUMA", "ms", 4], ["staged", "Staged", "ms", 4], ["zero", "Zerocopy", "ms", 4],
+          ["pair", "Pair", "ms", 4], ["split", "Partition", "ms", 4], ["vmm", "Partition-VMM", "ms", 4],
+        ])}
+        <p class="phb-reading-note">At 10M, the host round trip takes 1.30 ms on GB200 over NVLink-C2C and 3.03 ms on B200 over PCIe. Coherent workers can use local pages directly through 16,384 keys. Zerocopy wins on GB200 at 4K and trails NUMA at 31K.
+          The last three columns time two solves. Pair runs them in sequence. Partition splits SMs by count. Only B200 used native locality domains for partition-VMM. GB200 and both Ultra models used device-wide pages. Both WSL2 guests used unified memory for zerocopy. Neither reported in-place host access.</p>
+      </div>`;
+    }
+
+    function lookupPanel() {
+      const rate = "Gprobes/s";
+      const families = {
+        pilot: ["CompactPilot · 2.67 bpk", [
+          ["pilot_aligned32_gprobes_s", "Aligned 32", rate],
+          ["pilot_aligned64_gprobes_s", "Aligned 64", rate],
+          ["pilot_streaming64_gprobes_s", "StreamingPilot64", rate],
+          ["resident", "Resident u64", rate],
+        ]],
+        chm: ["Chm02", [
+          ["chm02_sym_gprobes_s", "Symmetric", rate],
+          ["chm02_asym_gprobes_s", "Asymmetric", rate],
+        ]],
+        opph: ["Algebraic · u32", [
+          ["CompactPilot", "Pilot · 2.67", rate],
+          ["CompactPilot+Row", "Pilot+Row · 34.67", rate],
+          ["Rot31", "Rot31 · 67.2", rate],
+          ["TwoEq64", "TwoEq64 · 44.8", rate],
+          ["TwoEq64-1.25", "TwoEq64-1.25 · 40", rate],
+        ]],
+        ptx: ["RawDog PTX", [
+          ["rawdog_ptx_sym_gprobes_s", "Symmetric", rate],
+          ["rawdog_ptx_asym_gprobes_s", "Asymmetric", rate],
+          ["rawdog_ptx_emit_us", "Emit", "µs", 3],
+          ["rawdog_ptx_load_ms", "Load", "ms", 3],
+        ]],
+        join: ["Fused star join · 100% hits", [
+          ["star_join_100_direct_x", "Direct", "×"],
+          ["star_join_100_staged_x", "Staged", "×"],
+          ["star_join_100_direct_us", "Direct", "µs"],
+          ["star_join_100_staged_us", "Staged", "µs"],
+        ]],
+        gf2: ["GF(2) retrieval", [
+          ["gf2_8bit_gprobes_s", "8-bit", rate], ["gf2_16bit_gprobes_s", "16-bit", rate],
+          ["gf2_8bit_build_us", "8-bit build", "µs"], ["gf2_16bit_build_us", "16-bit build", "µs"],
+        ]],
+      };
+      const [name, metrics] = families[state.lookupFamily];
+      const [key, title, unit, digits = 2] = metrics.find(([k]) => k === state.lookupMetric) || metrics[0];
+      const rows = fleet.map((g) => {
+        const revision = g.runtime_lookups_commit || g.commit;
+        const detail = state.lookupFamily === "opph" ? g.commit : revision;
+        const row = {
+          ...measurement(g, detail.slice(0, 8)), ...g.runtime_lookups,
+          resident: bySize(g.pilot_mphf, state.lookupKeys).probe_gprobes_s,
+        };
+        if (state.lookupFamily === "opph") {
+          for (const [family] of metrics) row[family] = algebra(g, state.lookupKeys, family).probe_gprobes_s;
+        }
+        return row;
+      });
+      const notes = {
+        pilot: "Key count changes the resident u64 series only. The aligned and StreamingPilot64 kernels have fixed inputs and 16,777,216 probes. Streaming uses the actual streaming dispatch.",
+        chm: "Symmetric and asymmetric index probes use resident member keys. Neither path checks membership.",
+        opph: "Labels give bits per key. CompactPilot returns a slot. Adding the row array restores caller IDs, as do the algebraic families. Rates use the normal cache policy.",
+        ptx: "Emission and driver load apply to the symmetric kernel. Probe timing excludes both setup steps.",
+        join: "All 4,194,304 facts match. Each speedup is the median of ten paired materializing pipeline times divided by the corresponding single-pass time. Direct and staged have separate controls.",
+        gf2: "Retrieval stores 8-bit or 16-bit values for 262,144 members. Build time is separate from the member probe rate.",
+      };
+      return `<div class="phb-card">
+        <h3 class="phb-card-title">Runtime lookup leaderboard</h3>
+        <div class="phb-controls phb-fleet-controls">
+          ${fleetSelect("lookupFamily", "Family", Object.entries(families).map(([k, [label]]) => [k, label]))}
+          ${selectField('data-fleet="lookupMetric"', "Rank by", key, metrics.map(([k, label, u]) => [k, `${label} (${u})`]))}
+          ${["opph", "pilot"].includes(state.lookupFamily) ? sizeChoices("lookupKeys") : ""}
+        </div>
+        <div class="phb-build-comparison">
+          ${rankChart(rows, key, title, unit, unit === "ms" || unit === "µs", digits)}
+          <div>
+            <h4>${esc(name)}</h4><p>${notes[state.lookupFamily]}</p>
+            <p>The revision under each device identifies its runtime sample. The resident Pilot and algebraic sweeps use ${esc(fleet[0].commit.slice(0, 8))}.
+            The earlier H100 runtime sample reported 60 MiB L2, the new HBM3 run 50 MiB. Workstation and datacenter GB300 are different systems.</p>
+            ${fleetGrid("runtime", rows, metrics)}
+          </div>
+        </div>
+      </div>`;
+    }
+
+    function cachePanel() {
+      const cache = fleet.flatMap((g) => g.pilot_persist_keys
+        .filter((r) => r.n_keys === 100000000)
+        .map((r) => ({
+          ...measurement(g, r.l2_fraction == null ? "No set-aside" : `${r.l2_fraction}× L2 policy`),
+          normal: r.normal_gprobes_s, hint: r.persist_gprobes_s, speed: r.speedup_x,
+        })));
+      const hot = fleet.map((g) => {
+        const r = bySize(g.hot_key_pinning, state.hotKeys);
+        return { ...measurement(g), base: r.baseline_gprobes_s, pin: r.monotone_pinned_gprobes_s, speed: r.speedup_x };
+      }).filter((r) => r.pin != null);
+      const cliff = fleet.map((g) => {
+        const r = algebra(g, 10000000, "Rot31").l2_sweep;
+        if (!r) return null;
+        return { ...measurement(g), normal: r.normal_gprobes_s, half: r.half_gprobes_s, full: r.full_gprobes_s };
+      }).filter(Boolean);
+      return `<div class="phb-grid-2">
+        <div class="phb-card">
+          <h3 class="phb-card-title">CompactPilot · 100M keys</h3>
+          <p class="phb-card-sub">Normal versus <code>persist_keys</code> resident probes. A persisting L2 window is a hint. The V100 has no reservation capacity.</p>
+          ${fleetGrid("persist", cache, [
+            ["normal", "Normal", "Gp/s"], ["hint", "Persist", "Gp/s"], ["speed", "Gain", "×"],
+          ])}
+          <p class="phb-reading-note">The five datacenter gains span about +14% to +35%. The RTX 5080 gains 28%. Small caches can lose throughput, including GB10 and N1X. Ratios come from paired trials.</p>
+        </div>
+        <div class="phb-card">
+          <h3 class="phb-card-title">Monotone Bank-1 · 1% hot keys</h3>
+          <div class="phb-controls phb-fleet-controls">${sizeChoices("hotKeys", [1000000, 10000000])}</div>
+          <p class="phb-card-sub">Attempt 1 gives a hot vertex the free root in each eligible tree. Only measured sizes appear.</p>
+          ${fleetGrid("hot", hot, [
+            ["base", "Baseline", "Gp/s"], ["pin", "Pinned", "Gp/s"], ["speed", "Gain", "×"],
+          ])}
+          <p class="phb-reading-note">At 1M, the datacenter gains run from +21% to +45%. They shrink to single digits at 10M. RTX PRO 6000 is near parity at 1M. A best-of-1,024 search can select a later draw and lose the first-draw locality benefit entirely. This sweep measures the first attempt.</p>
+        </div>
+      </div>
+      <div class="phb-card">
+        <h3 class="phb-card-title">Where a larger L2 window hurts</h3>
+        <p class="phb-card-sub">With 10M Rot31 keys, the half-L2 window costs 21–23% versus normal on dual-reticle B200, GB200, B300 and GB300. Expanding the window further has a smaller effect. Single-die RTX PRO 6000 stays near 71–72 Gprobes/s across all three policies. For 100M CompactPilot keys the smaller pilot array fits in both workstation windows. The 28% gain on single-die RTX 5080 applies to that separate workload.</p>
+        ${fleetGrid("cliff", cliff, [
+          ["normal", "Normal", "Gp/s"], ["half", "0.5× L2", "Gp/s"], ["full", "1.0× L2", "Gp/s"],
+        ])}
+      </div>`;
+    }
+
     function renderSolving() {
       const cpRows = data.solving.compact_pilot_cpu_scaling.filter(
         (r) => r.keys === state.solvingKeys
@@ -1690,17 +1992,21 @@
       return `
         <div class="phb-section-intro">
           <div>
-            <h2>Table Solving &amp; Construction Scaling (CPU Multi-Core, <code>GraphImpl3</code> &amp; 8-GPU Blackwell)</h2>
-            <p>Construction throughput across multi-core x86-64/ARM64 servers (<code>CompactPilot</code> sharded solver), packed XOR peeling (<code>GraphImpl3</code> vs. legacy <code>GraphImpl2</code>), and 8\u00d7 B300 multi-GPU <code>Chm02</code> search.</p>
+            <h2>Solving and construction</h2>
+            <p>Compare GPU builders, then explore CPU thread counts, graph implementations, repeatability and multi-GPU search.</p>
           </div>
           <a class="phb-pill-badge" href="${esc(data.meta.benchmarks_repo_url)}" target="_blank" rel="noopener">perfecthash-benchmarks \u2197</a>
         </div>
+
+        ${constructionPanel()}
+        ${accelerationPanel()}
+        ${localityPanel()}
 
         <div class="phb-card">
           <div class="phb-card-hdr">
             <div>
               <h3 class="phb-card-title"><code>CompactPilot</code> Multi-Core CPU Construction Scaling</h3>
-              <p class="phb-card-sub">Sharded parallel pilot search across 1M, 10M, and 50M 64-bit keys on six CPU architectures.</p>
+              <p class="phb-card-sub">Sharded parallel pilot search across 1M, 10M, and 50M 64-bit keys on ${cpus.length} CPU configurations.</p>
             </div>
             <div class="phb-controls" style="margin-bottom:0">
               <div class="phb-pill-group">
@@ -1796,25 +2102,12 @@
     // Tab 5: GPU (CUDA, SMEM & cuco)
     // ------------------------------------------------------------------------
     function renderGpu() {
-      const fleetFiltered = data.gpu.pilot_fleet
-        .filter((r) => r.n_keys === state.gpuFleetKeys)
-        .filter((r) => r[state.gpuFleetMetric] != null)
-        .slice()
-        .sort((a, b) => b[state.gpuFleetMetric] - a[state.gpuFleetMetric]);
-
-      const fleetUnit = state.gpuFleetMetric === "build_mkeys_s" ? "Mkeys/s" : "Gprobes/s";
-      const fleetItems = fleetFiltered.map((r, i) => ({
-        label: r.gpu,
-        hwId: r.hw_id,
-        value: Number(r[state.gpuFleetMetric]),
-        valueLabel: `${fmtNum(r[state.gpuFleetMetric], state.gpuFleetMetric === "build_mkeys_s" ? 0 : 1)} ${fleetUnit}`,
-        color: i < 2 ? "var(--phb-series-2)" : "var(--phb-series-1)",
-        tipTitle: `${hwDisplayName(hwCatalog, r.hw_id, `NVIDIA ${r.gpu}`)} (${fmtKeys(r.n_keys)} 64-bit keys)`,
-        tipRows: [
-          ["Peak Construction", r.build_mkeys_s != null ? `${fmtNum(r.build_mkeys_s, 1)} Mkeys/s` : "\u2014"],
-          ["Resident Lookup", r.probe_gprobes_s != null ? `${fmtNum(r.probe_gprobes_s, 2)} Gprobes/s` : "\u2014"],
-        ],
-      }));
+      const pilotRows = data.gpu.pilot_fleet.filter((r) => r.n_keys === state.gpuFleetKeys);
+      const [pilotTitle, unit, digits] = {
+        build_ms: ["Build time", "ms", 3],
+        build_mkeys_s: ["Construction", "Mkeys/s", 1],
+        probe_gprobes_s: ["Resident lookup", "Gprobes/s", 2],
+      }[state.gpuFleetMetric];
 
       const gbSeriesColors = {
         "Pilot (persist L2)": "var(--phb-series-2)",
@@ -1889,8 +2182,8 @@
           render: (r) =>
             hwNameCell(
               r.hw_id,
-              hwDisplayName(hwCatalog, r.hw_id, r.gpu),
-              (hwCatalog[r.hw_id] || {}).architecture || ""
+              r.gpu,
+              r.environment
             ),
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
@@ -1901,6 +2194,7 @@
           render: (r) => `<span title="${esc(r.msrp_scope || "")}">${esc(r.msrp_label || fmtUsd(r.msrp_usd))}</span>`,
         },
         { key: "n_keys", label: "Keys", num: true, fmt: fmtKeys },
+        { key: "build_ms", label: "Time (ms)", num: true, heat: "lower", digits: 3 },
         {
           key: "build_mkeys_s",
           label: "Build (Mk/s)",
@@ -1931,8 +2225,8 @@
       return `
         <div class="phb-section-intro">
           <div>
-            <h2>CUDA GPU Construction, Shared-Memory Probes &amp; <code>cuco::static_map</code> Crossovers</h2>
-            <p>Device-native <code>CompactPilot</code> (~2.68 bpk) across ${data.meta.gpu_count} NVIDIA GPUs (Volta V100 through consumer &amp; datacenter Blackwell), hitting <strong>1,016 Mkeys/s</strong> build and <strong>219.8 Gprobes/s</strong> resident lookup, alongside candid break-even <code>K*</code> curves against <code>cuco::static_map</code>.</p>
+            <h2>GPU construction and resident lookup</h2>
+            <p>${data.meta.gpu_count} NVIDIA GPUs, with NVIDIA GB300 (Workstation WSL2) alongside NVIDIA GB300 (Linux ARM64). Choose a key count and compare elapsed time with throughput.</p>
           </div>
           <button type="button" class="phb-pill-badge" data-jump-tab="hardware">Inspect GPU Specs &amp; MSRP \u2192</button>
         </div>
@@ -1942,7 +2236,7 @@
             <div class="phb-card-hdr">
               <div>
                 <h3 class="phb-card-title">${data.meta.gpu_count}-GPU <code>PilotMphfCuda</code> Fleet</h3>
-                <p class="phb-card-sub">Zero-copy device-input 64-bit construction &amp; resident lookup throughput. Hover GPU labels or bars for specs &amp; notes.</p>
+                <p class="phb-card-sub">Device-input 64-bit keys · 2.67 bits/key. Every packed-table digest agrees across devices.</p>
               </div>
               <div class="phb-controls" style="margin-bottom:0">
                 <div class="phb-pill-group">
@@ -1954,18 +2248,13 @@
                     .join("")}
                 </div>
                 <div class="phb-pill-group">
-                  <button type="button" class="phb-pill ${state.gpuFleetMetric === "build_mkeys_s" ? "is-active" : ""}" data-gpu-metric="build_mkeys_s">Build</button>
+                  <button type="button" class="phb-pill ${state.gpuFleetMetric === "build_mkeys_s" ? "is-active" : ""}" data-gpu-metric="build_mkeys_s">Throughput (Mkeys/s)</button>
+                  <button type="button" class="phb-pill ${state.gpuFleetMetric === "build_ms" ? "is-active" : ""}" data-gpu-metric="build_ms">Time (ms)</button>
                   <button type="button" class="phb-pill ${state.gpuFleetMetric === "probe_gprobes_s" ? "is-active" : ""}" data-gpu-metric="probe_gprobes_s">Lookup</button>
                 </div>
               </div>
             </div>
-            ${renderHorizontalBarChart(fleetItems, {
-              width: 820,
-              xLabel: `${state.gpuFleetMetric === "build_mkeys_s" ? "Construction Throughput" : "Resident Probe Rate"} (${fleetUnit}, higher is better)`,
-              digits: 0,
-              padL: 150,
-              rowH: 24,
-            })}
+            ${rankChart(pilotRows, state.gpuFleetMetric, pilotTitle, unit, unit === "ms", digits)}
           </div>
 
           <div class="phb-card">
@@ -1985,6 +2274,10 @@
             })}
           </div>
         </div>
+
+        ${shardNote}
+        ${lookupPanel()}
+        ${cachePanel()}
 
         <div class="phb-grid-2">
           <div class="phb-card">
@@ -2021,7 +2314,7 @@
           </div>
         </div>
 
-        <div class="phb-grid-2">
+        <div>
           <div class="phb-card">
             <div class="phb-card-hdr">
               <div>
@@ -2063,43 +2356,27 @@
 
       const catRows = data.sota_matrix.filter((r) => r.category_id === cat.id);
       const machines = cat.machines || [];
-      const machineObj = machines.find((m) => m.id === state.sotaMachine);
-      const rows = machineObj
-        ? catRows.filter(
-            (r) =>
-              (r.machine_id && r.machine_id === machineObj.id) ||
-              r.hardware === machineObj.label ||
-              r.hardware === machineObj.full_label ||
-              r.hardware === machineObj.short
-          )
-        : catRows;
-
-      const sotaPreferKind = cat.id.includes("gpu") ? "gpu" : "cpu";
-      const speedCol = cat.columns.find((c) => c.key === "batch_ns") || cat.columns.find((c) => c.key === "build_mkeys_s");
+      const kind = cat.id === "gpu_50m_and_probe" ? "gpu" : "cpu";
+      const selected = catRows.filter((r) => state.sotaMachine === "all" || r.machine_id === state.sotaMachine);
+      const cases = [...new Set(selected.map((r) => r.case_label))].sort();
+      const rows = selected.filter((r) => state.sotaCase === "all" || r.case_label === state.sotaCase)
+        .map((r) => ({ ...r, hw_id: resolveSotaHwId(r.machine_id, hwCatalog, kind) }));
+      const speeds = cat.columns.filter((c) => c.key !== "bpk" && rows.some((r) => r[c.key] != null && r.bpk != null));
+      const speedCol = speeds.find((c) => c.key === state.sotaMetric) || speeds[0];
       const scatterPts = rows
         .filter((r) => r.bpk != null && speedCol && r[speedCol.key] != null)
         .map((r) => {
           const cleanName = stripHtml(r.system_html);
-          const isCombinedB300 = cat.id === "gpu_50m_and_probe" && r.machine_id === "b300";
-          const sotaHwId = isCombinedB300
-            ? speedCol.key === "batch_ns"
-              ? "nvidia-gb300"
-              : "nvidia-b300"
-            : resolveSotaHwId(r.hardware, hwCatalog, sotaPreferKind);
-          const hwDisp = isCombinedB300
-            ? speedCol.key === "batch_ns"
-              ? "GB300"
-              : "B300"
-            : r.hardware;
           return {
             x: Number(r.bpk),
             y: Number(r[speedCol.key]),
-            hwId: sotaHwId,
+            hwId: r.hw_id,
             color: r.is_perfecthash ? "var(--phb-series-2)" : "var(--phb-series-4)",
             highlight: Boolean(r.is_perfecthash),
-            annotate: r.is_perfecthash ? `${cleanName.replace("PerfectHash ", "")} (${hwDisp})` : "",
-            tipTitle: `${cleanName} \u00b7 ${isCombinedB300 ? "B300 (build) / GB300 (join probe)" : r.hardware}`,
+            annotate: rows.length <= 8 && r.is_perfecthash ? cleanName.replace("PerfectHash ", "") : "",
+            tipTitle: `${cleanName} · ${r.hardware}`,
             tipRows: [
+              ["Workload", r.case_label],
               ["Space", `${fmtNum(r.bpk, 2)} bits/key`],
               [speedCol.label, `${fmtNum(r[speedCol.key], speedCol.decimals || 2)} ${speedCol.unit}`],
               ...(r.chain_ns != null ? [["Serial Chain", `${fmtNum(r.chain_ns, 2)} ns/key`]] : []),
@@ -2113,40 +2390,36 @@
           key: "system_html",
           label: "System",
           getValue: (r) => stripHtml(r.system_html),
-          render: (r) =>
-            `${r.system_html}${r.is_perfecthash ? ' <span class="phb-tag phb-tag-arch">PerfectHash</span>' : ""}`,
+          render: (r) => r.system_html,
         },
         {
           key: "hardware",
           label: "Hardware",
-          render: (r) => {
-            if (cat.id === "gpu_50m_and_probe" && r.machine_id === "b300" && hwCatalog["nvidia-b300"] && hwCatalog["nvidia-gb300"]) {
-              return `${hwNameCell("nvidia-b300", "B300 (build)", "")} <span style="color:var(--phb-muted)">/</span> ${hwNameCell("nvidia-gb300", "GB300 (probe)", "")}`;
-            }
-            const sotaHwId = resolveSotaHwId(r.hardware, hwCatalog, sotaPreferKind);
-            return sotaHwId ? hwNameCell(sotaHwId, r.hardware, "") : esc(r.hardware);
-          },
+          render: (r) => hwNameCell(r.hw_id, r.hardware,
+            [r.environment, r.pinned === false ? "Unpinned" : "", r.source_commit?.slice(0, 8)].filter(Boolean).join(" · ")),
         },
+        { key: "case_label", label: "Workload" },
         ...(cat.columns || []).map((c) => ({
           key: c.key,
           label: `${c.label} (${c.unit})`,
           num: true,
-          heat: c.better,
+          heat: state.sotaMachine !== "all" && state.sotaCase !== "all" &&
+            new Set(rows.map((r) => r.build_boundary)).size === 1 ? c.better : null,
           digits: c.decimals == null ? 2 : c.decimals,
         })),
         {
           key: "notes_html",
           label: "Engineering Notes",
           sortable: false,
-          render: (r) => `<span style="font-size:0.74rem;color:var(--phb-muted)">${r.notes_html || ""}</span>`,
+          render: (r) => `<span class="phb-sota-notes">${r.notes_html || ""}</span>`,
         },
       ];
 
       return `
         <div class="phb-section-intro">
           <div>
-            <h2>Head-to-Head SOTA Comparisons &amp; Candid Engineering Boundaries</h2>
-            <p>Synced from the same canonical dataset as the <a href="../research/#sota-cross-hardware-matrix">Research Hub</a>. Compare PerfectHash directly against <code>PtrHash</code>, <code>sux-rs</code> (<code>PHunc</code>, <code>VFunc</code>, <code>MWHC</code>, <code>PHastR</code>), <code>PTHash</code>, <code>nbperf</code>, <code>CMPH</code>, <code>absl::flat_hash_map</code>, <code>Binary Fuse8</code>, <code>cuco</code>, and <code>PHOBIC-GPU</code>\u2014including every regime where competitors win.</p>
+            <h2>Cross-architecture comparisons</h2>
+            <p>Explore 15 CPU platforms and 15 GPU models from the <a href="../research/#sota-cross-hardware-matrix">Research Hub</a>. Match hardware, workload, key width, misses and timing boundaries before comparing systems.</p>
           </div>
           <a class="phb-pill-badge" href="../research/#section-boundaries">View Citations in Research Hub \u2192</a>
         </div>
@@ -2161,19 +2434,16 @@
                 )
                 .join("")}
             </div>
-            <div class="phb-pill-group">
-              <button type="button" class="phb-pill ${state.sotaMachine === "all" ? "is-active" : ""}" data-sota-machine="all">All Hardware</button>
-              ${machines
-                .map(
-                  (m) =>
-                    `<button type="button" class="phb-pill ${state.sotaMachine === m.id ? "is-active" : ""}" data-sota-machine="${esc(m.id)}">${esc(m.label)}</button>`
-                )
-                .join("")}
-            </div>
+            ${selectField("data-sota-machine", "Hardware", state.sotaMachine,
+              [["all", "All hardware"], ...machines.map((m) => [m.id, m.label])])}
+            ${selectField("data-sota-case", "Workload", state.sotaCase,
+              [["all", "All workloads"], ...cases.map((v) => [v, v])])}
+            ${speedCol ? selectField("data-sota-metric", "Plot", speedCol.key,
+              speeds.map((c) => [c.key, c.label])) : ""}
           </div>
-
           <h3 class="phb-card-title">${esc(cat.title)}</h3>
-          <p class="phb-card-sub" style="margin-bottom:0.7rem">${cat.takeaway_html}</p>
+          <p class="phb-card-sub">${cat.takeaway_html}</p>
+          <p class="phb-reading-note">${cat.method_html}</p>
 
           <div class="phb-highlights-strip">
             ${(cat.highlights || [])
@@ -2188,7 +2458,7 @@
           </div>
 
           ${
-            scatterPts.length >= 2
+            scatterPts.length > 0
               ? `<div style="margin-bottom:1rem">${renderScatterChart(scatterPts, {
                   xLabel: "Index Space Footprint (bits/key, lower is smaller)",
                   yLabel: `${speedCol.label} (${speedCol.unit}, ${speedCol.better === "lower" ? "lower is faster" : "higher is faster"})`,
@@ -2203,6 +2473,7 @@
               : ""
           }
 
+          <p class="phb-card-sub">${rows.length} measurements · ${scatterPts.length} with both space and the plotted metric. Missing observations appear as —.</p>
           ${renderSortableTable("sota", rows, sotaCols, state.sorts)}
         </div>
 
@@ -2411,7 +2682,7 @@
         <div class="phb-section-intro">
           <div>
             <h2>Hardware Catalog \u2014 Benchmarked CPUs &amp; GPUs (${cpus.length} CPUs \u00b7 ${gpus.length} GPUs)</h2>
-            <p>Single shared source of truth powering every hardware tooltip and Year/MSRP column across the Benchmarks Hub. Approximate launch MSRPs reflect 1KU tray CPU pricing, Founders/workstation GPU MSRP, or base system MSRP where SoCs (Apple M1, DGX Spark GB10, Pi 5, Jetson Orin) are not sold standalone.</p>
+            <p>Single shared source of truth powering every hardware tooltip and Year/MSRP column across the Benchmarks Hub. Approximate launch MSRPs reflect 1KU tray CPU pricing, Founders/workstation GPU MSRP, or base system MSRP where SoCs (Apple M1, GB10, Pi 5, Jetson Orin) are not sold standalone.</p>
           </div>
         </div>
 
@@ -2500,7 +2771,7 @@
                   <div class="phb-hw-card-top">
                     <div>
                       <div class="phb-hw-card-eyebrow">${esc(h.kind.toUpperCase())} \u00b7 ${esc(h.segment)}</div>
-                      <h3 class="phb-hw-card-title">${esc(h.name)}</h3>
+                      <h3 class="phb-hw-card-title">${hwNameCell(h.id, h.name)}</h3>
                     </div>
                     <div class="phb-hw-badges">
                       ${h.release_year ? `<span class="phb-tag">${esc(h.release_year)}</span>` : ""}
@@ -2570,7 +2841,7 @@
             <div>
               <div class="phb-eyebrow">Empirical Performance &amp; SOTA Comparisons</div>
               <h1>PerfectHash Benchmarks</h1>
-              <p class="phb-hero-sub">Reproducible, output-verified measurements across <strong>${data.meta.platform_count} CPU platforms</strong>, <strong>${data.meta.gpu_count} NVIDIA GPUs</strong>, <strong>${data.meta.sota_rows} head-to-head SOTA entries</strong>, and <strong>${data.meta.usecase_count} production use cases</strong>\u2014highlighting both Speed-of-Light wins and candid regimes where other data structures win.</p>
+              <p class="phb-hero-sub">Compare <strong>${data.meta.platform_count} CPU and OS profiles</strong>, <strong>${data.meta.gpu_count} NVIDIA GPU models</strong> and <strong>${data.meta.sota_rows.toLocaleString()} SOTA rows</strong>. Explore where each method wins across ${data.meta.usecase_count} use cases.</p>
             </div>
             <div class="phb-provenance-pills">
               <button type="button" class="phb-pill-badge" data-jump-tab="hardware">Hardware Catalog (${hwList.length}) \u2192</button>
@@ -2595,6 +2866,16 @@
     }
 
     function bindEvents() {
+      container.querySelectorAll("[data-fleet]").forEach((control) => {
+        const select = control.tagName === "SELECT";
+        control.addEventListener(select ? "change" : "click", () => {
+          const key = control.dataset.fleet;
+          const value = select ? control.value : control.dataset.value;
+          state[key] = typeof state[key] === "number" ? Number(value) : value;
+          if (key === "lookupFamily") delete state.sorts.runtime;
+          render();
+        });
+      });
       container.querySelectorAll("[data-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.tab = btn.getAttribute("data-tab");
@@ -2619,7 +2900,8 @@
       });
 
       container.querySelectorAll("[data-hw-jump]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (event) => {
+          event.stopPropagation();
           const targetHw = btn.getAttribute("data-hw-jump");
           if (targetHw && hwCatalog[targetHw]) {
             state.tab = "hardware";
@@ -2693,16 +2975,20 @@
         btn.addEventListener("click", () => {
           state.sotaCategory = btn.getAttribute("data-sota-cat");
           state.sotaMachine = "all";
+          state.sotaCase = "all";
+          state.sotaMetric = state.sotaCategory === "gpu_50m_and_probe" ? "build_mkeys_s" : "batch_ns";
+          delete state.sorts.sota;
           render();
         });
       });
 
-      container.querySelectorAll("[data-sota-machine]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.sotaMachine = btn.getAttribute("data-sota-machine");
+      for (const [attr, key] of [["machine", "sotaMachine"], ["case", "sotaCase"], ["metric", "sotaMetric"]]) {
+        container.querySelector(`[data-sota-${attr}]`)?.addEventListener("change", (event) => {
+          state[key] = event.target.value;
+          if (key === "sotaMachine") state.sotaCase = "all";
           render();
         });
-      });
+      }
 
       container.querySelectorAll("[data-uc-verdict]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -2796,6 +3082,7 @@
     }
     syncTopNavHeight();
     window.addEventListener("resize", syncTopNavHeight);
+    window.matchMedia?.("(max-width: 560px)").addEventListener("change", render);
 
     render();
   }
