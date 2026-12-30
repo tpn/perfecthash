@@ -1642,9 +1642,17 @@ html[data-bs-theme="dark"] .ph-source-pill.is-active {
   padding: 0;
 }
 
+.ph-entry-body ul:last-child {
+  margin-bottom: 0;
+}
+
 .ph-entry-body li {
   margin-bottom: 0.3rem;
   max-width: none;
+}
+
+.ph-entry-body li:last-child {
+  margin-bottom: 0;
 }
 
 .ph-entry-body a[data-source] {
