@@ -82,6 +82,12 @@ typedef DEBUGGER_CONTEXT *PDEBUGGER_CONTEXT;
 #else
 
 HRESULT
+ReadTracerName(
+    _In_opt_ FILE *Stream,
+    _Out_ PDEBUGGER_TYPE DebuggerType
+    );
+
+HRESULT
 InitializeDebuggerContext (
     _Out_ PDEBUGGER_CONTEXT Context,
     _In_ PDEBUGGER_CONTEXT_FLAGS Flags

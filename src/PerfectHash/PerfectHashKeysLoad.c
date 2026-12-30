@@ -1161,12 +1161,10 @@ Return Value:
     PULONGLONG KeyArray;
     PCHAR String;
     HRESULT Result = S_OK;
-    const ULONG_PTR One = 1;
     ULONG_PTR Bit;
     ULONG_PTR Mask;
     ULONG_PTR Index;
     ULONG_PTR Offset;
-    ULONG_PTR Shifted;
     ULONG_PTR Leading;
     ULONG_PTR Trailing;
     ULONGLONG NumberOfKeys;
@@ -1300,8 +1298,6 @@ Return Value:
             KeysBitmap->ShiftedMask = Mask64;
         }
     }
-    UNREFERENCED_PARAMETER(One);
-    UNREFERENCED_PARAMETER(Shifted);
 
     //
     // Wire up the RTL_BITMAP structure and obtain the longest run of set bits.

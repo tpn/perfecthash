@@ -31,11 +31,8 @@ Routine Description:
     the Insert() routine.  If no insertion has taken place for this key, this
     routine guarantees to return 0 as the value.
 
-    N.B. If Key did not appear in the original set the hash table was created
-         from, the behavior of this routine is undefined.  (In practice, the
-         value returned will be the value for some other key in the table that
-         hashes to the same location -- or potentially an empty slot in the
-         table.)
+    Key must be a member of the original set. A non-member can still
+    alias another key even when its slot is within bounds.
 
 Arguments:
 
@@ -44,13 +41,12 @@ Arguments:
 
     Key - Supplies the key to look up.
 
-    Value - Receives the vaue for the given key.
+    Value - Receives the value for the given key.
 
 Return Value:
 
-    S_OK in all normal operating conditions.  E_FAIL may be returned in some
-    cases when passed a key not in the original input set.  The Value parameter
-    will be set to NULL in this case.
+    S_OK on success. An invalid slot or failed Index returns an error.
+    Value is cleared on failure.
 
 --*/
 {
@@ -61,7 +57,7 @@ Return Value:
     // Obtain the index for this key.
     //
 
-    Result = Table->Vtbl->Index(Table, Key, &Index);
+    Result = PerfectHashTableGetValueIndex(Table, Key, &Index);
 
     if (FAILED(Result)) {
 
@@ -70,7 +66,7 @@ Return Value:
         //
 
         *Value = 0;
-        return E_FAIL;
+        return Result;
     }
 
     *Value = Table->Values[Index];

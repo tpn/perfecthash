@@ -283,6 +283,12 @@ RoundUpNextPowerOfTwo32_C(
 }
 
 
+//
+// The 64-bit routines return zero when the rounded value cannot fit.
+// Count the bits in Input - 1 for round-up and in Input for strict
+// round-up, so neither shift can reach the word size.
+//
+
 ROUND_UP_POWER_OF_TWO_64 RoundUpPowerOfTwo64_C;
 
 _Use_decl_annotations_
@@ -295,8 +301,8 @@ RoundUpPowerOfTwo64_C(
         return 2;
     }
 
-    if (IsPowerOfTwo(Input)) {
-        return Input;
+    if (Input > (1ULL << 63)) {
+        return 0;
     }
 
     return 1ULL << (64 - LeadingZeros64_C(Input - 1));
@@ -315,11 +321,11 @@ RoundUpNextPowerOfTwo64_C(
         return 2;
     }
 
-    if (IsPowerOfTwo(Input)) {
-        Input += 1;
+    if (Input >= (1ULL << 63)) {
+        return 0;
     }
 
-    return 1ULL << (64 - LeadingZeros64_C(Input - 1));
+    return 1ULL << (64 - LeadingZeros64_C(Input));
 }
 
 
@@ -331,17 +337,11 @@ RoundUpPowerOfTwoPointer_C(
     ULONG_PTR Input
     )
 {
-    const ULONG_PTR Bits = sizeof(ULONG_PTR) << 3;
-
-    if (Input <= 1) {
-        return 2;
-    }
-
-    if (IsPowerOfTwo(Input)) {
-        return Input;
-    }
-
-    return 1ULL << (Bits - LeadingZerosPointer_C(Input - 1));
+#ifdef _WIN64
+    return RoundUpPowerOfTwo64_C(Input);
+#else
+    return RoundUpPowerOfTwo32_C((ULONG)Input);
+#endif
 }
 
 
@@ -353,17 +353,11 @@ RoundUpNextPowerOfTwoPointer_C(
     ULONG_PTR Input
     )
 {
-    const ULONG_PTR Bits = sizeof(ULONG_PTR) << 3;
-
-    if (Input <= 1) {
-        return 2;
-    }
-
-    if (IsPowerOfTwo(Input)) {
-        Input += 1;
-    }
-
-    return 1ULL << (Bits - LeadingZerosPointer_C(Input - 1));
+#ifdef _WIN64
+    return RoundUpNextPowerOfTwo64_C(Input);
+#else
+    return RoundUpNextPowerOfTwo32_C((ULONG)Input);
+#endif
 }
 
 //
@@ -578,8 +572,8 @@ RoundUpPowerOfTwo64_LZCNT(
         return 2;
     }
 
-    if (IsPowerOfTwo(Input)) {
-        return Input;
+    if (Input > (1ULL << 63)) {
+        return 0;
     }
 
     return 1ULL << (64 - LeadingZeros64_LZCNT(Input - 1));
@@ -598,11 +592,11 @@ RoundUpNextPowerOfTwo64_LZCNT(
         return 2;
     }
 
-    if (IsPowerOfTwo(Input)) {
-        Input += 1;
+    if (Input >= (1ULL << 63)) {
+        return 0;
     }
 
-    return 1ULL << (64 - LeadingZeros64_LZCNT(Input - 1));
+    return 1ULL << (64 - LeadingZeros64_LZCNT(Input));
 }
 
 //
@@ -617,17 +611,11 @@ RoundUpPowerOfTwoPointer_LZCNT(
     ULONG_PTR Input
     )
 {
-    const ULONG_PTR Bits = sizeof(ULONG_PTR) << 3;
-
-    if (Input <= 1) {
-        return 2;
-    }
-
-    if (IsPowerOfTwo(Input)) {
-        return Input;
-    }
-
-    return 1ULL << (Bits - LeadingZerosPointer_LZCNT(Input - 1));
+#ifdef _WIN64
+    return RoundUpPowerOfTwo64_LZCNT(Input);
+#else
+    return RoundUpPowerOfTwo32_LZCNT((ULONG)Input);
+#endif
 }
 
 
@@ -639,17 +627,11 @@ RoundUpNextPowerOfTwoPointer_LZCNT(
     ULONG_PTR Input
     )
 {
-    const ULONG_PTR Bits = sizeof(ULONG_PTR) << 3;
-
-    if (Input <= 1) {
-        return 2;
-    }
-
-    if (IsPowerOfTwo(Input)) {
-        Input += 1;
-    }
-
-    return 1ULL << (Bits - LeadingZerosPointer_LZCNT(Input - 1));
+#ifdef _WIN64
+    return RoundUpNextPowerOfTwo64_LZCNT(Input);
+#else
+    return RoundUpNextPowerOfTwo32_LZCNT((ULONG)Input);
+#endif
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

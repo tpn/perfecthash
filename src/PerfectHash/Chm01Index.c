@@ -132,9 +132,9 @@ Arguments:
 
     Key - Supplies the key to look up.
 
-    Index - Receives the index associated with this key.  The index will be
-        between 0 and Table->HashSize-1, and can be safely used to offset
-        directly into an appropriately sized array (e.g. Table->Values[]).
+    Index - Receives the index associated with this key. Loaded tables
+        reject slots outside the value array. In-memory online tables
+        return raw slots for checked batch probes, including misses.
 
 Return Value:
 
@@ -166,6 +166,10 @@ Return Value:
         Vertex2 = Assigned[Hash.HighPart];
         Vertex1 = Assigned[Hash.LowPart];
         *Index = (ULONG)((Vertex1 + Vertex2) & TableInfo->IndexMask);
+        if (Table->Flags.Loaded &&
+            *Index >= TableInfo->NumberOfTableElements.QuadPart) {
+            goto Error;
+        }
         return S_OK;
     }
 
@@ -251,6 +255,10 @@ Routine Description:
         Vertex1 = Assigned[Pair32.LowPart];
         Combined = (ULONG)Vertex1 + (ULONG)Vertex2;
         *Index = Combined & TableInfo->IndexMask;
+        if (Table->Flags.Loaded &&
+            *Index >= TableInfo->NumberOfTableElements.QuadPart) {
+            goto Error;
+        }
         return S_OK;
     }
 

@@ -1014,11 +1014,14 @@ Return Value:
     Rtl = Table->Rtl;
 
     //
-    // Allocate an array for the table values (i.e. the things stored when the
-    // Insert(Key, Value) routine is called).  The dimensions will be the same
-    // as the number of table elements * key size, and can be indexed directly
-    // by the result of the Index() routine.
+    // Allocate one value per vertex. Check the size before converting
+    // the on-disk count to the allocator's native size.
     //
+
+    if (Table->TableInfoOnDisk->NumberOfTableElements.QuadPart >
+        SIZE_MAX / ValueSizeInBytes) {
+        return E_OUTOFMEMORY;
+    }
 
     LargePagesForValues = (
         Table->TableCreateFlags.TryLargePagesForValuesArray == TRUE

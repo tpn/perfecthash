@@ -370,6 +370,38 @@ C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, SecondOffset) == 96);
 C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, NumberOfEdges) == 100);
 
 //
+// Check every Index implementation, including replacements in the vtable.
+// A successful hash does not establish membership or a valid value slot.
+//
+
+FORCEINLINE
+HRESULT
+PerfectHashTableGetValueIndex(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG Key,
+    _Out_ PULONG Index
+    )
+{
+    HRESULT Result;
+
+    if (!Table->Values || !Table->TableInfoOnDisk) {
+        return PH_E_INVALID_TABLE;
+    }
+
+    Result = Table->Vtbl->Index(Table, Key, Index);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (*Index >= Table->TableInfoOnDisk->NumberOfTableElements.QuadPart ||
+        *Index >= Table->ValuesArraySizeInBytes / sizeof(*Table->Values)) {
+        return PH_E_INVALID_TABLE;
+    }
+
+    return S_OK;
+}
+
+//
 // Function typedefs for private functions.
 //
 

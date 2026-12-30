@@ -302,8 +302,10 @@ Return Value:
 
         Key = *Source++;
 
-        Result = Table->Vtbl->Index(Table, Key, &ValueIndex);
-        ASSERT(!FAILED(Result));
+        Result = PerfectHashTableGetValueIndex(Table, Key, &ValueIndex);
+        if (FAILED(Result)) {
+            goto Error;
+        }
 
         //
         // Verify bit isn't already set and set it.

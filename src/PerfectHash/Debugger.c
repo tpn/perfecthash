@@ -82,40 +82,19 @@ Return Value:
 
     S_OK - Debugger context initialized successfully.
 
-    PH_E_INVALID_POINTER - One or more of the supplied pointers was NULL.
+    E_POINTER - One or more of the supplied pointers was NULL.
 
     PH_E_INVALID_DEBUGGER_CONTEXT_FLAGS - The supplied flags were invalid.
 
 --*/
 {
-    BOOLEAN Invalid;
+    if (!ARGUMENT_PRESENT(Context) || !ARGUMENT_PRESENT(Flags)) {
+        return E_POINTER;
+    }
 
-    Invalid = (
-        (
-            (Flags->WaitForGdb != FALSE) &&
-            (Flags->WaitForCudaGdb != FALSE)
-        ) ||
-        (
-            (Flags->WaitForCudaGdb == FALSE) &&
-            (Flags->UseGdbForHostDebugging != FALSE)
-        ) ||
-        (
-            (Flags->WaitForGdb == FALSE) &&
-            (Flags->WaitForCudaGdb == FALSE) &&
-            (Flags->UseGdbForHostDebugging != FALSE)
-        )
-    );
-
-    if (Invalid) {
+    if ((Flags->WaitForGdb && Flags->WaitForCudaGdb) ||
+        (!Flags->WaitForCudaGdb && Flags->UseGdbForHostDebugging)) {
         return PH_E_INVALID_DEBUGGER_CONTEXT_FLAGS;
-    }
-
-    if (!ARGUMENT_PRESENT(Context)) {
-        return E_POINTER;
-    }
-
-    if (!ARGUMENT_PRESENT(Flags)) {
-        return E_POINTER;
     }
 
     ZeroStructPointer(Context);
@@ -163,6 +142,41 @@ Return Value:
 }
 
 
+//
+// A positive tracer PID requires a name. The tracer may exit before
+// the second query, leaving an empty stream.
+//
+
+HRESULT
+ReadTracerName(
+    _In_opt_ FILE *Stream,
+    _Out_ PDEBUGGER_TYPE DebuggerType
+    )
+{
+    CHAR Buffer[MAX_PATH];
+
+    *DebuggerType = DebuggerTypeNone;
+    if (!Stream || !fgets(Buffer, sizeof(Buffer), Stream)) {
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    //
+    // Check cuda-gdb first because both names contain gdb.
+    //
+
+    if (strstr(Buffer, "cuda-gdb")) {
+        *DebuggerType = DebuggerTypeCudaGdb;
+    } else if (strstr(Buffer, "gdb")) {
+        *DebuggerType = DebuggerTypeGdb;
+    } else {
+        *DebuggerType = DebuggerTypeUnknown;
+        return PH_E_UNKNOWN_DEBUGGER;
+    }
+
+    return S_OK;
+}
+
+
 HRESULT
 IsDebuggerAttached (
     _Out_ PDEBUGGER_TYPE DebuggerType
@@ -193,81 +207,43 @@ Return Value:
 --*/
 {
     HRESULT Result;
-    FILE *Stdout = NULL;
+    FILE *Stdout;
     LONG TracingPid = 0;
-    CHAR Command[MAX_PATH] = { 0, };
-    CHAR Buffer[MAX_PATH] = { 0, };
+    CHAR Command[MAX_PATH];
+    CHAR Buffer[MAX_PATH];
 
+    if (!ARGUMENT_PRESENT(DebuggerType)) {
+        return E_POINTER;
+    }
+
+    *DebuggerType = DebuggerTypeNone;
     sprintf(Command, GetTracerPidCommand.Buffer, getpid());
-
     Stdout = popen(Command, "r");
     if (!Stdout) {
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        PH_ERROR(IsDebuggerAttached_GetTracerPidCommandFailed, Result);
-        goto Error;
+        return PH_E_SYSTEM_CALL_FAILED;
     }
 
-    if (fgets(Buffer, sizeof(Buffer), Stdout) != NULL) {
+    //
+    // The PID query filters out zero, so EOF here means no debugger.
+    //
+
+    if (fgets(Buffer, sizeof(Buffer), Stdout)) {
         TracingPid = atoi(Buffer);
+    } else if (ferror(Stdout)) {
+        pclose(Stdout);
+        return PH_E_SYSTEM_CALL_FAILED;
     }
     pclose(Stdout);
-    Stdout = NULL;
-
-    if (TracingPid == 0) {
-
-        //
-        // No debugger is attached.
-        //
-
-        *DebuggerType = DebuggerTypeNone;
-        Result = S_FALSE;
-        goto End;
+    if (!TracingPid) {
+        return S_FALSE;
     }
-
-    //
-    // Get the name of the process that's tracing us.
-    //
 
     sprintf(Command, GetNameCommand.Buffer, TracingPid);
-
     Stdout = popen(Command, "r");
-    while (fgets(Buffer, sizeof(Buffer), Stdout)) {
-
-        //
-        // N.B. It's important we check for cuda-gdb before gdb, as the latter
-        //      is contained within the former, so `strstr(Buffer, "gdb")` will
-        //      return true for both gdb and cuda-gdb.
-        //
-
-        if (strstr(Buffer, "cuda-gdb")) {
-            *DebuggerType = DebuggerTypeCudaGdb;
-            Result = S_OK;
-        } else if (strstr(Buffer, "gdb")) {
-            *DebuggerType = DebuggerTypeGdb;
-            Result = S_OK;
-        } else {
-            *DebuggerType = DebuggerTypeUnknown;
-            Result = PH_E_UNKNOWN_DEBUGGER;
-        }
-        break;
-    }
-    pclose(Stdout);
-    Stdout = NULL;
-
-    goto End;
-
-Error:
-
-    if (Result == S_OK) {
-        Result = E_UNEXPECTED;
-    }
-
-End:
-
+    Result = ReadTracerName(Stdout, DebuggerType);
     if (Stdout) {
         pclose(Stdout);
     }
-
     return Result;
 }
 
@@ -308,6 +284,7 @@ Return Value:
         Result = IsDebuggerAttached(&Type);
         if (FAILED(Result)) {
             PH_ERROR(WaitForDebuggerAttach_IsDebuggerAttachedFailed, Result);
+            break;
         }
         if (Type != DebuggerTypeNone) {
             Result = S_OK;
@@ -371,6 +348,7 @@ Return Value:
         Result = IsDebuggerAttached(&Type);
         if (FAILED(Result)) {
             PH_ERROR(WaitForDebuggerDetach_IsDebuggerAttachedFailed, Result);
+            break;
         }
         if (Type == DebuggerTypeNone) {
             Result = S_OK;
@@ -430,7 +408,6 @@ Return Value:
 --*/
 {
     INT Pid;
-    ULONG Count;
     HRESULT Result;
     CHAR Buffer[MAX_PATH] = { 0, };
     PSTR DebuggerName;
