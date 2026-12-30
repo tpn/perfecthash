@@ -327,8 +327,9 @@ test("text comments end at the first delimiter even with a lone CR", () => {
   const elapsed = [];
   for (let i = 0; i < 3; i++) {
     const start = performance.now();
-    assert.throws(() => parse(input), /No integer keys/);
+    const result = parse(input);
     elapsed.push(performance.now() - start);
+    assert.deepEqual(new Uint32Array(result.rawBytes.buffer), new Uint32Array([0]));
   }
   assert.ok(Math.min(...elapsed) < 25, `Slow comment parsing: ${elapsed} ms`);
 });
@@ -478,6 +479,17 @@ test("Hardened PhWasmLoadBundle rejects forged headers & keyless re-export clear
   const keylessHdr = inspectBundleHeader(keylessBytes);
   assert.equal(keylessHdr.keysPayloadBytes, 0);
   assert.equal(keylessHdr.flags & 0x10, 0);
+
+  // Embedded keys take precedence over a separate raw input.
+  const report = await engine.runBenchmarkSuite({
+    bundleBytes: validWithKeys,
+    rawKeyBytes: new Uint8Array(1),
+    presetId: "quick",
+    enableBaselines: false,
+    enableCompactPilot: false,
+    mode: "throughput",
+  });
+  assert.equal(report.dataset.keysVerified, true);
 });
 
 test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard CompactPilot, & parsers", async () => {

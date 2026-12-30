@@ -61,8 +61,10 @@ class CandidatePaths(unittest.TestCase):
         self.assertEqual(subset["path"], "subset")
 
     def test_relative_absolute_and_legacy_prefixed_paths(self):
-        for prefix in (Path(), self.root.resolve(), self.root):
-            for candidate in (self.root, self.root.resolve()):
+        Path("staging").mkdir()
+        legacy = Path("staging/..") / self.root
+        for prefix in (Path(), self.root.resolve(), self.root, legacy):
+            for candidate in (self.root, self.root.resolve(), legacy):
                 with self.subTest(prefix=prefix, candidate=candidate):
                     self.write_summary(prefix)
                     partition(candidate)
@@ -82,12 +84,15 @@ class CandidatePaths(unittest.TestCase):
 
     def test_output_alias_of_input(self):
         output = self.root / "probe_cold_buildhit_top10pct-64.bin"
-        self.write_summary(override=("probe_stream", output.name))
         output.write_bytes(struct.pack("<QQ", 11, 22))
-        with self.assertRaisesRegex(ValueError, "Unsafe partition output"):
-            partition(self.root)
-        self.assertEqual(output.read_bytes(), struct.pack("<QQ", 11, 22))
-        self.assertFalse((self.root / "build_hot_top1pct-64.keys").exists())
+        for name in (output.name, output.name.upper()):
+            if (self.root / name).exists():
+                with self.subTest(name=name):
+                    self.write_summary(override=("probe_stream", name))
+                    with self.assertRaisesRegex(ValueError, "Unsafe partition output"):
+                        partition(self.root)
+                    self.assertEqual(output.read_bytes(), struct.pack("<QQ", 11, 22))
+                    self.assertFalse((self.root / "build_hot_top1pct-64.keys").exists())
 
     def test_output_link(self):
         self.write_summary()

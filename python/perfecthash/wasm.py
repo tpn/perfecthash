@@ -169,6 +169,18 @@ def inspect_wasm_bundle(
     if orig_key_size_bytes not in (4, 8):
         raise ValueError(f"Unsupported original_key_size_bytes: {orig_key_size_bytes}")
 
+    # Enforce the core solver limits even when the bundle omits its keys.
+    # A CHM forest has fewer edges than vertices across both banks.
+    if (
+        number_of_keys > 1 << 26
+        or (algorithm_id == 1 and number_of_keys >= number_of_elements)
+        or (algorithm_id == 2 and number_of_keys > 64 * number_of_elements)
+    ):
+        raise ValueError("Infeasible key count for the WASM table geometry")
+
+    expected_keys_bytes = number_of_keys * orig_key_size_bytes
+    if len(raw) + table_payload_bytes + expected_keys_bytes >= 0x7FFFFFFF:
+        raise ValueError("Bundle payload exceeds the WASM memory limit.")
     expected_total = (
         PH_WASM_HEADER_STRUCT.size + table_payload_bytes + keys_payload_bytes
     )
@@ -181,7 +193,6 @@ def inspect_wasm_bundle(
 
     has_embedded_flag = bool(flags & PH_WASM_FLAG_EMBEDDED_KEYS)
     if keys_payload_bytes > 0:
-        expected_keys_bytes = number_of_keys * orig_key_size_bytes
         if not has_embedded_flag or keys_payload_bytes != expected_keys_bytes:
             msg = (
                 f"Inconsistent embedded keys payload: flags=0x{flags:x}, "

@@ -875,6 +875,14 @@ def split_gh_pages_archive(rendered_site: Path, gh_pages_docs: Path) -> Path:
     """
     rendered_abs, docs_abs = _archive_roots(rendered_site, gh_pages_docs)
     docs_abs.mkdir(parents=True, exist_ok=True)
+    # Neither copy2 nor the manifest writer should follow an existing link.
+    for entry in docs_abs.rglob("*"):
+        if (
+            entry.is_symlink()
+            or not entry.resolve().is_relative_to(docs_abs)
+            or (entry.is_file() and entry.stat().st_nlink > 1)
+        ):
+            raise ValueError(f"Unsafe archive destination: {entry}")
 
     blog_external = set(load_blog_media_manifest().get("files", {}).keys())
     external_files: dict[str, str] = {}

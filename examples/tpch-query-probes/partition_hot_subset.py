@@ -71,14 +71,20 @@ def main():
 def partition(candidate_dir: Path):
     candidate_root = os.path.realpath(candidate_dir)
     # Older extractors included the relative output directory in each path.
-    try:
-        prefix = Path(os.path.relpath(candidate_dir))
-    except ValueError:  # Different Windows drives cannot share a relative path.
-        prefix = candidate_dir
+    prefix = candidate_dir
+    if candidate_dir.is_absolute():
+        try:
+            prefix = Path(os.path.relpath(candidate_dir))
+        except ValueError:  # Different Windows drives have no relative path.
+            pass
 
     def resolve_summary_path(path_text: str) -> Path:
         path = Path(path_text)
-        if not path.is_absolute() and not path.parent.is_relative_to(prefix):
+        if (
+            not path.is_absolute()
+            and not path.parent.is_relative_to(prefix)
+            and os.path.realpath(path.parent) != candidate_root
+        ):
             path = candidate_dir / path
         target = os.path.realpath(path)
         if os.path.commonpath([candidate_root, target]) != candidate_root:
@@ -99,7 +105,7 @@ def partition(candidate_dir: Path):
         name: resolve_summary_path(summary[name]["path"])
         for name in ("top1pct_distinct_keys", "top10pct_distinct_keys")
     }
-    inputs = {summary_path, build_path, probe_path, *subsets.values()}
+    inputs = [p.stat() for p in (summary_path, build_path, probe_path, *subsets.values())]
     outputs = {}
     for tag in ("top1pct", "top10pct", "buildhit_top1pct", "buildhit_top10pct"):
         paths = (
@@ -111,8 +117,13 @@ def partition(candidate_dir: Path):
         # All output names are direct children. Never overwrite a link or
         # let an input selected by summary.json double as an output.
         for path in paths:
-            if path.is_symlink() or path.resolve() in inputs or (
-                path.exists() and (not path.is_file() or path.stat().st_nlink > 1)
+            if path.is_symlink():
+                raise ValueError(f"Unsafe partition output: {path}")
+            if not path.exists():
+                continue
+            info = path.stat()
+            if not path.is_file() or info.st_nlink > 1 or any(
+                os.path.samestat(info, source) for source in inputs
             ):
                 raise ValueError(f"Unsafe partition output: {path}")
         outputs[tag] = paths

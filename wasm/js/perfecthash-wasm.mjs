@@ -1206,7 +1206,7 @@ export function parseKeysOrBundle(inputBuffer, options = {}) {
     const text = new TextDecoder("utf-8").decode(bytes);
     const values = [];
     let maxVal = 0n;
-    const lines = text.split(/\r?\n/);
+    const lines = text.split(/\r\n?|\n/);
     for (let li = 0; li < lines.length; li++) {
       const line = lines[li];
       let commentIdx = 0;
@@ -1550,13 +1550,13 @@ export class PerfectHashWasmEngine {
     let datasetLabel = config.datasetLabel || config.datasetId || "Custom";
     let fixtureSlug = config.datasetId || "custom";
 
-    if (config.rawKeyBytes != null && !(config.rawKeyBytes instanceof Uint8Array)) {
-      throw new Error("Expected raw key bytes as a Uint8Array.");
-    }
-    if (config.bundleBytes) {
-      const header = inspectBundleHeader(config.bundleBytes);
-      if (config.rawKeyBytes &&
-          config.rawKeyBytes.byteLength !== header.numberOfKeys * header.originalKeySizeInBytes) {
+    const header = config.bundleBytes ? inspectBundleHeader(config.bundleBytes) : null;
+    if (!header?.keysPayloadBytes && config.rawKeyBytes != null) {
+      if (!(config.rawKeyBytes instanceof Uint8Array)) {
+        throw new Error("Expected raw key bytes as a Uint8Array.");
+      }
+      if (header && config.rawKeyBytes.byteLength !==
+          header.numberOfKeys * header.originalKeySizeInBytes) {
         throw new Error("Raw key byte length does not match the .phwasm1 bundle.");
       }
     }

@@ -32,6 +32,21 @@ def test_archive_rejects_overlapping_roots(archive: Path, destination: str) -> N
     assert not (archive / "nested").exists()
 
 
+@pytest.mark.parametrize("name", ["index.html", RESEARCH_ARCHIVE_MANIFEST])
+def test_split_refuses_linked_output(archive: Path, tmp_path: Path, name: str) -> None:
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    notes = tmp_path / "notes"
+    notes.write_bytes(b"keep")
+    try:
+        (destination / name).symlink_to(notes)
+    except OSError as exc:
+        pytest.skip(f"Cannot create file link: {exc}")
+    with pytest.raises(ValueError, match="Unsafe archive destination"):
+        split_gh_pages_archive(archive, destination)
+    assert notes.read_bytes() == b"keep"
+
+
 def test_restore_refuses_unrelated_directory(archive: Path, tmp_path: Path) -> None:
     site = tmp_path / "site"
     site.mkdir()
