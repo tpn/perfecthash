@@ -1588,8 +1588,8 @@ def _build_foundations() -> list[dict[str, Any]]:
                 f"{tip('bpk', 'bits per key')}"
                 " from <code>2.6</code> toward the <code>1.4427</code> floor for a slot"
                 " the solver chooses. Systems software often needs something else: key"
-                " <code>k</code> must return a <strong>specific caller-chosen"
-                " ID</strong>. Putting a <code>32 bits/key</code>"
+                " <code>k</code> must return its <strong>position in the build"
+                " input</strong>. Putting a <code>32 bits/key</code>"
                 " <code>Perm[slot]</code> array behind an arbitrary-slot MPHF adds a"
                 " second memory read that cannot start until the first"
                 " finishes.</p><p>PerfectHash builds on "
@@ -1599,7 +1599,7 @@ def _build_foundations() -> list[dict[str, Any]]:
                 " "
                 f"{tip('2-graph', '2-graph')}"
                 " folds the target mapping into two vertex weights, so"
-                " <code>Assigned[v1] + Assigned[v2]</code> returns the caller's ID with"
+                " <code>Assigned[v1] + Assigned[v2]</code> returns that ordinal with"
                 " two independent loads ("
                 f"{tip('mlp-mshr', 'MLP = 2')}"
                 ") where three-vertex <code>MWHC</code> and <code>VFunc</code> need"
@@ -1833,9 +1833,11 @@ def _build_foundations() -> list[dict[str, Any]]:
                 " self-loop.</p><p><code>XorShiftMultiplyRX</code> with FastRange is"
                 " the"
                 " <code>v1.0</code> default in the Python package, the CLI, the Rust"
-                " crate and the WASM SDK. Once Bank 1 exceeds <code>32 KiB</code> the"
-                " layout also applies the <code>+33</code>-line Bank-2 skew"
-                " automatically. Classic power-of-two sizing remains available and is a"
+                " crate and the WASM SDK. Native automatic sizing applies a"
+                " <code>+33</code>-line Bank-2 skew above <code>32 KiB</code> of"
+                " Bank 1. WASM defaults to <code>fastrange</code>. Select"
+                " <code>fastrange_skew</code> to enable the skew.</p><p>"
+                "Classic power-of-two sizing remains available and is a"
                 " reasonable choice for small tables where scalar latency is the only"
                 " goal, because a plain mask is cheaper than a multiply-high and a few"
                 " thousand keys are cache-resident either way.</p>"
@@ -2339,8 +2341,9 @@ def _build_novel() -> list[dict[str, Any]]:
                 " equations at a degree-two bucket. At 0.70 or 0.625 buckets/key that"
                 " costs 44.8 or 40.0 bits/key. Rot31 retains 67.2 bits/key.</p>"
                 "<p>Rot31 supports at most <code>2^28 - 1</code> vertices."
-                " TwoEq64 accepts up to <code>2^31 - 2</code> keys. Both lookups"
-                " use one 64-bit multiply-mix and two multiply-high reductions."
+                " TwoEq64 accepts up to <code>2^31 - 2</code> keys. Both return the"
+                " input ordinal using one 64-bit multiply-mix and two multiply-high"
+                " reductions."
                 " A nonmember can produce any residue below P.</p><p>The"
                 " builder alternates banks, peeling degrees one and two. Each bucket"
                 " keeps a count, sum and sum of squares of incident ordinals. At degree"
@@ -3064,7 +3067,7 @@ def _build_novel() -> list[dict[str, Any]]:
                 " for the cold read.</p>"
             ),
             "solution_html": (
-                "<p>For automatic FastRange sizing above 32 KiB of Bank 1,"
+                "<p>For native FastRange auto-sizing above 32 KiB of Bank 1,"
                 " <code>PhChm01SkewBank</code> grows the bank until the start of Bank 2"
                 " is 2,112 bytes modulo 4,096 from the table base. This +33CL target"
                 " separates corresponding offsets on aligned pages. It adds no lookup"
@@ -3820,10 +3823,12 @@ def _build_novel() -> list[dict[str, Any]]:
                 " machine. A challenger must beat the primary in both paired directions"
                 " and have a four-round median at least 1.5% lower.</p><p>On the GPU,"
                 " <code>--KeysSubset</code> lets Link64 pin the smallest requested"
-                " Bank-A vertex per component to zero. The opposite bank gets the"
-                " opposite shift. This changes the values, preserving the vertex"
-                " numbering. The fleet measured profiled probes separately from seed"
-                " search.</p>"
+                " Bank-A vertex per component to zero by shifting the two banks in"
+                " opposite directions. Pinning changes values only. On each worker's"
+                " first attempt with sorted keys and <code>MultiplyShiftRX</code>,"
+                " a monotone Bank-A multiplier can also change endpoint placement"
+                " if the degree screen passes. The fleet measured these two changes"
+                " together.</p>"
             ),
             "applies_html": (
                 '<p class="ph-applies-intro">Across 23 x86-64 and Arm64 processor'
@@ -3890,9 +3895,9 @@ def _build_novel() -> list[dict[str, Any]]:
                     " Cortex-X925. CPU timing recovered up to 1.17x."
                 ),
                 "rerun_html": (
-                    "With 1% hot keys at 1M, throughput ratios for pinned versus"
-                    " baseline"
-                    " probes were 1.32x on B200, 1.29x on B300 and 1.21x on GB300."
+                    "With 1% hot keys at 1M, the monotone bank and pinning together"
+                    " raised probe throughput versus baseline by factors of 1.32x on"
+                    " B200, 1.29x on B300 and 1.21x on GB300."
                 ),
                 "perfecthash_html": (
                     "At 10M keys the same comparison gave only 1.03x-1.04x. Recheck the"
@@ -3955,9 +3960,9 @@ def _build_novel() -> list[dict[str, Any]]:
             "hurts_html": (
                 "<p>Splitting compute alone can leave atomics crossing the link between"
                 " dies. In one B200 two-seed test at 10M keys, splitting compute"
-                " without"
-                " matching memory placement raised time by 32%. Small tables have a"
-                " different cost. Staging the data can take longer than solving it.</p>"
+                " by SM count without matching memory placement took 35.6% longer"
+                " than two streams. For small tables, staging the data can take longer"
+                " than solving the graph.</p>"
             ),
             "solution_html": (
                 "<p><code>Coverage.cu</code> keeps candidate graphs on the device and"
@@ -4561,17 +4566,15 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 " <code>Chm01</code> stores 16-bit vertex weights at about <code>33.6"
                 " bits/key</code>. Past that it widens each of its <code>2.10N</code>"
                 " vertices to 32 bits and jumps to <strong>67.2 bits/key</strong>."
-                " <code>TwoEq64</code> now bridges part of that gap inside PerfectHash:"
-                " <code>44.8 bits/key</code> by default and <strong>40.0"
-                " bits/key</strong> at <code>1.25</code> cells per key, still with two"
-                " parallel 64-bit loads.</p><p>Below <code>40.0 bits/key</code>"
-                " external"
-                " structures still win. Three-hypergraph retrieval in <code>sux-rs"
-                " VFunc</code> (<code>35.39 bpk</code>, about <code>1.10N</code>"
-                " vertices) and MPHF-plus-value arrays such as <code>PHunc</code>"
-                " (<code>34.07 bpk</code>) or <code>PtrHash + Perm[]</code> use 12% to"
-                " 15% less memory than <code>TwoEq64</code> at 1.25 cells/key, at the"
-                " cost of a third load or a dependent second hop.</p><p>If keys are"
+                " For input ordinals, <code>TwoEq64</code> uses two parallel 64-bit"
+                " loads and costs <code>44.8 bits/key</code> by default or"
+                " <strong>40.0 bits/key</strong> at 1.25 cells per key.</p><p>"
+                "Arbitrary 32-bit payloads, such as repeated values or sparse offsets,"
+                " need a separate array indexed by that ordinal. This dependent read"
+                " adds 32 bits/key of storage, bringing TwoEq64 to 76.8 or 72.0"
+                " bits/key. For the same payload, <code>sux-rs VFunc</code> uses"
+                " three vertex reads at 35.39 bits/key. <code>PHunc</code> uses an"
+                " MPHF and a value array at 34.07 bits/key.</p><p>If keys are"
                 " already sorted on disk and the goal is <code>rank(k)</code> with no"
                 " stored permutation, monotone minimal perfect hashes such as"
                 " <code>LeMonHash</code> exploit key correlations and need about 2.5 to"
@@ -4579,27 +4582,20 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 " has nothing in that range.</p>"
             ),
             "perf": {
-                "contract_label": "100K-50M Caller-Chosen 32-Bit Values & Sorted Rank",
+                "contract_label": "Ordinals, 32-bit payloads and sorted rank",
                 "claimed_html": (
-                    "<strong>Constraint:</strong> &gt;65K keys with 32-bit values under"
-                    " a"
-                    " byte budget below 40 bits/key, or sorted rank in &lt;5 bpk."
+                    "For more than 65,536 keys, distinguish an ordinal from a payload"
+                    " before comparing memory budgets."
                 ),
                 "rerun_html": (
-                    "<code>sux-rs PHunc</code> (<code>34.07 bpk</code>) and"
-                    " <code>VFunc</code> (<code>35.39 bpk</code>) sit below"
-                    " <code>TwoEq64</code> at 1.25 cells per key (<code>40.0 bpk"
-                    "</code>) and"
-                    " well below <code>Chm01</code> (<code>67.21 bpk</code>)."
+                    "At 1.25 cells/key, <code>TwoEq64</code> uses 40.0 bits/key for"
+                    " ordinals and 72.0 with a 32-bit value array."
                 ),
                 "perfecthash_html": (
-                    "<strong>Recommendation:</strong> Use <code>TwoEq64</code> when 40"
-                    " to 45"
-                    " bpk fits the budget and two loads matter; use <code>VFunc</code>"
-                    " /"
-                    " <code>PHunc</code> / <code>CompactPilot + Perm[]</code> below 40"
-                    " bpk;"
-                    " use <code>LeMonHash</code> for compact sorted rank."
+                    "Use <code>TwoEq64</code> for two-load ordinals at 40 to 45"
+                    " bits/key. Below 40 bits/key for arbitrary 32-bit values, consider"
+                    " <code>VFunc</code> or <code>PHunc</code>. For compact sorted"
+                    " rank, use <code>LeMonHash</code>."
                 ),
             },
         },
@@ -4646,8 +4642,9 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 " <code>35 to 100 bits/key</code>. An unchecked two-graph with a 1-byte"
                 " tag costs about <code>42 to 75 bits/key</code>.</p><p>The smallest"
                 " PerfectHash configuration for this job is <code>CompactPilot</code>"
-                " with an 8-bit fingerprint per slot, about <code>10.67 bits/key</code>"
-                " at a false-positive rate near 1/256. It also returns a slot index. If"
+                " with an 8-bit fingerprint per slot. At 100K keys it uses"
+                " <code>10.55 bits/key</code> at a false-positive rate near 1/256."
+                " It also returns a slot index. If"
                 " the index is not needed, <strong><code>Binary Fuse8</code></strong>"
                 " at"
                 " <code>9.51 bits/key</code> (<code>1.61 to 2.47 ns/key</code>, "
@@ -4663,14 +4660,10 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 "claimed_html": "<strong>Constraint:</strong> Pure <code>bool"
                 " probably_contains(key)</code> check without payload indexing.",
                 "rerun_html": (
-                    "<code>Binary Fuse8</code> (<code>9.51 bpk</code>) is 11% smaller"
-                    " than"
-                    " <code>CompactPilot</code> with an 8-bit fingerprint (about "
-                    "<code>10.67"
-                    " bpk</code>) and <strong>7.9x smaller</strong> than <code>Chm01 +"
-                    " Tag8</code> (<code>75.21 bpk</code>); <code>Ribbon</code> (about"
-                    " <code>7.7 bpk</code>) is 28% smaller than the fingerprint"
-                    " configuration."
+                    "Against <code>CompactPilot</code> with an 8-bit fingerprint"
+                    " (10.55 bits/key), <code>Binary Fuse8</code> at 9.51 bits/key"
+                    " saves about 10%. The <code>Ribbon</code> estimate of 7.7"
+                    " bits/key saves about 27%."
                 ),
                 "perfecthash_html": (
                     "<strong>Recommendation:</strong> Use <code>Binary Fuse8</code>"
@@ -5168,6 +5161,8 @@ def render_research_markdown_for_llms(base_url: str) -> str:
                 edition = f" ({work['openalex_year']} reprint)"
             elif scope == "merged_journal_record":
                 edition = f" ({work['openalex_year']} merged journal record)"
+            elif work.get("openalex_year"):
+                edition = f" ({work['openalex_year']})"
             count = work.get("cited_by_count")
             if count is not None:
                 label = f"{count} OpenAlex citations"
@@ -5175,7 +5170,11 @@ def render_research_markdown_for_llms(base_url: str) -> str:
                 label = "Codebase"
             else:
                 label = "No verified count"
-            lines.append(f"- {work['title']}{edition} · {label}")
+            link = work.get("openalex_doi") or work.get("doi")
+            if not link and work.get("openalex_id"):
+                link = f"https://openalex.org/{work['openalex_id']}"
+            suffix = f" · {link}" if link else ""
+            lines.append(f"- {work['title']}{edition} · {label}{suffix}")
         lines.append(strip_html(it["summary_html"]))
         if it.get("repos"):
             repos_s = ", ".join(f"[{r['label']}]({r['url']})" for r in it["repos"])

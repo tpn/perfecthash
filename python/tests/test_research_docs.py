@@ -42,6 +42,8 @@ def test_research_public_names() -> None:
         "DGX Spark",
         "RTX Spark N1X",
         "MacBook Air",
+        "Apache Spark",
+        "air-gapped",
         "Intel Tiger Lake",
     ):
         assert not FORBIDDEN_CATALOG_TERMS.search(allowed)
@@ -193,6 +195,14 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     assert "SIMD hash co-design" in llm_md
     assert "No Known Prior Art" not in llm_md
     assert "2011 reprint" in llm_md and "2026 merged journal record" in llm_md
+    assert (
+        "Cuckoo Hashing (2001) · 326 OpenAlex citations · "
+        "https://doi.org/10.1007/3-540-44676-1_10"
+    ) in llm_md
+    assert (
+        "Cuckoo Hashing (2004) · 1315 OpenAlex citations · "
+        "https://doi.org/10.1016/j.jalgor.2003.12.002"
+    ) in llm_md
     assert "Theorem 11, eq. (7), p. 13" in llm_md
     assert "RtlLookupFunctionEntry" in llm_md
     assert "## Section 4: Engineering Boundaries & Where Current SOTA Wins" in llm_md

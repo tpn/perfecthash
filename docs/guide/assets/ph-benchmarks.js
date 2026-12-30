@@ -1902,7 +1902,7 @@
         <div class="phb-card">
           <h3 class="phb-card-title">Monotone Bank-1 · 1% hot keys</h3>
           <div class="phb-controls phb-fleet-controls">${sizeChoices("hotKeys", [1000000, 10000000])}</div>
-          <p class="phb-card-sub">Attempt 1 gives a hot vertex the free root in each eligible tree. Only measured sizes appear.</p>
+          <p class="phb-card-sub">The first attempt combines a monotone Bank-1 multiplier with hot-key pinning in eligible trees. The gain measures both changes together.</p>
           ${fleetGrid("hot", hot, [
             ["base", "Baseline", "Gp/s"], ["pin", "Pinned", "Gp/s"], ["speed", "Gain", "×"],
           ])}

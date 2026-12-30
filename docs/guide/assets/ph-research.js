@@ -570,7 +570,7 @@
       if (info.kind === "documentation") return compact ? "Docs" : "Documentation";
       if (info.kind === "presentation") return compact ? "Talk" : "Presentation";
       const count = info.cited_by_count;
-      if (count == null) return compact ? "N/A" : "Unindexed";
+      if (count == null) return compact ? "N/A" : "No verified count";
       if (compact) return formatCompactCount(count);
       return `${formatCommaInt(count)} OpenAlex citation${count === 1 ? "" : "s"}`;
     }

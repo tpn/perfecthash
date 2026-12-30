@@ -24,11 +24,14 @@ FORBIDDEN_PUBLIC_TERMS = re.compile(
 )
 
 
+# Catalogs also reject bare machine names. Preserve public product names
+# and common phrases that contain the same words.
 FORBIDDEN_CATALOG_TERMS = re.compile(
     FORBIDDEN_PUBLIC_TERMS.pattern
     + r"|\b(?:vera|rubin|olympus|nv[14]|volt|viper|tornado|leopard)\b"
     r"|(?<!ph )(?<!llvm[- ])\bbolt\b|\bdgx\b(?! spark\b)"
-    r"|(?<!dgx )(?<!rtx )\bspark\b|(?<!macbook )\bair\b|\btiger\b(?! lake\b)",
+    r"|(?<!dgx )(?<!rtx )(?<!apache )\bspark\b"
+    r"|(?<!macbook )\bair\b(?!-gapped\b)|\btiger\b(?! lake\b)",
     re.IGNORECASE,
 )
 
