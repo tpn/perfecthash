@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
-// SPDX-License-Identifier: BSD-3-Clause OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 
 // Cargo cfgs are crate-local. Mirror the header probes published via
 // perfecthash-sys's links = "PerfectHashOnlineCore" metadata.

@@ -1,3 +1,6 @@
+; Copyright (c) 2026 Trent Nelson <trent@trent.me>
+; SPDX-License-Identifier: Apache-2.0
+
 ;++
 ;
 ; Generated NASM RawDog JIT blob: PerfectHashJitIndexMultiplyShiftR16Index32x16_x64

@@ -94,6 +94,11 @@ LEGACY_REF_EXCLUDES = frozenset(
 )
 
 _CONFLICT_MARKER_RE = re.compile(rb"^(?:<{7}(?: .*)?|>{7}(?: .*)?)\r?$", re.M)
+_BSD_SPDX_RE = re.compile(
+    rb'^[ \t]*"?(?:(?:[#;*]|//|/\*|--|<!--|rem)[^\r\n]*)?'
+    rb"SPDX-License-Identifier:[^\r\n]*\bBSD-3-Clause\b",
+    re.M | re.I,
+)
 _LEGACY_REF_RE = re.compile(
     r"wdk[\\/]+10[\\/]+|"
     r"(?:ks|kx|mac)amd64\.inc|"
@@ -418,6 +423,16 @@ def _check_hygiene(
         raw = read_bytes(rel)
         if raw is None or b"\x00" in raw:
             continue
+
+        # Vendored snapshots are skipped above. No other imported file
+        # declares this SPDX identifier.
+        bsd = _BSD_SPDX_RE.search(raw)
+        if bsd:
+            line_no = raw[: bsd.start()].count(b"\n") + 1
+            issues.append(
+                f"{rel}:{line_no}: BSD-3-Clause SPDX header in first-party code, "
+                "expected Apache-2.0"
+            )
 
         conflict = _CONFLICT_MARKER_RE.search(raw)
         if conflict:

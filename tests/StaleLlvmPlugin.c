@@ -1,3 +1,10 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+--*/
+
 // Model a plugin with the V2 index ABI but no V2 hash JIT entry points
 // (partial miss), or an older pre-V2 plugin with only unversioned entry points
 // (full miss). Both must be rejected.

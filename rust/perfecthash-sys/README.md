@@ -146,7 +146,5 @@ it as `vendor/src/PerfectHash/RngPhilox4x32.c`. The online Unix build supplies
 the same bitmap, memory and string helpers as the native library.
 It omits the CLI and file output.
 
-The Rust bindings use BSD-3-Clause. The bundled native sources retain
-their individual notices. The archive includes the Apache-2.0 text and
-third-party source notices in `licenses`. The manifest lists the
-Apache-2.0 files under `package.metadata.perfecthash`.
+The Rust bindings and first-party native code use [Apache-2.0](LICENSE).
+The archive retains the bundled sources' [third-party notices](licenses/THIRD-PARTY.txt).

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 # Stage this executable's runtime and retire only its own unmodified copies.
 cmake_minimum_required(VERSION 3.20)
 string(SHA256 directory_id "${destination}")

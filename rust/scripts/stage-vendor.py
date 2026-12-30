@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Trent Nelson <trent@trent.me>
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: Apache-2.0
 
 """Stage the native sources from Git HEAD for a self-contained sys crate."""
 

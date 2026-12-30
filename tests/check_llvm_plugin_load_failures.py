@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Run a static client where PerfectHashLLVM.dll cannot be loaded.
 
 A static Windows client loads the plugin from its own directory. Copy the

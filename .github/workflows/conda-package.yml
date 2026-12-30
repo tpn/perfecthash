@@ -125,7 +125,7 @@ jobs:
           cmp conda/recipe/build-python.sh "$staged/build-python.sh"
           conda-build "$staged" -m conda/recipe/conda_build_config.yaml --output
 
-      - name: Build and test the pinned staged archive
+      - name: Build and test the staged recipe
         if: github.event_name == 'workflow_dispatch'
         shell: bash -l {0}
         run: |

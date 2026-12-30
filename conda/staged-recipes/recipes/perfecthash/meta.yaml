@@ -1,20 +1,24 @@
-{% set version = "0.74.0" %}
-{% set sha256 = "fdb1571d341933ee2db65a633b6edd25ec50eb096ba44afd3b6a1016f55a3f74" %}
+{% set name = "perfecthash" %}
+{% set version = environ.get("PERFECTHASH_CONDA_VERSION", "1.0.0") %}
+{% set source_url = environ.get("PERFECTHASH_CONDA_SOURCE_URL", "") %}
+{% set source_sha256 = environ.get("PERFECTHASH_CONDA_SOURCE_SHA256", "") %}
 
 package:
-  name: perfecthash-suite
+  name: {{ name }}-suite
   version: {{ version }}
 
 source:
-  url: https://github.com/tpn/perfecthash/archive/refs/tags/v{{ version }}.tar.gz
-  sha256: {{ sha256 }}
+  {% if source_url %}
+  url: {{ source_url }}
+  sha256: {{ source_sha256 }}
+  {% else %}
+  path: ../../../..
+  {% endif %}
 
 build:
   number: 0
   skip: true  # [not linux]
 
-# The 0.74.0 sources contain unguarded AVX2 and CRC intrinsics. The level
-# package sets -march=x86-64-v3 and exports the matching CPU requirement.
 outputs:
   - name: perfecthash-online-rawdog-jit
     build:
@@ -26,13 +30,15 @@ outputs:
     files:
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/PhString/Release/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
-        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
         - python
         - ninja
@@ -49,6 +55,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - test ! -e $PREFIX/lib/libPerfectHashLLVM.so
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/PhString/Release/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-online-rawdog-and-llvm-jit
     build:
@@ -60,13 +69,15 @@ outputs:
     files:
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/PhString/Release/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
-        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
         - python
         - ninja
@@ -88,6 +99,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/PhString/Release/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-online-llvm-jit
     build:
@@ -99,13 +113,15 @@ outputs:
     files:
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/PhString/Release/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
-        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
         - python
         - ninja
@@ -127,6 +143,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/PhString/Release/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-full
     build:
@@ -139,13 +158,15 @@ outputs:
       - bin/PerfectHash*
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/PhString/Release/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
-        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
         - python
         - ninja
@@ -167,6 +188,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/PhString/Release/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-python
     build:
@@ -220,8 +244,11 @@ about:
   description: |
     PerfectHash builds fast perfect hash table generation/runtime libraries with
     profile-aware native outputs and a separate Python CLI/runtime layer.
-  license: BSD-3-Clause
-  license_file: LICENSE
+  license: Apache-2.0
+  license_family: APACHE
+  license_file:
+    - LICENSE
+    - THIRD-PARTY-NOTICES.md
 
 extra:
   recipe-maintainers:

@@ -1,6 +1,7 @@
 /*++
 
 Copyright (c) 2018-2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
 
 Module Name:
 
@@ -124,7 +125,7 @@ Abstract:
         CHeaderTypesFile,                                                  \
         C_HEADER_TYPES_FILE,                                               \
         EofInitTypeNumberOfPages,                                          \
-        1,                                                                 \
+        2,                                                                 \
         SUFFIX(Types),                                                     \
         &CHeaderFileExtension,                                             \
         NO_STREAM_NAME,                                                    \

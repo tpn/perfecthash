@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: Apache-2.0
+
 import { Fragment, useEffect, useState } from "react";
 import { useRunningCommand } from "../../useRunningCommand.js";
 import { usePlatform } from "../../usePlatform.js";

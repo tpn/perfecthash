@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Run a client whose PerfectHashLLVM plugin lacks required entry points.
 
 The loader must refuse the plugin, say why once however many compiles follow,

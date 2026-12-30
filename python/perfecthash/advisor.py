@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Recommend a PerfectHash configuration for a described workload."""
 
 from __future__ import annotations

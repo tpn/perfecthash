@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify CMAKE_CUDA_ARCHITECTURES 'native' default and explicit/disabled overrides."""
 
 from __future__ import annotations

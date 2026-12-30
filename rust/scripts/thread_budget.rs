@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: Apache-2.0
 
 // A standalone Linux process linked with --wrap=pthread_create and --wrap=get_nprocs.
 use perfecthash::{Context, Error, TableMode};

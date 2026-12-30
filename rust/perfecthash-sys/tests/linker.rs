@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: Apache-2.0
 
 // Also used by build.rs. Keep link failures distinct from a compiler
 // driver or linker refusing the optional dependency report.

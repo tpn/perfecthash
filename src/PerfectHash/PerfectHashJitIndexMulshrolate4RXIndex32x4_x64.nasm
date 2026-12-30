@@ -1,3 +1,6 @@
+; Copyright (c) 2026 Trent Nelson <trent@trent.me>
+; SPDX-License-Identifier: Apache-2.0
+
 ; Four-key AVX kernel for the System V AMD64 ABI.  The four input keys
 ; arrive in edi, esi, edx, ecx.  The output pointers follow in r8, r9 and
 ; the first two stack arguments.

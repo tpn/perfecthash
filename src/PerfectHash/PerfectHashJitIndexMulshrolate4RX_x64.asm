@@ -1,3 +1,6 @@
+; Copyright (c) 2026 Trent Nelson <trent@trent.me>
+; SPDX-License-Identifier: Apache-2.0
+
         title "Perfect Hash RawDog Mulshrolate4RX x64"
 
 ; Windows x64 batched index kernels (4, 8, or 16 keys).  CMake assembles

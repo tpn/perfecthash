@@ -1,3 +1,6 @@
+# Copyright (c) 2023 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.20)
 

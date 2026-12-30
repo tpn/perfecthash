@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 cmake_minimum_required(VERSION 3.20)
 # The static Core archive includes a C++ thread pool on Linux.
 project(InstalledOnlineJit LANGUAGES C CXX)

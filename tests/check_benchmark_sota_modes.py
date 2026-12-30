@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify deferred preset seed selection and 2026 SOTA benchmark CLI flags."""
 
 from __future__ import annotations

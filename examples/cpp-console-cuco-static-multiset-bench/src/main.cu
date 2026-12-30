@@ -1,3 +1,10 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+--*/
+
 #include <cuco/static_multiset.cuh>
 
 #include <cuda/stream_ref>

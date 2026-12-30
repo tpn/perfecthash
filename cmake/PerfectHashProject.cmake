@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 include_guard(GLOBAL)
 
 get_filename_component(PERFECTHASH_ROOT_DIR "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)

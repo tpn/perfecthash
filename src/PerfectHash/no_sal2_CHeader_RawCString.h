@@ -7,7 +7,7 @@ const CHAR no_sal2CHeaderRawCStr[] =
     "/*++\n"
     "\n"
     "Copyright (c) 2026 Trent Nelson <trent@trent.me>\n"
-    "SPDX-License-Identifier: BSD-3-Clause\n"
+    "SPDX-License-Identifier: Apache-2.0\n"
     "\n"
     "Module Name:\n"
     "\n"

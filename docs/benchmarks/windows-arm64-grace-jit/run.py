@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the Grace lookup and solver benchmarks from a native developer shell."""
 
 import argparse

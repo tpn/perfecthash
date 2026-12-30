@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 # Give concurrent scalar, NEON and code generation tests private inputs.
 set(test_input_dir "${TEST_OUTPUT}/input")
 file(MAKE_DIRECTORY "${test_input_dir}")

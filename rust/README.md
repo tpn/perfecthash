@@ -4,6 +4,9 @@
 indexing and exact membership. [perfecthash-sys](perfecthash-sys/README.md)
 binds the OnlineJit host ABI and builds the native library.
 
+Both crates use [Apache-2.0](../LICENSE). See the
+[third-party notices](perfecthash-sys/licenses/THIRD-PARTY.txt) for bundled code.
+
 From this directory with stable Rust and CMake 3.20+ installed, run
 
 ```sh

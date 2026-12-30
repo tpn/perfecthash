@@ -4,6 +4,7 @@
 ;++
 ;
 ; Copyright (c) Trent Nelson, 2016-2022.
+; SPDX-License-Identifier: Apache-2.0
 ;
 ; Module Name:
 ;

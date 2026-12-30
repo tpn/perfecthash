@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify Chm02 CUDA fixed sizing, reload/Index and peeling."""
 
 from __future__ import annotations
