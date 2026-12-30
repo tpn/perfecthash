@@ -47,6 +47,27 @@ def find_wheel(dist_dir: Path, version: str) -> Path:
     return matches[0]
 
 
+def use_system_libxml2(wheel: Path) -> None:
+    """Relink just the wheel's LLVM against the macOS XML runtime."""
+    from ctypes import CDLL
+
+    from delocate.tools import get_install_names, set_install_name
+    from delocate.wheeltools import InWheel
+
+    # Conda's libxml2 pulls in ICU and GNU libiconv. The system iconv
+    # lacks the libiconv_* aliases, so switch at the XML boundary instead.
+    # InWheel regenerates RECORD and set_install_name re-signs the Mach-O.
+    system_xml = "/usr/lib/libxml2.2.dylib"
+    with InWheel(str(wheel), str(wheel)):
+        for llvm in Path.cwd().rglob("libLLVM*.dylib"):
+            for name in get_install_names(llvm):
+                if name != system_xml and Path(name).name.startswith("libxml2."):
+                    set_install_name(llvm, name, system_xml)
+                    # Resolve all imports now, including the manifest merger
+                    # functions that normal JIT tests never exercise.
+                    CDLL(str(llvm))
+
+
 def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
     arch = platform.machine()
     output = ["-w", str(dist_dir), str(wheel)]
@@ -71,7 +92,10 @@ def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
                 "macOS release wheels require MACOSX_DEPLOYMENT_TARGET=14.0"
             )
         tag = f"macosx_14_0_{arch}"
-        run(["delocate-wheel", "--require-archs", arch, *output])
+        run(
+            ["delocate-wheel", "--require-archs", arch, "--exclude", "libxml2", *output]
+        )
+        use_system_libxml2(find_wheel(dist_dir, version))
     elif sys.platform == "win32":
         tag = "win_amd64"
         # The wheel contains DLLs and standalone EXEs, no .pyd extension.

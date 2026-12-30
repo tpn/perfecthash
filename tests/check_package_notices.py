@@ -74,6 +74,28 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("extra.tar.xz", result.stderr)
 
+    def test_unexpected_wheel_runtime(self):
+        checker = ROOT / "python/perfecthash/dev/notices.py"
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("libiconv.2.dylib", "libiconv-1234abcd.so.2", "iconv.dll"):
+                with self.subTest(name=name):
+                    wheel = Path(directory) / "release.whl"
+                    with zipfile.ZipFile(wheel, "w") as archive:
+                        for notice in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
+                            archive.write(
+                                ROOT / notice, f"ph.dist-info/licenses/{notice}"
+                            )
+                        archive.writestr(f"ph.libs/{name}", b"test")
+                    result = subprocess.run(
+                        [sys.executable, str(checker), directory],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(
+                        f"unexpected bundled library: ph.libs/{name}", result.stderr
+                    )
+
     def test_notice_pair(self):
         checker = ROOT / "python/perfecthash/dev/notices.py"
         with tempfile.TemporaryDirectory() as directory:

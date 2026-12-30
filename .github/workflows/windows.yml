@@ -75,12 +75,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
           fetch-depth: 0
       - name: Install Ninja
         run: choco install ninja -y
       - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
       - name: Check for NASM
@@ -122,6 +123,10 @@ jobs:
           python scripts/build-python-release.py `
             --version $version --native-root $prefix --dist-dir "$env:RUNNER_TEMP/wheel" `
             --repair-wheel --smoke-test-wheel
+
+      - name: Check packaged notices
+        shell: bash
+        run: PYTHONPATH=python python -m perfecthash.dev.notices "$RUNNER_TEMP/wheel"
 
       - name: Consume both SDK configurations from one prefix
         shell: pwsh
@@ -284,10 +289,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Ninja
         run: choco install ninja -y
       - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
       - name: Install CUDA 13.5.1 compiler and headers
@@ -298,7 +305,7 @@ jobs:
           $cuda = Join-Path $env:RUNNER_TEMP 'cuda'
           New-Item -ItemType Directory -Path $cuda | Out-Null
           $manifest = Join-Path $env:RUNNER_TEMP 'redistrib_13.5.1.json'
-          curl.exe -fsSL --retry 3 "$base/redistrib_13.5.1.json" -o $manifest
+          curl.exe --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$base/redistrib_13.5.1.json" -o $manifest
           if ((Get-FileHash $manifest).Hash -ne '81F1329F2A63653BBC90CA8C4BDBB818490FAA2F44073E48085FB72FE8BFF443') {
             throw 'Unexpected CUDA 13.5.1 manifest checksum'
           }
@@ -306,7 +313,7 @@ jobs:
           foreach ($name in 'cuda_nvcc', 'cuda_crt', 'cuda_cudart', 'cccl', 'libnvvm', 'libcurand') {
             $package = $packages.$name.'windows-x86_64'
             $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
-            curl.exe -fsSL --retry 3 "$base/$($package.relative_path)" -o $archive
+            curl.exe --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$base/$($package.relative_path)" -o $archive
             if ((Get-FileHash $archive).Hash -ne $package.sha256) {
               throw "Unexpected checksum for $name"
             }
@@ -331,11 +338,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Install Ninja
         run: choco install ninja -y
       - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
       - name: Check for references to the removed headers and tools
@@ -425,13 +433,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
       - name: Install native LLVM development package
         shell: pwsh
         run: |
           $package = 'clang+llvm-23.1.6-aarch64-pc-windows-msvc'
           $archive = "$env:RUNNER_TEMP/$package.tar.xz"
-          curl.exe -fL --retry 3 -o $archive "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/$package.tar.xz"
+          curl.exe --proto '=https' --proto-redir '=https' -fL --retry 3 -o $archive "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/$package.tar.xz"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'fa5a25df6a1405fdfb9942f4d5cc73bfc3b8b31cfd43ee2fbd43bd2e3168be01') {
             throw 'Unexpected LLVM archive checksum'

@@ -5,10 +5,50 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
+if __package__:
+    from .._repo import resolve_repo_root
+
+    REPO_ROOT = resolve_repo_root()
+else:
+    # CMake invokes this file directly, including with site packages disabled.
+    REPO_ROOT = Path(__file__).resolve().parents[3]
+
 MESSAGE_SYMBOL = "PerfectHashErrorsEnglishBin"
+
+
+def _checked_path(path: Path) -> Path:
+    repo_root = os.path.realpath(REPO_ROOT)
+    resolved_path = os.path.realpath(path)
+
+    # Out-of-tree CMake builds run this script in the binary counterpart
+    # of src/PerfectHash. Bind that directory to this checkout via the
+    # cache, and only accept artifacts directly in the working directory.
+    cwd = Path.cwd()
+    if (
+        __name__ == "__main__"
+        and cwd.parts[-2:] == ("src", "PerfectHash")
+        and path.absolute().parent == cwd == Path(resolved_path).parent
+        and (cwd / "CMakeFiles").is_dir()
+    ):
+        for parent in cwd.parents:
+            cache = parent / "CMakeCache.txt"
+            if cache.is_file():
+                lines = cache.read_text(encoding="utf-8", errors="replace").splitlines()
+                if (
+                    f"PerfectHash_SOURCE_DIR:STATIC={REPO_ROOT.as_posix()}" in lines
+                    and f"PerfectHash_BINARY_DIR:STATIC={cwd.parents[1].as_posix()}"
+                    in lines
+                ):
+                    repo_root = os.path.realpath(cwd)
+                break
+
+    if os.path.commonpath([repo_root, resolved_path]) != repo_root:
+        raise ValueError(f"Code generation path outside the repository: {path}")
+    return Path(resolved_path)
 
 
 def _rows(data: bytes) -> str:
@@ -27,7 +67,7 @@ def write_header(path: Path, symbol: str) -> None:
         f"extern const unsigned char {symbol}[];\n"
         f"extern const size_t {symbol}Size;\n"
     )
-    path.write_text(header, encoding="ascii")
+    _checked_path(path).write_text(header, encoding="ascii")
 
 
 def write_source(path: Path, header_name: str, symbol: str, data: bytes) -> None:
@@ -39,13 +79,15 @@ def write_source(path: Path, header_name: str, symbol: str, data: bytes) -> None
         f"{_rows(data)}}};\n"
         f"const size_t {symbol}Size = {len(data)}u;\n"
     )
-    path.write_text(source, encoding="ascii")
+    _checked_path(path).write_text(source, encoding="ascii")
 
 
 def generate_message_table(
     input_path: Path, output_c: Path, output_h: Path, symbol: str = MESSAGE_SYMBOL
 ) -> None:
-    data = input_path.read_bytes()
+    output_c = _checked_path(output_c)
+    output_h = _checked_path(output_h)
+    data = _checked_path(input_path).read_bytes()
     output_c.parent.mkdir(parents=True, exist_ok=True)
     output_h.parent.mkdir(parents=True, exist_ok=True)
     write_header(output_h, symbol)
@@ -61,7 +103,8 @@ def emit_array(data: bytes, symbol: str) -> str:
 
 
 def generate_rawdog_header(input_path: Path, output: Path, symbol: str) -> None:
-    data = input_path.read_bytes()
+    output = _checked_path(output)
+    data = _checked_path(input_path).read_bytes()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(emit_array(data, symbol), encoding="utf-8")
 

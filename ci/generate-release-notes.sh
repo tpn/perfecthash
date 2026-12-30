@@ -24,7 +24,7 @@ USAGE
 release_tag=""
 output_path="$PH_ROOT_DIR/release-notes.generated.md"
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
   case "$1" in
     --tag|--version)
       release_tag="$2"
@@ -45,15 +45,23 @@ while [ $# -gt 0 ]; do
 done
 
 ph_require_cmd git
-if [[ -z "$release_tag" && "${GITHUB_REF_NAME:-}" == v[0-9]* ]]; then
-  release_tag="$GITHUB_REF_NAME"
+if [[ -z "$release_tag" ]]; then
+  case "${GITHUB_REF_TYPE:-}:${GITHUB_REF_NAME:-}" in
+    tag:v[0-9]*) release_tag="$GITHUB_REF_NAME" ;;
+    *) ;;
+  esac
 fi
-if [ -z "$release_tag" ]; then
-  release_tag="$(git -C "$PH_ROOT_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' \
-    2>/dev/null || echo v0.0.0)"
+if [[ -z "$release_tag" ]]; then
+  release_tag="$(git -C "$PH_ROOT_DIR" describe --tags --exact-match --match 'v[0-9]*' \
+    2>/dev/null || true)"
 fi
-parse_release_version "$release_tag"
-release_tag="v$version"
+if [[ -n "$release_tag" ]]; then
+  parse_release_version "$release_tag"
+  release_tag="v$version"
+  link_ref="$release_tag"
+else
+  link_ref="$(git -C "$PH_ROOT_DIR" rev-parse --verify HEAD)"
+fi
 
 # A preview runs before the new tag exists. Exclude newer releases even
 # when previewing a maintenance version on a branch that contains them.
@@ -72,16 +80,21 @@ older_stable() {
 }
 
 target=HEAD
-if git -C "$PH_ROOT_DIR" show-ref --verify --quiet "refs/tags/$release_tag"; then
+if [[ -n "$release_tag" ]] &&
+   git -C "$PH_ROOT_DIR" show-ref --verify --quiet "refs/tags/$release_tag"; then
   target="refs/tags/$release_tag"
 fi
 tags="$(git -C "$PH_ROOT_DIR" -c versionsort.suffix=-rc -c versionsort.suffix=rc \
   tag --list 'v[0-9]*' --merged "$target" --sort=version:refname)"
 stable=""
 previous_rc=""
+previous_tag=""
 while IFS= read -r tag; do
   [[ "$tag" =~ $PH_VERSION_PATTERN ]] || continue
-  if [[ "$tag" != *rc* ]]; then
+  if [[ -z "$release_tag" ]]; then
+    # An untagged checkout compares HEAD to the last release, including RCs.
+    previous_tag="$tag"
+  elif [[ "$tag" != *rc* ]]; then
     if older_stable "$tag"; then
       stable="$tag"
     fi
@@ -91,9 +104,9 @@ while IFS= read -r tag; do
   fi
 done <<< "$tags"
 
-previous_tag="${previous_rc:-$stable}"
+previous_tag="${previous_tag:-${previous_rc:-$stable}}"
 range="$target"
-if [ -n "$previous_tag" ]; then
+if [[ -n "$previous_tag" ]]; then
   range="refs/tags/$previous_tag..$target"
 fi
 commit_count="$(git -C "$PH_ROOT_DIR" rev-list --count "$range")"
@@ -101,7 +114,7 @@ non_merges="$(git -C "$PH_ROOT_DIR" rev-list --no-merges --count "$range")"
 repo_url="https://github.com/${GITHUB_REPOSITORY:-tpn/perfecthash}"
 
 extract_section() {
-  awk -v tag="$release_tag" '
+  awk -v tag="${release_tag:-Unreleased}" '
     { sub(/\r$/, "") }
     /^##[[:space:]]/ {
       section = $2
@@ -117,23 +130,23 @@ extract_section() {
 summary="$(
   printf '## Commit Summary\n\n'
   printf -- '- Commits: %s (%s excluding merges)\n' "$commit_count" "$non_merges"
-  if [ -n "$previous_tag" ]; then
+  if [[ -n "$previous_tag" ]]; then
     printf -- '- [Changes since %s](%s/compare/%s...%s)\n' \
-      "$previous_tag" "$repo_url" "$previous_tag" "$release_tag"
+      "$previous_tag" "$repo_url" "$previous_tag" "$link_ref"
   fi
-  if [ -n "$previous_rc" ] && [ -n "$stable" ]; then
+  if [[ -n "$previous_rc" && -n "$stable" ]]; then
     printf -- '- [Cumulative changes since %s](%s/compare/%s...%s)\n' \
-      "$stable" "$repo_url" "$stable" "$release_tag"
+      "$stable" "$repo_url" "$stable" "$link_ref"
   fi
 )"
 
-header="# PerfectHash $release_tag"
+header="# PerfectHash ${release_tag:-Unreleased}"
 curated=""
-if [ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]; then
+if [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
   curated="$(extract_section "$PH_ROOT_DIR/RELEASE-NOTES.md")"
 fi
 body="$header"
-if [ -n "$curated" ]; then
+if [[ -n "$curated" ]]; then
   body+=$'\n\n## Curated Notes\n\n'"$curated"
 fi
 body+=$'\n\n'"$summary"
@@ -141,7 +154,7 @@ body+=$'\n\n'"$summary"
 # Keep the count and compare links even when the curated section alone
 # exceeds the budget. Leave room for the final newline.
 if (( ${#body} + 1 >= 60000 )); then
-  body="$header"$'\n\n'"[Curated notes]($repo_url/blob/$release_tag/RELEASE-NOTES.md)"
+  body="$header"$'\n\n'"[Curated notes]($repo_url/blob/$link_ref/RELEASE-NOTES.md)"
   body+=$'\n\n'"$summary"
 elif (( non_merges > 0 && commit_count <= 75 )); then
   lines="$(git -C "$PH_ROOT_DIR" log --no-merges --pretty='- %h %s (%an)' "$range")"

@@ -9,6 +9,7 @@ source ci/release-common.sh
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE ANACONDA_API_TOKEN CONDA_UPLOAD_LABEL
+unset GITHUB_REF_NAME GITHUB_REF_TYPE
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GITHUB_REPOSITORY=example/test
 
@@ -17,6 +18,27 @@ expect_failure() {
     ph_die "unexpected success: $*"
   fi
 }
+
+# Exercise the standalone generator used by native release builds.
+(
+  root="$scratch/source"
+  generator=python/perfecthash/dev/codegen.py
+  mkdir -p "$root/$(dirname "$generator")" "$scratch/source-other"
+  cp "$generator" "$root/$generator"
+  cd "$root"
+  echo data > blob.bin
+  ln -s ../source-other outside
+  python3 -I -S "$generator" gen-message-table --input blob.bin --output-c message.c
+  [[ -s message.c && -s message.h ]]
+  expect_failure python3 -I -S "$generator" gen-message-table --input blob.bin \
+    --output-c should-not-exist.c --output-h ../source-other/header.h
+  expect_failure python3 -I -S "$generator" gen-rawdog-header --input blob.bin \
+    --output outside/raw.h --symbol Test
+  echo fixture > outside/input.bin
+  expect_failure python3 -I -S "$generator" gen-rawdog-header \
+    --input "$scratch/source-other/input.bin" --output raw.h --symbol Test
+  [[ ! -e should-not-exist.c && ! -e outside/header.h && ! -e outside/raw.h && ! -e raw.h ]]
+)
 
 parse_release_version v1.0.0rc0
 [[ "$version $cmake_version $semver $is_prerelease $conda_label" == "1.0.0rc0 1.0.0 1.0.0-rc.0 true rc" ]]
@@ -67,13 +89,72 @@ mv "$scratch"/example.tar.gz* "$scratch/download/"
 git init -q --bare "$scratch/origin"
 git init -q -b main "$scratch/repo"
 mkdir "$scratch/repo/ci"
-cp ci/{cut-release,release-common,generate-release-notes}.sh "$scratch/repo/ci/"
+cp ci/{cut-release,release-common,generate-release-notes,release-linux,release-macos}.sh \
+  ci/release-{windows.ps1,stage.py} "$scratch/repo/ci/"
 cd "$scratch/repo"
 printf 'set(PERFECTHASH_FALLBACK_VERSION "1.0.0")\n' > CMakeLists.txt
 (
   unset RELEASE_VERSION
   source ci/release-common.sh
-  test "$(ph_guess_version)" = 1.0.0
+  [[ "$(ph_guess_version)" == 1.0.0 ]]
+)
+# Package a fixture without compiling. Exercise real cleanup and archiving
+# with a custom stage under the default output base, including --clean.
+echo /out/ >> .git/info/exclude
+(
+  unset BUILD_DIR STAGE_DIR DRY_RUN SKIP_PACKAGE
+  export PATH="$scratch/bin:$PATH" CMAKE_GENERATOR=Test
+  export INSTALL_DIR="$scratch/install" DIST_DIR="$scratch/dist"
+  mkdir -p "$INSTALL_DIR"
+  touch "$INSTALL_DIR/payload"
+  for tool in cmake patchelf; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$scratch/bin/$tool"
+    chmod +x "$scratch/bin/$tool"
+  done
+
+  for os in linux macos; do
+    script="ci/release-$os.sh"
+    expect_failure "$script" --dry-run --clean --version ../bad
+    grep -q 'invalid version' "$scratch/errors"
+    expect_failure "$script" --dry-run --version ''
+    for unsafe in '' / "$HOME" "$PWD" "$INSTALL_DIR/sub" "$DIST_DIR" "$scratch"; do
+      expect_failure "$script" --version 1.0.0 --dry-run --stage-dir "$unsafe"
+    done
+
+    platform="$os-$(uname -m)"
+    platform="${platform/%aarch64/arm64}"
+    base="$PWD/out/release/1.0.0/full/$platform"
+    stage="$base/custom stage"
+    package="perfecthash-1.0.0-full-$platform"
+    mkdir -p "$stage/$package"
+    touch "$base/keep" "$stage/keep" "$stage/$package/stale"
+    "$script" --version v1.0.0 --stage-dir "$stage" --clean --skip-tests --skip-install
+    [[ -f "$base/keep" && -f "$stage/keep" && ! -e "$stage/$package/stale" ]]
+    tar -tzf "$DIST_DIR/$package.tar.gz" > "$scratch/contents"
+    grep -Fxq "$package/payload" "$scratch/contents"
+    expect_failure "$script" --version 1.0.0 --dry-run --stage-dir "$stage/$package" \
+      --build-dir "$stage/$package/sub"
+    ln -s "$INSTALL_DIR" "$stage/link"
+    expect_failure "$script" --version 1.0.0 --dry-run --stage-dir "$stage/link"
+    mkdir -p "$base/build"
+    ln -s "$stage" "$base/build/link"
+    expect_failure "$script" --version 1.0.0 --clean --dry-run --stage-dir "$base/build/link"
+  done
+
+  if command -v pwsh >/dev/null; then
+    export PROCESSOR_ARCHITECTURE=AMD64
+    win=(pwsh -NoProfile -File ci/release-windows.ps1)
+    expect_failure "${win[@]}" -DryRun -Clean -ReleaseVersion ../bad
+    expect_failure "${win[@]}" -DryRun -ReleaseVersion 1.0.0 -StageDir "$INSTALL_DIR"
+    stage="$scratch/custom stage"
+    package=perfecthash-1.0.0-full-windows-x86_64
+    mkdir -p "$stage/$package"
+    touch "$stage/keep" "$stage/$package/stale"
+    "${win[@]}" -ReleaseVersion 1.0.0 -StageDir "$stage/$package" -Clean -SkipTests -SkipInstall
+    [[ -f "$stage/keep" && ! -e "$stage/$package/stale" ]]
+    python3 -m zipfile -l "$DIST_DIR/$package.zip" > "$scratch/contents"
+    grep -Fq "$package/payload" "$scratch/contents"
+  fi
 )
 git config user.name Test
 git config user.email test@example.com
@@ -96,8 +177,17 @@ notes="$scratch/notes.md"
 cut_tag() {
   ci/cut-release.sh --notes-output "$notes" --version "$1" --branch "$2" --push
 }
+ci/generate-release-notes.sh --output "$notes"
+grep -Fxq '# PerfectHash Unreleased' "$notes"
 cut_tag 0.74.0 main
+ci/generate-release-notes.sh --output "$notes"
+grep -Fxq '# PerfectHash v0.74.0' "$notes"
 git commit --allow-empty -qm first
+GITHUB_REF_TYPE=branch GITHUB_REF_NAME=v0.74.0 ci/generate-release-notes.sh --output "$notes"
+grep -Fxq '# PerfectHash Unreleased' "$notes"
+grep -Fxq 'Fallback' "$notes"
+grep -Fq 'Commits: 1 ' "$notes"
+grep -Fq "/compare/v0.74.0...$(git rev-parse HEAD))" "$notes"
 expect_failure cut_tag 1.0.0rc0 main
 git push -q origin HEAD:1.0.x
 expect_failure cut_tag 1.0.0rc0 2.0.x
@@ -122,5 +212,5 @@ grep -Fq 'Commits: 76 ' "$notes"
 if grep -q 'change 76' "$notes"; then ph_die 'large commit log included'; fi
 printf '## 1.0.1\n%060000d\n' 0 > RELEASE-NOTES.md
 ci/generate-release-notes.sh --tag v1.0.1 --output "$notes"
-test "$(wc -c < "$notes")" -lt 60000
+[[ "$(wc -c < "$notes")" -lt 60000 ]]
 grep -Fq '/compare/v1.0.0...v1.0.1' "$notes"

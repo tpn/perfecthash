@@ -35,6 +35,6 @@ CC=clang CXX=clang++ cmake -S . -B "$output/build" -G Ninja \
     -DPERFECTHASH_STATIC_LLVM=OFF -DPERFECTHASH_VERSION_OVERRIDE="${version#v}"
 cmake --build "$output/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 cmake --install "$output/build" --strip
-test -f "$output/install/lib/libPerfectHashLLVM.so"
+[[ -f "$output/install/lib/libPerfectHashLLVM.so" ]]
 python scripts/build-python-release.py --version "$version" \
     --native-root "$output/install" --dist-dir "$output/dist" "${args[@]}"

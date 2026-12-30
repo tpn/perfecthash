@@ -60,16 +60,18 @@ and final compare against the previous stable release. Later candidates
 compare against the previous RC and also link to the cumulative changes.
 The generator keeps the body below 60,000 bytes. It omits the commit list
 above 75 commits or when space runs out. Oversized curated sections get a
-link to the tagged notes.
+link to the tagged notes. Without an explicit version, an untagged checkout
+produces Unreleased notes through HEAD.
 
 ## Conda
 
 [conda-package.yml](../.github/workflows/conda-package.yml) builds and tests
 the Linux recipe on relevant pull requests, manual runs and release tags.
-It retains the multi-output packages as workflow artifacts. Tag builds use
-the GitHub archive of the verified commit and its SHA-256. Tag uploads
-to Anaconda.org require `ANACONDA_API_TOKEN` and use `ANACONDA_UPLOAD_USER`
-(default `perfecthash`). This runs independently of PyPI and conda-forge.
+It retains the multi-output packages as workflow artifacts. Tag builds run
+`git archive` on the verified commit and pass its SHA-256 to the recipe.
+Tag uploads to Anaconda.org require `ANACONDA_API_TOKEN` and use
+`ANACONDA_UPLOAD_USER` (default `perfecthash`). This runs independently of
+PyPI and conda-forge.
 
 Candidates upload to `--label rc` and stable versions to `--label main`.
 The local helper derives the same label and rejects mismatches.
@@ -102,6 +104,12 @@ paths from the staged copies, keeping the install tree available for wheel
 repair. Dynamic LLVM and optional CUDA builds require compatible runtimes
 on the target system’s library search path.
 
+The release drivers use Python 3 to check staging paths. Pass a dedicated
+staging directory with `--stage-dir` or `-StageDir`, separate from the build,
+install and distribution directories. Only the package folder inside it is
+replaced. You can also specify the exact package folder. Cleaning removes
+default build, install and distribution directories for the selected steps.
+
 Each archive extracts into one folder matching its filename without
 `.tar.gz` or `.zip`. Download the matching `.sha256` file alongside it.
 
@@ -109,6 +117,13 @@ Each archive extracts into one folder matching its filename without
 sha256sum --check perfecthash-1.0.0-full-linux-x86_64.tar.gz.sha256
 tar -xzf perfecthash-1.0.0-full-linux-x86_64.tar.gz
 ```
+
+The developer CLI tests generate sources and headers. Give pytest a fresh
+temporary directory under the checkout so the generators can enforce
+repository boundaries. For example, run
+`uv run pytest --basetemp="$(mktemp -d ./build-pytest.XXXXXXXX)" python/tests`.
+The manylinux workflow mounts writable wheel scratch under the read-only
+source tree for the same reason.
 
 Run `ci/test-release.sh` on Linux to test release mechanics using a
 temporary Git repository and local remote.

@@ -35,7 +35,7 @@ die() {
 }
 
 run_cmd() {
-  if [ "$dry_run" = "1" ]; then
+  if [[ "$dry_run" == "1" ]]; then
     printf '+'
     printf ' %q' "$@"
     printf '\n'
@@ -52,7 +52,7 @@ allow_dirty=0
 dry_run=0
 notes_output=""
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
   case "$1" in
     --version)
       version="$2"
@@ -92,7 +92,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$version" ] || die "--version is required"
+[[ -n "$version" ]] || die "--version is required"
 
 command -v git >/dev/null 2>&1 || die "git is required"
 
@@ -103,20 +103,20 @@ fi
 version="${version#v}"
 tag="v${version}"
 
-if [ "$allow_dirty" != "1" ]; then
-  if [ -n "$(git -C "$root_dir" status --porcelain)" ]; then
+if [[ "$allow_dirty" != "1" ]]; then
+  if [[ -n "$(git -C "$root_dir" status --porcelain)" ]]; then
     die "git working tree is dirty (use --allow-dirty to override)"
   fi
 fi
 
-if [ "$dry_run" = 0 ] && ! git -C "$root_dir" remote get-url "$remote_name" >/dev/null 2>&1; then
+if [[ "$dry_run" == 0 ]] && ! git -C "$root_dir" remote get-url "$remote_name" >/dev/null 2>&1; then
   die "remote '$remote_name' does not exist"
 fi
 
 # Refresh even single-branch clones. Prune deleted branches so a stale
 # remote-tracking ref cannot authorize a release.
 fetch_args=(--prune --tags)
-if [ "$(git -C "$root_dir" rev-parse --is-shallow-repository)" = true ]; then
+if [[ "$(git -C "$root_dir" rev-parse --is-shallow-repository)" == true ]]; then
   fetch_args+=(--unshallow)
 fi
 run_cmd git -C "$root_dir" fetch "${fetch_args[@]}" "$remote_name" \
@@ -127,21 +127,21 @@ if git -C "$root_dir" show-ref --verify --quiet "refs/tags/$tag"; then
 fi
 
 commit=HEAD
-if [ "$dry_run" = 0 ] || [ -n "$branch" ]; then
+if [[ "$dry_run" == 0 || -n "$branch" ]]; then
   # shellcheck source=ci/release-common.sh
   source "$script_dir/release-common.sh"
   commit="$(git -C "$root_dir" rev-parse --verify HEAD)"
   verify_release_ancestry "$version" "$commit" "$remote_name" "$branch"
 fi
 
-if [ -z "$notes_output" ]; then
+if [[ -z "$notes_output" ]]; then
   notes_output="${root_dir}/out/release/${version}/release-notes-${tag}.md"
 fi
 run_cmd "$script_dir/generate-release-notes.sh" --version "$version" --output "$notes_output"
 run_cmd git -C "$root_dir" tag -a "$tag" "$commit" -m "$tag"
-if [ "$push_tag" = 1 ]; then
+if [[ "$push_tag" == 1 ]]; then
   run_cmd git -C "$root_dir" push "$remote_name" "refs/tags/$tag"
-elif [ "$dry_run" = 0 ]; then
+elif [[ "$dry_run" == 0 ]]; then
   printf 'push with: git -C %q push %q refs/tags/%s\n' "$root_dir" "$remote_name" "$tag"
 fi
 printf 'release notes: %s\n' "$notes_output"

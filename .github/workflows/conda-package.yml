@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup conda
-        uses: conda-incubator/setup-miniconda@v3
+        uses: conda-incubator/setup-miniconda@fc2d68f6413eb2d87b895e92f8584b5b94a10167 # v3.3.0
         with:
           miniforge-variant: Miniforge3
           miniforge-version: latest
@@ -74,6 +74,7 @@ jobs:
       - name: Install conda-build toolchain
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           conda install -y conda-build anaconda-client
 
       - name: Resolve package version
@@ -81,9 +82,9 @@ jobs:
         shell: bash -l {0}
         run: |
           set -euo pipefail
-          if [ -n "${DISPATCH_VERSION}" ]; then
+          if [[ -n "${DISPATCH_VERSION}" ]]; then
             version="${DISPATCH_VERSION}"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ] && [ -n "${GITHUB_REF_NAME}" ]; then
+          elif [[ "${GITHUB_REF_TYPE}" == tag && -n "${GITHUB_REF_NAME}" ]]; then
             version="${GITHUB_REF_NAME}"
           else
             version="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)"
@@ -103,9 +104,11 @@ jobs:
         shell: bash -l {0}
         run: |
           set -euo pipefail
-          url="https://github.com/${GITHUB_REPOSITORY}/archive/${GITHUB_SHA}.tar.gz"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           archive_path="${RUNNER_TEMP}/perfecthash-${GITHUB_SHA}.tar.gz"
-          curl --proto '=https' --proto-redir '=https' -LfsS "$url" -o "$archive_path"
+          git archive --format=tar.gz --prefix="perfecthash-${GITHUB_SHA}/" \
+            --output="$archive_path" "$GITHUB_SHA"
+          url="file://${archive_path}"
           sha256="$(sha256sum "$archive_path" | awk '{print $1}')"
           if [[ ! "$sha256" =~ ^[[:xdigit:]]{64}$ ]]; then
             echo "Invalid source archive checksum" >&2
@@ -129,6 +132,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           conda-build conda/staged-recipes/recipes/perfecthash \
             -m conda/recipe/conda_build_config.yaml --no-anaconda-upload \
             --croot "$RUNNER_TEMP/staged-build" --output-folder "$RUNNER_TEMP/staged-out"
@@ -136,11 +140,13 @@ jobs:
       - name: Render output package list
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           conda-build conda/recipe --output
 
       - name: Build conda packages (linux multi-output)
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           conda-build conda/recipe --output-folder conda/out --no-anaconda-upload
 
       - name: Check package license metadata
