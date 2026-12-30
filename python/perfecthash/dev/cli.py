@@ -46,7 +46,7 @@ def _echo_lint_report(report: lint.LintReport, output_format: str) -> None:
         typer.echo(f"[{prefix}] {item.name}: {item.summary}")
         for detail in item.details:
             typer.echo(f"  {detail}")
-    if not report.ok:
+    if any(not item.ok and item.name != "cnf" for item in report.checks):
         typer.echo(
             "Hint: run `uv run ph dev lint --fix` to auto-format and sync headers.",
             err=True,
@@ -130,6 +130,25 @@ def sync_raw_c_strings_command(
         for path in changed:
             typer.echo(f"{'Would update' if check else 'Updated'} {path}")
     if check and changed:
+        raise typer.Exit(1)
+
+
+@app.command("cnf")
+def cnf_command(
+    paths: Annotated[
+        list[Path] | None,
+        typer.Argument(
+            exists=True, help="Strictly audit these C files or directories."
+        ),
+    ] = None,
+) -> None:
+    """Check Cutler Normal Form (defaults to the repository policy)."""
+    with _handle_errors():
+        result = lint.run_cnf(paths)
+    for detail in result.details:
+        typer.echo(detail)
+    typer.echo(result.summary)
+    if not result.ok:
         raise typer.Exit(1)
 
 

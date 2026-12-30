@@ -13,14 +13,14 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from .._repo import _is_repo_root, resolve_repo_root
-from . import raw_cstrings, tsa
+from . import cnf, raw_cstrings, tsa
 
 LintMode = Literal["full", "staged", "paths"]
 
@@ -193,38 +193,29 @@ def _tool_cmd(tool: str, module: str | None = None) -> list[str] | None:
 
 
 def _git_tracked_files(root: Path) -> list[str]:
-    proc = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if proc.returncode == 0:
-        return sorted(
-            item
-            for item in proc.stdout.decode("utf-8", errors="surrogateescape").split(
-                "\0"
-            )
-            if item
-            and not any(part in tsa.PRUNED_DIR_NAMES for part in Path(item).parts)
-            and (root / item).is_file()
+    try:
+        tracked = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ],
+            stderr=subprocess.DEVNULL,
         )
-    results: list[str] = []
-    for path in sorted(root.rglob("*")):
-        rel_parts = path.relative_to(root).parts
-        if path.is_file() and not any(
-            part in tsa.PRUNED_DIR_NAMES for part in rel_parts
-        ):
-            results.append(path.relative_to(root).as_posix())
-    return results
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        candidates = [path.relative_to(root).as_posix() for path in root.rglob("*")]
+    else:
+        candidates = tracked.decode("utf-8", errors="surrogateescape").split("\0")
+    return sorted(
+        item
+        for item in candidates
+        if item and not cnf.pruned(item) and (root / item).is_file()
+    )
 
 
 def _git_index_files(root: Path) -> list[str]:
@@ -240,7 +231,7 @@ def _git_index_files(root: Path) -> list[str]:
     )
 
 
-def _git_staged_files(root: Path) -> list[str]:
+def _git_staged_files(root: Path, *, added_only: bool = False) -> list[str]:
     proc = subprocess.run(
         [
             "git",
@@ -249,7 +240,8 @@ def _git_staged_files(root: Path) -> list[str]:
             "diff",
             "--cached",
             "--name-only",
-            "--diff-filter=ACMR",
+            "--diff-filter=A" if added_only else "--diff-filter=ACMR",
+            *(["--no-renames"] if added_only else []),
             "-z",
         ],
         capture_output=True,
@@ -579,6 +571,61 @@ def _check_tsa(
         ),
         details=drifted,
     )
+
+
+def _check_cnf(
+    rel_paths: Sequence[str],
+    read_bytes: Callable[[str], bytes | None],
+    *,
+    added: Set[str] = frozenset(),
+    audit: bool = False,
+) -> CheckResult:
+    details: list[str] = []
+    count = 0
+    for rel in rel_paths:
+        if not audit and not (
+            cnf.is_source(rel) and cnf.is_strict(rel, added=rel in added)
+        ):
+            continue
+        raw = read_bytes(rel)
+        if raw is None:
+            raise ValueError(f"Cannot read CNF source: {rel}")
+        count += 1
+        for issue in cnf.check_source(raw.decode("utf-8", errors="replace")):
+            details.append(f"{rel}:{issue.line}: [{issue.rule}] {issue.message}")
+    return CheckResult(
+        name="cnf",
+        ok=not details,
+        summary=f"{len(details)} violation(s) in {count} file(s) checked",
+        details=details,
+    )
+
+
+def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
+    """Audit explicit paths strictly, or check the repository policy."""
+    repo = resolve_repo_root()
+    if paths:
+        sources = set()
+        for target in paths:
+            root = target.resolve()
+            # Match exclusions within the target checkout, never against
+            # unrelated ancestors of an external file or directory.
+            base = repo
+            if not root.is_relative_to(repo):
+                base = next(
+                    (p for p in (root, *root.parents) if _is_repo_root(p)),
+                    root if root.is_dir() else root.parent,
+                )
+            for source in cnf.sources(root, base):
+                rel = source.relative_to(base).as_posix()
+                if cnf.is_source(rel):
+                    sources.add(rel if base == repo else source.as_posix())
+        return _check_cnf(
+            sorted(sources), lambda rel: (repo / rel).read_bytes(), audit=True
+        )
+    if not _is_repo_root(repo):
+        raise ValueError("Pass explicit PATHS outside a PerfectHash checkout")
+    return _check_cnf(_git_tracked_files(repo), lambda rel: (repo / rel).read_bytes())
 
 
 def _check_raw_cstrings(
@@ -1016,6 +1063,9 @@ def run_lint(
     tsa_res = _check_tsa(repo, rel_paths, read_bytes, mode=mode, fix=fix)
     if tsa_res is not None:
         checks.append(tsa_res)
+
+    added = set(_git_staged_files(repo, added_only=True)) if staged else set()
+    checks.append(_check_cnf(rel_paths, read_bytes, added=added))
 
     raw_res = _check_raw_cstrings(repo, rel_paths, read_bytes, mode=mode, fix=fix)
     if raw_res is not None:

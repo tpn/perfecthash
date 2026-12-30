@@ -28,6 +28,22 @@ High-priority areas:
 - build, presets, release, and packaging logic in `CMakeLists.txt`,
   `CMakePresets.json`, `ci/**`, `conda/**`, and `scripts/**`
 
+Cutler Normal Form (CNF)
+Check touched .c and .h files, generated C templates and C-style CUDA kernels.
+- Use PascalCase for functions, parameters, fields, locals, loop counters, enum
+  members and macro parameters. Omit Hungarian prefixes.
+- Use _UPPER_SNAKE_CASE struct and union tags, UPPER_SNAKE_CASE typedefs, macros
+  and constants, and P/PC pointer typedefs. Prefer NT types internally.
+  Standalone ABI headers may use standard C types.
+- Declare locals and loop counters at block start (-Wdeclaration-after-statement).
+- Put qualifiers, return type and function name on separate lines at column 0.
+  Indent SAL parameters and the closing ) four spaces. Start the function body
+  with { at column 0. Brace all control flow.
+- Limit lines to 80 columns. Start with a /*++ ... --*/ file banner containing
+  Module Name: and Abstract:. Reserve other /*++ ... --*/ banners for structured
+  routine headers. Reject all other block comments and trailing comments.
+  Surround each // comment block with bare // lines.
+
 When generated-file code is touched, verify file-work ordering invariants stay
 intact, streams remain adjacent to their owning files, VC project entries stay
 contiguous, and context file entries stay contiguous.
