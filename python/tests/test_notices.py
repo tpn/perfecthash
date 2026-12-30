@@ -36,7 +36,7 @@ def wheel_with_library(directory: Path, library: str) -> Path:
 def test_reject_unreviewed_runtime(tmp_path: Path, library: str) -> None:
     with pytest.raises(SystemExit, match="unexpected bundled library") as error:
         notices.verify(wheel_with_library(tmp_path, library))
-    assert library in str(error.value)
+    assert library.replace("\\", "/") in str(error.value).replace("\\", "/")
 
 
 @pytest.mark.parametrize(

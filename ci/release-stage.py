@@ -6,6 +6,16 @@ import sys
 from pathlib import Path
 
 
+def contains(directory: Path, path: Path) -> bool:
+    if directory == path or directory in path.parents:
+        return True
+    # Case-insensitive volumes can give an existing directory two spellings.
+    return directory.exists() and any(
+        parent.exists() and directory.samefile(parent)
+        for parent in (path, *path.parents)
+    )
+
+
 def staging_path(
     request: str, package: str, build: str, install: str, dist: str, *cleanup: str
 ) -> Path:
@@ -32,10 +42,10 @@ def staging_path(
     ]
     for path in (requested.absolute(), requested.resolve(), stage):
         for protected in (root, Path.home().resolve(), Path.cwd().resolve()):
-            if path == path.parent or path == protected or path in protected.parents:
+            if path == path.parent or contains(path, protected):
                 sys.exit(f"unsafe staging directory: {path}")
         for _, other in destinations:
-            if path == other or path in other.parents or other in path.parents:
+            if contains(path, other) or contains(other, path):
                 sys.exit(f"overlapping staging and output directories: {path}, {other}")
 
     # A redirected base can make otherwise disjoint defaults belong to a
@@ -47,7 +57,7 @@ def staging_path(
         for name, other in destinations:
             if name == target.name.lower():
                 continue
-            if any(t == other or t in other.parents for t in (target, resolved)):
+            if any(contains(t, other) for t in (target, resolved)):
                 sys.exit(f"cleanup would remove the {name} directory: {target}")
     return stage
 

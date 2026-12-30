@@ -154,9 +154,16 @@ if ($Clean) {
     if (-not $SkipInstall -and $InstallDir -eq (Join-Path $baseDir "install")) { $defaults += $InstallDir }
     if (-not $SkipPackage -and $DistDir -eq (Join-Path $baseDir "dist")) { $defaults += $DistDir }
 }
-$StageDir = & python (Join-Path $scriptDir "release-stage.py") `
-    $StageDir $packageName $BuildDir $InstallDir $DistDir @defaults
-if ($LASTEXITCODE -ne 0 -or -not $StageDir) { throw "Invalid release directories" }
+# Decode the validated path with the same encoding Python uses for its pipe.
+$oldEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $StageDir = & python -E -X utf8 (Join-Path $scriptDir "release-stage.py") `
+        $StageDir $packageName $BuildDir $InstallDir $DistDir @defaults
+    if ($LASTEXITCODE -ne 0 -or -not $StageDir) { throw "Invalid release directories" }
+} finally {
+    [Console]::OutputEncoding = $oldEncoding
+}
 
 foreach ($dir in $defaults) {
     if ($DryRun) {
@@ -211,7 +218,9 @@ if (-not $SkipPackage) {
     }
 
     if (-not $DryRun) {
-        Copy-Item -Recurse -Force (Join-Path $InstallDir "*") $StageDir
+        foreach ($item in Get-ChildItem -LiteralPath $InstallDir -Force) {
+            Copy-Item -Recurse -Force -LiteralPath $item.FullName -Destination $StageDir
+        }
         foreach ($doc in @("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md")) {
             $src = Join-Path $rootDir $doc
             if (Test-Path $src) {
@@ -220,7 +229,7 @@ if (-not $SkipPackage) {
         }
         New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
     } else {
-        Write-Host "+ Copy-Item -Recurse -Force $InstallDir\\* $StageDir"
+        Write-Host "+ Copy contents of $InstallDir -> $StageDir"
         Write-Host "+ Copy-Item -Force README.md LICENSE THIRD-PARTY-NOTICES.md -> $StageDir"
         Write-Host "+ New-Item -ItemType Directory -Force -Path $DistDir"
     }
@@ -239,18 +248,26 @@ if (-not $SkipPackage) {
     }
 
     if ($SmokeTest -and $BuildProfile -eq "full") {
-        $smoke = Join-Path $BuildDir "archive-smoke"
+        $smoke = Join-Path ([IO.Path]::GetTempPath()) ("ph-smoke-" + [IO.Path]::GetRandomFileName())
         if (-not $DryRun) {
-            if (Test-Path -LiteralPath $smoke) { Remove-Item -Recurse -Force -LiteralPath $smoke }
-            Expand-Archive -LiteralPath $zipPath -DestinationPath $smoke
+            New-Item -ItemType Directory -Path $smoke | Out-Null
         }
-        # Exercise the same solve as perfecthash.fast.cli.create.
-        Invoke-Run @("cmake",
-            "-DTEST_EXE=$smoke/$packageName/bin/PerfectHashCreate.exe",
-            "-DTEST_KEYS=$rootDir/keys/HologramWorld-31016.keys",
-            "-DTEST_OUTPUT=$smoke/output",
-            "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1",
-            "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10",
-            "-P", "$rootDir/tests/run_cli_test.cmake")
+        try {
+            if (-not $DryRun) {
+                Expand-Archive -LiteralPath $zipPath -DestinationPath $smoke
+            }
+            # Exercise the same solve as perfecthash.fast.cli.create.
+            Invoke-Run @("cmake",
+                "-DTEST_EXE=$smoke/$packageName/bin/PerfectHashCreate.exe",
+                "-DTEST_KEYS=$rootDir/keys/HologramWorld-31016.keys",
+                "-DTEST_OUTPUT=$smoke/output",
+                "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1",
+                "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10",
+                "-P", "$rootDir/tests/run_cli_test.cmake")
+        } finally {
+            if (-not $DryRun) {
+                Remove-Item -Recurse -Force -LiteralPath $smoke
+            }
+        }
     }
 }

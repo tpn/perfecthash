@@ -124,6 +124,12 @@ echo /out/ >> .git/info/exclude
     grep -q 'cleanup would remove the install directory' "$scratch/errors"
     [[ -f "$base/build/prefix/keep" ]]
 
+    if [[ "$base/Build" -ef "$base/build" ]]; then
+      INSTALL_DIR="$base/Build/prefix" expect_failure "$@"
+      grep -q 'cleanup would remove the install directory' "$scratch/errors"
+      [[ -f "$base/build/prefix/keep" ]]
+    fi
+
     mv "$base" "$base-redirected"
     ln -s "$base-redirected" "$base"
     expect_failure "$@"
@@ -167,14 +173,21 @@ echo /out/ >> .git/info/exclude
     expect_failure "${win[@]}" -DryRun -Clean -ReleaseVersion ../bad
     expect_failure "${win[@]}" -DryRun -ReleaseVersion 1.0.0 -StageDir "$INSTALL_DIR"
     check_default_cleanup windows-x86_64 "${win[@]}" -ReleaseVersion 2.0.0 -Clean -SkipTests -SkipInstall
-    stage="$scratch/custom stage"
+    stage="$scratch/étape [1]"
     package=perfecthash-1.0.0-full-windows-x86_64
-    mkdir -p "$stage/$package"
-    touch "$stage/keep" "$stage/$package/stale"
-    "${win[@]}" -ReleaseVersion 1.0.0 -StageDir "$stage/$package" -Clean -SkipTests -SkipInstall
+    build="$scratch/win-build"
+    saved="$build/archive-smoke"
+    mkdir -p "$stage/$package" "$saved/sdk[1]" "$saved/sdk1"
+    touch "$stage/keep" "$stage/$package/stale" "$saved/keep"
+    touch "$saved/sdk[1]/payload" "$saved/sdk1/wrong"
+    PYTHONIOENCODING=ascii "${win[@]}" -ReleaseVersion 1.0.0 -StageDir "$stage/$package" \
+      -BuildDir "$build" -InstallDir "$saved/sdk[1]" -DistDir "$saved/dist" \
+      -Clean -SkipTests -SkipInstall -SmokeTest
     [[ -f "$stage/keep" && ! -e "$stage/$package/stale" ]]
-    python3 -m zipfile -l "$DIST_DIR/$package.zip" > "$scratch/contents"
+    [[ -f "$saved/keep" && -f "$saved/sdk[1]/payload" && -f "$saved/sdk1/wrong" ]]
+    python3 -m zipfile -l "$saved/dist/$package.zip" > "$scratch/contents"
     grep -Fq "$package/payload" "$scratch/contents"
+    if grep -Fq "$package/wrong" "$scratch/contents"; then ph_die 'copied sibling SDK'; fi
   fi
 )
 git config user.name Test

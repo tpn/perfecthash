@@ -71,11 +71,20 @@ function Invoke-Download {
     $ProgressPreference = "SilentlyContinue"
     if (Test-Command "curl.exe") {
         & curl.exe --proto '=https' --proto-redir '=https' -fL --retry 3 --retry-delay 2 -o $OutFile $Uri
-        if ($LASTEXITCODE -eq 0) {
-            return
+        if ($LASTEXITCODE -ne 0) {
+            throw "curl failed with exit code $LASTEXITCODE"
         }
+        return
     }
-    Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers @{ "User-Agent" = "Mozilla/5.0" }
+
+    # Only use fallback clients when curl is unavailable. A rejected
+    # redirect must never be retried through a different client.
+    try {
+        Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers @{ "User-Agent" = "Mozilla/5.0" }
+    } catch {
+        if (-not (Test-Command "Start-BitsTransfer")) { throw }
+        Start-BitsTransfer -Source $Uri -Destination $OutFile
+    }
 }
 
 function Invoke-DownloadWithRetry {
@@ -94,14 +103,6 @@ function Invoke-DownloadWithRetry {
             Invoke-Download -Uri $Uri -OutFile $OutFile
             return
         } catch {
-            if (Test-Command "Start-BitsTransfer") {
-                try {
-                    Start-BitsTransfer -Source $Uri -Destination $OutFile
-                    return
-                } catch {
-                    # Fall through to retry/backoff.
-                }
-            }
             if ($attempt -eq $Retries) {
                 throw
             }

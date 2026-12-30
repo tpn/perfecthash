@@ -119,6 +119,25 @@ jobs:
           echo "Resolved source archive: ${url}"
           echo "Resolved source sha256: ${sha256}"
 
+      - name: Reject unpaired Conda source overrides
+        shell: bash -l {0}
+        run: |
+          set -euo pipefail
+          unset PERFECTHASH_CONDA_SOURCE_URL PERFECTHASH_CONDA_SOURCE_SHA256
+          expected="PERFECTHASH_CONDA_SOURCE_URL and PERFECTHASH_CONDA_SOURCE_SHA256 must be set together"
+          check_source_pair() {
+            local setting output
+            for setting in "PERFECTHASH_CONDA_SOURCE_URL=file:///source.tar.gz" \
+                           "PERFECTHASH_CONDA_SOURCE_SHA256=$(printf '%064d' 0)"; do
+              if output=$(env "$setting" conda-build "$@" --output 2>&1) || [[ $output != *"$expected"* ]]; then
+                echo "Expected $1 to reject ${setting%%=*} alone: $output" >&2
+                exit 1
+              fi
+            done
+          }
+          check_source_pair conda/recipe
+          check_source_pair conda/staged-recipes/recipes/perfecthash -m conda/recipe/conda_build_config.yaml
+
       - name: Check the staged recipe against the local toolchain
         shell: bash -l {0}
         run: |
