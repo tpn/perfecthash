@@ -251,8 +251,14 @@ printf '## 1.0.1\n%060000d\n' 0 > RELEASE-NOTES.md
 ci/generate-release-notes.sh --tag v1.0.1 --output "$notes"
 [[ "$(wc -c < "$notes")" -lt 60000 ]]
 grep -Fq '/compare/v1.0.0...v1.0.1' "$notes"
-# Historical tags without a section in the working tree read their tagged RELEASE-NOTES.md.
+# Historical tags without a section in the working tree read tagged RELEASE-NOTES.md,
+# preferring a finalized section recorded in a later tag before falling back to Unreleased.
+printf '## Unreleased\nLater notes\n## v0.74.0 - 2026-03-13\nRetroactive 0.74.0 notes\n' > RELEASE-NOTES.md
+git add RELEASE-NOTES.md
+git commit -qm "record retroactive 0.74.0 section"
+git push -q origin HEAD:release/1.0.x
+cut_tag 1.0.2 release/1.0.x
 printf '## Unreleased\nModern 1.0 notes\n' > RELEASE-NOTES.md
 ci/generate-release-notes.sh --tag v0.74.0 --output "$notes"
-grep -Fxq 'Fallback' "$notes"
+grep -Fxq 'Retroactive 0.74.0 notes' "$notes"
 if grep -Fq 'Modern 1.0 notes' "$notes"; then ph_die 'leaked working-tree Unreleased into historical tag'; fi

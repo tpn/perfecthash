@@ -149,6 +149,16 @@ if [[ "$target" == refs/tags/* ]]; then
   if [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
     curated="$(extract_section 0 < "$PH_ROOT_DIR/RELEASE-NOTES.md")"
   fi
+  if [[ -z "$curated" ]]; then
+    while IFS= read -r candidate_tag; do
+      [[ "$candidate_tag" =~ $PH_VERSION_PATTERN ]] || continue
+      if git -C "$PH_ROOT_DIR" cat-file -e "refs/tags/$candidate_tag:RELEASE-NOTES.md" 2>/dev/null; then
+        curated="$(git -C "$PH_ROOT_DIR" show "refs/tags/$candidate_tag:RELEASE-NOTES.md" | extract_section 0)"
+        [[ -z "$curated" ]] || break
+      fi
+    done < <(git -C "$PH_ROOT_DIR" -c versionsort.suffix=-rc -c versionsort.suffix=rc \
+      tag --list 'v[0-9]*' --sort=-version:refname)
+  fi
   if [[ -z "$curated" ]] &&
      git -C "$PH_ROOT_DIR" cat-file -e "$target:RELEASE-NOTES.md" 2>/dev/null; then
     curated="$(git -C "$PH_ROOT_DIR" show "$target:RELEASE-NOTES.md" | extract_section 1)"
