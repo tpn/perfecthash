@@ -552,8 +552,9 @@ main table.table tbody tr:hover td {
   .ph-home { max-width:1460px; }
 }
 
-/* Lato Light (300) + antialiased crisp default prose & table typography for docs/blog only
- * (excludes interactive web apps: Live Demo, Benchmarks Hub, Advisor, Research; keeps Comic Mono NF for all code).
+/* Lato Light (300) + antialiased crisp default prose & table typography for docs/blog
+ * (excludes compact interactive app widgets: Live Demo, Benchmarks Hub, Advisor, and Research chrome;
+ * Research Hub prose & card typography opts into html.ph-lato in ph-research.css; keeps Comic Mono NF for all code).
  * Uses #quarto-content ID specificity + zero-specificity :where(:not(...)) exclusions so _bitplane.scss
  * (#quarto-content main table.table th, td) never forces table cells back to font-weight: 400 or Inter. */
 #quarto-header .ph-serif-toggle[aria-pressed="true"] {

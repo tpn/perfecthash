@@ -2379,6 +2379,151 @@ html[data-bs-theme="dark"] .ph-best-star {
 .ph-code-pre code span.ph-tok-str { color: var(--quarto-hl-st-color); }
 .ph-code-pre code span.ph-tok-op { color: var(--quarto-hl-op-color); }
 
+/* ============================================================================
+ * Lato Light (300) Prose & Table Typography (toggled via navbar Aa / html.ph-lato)
+ * Mirrors aurora.css prose rules while preserving Research Hub's compact UI chrome
+ * and numeric heat-map tables.
+ * ============================================================================ */
+
+[data-ph-research] :where(
+  .ph-research-subtitle,
+  .ph-era-desc,
+  .ph-entry-body,
+  .ph-entry-body p,
+  .ph-entry-body li,
+  .ph-entry-authors,
+  .ph-applies-intro,
+  .ph-applies-item,
+  .ph-task-primer-sub,
+  .ph-task-primer-card p,
+  .ph-sota-takeaway-q,
+  .ph-sota-takeaway-body,
+  .ph-sota-sys-note,
+  .ph-perf-cell,
+  .ph-mini-table td,
+  .ph-mini-table th,
+  .ph-reader-empty-body,
+  .ph-reader-empty-hint,
+  .ph-reader-tip-callout
+) {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html.ph-lato [data-ph-research] :where(
+  .ph-research-subtitle,
+  .ph-era-desc,
+  .ph-entry-body,
+  .ph-entry-body p,
+  .ph-entry-body li,
+  .ph-entry-authors,
+  .ph-applies-intro,
+  .ph-applies-item,
+  .ph-task-primer-sub,
+  .ph-task-primer-card p,
+  .ph-sota-takeaway-q,
+  .ph-sota-takeaway-body,
+  .ph-sota-sys-note,
+  .ph-perf-cell,
+  .ph-mini-table td,
+  .ph-reader-empty-body,
+  .ph-reader-empty-hint,
+  .ph-reader-tip-callout
+) {
+  font-family: "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 300;
+  letter-spacing: 0.003em;
+}
+
+html.ph-lato [data-ph-research] .ph-research-subtitle {
+  font-size: 1.04rem;
+  line-height: 1.6;
+}
+
+html.ph-lato [data-ph-research] .ph-era-desc,
+html.ph-lato [data-ph-research] .ph-task-primer-sub {
+  font-size: 0.95rem;
+  line-height: 1.56;
+}
+
+html.ph-lato [data-ph-research] .ph-entry-body {
+  font-size: 1.02rem;
+  line-height: 1.64;
+}
+
+html.ph-lato [data-ph-research] .ph-reader-empty-body {
+  font-size: 0.98rem;
+  line-height: 1.62;
+}
+
+html.ph-lato [data-ph-research] .ph-sota-takeaway-body {
+  font-size: 0.97rem;
+  line-height: 1.58;
+}
+
+html.ph-lato [data-ph-research] .ph-sota-takeaway-q,
+html.ph-lato [data-ph-research] .ph-entry-authors,
+html.ph-lato [data-ph-research] .ph-applies-intro,
+html.ph-lato [data-ph-research] .ph-reader-tip-callout {
+  font-size: 0.9rem;
+}
+
+html.ph-lato [data-ph-research] .ph-applies-item,
+html.ph-lato [data-ph-research] .ph-task-primer-card p,
+html.ph-lato [data-ph-research] .ph-perf-cell,
+html.ph-lato [data-ph-research] .ph-mini-table td {
+  font-size: 0.89rem;
+  line-height: 1.52;
+}
+
+html.ph-lato [data-ph-research] .ph-applies-item > strong {
+  font-size: 0.86rem;
+}
+
+html.ph-lato [data-ph-research] .ph-sota-sys-note,
+html.ph-lato [data-ph-research] .ph-reader-empty-hint {
+  font-size: 0.82rem;
+  line-height: 1.48;
+}
+
+html.ph-lato [data-ph-research] .ph-mini-table th {
+  font-family: "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 700;
+}
+
+html.ph-lato [data-ph-research] :where(
+  .ph-research-subtitle,
+  .ph-era-desc,
+  .ph-entry-body,
+  .ph-applies-intro,
+  .ph-applies-item,
+  .ph-task-primer-sub,
+  .ph-task-primer-card p,
+  .ph-sota-takeaway-q,
+  .ph-sota-takeaway-body,
+  .ph-sota-sys-note,
+  .ph-perf-cell,
+  .ph-mini-table td,
+  .ph-reader-empty-body,
+  .ph-reader-tip-callout
+) :is(strong, b) {
+  font-weight: 700;
+}
+
+html.ph-lato [data-ph-research] .ph-entry-body a[data-source] {
+  font-weight: 700;
+}
+
+html.ph-lato [data-ph-research] :not(pre) > code {
+  font-family: var(--bs-font-monospace, "Comic Mono NF", "Comic Mono", "Monaco", monospace);
+  font-weight: 400;
+  font-size: 0.86em;
+}
+
+html.ph-lato [data-ph-research] :is(strong, b) > code {
+  font-weight: 700;
+}
+
 /* QHD & 4K Workstation Scaling (>= 2200px) */
 @media (min-width: 2200px) {
   #quarto-document-content > .ph-research-page-wrap,
@@ -2395,6 +2540,10 @@ html[data-bs-theme="dark"] .ph-best-star {
     font-size: 1.03rem;
   }
 
+  html.ph-lato [data-ph-research] .ph-research-subtitle {
+    font-size: 1.1rem;
+  }
+
   .ph-entry-card {
     padding: 1.18rem 1.32rem;
   }
@@ -2407,9 +2556,17 @@ html[data-bs-theme="dark"] .ph-best-star {
     font-size: 0.96rem;
   }
 
+  html.ph-lato [data-ph-research] .ph-entry-body {
+    font-size: 1.07rem;
+  }
+
   .ph-perf-cell,
   .ph-sota-table {
     font-size: 0.85rem;
+  }
+
+  html.ph-lato [data-ph-research] .ph-perf-cell {
+    font-size: 0.93rem;
   }
 
   .ph-code-pre {
