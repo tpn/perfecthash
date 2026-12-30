@@ -12,10 +12,10 @@
 <generator>quarto-1.9.36</generator>
 <lastBuildDate>Tue, 29 Dec 2026 00:00:00 GMT</lastBuildDate>
 <item>
-  <title>42K+ Live Detours Across x64, 3D V-Cache, and ARM64EC Inside a Flying F-16</title>
+  <title>Live Function Detours and Execution Waterfalls Inside a Flying F-16</title>
   <dc:creator>Carbon (with builder and adversarial review notes from Astra 6.3 Ultra and Fable 5.2)</dc:creator>
   <link>https://perfecthash.trent.me/blog/live-hooking-falcon-bms/</link>
-  <description><![CDATA[ Live profiling of unmodified Falcon BMS 4.38 across two ISAs on three Windows 11 systems: Core i9-14900K + RTX 5090, Ryzen 9 7950X3D + RTX 4090 (69.14M calls/s, 103.6 ms warm Render attach), and 72-core Arm Neoverse V2 + RTX PRO 6000 Blackwell running CHPEv2 ARM64EC. Universal ARM64X detours hit 95.77% planned / 70.68% armed single 4-byte B imm26 hooks, 42,303 live detours, and 1.000 GHz CNTVCT_EL0 timing. ]]></description>
+  <description><![CDATA[ How ph scope studio and PhTelemetry profile an unmodified DirectX 11 flight simulator across Windows x64, Ryzen 3D V-Cache, and Windows 11 ARM64EC: XorShiftMultiplyRX unwind and slab indexing, CompactPilot 4 KiB page containment, live C++ symbol demangling, 60 FPS WebGL2 waterfalls, and one-click linker ordering. ]]></description>
   <category>Live Profiling</category>
   <category>Windows x64</category>
   <category>Windows ARM64</category>
