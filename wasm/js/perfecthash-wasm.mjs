@@ -989,8 +989,17 @@ export function readTableDescriptor(memoryBuffer, ptr) {
   };
 }
 
+function checkedKeyBytes(count, width) {
+  const bytes = count * width;
+  // Match the core solvers' key limit and never truncate an allocation to i32.
+  if (!Number.isInteger(count) || count <= 0 || count > 2 ** 26 || bytes >= 0x7fffffff) {
+    throw new Error("Invalid WASM key count or byte length.");
+  }
+  return bytes;
+}
+
 /**
- * Decode a bundle header and check its version, key width and payload lengths.
+ * Decode a bundle header and check geometry and payload sizes before allocation.
  *
  * `PhWasmLoadBundle` also validates the table geometry before a lookup.
  *
@@ -1044,8 +1053,12 @@ export function inspectBundleHeader(uint8Bytes) {
   if (version !== 1) {
     throw new Error(`Unsupported .phwasm1 version: ${version}`);
   }
-  if (numberOfKeys === 0 || (originalKeySizeInBytes !== 4 && originalKeySizeInBytes !== 8)) {
+  if (originalKeySizeInBytes !== 4 && originalKeySizeInBytes !== 8) {
     throw new Error("Invalid .phwasm1 key count or key width.");
+  }
+  const keyBytes = checkedKeyBytes(numberOfKeys, originalKeySizeInBytes);
+  if (uint8Bytes.byteLength + tablePayloadBytes + keyBytes >= 0x7fffffff) {
+    throw new Error(".phwasm1 payload exceeds the WASM memory limit.");
   }
   const expectedTotal = PH_BUNDLE_HEADER_BYTES + tablePayloadBytes + keysPayloadBytes;
   if (uint8Bytes.byteLength < expectedTotal) {
@@ -1055,13 +1068,36 @@ export function inspectBundleHeader(uint8Bytes) {
   }
   const hasEmbeddedFlag = (flags & PH_WASM_FLAGS.EmbeddedKeys) !== 0;
   if (keysPayloadBytes > 0) {
-    if (!hasEmbeddedFlag || keysPayloadBytes !== numberOfKeys * originalKeySizeInBytes) {
+    if (!hasEmbeddedFlag || keysPayloadBytes !== keyBytes) {
       throw new Error("Inconsistent .phwasm1 embedded keys length.");
     }
   } else if (hasEmbeddedFlag) {
     throw new Error("Bundle sets EmbeddedKeys flag with zero keysPayloadBytes.");
   }
-  if (algorithmId !== 1 && algorithmId !== 2) {
+  if (algorithmId === 1) {
+    const split = (flags & PH_WASM_FLAGS.Bipartite) !== 0;
+    // The CHM forest has fewer edges than vertices across both banks.
+    if (numberOfKeys >= numberOfTableElements ||
+        (assignedElementSizeInBytes !== 2 && assignedElementSizeInBytes !== 4) ||
+        Boolean(flags & PH_WASM_FLAGS.Assigned16) !== (assignedElementSizeInBytes === 2) ||
+        (assignedElementSizeInBytes === 2 && numberOfKeys > 65536) ||
+        numberOfTableElements * assignedElementSizeInBytes > tablePayloadBytes ||
+        bank1Elements + bank2Elements !== numberOfTableElements ||
+        bank1Elements === 0 || split !== (bank2Elements > 0) ||
+        ((flags & PH_WASM_FLAGS.FastRange) && !split) ||
+        indexMask + 1 < numberOfKeys) {
+      throw new Error("Invalid .phwasm1 CHM table geometry.");
+    }
+  } else if (algorithmId === 2) {
+    const paddedBuckets = Math.ceil(numberOfTableElements / 4) * 4;
+    // Match the core's limit of 64 keys per pilot bucket.
+    if (numParts * bucketsPerPart !== numberOfTableElements ||
+        numberOfTableElements * 64 < numberOfKeys ||
+        numParts * slotsPerPart !== numberOfKeys + remapCount ||
+        paddedBuckets + remapCount * 4 > tablePayloadBytes) {
+      throw new Error("Invalid .phwasm1 CompactPilot table geometry.");
+    }
+  } else {
     throw new Error(`Unsupported .phwasm1 algorithmId: ${algorithmId}`);
   }
 
@@ -1172,7 +1208,13 @@ export function parseKeysOrBundle(inputBuffer, options = {}) {
     let maxVal = 0n;
     const lines = text.split(/\r?\n/);
     for (let li = 0; li < lines.length; li++) {
-      const stripped = lines[li].replace(/(#|\/\/).*$/, "").trim();
+      const line = lines[li];
+      let commentIdx = 0;
+      while (commentIdx < line.length && line[commentIdx] !== "#" &&
+             !line.startsWith("//", commentIdx)) {
+        commentIdx++;
+      }
+      const stripped = line.slice(0, commentIdx).trim();
       if (!stripped) {
         continue;
       }
@@ -1508,6 +1550,17 @@ export class PerfectHashWasmEngine {
     let datasetLabel = config.datasetLabel || config.datasetId || "Custom";
     let fixtureSlug = config.datasetId || "custom";
 
+    if (config.rawKeyBytes != null && !(config.rawKeyBytes instanceof Uint8Array)) {
+      throw new Error("Expected raw key bytes as a Uint8Array.");
+    }
+    if (config.bundleBytes) {
+      const header = inspectBundleHeader(config.bundleBytes);
+      if (config.rawKeyBytes &&
+          config.rawKeyBytes.byteLength !== header.numberOfKeys * header.originalKeySizeInBytes) {
+        throw new Error("Raw key byte length does not match the .phwasm1 bundle.");
+      }
+    }
+
     const outDescPtr = this.E.PhWasmAlloc(8, 8);
     const outKeysOffsetPtr = this.E.PhWasmAlloc(8, 8);
     if (!outDescPtr || !outKeysOffsetPtr) {
@@ -1547,7 +1600,7 @@ export class PerfectHashWasmEngine {
         keysVerified = false;
         keylessBundleWarning =
           "Bundle omits embedded keys: timing synthetic probes without original member-key bijection verification (pack with --include-keys for full oracle verification).";
-        keysPtr = this.E.PhWasmAlloc(numberOfKeys * keyBytes, 16);
+        keysPtr = this.E.PhWasmAlloc(checkedKeyBytes(numberOfKeys, keyBytes), 16);
         if (!keysPtr) throw new Error("Out of WASM memory allocating synthetic probes.");
         const genSt =
           keyBytes === 4
@@ -1563,7 +1616,7 @@ export class PerfectHashWasmEngine {
     } else if (config.rawKeyBytes) {
       keyBytes = config.keyBits === 64 ? 8 : 4;
       numberOfKeys = config.rawKeyBytes.byteLength / keyBytes;
-      keysPtr = this.E.PhWasmAlloc(config.rawKeyBytes.byteLength, 16);
+      keysPtr = this.E.PhWasmAlloc(checkedKeyBytes(numberOfKeys, keyBytes), 16);
       if (!keysPtr) throw new Error("Out of WASM memory allocating key buffer.");
       new Uint8Array(this.memory.buffer, keysPtr, config.rawKeyBytes.byteLength).set(
         config.rawKeyBytes
@@ -1571,8 +1624,8 @@ export class PerfectHashWasmEngine {
     } else {
       // Synthetic generator
       keyBytes = config.keyBits === 64 ? 8 : 4;
-      numberOfKeys = Number(config.syntheticCount || 32768);
-      keysPtr = this.E.PhWasmAlloc(numberOfKeys * keyBytes, 16);
+      numberOfKeys = Number(config.syntheticCount ?? 32768);
+      keysPtr = this.E.PhWasmAlloc(checkedKeyBytes(numberOfKeys, keyBytes), 16);
       if (!keysPtr) throw new Error("Out of WASM memory generating synthetic keys.");
       const synthSeed = BigInt(config.syntheticSeed || 0x20261224n);
       if (keyBytes === 4) {

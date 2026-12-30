@@ -311,6 +311,8 @@
     } else if (bipartite || (compact_pilot && key_domain !== "u32-nonzero")) {
       cFlags.push("--UseBipartiteGraph");
       phFlags.push("--bipartite");
+    } else {
+      phFlags.push("--no-fast-range");
     }
     if (is64) {
       cFlags.push("--KeySizeInBytes=8");
@@ -407,6 +409,7 @@
         pyFlags.push(`--hash-function ${hash_function}`);
         if (fast_range) pyFlags.push("--fast-range");
         else if (bipartite) pyFlags.push("--bipartite");
+        else pyFlags.push("--no-fast-range");
       }
       if (is64 || widePilot) pyFlags.push("--key-size-bytes 8");
       if (probe_pattern === "vector-batch" || key_count >= 250000) pyFlags.push("--prefetch");
@@ -476,6 +479,15 @@
         `# Note: GPU Chm02 solving runs via PerfectHashCreate or PerfectHashOnlineJit.h (CUDA_SOLVE).\n` +
         `# CPU chm01 equivalent:\n` +
         pythonCli;
+    }
+
+    if (algorithm === "Chm01" && !fast_range && !bipartite) {
+      pythonCli +=
+        "\n# Rust JIT alternative uses Bipartite Pow2. Use the CLI above for Classic Pow2.\n" +
+        "# use perfecthash::{Context, HashFunction};\n" +
+        "# let table = Context::new()?.builder()\n" +
+        `#     .hash_function(HashFunction::${hash_function})\n` +
+        `#     .fast_range(false).exact(${checked}).compile(&keys)?;`;
     }
 
     const cudaCmake = use_cuda ? " \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native" : "";
@@ -602,6 +614,7 @@
       pyKwargs.push(`hash_function="${hash_function}"`);
       if (fast_range) pyKwargs.push("fast_range=True");
       else if (bipartite) pyKwargs.push("bipartite=True");
+      else pyKwargs.push("fast_range=False");
     }
     if (nativeWide) {
       pyKwargs.push("key_size_bytes=16");

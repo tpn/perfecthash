@@ -134,6 +134,14 @@ def hook(data, probe, mode):
     assert sum(n for i, n in counts.items() if names[i] in ("main", "_main")) == 1
 
 
+def copy_stress_keys(data):
+    tmp_root = os.path.realpath(data)
+    target = os.path.realpath(data / "stress/image.keys")
+    if os.path.commonpath([tmp_root, target]) != tmp_root:
+        raise ValueError("Stress fixture outside test directory")
+    Path(target).write_bytes((data / "image.keys").read_bytes())
+
+
 def rotations(data, producers, bench):
     if sys.platform == "linux":
         drivers()
@@ -173,7 +181,7 @@ def rotations(data, producers, bench):
         assert log[-1]["threads"] == "3"
         if mode == "ring-batch-nbuf":
             assert int(log[-1]["width"]) >= 4
-            (data / "stress/image.keys").write_bytes((data / "image.keys").read_bytes())
+            copy_stress_keys(data)
             subprocess.run(
                 [bench, data / "stress", "--method", "ph-ring-batch", "--events"],
                 check=True,
@@ -214,7 +222,7 @@ def rotations(data, producers, bench):
 
     # Reject a damaged final record even when all preceding epochs are valid.
     bad = data / "stress"
-    (bad / "image.keys").write_bytes((data / "image.keys").read_bytes())
+    copy_stress_keys(data)
     hist = bad / "epochs.bin"
     hist.write_bytes(hist.read_bytes()[:-1])
     result = subprocess.run(

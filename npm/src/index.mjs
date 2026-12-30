@@ -8,6 +8,7 @@ import {
   compileRawDogWasmJit,
   defaultMaxSolveAttemptsForHash,
   describeWasmStatus,
+  inspectBundleHeader,
   readTableDescriptor,
 } from "../dist/perfecthash-wasm.mjs";
 
@@ -109,6 +110,7 @@ export async function buildTable(keys, options = {}) {
 export async function loadBundle(bytes, options = {}) {
   if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
   if (!(bytes instanceof Uint8Array)) throw new TypeError("Expected .phwasm1 bytes");
+  inspectBundleHeader(bytes);
   const engine = await createEngine(options);
   const { E, memory } = engine;
   const out = alloc(E, 8);

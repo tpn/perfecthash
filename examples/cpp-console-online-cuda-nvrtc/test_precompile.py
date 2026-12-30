@@ -31,6 +31,14 @@ def run(*args, error=None, offline=False):
 def check(bench, assembler, folder):
     source = folder / "lookup.ptx"
     package = folder / "lookup.phcubin"
+
+    def write_package(data):
+        tmp_root = os.path.realpath(folder)
+        target = os.path.realpath(package)
+        if os.path.commonpath([tmp_root, target]) != tmp_root:
+            raise ValueError("Package fixture outside test directory")
+        Path(target).write_bytes(data)
+
     executable = [bench, "--iterations", "1", "--warmup", "0", "--build-threads", "1"]
     emit = [*executable, "--compile-mode", "rawdog-ptx-reusable", "--source-out", source]
     load = [*executable, "--compile-mode", "rawdog-cubin", "--cubin", package]
@@ -153,7 +161,7 @@ def check(bench, assembler, folder):
             except OSError as error:
                 print(f"Symlink check unavailable ({error})")
                 alias = package
-            package.write_bytes(b"old")
+            write_package(b"old")
             package.chmod(0o600)
             previous = os.umask(0o022)
             try:
@@ -184,7 +192,7 @@ def check(bench, assembler, folder):
         run(*emit, *second, "--emit-only-sm", alternate, offline=True)
         run(*command)
         native = package.read_bytes()[20 + source.stat().st_size:]
-        package.write_bytes(repack(original, native))
+        write_package(repack(original, native))
         run(*load, *second, error=("Precompiled kernel SM does not match the device",
                                    "CUDA_ERROR_NO_BINARY_FOR_GPU"))
 
@@ -200,7 +208,7 @@ def check(bench, assembler, folder):
         (repack(wrong_sm, valid[20 + len(original):]), "does not match"),
         (valid[:-1] + bytes([valid[-1] ^ 1]), "Corrupt cubin package"),
     ]:
-        package.write_bytes(data)
+        write_package(data)
         run(*load, *second, error=message)
     package.unlink()
     run(*load, *second, error="Cannot open --cubin")

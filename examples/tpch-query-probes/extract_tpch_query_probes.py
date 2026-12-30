@@ -50,7 +50,7 @@ def materialize_build_keys(con, output_path: Path, sql: str) -> dict:
     values = [row[0] for row in rows]
     count = write_u64_file(output_path, values)
     return {
-        "path": str(output_path),
+        "path": output_path.name,
         "count": count,
         "bytes": count * 8,
     }
@@ -68,7 +68,7 @@ def materialize_probe_stream(con, output_path: Path, sql: str) -> dict:
                 f.write(struct.pack("<Q", int(value)))
                 count += 1
     return {
-        "path": str(output_path),
+        "path": output_path.name,
         "count": count,
         "bytes": count * 8,
     }
@@ -136,7 +136,7 @@ def write_top_distinct_subset(con, output_path: Path, sql: str, fraction: float)
     values = [row[0] for row in rows]
     count = write_u64_file(output_path, values)
     return {
-        "path": str(output_path),
+        "path": output_path.name,
         "count": count,
         "bytes": count * 8,
         "fraction_of_distinct": fraction,

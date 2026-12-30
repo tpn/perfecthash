@@ -3,6 +3,7 @@
 """Exercise the public CLI against real extracted keys and a live pass."""
 
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -26,12 +27,16 @@ def main(exe, image, directory):
         raise RuntimeError("missing phase events")
 
     trace = (directory / "trace.bin").read_bytes()
-    bad = directory / "bad.bin"
+    tmp_root = os.path.realpath(directory)
     for payload in (
         trace[:-1],
         b"\xff" * 4 + trace[4:],
         trace[:4] + b"\x01\x00" + trace[6:],
     ):
+        target = os.path.realpath(directory / "bad.bin")
+        if os.path.commonpath([tmp_root, target]) != tmp_root:
+            raise ValueError("Trace fixture outside test directory")
+        bad = Path(target)
         bad.write_bytes(payload)
         result = subprocess.run(
             [exe, "--trace=" + str(bad), "--keys=" + str(directory / "image.keys")],

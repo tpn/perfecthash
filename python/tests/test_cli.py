@@ -695,3 +695,58 @@ def test_wheel_maintainer_commands(
                 )
     finally:
         importlib.reload(cli)
+
+
+@pytest.mark.parametrize(
+    ("source", "output", "extra", "error"),
+    [
+        ("keys.txt", "sample.mjs", ["--emit-mjs"], "distinct bundle and loader"),
+        ("keys.txt", "keys.txt", [], "overwrite an input"),
+        ("keys.mjs", "keys.phwasm", ["--emit-mjs"], "overwrite an input"),
+    ],
+)
+def test_wasm_pack_rejects_overwrites_before_writing(
+    tmp_path: Path, source: str, output: str, extra: list[str], error: str
+) -> None:
+    keys = tmp_path / source
+    bundle = tmp_path / output
+    keys.write_bytes(b"123\n456\n")
+    result = runner.invoke(app, ["wasm", "pack", str(keys), "-o", str(bundle), *extra])
+    assert result.exit_code == 2, result.output
+    assert error in result.output
+    assert keys.read_bytes() == b"123\n456\n"
+    assert list(tmp_path.iterdir()) == [keys]
+
+
+@pytest.mark.parametrize("symlink", [True, False])
+def test_wasm_pack_rejects_loader_alias(tmp_path: Path, symlink: bool) -> None:
+    keys = tmp_path / "keys.txt"
+    bundle = tmp_path / "sample.phwasm"
+    keys.write_bytes(b"123\n456\n")
+    loader = bundle.with_suffix(".mjs")
+    try:
+        if symlink:
+            loader.symlink_to(bundle)  # Neither target exists before packing.
+        else:
+            bundle.write_bytes(b"original")
+            loader.hardlink_to(bundle)
+    except OSError as exc:
+        pytest.skip(f"Cannot create file link: {exc}")
+    result = runner.invoke(
+        app, ["wasm", "pack", str(keys), "-o", str(bundle), "--emit-mjs"]
+    )
+    assert result.exit_code == 2, result.output
+    assert "distinct bundle and loader" in result.output
+    if symlink:
+        assert not bundle.exists()
+    else:
+        assert bundle.read_bytes() == b"original"
+
+
+def test_wasm_pack_preserves_directory_input_header(tmp_path: Path) -> None:
+    header = tmp_path / "sample_CppHeaderOnly.hpp"
+    header.write_bytes(b"original")
+    result = runner.invoke(app, ["wasm", "pack", str(tmp_path), "-o", str(header)])
+    assert result.exit_code == 2, result.output
+    assert "overwrite an input" in result.output
+    assert header.read_bytes() == b"original"

@@ -45,6 +45,7 @@ Abstract:
 
 #define PH_WASM_ABI_VERSION             1u
 #define PH_WASM_PAGE_BYTES              65536u
+#define PH_WASM_MAX_KEYS                (1u << 26)
 #define PH_WASM_PILOT_MULTI_SHARD_KEYS  262144u
 #define PH_WASM_PILOT_TARGET_SHARD_KEYS 98304u
 #define PH_WASM_PILOT_MAX_BUCKET_KEYS   64u
@@ -663,6 +664,41 @@ PhWasmPermute32(
     return Mixed;
 }
 
+static
+int
+PhWasmCanGenerateKeys(
+    _In_ const void *OutKeys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySize
+    )
+{
+    uint32_t Mark;
+    uint32_t Offset;
+    uint64_t Bytes;
+
+    Bytes = (uint64_t)NumberOfKeys * KeySize;
+    if (OutKeys == NULL || Bytes == 0u || Bytes >= INT32_MAX) {
+        return 0;
+    }
+
+#if !defined(__wasm__)
+    //
+    // Native callers may also provide their own buffers outside the arena.
+    //
+    if (PhWasmHostArenaBase == NULL ||
+        (uintptr_t)OutKeys - (uintptr_t)PhWasmHostArenaBase >=
+            PH_WASM_HOST_ARENA_CAPACITY) {
+        return 1;
+    }
+#endif
+
+    Mark = PhWasmGetHeapMark();
+    Offset = PhWasmByteOffsetFromPointer(OutKeys);
+    return (Offset % KeySize == 0u &&
+            Offset >= Mark - PhWasmGetHeapUsedBytes() &&
+            Offset + Bytes <= Mark);
+}
+
 uint32_t
 PhWasmGenerateKeys32(
     _In_ uint64_t Seed,
@@ -677,7 +713,7 @@ PhWasmGenerateKeys32(
     uint32_t Produced;
     uint32_t Candidate;
 
-    if (OutKeys == NULL || NumberOfKeys == 0u) {
+    if (!PhWasmCanGenerateKeys(OutKeys, NumberOfKeys, sizeof(*OutKeys))) {
         return PhWasmStatusInvalidArg;
     }
 
@@ -714,7 +750,7 @@ PhWasmGenerateKeys64(
     uint64_t Scattered;
     uint64_t Counter;
 
-    if (OutKeys == NULL || NumberOfKeys == 0u) {
+    if (!PhWasmCanGenerateKeys(OutKeys, NumberOfKeys, sizeof(*OutKeys))) {
         return PhWasmStatusInvalidArg;
     }
 
@@ -1328,7 +1364,7 @@ PhWasmSolveChm01Internal(
     *OutTable = NULL;
 
     if (Keys == NULL || NumberOfKeys == 0u ||
-        NumberOfKeys > (1u << 26) ||
+        NumberOfKeys > PH_WASM_MAX_KEYS ||
         (KeySizeInBytes != 4u && KeySizeInBytes != 8u)) {
         return PhWasmStatusInvalidArg;
     }
@@ -2350,7 +2386,7 @@ PhWasmSolveCompactPilot(
     *OutTable = NULL;
 
     if (Keys == NULL || NumberOfKeys == 0u ||
-        NumberOfKeys > (1u << 26) ||
+        NumberOfKeys > PH_WASM_MAX_KEYS ||
         (KeySizeInBytes != 4u && KeySizeInBytes != 8u)) {
         return PhWasmStatusInvalidArg;
     }
@@ -2756,6 +2792,10 @@ PhWasmLoadBundle(
     }
     ExpectedKeysBytes64 =
         (uint64_t)Header.NumberOfKeys * Header.OriginalKeySizeInBytes;
+    if (ExpectedKeysBytes64 >= INT32_MAX ||
+        Header.NumberOfKeys > PH_WASM_MAX_KEYS) {
+        return PhWasmStatusCorruptBundle;
+    }
     if (Header.KeysPayloadBytes > 0u) {
         if ((Header.Flags & PH_WASM_FLAG_EMBEDDED_KEYS) == 0u ||
             (uint64_t)Header.KeysPayloadBytes != ExpectedKeysBytes64) {
@@ -2811,10 +2851,14 @@ PhWasmLoadBundle(
     Table->TableDataByteOffset = PhWasmByteOffsetFromPointer(PayloadCopy);
 
     if (Header.AlgorithmId == PhWasmAlgorithmChm01) {
+        //
+        // Each key is an edge in a forest.  It must have fewer edges than
+        // vertices, even when a native producer uses asymmetric banks.
+        //
         if (Header.HashFunctionId < PhWasmHashMultiplyShiftR ||
             Header.HashFunctionId > PhWasmHashMultiplyXorShiftMultiplyRX ||
             Header.KeySizeInBytes != 4u ||
-            Header.NumberOfTableElements == 0u ||
+            Header.NumberOfKeys >= Header.NumberOfTableElements ||
             (Header.AssignedElementSizeInBytes != 2u &&
              Header.AssignedElementSizeInBytes != 4u) ||
             (((Header.Flags & PH_WASM_FLAG_ASSIGNED16) != 0u) !=
@@ -2909,6 +2953,8 @@ PhWasmLoadBundle(
         TotalBuckets64 = (uint64_t)Header.NumParts * Header.BucketsPerPart;
         TotalSlots64 = (uint64_t)Header.NumParts * Header.SlotsPerPart;
         if (TotalBuckets64 != (uint64_t)Header.NumberOfTableElements ||
+            TotalBuckets64 * PH_WASM_PILOT_MAX_BUCKET_KEYS <
+                Header.NumberOfKeys ||
             TotalSlots64 < (uint64_t)Header.NumberOfKeys ||
             TotalSlots64 - (uint64_t)Header.NumberOfKeys !=
                 (uint64_t)Header.RemapCount) {

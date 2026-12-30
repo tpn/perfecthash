@@ -410,6 +410,24 @@ def test_offline_sparse_u64_width() -> None:
     assert "--disable-implicit-key-downsizing" not in rec.snippets.python_cli
 
 
+@pytest.mark.parametrize("lifecycle", ["offline-codegen", "online-jit"])
+def test_classic_pow2_snippets(lifecycle: str) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": lifecycle,
+            "key_domain": "u32-nonzero",
+            "host_language": "rust",
+            "priority": "scalar-latency",
+        },
+        key_count=4096,
+    )
+    assert rec.algorithm == "Chm01" and not rec.fast_range and not rec.bipartite
+    assert "--no-fast-range" in shlex.split(rec.snippets.python_cli, comments=True)
+    assert "fast_range=False" in rec.snippets.python_api
+    assert ".fast_range(false)" in rec.snippets.python_cli
+    assert "Bipartite Pow2" in rec.snippets.python_cli
+
+
 @pytest.mark.parametrize("count", [511, 512, 65_536, 262_144])
 def test_native_u64_cache_locality_snippets(count: int) -> None:
     rec = advise_configuration(
@@ -1418,6 +1436,13 @@ def test_javascript_engine_matches_python_engine() -> None:
             add_cases(16_384, 16_385, key_domain=domain, host_language=host)
     for lifecycle in ("online-jit", "offline-codegen"):
         add_cases(
+            4096,
+            lifecycle=lifecycle,
+            key_domain="u32-nonzero",
+            host_language="rust",
+            priority="scalar-latency",
+        )
+        add_cases(
             2500,
             lifecycle=lifecycle,
             key_domain="u32-clustered",
@@ -1496,19 +1521,4 @@ def test_javascript_engine_matches_python_engine() -> None:
             answers=case.get("answers"),  # type: ignore[arg-type]
             key_count=case.get("key_count"),  # type: ignore[arg-type]
         ).model_dump()
-        # The browser advisor still spells Classic Pow2 using the old implicit
-        # default. Require the Python snippets to specify it explicitly.
-        if not py_rec["fast_range"] and not py_rec["bipartite"]:
-            snippets = py_rec["snippets"]
-            for line in snippets["python_cli"].splitlines():
-                if "--hash-function" in line and "--fast-range" not in line:
-                    assert "--no-fast-range" in line
-            if 'hash_function="' in snippets["python_api"]:
-                assert "fast_range=False" in snippets["python_api"]
-            snippets["python_cli"] = snippets["python_cli"].replace(
-                " --no-fast-range", ""
-            )
-            snippets["python_api"] = snippets["python_api"].replace(
-                ", fast_range=False", ""
-            )
         assert js_results[idx] == py_rec, f"JS/Python mismatch on case {idx}: {case}"

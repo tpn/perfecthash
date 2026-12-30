@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import struct
 from pathlib import Path
 
@@ -64,27 +65,44 @@ def main():
     parser.add_argument("--candidate-dir", required=True)
     args = parser.parse_args()
 
-    candidate_dir = Path(args.candidate_dir)
-    summary_path = candidate_dir / "summary.json"
+    partition(Path(args.candidate_dir))
+
+
+def partition(candidate_dir: Path):
+    candidate_root = os.path.realpath(candidate_dir)
+    # Older extractors included the relative output directory in each path.
+    prefix = candidate_dir
+    if candidate_dir.is_absolute() and candidate_dir.is_relative_to(Path.cwd()):
+        prefix = candidate_dir.relative_to(Path.cwd())
+
+    def resolve_summary_path(path_text: str) -> Path:
+        path = Path(path_text)
+        if not path.is_absolute() and not path.parent.is_relative_to(prefix):
+            path = candidate_dir / path
+        target = os.path.realpath(path)
+        if os.path.commonpath([candidate_root, target]) != candidate_root:
+            raise ValueError(f"Path outside candidate directory: {path_text}")
+        return Path(target)
+
+    summary_path = resolve_summary_path("summary.json")
     if not summary_path.exists():
         raise SystemExit(f"Missing summary.json in {candidate_dir}")
 
     with summary_path.open() as f:
         summary = json.load(f)
 
-    def resolve_summary_path(path_text: str) -> Path:
-        path = Path(path_text)
-        if path.is_absolute():
-            return path
-        return candidate_dir / path
-
-    build_keys = set(read_u64_file(resolve_summary_path(summary["build_keys"]["path"])))
-    probe_count = summary["probe_stream"]["count"]
+    # Validate all inputs before reading any keys or writing partitions.
+    build_path = resolve_summary_path(summary["build_keys"]["path"])
     probe_path = resolve_summary_path(summary["probe_stream"]["path"])
+    subsets = {
+        name: resolve_summary_path(summary[name]["path"])
+        for name in ("top1pct_distinct_keys", "top10pct_distinct_keys")
+    }
+    build_keys = set(read_u64_file(build_path))
+    probe_count = summary["probe_stream"]["count"]
 
-    for subset_name in ["top1pct_distinct_keys", "top10pct_distinct_keys"]:
-        subset_info = summary[subset_name]
-        probe_hot_distinct = read_u64_file(resolve_summary_path(subset_info["path"]))
+    for subset_name, subset_path in subsets.items():
+        probe_hot_distinct = read_u64_file(subset_path)
         build_hot_distinct = sorted(set(probe_hot_distinct).intersection(build_keys))
 
         tag = "top10pct" if subset_name.startswith("top10") else "top1pct"

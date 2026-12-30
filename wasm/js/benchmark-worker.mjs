@@ -10,13 +10,28 @@ import { PerfectHashWasmEngine } from "./perfecthash-wasm.mjs";
 let enginePromise = null;
 let activeEngine = null;
 
+function resolveSameOriginAssetUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    throw new Error("Expected a benchmark asset URL.");
+  }
+  const url = new URL(rawUrl, self.location.href);
+  if ((url.protocol !== "https:" && url.protocol !== "http:") ||
+      url.origin !== self.location.origin) {
+    throw new Error("Benchmark assets require a same-origin HTTP(S) URL.");
+  }
+  return url;
+}
+
 async function ensureEngine(initPayload) {
   if (!enginePromise) {
     enginePromise = (async () => {
+      const coreUrl = resolveSameOriginAssetUrl(initPayload.coreWasmUrl);
+      const aotUrl = initPayload.aotWasmUrl && resolveSameOriginAssetUrl(initPayload.aotWasmUrl);
       let aotManifest = null;
       if (initPayload.aotManifestUrl) {
+        const url = resolveSameOriginAssetUrl(initPayload.aotManifestUrl);
         try {
-          const resp = await fetch(initPayload.aotManifestUrl);
+          const resp = await fetch(url.href, { mode: "same-origin" });
           if (resp.ok) {
             aotManifest = await resp.json();
           }
@@ -25,11 +40,18 @@ async function ensureEngine(initPayload) {
         }
       }
       let aotWasmSource = null;
-      if (initPayload.aotWasmUrl && aotManifest) {
-        aotWasmSource = initPayload.aotWasmUrl;
+      if (aotUrl && aotManifest) {
+        try {
+          const resp = await fetch(aotUrl.href, { mode: "same-origin" });
+          if (resp.ok) aotWasmSource = resp;
+        } catch {
+          // The optional fixture module may be unavailable.
+        }
       }
+      const core = await fetch(coreUrl.href, { mode: "same-origin" });
+      if (!core.ok) throw new Error(`Failed to fetch WASM core: HTTP ${core.status}`);
       activeEngine = await PerfectHashWasmEngine.create({
-        coreWasmSource: initPayload.coreWasmUrl,
+        coreWasmSource: core,
         aotWasmSource,
         aotManifest,
       });
@@ -43,6 +65,9 @@ async function ensureEngine(initPayload) {
 }
 
 self.addEventListener("message", async (event) => {
+  if (event.origin && self.location?.origin && event.origin !== self.location.origin) {
+    return;
+  }
   const msg = event.data || {};
   const { id, type, payload } = msg;
 
@@ -84,7 +109,8 @@ self.addEventListener("message", async (event) => {
             detail: `Fetching ${runConfig.datasetLabel || "canonical key set"}...`,
           },
         });
-        const resp = await fetch(runConfig.bundledFileUrl);
+        const url = resolveSameOriginAssetUrl(runConfig.bundledFileUrl);
+        const resp = await fetch(url.href, { mode: "same-origin" });
         if (!resp.ok) {
           throw new Error(
             `Failed to fetch dataset ${runConfig.bundledFileUrl}: HTTP ${resp.status}`

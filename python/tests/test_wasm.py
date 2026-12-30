@@ -65,6 +65,7 @@ def _verify_bundle_in_wasm(bundle_path: Path, keys_bin_path: Path, count: int) -
       new WebAssembly.Module(fs.readFileSync(corePath))
     );
     const E = inst.exports, mem = E.memory;
+    if (E.PhWasmGetAbiVersion() !== 1) process.exit(4);
     const b = fs.readFileSync(bundlePath);
     const k = fs.readFileSync(keysPath);
     const bPtr = E.PhWasmAlloc(b.length, 16);

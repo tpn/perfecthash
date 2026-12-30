@@ -318,6 +318,88 @@ test("Full benchmark suite with AOT fixture, baselines, CSV & Markdown export", 
   assert.equal(bundleReport.results[0].hash, "MultiplyShiftR");
 });
 
+test("text comments end at the first delimiter even with a lone CR", () => {
+  const parse = (input) => parseKeysOrBundle(input, { fileName: "x.txt" });
+  const encoder = new TextEncoder();
+  const parsed = parse(encoder.encode("1 # ignored // 3\r\n2 // ignored # 4"));
+  assert.deepEqual(new Uint32Array(parsed.rawBytes.buffer), new Uint32Array([1, 2]));
+  const input = encoder.encode("#".repeat(16384) + "\r0");
+  const elapsed = [];
+  for (let i = 0; i < 3; i++) {
+    const start = performance.now();
+    assert.throws(() => parse(input), /No integer keys/);
+    elapsed.push(performance.now() - start);
+  }
+  assert.ok(Math.min(...elapsed) < 25, `Slow comment parsing: ${elapsed} ms`);
+});
+
+test("keyless bundles reject impossible geometry before allocating probes", async () => {
+  const { coreBytes } = loadEngineSyncParts();
+  const engine = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
+  const { E, memory } = engine;
+  // A 136-byte header followed by two 32-bit FastRange assignments.
+  const bundleBytes = new Uint8Array(144);
+  const header = new DataView(bundleBytes.buffer);
+  const fields = [0x31574850, 1, 1, 5, 3, 4, 4, 4, 1, 2, 1, 1, 0, 0xffffffff];
+  fields.forEach((v, i) => header.setUint32(4 * i, v, true));
+  header.setUint32(128, 8, true);
+  function load() {
+    engine.reset();
+    const ptr = E.PhWasmAlloc(bundleBytes.length, 16);
+    const out = E.PhWasmAlloc(8, 8);
+    new Uint8Array(memory.buffer, ptr, bundleBytes.length).set(bundleBytes);
+    return E.PhWasmLoadBundle(ptr, bundleBytes.length, out, out + 4);
+  }
+  assert.equal(load(), 0);
+  for (const width of [4, 8]) {
+    header.setUint32(24, width, true);
+    for (const n of [2, 0x80000000 / width, 0x100000000 / width + 1]) {
+      header.setUint32(32, n, true);
+      assert.equal(load(), 7);
+      assert.throws(() => inspectBundleHeader(bundleBytes), /geometry|key count/);
+      await assert.rejects(engine.runBenchmarkSuite({ bundleBytes }), /geometry|key count/);
+      assert.equal(E.PhWasmGetHeapUsedBytes(), 0);
+    }
+    header.setUint32(32, 1, true);
+    for (const size of [0, width - 1, width + 1]) {
+      const rawKeyBytes = new Uint8Array(size);
+      await assert.rejects(engine.runBenchmarkSuite({ bundleBytes, rawKeyBytes }), /byte length/);
+      assert.equal(E.PhWasmGetHeapUsedBytes(), 0);
+    }
+    const generate = width === 4 ? E.PhWasmGenerateKeys32 : E.PhWasmGenerateKeys64;
+    const ptr = E.PhWasmAlloc(width, 16);
+    assert.equal(generate(1n, 1, 0, ptr), 0);
+    const before = memory.buffer.slice(ptr, ptr + width);
+    for (const n of [2, 0x100000000 / width + 1]) {
+      assert.equal(generate(1n, n, 0, ptr), 1);
+    }
+    assert.deepEqual(memory.buffer.slice(ptr, ptr + width), before);
+    assert.equal(generate(1n, 1, 0, 0xfffffff8), 1);
+  }
+
+  // A native producer may use asymmetric banks. Two edges can span three vertices.
+  header.setUint32(24, 4, true);
+  header.setUint32(16, 7, true);
+  header.setUint32(28, 2, true);
+  header.setUint32(32, 2, true);
+  header.setUint32(36, 3, true);
+  header.setUint32(44, 2, true);
+  header.setUint32(52, 0xffff, true);
+  assert.equal(load(), 0);
+  assert.equal(inspectBundleHeader(bundleBytes).numberOfKeys, 2);
+
+  // A single CompactPilot bucket cannot contain 65 keys, even with 65 slots.
+  header.setUint32(8, 2, true);
+  header.setUint32(16, 0, true);
+  header.setUint32(32, 65, true);
+  header.setUint32(36, 1, true);
+  header.setUint32(96, 1, true);
+  header.setUint32(100, 1, true);
+  header.setUint32(104, 65, true);
+  assert.equal(load(), 7);
+  assert.throws(() => inspectBundleHeader(bundleBytes), /CompactPilot table geometry/);
+});
+
 test("Hardened PhWasmLoadBundle rejects forged headers & keyless re-export clears flag", async () => {
   const { coreBytes } = loadEngineSyncParts();
   const engine = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
