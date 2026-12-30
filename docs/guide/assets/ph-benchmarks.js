@@ -1680,6 +1680,15 @@
       working set fits more readily in L2 and 1M beats 10M in Mkeys/s. N1X recovers at 50M.
       These are measured curves. Cache pressure and parallelism are possible explanations.</p>`;
 
+    function hostPath(g) {
+      if (g.skips["link64.host_numa_ms"]) return "Registered staging";
+      if (g.environment.includes("WSL2")) return "WSL2";
+      if (g.hw_id === "nvidia-gb10") return "Coherent host";
+      if (g.device_props.coherent_host) return "NVLink-C2C";
+      if (["nvidia-jetson-orin", "nvidia-n1x-gpu"].includes(g.hw_id)) return "Integrated";
+      return "PCIe";
+    }
+
     function constructionPanel() {
       const keys = state.buildKeys;
       const host = state.buildPath === "host";
@@ -1692,7 +1701,7 @@
       const rows = fleet.map((g) => {
         const link = bySize(g.link64, keys);
         const bank = bySize(g.contraction, keys);
-        const row = measurement(g);
+        const row = measurement(g, host && keys !== 50000000 ? hostPath(g) : "");
         for (const [key] of series) {
           let ms;
           if (key === "peel") ms = !host && link.create_peel_solver_ms;
@@ -1723,7 +1732,7 @@
           ${rankChart(rows, key, title, unit, time, time ? 3 : 1)}
           <div>
             <h4>What the clock covers</h4>
-            <p>${host ? "Link64 includes NUMA host transfers. Algebraic builds use the host input and return path. The paired CLI and contraction tests have no host round trip." :
+            <p>${host ? "Link64 includes host transfers. RTX 5070 and N1X use registered staging because node placement was unavailable. Algebraic builds use the host input and return path. The paired CLI and contraction tests have no host round trip." :
               "Chm02 peel and Link64 WUF are paired PerfectHashCreate solver times at 1M and 10M. Link64 .GPU times a standalone solve. Bank-A times multi-draw contraction. Rates here express input keys per elapsed time."}</p>
             <p>Rot31 and TwoEq64 preserve caller IDs. CompactPilot chooses slots. These are 32-bit inputs. The GPU tab measures a separate 64-bit Pilot build. Link64 and contraction stop at 25M, the other builders go from 10M to 50M.</p>
             <h4>Where peeling catches up</h4>
@@ -1731,7 +1740,6 @@
           </div>
         </div>
         ${fleetGrid("construction", rows, available.map(([k, name]) => [k, name, unit, time ? 3 : 1]))}
-        ${shardNote}
       </div>`;
     }
 
@@ -1754,7 +1762,7 @@
           ["bank10", "Bank-A 10M", "×"], ["bank25", "Bank-A 25M", "×"],
           ["refill", "Ranked", "×"], ["replay", "Replay", "×"],
         ])}
-        <p class="phb-reading-note">Ranked refill ranges from ${fmtNum(Math.min(...ratios))}× to ${fmtNum(Math.max(...ratios))}×.
+        <p class="phb-reading-note">${ratios.length ? `Ranked refill ranges from ${fmtNum(Math.min(...ratios))}× to ${fmtNum(Math.max(...ratios))}×.` : "No ranked measurements."}
           The earlier series spans about 12–26×. N1X, RTX PRO 6000 and workstation GB300 use the newer path.
           Replay shows that path on the five datacenter GPUs. Compare revisions separately.
           Bank-A reuses the first endpoint across retries. Setup can outweigh the savings. On workstation GB300, contraction took 163.12 ms at 10M versus 3.47 ms for direct WUF. A separate repeat traced most of the time to preparation.
@@ -1765,10 +1773,10 @@
 
     function localityPanel() {
       const keys = state.localityKeys;
-      const rows = fleet.filter((g) => "pair_ms" in bySize(g.link64, keys)).map((g) => {
+      const rows = fleet.map((g) => {
         const link = bySize(g.link64, keys);
         const placement = link.partition_vmm_placement;
-        const path = g.environment.includes("WSL2") ? "WSL2" : g.device_props.coherent_host ? "NVLink-C2C" : "PCIe";
+        const path = hostPath(g);
         return {
           ...measurement(g, placement ? `${path} · ${placement} VMM` : path),
           local: link.host_numa_ms, staged: link.host_staged_ms, zero: link.host_zerocopy_ms,
@@ -1779,11 +1787,11 @@
         <h3 class="phb-card-title">Host locality and dual-die Link64 scaling</h3>
         <div class="phb-controls phb-fleet-controls">${sizeChoices("localityKeys", [4000, 31000, 100000, 1000000, 10000000, 25000000])}</div>
         ${fleetGrid("locality", rows, [
-          ["local", "NUMA", "ms", 4], ["staged", "Staged", "ms", 4], ["zero", "Zerocopy", "ms", 4],
+          ["local", "Host", "ms", 4], ["staged", "Staged", "ms", 4], ["zero", "Zerocopy", "ms", 4],
           ["pair", "Pair", "ms", 4], ["split", "Partition", "ms", 4], ["vmm", "Partition-VMM", "ms", 4],
         ])}
-        <p class="phb-reading-note">At 10M, the host round trip takes 1.30 ms on GB200 over NVLink-C2C and 3.03 ms on B200 over PCIe. Coherent workers can use local pages directly through 16,384 keys. Zerocopy wins on GB200 at 4K and trails NUMA at 31K.
-          The last three columns time two solves. Pair runs them in sequence. Partition splits SMs by count. Only B200 used native locality domains for partition-VMM. GB200 and both Ultra models used device-wide pages. Both WSL2 guests used unified memory for zerocopy. Neither reported in-place host access.</p>
+        <p class="phb-reading-note">Host uses NUMA placement where available, with registered staging on RTX 5070 and N1X. Zerocopy uses managed memory on systems without in-place host access. At 10M, the host round trip takes 1.30 ms on GB200 over NVLink-C2C and 3.03 ms on B200 over PCIe. Coherent workers can use local pages directly through 16,384 keys. Zerocopy wins on GB200 at 4K and trails NUMA at 31K.
+          The last three columns time two solves. Pair runs them in sequence. Partition splits SMs by count. Only B200 used native locality domains for partition-VMM. GB200 and both Ultra models used device-wide pages. Neither WSL2 guest reported in-place host access.</p>
       </div>`;
     }
 
@@ -2404,7 +2412,7 @@
           label: `${c.label} (${c.unit})`,
           num: true,
           heat: state.sotaMachine !== "all" && state.sotaCase !== "all" &&
-            new Set(rows.map((r) => r.build_boundary)).size === 1 ? c.better : null,
+            (c.key !== "build_mkeys_s" || new Set(rows.map((r) => r.build_boundary)).size === 1) ? c.better : null,
           digits: c.decimals == null ? 2 : c.decimals,
         })),
         {
@@ -2461,7 +2469,7 @@
             scatterPts.length > 0
               ? `<div style="margin-bottom:1rem">${renderScatterChart(scatterPts, {
                   xLabel: "Index Space Footprint (bits/key, lower is smaller)",
-                  yLabel: `${speedCol.label} (${speedCol.unit}, ${speedCol.better === "lower" ? "lower is faster" : "higher is faster"})`,
+                  yLabel: `${speedCol.label} (${speedCol.unit}, ${speedCol.better} is better)`,
                   xDigits: 1,
                   yDigits: speedCol.decimals == null ? 1 : speedCol.decimals,
                   height: 265,
@@ -3082,7 +3090,7 @@
     }
     syncTopNavHeight();
     window.addEventListener("resize", syncTopNavHeight);
-    window.matchMedia?.("(max-width: 560px)").addEventListener("change", render);
+    window.matchMedia?.("(max-width: 560px)")?.addEventListener?.("change", render);
 
     render();
   }

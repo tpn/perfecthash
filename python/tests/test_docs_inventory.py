@@ -857,7 +857,12 @@ for (const tab of ["solving", "gpu", "sota", "sota&cat=gpu_50m_and_probe"]) {
   assert(links.size >= 15, tab);
   if (tab !== "sota") for (const g of fleet) assert(links.has(g.profile_id));
   if (tab === "gpu") assert.match(html, /data-gpu-metric="build_ms"/);
-  if (tab === "solving") assert.match(html, /data-fleet="buildPath"/);
+  if (tab === "solving") {
+    assert.match(html, /data-fleet="buildPath"/);
+    const locality = html.split('data-table="locality"')[1].split("</table>")[0];
+    assert.equal((locality.match(/<tr data-hw-id=/g) || []).length, fleet.length);
+    assert.equal((locality.match(/Registered staging/g) || []).length, 2);
+  }
   if (tab.startsWith("sota")) assert.match(html, /data-sota-machine/);
 }
 """

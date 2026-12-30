@@ -557,24 +557,24 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         ),
     },
     "nvidia-h100": {
-        "name": "NVIDIA H100 80GB HBM3",
+        "name": "NVIDIA H100 80GB (SXM / PCIe)",
         "short_name": "H100",
         "vendor": "NVIDIA",
         "family": "NVIDIA GPU",
-        "segment": "Datacenter GPU (SXM)",
+        "segment": "Datacenter GPU (SXM and PCIe)",
         "release_year": 2022,
         "msrp_usd": 25000,
         "msrp_label": "~$25,000",
         "msrp_scope": "Estimated price per SXM module",
         "architecture": "Hopper (GH100 · SM 9.0)",
         "process_node": "TSMC 4N",
-        "cores_spec": "132 SMs · 16,896 CUDA cores",
-        "clock_spec": "Up to 1.98 GHz",
+        "cores_spec": "SXM 132 SMs (16,896 cores) · PCIe 114 SMs (14,592 cores)",
+        "clock_spec": "SXM up to 1.98 GHz",
         "cache_spec": "256 KiB L1/SMEM per SM · 50 MiB L2",
         "isa_spec": "PTX / SASS SM 9.0 · Tensor Memory Accelerator",
-        "memory_tdp": "80 GB HBM3 (3.35 TB/s) · up to 700W",
+        "memory_tdp": "SXM 80 GB HBM3 (3.35 TB/s, up to 700W) · PCIe 80 GB HBM2e",
         "narrative": (
-            "This SXM GPU builds a 50M-key CompactPilot index at "
+            "The SXM GPU builds a 50M-key CompactPilot index at "
             "736.8 Mkeys/s and probes it at 108.1 Gprobes/s. Historical "
             "runtime rows used a 60 MiB L2 device. The 10M dictionary "
             "comparison used an H100 PCIe."
@@ -846,7 +846,13 @@ _ALIASES: dict[str, tuple[str, ...]] = {
         "2x NVIDIA Grace",
     ),
     "nvidia-v100": ("NVIDIA Tesla V100 32GB",),
-    "nvidia-h100": ("NVIDIA H100 PCIe", "H100 PCIe", "H100 80GB HBM3"),
+    "nvidia-h100": (
+        "NVIDIA H100 80GB HBM3",
+        "nvidia-h100-pcie",
+        "NVIDIA H100 PCIe",
+        "H100 PCIe",
+        "H100 80GB HBM3",
+    ),
     "nvidia-gb10": ("NVIDIA GB10",),
     "nvidia-n1x-gpu": ("N1X",),
     "nvidia-rtx-pro-6000-blackwell": (

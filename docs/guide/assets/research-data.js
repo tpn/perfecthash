@@ -1442,6 +1442,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 9.04,
                 "system_id": "ph_chm01_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1457,6 +1458,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 7.33,
                 "system_id": "ph_chm01_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1472,6 +1474,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 11.23,
                 "system_id": "ph_chm01_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1498,6 +1501,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 1.2,
                 "system_id": "nbperf_chm_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1513,6 +1517,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 1.14,
                 "system_id": "nbperf_chm_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1528,6 +1533,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 1.72,
                 "system_id": "nbperf_chm_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1554,6 +1560,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 13.14,
                 "system_id": "sux_vfunc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1569,6 +1576,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 11.09,
                 "system_id": "sux_vfunc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1584,6 +1592,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 17.89,
                 "system_id": "sux_vfunc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1610,6 +1619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 22.87,
                 "system_id": "sux_mwhc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1625,6 +1635,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 16.46,
                 "system_id": "sux_mwhc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1640,6 +1651,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 26.38,
                 "system_id": "sux_mwhc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1666,6 +1678,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 17.02,
                 "system_id": "sux_phunc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1681,6 +1694,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 17.54,
                 "system_id": "sux_phunc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1696,6 +1710,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 27.88,
                 "system_id": "sux_phunc_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1722,6 +1737,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 3.08,
                 "system_id": "cmph_chm_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1737,6 +1753,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 2.56,
                 "system_id": "cmph_chm_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1752,6 +1769,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 3.59,
                 "system_id": "cmph_chm_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · caller ID · hits",
                 "output": "caller ID",
                 "key_bits": 32,
@@ -1785,6 +1803,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 27.474467,
                 "build_mkeys_s": 3.63974304,
                 "batch_ns": 10.981306,
@@ -1806,6 +1825,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 46.27108,
                 "build_mkeys_s": 2.16117713,
                 "batch_ns": 20.871858,
@@ -1827,6 +1847,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 27.828317,
                 "build_mkeys_s": 3.59346201,
                 "batch_ns": 12.894814,
@@ -1848,6 +1869,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.451291,
                 "build_mkeys_s": 7.43423066,
                 "batch_ns": 13.703582,
@@ -1869,6 +1891,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 79.284815,
                 "build_mkeys_s": 1.26127557,
                 "batch_ns": 40.355112,
@@ -1890,6 +1913,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 107.652672,
                 "build_mkeys_s": 0.92891331,
                 "batch_ns": 74.016,
@@ -1911,6 +1935,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 33.97002,
                 "build_mkeys_s": 2.94377219,
                 "batch_ns": 16.1321,
@@ -1932,6 +1957,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 24.549315,
                 "build_mkeys_s": 4.07343341,
                 "batch_ns": 10.45327,
@@ -1953,6 +1979,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 52.931511,
                 "build_mkeys_s": 1.88923381,
                 "batch_ns": 14.111196,
@@ -1974,6 +2001,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 75.573291,
                 "build_mkeys_s": 1.32321881,
                 "batch_ns": 53.069348,
@@ -1995,6 +2023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 44.151879,
                 "build_mkeys_s": 2.26490927,
                 "batch_ns": 26.776364,
@@ -2016,6 +2045,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 61.3036,
                 "build_mkeys_s": 1.63122557,
                 "batch_ns": 35.718,
@@ -2048,6 +2078,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.09363,
                 "build_mkeys_s": 5.85013248,
                 "batch_ns": 0.574662,
@@ -2069,6 +2100,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.326283,
                 "build_mkeys_s": 3.79848534,
                 "batch_ns": 1.3842,
@@ -2090,6 +2122,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.167605,
                 "build_mkeys_s": 6.18520801,
                 "batch_ns": 0.840436,
@@ -2111,6 +2144,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.056833,
                 "build_mkeys_s": 5.24746163,
                 "batch_ns": 1.177832,
@@ -2132,6 +2166,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 38.234074,
                 "build_mkeys_s": 2.61546808,
                 "batch_ns": 3.621482,
@@ -2153,6 +2188,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.497472,
                 "build_mkeys_s": 1.65296163,
                 "batch_ns": 9.893376,
@@ -2174,6 +2210,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.054371,
                 "build_mkeys_s": 4.53424856,
                 "batch_ns": 1.31909,
@@ -2195,6 +2232,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.622239,
                 "build_mkeys_s": 6.01603671,
                 "batch_ns": 0.621622,
@@ -2216,6 +2254,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.046256,
                 "build_mkeys_s": 4.33909959,
                 "batch_ns": 1.008278,
@@ -2237,6 +2276,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 42.058255,
                 "build_mkeys_s": 2.37765452,
                 "batch_ns": 4.817352,
@@ -2258,6 +2298,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 25.95727,
                 "build_mkeys_s": 3.85248526,
                 "batch_ns": 2.18473,
@@ -2279,6 +2320,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.8095,
                 "build_mkeys_s": 3.35463527,
                 "batch_ns": 1.7082,
@@ -2311,6 +2353,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 45.043158,
                 "build_mkeys_s": 2.22009301,
                 "batch_ns": 0.56378,
@@ -2332,6 +2375,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 71.377113,
                 "build_mkeys_s": 1.40100931,
                 "batch_ns": 1.393122,
@@ -2353,6 +2397,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 43.213538,
                 "build_mkeys_s": 2.31408963,
                 "batch_ns": 0.850194,
@@ -2374,6 +2419,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 49.977375,
                 "build_mkeys_s": 2.00090541,
                 "batch_ns": 1.178,
@@ -2395,6 +2441,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 105.526871,
                 "build_mkeys_s": 0.94762594,
                 "batch_ns": 3.721444,
@@ -2416,6 +2463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 176.692576,
                 "build_mkeys_s": 0.56595473,
                 "batch_ns": 9.842112,
@@ -2437,6 +2485,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.152005,
                 "build_mkeys_s": 1.66245498,
                 "batch_ns": 1.173426,
@@ -2458,6 +2507,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 45.499461,
                 "build_mkeys_s": 2.19782823,
                 "batch_ns": 0.649512,
@@ -2479,6 +2529,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 63.764762,
                 "build_mkeys_s": 1.5682643,
                 "batch_ns": 0.98462,
@@ -2500,6 +2551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 127.563178,
                 "build_mkeys_s": 0.78392528,
                 "batch_ns": 4.981928,
@@ -2521,6 +2573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 75.501317,
                 "build_mkeys_s": 1.32448021,
                 "batch_ns": 2.05253,
@@ -2542,6 +2595,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 94.3412,
                 "build_mkeys_s": 1.05998228,
                 "batch_ns": 1.6474,
@@ -2574,6 +2628,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.071786,
                 "build_mkeys_s": 9.92872565,
                 "batch_ns": 0.54688,
@@ -2595,6 +2650,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.879794,
                 "build_mkeys_s": 6.72052315,
                 "batch_ns": 1.376922,
@@ -2616,6 +2672,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.32924,
                 "build_mkeys_s": 10.71898676,
                 "batch_ns": 0.848276,
@@ -2637,6 +2694,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.263292,
                 "build_mkeys_s": 8.87839896,
                 "batch_ns": 1.176084,
@@ -2658,6 +2716,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.233685,
                 "build_mkeys_s": 4.70949814,
                 "batch_ns": 3.544926,
@@ -2679,6 +2738,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 30.794208,
                 "build_mkeys_s": 3.24736392,
                 "batch_ns": 9.548544,
@@ -2700,6 +2760,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.405359,
                 "build_mkeys_s": 8.06103233,
                 "batch_ns": 1.17405,
@@ -2721,6 +2782,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.412258,
                 "build_mkeys_s": 10.62444315,
                 "batch_ns": 0.574034,
@@ -2742,6 +2804,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.469776,
                 "build_mkeys_s": 7.42402843,
                 "batch_ns": 0.997004,
@@ -2763,6 +2826,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.031202,
                 "build_mkeys_s": 4.75483998,
                 "batch_ns": 4.749662,
@@ -2784,6 +2848,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.705106,
                 "build_mkeys_s": 7.29655064,
                 "batch_ns": 2.220096,
@@ -2805,6 +2870,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.6506,
                 "build_mkeys_s": 7.90476341,
                 "batch_ns": 1.5426,
@@ -2837,6 +2903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.524016,
                 "build_mkeys_s": 10.49977236,
                 "batch_ns": 1.619082,
@@ -2858,6 +2925,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.770984,
                 "build_mkeys_s": 5.96267935,
                 "batch_ns": 3.659302,
@@ -2879,6 +2947,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.098584,
                 "build_mkeys_s": 9.90237839,
                 "batch_ns": 1.712852,
@@ -2900,6 +2969,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.771209,
                 "build_mkeys_s": 8.49530409,
                 "batch_ns": 3.521418,
@@ -2921,6 +2991,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 27.859277,
                 "build_mkeys_s": 3.5894686,
                 "batch_ns": 12.508296,
@@ -2942,6 +3013,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 32.974176,
                 "build_mkeys_s": 3.03267624,
                 "batch_ns": 13.519744,
@@ -2963,6 +3035,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.471789,
                 "build_mkeys_s": 8.01809588,
                 "batch_ns": 2.524692,
@@ -2984,6 +3057,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.532146,
                 "build_mkeys_s": 10.49081707,
                 "batch_ns": 1.89181,
@@ -3005,6 +3079,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.490197,
                 "build_mkeys_s": 7.41279019,
                 "batch_ns": 3.016182,
@@ -3026,6 +3101,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 27.485658,
                 "build_mkeys_s": 3.63826109,
                 "batch_ns": 6.809308,
@@ -3047,6 +3123,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.078427,
                 "build_mkeys_s": 7.10306627,
                 "batch_ns": 3.526722,
@@ -3068,6 +3145,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.5907,
                 "build_mkeys_s": 8.62760662,
                 "batch_ns": 4.4152,
@@ -3100,6 +3178,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.045792,
                 "build_mkeys_s": 32.83218289,
                 "batch_ns": 2.6257,
@@ -3121,6 +3200,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.918474,
                 "build_mkeys_s": 20.33150933,
                 "batch_ns": 5.791344,
@@ -3142,6 +3222,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.964984,
                 "build_mkeys_s": 33.72699482,
                 "batch_ns": 3.608466,
@@ -3163,6 +3244,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.274167,
                 "build_mkeys_s": 30.54211957,
                 "batch_ns": 3.24375,
@@ -3184,6 +3266,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.319833,
                 "build_mkeys_s": 10.729806,
                 "batch_ns": 9.954704,
@@ -3205,6 +3288,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.15152,
                 "build_mkeys_s": 9.85074156,
                 "batch_ns": 12.389312,
@@ -3226,6 +3310,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.891519,
                 "build_mkeys_s": 25.69690653,
                 "batch_ns": 3.855706,
@@ -3247,6 +3332,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.834596,
                 "build_mkeys_s": 35.27839593,
                 "batch_ns": 2.26901,
@@ -3268,6 +3354,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.979074,
                 "build_mkeys_s": 25.13147531,
                 "batch_ns": 3.257248,
@@ -3289,6 +3376,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.843209,
                 "build_mkeys_s": 12.74988337,
                 "batch_ns": 10.215402,
@@ -3310,6 +3398,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.647354,
                 "build_mkeys_s": 21.51762056,
                 "batch_ns": 5.43845,
@@ -3331,6 +3420,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.707,
                 "build_mkeys_s": 21.24495432,
                 "batch_ns": 6.104,
@@ -3363,6 +3453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.181634,
                 "build_mkeys_s": 19.29893157,
                 "batch_ns": 2.584742,
@@ -3384,6 +3475,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.491408,
                 "build_mkeys_s": 10.53584463,
                 "batch_ns": 5.617866,
@@ -3405,6 +3497,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.765315,
                 "build_mkeys_s": 17.34510603,
                 "batch_ns": 3.421304,
@@ -3426,6 +3519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.822167,
                 "build_mkeys_s": 12.78418116,
                 "batch_ns": 3.119334,
@@ -3447,6 +3541,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 15.068167,
                 "build_mkeys_s": 6.63650728,
                 "batch_ns": 10.341408,
@@ -3468,6 +3563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.228544,
                 "build_mkeys_s": 4.71063866,
                 "batch_ns": 12.025216,
@@ -3489,6 +3585,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.188827,
                 "build_mkeys_s": 13.91047524,
                 "batch_ns": 3.560336,
@@ -3510,6 +3607,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.429448,
                 "build_mkeys_s": 18.4180786,
                 "batch_ns": 2.150578,
@@ -3531,6 +3629,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.82211,
                 "build_mkeys_s": 12.78427432,
                 "batch_ns": 3.096352,
@@ -3552,6 +3651,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 15.505914,
                 "build_mkeys_s": 6.44915224,
                 "batch_ns": 9.878798,
@@ -3573,6 +3673,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.563431,
                 "build_mkeys_s": 11.67756242,
                 "batch_ns": 4.393316,
@@ -3594,6 +3695,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.3,
                 "build_mkeys_s": 8.84955752,
                 "batch_ns": 4.5424,
@@ -3626,6 +3728,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.302433,
                 "build_mkeys_s": 18.85926706,
                 "batch_ns": 2.547742,
@@ -3647,6 +3750,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.821369,
                 "build_mkeys_s": 10.18187994,
                 "batch_ns": 5.543104,
@@ -3668,6 +3772,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.923368,
                 "build_mkeys_s": 16.88228724,
                 "batch_ns": 3.156978,
@@ -3689,6 +3794,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.213209,
                 "build_mkeys_s": 12.17550899,
                 "batch_ns": 3.123416,
@@ -3710,6 +3816,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.806352,
                 "build_mkeys_s": 6.75385807,
                 "batch_ns": 10.38789,
@@ -3731,6 +3838,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.838624,
                 "build_mkeys_s": 4.57904308,
                 "batch_ns": 11.8096,
@@ -3752,6 +3860,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.405241,
                 "build_mkeys_s": 13.50394943,
                 "batch_ns": 3.524652,
@@ -3773,6 +3882,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.522213,
                 "build_mkeys_s": 18.10868215,
                 "batch_ns": 2.13467,
@@ -3794,6 +3904,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.730442,
                 "build_mkeys_s": 12.93587094,
                 "batch_ns": 3.06473,
@@ -3815,6 +3926,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 15.881673,
                 "build_mkeys_s": 6.29656586,
                 "batch_ns": 9.712246,
@@ -3836,6 +3948,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.761205,
                 "build_mkeys_s": 11.41395504,
                 "batch_ns": 4.038144,
@@ -3857,6 +3970,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.8435,
                 "build_mkeys_s": 9.22211463,
                 "batch_ns": 3.5958,
@@ -3889,6 +4003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.41618,
                 "build_mkeys_s": 240.2806478,
                 "batch_ns": 2.728022,
@@ -3910,6 +4025,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.009041,
                 "build_mkeys_s": 99.10400073,
                 "batch_ns": 5.328304,
@@ -3931,6 +4047,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.803295,
                 "build_mkeys_s": 124.48726806,
                 "batch_ns": 3.26696,
@@ -3952,6 +4069,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.676512,
                 "build_mkeys_s": 147.81703798,
                 "batch_ns": 4.036156,
@@ -3973,6 +4091,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.439325,
                 "build_mkeys_s": 227.62191999,
                 "batch_ns": 2.599712,
@@ -3994,6 +4113,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.743849,
                 "build_mkeys_s": 134.43588685,
                 "batch_ns": 3.5588,
@@ -4015,6 +4135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.221176,
                 "build_mkeys_s": 45.02119598,
                 "batch_ns": 12.657336,
@@ -4036,6 +4157,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.781253,
                 "build_mkeys_s": 127.99950848,
                 "batch_ns": 6.39286,
@@ -4068,6 +4190,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.52011,
                 "build_mkeys_s": 192.26702044,
                 "batch_ns": 4.208262,
@@ -4089,6 +4212,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.121181,
                 "build_mkeys_s": 89.19166486,
                 "batch_ns": 7.894908,
@@ -4110,6 +4234,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.710203,
                 "build_mkeys_s": 140.80481215,
                 "batch_ns": 4.780688,
@@ -4131,6 +4256,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.598542,
                 "build_mkeys_s": 167.07265321,
                 "batch_ns": 4.786166,
@@ -4152,6 +4278,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.432963,
                 "build_mkeys_s": 41.10214582,
                 "batch_ns": 21.125148,
@@ -4173,6 +4300,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.511296,
                 "build_mkeys_s": 28.47951298,
                 "batch_ns": 24.812992,
@@ -4194,6 +4322,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.748382,
                 "build_mkeys_s": 133.62159966,
                 "batch_ns": 5.250058,
@@ -4215,6 +4344,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.51301,
                 "build_mkeys_s": 194.92797411,
                 "batch_ns": 3.133564,
@@ -4236,6 +4366,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.743257,
                 "build_mkeys_s": 134.54296428,
                 "batch_ns": 4.33959,
@@ -4257,6 +4388,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.140414,
                 "build_mkeys_s": 46.71993362,
                 "batch_ns": 16.580074,
@@ -4278,6 +4410,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.970347,
                 "build_mkeys_s": 103.05591711,
                 "batch_ns": 9.191778,
@@ -4299,6 +4432,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.3222,
                 "build_mkeys_s": 75.63152322,
                 "batch_ns": 13.1882,
@@ -4314,7 +4448,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             "subtitle": "P5 · 100K u32 · caller ID · hits",
             "is_perfecthash": false,
             "bpk": 67.2,
-            "notes_html": "",
+            "notes_html": "Source generation only. Compilation excluded.",
             "runs": [
               {
                 "machine_id": "amd-epyc-9575f",
@@ -4331,6 +4465,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 49.826152,
                 "build_mkeys_s": 2.00697818,
                 "batch_ns": 1.96672,
@@ -4352,6 +4487,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 113.798734,
                 "build_mkeys_s": 0.8787444,
                 "batch_ns": 4.750204,
@@ -4373,6 +4509,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 92.293579,
                 "build_mkeys_s": 1.08349899,
                 "batch_ns": 2.77789,
@@ -4394,6 +4531,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 63.071167,
                 "build_mkeys_s": 1.58551054,
                 "batch_ns": 2.271666,
@@ -4415,6 +4553,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 219.188327,
                 "build_mkeys_s": 0.45622867,
                 "batch_ns": 9.324628,
@@ -4436,6 +4575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 245.092075,
                 "build_mkeys_s": 0.40800993,
                 "batch_ns": 13.201344,
@@ -4457,6 +4597,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 76.056766,
                 "build_mkeys_s": 1.31480742,
                 "batch_ns": 2.44276,
@@ -4478,6 +4619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 54.748567,
                 "build_mkeys_s": 1.82653183,
                 "batch_ns": 1.889616,
@@ -4499,6 +4641,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 105.670542,
                 "build_mkeys_s": 0.94633753,
                 "batch_ns": 2.59488,
@@ -4520,6 +4663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 153.91217,
                 "build_mkeys_s": 0.6497212,
                 "batch_ns": 8.113584,
@@ -4541,6 +4685,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 89.517798,
                 "build_mkeys_s": 1.11709629,
                 "batch_ns": 3.88851,
@@ -4562,6 +4707,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "source_generation",
                 "build_ms": 134.412427,
                 "build_mkeys_s": 0.74397883,
                 "batch_ns": 5.3508,
@@ -4594,6 +4740,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.192202,
                 "build_mkeys_s": 45.61623427,
                 "batch_ns": 9.807726,
@@ -4615,6 +4762,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.754093,
                 "build_mkeys_s": 26.63759262,
                 "batch_ns": 17.756496,
@@ -4636,6 +4784,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.378744,
                 "build_mkeys_s": 42.03899201,
                 "batch_ns": 10.46873,
@@ -4657,6 +4806,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.822,
                 "build_mkeys_s": 10.18122582,
                 "batch_ns": 73.220666,
@@ -4678,6 +4828,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.60288,
                 "build_mkeys_s": 8.61854988,
                 "batch_ns": 55.481536,
@@ -4699,6 +4850,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.387355,
                 "build_mkeys_s": 29.52155886,
                 "batch_ns": 14.640494,
@@ -4720,6 +4872,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.369511,
                 "build_mkeys_s": 42.20280049,
                 "batch_ns": 10.86329,
@@ -4741,6 +4894,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.858838,
                 "build_mkeys_s": 17.06823094,
                 "batch_ns": 32.884164,
@@ -4762,6 +4916,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.359027,
                 "build_mkeys_s": 10.68487141,
                 "batch_ns": 40.799612,
@@ -4783,6 +4938,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.726483,
                 "build_mkeys_s": 17.46272538,
                 "batch_ns": 29.169138,
@@ -4804,6 +4960,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.1405,
                 "build_mkeys_s": 12.28425772,
                 "batch_ns": 19.6368,
@@ -4836,6 +4993,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.066522,
                 "build_mkeys_s": 32.610234,
                 "batch_ns": 2.467082,
@@ -4857,6 +5015,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.102485,
                 "build_mkeys_s": 16.38676703,
                 "batch_ns": 5.423386,
@@ -4878,6 +5037,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.077424,
                 "build_mkeys_s": 24.52528852,
                 "batch_ns": 3.225098,
@@ -4899,6 +5059,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.754875,
                 "build_mkeys_s": 21.03104708,
                 "batch_ns": 3.025666,
@@ -4920,6 +5081,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.526667,
                 "build_mkeys_s": 4.64540098,
                 "batch_ns": 11.968334,
@@ -4941,6 +5103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 18.492992,
                 "build_mkeys_s": 5.40745381,
                 "batch_ns": 14.236416,
@@ -4962,6 +5125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.244117,
                 "build_mkeys_s": 19.06898721,
                 "batch_ns": 3.635838,
@@ -4983,6 +5147,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.977746,
                 "build_mkeys_s": 25.13986564,
                 "batch_ns": 2.23673,
@@ -5004,6 +5169,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.699389,
                 "build_mkeys_s": 8.54745491,
                 "batch_ns": 3.04661,
@@ -5025,6 +5191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.159586,
                 "build_mkeys_s": 9.84292076,
                 "batch_ns": 11.220934,
@@ -5046,6 +5213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.500004,
                 "build_mkeys_s": 13.33332622,
                 "batch_ns": 4.270996,
@@ -5067,6 +5235,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.6893,
                 "build_mkeys_s": 9.35514954,
                 "batch_ns": 3.3672,
@@ -5099,6 +5268,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.382712,
                 "build_mkeys_s": 29.56207918,
                 "batch_ns": 3.03994,
@@ -5120,6 +5290,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.145896,
                 "build_mkeys_s": 13.99404637,
                 "batch_ns": 5.742744,
@@ -5141,6 +5312,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.37753,
                 "build_mkeys_s": 22.84393254,
                 "batch_ns": 3.459304,
@@ -5162,6 +5334,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.416375,
                 "build_mkeys_s": 22.64300473,
                 "batch_ns": 3.980918,
@@ -5183,6 +5356,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.418519,
                 "build_mkeys_s": 9.59829319,
                 "batch_ns": 14.057888,
@@ -5204,6 +5378,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.873664,
                 "build_mkeys_s": 7.20790124,
                 "batch_ns": 25.621888,
@@ -5225,6 +5400,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.682182,
                 "build_mkeys_s": 17.59887311,
                 "batch_ns": 3.736564,
@@ -5246,6 +5422,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.185652,
                 "build_mkeys_s": 23.8911405,
                 "batch_ns": 2.618038,
@@ -5267,6 +5444,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.836535,
                 "build_mkeys_s": 20.67595913,
                 "batch_ns": 3.49611,
@@ -5288,6 +5466,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.696617,
                 "build_mkeys_s": 7.87611377,
                 "batch_ns": 12.048108,
@@ -5309,6 +5488,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.813971,
                 "build_mkeys_s": 14.6757302,
                 "batch_ns": 5.095464,
@@ -5330,6 +5510,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.9645,
                 "build_mkeys_s": 20.14301541,
                 "batch_ns": 7.2468,
@@ -5362,6 +5543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.667504,
                 "build_mkeys_s": 17.6444516,
                 "batch_ns": 2.389162,
@@ -5383,6 +5565,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.736889,
                 "build_mkeys_s": 9.31368481,
                 "batch_ns": 4.912364,
@@ -5404,6 +5587,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.804174,
                 "build_mkeys_s": 14.69686107,
                 "batch_ns": 2.946614,
@@ -5425,6 +5609,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.467333,
                 "build_mkeys_s": 11.81009416,
                 "batch_ns": 2.797166,
@@ -5446,6 +5631,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.817463,
                 "build_mkeys_s": 4.38260818,
                 "batch_ns": 9.325,
@@ -5467,6 +5653,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.064192,
                 "build_mkeys_s": 4.33572527,
                 "batch_ns": 13.95296,
@@ -5488,6 +5675,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.032441,
                 "build_mkeys_s": 12.44951566,
                 "batch_ns": 3.495138,
@@ -5509,6 +5697,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.292086,
                 "build_mkeys_s": 15.89298048,
                 "batch_ns": 2.226778,
@@ -5530,6 +5719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.93729,
                 "build_mkeys_s": 8.37711072,
                 "batch_ns": 3.018972,
@@ -5551,6 +5741,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.028413,
                 "build_mkeys_s": 6.23892085,
                 "batch_ns": 11.152134,
@@ -5572,6 +5763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.376753,
                 "build_mkeys_s": 9.63692592,
                 "batch_ns": 4.254668,
@@ -5593,6 +5785,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.5333,
                 "build_mkeys_s": 10.48954717,
                 "batch_ns": 3.198,
@@ -5625,6 +5818,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.582958,
                 "build_mkeys_s": 171.53894449,
                 "batch_ns": 3.887668,
@@ -5646,6 +5840,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.794186,
                 "build_mkeys_s": 55.73558148,
                 "batch_ns": 11.717816,
@@ -5667,6 +5862,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.191488,
                 "build_mkeys_s": 45.63109631,
                 "batch_ns": 19.004032,
@@ -5688,6 +5884,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.7221,
                 "build_mkeys_s": 138.48497438,
                 "batch_ns": 8.2522,
@@ -5720,6 +5917,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.105625,
                 "build_mkeys_s": 47.49183734,
                 "batch_ns": 11.918,
@@ -5729,7 +5927,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             ]
           }
         ],
-        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. Unavailable counters show as n/a.",
+        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. P5 includes JIT compilation and any verifier layout. The nbperf rate covers source generation alone. Unavailable counters show as n/a.",
         "protocols": {
           "p5_hits": "Unsorted u32 members, shuffled once. Seven independent builds, full validation and warmup. Median of seven samples, each timing five traversals together. Each hit ID is stored. A dependent step uses the last answer to select the next key. Filters reduce to a sum and check 100000 disjoint negatives separately.",
           "p5_mixed50": "Same builds and order as p5_hits. Replace half of the stream with disjoint negative keys. Check every original row or UINT32_MAX. No dependent chain for misses.",
@@ -5897,6 +6095,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 8.69,
                 "system_id": "ph_compactpilot_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -5912,6 +6111,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 7.74,
                 "system_id": "ph_compactpilot_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -5927,6 +6127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 11.4,
                 "system_id": "ph_compactpilot_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -5953,6 +6154,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 17.04,
                 "system_id": "ptrhash_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -5968,6 +6170,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 15.69,
                 "system_id": "ptrhash_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -5983,6 +6186,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 22.77,
                 "system_id": "ptrhash_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6009,6 +6213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 18.94,
                 "system_id": "sux_phastr_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6024,6 +6229,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 19.2,
                 "system_id": "sux_phastr_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6039,6 +6245,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 31.99,
                 "system_id": "sux_phastr_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6065,6 +6272,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 5.75,
                 "system_id": "cmph_bmz_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6080,6 +6288,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 4.94,
                 "system_id": "cmph_bmz_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6095,6 +6304,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 6.98,
                 "system_id": "cmph_bmz_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6121,6 +6331,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 17.1,
                 "system_id": "cmph_chd_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6136,6 +6347,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 15.11,
                 "system_id": "cmph_chd_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6151,6 +6363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 20.01,
                 "system_id": "cmph_chd_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · slot · hits",
                 "output": "slot",
                 "key_bits": 32,
@@ -6184,6 +6397,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.611769,
                 "build_mkeys_s": 6.84379831,
                 "batch_ns": 9.444566,
@@ -6205,6 +6419,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 24.291981,
                 "build_mkeys_s": 4.11658481,
                 "batch_ns": 18.089516,
@@ -6226,6 +6441,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.505974,
                 "build_mkeys_s": 6.89371151,
                 "batch_ns": 10.815036,
@@ -6247,6 +6463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.633541,
                 "build_mkeys_s": 5.09332473,
                 "batch_ns": 12.491832,
@@ -6268,6 +6485,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 40.124926,
                 "build_mkeys_s": 2.49221643,
                 "batch_ns": 35.19437,
@@ -6289,6 +6507,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 56.878272,
                 "build_mkeys_s": 1.75814061,
                 "batch_ns": 66.598528,
@@ -6310,6 +6529,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.922857,
                 "build_mkeys_s": 5.5794676,
                 "batch_ns": 13.503466,
@@ -6331,6 +6551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.995334,
                 "build_mkeys_s": 7.69506963,
                 "batch_ns": 8.915872,
@@ -6352,6 +6573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 25.27223,
                 "build_mkeys_s": 3.95691239,
                 "batch_ns": 12.211622,
@@ -6373,6 +6595,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 39.149357,
                 "build_mkeys_s": 2.55432037,
                 "batch_ns": 41.034108,
@@ -6394,6 +6617,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.862344,
                 "build_mkeys_s": 4.3740047,
                 "batch_ns": 18.994896,
@@ -6415,6 +6639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 31.3299,
                 "build_mkeys_s": 3.19183911,
                 "batch_ns": 23.0408,
@@ -6447,6 +6672,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.930153,
                 "build_mkeys_s": 20.28334618,
                 "batch_ns": 60.689518,
@@ -6468,6 +6694,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.359498,
                 "build_mkeys_s": 11.96244081,
                 "batch_ns": 97.403126,
@@ -6489,6 +6716,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.9627,
                 "build_mkeys_s": 20.1503214,
                 "batch_ns": 58.652508,
@@ -6510,6 +6738,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.085,
                 "build_mkeys_s": 7.64233856,
                 "batch_ns": 122.47885,
@@ -6531,6 +6760,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.58224,
                 "build_mkeys_s": 5.10666808,
                 "batch_ns": 194.874752,
@@ -6552,6 +6782,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.758208,
                 "build_mkeys_s": 14.79682188,
                 "batch_ns": 74.204996,
@@ -6573,6 +6804,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.986548,
                 "build_mkeys_s": 20.05395316,
                 "batch_ns": 57.954946,
@@ -6594,6 +6826,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.212371,
                 "build_mkeys_s": 13.86506601,
                 "batch_ns": 84.422306,
@@ -6615,6 +6848,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.948636,
                 "build_mkeys_s": 6.68957355,
                 "batch_ns": 140.08019,
@@ -6636,6 +6870,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.377898,
                 "build_mkeys_s": 11.93616824,
                 "batch_ns": 84.477604,
@@ -6657,6 +6892,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.324,
                 "build_mkeys_s": 13.65374113,
                 "batch_ns": 78.3164,
@@ -6689,6 +6925,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.203788,
                 "build_mkeys_s": 7.04037543,
                 "batch_ns": 6.856224,
@@ -6710,6 +6947,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.288741,
                 "build_mkeys_s": 4.2939204,
                 "batch_ns": 11.88887,
@@ -6731,6 +6969,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.884442,
                 "build_mkeys_s": 7.20230601,
                 "batch_ns": 7.13761,
@@ -6752,6 +6991,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.8435,
                 "build_mkeys_s": 5.93700834,
                 "batch_ns": 3.83325,
@@ -6773,6 +7013,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.255834,
                 "build_mkeys_s": 3.41812166,
                 "batch_ns": 19.250074,
@@ -6794,6 +7035,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 42.96528,
                 "build_mkeys_s": 2.32746068,
                 "batch_ns": 22.811968,
@@ -6815,6 +7057,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 18.685113,
                 "build_mkeys_s": 5.35185417,
                 "batch_ns": 9.497494,
@@ -6836,6 +7079,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.488471,
                 "build_mkeys_s": 7.41373874,
                 "batch_ns": 6.740742,
@@ -6857,6 +7101,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.62891,
                 "build_mkeys_s": 5.09452639,
                 "batch_ns": 9.805974,
@@ -6878,6 +7123,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.513029,
                 "build_mkeys_s": 3.38833401,
                 "batch_ns": 16.511462,
@@ -6899,6 +7145,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 18.669546,
                 "build_mkeys_s": 5.35631665,
                 "batch_ns": 9.096136,
@@ -6920,6 +7167,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.7375,
                 "build_mkeys_s": 5.97460792,
                 "batch_ns": 8.0332,
@@ -6952,6 +7200,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.09363,
                 "build_mkeys_s": 5.85013248,
                 "batch_ns": 0.574662,
@@ -6973,6 +7222,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.326283,
                 "build_mkeys_s": 3.79848534,
                 "batch_ns": 1.3842,
@@ -6994,6 +7244,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.167605,
                 "build_mkeys_s": 6.18520801,
                 "batch_ns": 0.840436,
@@ -7015,6 +7266,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.056833,
                 "build_mkeys_s": 5.24746163,
                 "batch_ns": 1.177832,
@@ -7036,6 +7288,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 38.234074,
                 "build_mkeys_s": 2.61546808,
                 "batch_ns": 3.621482,
@@ -7057,6 +7310,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.497472,
                 "build_mkeys_s": 1.65296163,
                 "batch_ns": 9.893376,
@@ -7078,6 +7332,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.054371,
                 "build_mkeys_s": 4.53424856,
                 "batch_ns": 1.31909,
@@ -7099,6 +7354,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.622239,
                 "build_mkeys_s": 6.01603671,
                 "batch_ns": 0.621622,
@@ -7120,6 +7376,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.046256,
                 "build_mkeys_s": 4.33909959,
                 "batch_ns": 1.008278,
@@ -7141,6 +7398,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 42.058255,
                 "build_mkeys_s": 2.37765452,
                 "batch_ns": 4.817352,
@@ -7162,6 +7420,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 25.95727,
                 "build_mkeys_s": 3.85248526,
                 "batch_ns": 2.18473,
@@ -7183,6 +7442,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.8095,
                 "build_mkeys_s": 3.35463527,
                 "batch_ns": 1.7082,
@@ -7215,6 +7475,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 45.043158,
                 "build_mkeys_s": 2.22009301,
                 "batch_ns": 0.56378,
@@ -7236,6 +7497,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 71.377113,
                 "build_mkeys_s": 1.40100931,
                 "batch_ns": 1.393122,
@@ -7257,6 +7519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 43.213538,
                 "build_mkeys_s": 2.31408963,
                 "batch_ns": 0.850194,
@@ -7278,6 +7541,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 49.977375,
                 "build_mkeys_s": 2.00090541,
                 "batch_ns": 1.178,
@@ -7299,6 +7563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 105.526871,
                 "build_mkeys_s": 0.94762594,
                 "batch_ns": 3.721444,
@@ -7320,6 +7585,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 176.692576,
                 "build_mkeys_s": 0.56595473,
                 "batch_ns": 9.842112,
@@ -7341,6 +7607,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.152005,
                 "build_mkeys_s": 1.66245498,
                 "batch_ns": 1.173426,
@@ -7362,6 +7629,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 45.499461,
                 "build_mkeys_s": 2.19782823,
                 "batch_ns": 0.649512,
@@ -7383,6 +7651,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 63.764762,
                 "build_mkeys_s": 1.5682643,
                 "batch_ns": 0.98462,
@@ -7404,6 +7673,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 127.563178,
                 "build_mkeys_s": 0.78392528,
                 "batch_ns": 4.981928,
@@ -7425,6 +7695,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 75.501317,
                 "build_mkeys_s": 1.32448021,
                 "batch_ns": 2.05253,
@@ -7446,6 +7717,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 94.3412,
                 "build_mkeys_s": 1.05998228,
                 "batch_ns": 1.6474,
@@ -7478,6 +7750,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.071786,
                 "build_mkeys_s": 9.92872565,
                 "batch_ns": 0.54688,
@@ -7499,6 +7772,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.879794,
                 "build_mkeys_s": 6.72052315,
                 "batch_ns": 1.376922,
@@ -7520,6 +7794,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.32924,
                 "build_mkeys_s": 10.71898676,
                 "batch_ns": 0.848276,
@@ -7541,6 +7816,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.263292,
                 "build_mkeys_s": 8.87839896,
                 "batch_ns": 1.176084,
@@ -7562,6 +7838,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.233685,
                 "build_mkeys_s": 4.70949814,
                 "batch_ns": 3.544926,
@@ -7583,6 +7860,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 30.794208,
                 "build_mkeys_s": 3.24736392,
                 "batch_ns": 9.548544,
@@ -7604,6 +7882,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.405359,
                 "build_mkeys_s": 8.06103233,
                 "batch_ns": 1.17405,
@@ -7625,6 +7904,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.412258,
                 "build_mkeys_s": 10.62444315,
                 "batch_ns": 0.574034,
@@ -7646,6 +7926,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.469776,
                 "build_mkeys_s": 7.42402843,
                 "batch_ns": 0.997004,
@@ -7667,6 +7948,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 21.031202,
                 "build_mkeys_s": 4.75483998,
                 "batch_ns": 4.749662,
@@ -7688,6 +7970,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.705106,
                 "build_mkeys_s": 7.29655064,
                 "batch_ns": 2.220096,
@@ -7709,6 +7992,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.6506,
                 "build_mkeys_s": 7.90476341,
                 "batch_ns": 1.5426,
@@ -7741,6 +8025,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.328096,
                 "build_mkeys_s": 10.72030133,
                 "batch_ns": 1.353722,
@@ -7762,6 +8047,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.402504,
                 "build_mkeys_s": 6.09663012,
                 "batch_ns": 2.990062,
@@ -7783,6 +8069,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.88205,
                 "build_mkeys_s": 10.11935783,
                 "batch_ns": 1.305902,
@@ -7804,6 +8091,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.363,
                 "build_mkeys_s": 8.80049283,
                 "batch_ns": 2.8745,
@@ -7825,6 +8113,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.581722,
                 "build_mkeys_s": 3.76198352,
                 "batch_ns": 11.083926,
@@ -7846,6 +8135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 31.615168,
                 "build_mkeys_s": 3.1630387,
                 "batch_ns": 10.059136,
@@ -7867,6 +8157,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.066697,
                 "build_mkeys_s": 8.28727199,
                 "batch_ns": 2.114168,
@@ -7888,6 +8179,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.191589,
                 "build_mkeys_s": 10.87951169,
                 "batch_ns": 1.539058,
@@ -7909,6 +8201,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.152656,
                 "build_mkeys_s": 7.6030271,
                 "batch_ns": 2.506414,
@@ -7930,6 +8223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.459859,
                 "build_mkeys_s": 3.77930963,
                 "batch_ns": 4.947522,
@@ -7951,6 +8245,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.53061,
                 "build_mkeys_s": 7.39064979,
                 "batch_ns": 2.794958,
@@ -7972,6 +8267,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.1124,
                 "build_mkeys_s": 8.99895612,
                 "batch_ns": 3.6018,
@@ -8004,6 +8300,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.089562,
                 "build_mkeys_s": 24.45249638,
                 "batch_ns": 1.332582,
@@ -8025,6 +8322,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.103687,
                 "build_mkeys_s": 12.340062,
                 "batch_ns": 3.616224,
@@ -8046,6 +8344,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.851248,
                 "build_mkeys_s": 20.61325251,
                 "batch_ns": 2.19314,
@@ -8067,6 +8366,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.927333,
                 "build_mkeys_s": 20.29495469,
                 "batch_ns": 1.404834,
@@ -8088,6 +8388,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 15.730925,
                 "build_mkeys_s": 6.35690527,
                 "batch_ns": 10.236556,
@@ -8109,6 +8410,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.0096,
                 "build_mkeys_s": 6.24625225,
                 "batch_ns": 5.70656,
@@ -8130,6 +8432,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.011728,
                 "build_mkeys_s": 16.63415244,
                 "batch_ns": 1.872046,
@@ -8151,6 +8454,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.394918,
                 "build_mkeys_s": 22.75355308,
                 "batch_ns": 1.32966,
@@ -8172,6 +8476,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.060742,
                 "build_mkeys_s": 16.49962991,
                 "batch_ns": 1.945386,
@@ -8193,6 +8498,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.386552,
                 "build_mkeys_s": 7.47018351,
                 "batch_ns": 3.593046,
@@ -8214,6 +8520,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.251837,
                 "build_mkeys_s": 13.78960945,
                 "batch_ns": 2.212962,
@@ -8235,6 +8542,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.634,
                 "build_mkeys_s": 17.74937877,
                 "batch_ns": 1.8846,
@@ -8267,6 +8575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.019331,
                 "build_mkeys_s": 33.11991961,
                 "batch_ns": 2.366922,
@@ -8288,6 +8597,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.325056,
                 "build_mkeys_s": 15.8101367,
                 "batch_ns": 4.370222,
@@ -8309,6 +8619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.796749,
                 "build_mkeys_s": 26.3383226,
                 "batch_ns": 2.592746,
@@ -8330,6 +8641,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.952417,
                 "build_mkeys_s": 25.30097406,
                 "batch_ns": 3.48175,
@@ -8351,6 +8663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.968018,
                 "build_mkeys_s": 11.15073587,
                 "batch_ns": 11.304704,
@@ -8372,6 +8685,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.737952,
                 "build_mkeys_s": 8.51937374,
                 "batch_ns": 13.610432,
@@ -8393,6 +8707,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.188952,
                 "build_mkeys_s": 19.27171421,
                 "batch_ns": 3.113938,
@@ -8414,6 +8729,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.831064,
                 "build_mkeys_s": 26.10240915,
                 "batch_ns": 2.166254,
@@ -8435,6 +8751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.38036,
                 "build_mkeys_s": 22.82917386,
                 "batch_ns": 2.887472,
@@ -8456,6 +8773,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.982385,
                 "build_mkeys_s": 9.10549029,
                 "batch_ns": 6.911622,
@@ -8477,6 +8795,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.386273,
                 "build_mkeys_s": 15.65858522,
                 "batch_ns": 3.69124,
@@ -8498,6 +8817,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.2292,
                 "build_mkeys_s": 23.64513383,
                 "batch_ns": 4.4948,
@@ -8530,6 +8850,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.382712,
                 "build_mkeys_s": 29.56207918,
                 "batch_ns": 3.03994,
@@ -8551,6 +8872,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.145896,
                 "build_mkeys_s": 13.99404637,
                 "batch_ns": 5.742744,
@@ -8572,6 +8894,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.37753,
                 "build_mkeys_s": 22.84393254,
                 "batch_ns": 3.459304,
@@ -8593,6 +8916,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.416375,
                 "build_mkeys_s": 22.64300473,
                 "batch_ns": 3.980918,
@@ -8614,6 +8938,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.418519,
                 "build_mkeys_s": 9.59829319,
                 "batch_ns": 14.057888,
@@ -8635,6 +8960,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.873664,
                 "build_mkeys_s": 7.20790124,
                 "batch_ns": 25.621888,
@@ -8656,6 +8982,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.682182,
                 "build_mkeys_s": 17.59887311,
                 "batch_ns": 3.736564,
@@ -8677,6 +9004,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.185652,
                 "build_mkeys_s": 23.8911405,
                 "batch_ns": 2.618038,
@@ -8698,6 +9026,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.836535,
                 "build_mkeys_s": 20.67595913,
                 "batch_ns": 3.49611,
@@ -8719,6 +9048,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.696617,
                 "build_mkeys_s": 7.87611377,
                 "batch_ns": 12.048108,
@@ -8740,6 +9070,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.813971,
                 "build_mkeys_s": 14.6757302,
                 "batch_ns": 5.095464,
@@ -8761,6 +9092,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.9645,
                 "build_mkeys_s": 20.14301541,
                 "batch_ns": 7.2468,
@@ -8793,6 +9125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.949916,
                 "build_mkeys_s": 14.38866311,
                 "batch_ns": 88.3245,
@@ -8802,7 +9135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             ]
           }
         ],
-        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. Unavailable counters show as n/a.",
+        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. P5 includes JIT compilation and any verifier layout. The nbperf rate covers source generation alone. Unavailable counters show as n/a.",
         "protocols": {
           "p5_hits": "Unsorted u32 members, shuffled once. Seven independent builds, full validation and warmup. Median of seven samples, each timing five traversals together. Each hit ID is stored. A dependent step uses the last answer to select the next key. Filters reduce to a sum and check 100000 disjoint negatives separately.",
           "p5_mixed50": "Same builds and order as p5_hits. Replace half of the stream with disjoint negative keys. Check every original row or UINT32_MAX. No dependent chain for misses.",
@@ -8970,6 +9303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 9.03,
                 "system_id": "ph_chm01_exact_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -8985,6 +9319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 7.33,
                 "system_id": "ph_chm01_exact_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9000,6 +9335,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 11.22,
                 "system_id": "ph_chm01_exact_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9026,6 +9362,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 137.79,
                 "system_id": "absl_flat_hash_map_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9041,6 +9378,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 162.25,
                 "system_id": "absl_flat_hash_map_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9056,6 +9394,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 200.42,
                 "system_id": "absl_flat_hash_map_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9082,6 +9421,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 124.85,
                 "system_id": "ankerl_unordered_dense_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9097,6 +9437,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 137.48,
                 "system_id": "ankerl_unordered_dense_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9112,6 +9453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 146.09,
                 "system_id": "ankerl_unordered_dense_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · checked row · hits",
                 "output": "checked row",
                 "key_bits": 32,
@@ -9145,6 +9487,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.09911,
                 "build_mkeys_s": 5.8482576,
                 "batch_ns": 3.844382,
@@ -9166,6 +9509,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.341703,
                 "build_mkeys_s": 3.79626177,
                 "batch_ns": 6.368286,
@@ -9187,6 +9531,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.184005,
                 "build_mkeys_s": 6.17894026,
                 "batch_ns": 3.89339,
@@ -9208,6 +9553,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.063916,
                 "build_mkeys_s": 5.24551199,
                 "batch_ns": 4.377668,
@@ -9229,6 +9575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 38.270518,
                 "build_mkeys_s": 2.61297744,
                 "batch_ns": 12.243666,
@@ -9250,6 +9597,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.551872,
                 "build_mkeys_s": 1.65147661,
                 "batch_ns": 20.383424,
@@ -9271,6 +9619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.063814,
                 "build_mkeys_s": 4.53230797,
                 "batch_ns": 5.244214,
@@ -9292,6 +9641,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.641097,
                 "build_mkeys_s": 6.00921922,
                 "batch_ns": 3.631288,
@@ -9313,6 +9663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.075933,
                 "build_mkeys_s": 4.33351926,
                 "batch_ns": 5.527148,
@@ -9334,6 +9685,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 42.109645,
                 "build_mkeys_s": 2.37475286,
                 "batch_ns": 11.994222,
@@ -9355,6 +9707,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 25.976646,
                 "build_mkeys_s": 3.84961169,
                 "batch_ns": 8.390656,
@@ -9376,6 +9729,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.8357,
                 "build_mkeys_s": 3.35168942,
                 "batch_ns": 5.5464,
@@ -9408,6 +9762,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.09911,
                 "build_mkeys_s": 5.8482576,
                 "batch_ns": 1.896382,
@@ -9429,6 +9784,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.341703,
                 "build_mkeys_s": 3.79626177,
                 "batch_ns": 3.732984,
@@ -9450,6 +9806,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.184005,
                 "build_mkeys_s": 6.17894026,
                 "batch_ns": 2.331822,
@@ -9471,6 +9828,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.063916,
                 "build_mkeys_s": 5.24551199,
                 "batch_ns": 2.595668,
@@ -9492,6 +9850,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 38.270518,
                 "build_mkeys_s": 2.61297744,
                 "batch_ns": 9.88311,
@@ -9513,6 +9872,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.551872,
                 "build_mkeys_s": 1.65147661,
                 "batch_ns": 17.4688,
@@ -9534,6 +9894,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.063814,
                 "build_mkeys_s": 4.53230797,
                 "batch_ns": 3.463216,
@@ -9555,6 +9916,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.641097,
                 "build_mkeys_s": 6.00921922,
                 "batch_ns": 1.962518,
@@ -9576,6 +9938,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.075933,
                 "build_mkeys_s": 4.33351926,
                 "batch_ns": 2.827872,
@@ -9597,6 +9960,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 42.109645,
                 "build_mkeys_s": 2.37475286,
                 "batch_ns": 9.099068,
@@ -9618,6 +9982,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 25.976646,
                 "build_mkeys_s": 3.84961169,
                 "batch_ns": 6.418564,
@@ -9639,6 +10004,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.8357,
                 "build_mkeys_s": 3.35168942,
                 "batch_ns": 4.0752,
@@ -9671,6 +10037,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.588856,
                 "build_mkeys_s": 10.42877273,
                 "batch_ns": 2.538102,
@@ -9692,6 +10059,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.919264,
                 "build_mkeys_s": 5.91042258,
                 "batch_ns": 4.811984,
@@ -9713,6 +10081,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.191226,
                 "build_mkeys_s": 9.81236212,
                 "batch_ns": 2.966654,
@@ -9734,6 +10103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.87775,
                 "build_mkeys_s": 8.41910294,
                 "batch_ns": 4.689832,
@@ -9755,6 +10125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 28.061499,
                 "build_mkeys_s": 3.5636015,
                 "batch_ns": 17.140408,
@@ -9776,6 +10147,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 33.368096,
                 "build_mkeys_s": 2.99687462,
                 "batch_ns": 21.541568,
@@ -9797,6 +10169,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.656203,
                 "build_mkeys_s": 7.90126391,
                 "batch_ns": 4.49048,
@@ -9818,6 +10191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.700244,
                 "build_mkeys_s": 10.30901903,
                 "batch_ns": 2.97489,
@@ -9839,6 +10213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.610233,
                 "build_mkeys_s": 7.34741279,
                 "batch_ns": 4.251384,
@@ -9860,6 +10235,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 28.038802,
                 "build_mkeys_s": 3.56648619,
                 "batch_ns": 11.320586,
@@ -9881,6 +10257,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.298126,
                 "build_mkeys_s": 6.99392354,
                 "batch_ns": 6.937358,
@@ -9902,6 +10279,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.6939,
                 "build_mkeys_s": 8.551467,
                 "batch_ns": 6.2038,
@@ -9934,6 +10312,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.588856,
                 "build_mkeys_s": 10.42877273,
                 "batch_ns": 2.536942,
@@ -9955,6 +10334,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.919264,
                 "build_mkeys_s": 5.91042258,
                 "batch_ns": 4.806164,
@@ -9976,6 +10356,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.191226,
                 "build_mkeys_s": 9.81236212,
                 "batch_ns": 2.930654,
@@ -9997,6 +10378,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.87775,
                 "build_mkeys_s": 8.41910294,
                 "batch_ns": 4.6985,
@@ -10018,6 +10400,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 28.061499,
                 "build_mkeys_s": 3.5636015,
                 "batch_ns": 17.158148,
@@ -10039,6 +10422,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 33.368096,
                 "build_mkeys_s": 2.99687462,
                 "batch_ns": 21.66976,
@@ -10060,6 +10444,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.656203,
                 "build_mkeys_s": 7.90126391,
                 "batch_ns": 4.609238,
@@ -10081,6 +10466,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.700244,
                 "build_mkeys_s": 10.30901903,
                 "batch_ns": 2.932618,
@@ -10102,6 +10488,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.610233,
                 "build_mkeys_s": 7.34741279,
                 "batch_ns": 4.293624,
@@ -10123,6 +10510,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 28.038802,
                 "build_mkeys_s": 3.56648619,
                 "batch_ns": 11.36315,
@@ -10144,6 +10532,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.298126,
                 "build_mkeys_s": 6.99392354,
                 "batch_ns": 7.223418,
@@ -10165,6 +10554,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.6939,
                 "build_mkeys_s": 8.551467,
                 "batch_ns": 6.2582,
@@ -10197,6 +10587,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.308533,
                 "build_mkeys_s": 23.20975608,
                 "batch_ns": 5.333744,
@@ -10218,6 +10609,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.567567,
                 "build_mkeys_s": 11.67192506,
                 "batch_ns": 10.46423,
@@ -10239,6 +10631,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.386449,
                 "build_mkeys_s": 18.56510662,
                 "batch_ns": 5.615022,
@@ -10260,6 +10653,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.224833,
                 "build_mkeys_s": 19.13936771,
                 "batch_ns": 5.761084,
@@ -10281,6 +10675,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.88,
                 "build_mkeys_s": 5.92417062,
                 "batch_ns": 18.233666,
@@ -10302,6 +10697,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.293024,
                 "build_mkeys_s": 5.78267861,
                 "batch_ns": 21.00704,
@@ -10323,6 +10719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.35773,
                 "build_mkeys_s": 15.72888437,
                 "batch_ns": 7.36418,
@@ -10344,6 +10741,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.725291,
                 "build_mkeys_s": 21.16271781,
                 "batch_ns": 5.48134,
@@ -10365,6 +10763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.484879,
                 "build_mkeys_s": 15.42048818,
                 "batch_ns": 7.879442,
@@ -10386,6 +10785,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.781892,
                 "build_mkeys_s": 6.76503387,
                 "batch_ns": 13.224514,
@@ -10407,6 +10807,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.680622,
                 "build_mkeys_s": 13.01977887,
                 "batch_ns": 7.294374,
@@ -10428,6 +10829,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.9967,
                 "build_mkeys_s": 16.67583838,
                 "batch_ns": 7.0836,
@@ -10460,6 +10862,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.308533,
                 "build_mkeys_s": 23.20975608,
                 "batch_ns": 1.947302,
@@ -10481,6 +10884,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.567567,
                 "build_mkeys_s": 11.67192506,
                 "batch_ns": 5.667326,
@@ -10502,6 +10906,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.386449,
                 "build_mkeys_s": 18.56510662,
                 "batch_ns": 2.841452,
@@ -10523,6 +10928,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.224833,
                 "build_mkeys_s": 19.13936771,
                 "batch_ns": 2.712916,
@@ -10544,6 +10950,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.88,
                 "build_mkeys_s": 5.92417062,
                 "batch_ns": 14.99989,
@@ -10565,6 +10972,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.293024,
                 "build_mkeys_s": 5.78267861,
                 "batch_ns": 14.276096,
@@ -10586,6 +10994,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.35773,
                 "build_mkeys_s": 15.72888437,
                 "batch_ns": 3.421164,
@@ -10607,6 +11016,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.725291,
                 "build_mkeys_s": 21.16271781,
                 "batch_ns": 2.135438,
@@ -10628,6 +11038,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.484879,
                 "build_mkeys_s": 15.42048818,
                 "batch_ns": 3.103876,
@@ -10649,6 +11060,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.781892,
                 "build_mkeys_s": 6.76503387,
                 "batch_ns": 8.035344,
@@ -10670,6 +11082,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.680622,
                 "build_mkeys_s": 13.01977887,
                 "batch_ns": 4.427552,
@@ -10691,6 +11104,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.9967,
                 "build_mkeys_s": 16.67583838,
                 "batch_ns": 4.7716,
@@ -10723,6 +11137,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.41618,
                 "build_mkeys_s": 240.2806478,
                 "batch_ns": 7.978244,
@@ -10744,6 +11159,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.009041,
                 "build_mkeys_s": 99.10400073,
                 "batch_ns": 13.35719,
@@ -10765,6 +11181,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.803295,
                 "build_mkeys_s": 124.48726806,
                 "batch_ns": 8.064648,
@@ -10786,6 +11203,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.676512,
                 "build_mkeys_s": 147.81703798,
                 "batch_ns": 10.4419,
@@ -10807,6 +11225,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.439325,
                 "build_mkeys_s": 227.62191999,
                 "batch_ns": 7.786598,
@@ -10828,6 +11247,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.743849,
                 "build_mkeys_s": 134.43588685,
                 "batch_ns": 10.939118,
@@ -10849,6 +11269,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.221176,
                 "build_mkeys_s": 45.02119598,
                 "batch_ns": 18.804826,
@@ -10870,6 +11291,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.781253,
                 "build_mkeys_s": 127.99950848,
                 "batch_ns": 10.43139,
@@ -10902,6 +11324,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.41618,
                 "build_mkeys_s": 240.2806478,
                 "batch_ns": 2.728022,
@@ -10923,6 +11346,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.009041,
                 "build_mkeys_s": 99.10400073,
                 "batch_ns": 5.328304,
@@ -10944,6 +11368,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.803295,
                 "build_mkeys_s": 124.48726806,
                 "batch_ns": 3.26696,
@@ -10965,6 +11390,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.676512,
                 "build_mkeys_s": 147.81703798,
                 "batch_ns": 4.036156,
@@ -10986,6 +11412,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.439325,
                 "build_mkeys_s": 227.62191999,
                 "batch_ns": 2.599712,
@@ -11007,6 +11434,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.743849,
                 "build_mkeys_s": 134.43588685,
                 "batch_ns": 3.5588,
@@ -11028,6 +11456,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.221176,
                 "build_mkeys_s": 45.02119598,
                 "batch_ns": 12.657336,
@@ -11049,6 +11478,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.781253,
                 "build_mkeys_s": 127.99950848,
                 "batch_ns": 6.39286,
@@ -11081,6 +11511,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.52011,
                 "build_mkeys_s": 192.26702044,
                 "batch_ns": 7.785464,
@@ -11102,6 +11533,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.121181,
                 "build_mkeys_s": 89.19166486,
                 "batch_ns": 13.669032,
@@ -11123,6 +11555,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.710203,
                 "build_mkeys_s": 140.80481215,
                 "batch_ns": 8.22579,
@@ -11144,6 +11577,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.598542,
                 "build_mkeys_s": 167.07265321,
                 "batch_ns": 10.662334,
@@ -11165,6 +11599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.432963,
                 "build_mkeys_s": 41.10214582,
                 "batch_ns": 24.130334,
@@ -11186,6 +11621,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.511296,
                 "build_mkeys_s": 28.47951298,
                 "batch_ns": 31.377216,
@@ -11207,6 +11643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.748382,
                 "build_mkeys_s": 133.62159966,
                 "batch_ns": 10.576272,
@@ -11228,6 +11665,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.51301,
                 "build_mkeys_s": 194.92797411,
                 "batch_ns": 7.814628,
@@ -11249,6 +11687,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.743257,
                 "build_mkeys_s": 134.54296428,
                 "batch_ns": 11.58192,
@@ -11270,6 +11709,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.140414,
                 "build_mkeys_s": 46.71993362,
                 "batch_ns": 21.367496,
@@ -11291,6 +11731,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.970347,
                 "build_mkeys_s": 103.05591711,
                 "batch_ns": 12.90902,
@@ -11312,6 +11753,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.3222,
                 "build_mkeys_s": 75.63152322,
                 "batch_ns": 14.3714,
@@ -11344,6 +11786,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.52011,
                 "build_mkeys_s": 192.26702044,
                 "batch_ns": 4.208262,
@@ -11365,6 +11808,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.121181,
                 "build_mkeys_s": 89.19166486,
                 "batch_ns": 7.894908,
@@ -11386,6 +11830,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.710203,
                 "build_mkeys_s": 140.80481215,
                 "batch_ns": 4.780688,
@@ -11407,6 +11852,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.598542,
                 "build_mkeys_s": 167.07265321,
                 "batch_ns": 4.786166,
@@ -11428,6 +11874,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.432963,
                 "build_mkeys_s": 41.10214582,
                 "batch_ns": 21.125148,
@@ -11449,6 +11896,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.511296,
                 "build_mkeys_s": 28.47951298,
                 "batch_ns": 24.812992,
@@ -11470,6 +11918,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.748382,
                 "build_mkeys_s": 133.62159966,
                 "batch_ns": 5.250058,
@@ -11491,6 +11940,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.51301,
                 "build_mkeys_s": 194.92797411,
                 "batch_ns": 3.133564,
@@ -11512,6 +11962,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.743257,
                 "build_mkeys_s": 134.54296428,
                 "batch_ns": 4.33959,
@@ -11533,6 +11984,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.140414,
                 "build_mkeys_s": 46.71993362,
                 "batch_ns": 16.580074,
@@ -11554,6 +12006,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.970347,
                 "build_mkeys_s": 103.05591711,
                 "batch_ns": 9.191778,
@@ -11575,6 +12028,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.3222,
                 "build_mkeys_s": 75.63152322,
                 "batch_ns": 13.1882,
@@ -11607,6 +12061,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.192202,
                 "build_mkeys_s": 45.61623427,
                 "batch_ns": 17.16057,
@@ -11628,6 +12083,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.754093,
                 "build_mkeys_s": 26.63759262,
                 "batch_ns": 28.500044,
@@ -11649,6 +12105,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.378744,
                 "build_mkeys_s": 42.03899201,
                 "batch_ns": 16.658364,
@@ -11670,6 +12127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.822,
                 "build_mkeys_s": 10.18122582,
                 "batch_ns": 76.289816,
@@ -11691,6 +12149,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.60288,
                 "build_mkeys_s": 8.61854988,
                 "batch_ns": 84.13472,
@@ -11712,6 +12171,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.387355,
                 "build_mkeys_s": 29.52155886,
                 "batch_ns": 23.197754,
@@ -11733,6 +12193,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.369511,
                 "build_mkeys_s": 42.20280049,
                 "batch_ns": 18.232138,
@@ -11754,6 +12215,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.858838,
                 "build_mkeys_s": 17.06823094,
                 "batch_ns": 49.459854,
@@ -11775,6 +12237,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.359027,
                 "build_mkeys_s": 10.68487141,
                 "batch_ns": 68.084692,
@@ -11796,6 +12259,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.726483,
                 "build_mkeys_s": 17.46272538,
                 "batch_ns": 42.087034,
@@ -11817,6 +12281,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.1405,
                 "build_mkeys_s": 12.28425772,
                 "batch_ns": 31.883,
@@ -11849,6 +12314,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.192202,
                 "build_mkeys_s": 45.61623427,
                 "batch_ns": 9.807726,
@@ -11870,6 +12336,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.754093,
                 "build_mkeys_s": 26.63759262,
                 "batch_ns": 17.756496,
@@ -11891,6 +12358,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.378744,
                 "build_mkeys_s": 42.03899201,
                 "batch_ns": 10.46873,
@@ -11912,6 +12380,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.822,
                 "build_mkeys_s": 10.18122582,
                 "batch_ns": 73.220666,
@@ -11933,6 +12402,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.60288,
                 "build_mkeys_s": 8.61854988,
                 "batch_ns": 55.481536,
@@ -11954,6 +12424,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.387355,
                 "build_mkeys_s": 29.52155886,
                 "batch_ns": 14.640494,
@@ -11975,6 +12446,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.369511,
                 "build_mkeys_s": 42.20280049,
                 "batch_ns": 10.86329,
@@ -11996,6 +12468,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.858838,
                 "build_mkeys_s": 17.06823094,
                 "batch_ns": 32.884164,
@@ -12017,6 +12490,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.359027,
                 "build_mkeys_s": 10.68487141,
                 "batch_ns": 40.799612,
@@ -12038,6 +12512,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 5.726483,
                 "build_mkeys_s": 17.46272538,
                 "batch_ns": 29.169138,
@@ -12059,6 +12534,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 8.1405,
                 "build_mkeys_s": 12.28425772,
                 "batch_ns": 19.6368,
@@ -12091,6 +12567,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 18.026262,
                 "build_mkeys_s": 5.54746181,
                 "batch_ns": 5.30114,
@@ -12114,6 +12591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 67.078223,
                 "build_mkeys_s": 1.4907968,
                 "batch_ns": 8.697914,
@@ -12137,6 +12615,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 19.899859,
                 "build_mkeys_s": 5.02516123,
                 "batch_ns": 5.145494,
@@ -12160,6 +12639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 25.886125,
                 "build_mkeys_s": 3.86307336,
                 "batch_ns": 7.179083,
@@ -12183,6 +12663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 40.722231,
                 "build_mkeys_s": 2.45566114,
                 "batch_ns": 18.826022,
@@ -12206,6 +12687,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 34.842446,
                 "build_mkeys_s": 2.87006257,
                 "batch_ns": 24.232606,
@@ -12229,6 +12711,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 14.595528,
                 "build_mkeys_s": 6.85141367,
                 "batch_ns": 6.668118,
@@ -12252,6 +12735,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 10.603852,
                 "build_mkeys_s": 9.43053524,
                 "batch_ns": 4.826393,
@@ -12275,6 +12759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 32.461761,
                 "build_mkeys_s": 3.0805476,
                 "batch_ns": 7.568723,
@@ -12298,6 +12783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 30.654939,
                 "build_mkeys_s": 3.26211708,
                 "batch_ns": 13.890928,
@@ -12321,6 +12807,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 16.847837,
                 "build_mkeys_s": 5.93548003,
                 "batch_ns": 8.505936,
@@ -12344,6 +12831,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 18.160355,
                 "build_mkeys_s": 5.50650029,
                 "batch_ns": 8.353971,
@@ -12378,6 +12866,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 18.026262,
                 "build_mkeys_s": 5.54746181,
                 "batch_ns": 2.422864,
@@ -12401,6 +12890,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 67.078223,
                 "build_mkeys_s": 1.4907968,
                 "batch_ns": 4.914774,
@@ -12424,6 +12914,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 19.899859,
                 "build_mkeys_s": 5.02516123,
                 "batch_ns": 3.006206,
@@ -12447,6 +12938,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 25.886125,
                 "build_mkeys_s": 3.86307336,
                 "batch_ns": 4.719666,
@@ -12470,6 +12962,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 40.722231,
                 "build_mkeys_s": 2.45566114,
                 "batch_ns": 16.900445,
@@ -12493,6 +12986,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 34.842446,
                 "build_mkeys_s": 2.87006257,
                 "batch_ns": 20.051162,
@@ -12516,6 +13010,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 14.595528,
                 "build_mkeys_s": 6.85141367,
                 "batch_ns": 4.274813,
@@ -12539,6 +13034,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 10.603852,
                 "build_mkeys_s": 9.43053524,
                 "batch_ns": 2.87046,
@@ -12562,6 +13058,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 32.461761,
                 "build_mkeys_s": 3.0805476,
                 "batch_ns": 4.078252,
@@ -12585,6 +13082,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 30.654939,
                 "build_mkeys_s": 3.26211708,
                 "batch_ns": 11.546845,
@@ -12608,6 +13106,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 16.847837,
                 "build_mkeys_s": 5.93548003,
                 "batch_ns": 7.515701,
@@ -12631,6 +13130,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 18.160355,
                 "build_mkeys_s": 5.50650029,
                 "batch_ns": 7.249662,
@@ -12665,6 +13165,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 10.991992,
                 "build_mkeys_s": 9.09753209,
                 "batch_ns": 5.028649,
@@ -12688,6 +13189,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 54.634742,
                 "build_mkeys_s": 1.83033719,
                 "batch_ns": 8.566411,
@@ -12711,6 +13213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 8.220711,
                 "build_mkeys_s": 12.16439795,
                 "batch_ns": 5.241666,
@@ -12734,6 +13237,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 3.298167,
                 "build_mkeys_s": 30.31987161,
                 "batch_ns": 5.474542,
@@ -12757,6 +13261,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 8.212899,
                 "build_mkeys_s": 12.17596856,
                 "batch_ns": 15.090258,
@@ -12780,6 +13285,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 13.341478,
                 "build_mkeys_s": 7.49542142,
                 "batch_ns": 30.142426,
@@ -12803,6 +13309,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 4.737928,
                 "build_mkeys_s": 21.10627262,
                 "batch_ns": 5.949888,
@@ -12826,6 +13333,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 4.383287,
                 "build_mkeys_s": 22.81392936,
                 "batch_ns": 3.959888,
@@ -12849,6 +13357,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 22.80375,
                 "build_mkeys_s": 4.38524366,
                 "batch_ns": 7.466504,
@@ -12872,6 +13381,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 11.32504,
                 "build_mkeys_s": 8.82999089,
                 "batch_ns": 13.736171,
@@ -12895,6 +13405,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 7.942769,
                 "build_mkeys_s": 12.59006777,
                 "batch_ns": 9.518668,
@@ -12918,6 +13429,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 11.702199,
                 "build_mkeys_s": 8.54540245,
                 "batch_ns": 6.99166,
@@ -12952,6 +13464,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 10.991992,
                 "build_mkeys_s": 9.09753209,
                 "batch_ns": 4.008403,
@@ -12975,6 +13488,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 54.634742,
                 "build_mkeys_s": 1.83033719,
                 "batch_ns": 6.85978,
@@ -12998,6 +13512,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 8.220711,
                 "build_mkeys_s": 12.16439795,
                 "batch_ns": 4.08022,
@@ -13021,6 +13536,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 3.298167,
                 "build_mkeys_s": 30.31987161,
                 "batch_ns": 4.554542,
@@ -13044,6 +13560,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 8.212899,
                 "build_mkeys_s": 12.17596856,
                 "batch_ns": 15.058351,
@@ -13067,6 +13584,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 13.341478,
                 "build_mkeys_s": 7.49542142,
                 "batch_ns": 24.15606,
@@ -13090,6 +13608,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 4.737928,
                 "build_mkeys_s": 21.10627262,
                 "batch_ns": 5.440862,
@@ -13113,6 +13632,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 4.383287,
                 "build_mkeys_s": 22.81392936,
                 "batch_ns": 3.806856,
@@ -13136,6 +13656,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 22.80375,
                 "build_mkeys_s": 4.38524366,
                 "batch_ns": 6.604002,
@@ -13159,6 +13680,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 11.32504,
                 "build_mkeys_s": 8.82999089,
                 "batch_ns": 12.178455,
@@ -13182,6 +13704,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 7.942769,
                 "build_mkeys_s": 12.59006777,
                 "batch_ns": 9.92421,
@@ -13205,6 +13728,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 11.702199,
                 "build_mkeys_s": 8.54540245,
                 "batch_ns": 6.363054,
@@ -13239,6 +13763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 4.446835,
                 "build_mkeys_s": 22.48790432,
                 "batch_ns": 4.942437,
@@ -13262,6 +13787,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 9.246841,
                 "build_mkeys_s": 10.81450411,
                 "batch_ns": 8.797525,
@@ -13285,6 +13811,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 6.736829,
                 "build_mkeys_s": 14.84377888,
                 "batch_ns": 5.485471,
@@ -13308,6 +13835,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 16.643333,
                 "build_mkeys_s": 6.0084119,
                 "batch_ns": 5.92725,
@@ -13331,6 +13859,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 16.652556,
                 "build_mkeys_s": 6.00508414,
                 "batch_ns": 18.060261,
@@ -13354,6 +13883,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 18.283683,
                 "build_mkeys_s": 5.46935757,
                 "batch_ns": 20.997017,
@@ -13377,6 +13907,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 6.013911,
                 "build_mkeys_s": 16.62811438,
                 "batch_ns": 5.765398,
@@ -13400,6 +13931,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 4.743088,
                 "build_mkeys_s": 21.08331113,
                 "batch_ns": 4.48949,
@@ -13423,6 +13955,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 6.817992,
                 "build_mkeys_s": 14.667075,
                 "batch_ns": 6.932885,
@@ -13446,6 +13979,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 14.290456,
                 "build_mkeys_s": 6.99767733,
                 "batch_ns": 12.301004,
@@ -13469,6 +14003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 8.287162,
                 "build_mkeys_s": 12.06685715,
                 "batch_ns": 6.311238,
@@ -13492,6 +14027,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 17.114145,
                 "build_mkeys_s": 5.84311983,
                 "batch_ns": 6.475255,
@@ -13526,6 +14062,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 14.443072,
                 "build_mkeys_s": 6.92373478,
                 "batch_ns": 9.678044,
@@ -13549,6 +14086,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 24.254926,
                 "build_mkeys_s": 4.12287384,
                 "batch_ns": 16.08117,
@@ -13572,6 +14110,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 15.174186,
                 "build_mkeys_s": 6.59013933,
                 "batch_ns": 9.723584,
@@ -13595,6 +14134,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 26.695833,
                 "build_mkeys_s": 3.74590297,
                 "batch_ns": 12.3955,
@@ -13618,6 +14158,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 28.733885,
                 "build_mkeys_s": 3.4802116,
                 "batch_ns": 24.566305,
@@ -13641,6 +14182,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 42.291706,
                 "build_mkeys_s": 2.36452982,
                 "batch_ns": 32.133881,
@@ -13664,6 +14206,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 17.132043,
                 "build_mkeys_s": 5.83701547,
                 "batch_ns": 11.325533,
@@ -13687,6 +14230,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 13.127763,
                 "build_mkeys_s": 7.61744404,
                 "batch_ns": 8.959584,
@@ -13710,6 +14254,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 20.494406,
                 "build_mkeys_s": 4.87938026,
                 "batch_ns": 13.677655,
@@ -13733,6 +14278,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 30.335419,
                 "build_mkeys_s": 3.29647664,
                 "batch_ns": 22.631021,
@@ -13756,6 +14302,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 20.892855,
                 "build_mkeys_s": 4.78632528,
                 "batch_ns": 14.488858,
@@ -13779,6 +14326,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 16.57634,
                 "build_mkeys_s": 6.03269479,
                 "batch_ns": 10.65589,
@@ -13813,6 +14361,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 0.570463,
                 "build_mkeys_s": 175.29620677,
                 "batch_ns": 8.073306,
@@ -13836,6 +14385,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 1.391868,
                 "build_mkeys_s": 71.84589343,
                 "batch_ns": 13.544696,
@@ -13859,6 +14409,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 1.115105,
                 "build_mkeys_s": 89.67765367,
                 "batch_ns": 8.193751,
@@ -13882,6 +14433,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 0.840263,
                 "build_mkeys_s": 119.01035747,
                 "batch_ns": 9.558244,
@@ -13905,6 +14457,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 0.647883,
                 "build_mkeys_s": 154.3488562,
                 "batch_ns": 7.442608,
@@ -13928,6 +14481,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 0.998168,
                 "build_mkeys_s": 100.18353624,
                 "batch_ns": 11.476839,
@@ -13951,6 +14505,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 3.458567,
                 "build_mkeys_s": 28.91370906,
                 "batch_ns": 19.528578,
@@ -13974,6 +14529,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 1.388363,
                 "build_mkeys_s": 72.02727241,
                 "batch_ns": 11.14964,
@@ -14008,6 +14564,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.582958,
                 "build_mkeys_s": 171.53894449,
                 "batch_ns": 11.93975,
@@ -14029,6 +14586,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.794186,
                 "build_mkeys_s": 55.73558148,
                 "batch_ns": 19.68189,
@@ -14050,6 +14608,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.191488,
                 "build_mkeys_s": 45.63109631,
                 "batch_ns": 32.811392,
@@ -14071,6 +14630,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.7221,
                 "build_mkeys_s": 138.48497438,
                 "batch_ns": 12.95,
@@ -14103,6 +14663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.582958,
                 "build_mkeys_s": 171.53894449,
                 "batch_ns": 3.887668,
@@ -14124,6 +14685,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.794186,
                 "build_mkeys_s": 55.73558148,
                 "batch_ns": 11.717816,
@@ -14145,6 +14707,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.191488,
                 "build_mkeys_s": 45.63109631,
                 "batch_ns": 19.004032,
@@ -14166,6 +14729,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 0.7221,
                 "build_mkeys_s": 138.48497438,
                 "batch_ns": 8.2522,
@@ -14198,6 +14762,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.105625,
                 "build_mkeys_s": 47.49183734,
                 "batch_ns": 18.8835,
@@ -14230,6 +14795,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.105625,
                 "build_mkeys_s": 47.49183734,
                 "batch_ns": 11.918,
@@ -14262,6 +14828,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 0.639291,
                 "build_mkeys_s": 156.42328767,
                 "batch_ns": 11.253458,
@@ -14285,6 +14852,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 1.939094,
                 "build_mkeys_s": 51.5704757,
                 "batch_ns": 19.115522,
@@ -14308,6 +14876,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 3.035584,
                 "build_mkeys_s": 32.94259029,
                 "batch_ns": 30.727437,
@@ -14331,6 +14900,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 1000000,
                 "misses": 500000,
+                "build_boundary": "build_only",
                 "build_ms": 1.14231,
                 "build_mkeys_s": 87.54191069,
                 "batch_ns": 11.649199,
@@ -14342,7 +14912,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             ]
           }
         ],
-        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. Unavailable counters show as n/a.",
+        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. P5 includes JIT compilation and any verifier layout. The nbperf rate covers source generation alone. Unavailable counters show as n/a.",
         "protocols": {
           "p5_hits": "Unsorted u32 members, shuffled once. Seven independent builds, full validation and warmup. Median of seven samples, each timing five traversals together. Each hit ID is stored. A dependent step uses the last answer to select the next key. Filters reduce to a sum and check 100000 disjoint negatives separately.",
           "p5_mixed50": "Same builds and order as p5_hits. Replace half of the stream with disjoint negative keys. Check every original row or UINT32_MAX. No dependent chain for misses.",
@@ -14510,6 +15080,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 46.0,
                 "system_id": "binary_fuse8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14525,6 +15096,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 45.04,
                 "system_id": "binary_fuse8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14540,6 +15112,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 73.47,
                 "system_id": "binary_fuse8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14566,6 +15139,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 50.33,
                 "system_id": "xor8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14581,6 +15155,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 41.27,
                 "system_id": "xor8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14596,6 +15171,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 70.36,
                 "system_id": "xor8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14622,6 +15198,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 8.98,
                 "system_id": "ph_chm01_tag8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14637,6 +15214,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 7.29,
                 "system_id": "ph_chm01_tag8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14652,6 +15230,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "build_mkeys_s": 11.19,
                 "system_id": "ph_chm01_tag8_100k",
                 "protocol": "p5_hits",
+                "build_boundary": "original",
                 "case_label": "Original P5 · 100K u32 · boolean · hits",
                 "output": "boolean",
                 "key_bits": 32,
@@ -14685,6 +15264,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.740411,
                 "build_mkeys_s": 57.45769246,
                 "batch_ns": 1.878582,
@@ -14707,6 +15287,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.074273,
                 "build_mkeys_s": 32.52801557,
                 "batch_ns": 3.549384,
@@ -14729,6 +15310,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.897645,
                 "build_mkeys_s": 52.69689536,
                 "batch_ns": 2.134178,
@@ -14751,6 +15333,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.024834,
                 "build_mkeys_s": 49.38676454,
                 "batch_ns": 1.883418,
@@ -14773,6 +15356,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.437778,
                 "build_mkeys_s": 22.53379957,
                 "batch_ns": 5.559222,
@@ -14795,6 +15379,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.888512,
                 "build_mkeys_s": 20.45612244,
                 "batch_ns": 7.252544,
@@ -14817,6 +15402,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.951268,
                 "build_mkeys_s": 51.24872647,
                 "batch_ns": 2.472576,
@@ -14839,6 +15425,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.559247,
                 "build_mkeys_s": 64.13352086,
                 "batch_ns": 1.668608,
@@ -14861,6 +15448,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.78285,
                 "build_mkeys_s": 35.93438382,
                 "batch_ns": 2.38577,
@@ -14883,6 +15471,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.122434,
                 "build_mkeys_s": 24.25751389,
                 "batch_ns": 5.501638,
@@ -14905,6 +15494,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.428398,
                 "build_mkeys_s": 41.17941128,
                 "batch_ns": 2.84516,
@@ -14927,6 +15517,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.8532,
                 "build_mkeys_s": 53.9607166,
                 "batch_ns": 2.3312,
@@ -14960,6 +15551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 17.12728,
                 "build_mkeys_s": 5.83863871,
                 "batch_ns": 2.066882,
@@ -14982,6 +15574,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.402733,
                 "build_mkeys_s": 3.7874867,
                 "batch_ns": 4.180504,
@@ -15004,6 +15597,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.215676,
                 "build_mkeys_s": 6.16687211,
                 "batch_ns": 2.69169,
@@ -15026,6 +15620,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 19.110667,
                 "build_mkeys_s": 5.23267974,
                 "batch_ns": 2.340082,
@@ -15048,6 +15643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 38.372407,
                 "build_mkeys_s": 2.60603928,
                 "batch_ns": 11.122334,
@@ -15070,6 +15666,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 60.642656,
                 "build_mkeys_s": 1.64900429,
                 "batch_ns": 19.567104,
@@ -15092,6 +15689,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 22.121997,
                 "build_mkeys_s": 4.52038756,
                 "batch_ns": 3.152476,
@@ -15114,6 +15712,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.679562,
                 "build_mkeys_s": 5.99536127,
                 "batch_ns": 1.99947,
@@ -15136,6 +15735,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 23.118032,
                 "build_mkeys_s": 4.32562772,
                 "batch_ns": 2.66636,
@@ -15158,6 +15758,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 42.206216,
                 "build_mkeys_s": 2.36931925,
                 "batch_ns": 12.295654,
@@ -15180,6 +15781,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 26.079647,
                 "build_mkeys_s": 3.83440773,
                 "batch_ns": 5.321624,
@@ -15202,6 +15804,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 29.8586,
                 "build_mkeys_s": 3.34911885,
                 "batch_ns": 7.6246,
@@ -15235,6 +15838,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.521576,
                 "build_mkeys_s": 10.50246304,
                 "batch_ns": 4.411462,
@@ -15257,6 +15861,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 16.779404,
                 "build_mkeys_s": 5.95968725,
                 "batch_ns": 9.376848,
@@ -15279,6 +15884,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 10.114954,
                 "build_mkeys_s": 9.88635242,
                 "batch_ns": 4.877928,
@@ -15301,6 +15907,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.69975,
                 "build_mkeys_s": 8.54719118,
                 "batch_ns": 7.4335,
@@ -15323,6 +15930,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 27.86513,
                 "build_mkeys_s": 3.58871464,
                 "batch_ns": 23.440926,
@@ -15345,6 +15953,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 32.90912,
                 "build_mkeys_s": 3.03867135,
                 "batch_ns": 30.44896,
@@ -15367,6 +15976,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 12.378161,
                 "build_mkeys_s": 8.07874449,
                 "batch_ns": 5.929084,
@@ -15389,6 +15999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 9.459521,
                 "build_mkeys_s": 10.5713598,
                 "batch_ns": 4.25901,
@@ -15411,6 +16022,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 13.475264,
                 "build_mkeys_s": 7.42100489,
                 "batch_ns": 5.746484,
@@ -15433,6 +16045,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 27.265448,
                 "build_mkeys_s": 3.66764559,
                 "batch_ns": 14.720532,
@@ -15455,6 +16068,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 14.146839,
                 "build_mkeys_s": 7.06871691,
                 "batch_ns": 8.823626,
@@ -15477,6 +16091,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 11.6115,
                 "build_mkeys_s": 8.61215175,
                 "batch_ns": 8.9824,
@@ -15510,6 +16125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.592391,
                 "build_mkeys_s": 62.79864681,
                 "batch_ns": 1.854462,
@@ -15532,6 +16148,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.878012,
                 "build_mkeys_s": 34.74620676,
                 "batch_ns": 3.954044,
@@ -15554,6 +16171,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.751132,
                 "build_mkeys_s": 57.10591777,
                 "batch_ns": 2.379922,
@@ -15576,6 +16194,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.970917,
                 "build_mkeys_s": 50.73780377,
                 "batch_ns": 2.253668,
@@ -15598,6 +16217,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 6.532611,
                 "build_mkeys_s": 15.3078149,
                 "batch_ns": 7.240406,
@@ -15620,6 +16240,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 7.036512,
                 "build_mkeys_s": 14.21158665,
                 "batch_ns": 7.947648,
@@ -15642,6 +16263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.050088,
                 "build_mkeys_s": 48.7783939,
                 "batch_ns": 2.934908,
@@ -15664,6 +16286,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 1.624848,
                 "build_mkeys_s": 61.54421829,
                 "batch_ns": 1.797392,
@@ -15686,6 +16309,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.825412,
                 "build_mkeys_s": 26.14097514,
                 "batch_ns": 2.552568,
@@ -15708,6 +16332,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 4.079655,
                 "build_mkeys_s": 24.51187662,
                 "batch_ns": 6.07914,
@@ -15730,6 +16355,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 2.62162,
                 "build_mkeys_s": 38.14435349,
                 "batch_ns": 3.180974,
@@ -15752,6 +16378,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_with_jit_and_layout",
                 "build_ms": 3.0746,
                 "build_mkeys_s": 32.52455604,
                 "batch_ns": 2.604,
@@ -15762,7 +16389,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             ]
           }
         ],
-        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. Unavailable counters show as n/a.",
+        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. P5 includes JIT compilation and any verifier layout. The nbperf rate covers source generation alone. Unavailable counters show as n/a.",
         "protocols": {
           "p5_hits": "Unsorted u32 members, shuffled once. Seven independent builds, full validation and warmup. Median of seven samples, each timing five traversals together. Each hit ID is stored. A dependent step uses the last answer to select the next key. Filters reduce to a sum and check 100000 disjoint negatives separately.",
           "p5_mixed50": "Same builds and order as p5_hits. Replace half of the stream with disjoint negative keys. Check every original row or UINT32_MAX. No dependent chain for misses.",
@@ -15912,6 +16539,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "ptrhash_50m_c1",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u32 · slot",
                 "output": "slot",
                 "key_bits": 32,
@@ -15936,6 +16564,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "ph_compactpilot_50m_c1",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u32 · slot",
                 "output": "slot",
                 "key_bits": 32,
@@ -15960,6 +16589,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": 149.85,
                 "system_id": "ph_chm01_50m_c2",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u32 · prescribed ID",
                 "output": "prescribed ID",
                 "key_bits": 32,
@@ -15984,6 +16614,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": 230.27,
                 "system_id": "ptrhash_perm_50m_c2",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u32 · prescribed ID",
                 "output": "prescribed ID",
                 "key_bits": 32,
@@ -16008,6 +16639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "sux_vfunc_50m_c2",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u32 · prescribed ID",
                 "output": "prescribed ID",
                 "key_bits": 32,
@@ -16032,6 +16664,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "ph_compactpilot_d32_50m_c3",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u64 · exact",
                 "output": "exact",
                 "key_bits": 64,
@@ -16045,6 +16678,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "ph_compactpilot_d32_50m_c3",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u64 · exact",
                 "output": "exact",
                 "key_bits": 64,
@@ -16069,6 +16703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "absl_50m_c3",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u64 · exact",
                 "output": "exact",
                 "key_bits": 64,
@@ -16082,6 +16717,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "chain_ns": null,
                 "system_id": "absl_50m_c3",
                 "protocol": "original",
+                "build_boundary": "original",
                 "case_label": "Original · 50M u64 · exact",
                 "output": "exact",
                 "key_bits": 64,
@@ -16115,6 +16751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 2.265014,
@@ -16138,6 +16775,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 6.433264,
@@ -16161,6 +16799,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 4.753726,
@@ -16184,6 +16823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 4.492,
@@ -16207,6 +16847,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 20.612876,
@@ -16230,6 +16871,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 29.898098,
@@ -16253,6 +16895,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 3.056598,
@@ -16276,6 +16919,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 3.67905,
@@ -16299,6 +16943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 9.127268,
@@ -16322,6 +16967,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 6.353714,
@@ -16345,6 +16991,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 6.208422,
@@ -16368,6 +17015,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 7.519864,
@@ -16402,6 +17050,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 12.179968,
@@ -16425,6 +17074,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 25.785276,
@@ -16448,6 +17098,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 23.752404,
@@ -16471,6 +17122,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 17.4795,
@@ -16494,6 +17146,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 53.697174,
@@ -16517,6 +17170,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 68.09809,
@@ -16540,6 +17194,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 25.626984,
@@ -16563,6 +17218,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 24.37529,
@@ -16586,6 +17242,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 26.946516,
@@ -16609,6 +17266,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 40.640676,
@@ -16632,6 +17290,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 41.875634,
@@ -16655,6 +17314,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 52.634456,
@@ -16689,6 +17349,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 8.77615,
@@ -16712,6 +17373,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 25.879116,
@@ -16735,6 +17397,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 23.01775,
@@ -16758,6 +17421,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 13.44025,
@@ -16781,6 +17445,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 57.672844,
@@ -16804,6 +17469,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 66.900484,
@@ -16827,6 +17493,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 23.809494,
@@ -16850,6 +17517,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 21.936978,
@@ -16873,6 +17541,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 23.833542,
@@ -16896,6 +17565,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 42.036704,
@@ -16919,6 +17589,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 36.49449,
@@ -16942,6 +17613,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 47.100006,
@@ -16976,6 +17648,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 6.637836,
@@ -16999,6 +17672,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 16.07921,
@@ -17022,6 +17696,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 13.834746,
@@ -17045,6 +17720,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 9.134166,
@@ -17068,6 +17744,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 39.379824,
@@ -17091,6 +17768,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 51.104528,
@@ -17114,6 +17792,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 14.137352,
@@ -17137,6 +17816,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 10.619384,
@@ -17160,6 +17840,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 12.684152,
@@ -17183,6 +17864,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 22.92793,
@@ -17206,6 +17888,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 21.171708,
@@ -17229,6 +17912,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 20.585378,
@@ -17263,6 +17947,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 14.549602,
@@ -17286,6 +17971,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 26.11574,
@@ -17309,6 +17995,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 21.889164,
@@ -17332,6 +18019,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 19.3565,
@@ -17355,6 +18043,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 53.292986,
@@ -17378,6 +18067,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 70.99495,
@@ -17401,6 +18091,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 28.500122,
@@ -17424,6 +18115,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 25.013106,
@@ -17447,6 +18139,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 28.713484,
@@ -17470,6 +18163,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 40.498352,
@@ -17493,6 +18187,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 40.703492,
@@ -17516,6 +18211,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 52.419852,
@@ -17550,6 +18246,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 8.405468,
@@ -17573,6 +18270,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 25.889996,
@@ -17596,6 +18294,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 22.984848,
@@ -17619,6 +18318,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 13.430332,
@@ -17642,6 +18342,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 56.913028,
@@ -17665,6 +18366,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 67.232976,
@@ -17688,6 +18390,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 23.861234,
@@ -17711,6 +18414,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 21.964172,
@@ -17734,6 +18438,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 23.543256,
@@ -17757,6 +18462,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 40.767616,
@@ -17780,6 +18486,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 33.789884,
@@ -17803,6 +18510,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 44.341782,
@@ -17837,6 +18545,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4893.494567,
                 "build_mkeys_s": 10.21764698,
                 "batch_ns": 6.622998,
@@ -17860,6 +18569,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8865.183401,
                 "build_mkeys_s": 5.64004124,
                 "batch_ns": 16.204192,
@@ -17883,6 +18593,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5575.790049,
                 "build_mkeys_s": 8.96733908,
                 "batch_ns": 13.806624,
@@ -17906,6 +18617,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5769.856541,
                 "build_mkeys_s": 8.66572672,
                 "batch_ns": 9.127,
@@ -17929,6 +18641,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14183.394335,
                 "build_mkeys_s": 3.52524923,
                 "batch_ns": 39.548564,
@@ -17952,6 +18665,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16189.471351,
                 "build_mkeys_s": 3.08842697,
                 "batch_ns": 50.248374,
@@ -17975,6 +18689,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6017.970807,
                 "build_mkeys_s": 8.30844841,
                 "batch_ns": 13.404948,
@@ -17998,6 +18713,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4483.306354,
                 "build_mkeys_s": 11.15248347,
                 "batch_ns": 10.891304,
@@ -18021,6 +18737,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7363.680244,
                 "build_mkeys_s": 6.79008299,
                 "batch_ns": 12.65835,
@@ -18044,6 +18761,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14543.461887,
                 "build_mkeys_s": 3.43797099,
                 "batch_ns": 24.525584,
@@ -18067,6 +18785,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7545.871825,
                 "build_mkeys_s": 6.62613958,
                 "batch_ns": 19.675462,
@@ -18090,6 +18809,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6518.080237,
                 "build_mkeys_s": 7.67097031,
                 "batch_ns": 20.533978,
@@ -18124,6 +18844,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7007.692707,
                 "build_mkeys_s": 7.13501606,
                 "batch_ns": 3.936524,
@@ -18147,6 +18868,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9884.412091,
                 "build_mkeys_s": 5.05846979,
                 "batch_ns": 12.524822,
@@ -18170,6 +18892,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9586.943776,
                 "build_mkeys_s": 5.21542643,
                 "batch_ns": 10.596134,
@@ -18193,6 +18916,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8446.929167,
                 "build_mkeys_s": 5.91931091,
                 "batch_ns": 8.526584,
@@ -18216,6 +18940,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16420.233577,
                 "build_mkeys_s": 3.04502368,
                 "batch_ns": 25.643882,
@@ -18239,6 +18964,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 24815.310075,
                 "build_mkeys_s": 2.01488516,
                 "batch_ns": 38.75438,
@@ -18262,6 +18988,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8641.905883,
                 "build_mkeys_s": 5.78576077,
                 "batch_ns": 8.974064,
@@ -18285,6 +19012,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7675.029325,
                 "build_mkeys_s": 6.51463309,
                 "batch_ns": 11.856334,
@@ -18308,6 +19036,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11225.422171,
                 "build_mkeys_s": 4.45417546,
                 "batch_ns": 14.218068,
@@ -18331,6 +19060,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 27211.423229,
                 "build_mkeys_s": 1.83746361,
                 "batch_ns": 21.16918,
@@ -18354,6 +19084,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23887.56266,
                 "build_mkeys_s": 2.09313946,
                 "batch_ns": 21.623482,
@@ -18377,6 +19108,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22455.504021,
                 "build_mkeys_s": 2.22662559,
                 "batch_ns": 24.496988,
@@ -18411,6 +19143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7007.692707,
                 "build_mkeys_s": 7.13501606,
                 "batch_ns": 10.001776,
@@ -18434,6 +19167,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9884.412091,
                 "build_mkeys_s": 5.05846979,
                 "batch_ns": 28.994438,
@@ -18457,6 +19191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9586.943776,
                 "build_mkeys_s": 5.21542643,
                 "batch_ns": 25.915214,
@@ -18480,6 +19215,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8446.929167,
                 "build_mkeys_s": 5.91931091,
                 "batch_ns": 17.916332,
@@ -18503,6 +19239,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16420.233577,
                 "build_mkeys_s": 3.04502368,
                 "batch_ns": 57.168808,
@@ -18526,6 +19263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 24815.310075,
                 "build_mkeys_s": 2.01488516,
                 "batch_ns": 77.764832,
@@ -18549,6 +19287,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8641.905883,
                 "build_mkeys_s": 5.78576077,
                 "batch_ns": 29.087024,
@@ -18572,6 +19311,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7675.029325,
                 "build_mkeys_s": 6.51463309,
                 "batch_ns": 33.17088,
@@ -18595,6 +19335,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11225.422171,
                 "build_mkeys_s": 4.45417546,
                 "batch_ns": 43.195094,
@@ -18618,6 +19359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 27211.423229,
                 "build_mkeys_s": 1.83746361,
                 "batch_ns": 51.180768,
@@ -18641,6 +19383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23887.56266,
                 "build_mkeys_s": 2.09313946,
                 "batch_ns": 51.395294,
@@ -18664,6 +19407,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22455.504021,
                 "build_mkeys_s": 2.22662559,
                 "batch_ns": 76.572588,
@@ -18698,6 +19442,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7007.692707,
                 "build_mkeys_s": 7.13501606,
                 "batch_ns": 9.023592,
@@ -18721,6 +19466,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9884.412091,
                 "build_mkeys_s": 5.05846979,
                 "batch_ns": 33.291832,
@@ -18744,6 +19490,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9586.943776,
                 "build_mkeys_s": 5.21542643,
                 "batch_ns": 27.857554,
@@ -18767,6 +19514,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8446.929167,
                 "build_mkeys_s": 5.91931091,
                 "batch_ns": 17.329916,
@@ -18790,6 +19538,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16420.233577,
                 "build_mkeys_s": 3.04502368,
                 "batch_ns": 64.09489,
@@ -18813,6 +19562,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 24815.310075,
                 "build_mkeys_s": 2.01488516,
                 "batch_ns": 82.91757,
@@ -18836,6 +19586,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8641.905883,
                 "build_mkeys_s": 5.78576077,
                 "batch_ns": 29.054042,
@@ -18859,6 +19610,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7675.029325,
                 "build_mkeys_s": 6.51463309,
                 "batch_ns": 33.500298,
@@ -18882,6 +19634,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11225.422171,
                 "build_mkeys_s": 4.45417546,
                 "batch_ns": 42.24544,
@@ -18905,6 +19658,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 27211.423229,
                 "build_mkeys_s": 1.83746361,
                 "batch_ns": 53.085348,
@@ -18928,6 +19682,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23887.56266,
                 "build_mkeys_s": 2.09313946,
                 "batch_ns": 49.108658,
@@ -18951,6 +19706,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22455.504021,
                 "build_mkeys_s": 2.22662559,
                 "batch_ns": 66.681512,
@@ -18985,6 +19741,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7007.692707,
                 "build_mkeys_s": 7.13501606,
                 "batch_ns": 14.08744,
@@ -19008,6 +19765,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9884.412091,
                 "build_mkeys_s": 5.05846979,
                 "batch_ns": 27.908564,
@@ -19031,6 +19789,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9586.943776,
                 "build_mkeys_s": 5.21542643,
                 "batch_ns": 23.273914,
@@ -19054,6 +19813,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8446.929167,
                 "build_mkeys_s": 5.91931091,
                 "batch_ns": 18.17525,
@@ -19077,6 +19837,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16420.233577,
                 "build_mkeys_s": 3.04502368,
                 "batch_ns": 53.995322,
@@ -19100,6 +19861,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 24815.310075,
                 "build_mkeys_s": 2.01488516,
                 "batch_ns": 78.43474,
@@ -19123,6 +19885,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8641.905883,
                 "build_mkeys_s": 5.78576077,
                 "batch_ns": 27.251258,
@@ -19146,6 +19909,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7675.029325,
                 "build_mkeys_s": 6.51463309,
                 "batch_ns": 28.8535,
@@ -19169,6 +19933,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 11225.422171,
                 "build_mkeys_s": 4.45417546,
                 "batch_ns": 37.334806,
@@ -19192,6 +19957,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 27211.423229,
                 "build_mkeys_s": 1.83746361,
                 "batch_ns": 44.952192,
@@ -19215,6 +19981,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 23887.56266,
                 "build_mkeys_s": 2.09313946,
                 "batch_ns": 47.208652,
@@ -19238,6 +20005,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 22455.504021,
                 "build_mkeys_s": 2.22662559,
                 "batch_ns": 56.041228,
@@ -19272,6 +20040,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7007.692707,
                 "build_mkeys_s": 7.13501606,
                 "batch_ns": 8.71315,
@@ -19295,6 +20064,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9884.412091,
                 "build_mkeys_s": 5.05846979,
                 "batch_ns": 28.865036,
@@ -19318,6 +20088,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9586.943776,
                 "build_mkeys_s": 5.21542643,
                 "batch_ns": 24.222156,
@@ -19341,6 +20112,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8446.929167,
                 "build_mkeys_s": 5.91931091,
                 "batch_ns": 15.197334,
@@ -19364,6 +20136,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16420.233577,
                 "build_mkeys_s": 3.04502368,
                 "batch_ns": 57.690252,
@@ -19387,6 +20160,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 24815.310075,
                 "build_mkeys_s": 2.01488516,
                 "batch_ns": 74.44095,
@@ -19410,6 +20184,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8641.905883,
                 "build_mkeys_s": 5.78576077,
                 "batch_ns": 24.280254,
@@ -19433,6 +20208,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7675.029325,
                 "build_mkeys_s": 6.51463309,
                 "batch_ns": 28.27074,
@@ -19456,6 +20232,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 11225.422171,
                 "build_mkeys_s": 4.45417546,
                 "batch_ns": 36.586158,
@@ -19479,6 +20256,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 27211.423229,
                 "build_mkeys_s": 1.83746361,
                 "batch_ns": 44.945254,
@@ -19502,6 +20280,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 23887.56266,
                 "build_mkeys_s": 2.09313946,
                 "batch_ns": 43.876508,
@@ -19525,6 +20304,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 22455.504021,
                 "build_mkeys_s": 2.22662559,
                 "batch_ns": 63.417686,
@@ -19559,6 +20339,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2305.233712,
                 "build_mkeys_s": 21.68977477,
                 "batch_ns": 1.71803,
@@ -19582,6 +20363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4714.692956,
                 "build_mkeys_s": 10.60514448,
                 "batch_ns": 4.52372,
@@ -19605,6 +20387,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3145.688812,
                 "build_mkeys_s": 15.89476995,
                 "batch_ns": 2.884404,
@@ -19628,6 +20411,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2585.998542,
                 "build_mkeys_s": 19.33489102,
                 "batch_ns": 5.954332,
@@ -19651,6 +20435,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9893.305639,
                 "build_mkeys_s": 5.0539225,
                 "batch_ns": 33.41326,
@@ -19674,6 +20459,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9203.536487,
                 "build_mkeys_s": 5.43269428,
                 "batch_ns": 61.657886,
@@ -19697,6 +20483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3595.622699,
                 "build_mkeys_s": 13.90579718,
                 "batch_ns": 2.851732,
@@ -19720,6 +20507,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2454.042387,
                 "build_mkeys_s": 20.3745462,
                 "batch_ns": 2.38682,
@@ -19743,6 +20531,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5469.718982,
                 "build_mkeys_s": 9.14123745,
                 "batch_ns": 4.354048,
@@ -19766,6 +20555,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7425.306385,
                 "build_mkeys_s": 6.73372887,
                 "batch_ns": 5.610946,
@@ -19789,6 +20579,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4341.009166,
                 "build_mkeys_s": 11.51805907,
                 "batch_ns": 4.395526,
@@ -19812,6 +20603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3691.002068,
                 "build_mkeys_s": 13.54645678,
                 "batch_ns": 25.98,
@@ -19846,6 +20638,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2305.233712,
                 "build_mkeys_s": 21.68977477,
                 "batch_ns": 10.090676,
@@ -19869,6 +20662,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4714.692956,
                 "build_mkeys_s": 10.60514448,
                 "batch_ns": 21.817224,
@@ -19892,6 +20686,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3145.688812,
                 "build_mkeys_s": 15.89476995,
                 "batch_ns": 21.115246,
@@ -19915,6 +20710,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2585.998542,
                 "build_mkeys_s": 19.33489102,
                 "batch_ns": 19.533418,
@@ -19938,6 +20734,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9893.305639,
                 "build_mkeys_s": 5.0539225,
                 "batch_ns": 65.75789,
@@ -19961,6 +20758,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9203.536487,
                 "build_mkeys_s": 5.43269428,
                 "batch_ns": 103.112832,
@@ -19984,6 +20782,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3595.622699,
                 "build_mkeys_s": 13.90579718,
                 "batch_ns": 22.708408,
@@ -20007,6 +20806,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2454.042387,
                 "build_mkeys_s": 20.3745462,
                 "batch_ns": 23.11305,
@@ -20030,6 +20830,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5469.718982,
                 "build_mkeys_s": 9.14123745,
                 "batch_ns": 20.9528,
@@ -20053,6 +20854,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7425.306385,
                 "build_mkeys_s": 6.73372887,
                 "batch_ns": 36.973752,
@@ -20076,6 +20878,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4341.009166,
                 "build_mkeys_s": 11.51805907,
                 "batch_ns": 33.236238,
@@ -20099,6 +20902,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3691.002068,
                 "build_mkeys_s": 13.54645678,
                 "batch_ns": 72.073758,
@@ -20133,6 +20937,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2305.233712,
                 "build_mkeys_s": 21.68977477,
                 "batch_ns": 12.35537,
@@ -20156,6 +20961,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4714.692956,
                 "build_mkeys_s": 10.60514448,
                 "batch_ns": 22.36475,
@@ -20179,6 +20985,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 3145.688812,
                 "build_mkeys_s": 15.89476995,
                 "batch_ns": 19.294106,
@@ -20202,6 +21009,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2585.998542,
                 "build_mkeys_s": 19.33489102,
                 "batch_ns": 21.404916,
@@ -20225,6 +21033,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9893.305639,
                 "build_mkeys_s": 5.0539225,
                 "batch_ns": 65.667038,
@@ -20248,6 +21057,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9203.536487,
                 "build_mkeys_s": 5.43269428,
                 "batch_ns": 106.20893,
@@ -20271,6 +21081,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 3595.622699,
                 "build_mkeys_s": 13.90579718,
                 "batch_ns": 25.495482,
@@ -20294,6 +21105,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2454.042387,
                 "build_mkeys_s": 20.3745462,
                 "batch_ns": 24.599642,
@@ -20317,6 +21129,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5469.718982,
                 "build_mkeys_s": 9.14123745,
                 "batch_ns": 22.378794,
@@ -20340,6 +21153,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7425.306385,
                 "build_mkeys_s": 6.73372887,
                 "batch_ns": 37.533882,
@@ -20363,6 +21177,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4341.009166,
                 "build_mkeys_s": 11.51805907,
                 "batch_ns": 33.72033,
@@ -20386,6 +21201,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 3691.002068,
                 "build_mkeys_s": 13.54645678,
                 "batch_ns": 82.94604,
@@ -20420,6 +21236,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9951.055873,
                 "build_mkeys_s": 5.02459243,
                 "batch_ns": 8.053166,
@@ -20443,6 +21260,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16922.422141,
                 "build_mkeys_s": 2.95465978,
                 "batch_ns": 24.146336,
@@ -20466,6 +21284,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11230.44489,
                 "build_mkeys_s": 4.45218337,
                 "batch_ns": 17.887794,
@@ -20489,6 +21308,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11428.588708,
                 "build_mkeys_s": 4.37499339,
                 "batch_ns": 15.550582,
@@ -20512,6 +21332,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 43275.16029,
                 "build_mkeys_s": 1.15539722,
                 "batch_ns": 47.010648,
@@ -20535,6 +21356,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 47340.179441,
                 "build_mkeys_s": 1.05618527,
                 "batch_ns": 78.418354,
@@ -20558,6 +21380,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14750.4965,
                 "build_mkeys_s": 3.38971641,
                 "batch_ns": 12.01984,
@@ -20581,6 +21404,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9556.536352,
                 "build_mkeys_s": 5.23202112,
                 "batch_ns": 9.290134,
@@ -20604,6 +21428,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23474.749154,
                 "build_mkeys_s": 2.12994821,
                 "batch_ns": 30.294178,
@@ -20627,6 +21452,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22288.36276,
                 "build_mkeys_s": 2.24332314,
                 "batch_ns": 32.51268,
@@ -20650,6 +21476,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 15509.420395,
                 "build_mkeys_s": 3.2238471,
                 "batch_ns": 18.347228,
@@ -20673,6 +21500,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 17554.777494,
                 "build_mkeys_s": 2.8482275,
                 "batch_ns": 15.746924,
@@ -20707,6 +21535,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9951.055873,
                 "build_mkeys_s": 5.02459243,
                 "batch_ns": 23.218432,
@@ -20730,6 +21559,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16922.422141,
                 "build_mkeys_s": 2.95465978,
                 "batch_ns": 49.027858,
@@ -20753,6 +21583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11230.44489,
                 "build_mkeys_s": 4.45218337,
                 "batch_ns": 41.129908,
@@ -20776,6 +21607,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11428.588708,
                 "build_mkeys_s": 4.37499339,
                 "batch_ns": 27.263666,
@@ -20799,6 +21631,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 43275.16029,
                 "build_mkeys_s": 1.15539722,
                 "batch_ns": 80.489316,
@@ -20822,6 +21655,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 47340.179441,
                 "build_mkeys_s": 1.05618527,
                 "batch_ns": 122.300066,
@@ -20845,6 +21679,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14750.4965,
                 "build_mkeys_s": 3.38971641,
                 "batch_ns": 40.79777,
@@ -20868,6 +21703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9556.536352,
                 "build_mkeys_s": 5.23202112,
                 "batch_ns": 36.982336,
@@ -20891,6 +21727,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23474.749154,
                 "build_mkeys_s": 2.12994821,
                 "batch_ns": 39.860672,
@@ -20914,6 +21751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22288.36276,
                 "build_mkeys_s": 2.24332314,
                 "batch_ns": 69.91992,
@@ -20937,6 +21775,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 15509.420395,
                 "build_mkeys_s": 3.2238471,
                 "batch_ns": 57.537534,
@@ -20960,6 +21799,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 17554.777494,
                 "build_mkeys_s": 2.8482275,
                 "batch_ns": 76.936808,
@@ -20994,6 +21834,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9951.055873,
                 "build_mkeys_s": 5.02459243,
                 "batch_ns": 25.830348,
@@ -21017,6 +21858,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16922.422141,
                 "build_mkeys_s": 2.95465978,
                 "batch_ns": 50.118814,
@@ -21040,6 +21882,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 11230.44489,
                 "build_mkeys_s": 4.45218337,
                 "batch_ns": 42.51568,
@@ -21063,6 +21906,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 11428.588708,
                 "build_mkeys_s": 4.37499339,
                 "batch_ns": 29.179832,
@@ -21086,6 +21930,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 43275.16029,
                 "build_mkeys_s": 1.15539722,
                 "batch_ns": 79.53898,
@@ -21109,6 +21954,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 47340.179441,
                 "build_mkeys_s": 1.05618527,
                 "batch_ns": 125.416324,
@@ -21132,6 +21978,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14750.4965,
                 "build_mkeys_s": 3.38971641,
                 "batch_ns": 44.50835,
@@ -21155,6 +22002,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9556.536352,
                 "build_mkeys_s": 5.23202112,
                 "batch_ns": 37.216216,
@@ -21178,6 +22026,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 23474.749154,
                 "build_mkeys_s": 2.12994821,
                 "batch_ns": 56.38074,
@@ -21201,6 +22050,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 22288.36276,
                 "build_mkeys_s": 2.24332314,
                 "batch_ns": 64.423586,
@@ -21224,6 +22074,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 15509.420395,
                 "build_mkeys_s": 3.2238471,
                 "batch_ns": 58.000094,
@@ -21247,6 +22098,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 17554.777494,
                 "build_mkeys_s": 2.8482275,
                 "batch_ns": 83.028054,
@@ -21281,6 +22133,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 1754.316013,
                 "build_mkeys_s": 28.50113641,
                 "batch_ns": 25.752906,
@@ -21304,6 +22157,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2724.582833,
                 "build_mkeys_s": 18.35143325,
                 "batch_ns": 31.939756,
@@ -21327,6 +22181,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2456.278591,
                 "build_mkeys_s": 20.35599715,
                 "batch_ns": 27.855176,
@@ -21350,6 +22205,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2102.632669,
                 "build_mkeys_s": 23.77971233,
                 "batch_ns": 28.99524,
@@ -21373,6 +22229,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 1576.853146,
                 "build_mkeys_s": 31.70872324,
                 "batch_ns": 22.888872,
@@ -21396,6 +22253,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2482.42145,
                 "build_mkeys_s": 20.14162422,
                 "batch_ns": 22.942652,
@@ -21419,6 +22277,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6537.780699,
                 "build_mkeys_s": 7.64785518,
                 "batch_ns": 59.592606,
@@ -21442,6 +22301,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6228.735764,
                 "build_mkeys_s": 8.02731114,
                 "batch_ns": 52.009694,
@@ -21476,6 +22336,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 1754.316013,
                 "build_mkeys_s": 28.50113641,
                 "batch_ns": 23.866616,
@@ -21499,6 +22360,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2724.582833,
                 "build_mkeys_s": 18.35143325,
                 "batch_ns": 33.614076,
@@ -21522,6 +22384,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2456.278591,
                 "build_mkeys_s": 20.35599715,
                 "batch_ns": 27.995278,
@@ -21545,6 +22408,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2102.632669,
                 "build_mkeys_s": 23.77971233,
                 "batch_ns": 29.809288,
@@ -21568,6 +22432,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 1576.853146,
                 "build_mkeys_s": 31.70872324,
                 "batch_ns": 22.909928,
@@ -21591,6 +22456,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2482.42145,
                 "build_mkeys_s": 20.14162422,
                 "batch_ns": 30.958366,
@@ -21614,6 +22480,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6537.780699,
                 "build_mkeys_s": 7.64785518,
                 "batch_ns": 49.949514,
@@ -21637,6 +22504,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6228.735764,
                 "build_mkeys_s": 8.02731114,
                 "batch_ns": 45.25441,
@@ -21671,6 +22539,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 2.218972,
@@ -21694,6 +22563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 8.305568,
@@ -21717,6 +22587,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 2.988886,
@@ -21740,6 +22611,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 5.167668,
@@ -21763,6 +22635,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 4.142788,
@@ -21786,6 +22659,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 4.15506,
@@ -21809,6 +22683,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 8.985488,
@@ -21832,6 +22707,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 9.508274,
@@ -21855,6 +22731,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 6.962262,
@@ -21878,6 +22755,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 7.84246,
@@ -21912,6 +22790,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 12.65599,
@@ -21935,6 +22814,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 27.833504,
@@ -21958,6 +22838,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 23.181612,
@@ -21981,6 +22862,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 17.706668,
@@ -22004,6 +22886,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 31.324786,
@@ -22027,6 +22910,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 25.260698,
@@ -22050,6 +22934,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 28.352012,
@@ -22073,6 +22958,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 43.004672,
@@ -22096,6 +22982,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 41.464514,
@@ -22119,6 +23006,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 59.121654,
@@ -22153,6 +23041,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 8.685568,
@@ -22176,6 +23065,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 27.226776,
@@ -22199,6 +23089,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 22.491878,
@@ -22222,6 +23113,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 13.508082,
@@ -22245,6 +23137,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 28.689564,
@@ -22268,6 +23161,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 24.66986,
@@ -22291,6 +23185,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 30.7671,
@@ -22314,6 +23209,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 41.433186,
@@ -22337,6 +23233,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 35.836644,
@@ -22360,6 +23257,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 52.647602,
@@ -22394,6 +23292,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 7.08632,
@@ -22417,6 +23316,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 17.863312,
@@ -22440,6 +23340,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 16.387302,
@@ -22463,6 +23364,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 9.264084,
@@ -22486,6 +23388,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 16.64132,
@@ -22509,6 +23412,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 13.679228,
@@ -22532,6 +23436,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 17.559824,
@@ -22555,6 +23460,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 25.11899,
@@ -22578,6 +23484,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 22.584768,
@@ -22601,6 +23508,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 26.451602,
@@ -22635,6 +23543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 14.840264,
@@ -22658,6 +23567,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 28.240228,
@@ -22681,6 +23591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 21.423794,
@@ -22704,6 +23615,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 19.408334,
@@ -22727,6 +23639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 34.54553,
@@ -22750,6 +23663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 28.317714,
@@ -22773,6 +23687,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 32.38331,
@@ -22796,6 +23711,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 40.622946,
@@ -22819,6 +23735,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 42.31302,
@@ -22842,6 +23759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 52.687404,
@@ -22876,6 +23794,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 8.83705,
@@ -22899,6 +23818,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 27.348758,
@@ -22922,6 +23842,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 23.652244,
@@ -22945,6 +23866,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 13.519084,
@@ -22968,6 +23890,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 29.019196,
@@ -22991,6 +23914,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 24.816438,
@@ -23014,6 +23938,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 31.17436,
@@ -23037,6 +23962,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 42.452,
@@ -23060,6 +23986,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 35.976902,
@@ -23083,6 +24010,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 52.3716,
@@ -23117,6 +24045,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4908.786194,
                 "build_mkeys_s": 10.18581744,
                 "batch_ns": 7.01928,
@@ -23140,6 +24069,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 8864.200176,
                 "build_mkeys_s": 5.64066684,
                 "batch_ns": 18.052796,
@@ -23163,6 +24093,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5348.771966,
                 "build_mkeys_s": 9.34794011,
                 "batch_ns": 18.415008,
@@ -23186,6 +24117,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5734.423167,
                 "build_mkeys_s": 8.71927281,
                 "batch_ns": 9.289416,
@@ -23209,6 +24141,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7322.688903,
                 "build_mkeys_s": 6.82809289,
                 "batch_ns": 17.031698,
@@ -23232,6 +24165,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4575.100494,
                 "build_mkeys_s": 10.92872169,
                 "batch_ns": 14.052068,
@@ -23255,6 +24189,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7521.613603,
                 "build_mkeys_s": 6.64750978,
                 "batch_ns": 17.57707,
@@ -23278,6 +24213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 14250.849519,
                 "build_mkeys_s": 3.50856277,
                 "batch_ns": 24.788562,
@@ -23301,6 +24237,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7470.388675,
                 "build_mkeys_s": 6.69309218,
                 "batch_ns": 22.905532,
@@ -23324,6 +24261,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7028.700913,
                 "build_mkeys_s": 7.11369009,
                 "batch_ns": 26.817404,
@@ -23358,6 +24296,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2321.937917,
                 "build_mkeys_s": 21.53373681,
                 "batch_ns": 1.85805,
@@ -23381,6 +24320,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4710.687523,
                 "build_mkeys_s": 10.61416189,
                 "batch_ns": 4.66922,
@@ -23404,6 +24344,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3115.589965,
                 "build_mkeys_s": 16.0483249,
                 "batch_ns": 3.724842,
@@ -23427,6 +24368,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2604.117583,
                 "build_mkeys_s": 19.20036189,
                 "batch_ns": 7.0245,
@@ -23450,6 +24392,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4024.001153,
                 "build_mkeys_s": 12.42544376,
                 "batch_ns": 3.895986,
@@ -23473,6 +24416,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2421.193008,
                 "build_mkeys_s": 20.65097654,
                 "batch_ns": 2.451382,
@@ -23496,6 +24440,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5500.625532,
                 "build_mkeys_s": 9.08987527,
                 "batch_ns": 4.40587,
@@ -23519,6 +24464,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7404.651636,
                 "build_mkeys_s": 6.75251213,
                 "batch_ns": 5.79291,
@@ -23542,6 +24488,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4319.785361,
                 "build_mkeys_s": 11.57464916,
                 "batch_ns": 5.847938,
@@ -23565,6 +24512,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3717.411101,
                 "build_mkeys_s": 13.45022077,
                 "batch_ns": 10.859882,
@@ -23599,6 +24547,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2321.937917,
                 "build_mkeys_s": 21.53373681,
                 "batch_ns": 10.297818,
@@ -23622,6 +24571,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4710.687523,
                 "build_mkeys_s": 10.61416189,
                 "batch_ns": 22.465752,
@@ -23645,6 +24595,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3115.589965,
                 "build_mkeys_s": 16.0483249,
                 "batch_ns": 22.253952,
@@ -23668,6 +24619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2604.117583,
                 "build_mkeys_s": 19.20036189,
                 "batch_ns": 19.924334,
@@ -23691,6 +24643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4024.001153,
                 "build_mkeys_s": 12.42544376,
                 "batch_ns": 27.833188,
@@ -23714,6 +24667,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2421.193008,
                 "build_mkeys_s": 20.65097654,
                 "batch_ns": 23.819766,
@@ -23737,6 +24691,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5500.625532,
                 "build_mkeys_s": 9.08987527,
                 "batch_ns": 24.952044,
@@ -23760,6 +24715,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7404.651636,
                 "build_mkeys_s": 6.75251213,
                 "batch_ns": 38.541564,
@@ -23783,6 +24739,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4319.785361,
                 "build_mkeys_s": 11.57464916,
                 "batch_ns": 38.395198,
@@ -23806,6 +24763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3717.411101,
                 "build_mkeys_s": 13.45022077,
                 "batch_ns": 63.119284,
@@ -23840,6 +24798,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2321.937917,
                 "build_mkeys_s": 21.53373681,
                 "batch_ns": 12.639052,
@@ -23863,6 +24822,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4710.687523,
                 "build_mkeys_s": 10.61416189,
                 "batch_ns": 22.650834,
@@ -23886,6 +24846,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 3115.589965,
                 "build_mkeys_s": 16.0483249,
                 "batch_ns": 20.553514,
@@ -23909,6 +24870,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2604.117583,
                 "build_mkeys_s": 19.20036189,
                 "batch_ns": 21.749584,
@@ -23932,6 +24894,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4024.001153,
                 "build_mkeys_s": 12.42544376,
                 "batch_ns": 30.063888,
@@ -23955,6 +24918,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2421.193008,
                 "build_mkeys_s": 20.65097654,
                 "batch_ns": 26.153702,
@@ -23978,6 +24942,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5500.625532,
                 "build_mkeys_s": 9.08987527,
                 "batch_ns": 25.094118,
@@ -24001,6 +24966,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7404.651636,
                 "build_mkeys_s": 6.75251213,
                 "batch_ns": 39.768706,
@@ -24024,6 +24990,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4319.785361,
                 "build_mkeys_s": 11.57464916,
                 "batch_ns": 38.68012,
@@ -24047,6 +25014,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 3717.411101,
                 "build_mkeys_s": 13.45022077,
                 "batch_ns": 66.120508,
@@ -24081,6 +25049,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9996.938512,
                 "build_mkeys_s": 5.00153121,
                 "batch_ns": 8.84733,
@@ -24104,6 +25073,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16986.825625,
                 "build_mkeys_s": 2.94345754,
                 "batch_ns": 25.642434,
@@ -24127,6 +25097,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11637.045774,
                 "build_mkeys_s": 4.29662313,
                 "batch_ns": 27.827554,
@@ -24150,6 +25121,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11173.4255,
                 "build_mkeys_s": 4.47490342,
                 "batch_ns": 15.933416,
@@ -24173,6 +25145,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 15706.781584,
                 "build_mkeys_s": 3.18333834,
                 "batch_ns": 16.7813,
@@ -24196,6 +25169,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9184.932269,
                 "build_mkeys_s": 5.44369828,
                 "batch_ns": 10.39151,
@@ -24219,6 +25193,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23569.542641,
                 "build_mkeys_s": 2.12138185,
                 "batch_ns": 30.240916,
@@ -24242,6 +25217,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22343.88427,
                 "build_mkeys_s": 2.23774879,
                 "batch_ns": 22.619278,
@@ -24265,6 +25241,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 15602.188401,
                 "build_mkeys_s": 3.20467865,
                 "batch_ns": 19.750314,
@@ -24288,6 +25265,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 17729.939231,
                 "build_mkeys_s": 2.82008863,
                 "batch_ns": 13.963906,
@@ -24322,6 +25300,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9996.938512,
                 "build_mkeys_s": 5.00153121,
                 "batch_ns": 25.162424,
@@ -24345,6 +25324,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 16986.825625,
                 "build_mkeys_s": 2.94345754,
                 "batch_ns": 49.558944,
@@ -24368,6 +25348,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11637.045774,
                 "build_mkeys_s": 4.29662313,
                 "batch_ns": 44.75163,
@@ -24391,6 +25372,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 11173.4255,
                 "build_mkeys_s": 4.47490342,
                 "batch_ns": 27.363,
@@ -24414,6 +25396,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 15706.781584,
                 "build_mkeys_s": 3.18333834,
                 "batch_ns": 48.795412,
@@ -24437,6 +25420,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 9184.932269,
                 "build_mkeys_s": 5.44369828,
                 "batch_ns": 37.62217,
@@ -24460,6 +25444,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 23569.542641,
                 "build_mkeys_s": 2.12138185,
                 "batch_ns": 43.332502,
@@ -24483,6 +25468,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 22343.88427,
                 "build_mkeys_s": 2.23774879,
                 "batch_ns": 59.304264,
@@ -24506,6 +25492,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 15602.188401,
                 "build_mkeys_s": 3.20467865,
                 "batch_ns": 61.518482,
@@ -24529,6 +25516,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 17729.939231,
                 "build_mkeys_s": 2.82008863,
                 "batch_ns": 109.88704,
@@ -24563,6 +25551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9996.938512,
                 "build_mkeys_s": 5.00153121,
                 "batch_ns": 27.487814,
@@ -24586,6 +25575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 16986.825625,
                 "build_mkeys_s": 2.94345754,
                 "batch_ns": 49.741408,
@@ -24609,6 +25599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 11637.045774,
                 "build_mkeys_s": 4.29662313,
                 "batch_ns": 46.494468,
@@ -24632,6 +25623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 11173.4255,
                 "build_mkeys_s": 4.47490342,
                 "batch_ns": 29.242166,
@@ -24655,6 +25647,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 15706.781584,
                 "build_mkeys_s": 3.18333834,
                 "batch_ns": 51.983728,
@@ -24678,6 +25671,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 9184.932269,
                 "build_mkeys_s": 5.44369828,
                 "batch_ns": 41.345082,
@@ -24701,6 +25695,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 23569.542641,
                 "build_mkeys_s": 2.12138185,
                 "batch_ns": 61.22649,
@@ -24724,6 +25719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 22343.88427,
                 "build_mkeys_s": 2.23774879,
                 "batch_ns": 69.941862,
@@ -24747,6 +25743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 15602.188401,
                 "build_mkeys_s": 3.20467865,
                 "batch_ns": 61.021618,
@@ -24770,6 +25767,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 17729.939231,
                 "build_mkeys_s": 2.82008863,
                 "batch_ns": 66.85711,
@@ -24804,6 +25802,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2017.806444,
                 "build_mkeys_s": 24.77938365,
                 "batch_ns": 27.415894,
@@ -24827,6 +25826,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 3016.491876,
                 "build_mkeys_s": 16.57554605,
                 "batch_ns": 36.607236,
@@ -24850,6 +25850,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2921.014416,
                 "build_mkeys_s": 17.11734106,
                 "batch_ns": 30.7427,
@@ -24873,6 +25874,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2396.669183,
                 "build_mkeys_s": 20.86228686,
                 "batch_ns": 35.343496,
@@ -24896,6 +25898,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 1754.330802,
                 "build_mkeys_s": 28.50089615,
                 "batch_ns": 23.318898,
@@ -24919,6 +25922,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 2581.911593,
                 "build_mkeys_s": 19.36549653,
                 "batch_ns": 23.523758,
@@ -24942,6 +25946,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 7053.431264,
                 "build_mkeys_s": 7.08874846,
                 "batch_ns": 54.826562,
@@ -24965,6 +25970,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6648.488821,
                 "build_mkeys_s": 7.52050599,
                 "batch_ns": 53.21562,
@@ -24999,6 +26005,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2017.806444,
                 "build_mkeys_s": 24.77938365,
                 "batch_ns": 24.71348,
@@ -25022,6 +26029,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 3016.491876,
                 "build_mkeys_s": 16.57554605,
                 "batch_ns": 35.671804,
@@ -25045,6 +26053,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2921.014416,
                 "build_mkeys_s": 17.11734106,
                 "batch_ns": 27.66763,
@@ -25068,6 +26077,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2396.669183,
                 "build_mkeys_s": 20.86228686,
                 "batch_ns": 33.79061,
@@ -25091,6 +26101,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 1754.330802,
                 "build_mkeys_s": 28.50089615,
                 "batch_ns": 21.821072,
@@ -25114,6 +26125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 2581.911593,
                 "build_mkeys_s": 19.36549653,
                 "batch_ns": 32.170748,
@@ -25137,6 +26149,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 7053.431264,
                 "build_mkeys_s": 7.08874846,
                 "batch_ns": 43.395244,
@@ -25160,6 +26173,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6648.488821,
                 "build_mkeys_s": 7.52050599,
                 "batch_ns": 46.492904,
@@ -25194,6 +26208,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 13228.036627,
                 "build_mkeys_s": 3.77985044,
                 "batch_ns": 3.820122,
@@ -25217,6 +26232,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 17965.931911,
                 "build_mkeys_s": 2.78304517,
                 "batch_ns": 13.242652,
@@ -25240,6 +26256,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 14574.261317,
                 "build_mkeys_s": 3.43070561,
                 "batch_ns": 10.231666,
@@ -25263,6 +26280,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 14431.285958,
                 "build_mkeys_s": 3.4646947,
                 "batch_ns": 8.3905,
@@ -25286,6 +26304,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 27329.656733,
                 "build_mkeys_s": 1.82951438,
                 "batch_ns": 27.449476,
@@ -25309,6 +26328,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 39168.326486,
                 "build_mkeys_s": 1.27654165,
                 "batch_ns": 39.999796,
@@ -25332,6 +26352,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 15493.32992,
                 "build_mkeys_s": 3.2271952,
                 "batch_ns": 9.529564,
@@ -25355,6 +26376,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 13053.531146,
                 "build_mkeys_s": 3.83038118,
                 "batch_ns": 11.467546,
@@ -25378,6 +26400,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 18798.497298,
                 "build_mkeys_s": 2.65978707,
                 "batch_ns": 14.034618,
@@ -25401,6 +26424,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 37202.419308,
                 "build_mkeys_s": 1.34399861,
                 "batch_ns": 18.864414,
@@ -25424,6 +26448,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 30292.361404,
                 "build_mkeys_s": 1.65058113,
                 "batch_ns": 20.171346,
@@ -25447,6 +26472,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 29813.563723,
                 "build_mkeys_s": 1.67708901,
                 "batch_ns": 16.368926,
@@ -25481,6 +26507,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 2343.896651,
                 "build_mkeys_s": 21.33199857,
                 "batch_ns": 6.616698,
@@ -25504,6 +26531,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 4771.581085,
                 "build_mkeys_s": 10.47870698,
                 "batch_ns": 12.790786,
@@ -25527,6 +26555,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 3159.283213,
                 "build_mkeys_s": 15.82637473,
                 "batch_ns": 11.958844,
@@ -25550,6 +26579,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 2606.701584,
                 "build_mkeys_s": 19.18132874,
                 "batch_ns": 11.8515,
@@ -25573,6 +26603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 9726.159841,
                 "build_mkeys_s": 5.14077507,
                 "batch_ns": 45.17763,
@@ -25596,6 +26627,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 9360.301695,
                 "build_mkeys_s": 5.34170817,
                 "batch_ns": 67.26562,
@@ -25619,6 +26651,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 3805.03283,
                 "build_mkeys_s": 13.14049109,
                 "batch_ns": 12.078204,
@@ -25642,6 +26675,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 2350.341044,
                 "build_mkeys_s": 21.27350842,
                 "batch_ns": 11.3195,
@@ -25665,6 +26699,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 5489.880067,
                 "build_mkeys_s": 9.10766709,
                 "batch_ns": 10.796962,
@@ -25688,6 +26723,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 7565.136981,
                 "build_mkeys_s": 6.60926565,
                 "batch_ns": 20.051024,
@@ -25711,6 +26747,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 4441.308944,
                 "build_mkeys_s": 11.25794234,
                 "batch_ns": 20.141194,
@@ -25734,6 +26771,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 3728.29054,
                 "build_mkeys_s": 13.41097199,
                 "batch_ns": 35.589674,
@@ -25768,6 +26806,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 7018.606,
                 "build_mkeys_s": 7.12392176,
                 "batch_ns": 30.829434,
@@ -25791,6 +26830,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 13746.128602,
                 "build_mkeys_s": 3.63738777,
                 "batch_ns": 35.643024,
@@ -25814,6 +26854,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 12058.372523,
                 "build_mkeys_s": 4.14649654,
                 "batch_ns": 30.142564,
@@ -25837,6 +26878,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 3048.192958,
                 "build_mkeys_s": 16.40316105,
                 "batch_ns": 19.390166,
@@ -25860,6 +26902,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 21593.114065,
                 "build_mkeys_s": 2.315553,
                 "batch_ns": 59.762088,
@@ -25883,6 +26926,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 22190.128608,
                 "build_mkeys_s": 2.25325418,
                 "batch_ns": 84.620408,
@@ -25906,6 +26950,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 9238.925807,
                 "build_mkeys_s": 5.41188457,
                 "batch_ns": 25.244048,
@@ -25929,6 +26974,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 7090.516463,
                 "build_mkeys_s": 7.05167251,
                 "batch_ns": 24.319416,
@@ -25952,6 +26998,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 16957.653338,
                 "build_mkeys_s": 2.94852118,
                 "batch_ns": 17.642264,
@@ -25975,6 +27022,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 16974.321545,
                 "build_mkeys_s": 2.94562583,
                 "batch_ns": 49.861656,
@@ -25998,6 +27046,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 12967.04093,
                 "build_mkeys_s": 3.85592984,
                 "batch_ns": 45.131786,
@@ -26021,6 +27070,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_without_permutation_or_layout",
                 "build_ms": 17547.685754,
                 "build_mkeys_s": 2.84937858,
                 "batch_ns": 56.466506,
@@ -26055,6 +27105,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 1468.217625,
                 "build_mkeys_s": 34.054897,
                 "batch_ns": 17.86925,
@@ -26078,6 +27129,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 4873.992339,
                 "build_mkeys_s": 10.25853069,
                 "batch_ns": 63.441926,
@@ -26101,6 +27153,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 6342.328951,
                 "build_mkeys_s": 7.88353937,
                 "batch_ns": 94.88659,
@@ -26124,6 +27177,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5504.304776,
                 "build_mkeys_s": 9.08379932,
                 "batch_ns": 53.727828,
@@ -26158,6 +27212,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 1468.217625,
                 "build_mkeys_s": 34.054897,
                 "batch_ns": 20.2085,
@@ -26181,6 +27236,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 4873.992339,
                 "build_mkeys_s": 10.25853069,
                 "batch_ns": 60.884144,
@@ -26204,6 +27260,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 6342.328951,
                 "build_mkeys_s": 7.88353937,
                 "batch_ns": 88.881278,
@@ -26227,6 +27284,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5504.304776,
                 "build_mkeys_s": 9.08379932,
                 "batch_ns": 59.639076,
@@ -26261,6 +27319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 1563.19925,
                 "build_mkeys_s": 31.98568577,
                 "batch_ns": 18.310334,
@@ -26284,6 +27343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 0.0,
                 "n_probes": 500000,
                 "misses": 0,
+                "build_boundary": "build_only",
                 "build_ms": 5857.056432,
                 "build_mkeys_s": 8.53671133,
                 "batch_ns": 51.120596,
@@ -26318,6 +27378,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 1563.19925,
                 "build_mkeys_s": 31.98568577,
                 "batch_ns": 20.344668,
@@ -26341,6 +27402,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "miss_pct": 50.0,
                 "n_probes": 500000,
                 "misses": 250000,
+                "build_boundary": "build_only",
                 "build_ms": 5857.056432,
                 "build_mkeys_s": 8.53671133,
                 "batch_ns": 54.741022,
@@ -26352,7 +27414,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             ]
           }
         ],
-        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. Unavailable counters show as n/a.",
+        "method_html": "One worker per platform. Of the twelve new runs, eleven used OS affinity including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical P-core and V-Cache placement were unverified. Apple M1 was unpinned and excluded from pinned summaries. P5 takes the median of seven builds with five traversals per sample. P5 includes JIT compilation and any verifier layout. The nbperf rate covers source generation alone. Unavailable counters show as n/a.",
         "protocols": {
           "p5_hits": "Unsorted u32 members, shuffled once. Seven independent builds, full validation and warmup. Median of seven samples, each timing five traversals together. Each hit ID is stored. A dependent step uses the last answer to select the next key. Filters reduce to a sum and check 100000 disjoint negatives separately.",
           "p5_mixed50": "Same builds and order as p5_hits. Replace half of the stream with disjoint negative keys. Check every original row or UINT32_MAX. No dependent chain for misses.",
@@ -26460,6 +27522,11 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
             "id": "nvidia-v100",
             "label": "NVIDIA Tesla V100 32GB",
             "short": "NVIDIA Tesla V100 32GB"
+          },
+          {
+            "id": "nvidia-h100-pcie",
+            "label": "NVIDIA H100 PCIe",
+            "short": "NVIDIA H100 PCIe"
           }
         ],
         "columns": [
@@ -32828,7 +33895,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 7.279678
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "cuco_map_75",
                 "protocol": "dictionary",
@@ -32944,7 +34011,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 29.08143
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "ph_pilot_index",
                 "protocol": "dictionary",
@@ -33060,7 +34127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 30.289979
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "ph_pilot_packed",
                 "protocol": "dictionary",
@@ -33176,7 +34243,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 32.614159
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "ph_pilot_split",
                 "protocol": "dictionary",
@@ -33292,7 +34359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 8.482327
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "cuco_map_75",
                 "protocol": "dictionary",
@@ -33408,7 +34475,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 65.74729
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "ph_pilot_packed",
                 "protocol": "dictionary",
@@ -33524,7 +34591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
                 "ready_ms": 66.974733
               },
               {
-                "machine_id": "nvidia-h100",
+                "machine_id": "nvidia-h100-pcie",
                 "machine_label": "NVIDIA H100 PCIe",
                 "system_id": "ph_pilot_split",
                 "protocol": "dictionary",
@@ -36914,6 +37981,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_chm01_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -36937,6 +38005,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "ph_chm01_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -36960,6 +38029,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ph_chm01_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -36983,6 +38053,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "nbperf_chm_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37006,6 +38077,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "nbperf_chm_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37029,6 +38101,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "nbperf_chm_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37052,6 +38125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "sux_vfunc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37075,6 +38149,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "sux_vfunc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37098,6 +38173,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "sux_vfunc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37121,6 +38197,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "sux_mwhc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37144,6 +38221,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "sux_mwhc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37167,6 +38245,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "sux_mwhc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37190,6 +38269,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "sux_phunc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37213,6 +38293,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "sux_phunc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37236,6 +38317,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "sux_phunc_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37259,6 +38341,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "cmph_chm_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37282,6 +38365,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "cmph_chm_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37305,6 +38389,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "cmph_chm_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · caller ID · hits",
       "output": "caller ID",
       "key_bits": 32,
@@ -37338,6 +38423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 27.474467
     },
     {
@@ -37367,6 +38453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 46.27108
     },
     {
@@ -37396,6 +38483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 27.828317
     },
     {
@@ -37425,6 +38513,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.451291
     },
     {
@@ -37454,6 +38543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 79.284815
     },
     {
@@ -37483,6 +38573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 107.652672
     },
     {
@@ -37512,6 +38603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 33.97002
     },
     {
@@ -37541,6 +38633,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 24.549315
     },
     {
@@ -37570,6 +38663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 52.931511
     },
     {
@@ -37599,6 +38693,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 75.573291
     },
     {
@@ -37628,6 +38723,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 44.151879
     },
     {
@@ -37657,6 +38753,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 61.3036
     },
     {
@@ -37686,6 +38783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.09363
     },
     {
@@ -37715,6 +38813,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.326283
     },
     {
@@ -37744,6 +38843,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.167605
     },
     {
@@ -37773,6 +38873,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.056833
     },
     {
@@ -37802,6 +38903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 38.234074
     },
     {
@@ -37831,6 +38933,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.497472
     },
     {
@@ -37860,6 +38963,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.054371
     },
     {
@@ -37889,6 +38993,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.622239
     },
     {
@@ -37918,6 +39023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.046256
     },
     {
@@ -37947,6 +39053,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 42.058255
     },
     {
@@ -37976,6 +39083,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 25.95727
     },
     {
@@ -38005,6 +39113,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.8095
     },
     {
@@ -38034,6 +39143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 45.043158
     },
     {
@@ -38063,6 +39173,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 71.377113
     },
     {
@@ -38092,6 +39203,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 43.213538
     },
     {
@@ -38121,6 +39233,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 49.977375
     },
     {
@@ -38150,6 +39263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 105.526871
     },
     {
@@ -38179,6 +39293,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 176.692576
     },
     {
@@ -38208,6 +39323,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.152005
     },
     {
@@ -38237,6 +39353,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 45.499461
     },
     {
@@ -38266,6 +39383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 63.764762
     },
     {
@@ -38295,6 +39413,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 127.563178
     },
     {
@@ -38324,6 +39443,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 75.501317
     },
     {
@@ -38353,6 +39473,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 94.3412
     },
     {
@@ -38382,6 +39503,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.071786
     },
     {
@@ -38411,6 +39533,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.879794
     },
     {
@@ -38440,6 +39563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.32924
     },
     {
@@ -38469,6 +39593,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.263292
     },
     {
@@ -38498,6 +39623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.233685
     },
     {
@@ -38527,6 +39653,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 30.794208
     },
     {
@@ -38556,6 +39683,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.405359
     },
     {
@@ -38585,6 +39713,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.412258
     },
     {
@@ -38614,6 +39743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.469776
     },
     {
@@ -38643,6 +39773,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.031202
     },
     {
@@ -38672,6 +39803,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.705106
     },
     {
@@ -38701,6 +39833,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.6506
     },
     {
@@ -38730,6 +39863,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.524016
     },
     {
@@ -38759,6 +39893,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.770984
     },
     {
@@ -38788,6 +39923,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.098584
     },
     {
@@ -38817,6 +39953,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.771209
     },
     {
@@ -38846,6 +39983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 27.859277
     },
     {
@@ -38875,6 +40013,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 32.974176
     },
     {
@@ -38904,6 +40043,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.471789
     },
     {
@@ -38933,6 +40073,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.532146
     },
     {
@@ -38962,6 +40103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.490197
     },
     {
@@ -38991,6 +40133,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 27.485658
     },
     {
@@ -39020,6 +40163,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.078427
     },
     {
@@ -39049,6 +40193,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.5907
     },
     {
@@ -39078,6 +40223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.045792
     },
     {
@@ -39107,6 +40253,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.918474
     },
     {
@@ -39136,6 +40283,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.964984
     },
     {
@@ -39165,6 +40313,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.274167
     },
     {
@@ -39194,6 +40343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.319833
     },
     {
@@ -39223,6 +40373,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.15152
     },
     {
@@ -39252,6 +40403,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.891519
     },
     {
@@ -39281,6 +40433,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.834596
     },
     {
@@ -39310,6 +40463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.979074
     },
     {
@@ -39339,6 +40493,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.843209
     },
     {
@@ -39368,6 +40523,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.647354
     },
     {
@@ -39397,6 +40553,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.707
     },
     {
@@ -39426,6 +40583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.181634
     },
     {
@@ -39455,6 +40613,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.491408
     },
     {
@@ -39484,6 +40643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.765315
     },
     {
@@ -39513,6 +40673,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.822167
     },
     {
@@ -39542,6 +40703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 15.068167
     },
     {
@@ -39571,6 +40733,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.228544
     },
     {
@@ -39600,6 +40763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.188827
     },
     {
@@ -39629,6 +40793,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.429448
     },
     {
@@ -39658,6 +40823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.82211
     },
     {
@@ -39687,6 +40853,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 15.505914
     },
     {
@@ -39716,6 +40883,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.563431
     },
     {
@@ -39745,6 +40913,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.3
     },
     {
@@ -39774,6 +40943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.302433
     },
     {
@@ -39803,6 +40973,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.821369
     },
     {
@@ -39832,6 +41003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.923368
     },
     {
@@ -39861,6 +41033,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.213209
     },
     {
@@ -39890,6 +41063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.806352
     },
     {
@@ -39919,6 +41093,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.838624
     },
     {
@@ -39948,6 +41123,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.405241
     },
     {
@@ -39977,6 +41153,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.522213
     },
     {
@@ -40006,6 +41183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.730442
     },
     {
@@ -40035,6 +41213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 15.881673
     },
     {
@@ -40064,6 +41243,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.761205
     },
     {
@@ -40093,6 +41273,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.8435
     },
     {
@@ -40122,6 +41303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.41618
     },
     {
@@ -40151,6 +41333,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.009041
     },
     {
@@ -40180,6 +41363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.803295
     },
     {
@@ -40209,6 +41393,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.676512
     },
     {
@@ -40238,6 +41423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.439325
     },
     {
@@ -40267,6 +41453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.743849
     },
     {
@@ -40296,6 +41483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.221176
     },
     {
@@ -40325,6 +41513,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.781253
     },
     {
@@ -40354,6 +41543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.52011
     },
     {
@@ -40383,6 +41573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.121181
     },
     {
@@ -40412,6 +41603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.710203
     },
     {
@@ -40441,6 +41633,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.598542
     },
     {
@@ -40470,6 +41663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.432963
     },
     {
@@ -40499,6 +41693,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.511296
     },
     {
@@ -40528,6 +41723,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.748382
     },
     {
@@ -40557,6 +41753,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.51301
     },
     {
@@ -40586,6 +41783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.743257
     },
     {
@@ -40615,6 +41813,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.140414
     },
     {
@@ -40644,6 +41843,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.970347
     },
     {
@@ -40673,6 +41873,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.3222
     },
     {
@@ -40687,7 +41888,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 2.00697818,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "amd-epyc-9575f",
       "machine_label": "AMD EPYC 9575F",
       "system_id": "nbperf_chm_100k",
@@ -40702,6 +41903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 49.826152
     },
     {
@@ -40716,7 +41918,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 0.8787444,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "amd-epyc-9754",
       "machine_label": "AMD EPYC 9754",
       "system_id": "nbperf_chm_100k",
@@ -40731,6 +41933,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 113.798734
     },
     {
@@ -40745,7 +41948,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 1.08349899,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "amd-ryzen-9-7950x3d",
       "machine_label": "AMD Ryzen 9 7950X3D",
       "system_id": "nbperf_chm_100k",
@@ -40760,6 +41963,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 92.293579
     },
     {
@@ -40774,7 +41978,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 1.58551054,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "apple-m1",
       "machine_label": "Apple M1",
       "system_id": "nbperf_chm_100k",
@@ -40789,6 +41993,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 63.071167
     },
     {
@@ -40803,7 +42008,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 0.45622867,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "arm-cortex-a76-bcm2712",
       "machine_label": "Arm Cortex-A76 (BCM2712)",
       "system_id": "nbperf_chm_100k",
@@ -40818,6 +42023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 219.188327
     },
     {
@@ -40832,7 +42038,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 0.40800993,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "arm-cortex-a78ae-orin",
       "machine_label": "Arm Cortex-A78AE (Jetson Orin)",
       "system_id": "nbperf_chm_100k",
@@ -40847,6 +42053,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 245.092075
     },
     {
@@ -40861,7 +42068,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 1.31480742,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "intel-core-i9-11950h",
       "machine_label": "Intel Core i9-11950H",
       "system_id": "nbperf_chm_100k",
@@ -40876,6 +42083,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 76.056766
     },
     {
@@ -40890,7 +42098,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 1.82653183,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "intel-core-i9-14900k",
       "machine_label": "Intel Core i9-14900K",
       "system_id": "nbperf_chm_100k",
@@ -40905,6 +42113,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 54.748567
     },
     {
@@ -40919,7 +42128,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 0.94633753,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "intel-xeon-6980p",
       "machine_label": "Intel Xeon 6980P",
       "system_id": "nbperf_chm_100k",
@@ -40934,6 +42143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 105.670542
     },
     {
@@ -40948,7 +42158,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 0.6497212,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "intel-xeon-e5-2698-v4",
       "machine_label": "Intel Xeon E5-2698 v4",
       "system_id": "nbperf_chm_100k",
@@ -40963,6 +42173,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 153.91217
     },
     {
@@ -40977,7 +42188,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 1.11709629,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "intel-xeon-w-2275",
       "machine_label": "Intel Xeon W-2275",
       "system_id": "nbperf_chm_100k",
@@ -40992,6 +42203,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 89.517798
     },
     {
@@ -41006,7 +42218,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "ipc": null,
       "build_mkeys_s": 0.74397883,
       "fpr_pct": null,
-      "notes_html": "",
+      "notes_html": "Source generation only. Compilation excluded.",
       "machine_id": "nvidia-grace-neoverse-v2",
       "machine_label": "NVIDIA Grace Neoverse-V2",
       "system_id": "nbperf_chm_100k",
@@ -41021,6 +42233,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "source_generation",
       "build_ms": 134.412427
     },
     {
@@ -41050,6 +42263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.192202
     },
     {
@@ -41079,6 +42293,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.754093
     },
     {
@@ -41108,6 +42323,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.378744
     },
     {
@@ -41137,6 +42353,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.822
     },
     {
@@ -41166,6 +42383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.60288
     },
     {
@@ -41195,6 +42413,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.387355
     },
     {
@@ -41224,6 +42443,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.369511
     },
     {
@@ -41253,6 +42473,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.858838
     },
     {
@@ -41282,6 +42503,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.359027
     },
     {
@@ -41311,6 +42533,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.726483
     },
     {
@@ -41340,6 +42563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.1405
     },
     {
@@ -41369,6 +42593,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.066522
     },
     {
@@ -41398,6 +42623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.102485
     },
     {
@@ -41427,6 +42653,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.077424
     },
     {
@@ -41456,6 +42683,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.754875
     },
     {
@@ -41485,6 +42713,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.526667
     },
     {
@@ -41514,6 +42743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 18.492992
     },
     {
@@ -41543,6 +42773,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.244117
     },
     {
@@ -41572,6 +42803,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.977746
     },
     {
@@ -41601,6 +42833,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.699389
     },
     {
@@ -41630,6 +42863,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.159586
     },
     {
@@ -41659,6 +42893,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.500004
     },
     {
@@ -41688,6 +42923,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.6893
     },
     {
@@ -41717,6 +42953,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.382712
     },
     {
@@ -41746,6 +42983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.145896
     },
     {
@@ -41775,6 +43013,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.37753
     },
     {
@@ -41804,6 +43043,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.416375
     },
     {
@@ -41833,6 +43073,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.418519
     },
     {
@@ -41862,6 +43103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.873664
     },
     {
@@ -41891,6 +43133,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.682182
     },
     {
@@ -41920,6 +43163,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.185652
     },
     {
@@ -41949,6 +43193,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.836535
     },
     {
@@ -41978,6 +43223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.696617
     },
     {
@@ -42007,6 +43253,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.813971
     },
     {
@@ -42036,6 +43283,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.9645
     },
     {
@@ -42065,6 +43313,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.667504
     },
     {
@@ -42094,6 +43343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.736889
     },
     {
@@ -42123,6 +43373,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.804174
     },
     {
@@ -42152,6 +43403,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.467333
     },
     {
@@ -42181,6 +43433,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.817463
     },
     {
@@ -42210,6 +43463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.064192
     },
     {
@@ -42239,6 +43493,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.032441
     },
     {
@@ -42268,6 +43523,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.292086
     },
     {
@@ -42297,6 +43553,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.93729
     },
     {
@@ -42326,6 +43583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.028413
     },
     {
@@ -42355,6 +43613,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.376753
     },
     {
@@ -42384,6 +43643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.5333
     },
     {
@@ -42413,6 +43673,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.582958
     },
     {
@@ -42442,6 +43703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.794186
     },
     {
@@ -42471,6 +43733,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.191488
     },
     {
@@ -42500,6 +43763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.7221
     },
     {
@@ -42529,6 +43793,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.105625
     },
     {
@@ -42548,6 +43813,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_compactpilot_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42571,6 +43837,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "ph_compactpilot_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42594,6 +43861,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ph_compactpilot_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42617,6 +43885,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ptrhash_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42640,6 +43909,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "ptrhash_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42663,6 +43933,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ptrhash_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42686,6 +43957,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "sux_phastr_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42709,6 +43981,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "sux_phastr_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42732,6 +44005,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "sux_phastr_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42755,6 +44029,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "cmph_bmz_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42778,6 +44053,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "cmph_bmz_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42801,6 +44077,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "cmph_bmz_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42824,6 +44101,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "cmph_chd_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42847,6 +44125,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "cmph_chd_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42870,6 +44149,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "cmph_chd_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · slot · hits",
       "output": "slot",
       "key_bits": 32,
@@ -42903,6 +44183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.611769
     },
     {
@@ -42932,6 +44213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 24.291981
     },
     {
@@ -42961,6 +44243,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.505974
     },
     {
@@ -42990,6 +44273,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.633541
     },
     {
@@ -43019,6 +44303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 40.124926
     },
     {
@@ -43048,6 +44333,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 56.878272
     },
     {
@@ -43077,6 +44363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.922857
     },
     {
@@ -43106,6 +44393,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.995334
     },
     {
@@ -43135,6 +44423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 25.27223
     },
     {
@@ -43164,6 +44453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 39.149357
     },
     {
@@ -43193,6 +44483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.862344
     },
     {
@@ -43222,6 +44513,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 31.3299
     },
     {
@@ -43251,6 +44543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.930153
     },
     {
@@ -43280,6 +44573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.359498
     },
     {
@@ -43309,6 +44603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.9627
     },
     {
@@ -43338,6 +44633,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.085
     },
     {
@@ -43367,6 +44663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.58224
     },
     {
@@ -43396,6 +44693,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.758208
     },
     {
@@ -43425,6 +44723,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.986548
     },
     {
@@ -43454,6 +44753,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.212371
     },
     {
@@ -43483,6 +44783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.948636
     },
     {
@@ -43512,6 +44813,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.377898
     },
     {
@@ -43541,6 +44843,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.324
     },
     {
@@ -43570,6 +44873,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.203788
     },
     {
@@ -43599,6 +44903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.288741
     },
     {
@@ -43628,6 +44933,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.884442
     },
     {
@@ -43657,6 +44963,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.8435
     },
     {
@@ -43686,6 +44993,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.255834
     },
     {
@@ -43715,6 +45023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 42.96528
     },
     {
@@ -43744,6 +45053,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 18.685113
     },
     {
@@ -43773,6 +45083,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.488471
     },
     {
@@ -43802,6 +45113,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.62891
     },
     {
@@ -43831,6 +45143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.513029
     },
     {
@@ -43860,6 +45173,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 18.669546
     },
     {
@@ -43889,6 +45203,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.7375
     },
     {
@@ -43918,6 +45233,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.09363
     },
     {
@@ -43947,6 +45263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.326283
     },
     {
@@ -43976,6 +45293,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.167605
     },
     {
@@ -44005,6 +45323,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.056833
     },
     {
@@ -44034,6 +45353,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 38.234074
     },
     {
@@ -44063,6 +45383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.497472
     },
     {
@@ -44092,6 +45413,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.054371
     },
     {
@@ -44121,6 +45443,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.622239
     },
     {
@@ -44150,6 +45473,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.046256
     },
     {
@@ -44179,6 +45503,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 42.058255
     },
     {
@@ -44208,6 +45533,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 25.95727
     },
     {
@@ -44237,6 +45563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.8095
     },
     {
@@ -44266,6 +45593,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 45.043158
     },
     {
@@ -44295,6 +45623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 71.377113
     },
     {
@@ -44324,6 +45653,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 43.213538
     },
     {
@@ -44353,6 +45683,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 49.977375
     },
     {
@@ -44382,6 +45713,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 105.526871
     },
     {
@@ -44411,6 +45743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 176.692576
     },
     {
@@ -44440,6 +45773,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.152005
     },
     {
@@ -44469,6 +45803,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 45.499461
     },
     {
@@ -44498,6 +45833,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 63.764762
     },
     {
@@ -44527,6 +45863,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 127.563178
     },
     {
@@ -44556,6 +45893,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 75.501317
     },
     {
@@ -44585,6 +45923,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 94.3412
     },
     {
@@ -44614,6 +45953,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.071786
     },
     {
@@ -44643,6 +45983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.879794
     },
     {
@@ -44672,6 +46013,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.32924
     },
     {
@@ -44701,6 +46043,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.263292
     },
     {
@@ -44730,6 +46073,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.233685
     },
     {
@@ -44759,6 +46103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 30.794208
     },
     {
@@ -44788,6 +46133,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.405359
     },
     {
@@ -44817,6 +46163,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.412258
     },
     {
@@ -44846,6 +46193,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.469776
     },
     {
@@ -44875,6 +46223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 21.031202
     },
     {
@@ -44904,6 +46253,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.705106
     },
     {
@@ -44933,6 +46283,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.6506
     },
     {
@@ -44962,6 +46313,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.328096
     },
     {
@@ -44991,6 +46343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.402504
     },
     {
@@ -45020,6 +46373,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.88205
     },
     {
@@ -45049,6 +46403,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.363
     },
     {
@@ -45078,6 +46433,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.581722
     },
     {
@@ -45107,6 +46463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 31.615168
     },
     {
@@ -45136,6 +46493,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.066697
     },
     {
@@ -45165,6 +46523,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.191589
     },
     {
@@ -45194,6 +46553,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.152656
     },
     {
@@ -45223,6 +46583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.459859
     },
     {
@@ -45252,6 +46613,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.53061
     },
     {
@@ -45281,6 +46643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.1124
     },
     {
@@ -45310,6 +46673,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.089562
     },
     {
@@ -45339,6 +46703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.103687
     },
     {
@@ -45368,6 +46733,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.851248
     },
     {
@@ -45397,6 +46763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.927333
     },
     {
@@ -45426,6 +46793,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 15.730925
     },
     {
@@ -45455,6 +46823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.0096
     },
     {
@@ -45484,6 +46853,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.011728
     },
     {
@@ -45513,6 +46883,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.394918
     },
     {
@@ -45542,6 +46913,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.060742
     },
     {
@@ -45571,6 +46943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.386552
     },
     {
@@ -45600,6 +46973,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.251837
     },
     {
@@ -45629,6 +47003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.634
     },
     {
@@ -45658,6 +47033,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.019331
     },
     {
@@ -45687,6 +47063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.325056
     },
     {
@@ -45716,6 +47093,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.796749
     },
     {
@@ -45745,6 +47123,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.952417
     },
     {
@@ -45774,6 +47153,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.968018
     },
     {
@@ -45803,6 +47183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.737952
     },
     {
@@ -45832,6 +47213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.188952
     },
     {
@@ -45861,6 +47243,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.831064
     },
     {
@@ -45890,6 +47273,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.38036
     },
     {
@@ -45919,6 +47303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.982385
     },
     {
@@ -45948,6 +47333,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.386273
     },
     {
@@ -45977,6 +47363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.2292
     },
     {
@@ -46006,6 +47393,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.382712
     },
     {
@@ -46035,6 +47423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.145896
     },
     {
@@ -46064,6 +47453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.37753
     },
     {
@@ -46093,6 +47483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.416375
     },
     {
@@ -46122,6 +47513,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.418519
     },
     {
@@ -46151,6 +47543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.873664
     },
     {
@@ -46180,6 +47573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.682182
     },
     {
@@ -46209,6 +47603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.185652
     },
     {
@@ -46238,6 +47633,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.836535
     },
     {
@@ -46267,6 +47663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.696617
     },
     {
@@ -46296,6 +47693,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.813971
     },
     {
@@ -46325,6 +47723,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.9645
     },
     {
@@ -46354,6 +47753,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.949916
     },
     {
@@ -46373,6 +47773,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_chm01_exact_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46396,6 +47797,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "ph_chm01_exact_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46419,6 +47821,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ph_chm01_exact_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46442,6 +47845,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "absl_flat_hash_map_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46465,6 +47869,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "absl_flat_hash_map_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46488,6 +47893,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "absl_flat_hash_map_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46511,6 +47917,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ankerl_unordered_dense_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46534,6 +47941,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "ankerl_unordered_dense_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46557,6 +47965,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ankerl_unordered_dense_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · checked row · hits",
       "output": "checked row",
       "key_bits": 32,
@@ -46590,6 +47999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.09911
     },
     {
@@ -46619,6 +48029,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.341703
     },
     {
@@ -46648,6 +48059,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.184005
     },
     {
@@ -46677,6 +48089,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.063916
     },
     {
@@ -46706,6 +48119,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 38.270518
     },
     {
@@ -46735,6 +48149,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.551872
     },
     {
@@ -46764,6 +48179,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.063814
     },
     {
@@ -46793,6 +48209,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.641097
     },
     {
@@ -46822,6 +48239,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.075933
     },
     {
@@ -46851,6 +48269,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 42.109645
     },
     {
@@ -46880,6 +48299,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 25.976646
     },
     {
@@ -46909,6 +48329,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.8357
     },
     {
@@ -46938,6 +48359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.09911
     },
     {
@@ -46967,6 +48389,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.341703
     },
     {
@@ -46996,6 +48419,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.184005
     },
     {
@@ -47025,6 +48449,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.063916
     },
     {
@@ -47054,6 +48479,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 38.270518
     },
     {
@@ -47083,6 +48509,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.551872
     },
     {
@@ -47112,6 +48539,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.063814
     },
     {
@@ -47141,6 +48569,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.641097
     },
     {
@@ -47170,6 +48599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.075933
     },
     {
@@ -47199,6 +48629,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 42.109645
     },
     {
@@ -47228,6 +48659,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 25.976646
     },
     {
@@ -47257,6 +48689,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.8357
     },
     {
@@ -47286,6 +48719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.588856
     },
     {
@@ -47315,6 +48749,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.919264
     },
     {
@@ -47344,6 +48779,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.191226
     },
     {
@@ -47373,6 +48809,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.87775
     },
     {
@@ -47402,6 +48839,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 28.061499
     },
     {
@@ -47431,6 +48869,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 33.368096
     },
     {
@@ -47460,6 +48899,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.656203
     },
     {
@@ -47489,6 +48929,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.700244
     },
     {
@@ -47518,6 +48959,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.610233
     },
     {
@@ -47547,6 +48989,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 28.038802
     },
     {
@@ -47576,6 +49019,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.298126
     },
     {
@@ -47605,6 +49049,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.6939
     },
     {
@@ -47634,6 +49079,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.588856
     },
     {
@@ -47663,6 +49109,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.919264
     },
     {
@@ -47692,6 +49139,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.191226
     },
     {
@@ -47721,6 +49169,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.87775
     },
     {
@@ -47750,6 +49199,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 28.061499
     },
     {
@@ -47779,6 +49229,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 33.368096
     },
     {
@@ -47808,6 +49259,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.656203
     },
     {
@@ -47837,6 +49289,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.700244
     },
     {
@@ -47866,6 +49319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.610233
     },
     {
@@ -47895,6 +49349,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 28.038802
     },
     {
@@ -47924,6 +49379,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.298126
     },
     {
@@ -47953,6 +49409,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.6939
     },
     {
@@ -47982,6 +49439,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.308533
     },
     {
@@ -48011,6 +49469,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.567567
     },
     {
@@ -48040,6 +49499,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.386449
     },
     {
@@ -48069,6 +49529,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.224833
     },
     {
@@ -48098,6 +49559,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.88
     },
     {
@@ -48127,6 +49589,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.293024
     },
     {
@@ -48156,6 +49619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.35773
     },
     {
@@ -48185,6 +49649,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.725291
     },
     {
@@ -48214,6 +49679,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.484879
     },
     {
@@ -48243,6 +49709,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.781892
     },
     {
@@ -48272,6 +49739,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.680622
     },
     {
@@ -48301,6 +49769,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.9967
     },
     {
@@ -48330,6 +49799,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.308533
     },
     {
@@ -48359,6 +49829,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.567567
     },
     {
@@ -48388,6 +49859,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.386449
     },
     {
@@ -48417,6 +49889,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.224833
     },
     {
@@ -48446,6 +49919,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.88
     },
     {
@@ -48475,6 +49949,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.293024
     },
     {
@@ -48504,6 +49979,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.35773
     },
     {
@@ -48533,6 +50009,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.725291
     },
     {
@@ -48562,6 +50039,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.484879
     },
     {
@@ -48591,6 +50069,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.781892
     },
     {
@@ -48620,6 +50099,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.680622
     },
     {
@@ -48649,6 +50129,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.9967
     },
     {
@@ -48678,6 +50159,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.41618
     },
     {
@@ -48707,6 +50189,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.009041
     },
     {
@@ -48736,6 +50219,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.803295
     },
     {
@@ -48765,6 +50249,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.676512
     },
     {
@@ -48794,6 +50279,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.439325
     },
     {
@@ -48823,6 +50309,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.743849
     },
     {
@@ -48852,6 +50339,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.221176
     },
     {
@@ -48881,6 +50369,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.781253
     },
     {
@@ -48910,6 +50399,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.41618
     },
     {
@@ -48939,6 +50429,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.009041
     },
     {
@@ -48968,6 +50459,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.803295
     },
     {
@@ -48997,6 +50489,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.676512
     },
     {
@@ -49026,6 +50519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.439325
     },
     {
@@ -49055,6 +50549,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.743849
     },
     {
@@ -49084,6 +50579,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.221176
     },
     {
@@ -49113,6 +50609,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.781253
     },
     {
@@ -49142,6 +50639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.52011
     },
     {
@@ -49171,6 +50669,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.121181
     },
     {
@@ -49200,6 +50699,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.710203
     },
     {
@@ -49229,6 +50729,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.598542
     },
     {
@@ -49258,6 +50759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.432963
     },
     {
@@ -49287,6 +50789,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.511296
     },
     {
@@ -49316,6 +50819,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.748382
     },
     {
@@ -49345,6 +50849,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.51301
     },
     {
@@ -49374,6 +50879,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.743257
     },
     {
@@ -49403,6 +50909,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.140414
     },
     {
@@ -49432,6 +50939,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.970347
     },
     {
@@ -49461,6 +50969,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.3222
     },
     {
@@ -49490,6 +50999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.52011
     },
     {
@@ -49519,6 +51029,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.121181
     },
     {
@@ -49548,6 +51059,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.710203
     },
     {
@@ -49577,6 +51089,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.598542
     },
     {
@@ -49606,6 +51119,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.432963
     },
     {
@@ -49635,6 +51149,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.511296
     },
     {
@@ -49664,6 +51179,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.748382
     },
     {
@@ -49693,6 +51209,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.51301
     },
     {
@@ -49722,6 +51239,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.743257
     },
     {
@@ -49751,6 +51269,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.140414
     },
     {
@@ -49780,6 +51299,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.970347
     },
     {
@@ -49809,6 +51329,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.3222
     },
     {
@@ -49838,6 +51359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.192202
     },
     {
@@ -49867,6 +51389,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.754093
     },
     {
@@ -49896,6 +51419,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.378744
     },
     {
@@ -49925,6 +51449,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.822
     },
     {
@@ -49954,6 +51479,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.60288
     },
     {
@@ -49983,6 +51509,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.387355
     },
     {
@@ -50012,6 +51539,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.369511
     },
     {
@@ -50041,6 +51569,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.858838
     },
     {
@@ -50070,6 +51599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.359027
     },
     {
@@ -50099,6 +51629,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.726483
     },
     {
@@ -50128,6 +51659,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.1405
     },
     {
@@ -50157,6 +51689,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.192202
     },
     {
@@ -50186,6 +51719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.754093
     },
     {
@@ -50215,6 +51749,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.378744
     },
     {
@@ -50244,6 +51779,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.822
     },
     {
@@ -50273,6 +51809,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.60288
     },
     {
@@ -50302,6 +51839,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.387355
     },
     {
@@ -50331,6 +51869,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.369511
     },
     {
@@ -50360,6 +51899,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.858838
     },
     {
@@ -50389,6 +51929,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.359027
     },
     {
@@ -50418,6 +51959,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 5.726483
     },
     {
@@ -50447,6 +51989,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 8.1405
     },
     {
@@ -50476,6 +52019,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 18.026262,
       "compile_ms": 0.04581,
       "layout_ms": 0.580954
@@ -50507,6 +52051,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 67.078223,
       "compile_ms": 0.079141,
       "layout_ms": 1.340637
@@ -50538,6 +52083,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 19.899859,
       "compile_ms": 0.069452,
       "layout_ms": 0.943931
@@ -50569,6 +52115,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 25.886125,
       "compile_ms": 0.0795,
       "layout_ms": 0.590041
@@ -50600,6 +52147,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 40.722231,
       "compile_ms": 0.110871,
       "layout_ms": 2.014243
@@ -50631,6 +52179,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 34.842446,
       "compile_ms": 0.148357,
       "layout_ms": 2.207206
@@ -50662,6 +52211,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 14.595528,
       "compile_ms": 0.037735,
       "layout_ms": 0.87175
@@ -50693,6 +52243,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 10.603852,
       "compile_ms": 0.036459,
       "layout_ms": 0.739718
@@ -50724,6 +52275,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 32.461761,
       "compile_ms": 0.05076,
       "layout_ms": 1.115949
@@ -50755,6 +52307,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 30.654939,
       "compile_ms": 0.057152,
       "layout_ms": 2.052054
@@ -50786,6 +52339,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 16.847837,
       "compile_ms": 0.057619,
       "layout_ms": 1.280891
@@ -50817,6 +52371,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 18.160355,
       "compile_ms": 0.064201,
       "layout_ms": 0.699706
@@ -50848,6 +52403,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 18.026262,
       "compile_ms": 0.01825,
       "layout_ms": 0.580954
@@ -50879,6 +52435,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 67.078223,
       "compile_ms": 0.084042,
       "layout_ms": 1.340637
@@ -50910,6 +52467,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 19.899859,
       "compile_ms": 0.046551,
       "layout_ms": 0.943931
@@ -50941,6 +52499,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 25.886125,
       "compile_ms": 0.019625,
       "layout_ms": 0.590041
@@ -50972,6 +52531,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 40.722231,
       "compile_ms": 0.052278,
       "layout_ms": 2.014243
@@ -51003,6 +52563,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 34.842446,
       "compile_ms": 0.110372,
       "layout_ms": 2.207206
@@ -51034,6 +52595,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 14.595528,
       "compile_ms": 0.041126,
       "layout_ms": 0.87175
@@ -51065,6 +52627,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 10.603852,
       "compile_ms": 0.043862,
       "layout_ms": 0.739718
@@ -51096,6 +52659,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 32.461761,
       "compile_ms": 0.037326,
       "layout_ms": 1.115949
@@ -51127,6 +52691,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 30.654939,
       "compile_ms": 0.04887,
       "layout_ms": 2.052054
@@ -51158,6 +52723,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 16.847837,
       "compile_ms": 0.08034,
       "layout_ms": 1.280891
@@ -51189,6 +52755,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 18.160355,
       "compile_ms": 0.087801,
       "layout_ms": 0.699706
@@ -51220,6 +52787,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 10.991992,
       "compile_ms": 0.043861,
       "layout_ms": 0.229042
@@ -51251,6 +52819,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 54.634742,
       "compile_ms": 0.086921,
       "layout_ms": 0.630958
@@ -51282,6 +52851,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 8.220711,
       "compile_ms": 0.074151,
       "layout_ms": 0.477411
@@ -51313,6 +52883,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 3.298167,
       "compile_ms": 0.031083,
       "layout_ms": 0.247958
@@ -51344,6 +52915,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 8.212899,
       "compile_ms": 0.093334,
       "layout_ms": 0.745056
@@ -51375,6 +52947,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 13.341478,
       "compile_ms": 0.158213,
       "layout_ms": 1.537936
@@ -51406,6 +52979,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 4.737928,
       "compile_ms": 0.045175,
       "layout_ms": 0.384885
@@ -51437,6 +53011,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 4.383287,
       "compile_ms": 0.057632,
       "layout_ms": 0.311902
@@ -51468,6 +53043,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 22.80375,
       "compile_ms": 0.048711,
       "layout_ms": 0.536829
@@ -51499,6 +53075,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 11.32504,
       "compile_ms": 0.056001,
       "layout_ms": 0.909602
@@ -51530,6 +53107,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 7.942769,
       "compile_ms": 0.050395,
       "layout_ms": 0.502315
@@ -51561,6 +53139,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 11.702199,
       "compile_ms": 0.061401,
       "layout_ms": 0.543104
@@ -51592,6 +53171,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 10.991992,
       "compile_ms": 0.043861,
       "layout_ms": null
@@ -51623,6 +53203,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 54.634742,
       "compile_ms": 0.086921,
       "layout_ms": null
@@ -51654,6 +53235,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 8.220711,
       "compile_ms": 0.074151,
       "layout_ms": null
@@ -51685,6 +53267,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 3.298167,
       "compile_ms": 0.031083,
       "layout_ms": null
@@ -51716,6 +53299,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 8.212899,
       "compile_ms": 0.093334,
       "layout_ms": null
@@ -51747,6 +53331,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 13.341478,
       "compile_ms": 0.158213,
       "layout_ms": null
@@ -51778,6 +53363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 4.737928,
       "compile_ms": 0.045175,
       "layout_ms": null
@@ -51809,6 +53395,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 4.383287,
       "compile_ms": 0.057632,
       "layout_ms": null
@@ -51840,6 +53427,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 22.80375,
       "compile_ms": 0.048711,
       "layout_ms": null
@@ -51871,6 +53459,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 11.32504,
       "compile_ms": 0.056001,
       "layout_ms": null
@@ -51902,6 +53491,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 7.942769,
       "compile_ms": 0.050395,
       "layout_ms": null
@@ -51933,6 +53523,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 11.702199,
       "compile_ms": 0.061401,
       "layout_ms": null
@@ -51964,6 +53555,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 4.446835,
       "compile_ms": 0.0,
       "layout_ms": 0.275332
@@ -51995,6 +53587,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 9.246841,
       "compile_ms": 0.0,
       "layout_ms": 0.808381
@@ -52026,6 +53619,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 6.736829,
       "compile_ms": 0.0,
       "layout_ms": 0.594143
@@ -52057,6 +53651,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 16.643333,
       "compile_ms": 0.0,
       "layout_ms": 0.951708
@@ -52088,6 +53683,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 16.652556,
       "compile_ms": 0.0,
       "layout_ms": 1.633409
@@ -52119,6 +53715,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 18.283683,
       "compile_ms": 0.0,
       "layout_ms": 1.781177
@@ -52150,6 +53747,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 6.013911,
       "compile_ms": 0.0,
       "layout_ms": 0.511552
@@ -52181,6 +53779,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 4.743088,
       "compile_ms": 0.0,
       "layout_ms": 0.443098
@@ -52212,6 +53811,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 6.817992,
       "compile_ms": 0.0,
       "layout_ms": 0.624757
@@ -52243,6 +53843,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 14.290456,
       "compile_ms": 0.0,
       "layout_ms": 1.325679
@@ -52274,6 +53875,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 8.287162,
       "compile_ms": 0.0,
       "layout_ms": 0.701195
@@ -52305,6 +53907,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 17.114145,
       "compile_ms": 0.0,
       "layout_ms": 0.654306
@@ -52336,6 +53939,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 14.443072,
       "compile_ms": 0.0,
       "layout_ms": 0.806845
@@ -52367,6 +53971,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 24.254926,
       "compile_ms": 0.0,
       "layout_ms": 1.655102
@@ -52398,6 +54003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 15.174186,
       "compile_ms": 0.0,
       "layout_ms": 1.089534
@@ -52429,6 +54035,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 26.695833,
       "compile_ms": 0.0,
       "layout_ms": 1.46975
@@ -52460,6 +54067,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 28.733885,
       "compile_ms": 0.0,
       "layout_ms": 2.426892
@@ -52491,6 +54099,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 42.291706,
       "compile_ms": 0.0,
       "layout_ms": 3.175141
@@ -52522,6 +54131,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 17.132043,
       "compile_ms": 0.0,
       "layout_ms": 1.070973
@@ -52553,6 +54163,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 13.127763,
       "compile_ms": 0.0,
       "layout_ms": 0.862726
@@ -52584,6 +54195,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 20.494406,
       "compile_ms": 0.0,
       "layout_ms": 1.31017
@@ -52615,6 +54227,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 30.335419,
       "compile_ms": 0.0,
       "layout_ms": 2.355187
@@ -52646,6 +54259,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 20.892855,
       "compile_ms": 0.0,
       "layout_ms": 1.438726
@@ -52677,6 +54291,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 16.57634,
       "compile_ms": 0.0,
       "layout_ms": 1.11931
@@ -52708,6 +54323,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 0.570463,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52739,6 +54355,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 1.391868,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52770,6 +54387,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 1.115105,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52801,6 +54419,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 0.840263,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52832,6 +54451,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 0.647883,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52863,6 +54483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 0.998168,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52894,6 +54515,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 3.458567,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52925,6 +54547,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 1.388363,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -52956,6 +54579,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.582958
     },
     {
@@ -52985,6 +54609,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.794186
     },
     {
@@ -53014,6 +54639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.191488
     },
     {
@@ -53043,6 +54669,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.7221
     },
     {
@@ -53072,6 +54699,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.582958
     },
     {
@@ -53101,6 +54729,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.794186
     },
     {
@@ -53130,6 +54759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.191488
     },
     {
@@ -53159,6 +54789,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 0.7221
     },
     {
@@ -53188,6 +54819,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.105625
     },
     {
@@ -53217,6 +54849,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.105625
     },
     {
@@ -53246,6 +54879,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 0.639291,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -53277,6 +54911,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 1.939094,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -53308,6 +54943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 3.035584,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -53339,6 +54975,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 1000000,
       "misses": 500000,
+      "build_boundary": "build_only",
       "build_ms": 1.14231,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -53360,6 +54997,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "binary_fuse8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53383,6 +55021,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "binary_fuse8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53406,6 +55045,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "binary_fuse8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53429,6 +55069,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "xor8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53452,6 +55093,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "xor8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53475,6 +55117,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "xor8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53498,6 +55141,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_chm01_tag8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53521,6 +55165,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Intel Xeon Platinum 8570",
       "system_id": "ph_chm01_tag8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53544,6 +55189,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ph_chm01_tag8_100k",
       "protocol": "p5_hits",
+      "build_boundary": "original",
       "case_label": "Original P5 · 100K u32 · boolean · hits",
       "output": "boolean",
       "key_bits": 32,
@@ -53577,6 +55223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.740411
     },
     {
@@ -53606,6 +55253,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.074273
     },
     {
@@ -53635,6 +55283,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.897645
     },
     {
@@ -53664,6 +55313,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.024834
     },
     {
@@ -53693,6 +55343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.437778
     },
     {
@@ -53722,6 +55373,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.888512
     },
     {
@@ -53751,6 +55403,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.951268
     },
     {
@@ -53780,6 +55433,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.559247
     },
     {
@@ -53809,6 +55463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.78285
     },
     {
@@ -53838,6 +55493,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.122434
     },
     {
@@ -53867,6 +55523,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.428398
     },
     {
@@ -53896,6 +55553,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.8532
     },
     {
@@ -53925,6 +55583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 17.12728
     },
     {
@@ -53954,6 +55613,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.402733
     },
     {
@@ -53983,6 +55643,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.215676
     },
     {
@@ -54012,6 +55673,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 19.110667
     },
     {
@@ -54041,6 +55703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 38.372407
     },
     {
@@ -54070,6 +55733,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 60.642656
     },
     {
@@ -54099,6 +55763,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 22.121997
     },
     {
@@ -54128,6 +55793,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.679562
     },
     {
@@ -54157,6 +55823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 23.118032
     },
     {
@@ -54186,6 +55853,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 42.206216
     },
     {
@@ -54215,6 +55883,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 26.079647
     },
     {
@@ -54244,6 +55913,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 29.8586
     },
     {
@@ -54273,6 +55943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.521576
     },
     {
@@ -54302,6 +55973,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 16.779404
     },
     {
@@ -54331,6 +56003,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 10.114954
     },
     {
@@ -54360,6 +56033,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.69975
     },
     {
@@ -54389,6 +56063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 27.86513
     },
     {
@@ -54418,6 +56093,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 32.90912
     },
     {
@@ -54447,6 +56123,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 12.378161
     },
     {
@@ -54476,6 +56153,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 9.459521
     },
     {
@@ -54505,6 +56183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 13.475264
     },
     {
@@ -54534,6 +56213,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 27.265448
     },
     {
@@ -54563,6 +56243,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 14.146839
     },
     {
@@ -54592,6 +56273,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 11.6115
     },
     {
@@ -54621,6 +56303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.592391
     },
     {
@@ -54650,6 +56333,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.878012
     },
     {
@@ -54679,6 +56363,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.751132
     },
     {
@@ -54708,6 +56393,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.970917
     },
     {
@@ -54737,6 +56423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 6.532611
     },
     {
@@ -54766,6 +56453,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 7.036512
     },
     {
@@ -54795,6 +56483,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.050088
     },
     {
@@ -54824,6 +56513,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 1.624848
     },
     {
@@ -54853,6 +56543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.825412
     },
     {
@@ -54882,6 +56573,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 4.079655
     },
     {
@@ -54911,6 +56603,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 2.62162
     },
     {
@@ -54940,6 +56633,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_with_jit_and_layout",
       "build_ms": 3.0746
     },
     {
@@ -54959,6 +56653,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ptrhash_50m_c1",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u32 · slot",
       "output": "slot",
       "key_bits": 32,
@@ -54982,6 +56677,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_compactpilot_50m_c1",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u32 · slot",
       "output": "slot",
       "key_bits": 32,
@@ -55005,6 +56701,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_chm01_50m_c2",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u32 · prescribed ID",
       "output": "prescribed ID",
       "key_bits": 32,
@@ -55028,6 +56725,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ptrhash_perm_50m_c2",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u32 · prescribed ID",
       "output": "prescribed ID",
       "key_bits": 32,
@@ -55051,6 +56749,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "sux_vfunc_50m_c2",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u32 · prescribed ID",
       "output": "prescribed ID",
       "key_bits": 32,
@@ -55074,6 +56773,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "ph_compactpilot_d32_50m_c3",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u64 · exact",
       "output": "exact",
       "key_bits": 64,
@@ -55097,6 +56797,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "ph_compactpilot_d32_50m_c3",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u64 · exact",
       "output": "exact",
       "key_bits": 64,
@@ -55120,6 +56821,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "AMD Threadripper PRO 7975WX (Zen 4)",
       "system_id": "absl_50m_c3",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u64 · exact",
       "output": "exact",
       "key_bits": 64,
@@ -55143,6 +56845,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "machine_label": "Arm Cortex-X925 (GB10)",
       "system_id": "absl_50m_c3",
       "protocol": "original",
+      "build_boundary": "original",
       "case_label": "Original · 50M u64 · exact",
       "output": "exact",
       "key_bits": 64,
@@ -55176,6 +56879,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.074671,
       "layout_ms": 0.0
@@ -55207,6 +56911,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.095212,
       "layout_ms": 0.0
@@ -55238,6 +56943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.064101,
       "layout_ms": 0.0
@@ -55269,6 +56975,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.035666,
       "layout_ms": 0.0
@@ -55300,6 +57007,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.106815,
       "layout_ms": 0.0
@@ -55331,6 +57039,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146629,
       "layout_ms": 0.0
@@ -55362,6 +57071,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.042282,
       "layout_ms": 0.0
@@ -55393,6 +57103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.05,
       "layout_ms": 0.0
@@ -55424,6 +57135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.077815,
       "layout_ms": 0.0
@@ -55455,6 +57167,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.060782,
       "layout_ms": 0.0
@@ -55486,6 +57199,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.045356,
       "layout_ms": 0.0
@@ -55517,6 +57231,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.114701,
       "layout_ms": 0.0
@@ -55548,6 +57263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.074671,
       "layout_ms": 519.424631
@@ -55579,6 +57295,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.095212,
       "layout_ms": 1383.473397
@@ -55610,6 +57327,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.064101,
       "layout_ms": 1247.757422
@@ -55641,6 +57359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.035666,
       "layout_ms": 861.56475
@@ -55672,6 +57391,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.106815,
       "layout_ms": 3742.42855
@@ -55703,6 +57423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146629,
       "layout_ms": 2180.097274
@@ -55734,6 +57455,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.042282,
       "layout_ms": 1417.828699
@@ -55765,6 +57487,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.05,
       "layout_ms": 1223.850191
@@ -55796,6 +57519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.077815,
       "layout_ms": 1658.86448
@@ -55827,6 +57551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.060782,
       "layout_ms": 2379.699273
@@ -55858,6 +57583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.045356,
       "layout_ms": 1643.455062
@@ -55889,6 +57615,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.114701,
       "layout_ms": 1953.618348
@@ -55920,6 +57647,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.076211,
       "layout_ms": 519.424631
@@ -55951,6 +57679,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.075132,
       "layout_ms": 1383.473397
@@ -55982,6 +57711,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.048371,
       "layout_ms": 1247.757422
@@ -56013,6 +57743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.031959,
       "layout_ms": 861.56475
@@ -56044,6 +57775,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.057907,
       "layout_ms": 3742.42855
@@ -56075,6 +57807,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146597,
       "layout_ms": 2180.097274
@@ -56106,6 +57839,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.049633,
       "layout_ms": 1417.828699
@@ -56137,6 +57871,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.039472,
       "layout_ms": 1223.850191
@@ -56168,6 +57903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.045261,
       "layout_ms": 1658.86448
@@ -56199,6 +57935,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.064489,
       "layout_ms": 2379.699273
@@ -56230,6 +57967,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.067953,
       "layout_ms": 1643.455062
@@ -56261,6 +57999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.097701,
       "layout_ms": 1953.618348
@@ -56292,6 +58031,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.076211,
       "layout_ms": null
@@ -56323,6 +58063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.075132,
       "layout_ms": null
@@ -56354,6 +58095,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.048371,
       "layout_ms": null
@@ -56385,6 +58127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.031959,
       "layout_ms": null
@@ -56416,6 +58159,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.057907,
       "layout_ms": null
@@ -56447,6 +58191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146597,
       "layout_ms": null
@@ -56478,6 +58223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.049633,
       "layout_ms": null
@@ -56509,6 +58255,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.039472,
       "layout_ms": null
@@ -56540,6 +58287,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.045261,
       "layout_ms": null
@@ -56571,6 +58319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.064489,
       "layout_ms": null
@@ -56602,6 +58351,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.067953,
       "layout_ms": null
@@ -56633,6 +58383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.097701,
       "layout_ms": null
@@ -56664,6 +58415,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.074671,
       "layout_ms": 519.424631
@@ -56695,6 +58447,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.095212,
       "layout_ms": 1383.473397
@@ -56726,6 +58479,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.064101,
       "layout_ms": 1247.757422
@@ -56757,6 +58511,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.035666,
       "layout_ms": 861.56475
@@ -56788,6 +58543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.106815,
       "layout_ms": 3742.42855
@@ -56819,6 +58575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146629,
       "layout_ms": 2180.097274
@@ -56850,6 +58607,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.042282,
       "layout_ms": 1417.828699
@@ -56881,6 +58639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.05,
       "layout_ms": 1223.850191
@@ -56912,6 +58671,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.077815,
       "layout_ms": 1658.86448
@@ -56943,6 +58703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.060782,
       "layout_ms": 2379.699273
@@ -56974,6 +58735,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.045356,
       "layout_ms": 1643.455062
@@ -57005,6 +58767,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.114701,
       "layout_ms": 1953.618348
@@ -57036,6 +58799,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.076211,
       "layout_ms": 519.424631
@@ -57067,6 +58831,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.075132,
       "layout_ms": 1383.473397
@@ -57098,6 +58863,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.048371,
       "layout_ms": 1247.757422
@@ -57129,6 +58895,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.031959,
       "layout_ms": 861.56475
@@ -57160,6 +58927,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.057907,
       "layout_ms": 3742.42855
@@ -57191,6 +58959,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146597,
       "layout_ms": 2180.097274
@@ -57222,6 +58991,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.049633,
       "layout_ms": 1417.828699
@@ -57253,6 +59023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.039472,
       "layout_ms": 1223.850191
@@ -57284,6 +59055,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.045261,
       "layout_ms": 1658.86448
@@ -57315,6 +59087,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.064489,
       "layout_ms": 2379.699273
@@ -57346,6 +59119,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.067953,
       "layout_ms": 1643.455062
@@ -57377,6 +59151,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.097701,
       "layout_ms": 1953.618348
@@ -57408,6 +59183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4893.494567,
       "compile_ms": 0.076211,
       "layout_ms": null
@@ -57439,6 +59215,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8865.183401,
       "compile_ms": 0.075132,
       "layout_ms": null
@@ -57470,6 +59247,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5575.790049,
       "compile_ms": 0.048371,
       "layout_ms": null
@@ -57501,6 +59279,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5769.856541,
       "compile_ms": 0.031959,
       "layout_ms": null
@@ -57532,6 +59311,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14183.394335,
       "compile_ms": 0.057907,
       "layout_ms": null
@@ -57563,6 +59343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16189.471351,
       "compile_ms": 0.146597,
       "layout_ms": null
@@ -57594,6 +59375,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6017.970807,
       "compile_ms": 0.049633,
       "layout_ms": null
@@ -57625,6 +59407,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4483.306354,
       "compile_ms": 0.039472,
       "layout_ms": null
@@ -57656,6 +59439,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7363.680244,
       "compile_ms": 0.045261,
       "layout_ms": null
@@ -57687,6 +59471,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14543.461887,
       "compile_ms": 0.064489,
       "layout_ms": null
@@ -57718,6 +59503,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7545.871825,
       "compile_ms": 0.067953,
       "layout_ms": null
@@ -57749,6 +59535,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6518.080237,
       "compile_ms": 0.097701,
       "layout_ms": null
@@ -57780,6 +59567,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7007.692707,
       "compile_ms": 0.080241,
       "layout_ms": 0.0
@@ -57811,6 +59599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9884.412091,
       "compile_ms": 0.117992,
       "layout_ms": 0.0
@@ -57842,6 +59631,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9586.943776,
       "compile_ms": 0.073161,
       "layout_ms": 0.0
@@ -57873,6 +59663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8446.929167,
       "compile_ms": 0.047625,
       "layout_ms": 0.0
@@ -57904,6 +59695,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16420.233577,
       "compile_ms": 0.094463,
       "layout_ms": 0.0
@@ -57935,6 +59727,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 24815.310075,
       "compile_ms": 0.182309,
       "layout_ms": 0.0
@@ -57966,6 +59759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8641.905883,
       "compile_ms": 0.057341,
       "layout_ms": 0.0
@@ -57997,6 +59791,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7675.029325,
       "compile_ms": 0.050605,
       "layout_ms": 0.0
@@ -58028,6 +59823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11225.422171,
       "compile_ms": 0.099231,
       "layout_ms": 0.0
@@ -58059,6 +59855,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 27211.423229,
       "compile_ms": 0.224036,
       "layout_ms": 0.0
@@ -58090,6 +59887,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23887.56266,
       "compile_ms": 0.066538,
       "layout_ms": 0.0
@@ -58121,6 +59919,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22455.504021,
       "compile_ms": 0.112301,
       "layout_ms": 0.0
@@ -58152,6 +59951,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7007.692707,
       "compile_ms": 0.080241,
       "layout_ms": 328.160388
@@ -58183,6 +59983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9884.412091,
       "compile_ms": 0.117992,
       "layout_ms": 983.0309
@@ -58214,6 +60015,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9586.943776,
       "compile_ms": 0.073161,
       "layout_ms": 809.768066
@@ -58245,6 +60047,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8446.929167,
       "compile_ms": 0.047625,
       "layout_ms": 523.653541
@@ -58276,6 +60079,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16420.233577,
       "compile_ms": 0.094463,
       "layout_ms": 1868.229024
@@ -58307,6 +60111,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 24815.310075,
       "compile_ms": 0.182309,
       "layout_ms": 2437.238818
@@ -58338,6 +60143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8641.905883,
       "compile_ms": 0.057341,
       "layout_ms": 653.292688
@@ -58369,6 +60175,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7675.029325,
       "compile_ms": 0.050605,
       "layout_ms": 853.130173
@@ -58400,6 +60207,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11225.422171,
       "compile_ms": 0.099231,
       "layout_ms": 949.732799
@@ -58431,6 +60239,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 27211.423229,
       "compile_ms": 0.224036,
       "layout_ms": 1236.834233
@@ -58462,6 +60271,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23887.56266,
       "compile_ms": 0.066538,
       "layout_ms": 1181.994243
@@ -58493,6 +60303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22455.504021,
       "compile_ms": 0.112301,
       "layout_ms": 1400.826269
@@ -58524,6 +60335,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7007.692707,
       "compile_ms": 0.080241,
       "layout_ms": null
@@ -58555,6 +60367,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9884.412091,
       "compile_ms": 0.117992,
       "layout_ms": null
@@ -58586,6 +60399,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9586.943776,
       "compile_ms": 0.073161,
       "layout_ms": null
@@ -58617,6 +60431,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8446.929167,
       "compile_ms": 0.047625,
       "layout_ms": null
@@ -58648,6 +60463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16420.233577,
       "compile_ms": 0.094463,
       "layout_ms": null
@@ -58679,6 +60495,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 24815.310075,
       "compile_ms": 0.182309,
       "layout_ms": null
@@ -58710,6 +60527,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8641.905883,
       "compile_ms": 0.057341,
       "layout_ms": null
@@ -58741,6 +60559,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7675.029325,
       "compile_ms": 0.050605,
       "layout_ms": null
@@ -58772,6 +60591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11225.422171,
       "compile_ms": 0.099231,
       "layout_ms": null
@@ -58803,6 +60623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 27211.423229,
       "compile_ms": 0.224036,
       "layout_ms": null
@@ -58834,6 +60655,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23887.56266,
       "compile_ms": 0.066538,
       "layout_ms": null
@@ -58865,6 +60687,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22455.504021,
       "compile_ms": 0.112301,
       "layout_ms": null
@@ -58896,6 +60719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7007.692707,
       "compile_ms": 0.080241,
       "layout_ms": 328.160388
@@ -58927,6 +60751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9884.412091,
       "compile_ms": 0.117992,
       "layout_ms": 983.0309
@@ -58958,6 +60783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9586.943776,
       "compile_ms": 0.073161,
       "layout_ms": 809.768066
@@ -58989,6 +60815,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8446.929167,
       "compile_ms": 0.047625,
       "layout_ms": 523.653541
@@ -59020,6 +60847,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16420.233577,
       "compile_ms": 0.094463,
       "layout_ms": 1868.229024
@@ -59051,6 +60879,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 24815.310075,
       "compile_ms": 0.182309,
       "layout_ms": 2437.238818
@@ -59082,6 +60911,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8641.905883,
       "compile_ms": 0.057341,
       "layout_ms": 653.292688
@@ -59113,6 +60943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7675.029325,
       "compile_ms": 0.050605,
       "layout_ms": 853.130173
@@ -59144,6 +60975,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 11225.422171,
       "compile_ms": 0.099231,
       "layout_ms": 949.732799
@@ -59175,6 +61007,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 27211.423229,
       "compile_ms": 0.224036,
       "layout_ms": 1236.834233
@@ -59206,6 +61039,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 23887.56266,
       "compile_ms": 0.066538,
       "layout_ms": 1181.994243
@@ -59237,6 +61071,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 22455.504021,
       "compile_ms": 0.112301,
       "layout_ms": 1400.826269
@@ -59268,6 +61103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7007.692707,
       "compile_ms": 0.080241,
       "layout_ms": null
@@ -59299,6 +61135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9884.412091,
       "compile_ms": 0.117992,
       "layout_ms": null
@@ -59330,6 +61167,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9586.943776,
       "compile_ms": 0.073161,
       "layout_ms": null
@@ -59361,6 +61199,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8446.929167,
       "compile_ms": 0.047625,
       "layout_ms": null
@@ -59392,6 +61231,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16420.233577,
       "compile_ms": 0.094463,
       "layout_ms": null
@@ -59423,6 +61263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 24815.310075,
       "compile_ms": 0.182309,
       "layout_ms": null
@@ -59454,6 +61295,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8641.905883,
       "compile_ms": 0.057341,
       "layout_ms": null
@@ -59485,6 +61327,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7675.029325,
       "compile_ms": 0.050605,
       "layout_ms": null
@@ -59516,6 +61359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 11225.422171,
       "compile_ms": 0.099231,
       "layout_ms": null
@@ -59547,6 +61391,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 27211.423229,
       "compile_ms": 0.224036,
       "layout_ms": null
@@ -59578,6 +61423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 23887.56266,
       "compile_ms": 0.066538,
       "layout_ms": null
@@ -59609,6 +61455,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 22455.504021,
       "compile_ms": 0.112301,
       "layout_ms": null
@@ -59640,6 +61487,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2305.233712,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59671,6 +61519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4714.692956,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59702,6 +61551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3145.688812,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59733,6 +61583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2585.998542,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59764,6 +61615,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9893.305639,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59795,6 +61647,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9203.536487,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59826,6 +61679,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3595.622699,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59857,6 +61711,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2454.042387,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59888,6 +61743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5469.718982,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59919,6 +61775,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7425.306385,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59950,6 +61807,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4341.009166,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -59981,6 +61839,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3691.002068,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60012,6 +61871,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2305.233712,
       "compile_ms": 0.0,
       "layout_ms": 373.790436
@@ -60043,6 +61903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4714.692956,
       "compile_ms": 0.0,
       "layout_ms": 1124.332851
@@ -60074,6 +61935,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3145.688812,
       "compile_ms": 0.0,
       "layout_ms": 1125.047385
@@ -60105,6 +61967,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2585.998542,
       "compile_ms": 0.0,
       "layout_ms": 1012.764875
@@ -60136,6 +61999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9893.305639,
       "compile_ms": 0.0,
       "layout_ms": 4540.948418
@@ -60167,6 +62031,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9203.536487,
       "compile_ms": 0.0,
       "layout_ms": 4307.96919
@@ -60198,6 +62063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3595.622699,
       "compile_ms": 0.0,
       "layout_ms": 1276.838252
@@ -60229,6 +62095,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2454.042387,
       "compile_ms": 0.0,
       "layout_ms": 1097.506176
@@ -60260,6 +62127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5469.718982,
       "compile_ms": 0.0,
       "layout_ms": 1210.279606
@@ -60291,6 +62159,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7425.306385,
       "compile_ms": 0.0,
       "layout_ms": 1974.299759
@@ -60322,6 +62191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4341.009166,
       "compile_ms": 0.0,
       "layout_ms": 1465.485973
@@ -60353,6 +62223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3691.002068,
       "compile_ms": 0.0,
       "layout_ms": 2390.142528
@@ -60384,6 +62255,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2305.233712,
       "compile_ms": 0.0,
       "layout_ms": 373.790436
@@ -60415,6 +62287,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4714.692956,
       "compile_ms": 0.0,
       "layout_ms": 1124.332851
@@ -60446,6 +62319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 3145.688812,
       "compile_ms": 0.0,
       "layout_ms": 1125.047385
@@ -60477,6 +62351,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2585.998542,
       "compile_ms": 0.0,
       "layout_ms": 1012.764875
@@ -60508,6 +62383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9893.305639,
       "compile_ms": 0.0,
       "layout_ms": 4540.948418
@@ -60539,6 +62415,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9203.536487,
       "compile_ms": 0.0,
       "layout_ms": 4307.96919
@@ -60570,6 +62447,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 3595.622699,
       "compile_ms": 0.0,
       "layout_ms": 1276.838252
@@ -60601,6 +62479,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2454.042387,
       "compile_ms": 0.0,
       "layout_ms": 1097.506176
@@ -60632,6 +62511,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5469.718982,
       "compile_ms": 0.0,
       "layout_ms": 1210.279606
@@ -60663,6 +62543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7425.306385,
       "compile_ms": 0.0,
       "layout_ms": 1974.299759
@@ -60694,6 +62575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4341.009166,
       "compile_ms": 0.0,
       "layout_ms": 1465.485973
@@ -60725,6 +62607,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 3691.002068,
       "compile_ms": 0.0,
       "layout_ms": 2390.142528
@@ -60756,6 +62639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9951.055873,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60787,6 +62671,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16922.422141,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60818,6 +62703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11230.44489,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60849,6 +62735,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11428.588708,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60880,6 +62767,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 43275.16029,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60911,6 +62799,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 47340.179441,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60942,6 +62831,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14750.4965,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -60973,6 +62863,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9556.536352,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61004,6 +62895,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23474.749154,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61035,6 +62927,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22288.36276,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61066,6 +62959,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 15509.420395,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61097,6 +62991,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 17554.777494,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61128,6 +63023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9951.055873,
       "compile_ms": 0.0,
       "layout_ms": 671.606023
@@ -61159,6 +63055,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16922.422141,
       "compile_ms": 0.0,
       "layout_ms": 2129.178805
@@ -61190,6 +63087,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11230.44489,
       "compile_ms": 0.0,
       "layout_ms": 1731.204919
@@ -61221,6 +63119,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11428.588708,
       "compile_ms": 0.0,
       "layout_ms": 1518.029417
@@ -61252,6 +63151,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 43275.16029,
       "compile_ms": 0.0,
       "layout_ms": 5742.367609
@@ -61283,6 +63183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 47340.179441,
       "compile_ms": 0.0,
       "layout_ms": 7126.158774
@@ -61314,6 +63215,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14750.4965,
       "compile_ms": 0.0,
       "layout_ms": 1919.567282
@@ -61345,6 +63247,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9556.536352,
       "compile_ms": 0.0,
       "layout_ms": 1497.194469
@@ -61376,6 +63279,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23474.749154,
       "compile_ms": 0.0,
       "layout_ms": 2525.975044
@@ -61407,6 +63311,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22288.36276,
       "compile_ms": 0.0,
       "layout_ms": 2782.998062
@@ -61438,6 +63343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 15509.420395,
       "compile_ms": 0.0,
       "layout_ms": 2270.161718
@@ -61469,6 +63375,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 17554.777494,
       "compile_ms": 0.0,
       "layout_ms": 3265.300566
@@ -61500,6 +63407,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9951.055873,
       "compile_ms": 0.0,
       "layout_ms": 671.606023
@@ -61531,6 +63439,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16922.422141,
       "compile_ms": 0.0,
       "layout_ms": 2129.178805
@@ -61562,6 +63471,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 11230.44489,
       "compile_ms": 0.0,
       "layout_ms": 1731.204919
@@ -61593,6 +63503,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 11428.588708,
       "compile_ms": 0.0,
       "layout_ms": 1518.029417
@@ -61624,6 +63535,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 43275.16029,
       "compile_ms": 0.0,
       "layout_ms": 5742.367609
@@ -61655,6 +63567,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 47340.179441,
       "compile_ms": 0.0,
       "layout_ms": 7126.158774
@@ -61686,6 +63599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14750.4965,
       "compile_ms": 0.0,
       "layout_ms": 1919.567282
@@ -61717,6 +63631,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9556.536352,
       "compile_ms": 0.0,
       "layout_ms": 1497.194469
@@ -61748,6 +63663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 23474.749154,
       "compile_ms": 0.0,
       "layout_ms": 2525.975044
@@ -61779,6 +63695,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 22288.36276,
       "compile_ms": 0.0,
       "layout_ms": 2782.998062
@@ -61810,6 +63727,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 15509.420395,
       "compile_ms": 0.0,
       "layout_ms": 2270.161718
@@ -61841,6 +63759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 17554.777494,
       "compile_ms": 0.0,
       "layout_ms": 3265.300566
@@ -61872,6 +63791,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 1754.316013,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61903,6 +63823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2724.582833,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61934,6 +63855,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2456.278591,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61965,6 +63887,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2102.632669,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -61996,6 +63919,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 1576.853146,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62027,6 +63951,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2482.42145,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62058,6 +63983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6537.780699,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62089,6 +64015,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6228.735764,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62120,6 +64047,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 1754.316013,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62151,6 +64079,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2724.582833,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62182,6 +64111,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2456.278591,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62213,6 +64143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2102.632669,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62244,6 +64175,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 1576.853146,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62275,6 +64207,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2482.42145,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62306,6 +64239,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6537.780699,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62337,6 +64271,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6228.735764,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -62368,6 +64303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.069241,
       "layout_ms": 0.0
@@ -62399,6 +64335,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.092241,
       "layout_ms": 0.0
@@ -62430,6 +64367,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.063001,
       "layout_ms": 0.0
@@ -62461,6 +64399,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.0285,
       "layout_ms": 0.0
@@ -62492,6 +64431,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.041244,
       "layout_ms": 0.0
@@ -62523,6 +64463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.040344,
       "layout_ms": 0.0
@@ -62554,6 +64495,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.075424,
       "layout_ms": 0.0
@@ -62585,6 +64527,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.063976,
       "layout_ms": 0.0
@@ -62616,6 +64559,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.040009,
       "layout_ms": 0.0
@@ -62647,6 +64591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.107301,
       "layout_ms": 0.0
@@ -62678,6 +64623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.069241,
       "layout_ms": 571.236984
@@ -62709,6 +64655,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.092241,
       "layout_ms": 1509.611051
@@ -62740,6 +64687,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.063001,
       "layout_ms": 1433.722015
@@ -62771,6 +64719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.0285,
       "layout_ms": 877.312625
@@ -62802,6 +64751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.041244,
       "layout_ms": 1692.829233
@@ -62833,6 +64783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.040344,
       "layout_ms": 1396.194478
@@ -62864,6 +64815,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.075424,
       "layout_ms": 1953.815108
@@ -62895,6 +64847,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.063976,
       "layout_ms": 2503.96175
@@ -62926,6 +64879,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.040009,
       "layout_ms": 1752.676675
@@ -62957,6 +64911,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.107301,
       "layout_ms": 2737.799465
@@ -62988,6 +64943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.0774,
       "layout_ms": 571.236984
@@ -63019,6 +64975,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.073301,
       "layout_ms": 1509.611051
@@ -63050,6 +65007,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.051061,
       "layout_ms": 1433.722015
@@ -63081,6 +65039,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.023291,
       "layout_ms": 877.312625
@@ -63112,6 +65071,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.066095,
       "layout_ms": 1692.829233
@@ -63143,6 +65103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.043387,
       "layout_ms": 1396.194478
@@ -63174,6 +65135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.045117,
       "layout_ms": 1953.815108
@@ -63205,6 +65167,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.065114,
       "layout_ms": 2503.96175
@@ -63236,6 +65199,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.065005,
       "layout_ms": 1752.676675
@@ -63267,6 +65231,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.0999,
       "layout_ms": 2737.799465
@@ -63298,6 +65263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.0774,
       "layout_ms": null
@@ -63329,6 +65295,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.073301,
       "layout_ms": null
@@ -63360,6 +65327,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.051061,
       "layout_ms": null
@@ -63391,6 +65359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.023291,
       "layout_ms": null
@@ -63422,6 +65391,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.066095,
       "layout_ms": null
@@ -63453,6 +65423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.043387,
       "layout_ms": null
@@ -63484,6 +65455,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.045117,
       "layout_ms": null
@@ -63515,6 +65487,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.065114,
       "layout_ms": null
@@ -63546,6 +65519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.065005,
       "layout_ms": null
@@ -63577,6 +65551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.0999,
       "layout_ms": null
@@ -63608,6 +65583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.069241,
       "layout_ms": 571.236984
@@ -63639,6 +65615,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.092241,
       "layout_ms": 1509.611051
@@ -63670,6 +65647,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.063001,
       "layout_ms": 1433.722015
@@ -63701,6 +65679,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.0285,
       "layout_ms": 877.312625
@@ -63732,6 +65711,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.041244,
       "layout_ms": 1692.829233
@@ -63763,6 +65743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.040344,
       "layout_ms": 1396.194478
@@ -63794,6 +65775,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.075424,
       "layout_ms": 1953.815108
@@ -63825,6 +65807,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.063976,
       "layout_ms": 2503.96175
@@ -63856,6 +65839,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.040009,
       "layout_ms": 1752.676675
@@ -63887,6 +65871,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.107301,
       "layout_ms": 2737.799465
@@ -63918,6 +65903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.0774,
       "layout_ms": 571.236984
@@ -63949,6 +65935,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.073301,
       "layout_ms": 1509.611051
@@ -63980,6 +65967,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.051061,
       "layout_ms": 1433.722015
@@ -64011,6 +65999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.023291,
       "layout_ms": 877.312625
@@ -64042,6 +66031,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.066095,
       "layout_ms": 1692.829233
@@ -64073,6 +66063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.043387,
       "layout_ms": 1396.194478
@@ -64104,6 +66095,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.045117,
       "layout_ms": 1953.815108
@@ -64135,6 +66127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.065114,
       "layout_ms": 2503.96175
@@ -64166,6 +66159,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.065005,
       "layout_ms": 1752.676675
@@ -64197,6 +66191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.0999,
       "layout_ms": 2737.799465
@@ -64228,6 +66223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4908.786194,
       "compile_ms": 0.0774,
       "layout_ms": null
@@ -64259,6 +66255,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 8864.200176,
       "compile_ms": 0.073301,
       "layout_ms": null
@@ -64290,6 +66287,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5348.771966,
       "compile_ms": 0.051061,
       "layout_ms": null
@@ -64321,6 +66319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5734.423167,
       "compile_ms": 0.023291,
       "layout_ms": null
@@ -64352,6 +66351,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7322.688903,
       "compile_ms": 0.066095,
       "layout_ms": null
@@ -64383,6 +66383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4575.100494,
       "compile_ms": 0.043387,
       "layout_ms": null
@@ -64414,6 +66415,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7521.613603,
       "compile_ms": 0.045117,
       "layout_ms": null
@@ -64445,6 +66447,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 14250.849519,
       "compile_ms": 0.065114,
       "layout_ms": null
@@ -64476,6 +66479,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7470.388675,
       "compile_ms": 0.065005,
       "layout_ms": null
@@ -64507,6 +66511,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7028.700913,
       "compile_ms": 0.0999,
       "layout_ms": null
@@ -64538,6 +66543,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2321.937917,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64569,6 +66575,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4710.687523,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64600,6 +66607,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3115.589965,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64631,6 +66639,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2604.117583,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64662,6 +66671,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4024.001153,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64693,6 +66703,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2421.193008,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64724,6 +66735,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5500.625532,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64755,6 +66767,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7404.651636,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64786,6 +66799,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4319.785361,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64817,6 +66831,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3717.411101,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -64848,6 +66863,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2321.937917,
       "compile_ms": 0.0,
       "layout_ms": 416.529649
@@ -64879,6 +66895,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4710.687523,
       "compile_ms": 0.0,
       "layout_ms": 1229.364899
@@ -64910,6 +66927,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3115.589965,
       "compile_ms": 0.0,
       "layout_ms": 1271.800508
@@ -64941,6 +66959,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2604.117583,
       "compile_ms": 0.0,
       "layout_ms": 1041.208458
@@ -64972,6 +66991,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4024.001153,
       "compile_ms": 0.0,
       "layout_ms": 1470.546242
@@ -65003,6 +67023,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2421.193008,
       "compile_ms": 0.0,
       "layout_ms": 1165.883483
@@ -65034,6 +67055,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5500.625532,
       "compile_ms": 0.0,
       "layout_ms": 1498.319808
@@ -65065,6 +67087,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7404.651636,
       "compile_ms": 0.0,
       "layout_ms": 2287.501011
@@ -65096,6 +67119,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4319.785361,
       "compile_ms": 0.0,
       "layout_ms": 1703.326966
@@ -65127,6 +67151,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3717.411101,
       "compile_ms": 0.0,
       "layout_ms": 4049.204895
@@ -65158,6 +67183,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2321.937917,
       "compile_ms": 0.0,
       "layout_ms": 416.529649
@@ -65189,6 +67215,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4710.687523,
       "compile_ms": 0.0,
       "layout_ms": 1229.364899
@@ -65220,6 +67247,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 3115.589965,
       "compile_ms": 0.0,
       "layout_ms": 1271.800508
@@ -65251,6 +67279,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2604.117583,
       "compile_ms": 0.0,
       "layout_ms": 1041.208458
@@ -65282,6 +67311,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4024.001153,
       "compile_ms": 0.0,
       "layout_ms": 1470.546242
@@ -65313,6 +67343,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2421.193008,
       "compile_ms": 0.0,
       "layout_ms": 1165.883483
@@ -65344,6 +67375,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5500.625532,
       "compile_ms": 0.0,
       "layout_ms": 1498.319808
@@ -65375,6 +67407,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7404.651636,
       "compile_ms": 0.0,
       "layout_ms": 2287.501011
@@ -65406,6 +67439,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4319.785361,
       "compile_ms": 0.0,
       "layout_ms": 1703.326966
@@ -65437,6 +67471,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 3717.411101,
       "compile_ms": 0.0,
       "layout_ms": 4049.204895
@@ -65468,6 +67503,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9996.938512,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65499,6 +67535,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16986.825625,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65530,6 +67567,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11637.045774,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65561,6 +67599,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11173.4255,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65592,6 +67631,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 15706.781584,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65623,6 +67663,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9184.932269,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65654,6 +67695,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23569.542641,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65685,6 +67727,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22343.88427,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65716,6 +67759,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 15602.188401,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65747,6 +67791,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 17729.939231,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -65778,6 +67823,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9996.938512,
       "compile_ms": 0.0,
       "layout_ms": 733.520323
@@ -65809,6 +67855,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 16986.825625,
       "compile_ms": 0.0,
       "layout_ms": 2285.000214
@@ -65840,6 +67887,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11637.045774,
       "compile_ms": 0.0,
       "layout_ms": 2449.509087
@@ -65871,6 +67919,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 11173.4255,
       "compile_ms": 0.0,
       "layout_ms": 1577.557
@@ -65902,6 +67951,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 15706.781584,
       "compile_ms": 0.0,
       "layout_ms": 2258.176374
@@ -65933,6 +67983,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 9184.932269,
       "compile_ms": 0.0,
       "layout_ms": 1531.58189
@@ -65964,6 +68015,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 23569.542641,
       "compile_ms": 0.0,
       "layout_ms": 2802.480606
@@ -65995,6 +68047,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 22343.88427,
       "compile_ms": 0.0,
       "layout_ms": 2913.751816
@@ -66026,6 +68079,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 15602.188401,
       "compile_ms": 0.0,
       "layout_ms": 2440.764843
@@ -66057,6 +68111,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 17729.939231,
       "compile_ms": 0.0,
       "layout_ms": 3758.060926
@@ -66088,6 +68143,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9996.938512,
       "compile_ms": 0.0,
       "layout_ms": 733.520323
@@ -66119,6 +68175,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 16986.825625,
       "compile_ms": 0.0,
       "layout_ms": 2285.000214
@@ -66150,6 +68207,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 11637.045774,
       "compile_ms": 0.0,
       "layout_ms": 2449.509087
@@ -66181,6 +68239,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 11173.4255,
       "compile_ms": 0.0,
       "layout_ms": 1577.557
@@ -66212,6 +68271,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 15706.781584,
       "compile_ms": 0.0,
       "layout_ms": 2258.176374
@@ -66243,6 +68303,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 9184.932269,
       "compile_ms": 0.0,
       "layout_ms": 1531.58189
@@ -66274,6 +68335,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 23569.542641,
       "compile_ms": 0.0,
       "layout_ms": 2802.480606
@@ -66305,6 +68367,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 22343.88427,
       "compile_ms": 0.0,
       "layout_ms": 2913.751816
@@ -66336,6 +68399,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 15602.188401,
       "compile_ms": 0.0,
       "layout_ms": 2440.764843
@@ -66367,6 +68431,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 17729.939231,
       "compile_ms": 0.0,
       "layout_ms": 3758.060926
@@ -66398,6 +68463,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2017.806444,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66429,6 +68495,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 3016.491876,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66460,6 +68527,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2921.014416,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66491,6 +68559,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2396.669183,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66522,6 +68591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 1754.330802,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66553,6 +68623,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 2581.911593,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66584,6 +68655,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 7053.431264,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66615,6 +68687,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6648.488821,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66646,6 +68719,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2017.806444,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66677,6 +68751,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 3016.491876,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66708,6 +68783,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2921.014416,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66739,6 +68815,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2396.669183,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66770,6 +68847,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 1754.330802,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66801,6 +68879,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 2581.911593,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66832,6 +68911,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 7053.431264,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66863,6 +68943,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6648.488821,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -66894,6 +68975,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 13228.036627,
       "compile_ms": 0.06497,
       "layout_ms": 127.754123
@@ -66925,6 +69007,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 17965.931911,
       "compile_ms": 0.081281,
       "layout_ms": 445.191621
@@ -66956,6 +69039,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 14574.261317,
       "compile_ms": 0.101072,
       "layout_ms": 469.579248
@@ -66987,6 +69071,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 14431.285958,
       "compile_ms": 0.032292,
       "layout_ms": 308.204042
@@ -67018,6 +69103,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 27329.656733,
       "compile_ms": 0.080852,
       "layout_ms": 1309.614956
@@ -67049,6 +69135,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 39168.326486,
       "compile_ms": 0.150852,
       "layout_ms": 1102.050678
@@ -67080,6 +69167,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 15493.32992,
       "compile_ms": 0.045081,
       "layout_ms": 536.662097
@@ -67111,6 +69199,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 13053.531146,
       "compile_ms": 0.040377,
       "layout_ms": 425.946565
@@ -67142,6 +69231,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 18798.497298,
       "compile_ms": 0.092685,
       "layout_ms": 433.722926
@@ -67173,6 +69263,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 37202.419308,
       "compile_ms": 0.054686,
       "layout_ms": 858.549735
@@ -67204,6 +69295,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 30292.361404,
       "compile_ms": 0.046043,
       "layout_ms": 600.247965
@@ -67235,6 +69327,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 29813.563723,
       "compile_ms": 0.062301,
       "layout_ms": 917.182893
@@ -67266,6 +69359,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 2343.896651,
       "compile_ms": 0.0,
       "layout_ms": 220.571079
@@ -67297,6 +69391,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 4771.581085,
       "compile_ms": 0.0,
       "layout_ms": 707.656741
@@ -67328,6 +69423,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 3159.283213,
       "compile_ms": 0.0,
       "layout_ms": 605.476921
@@ -67359,6 +69455,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 2606.701584,
       "compile_ms": 0.0,
       "layout_ms": 546.194208
@@ -67390,6 +69487,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 9726.159841,
       "compile_ms": 0.0,
       "layout_ms": 2874.402109
@@ -67421,6 +69519,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 9360.301695,
       "compile_ms": 0.0,
       "layout_ms": 3336.002197
@@ -67452,6 +69551,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 3805.03283,
       "compile_ms": 0.0,
       "layout_ms": 714.263928
@@ -67483,6 +69583,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 2350.341044,
       "compile_ms": 0.0,
       "layout_ms": 530.76681
@@ -67514,6 +69615,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 5489.880067,
       "compile_ms": 0.0,
       "layout_ms": 689.893818
@@ -67545,6 +69647,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 7565.136981,
       "compile_ms": 0.0,
       "layout_ms": 1147.415808
@@ -67576,6 +69679,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 4441.308944,
       "compile_ms": 0.0,
       "layout_ms": 882.439666
@@ -67607,6 +69711,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 3728.29054,
       "compile_ms": 0.0,
       "layout_ms": 1505.871113
@@ -67638,6 +69743,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 7018.606,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67669,6 +69775,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 13746.128602,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67700,6 +69807,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 12058.372523,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67731,6 +69839,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 3048.192958,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67762,6 +69871,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 21593.114065,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67793,6 +69903,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 22190.128608,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67824,6 +69935,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 9238.925807,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67855,6 +69967,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 7090.516463,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67886,6 +69999,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 16957.653338,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67917,6 +70031,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 16974.321545,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67948,6 +70063,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 12967.04093,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -67979,6 +70095,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_without_permutation_or_layout",
       "build_ms": 17547.685754,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68010,6 +70127,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 1468.217625,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68041,6 +70159,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 4873.992339,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68072,6 +70191,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 6342.328951,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68103,6 +70223,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5504.304776,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68134,6 +70255,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 1468.217625,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68165,6 +70287,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 4873.992339,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68196,6 +70319,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 6342.328951,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68227,6 +70351,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5504.304776,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68258,6 +70383,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 1563.19925,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68289,6 +70415,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 0.0,
       "n_probes": 500000,
       "misses": 0,
+      "build_boundary": "build_only",
       "build_ms": 5857.056432,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68320,6 +70447,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 1563.19925,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -68351,6 +70479,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "miss_pct": 50.0,
       "n_probes": 500000,
       "misses": 250000,
+      "build_boundary": "build_only",
       "build_ms": 5857.056432,
       "compile_ms": 0.0,
       "layout_ms": 0.0
@@ -77838,7 +79967,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 3918.39856618,
       "fpr_pct": null,
       "notes_html": "Archive · setup, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "cuco_map_75",
       "protocol": "dictionary",
@@ -77993,7 +80122,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 231.509814639,
       "fpr_pct": null,
       "notes_html": "Archive · device input, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "ph_pilot_index",
       "protocol": "dictionary",
@@ -78148,7 +80277,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 231.509814639,
       "fpr_pct": null,
       "notes_html": "Archive · device input, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "ph_pilot_packed",
       "protocol": "dictionary",
@@ -78303,7 +80432,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 231.509814639,
       "fpr_pct": null,
       "notes_html": "Archive · device input, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "ph_pilot_split",
       "protocol": "dictionary",
@@ -78458,7 +80587,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 3873.907412838,
       "fpr_pct": null,
       "notes_html": "Archive · setup, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "cuco_map_75",
       "protocol": "dictionary",
@@ -78613,7 +80742,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 231.131723541,
       "fpr_pct": null,
       "notes_html": "Archive · device input, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "ph_pilot_packed",
       "protocol": "dictionary",
@@ -78768,7 +80897,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "build_mkeys_s": 231.131723541,
       "fpr_pct": null,
       "notes_html": "Archive · device input, resident keys, ready time separate",
-      "machine_id": "nvidia-h100",
+      "machine_id": "nvidia-h100-pcie",
       "machine_label": "NVIDIA H100 PCIe",
       "system_id": "ph_pilot_split",
       "protocol": "dictionary",

@@ -1316,7 +1316,9 @@ def _add_cpu_measurements(
         " including three WSL2 guest pins (7950X3D, i9-14900K and Grace). Physical"
         " P-core and V-Cache placement were unverified. Apple M1 was unpinned and"
         " excluded from pinned summaries. P5 takes the median of seven builds"
-        " with five traversals per sample. Unavailable counters show as n/a."
+        " with five traversals per sample. P5 includes JIT compilation and any"
+        " verifier layout. The nbperf rate covers source generation alone."
+        " Unavailable counters show as n/a."
     )
     # Retain the original samples and their own space, hash and timing labels.
     labels = {m["id"]: m["full_label"] for m in _cpu3_machines()}
@@ -1347,6 +1349,7 @@ def _add_cpu_measurements(
                 machine_label=labels[run["machine_id"]],
                 system_id=system_id,
                 protocol="original" if is_scale else "p5_hits",
+                build_boundary="original",
                 case_label=case,
                 output=output,
                 key_bits=bits,
@@ -1371,6 +1374,11 @@ def _add_cpu_measurements(
                 item,
                 environment=receipt["environment"],
                 pinned=receipt["pinned"],
+                build_boundary={
+                    "P5": "build_with_jit_and_layout",
+                    "E1": "build_only",
+                    "P4": "build_without_permutation_or_layout",
+                }[stage],
                 source_commit=receipt["commit"],
                 case_label=(
                     f"{stage} · {size} u{item['key_bits']} · {item['output']} · {mix}"
@@ -1378,7 +1386,10 @@ def _add_cpu_measurements(
             )
             if "false_positive_rate" in item:
                 row["fpr_pct"] = round(item["false_positive_rate"] * 100, 3)
-            if item["system_id"].startswith("ptrhash"):
+            if item["system_id"].startswith("nbperf"):
+                row["build_boundary"] = "source_generation"
+                row["notes"] = "Source generation only. Compilation excluded."
+            elif item["system_id"].startswith("ptrhash"):
                 row["notes"] = receipt["versions"]["PtrHash"]
             elif protocol == "p4" and item["system_id"] == "ph_chm01_50m_c2":
                 row["notes"] = "Scalar RawDog chain, 100 windows."
@@ -1389,6 +1400,8 @@ def _add_cpu_measurements(
 def _archived_gpu_run(item: dict[str, Any]) -> dict[str, Any]:
     """Keep different devices, output contracts and timing boundaries distinct."""
     row = item.copy()
+    if row["machine_label"] == "NVIDIA H100 PCIe":
+        row["machine_id"] = "nvidia-h100-pcie"
     if row["machine_id"] == "nvidia-gb300" and "WSL2" in row.get("environment", ""):
         row["machine_id"] = "nvidia-gb300-workstation"
         row["machine_label"] = "NVIDIA GB300 (Workstation WSL2)"

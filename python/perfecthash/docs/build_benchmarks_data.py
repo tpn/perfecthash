@@ -1217,35 +1217,23 @@ def _build_use_cases() -> list[dict[str, Any]]:
         {
             "id": "ph-scope",
             "domain": "Systems & Profiling",
-            "workload": "Profile capture and LBR folding with ph scope",
+            "workload": "Windows live hook counters in ph scope studio",
             "example_dir": "python/perfecthash/scope",
             "guide_href": "../api/c-telemetry/",
             "advisor_preset": None,
-            "ph_mode": (
-                "Build-ID CompactPilot Function-Address Index + N-Buffered 10 ms Rings"
-            ),
-            "competitor": "LLVM 19.1.7 perf2bolt & Default Linker Layout",
-            "verdict": "perfecthash-wins",
-            "verdict_label": "PerfectHash Wins",
-            "headline": (
-                "7.12x-7.16x faster LBR folding & 2.05x lower RSS than perf2bolt; "
-                "6,850x fewer iTLB misses"
-            ),
-            "ph_metric": (
-                "7.12x-7.16x faster, 2.05x lower RSS; 65K-fn iTLB misses 29.17M -> "
-                "4,258; 2.67x faster 32T PGO"
-            ),
-            "competitor_metric": (
-                "LLVM perf2bolt baseline; 29.17M iTLB load misses under unclustered "
-                "layout"
-            ),
+            "ph_mode": "TEB-striped per-thread counters",
+            "competitor": "Shared Interlocked counters",
+            "verdict": "crossover",
+            "verdict_label": "Crossover",
+            "headline": "Striped counters pull ahead under contention",
+            "ph_metric": "84.22M calls/s at 1 thread and 303.53M at 8 threads",
+            "competitor_metric": "88.52M calls/s at 1 thread and 55.25M at 8 threads",
             "breakeven_note": (
-                "Binary symbol table is immutable per Build-ID, making CompactPilot "
-                "an exact lock-free O(1) address-to-function mapper."
+                "The shared counter led at one thread. Stripes led at eight."
             ),
             "caveat": (
-                "Applies to static/AOT ELF/PE binaries; JIT-churned anonymous code "
-                "pages fall outside Build-ID symbol maps."
+                "Threadripper PRO 7975WX, Windows 11 x64, free-threaded CPython"
+                " 3.14.7t. Uninstrumented calls reached 3,721.31M/s at eight threads."
             ),
         },
         {
@@ -1432,6 +1420,8 @@ def _build_headline_kpis(
 def _load_research_sota() -> (
     tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]
 ):
+    if not CATALOG_JSON_PATH.is_file():
+        sync_research_catalog_files()
     raw = json.loads(CATALOG_JSON_PATH.read_text(encoding="utf-8"))
     # The canonical flat matrix carries per-observation space, timing, workload
     # and affinity metadata that cannot be recovered from system labels.

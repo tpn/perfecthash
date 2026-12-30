@@ -176,6 +176,12 @@ def test_sota_matrix_preserves_verified_measurements() -> None:
         )
         for row in captured:
             assert row["pinned"] is receipts[row["machine_id"]]["pinned"]
+    for row in cpus:
+        if row["system_id"].startswith("nbperf") and row["machine_id"] in receipts:
+            assert row["build_boundary"] == "source_generation"
+            assert "Compilation excluded" in row["notes_html"]
+        elif row["protocol"].startswith("p5") and row["machine_id"] in receipts:
+            assert row["build_boundary"] == "build_with_jit_and_layout"
     fp_rates = [
         r["fpr_pct"]
         for r in cpus
@@ -189,6 +195,14 @@ def test_sota_matrix_preserves_verified_measurements() -> None:
     )
 
     gpus = [r for r in rows if r["category_id"] == "gpu_50m_and_probe"]
+    pcie = [r for r in gpus if r["machine_id"] == "nvidia-h100-pcie"]
+    assert len(pcie) == 7
+    assert all(r["hardware"] == "NVIDIA H100 PCIe" for r in pcie)
+    assert all(
+        r["hardware"] != "NVIDIA H100 PCIe"
+        for r in gpus
+        if r["machine_id"] == "nvidia-h100"
+    )
     protocols = {r["protocol"] for r in archive}
     historical = [r for r in gpus if r["protocol"] in protocols]
     gpu_fields = (
