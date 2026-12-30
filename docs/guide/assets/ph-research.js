@@ -190,6 +190,10 @@
       entriesById[item.id] = item;
     }
 
+    function isLegacyNovelTarget(id) {
+      return id === "odd-seeds-and-c2-sieve" || id === "novel-odd-seeds-and-c2-sieve";
+    }
+
     function inferRouteFromHash(hash) {
       const id = String(hash || "").replace(/^#/, "");
       if (!id) return null;
@@ -203,7 +207,7 @@
       ) {
         return { view: "foundations" };
       }
-      if (id.startsWith("novel-")) {
+      if (id.startsWith("novel-") || isLegacyNovelTarget(id)) {
         return { view: "novel" };
       }
       if (id.startsWith("boundary-") || id === "section-boundaries") {
@@ -557,15 +561,42 @@
       `;
     }
 
+    function citationLabel(info, compact = false) {
+      if (info.kind === "group") {
+        return compact ? `${info.works.length}src` : info.display_label;
+      }
+      if (info.kind === "versioned") return compact ? "Ed." : info.display_label;
+      if (info.kind === "codebase") return compact ? "Code" : "Codebase";
+      if (info.kind === "documentation") return compact ? "Docs" : "Documentation";
+      if (info.kind === "presentation") return compact ? "Talk" : "Presentation";
+      const count = info.cited_by_count;
+      if (count == null) return compact ? "N/A" : "Unindexed";
+      if (compact) return formatCompactCount(count);
+      return `${formatCommaInt(count)} OpenAlex citation${count === 1 ? "" : "s"}`;
+    }
+
+    function renderCitationWork(work) {
+      const scope = work.count_scope === "reprint" ? " reprint"
+        : work.count_scope === "merged_journal_record" ? " merged journal record" : "";
+      const edition = work.openalex_year ? ` (${work.openalex_year}${scope})` : "";
+      const label = escapeHtml(citationLabel(work));
+      const count = work.openalex_id
+        ? `<a href="https://openalex.org/${escapeHtml(work.openalex_id)}" target="_blank" rel="noopener noreferrer">${label} &nearr;</a>`
+        : label;
+      return `<li>${escapeHtml(work.title + edition)} &middot; ${count}</li>`;
+    }
+
     function renderCitationBadge(item) {
       const cinfo = item.citation_info;
       if (!cinfo) return "";
-      if (cinfo.kind === "codebase" || cinfo.cited_by_count === null) {
-        return `<span role="button" tabindex="0" class="ph-cite-badge ph-term-tip" data-ph-tip="openalex-citations" aria-expanded="false">Codebase</span>`;
+      const label = escapeHtml(citationLabel(cinfo));
+      if (cinfo.works?.length) {
+        return `<details class="ph-cite-works">
+          <summary class="ph-cite-badge">${label} &middot; OpenAlex</summary>
+          <ul>${cinfo.works.map(renderCitationWork).join("")}</ul>
+        </details>`;
       }
-      return `<span role="button" tabindex="0" class="ph-cite-badge ph-term-tip" data-ph-tip="openalex-citations" aria-expanded="false">${escapeHtml(
-        formatCommaInt(cinfo.cited_by_count)
-      )} citations</span>`;
+      return `<span role="button" tabindex="0" class="ph-cite-badge ph-term-tip" data-ph-tip="openalex-citations" aria-expanded="false">${label}</span>`;
     }
 
     function renderChronologyCard(item) {
@@ -885,8 +916,8 @@
         if (cinfo.cited_by_count !== null && cinfo.cited_by_count !== undefined) {
           return Math.min(23, 8.8 + 3.8 * Math.log10(1 + Number(cinfo.cited_by_count)));
         }
-        const fallbackDeg = (it.built_upon_by || []).length + 1;
-        return Math.min(17, 9.5 + fallbackDeg * 1.5);
+        // Milestones with no single count have no citation-based size.
+        return 14;
       }
 
       const byLane = laneOrder.map(() => []);
@@ -1048,8 +1079,8 @@
         .map((nd) => {
           const it = nd.item;
           const cinfo = it.citation_info || {};
-          const isCode = cinfo.kind === "codebase" || cinfo.cited_by_count === null;
-          const citeBadge = isCode ? "Code" : formatCompactCount(cinfo.cited_by_count);
+          const isCode = cinfo.kind === "codebase";
+          const citeBadge = citationLabel(cinfo, true);
           const topicDim = state.graphTopic !== "all" && it.topic !== state.graphTopic;
           const queryHit =
             qLower &&
@@ -1063,9 +1094,7 @@
             <g class="ph-lg-node${codeCls}${selectedCls}${hitCls}" tabindex="0" role="button" data-lg-node="${escapeHtml(
               it.id
             )}" aria-label="${escapeHtml(
-              `${it.year} ${it.short_label || it.title} (${
-                isCode ? "Codebase" : `${cinfo.cited_by_count} OpenAlex citations`
-              })`
+              `${it.year} ${it.short_label || it.title} (${citationLabel(cinfo)})`
             )}" transform="translate(${nd.x.toFixed(1)}, ${nd.y.toFixed(1)})"${opStyle}>
               <circle fill="transparent" r="${(nd.r + 7).toFixed(1)}"></circle>
               <circle class="ph-lg-node-circle" r="${nd.r.toFixed(1)}"></circle>
@@ -1172,15 +1201,12 @@
         return `
           <div class="ph-lg-insp-main">
             <div class="ph-lg-insp-title">Hover any node to trace its full lineage tree &middot; Click any node to open its PDF / Code Exhibit</div>
-            <div class="ph-lg-insp-meta">Numbers inside circles show tracked OpenAlex academic citations (<code>Code</code> marks pure open-source repositories without a standalone paper).</div>
+            <div class="ph-lg-insp-meta">Circles show OpenAlex citations. Open the timeline card for individual sources (src) and editions (Ed.).</div>
           </div>
         `;
       }
       const cinfo = item.citation_info || {};
-      const citeText =
-        cinfo.kind === "codebase" || cinfo.cited_by_count === null
-          ? "Open-source codebase"
-          : `${formatCommaInt(cinfo.cited_by_count)} OpenAlex citations`;
+      const citeText = citationLabel(cinfo);
       const upCount = (item.builds_upon || []).length;
       const downCount = (item.built_upon_by || []).length;
       const primary = primaryTargetForEntry(item);
@@ -1205,9 +1231,9 @@
           <div class="ph-lg-insp-title">${escapeHtml(item.year)} &middot; ${escapeHtml(
             item.title
           )}</div>
-          <div class="ph-lg-insp-meta">${escapeHtml(item.authors)} &middot; <strong>${escapeHtml(
+          <div class="ph-lg-insp-meta"><strong>${escapeHtml(
             citeText
-          )}</strong> &middot; ${upCount} direct parent${upCount === 1 ? "" : "s"} &middot; ${downCount} direct descendant${
+          )}</strong> &middot; ${escapeHtml(item.authors)} &middot; ${upCount} direct parent${upCount === 1 ? "" : "s"} &middot; ${downCount} direct descendant${
             downCount === 1 ? "" : "s"
           }</div>
         </div>
@@ -1913,7 +1939,7 @@
               state.chronMode === "graph"
             }">Lineage &amp; Citation Graph</button>
           </div>
-          <div class="ph-tertiary-meta">80 Primary PDFs &middot; ${escapeHtml(
+          <div class="ph-tertiary-meta">${Object.keys(papersById).length} Primary PDFs &middot; ${escapeHtml(
             catalog.citation_snapshot_label || "OpenAlex · Dec 2026"
           )}</div>
         </div>
@@ -2441,6 +2467,10 @@
     }
 
     function jumpToMilestone(entryId, targetView = "chronology") {
+      if (isLegacyNovelTarget(entryId)) {
+        entryId = "equal-sum-xsmrx";
+        targetView = "novel";
+      }
       let needsRender = false;
       if (state.view !== targetView) {
         state.view = targetView;
@@ -2885,7 +2915,10 @@
       const lgJumpBtn = ev.target.closest ? ev.target.closest("[data-lg-jump-card]") : null;
       if (lgJumpBtn) {
         ev.preventDefault();
-        jumpToMilestone(lgJumpBtn.getAttribute("data-lg-jump-card"), "chronology");
+        const id = lgJumpBtn.getAttribute("data-lg-jump-card");
+        jumpToMilestone(id, "chronology");
+        const works = document.getElementById(`entry-${id}`)?.querySelector(".ph-cite-works");
+        if (works) works.open = true;
         return;
       }
 
@@ -3082,6 +3115,11 @@
 
     function applyHashTarget() {
       if (!window.location.hash || window.location.hash.length <= 1) return;
+      const targetId = window.location.hash.slice(1);
+      if (isLegacyNovelTarget(targetId)) {
+        jumpToMilestone(targetId, "novel");
+        return;
+      }
       const hRoute = inferRouteFromHash(window.location.hash);
       let changed = false;
       if (hRoute && hRoute.view && state.view !== hRoute.view) {
@@ -3097,7 +3135,6 @@
       }
       // Older links shortened the BinaryFuse algorithm name.
       const filterId = "entry-xor_binaryfuse_ribbon";
-      const targetId = window.location.hash.slice(1);
       const targetEl = document.getElementById(
         targetId === filterId.replace("binary", "") ? filterId : targetId
       );

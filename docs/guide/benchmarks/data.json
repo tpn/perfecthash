@@ -11,7 +11,7 @@
     "hardware_count": 34,
     "sota_rows": 1554,
     "boundary_count": 7,
-    "usecase_count": 14
+    "usecase_count": 15
   },
   "leaderboard": [
     {
@@ -63804,8 +63804,8 @@
         },
         {
           "paper_id": "ptrhash25",
-          "page": 8,
-          "label": "PtrHash (p. 8 · Streaming Prefetch)"
+          "page": 18,
+          "label": "PtrHash (p. 18 · Streaming Prefetch)"
         }
       ],
       "links": [
@@ -63815,17 +63815,17 @@
           "external": true
         }
       ],
-      "body_html": "<p>Here <code>0 .. N-1</code> is the <strong>output array index returned by the hash</strong>, not the input keys (contiguous input integers <code>0 .. N-1</code> would just index <code>Array[Key]</code> directly without hashing). Instead, your inputs are <code>N</code> <strong>sparse, scattered keys</strong> (64-bit asset GUIDs, pointers, URLs, or k-mers), and nobody outside your lookup table cares <em>which</em> slot <code>0 .. N-1</code> each key owns because you permute your payload array once at build time (<code>DenseAssets[MphfSlot(Guid)] = Asset</code>) to match whatever collision-free permutation the solver found.</p><p>When <code>34-67 bits/key</code> fits in cache, <code>Chm01</code> (<code>0.42-0.99 ns/key</code>) already runs <strong>1.5x-2.6x faster</strong> than <code>PtrHash</code> while returning exact caller IDs. Within the sub-3-bit <strong>~2.4-2.7 bits/key tier</strong>, <code>PerfectHash CompactPilot</code> wins 100K pipelined batch throughput on AMD Zen 4 (<code>1.563 vs 2.540 ns/key</code>) and spans C, 40 KiB WASM, 3-stage checked <code>D32</code>, and 948 Mkeys/s GPU builds, whereas <strong>Rust <code>PtrHash</code> wins CPU-only unchecked slot lookups on Intel Xeon, Arm Cortex-X925, and serial dependent chains across all three CPUs</strong> by pairing 1-round hardware AES (<code>GxHash</code>: x86 <code>AESENC</code> / Arm <code>AESE + AESMC</code>, <code>5.4 cycles/key</code> on X925) with tableless pilot mixing and cacheline-local Elias-Fano overflow slots.</p>",
+      "body_html": "<p>Here <code>0 .. N-1</code> is the <strong>output index returned by the hash</strong>, not the input keys. The inputs are <code>N</code> sparse, scattered keys such as 64-bit asset GUIDs, pointers, URLs or k-mers. Nobody outside the table cares which slot a key owns, because the payload array is permuted once at build time (<code>DenseAssets[MphfSlot(Guid)] = Asset</code>) to match whatever collision-free assignment the solver found.</p><p>When <code>34 to 67 bits/key</code> fits in cache, <code>Chm01</code> at <code>0.42 to 0.99 ns/key</code> is <strong>1.5x to 2.6x faster</strong> than <code>PtrHash</code> and returns exact caller IDs. In the sub-3-bit tier, <code>CompactPilot</code> wins 100K pipelined batches on AMD Zen 4 (<code>1.563</code> against <code>2.540 ns/key</code>) in the original CPU panel.</p><p><strong>Rust <code>PtrHash DefaultFast</code> still wins CPU-only unchecked slot lookups for 32- and 64-bit keys on Intel Xeon and Arm Cortex-X925</strong>, and it led all twelve 1M-key serial dependent chains in our December 2026 runs. PtrHash supports hardware AES hashing with GxHash, tableless pilot mixing and cache-line-local Elias-Fano overflow slots. The fleet runs in the explorer used FxHash.</p><p>On 1M 128-bit keys under Linux on Zen 4, a serial PtrHash probe took about 40 instructions against 86 for the by-value <code>PhOnlineJitIndex128</code> path. The opt-in <code>PILOT_AES</code> path narrows that gap where keys are wide. On 128-bit keys it won 22 of 48 unchecked slot cases, 28 of 48 exact-hit cases and 30 of 48 mixed cases against <code>PtrHash DefaultFast</code>, and it solved aligned 128-bit addresses on the first attempt where sixteen <code>PtrHash</code> builds timed out in our harness. For 64-bit slots on Zen 4, stock <code>SplitMix64</code> remains the faster PerfectHash configuration.</p>",
       "code_sample": {
         "title": "Sparse input keys -> solver-chosen output slot in 0..N-1 (payload permuted once at build time)",
         "lang_badge": "C11 · Unordered Dense-Array MPHF Pattern",
         "code": "// Sparse 64-bit input keys (NOT contiguous integers 0..3):\nconst uint64_t AssetGuids[4] = {\n    0x9f3a8102c44d1091ULL, // \"hero_mesh\"   -> solver may assign slot 2\n    0x0012ab99402077efULL, // \"skybox_hdr\"  -> solver may assign slot 0\n    0x7c88d100a2143308ULL, // \"footstep_wav\"-> solver may assign slot 3\n    0xf1049923bb810042ULL, // \"ui_font_ttf\" -> solver may assign slot 1\n};\n\n// Build once: permute payload array into the ~2.5-bit/key MPHF's chosen slot order:\nfor (size_t Index = 0; Index < 4; ++Index) {\n    uint32_t ChosenSlot = LookupMphfSlot(Mphf, AssetGuids[Index]); // in 0..3\n    DenseAssets[ChosenSlot] = SourceAssets[Index];\n}\n\n// Hot runtime query (for known-valid GUIDs): 100%-dense payload array, no Perm[] indirection:\nAssetHandle Result = DenseAssets[LookupMphfSlot(Mphf, QueryGuid)];"
       },
       "perf": {
-        "contract_label": "100K Sparse u32 Keys -> Solver-Chosen Slot (0..N-1) · 1 Core",
+        "contract_label": "CPU slot lookup · 100K sparse 32-bit batches and 1M dependency chains",
         "claimed_html": "<strong>Constraint:</strong> Sub-3-bit Rust CPU-only <code>Key -&gt; [0, N)</code> MPHF (payload permuted at build; no GPU/WASM/C ABI needed).",
-        "rerun_html": "<code>PtrHash</code> leads Intel Xeon (<code>1.90 vs 2.19 ns</code>), Arm X925 (<code>1.40 vs 2.57 ns</code>), 1T build (<code>15.7-22.8 Mk/s</code>), and all 3 serial chains.",
-        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>PtrHash</code> in Rust for sub-3-bit CPU-only slot maps; use <code>Chm01</code> (<code>0.87-0.99 ns</code>) when <code>34-67 bpk</code> fits cache or caller IDs are fixed."
+        "rerun_html": "<code>PtrHash</code> leads Intel Xeon (<code>1.90 vs 2.19 ns</code>), Arm X925 (<code>1.40 vs 2.57 ns</code>), 1T build (<code>15.7-22.8 Mk/s</code>), and all 12 serial 1M-key chains.",
+        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>PtrHash</code> in Rust for sub-3-bit CPU-only slot maps on 32- and 64-bit keys; consider <code>CompactPilot</code> with <code>PILOT_AES</code> for 128-bit keys and aligned addresses; use <code>Chm01</code> (<code>0.87-0.99 ns</code>) when <code>34-67 bpk</code> fits cache or caller IDs are fixed."
       }
     },
     {
@@ -63878,8 +63878,8 @@
     },
     {
       "id": "half-ram-static-functions",
-      "toc_label": "Half-RAM Functions & Rank",
-      "boundary_tag": "Boundary 5 · Half-RAM Caller-ID Tables (>65K Keys) & Monotone Sorted Rank",
+      "toc_label": "Below 40 bits/key & sorted rank",
+      "boundary_tag": "Boundary 5 · Caller-ID Tables Below 40 bits/key (>65K Keys) & Monotone Sorted Rank",
       "winner_label": "SOTA Winners: sux-rs VFunc / PHunc (~34-35 bpk) & LeMonHash (Monotone Rank)",
       "title": "32-Bit Static Functions Under Tight Cache Budgets & Order-Preserving Sorted Rank (MMPHF)",
       "citations": [
@@ -63890,8 +63890,8 @@
         },
         {
           "paper_id": "mmph14",
-          "page": 2,
-          "label": "Monotone MPHF 2009/2014 (p. 2)"
+          "page": 3,
+          "label": "Monotone MPHF 2009 (p. 3)"
         },
         {
           "paper_id": "lemonhash23",
@@ -63911,12 +63911,12 @@
           "external": true
         }
       ],
-      "body_html": "<p>Up to <code>65,536</code> keys, bipartite FastRange <code>Chm01</code> stores 16-bit vertex weights (<code>~33.6 bits/key</code>). Past <code>65,536</code> keys, <code>Chm01</code> widens each of its <code>~2.10N</code> vertices to <code>uint32_t</code>, jumping to <strong>67.2 bits/key</strong> (2.10 &times; 32 bits). By contrast, 3-hypergraph retrieval (<code>VFunc</code>, <code>~1.10N</code> vertices) and MPHF + value arrays (<code>PHunc</code> or <code>PtrHash + Perm[]</code>) stay near <strong>34.1 to 35.4 bits/key</strong> (~half the RAM).</p><p>Similarly, if your keys are already sorted on disk and you want <code>rank(k)</code> without storing an explicit <code>32 bits/key</code> permutation at all, monotone minimal perfect hashes like <code>LeMonHash</code> exploit piecewise-linear key correlations in just ~2.5 to 4 bits/key total (at ~60-175 ns query latency).</p>",
+      "body_html": "<p>Up to <code>65,536</code> keys, bipartite FastRange <code>Chm01</code> stores 16-bit vertex weights at about <code>33.6 bits/key</code>. Past that it widens each of its <code>2.10N</code> vertices to 32 bits and jumps to <strong>67.2 bits/key</strong>. <code>TwoEq64</code> now bridges part of that gap inside PerfectHash: <code>44.8 bits/key</code> by default and <strong>40.0 bits/key</strong> at <code>1.25</code> cells per key, still with two parallel 64-bit loads.</p><p>Below <code>40.0 bits/key</code> external structures still win. Three-hypergraph retrieval in <code>sux-rs VFunc</code> (<code>35.39 bpk</code>, about <code>1.10N</code> vertices) and MPHF-plus-value arrays such as <code>PHunc</code> (<code>34.07 bpk</code>) or <code>PtrHash + Perm[]</code> use 12% to 15% less memory than <code>TwoEq64</code> at 1.25 cells/key, at the cost of a third load or a dependent second hop.</p><p>If keys are already sorted on disk and the goal is <code>rank(k)</code> with no stored permutation, monotone minimal perfect hashes such as <code>LeMonHash</code> exploit key correlations and need about 2.5 to 4 bits/key in total, at roughly 60 to 175 ns per query. PerfectHash has nothing in that range.</p>",
       "perf": {
         "contract_label": "100K-50M Caller-Chosen 32-Bit Values & Sorted Rank",
-        "claimed_html": "<strong>Constraint:</strong> &gt;65K keys with 32-bit values under a tight L2/L3 byte budget, or sorted rank in &lt;5 bpk.",
-        "rerun_html": "<code>sux-rs PHunc</code> (<code>34.07 bpk</code>) and <code>VFunc</code> (<code>35.39 bpk</code>) cut <code>Chm01</code>'s <code>67.21 bpk</code> memory footprint nearly in half.",
-        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>VFunc</code> / <code>PHunc</code> / <code>CompactPilot + Perm[]</code> when halving RAM keeps the table in L3; use <code>LeMonHash</code> for compact sorted rank."
+        "claimed_html": "<strong>Constraint:</strong> &gt;65K keys with 32-bit values under a byte budget below 40 bits/key, or sorted rank in &lt;5 bpk.",
+        "rerun_html": "<code>sux-rs PHunc</code> (<code>34.07 bpk</code>) and <code>VFunc</code> (<code>35.39 bpk</code>) sit below <code>TwoEq64</code> at 1.25 cells per key (<code>40.0 bpk</code>) and well below <code>Chm01</code> (<code>67.21 bpk</code>).",
+        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>TwoEq64</code> when 40 to 45 bpk fits the budget and two loads matter; use <code>VFunc</code> / <code>PHunc</code> / <code>CompactPilot + Perm[]</code> below 40 bpk; use <code>LeMonHash</code> for compact sorted rank."
       }
     },
     {
@@ -63954,12 +63954,12 @@
           "external": true
         }
       ],
-      "body_html": "<p>Engineers occasionally reach for a perfect hash table when all they actually do with the result is check whether a key exists before probing an expensive SSTable, disk page, or remote RPC. Storing an MPHF plus full 32- or 64-bit keys costs <code>35 to 100 bits/key</code>, and even an unchecked 2-graph + 1-byte tag costs <code>~42 to 75 bits/key</code>.</p><p>If a tiny ~0.38% false-positive rate is acceptable and you do <em>not</em> use the returned <code>0 .. N-1</code> slot index to address an array, <strong><code>Binary Fuse8</code></strong> (<code>9.51 bpk</code>, <code>1.61 to 2.47 ns/key</code>, <code>45 to 73 Mkeys/s</code> 1T build) or RocksDB's <strong><code>Ribbon</code></strong> filter (~7.7-8.6 bpk) is dramatically smaller and faster to construct.</p>",
+      "body_html": "<p>Engineers sometimes reach for a perfect hash when all they do with the result is check whether a key exists before an expensive SSTable read, disk page or RPC. An MPHF plus full 32- or 64-bit keys costs <code>35 to 100 bits/key</code>. An unchecked two-graph with a 1-byte tag costs about <code>42 to 75 bits/key</code>.</p><p>The smallest PerfectHash configuration for this job is <code>CompactPilot</code> with an 8-bit fingerprint per slot, about <code>10.67 bits/key</code> at a false-positive rate near 1/256. It also returns a slot index. If the index is not needed, <strong><code>Binary Fuse8</code></strong> at <code>9.51 bits/key</code> (<code>1.61 to 2.47 ns/key</code>, <code>45 to 73 Mkeys/s</code> single-thread build) and RocksDB's <strong><code>Ribbon</code></strong> at about <code>7.7 bits/key</code> are smaller, and Binary Fuse8 is faster to build.</p>",
       "perf": {
         "contract_label": "100K u32 Boolean Membership Pre-Filter (~0.38% False Positives)",
         "claimed_html": "<strong>Constraint:</strong> Pure <code>bool probably_contains(key)</code> check without payload indexing.",
-        "rerun_html": "<code>Binary Fuse8</code> is <strong>7.9x smaller</strong> (<code>9.51 vs 75.21 bpk</code>), <strong>26%-31% faster</strong> to query, and <strong>5x-6.5x faster</strong> to build.",
-        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>Binary Fuse8</code> (speed) or <code>Ribbon</code> (minimum RAM); reserve PerfectHash <code>Tag8</code> for cases that also need an ID on hits."
+        "rerun_html": "<code>Binary Fuse8</code> (<code>9.51 bpk</code>) is 11% smaller than <code>CompactPilot</code> with an 8-bit fingerprint (about <code>10.67 bpk</code>) and <strong>7.9x smaller</strong> than <code>Chm01 + Tag8</code> (<code>75.21 bpk</code>); <code>Ribbon</code> (about <code>7.7 bpk</code>) is 28% smaller than the fingerprint configuration.",
+        "perfecthash_html": "<strong>Recommendation:</strong> Use <code>Binary Fuse8</code> (speed) or <code>Ribbon</code> (minimum RAM) for pure membership; use <code>CompactPilot</code> with an 8-bit fingerprint or <code>Tag8</code> when a hit must also return a slot or ID."
       }
     },
     {
@@ -64188,6 +64188,23 @@
       "competitor_metric": ".gnu.hash: 590 ns resident, but wins 8/8 cold ld.so startup (2 mem ops vs 4-6)",
       "breakeven_note": "Beats .gnu.hash for long-lived resident plugin/DSO symbol tables with heavy dlsym/late-binding traffic.",
       "caveat": "Candid boundary: standard .gnu.hash stays strictly better for cold single-pass process startup relocations."
+    },
+    {
+      "id": "windows-unwind-and-unreal-dlls",
+      "domain": "Systems & Profiling",
+      "workload": "Windows .pdata unwind lookup across 600 DLLs",
+      "example_dir": "examples/windows-unreal-dll-study",
+      "guide_href": "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/RESULTS.md#containing-unwind-ranges",
+      "advisor_preset": null,
+      "ph_mode": "CompactPilot + RawDog",
+      "competitor": "RtlLookupFunctionEntry",
+      "verdict": "perfecthash-wins",
+      "verdict_label": "PerfectHash Wins",
+      "headline": "Across four Windows CPUs, scalar lookup was 7.9x to 25.4x faster for indexed returns and 3.2x to 8.8x faster for interior PCs",
+      "ph_metric": "On the 7975WX, shuffled returns took 8.73 ns and interior PCs took 18.02 ns with a 256-byte block index and AVX2.",
+      "competitor_metric": "On the same CPU, native lookup with NULL history took 221.77 ns and 157.80 ns respectively, including ordinal conversion.",
+      "breakeven_note": "Use an exact table for known return sites and a block index for arbitrary samples.",
+      "caveat": "The test uses 76,800 fixture records and excludes setup and stack walking. Probing returns first added 9.97 ns per interior PC on the 7975WX."
     },
     {
       "id": "ph-scope",

@@ -6,6 +6,14 @@
 
   // Keep keys literal so documentation tools can check authored data-ph-tip values.
   globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS = {
+    // Algebraic lookup and hardware placement
+    "mersenne-31-rot31": { title: "Rot31 (Rotation Hashing Modulo a Mersenne Prime)", html: "<p>An order-preserving perfect hash that stores one 31-bit residue per vertex and computes modulo the Mersenne prime <code>P = 2^31 - 1</code>. A circular 31-bit left rotation by <code>K</code> multiplies a residue by <code>2^K</code> modulo <code>P</code>, so a lookup is <code>Rot31(Table[v1], K) - Table[v2]</code> with <code>K</code> in <code>[1, 30]</code> chosen by the key.</p>" },
+    "twoeq64-peeling": { title: "TwoEq64 and Power-Sum Peeling", html: "<p>An order-preserving perfect hash whose buckets each hold two residues <code>(A, B)</code> in one 64-bit word. A key picks one bucket per bank and a 16-bit slope <code>S</code>, and the lookup is <code>(A1 + A2) + S * (B1 + B2)</code> modulo <code>2^31 - 1</code>. A bucket can absorb two keys with different slopes, which brings space to <code>44.8</code> or <code>40.0 bits/key</code>.</p>" },
+    "link64-wuf": { title: "Link64 (Lock-Free Weighted Union-Find)", html: "<p>The default CUDA Chm02 solver uses a parent and potential difference packed into one 64-bit word. A compare-and-swap links the larger root under the smaller. Equal roots signal a cycle. On a direct two-bank graph, the lower root is always in Bank A. Two stream-ordered passes can therefore resolve A and then B.</p>" },
+    "green-context-vmm": { title: "Green Contexts and Virtual Memory Management Placement", html: "<p>A CUDA green context confines work to a subset of multiprocessors. On supported devices, virtual memory management (VMM) can place allocations in the same locality domain. The tested configuration used 2 MiB granules. Splitting compute alone can leave memory traffic crossing between dies.</p>" },
+    "l2-persist-window": { title: "Persisting L2 Access Window", html: "<p>A CUDA stream can give an address range priority for retention in L2. Device limits cap the window and the reserved share. The full-device helper also caps the window at half of L2 on multi-domain GPUs. The CompactPilot <code>persist_keys</code> comparison combines that policy with streaming key loads.</p>" },
+    "prewhitened-aes": { title: "Pre-Whitened Hardware AES Hash", html: "<p>The CPU mixer XORs a 128-bit input with the first key, then performs two AES rounds. x86 AESENC adds a key at the end of a round. Arm64 AESE adds it at the start. Placing the XOR accordingly makes the x86, Arm64 and portable C implementations agree bit for bit. The mixer is for static indexing.</p>" },
+
     // Lookup guarantees and measurements
     "phf": { title: "Perfect hash function (PHF)", html: "<p>Each key in a fixed set gets a different slot. The table may have spare slots. An unknown key can land on a member's slot.</p>" },
     "mphf": { title: "Minimal perfect hash function (MPHF)", html: "<p>Maps N distinct build keys to the N integers from 0 through N &minus; 1, using every slot exactly once. The mapping alone cannot tell you whether a query belongs to the set.</p>" },
@@ -36,7 +44,7 @@
     "col-cycles": { title: "CPU cycles per batch lookup", html: "<p>Hardware core cycles consumed per pipelined batch lookup on the measured processor.</p>" },
     "col-fpr": { title: "Observed false-positive rate (%)", html: "<p>The percentage of absent keys a filter reports as present. The twelve new CPU samples test 100,000 absent keys separately from the timed member queries.</p>" },
     "col-build-rate": { title: "Table construction throughput (Mkeys/s)", html: "<p>Millions of distinct keys solved and finalized per second during static index construction.</p>" },
-    "openalex-citations": { title: "OpenAlex academic citation count", html: "<p>Citation total recorded in the OpenAlex scholarly graph for the milestone's canonical published paper. Pure software repositories without a paper are labeled Codebase.</p>" },
+    "openalex-citations": { title: "OpenAlex citation counts", html: "<p>Each OpenAlex count belongs to one indexed work at the snapshot date. Groups list sources separately. Edition labels identify reprints and merged journal records. An absent count is unknown. Codebase labels identify software.</p>" },
 
     // CHM construction and table layouts
     "chm01": { title: "Chm01 CPU solver", html: "<p>Hashes each key to two graph vertices and searches for an acyclic graph. It assigns values to the vertices so each pair adds up to the desired key index after reduction.</p>" },

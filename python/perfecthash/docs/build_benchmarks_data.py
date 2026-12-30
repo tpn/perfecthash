@@ -1215,6 +1215,43 @@ def _build_use_cases() -> list[dict[str, Any]]:
             ),
         },
         {
+            "id": "windows-unwind-and-unreal-dlls",
+            "domain": "Systems & Profiling",
+            "workload": "Windows .pdata unwind lookup across 600 DLLs",
+            "example_dir": "examples/windows-unreal-dll-study",
+            "guide_href": (
+                "https://github.com/tpn/perfecthash/blob/"
+                "4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/"
+                "examples/windows-unreal-dll-study/RESULTS.md#containing-unwind-ranges"
+            ),
+            "advisor_preset": None,
+            "ph_mode": "CompactPilot + RawDog",
+            "competitor": "RtlLookupFunctionEntry",
+            "verdict": "perfecthash-wins",
+            "verdict_label": "PerfectHash Wins",
+            "headline": (
+                "Across four Windows CPUs, scalar lookup was 7.9x to 25.4x faster "
+                "for indexed returns and 3.2x to 8.8x faster for interior PCs"
+            ),
+            "ph_metric": (
+                "On the 7975WX, shuffled returns took 8.73 ns and interior PCs "
+                "took 18.02 ns with a 256-byte block index and AVX2."
+            ),
+            "competitor_metric": (
+                "On the same CPU, native lookup with NULL history took 221.77 ns "
+                "and 157.80 ns respectively, including ordinal conversion."
+            ),
+            "breakeven_note": (
+                "Use an exact table for known return sites and a block index "
+                "for arbitrary samples."
+            ),
+            "caveat": (
+                "The test uses 76,800 fixture records and excludes setup and "
+                "stack walking. Probing returns first added 9.97 ns per interior "
+                "PC on the 7975WX."
+            ),
+        },
+        {
             "id": "ph-scope",
             "domain": "Systems & Profiling",
             "workload": "Windows live hook counters in ph scope studio",

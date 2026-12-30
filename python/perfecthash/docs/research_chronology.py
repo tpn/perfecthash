@@ -120,9 +120,9 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "id": "erdos60",
         "era": "era1",
         "year": 1960,
-        "short_label": "Erdos-Renyi Random Graphs",
+        "short_label": "Erdős\u2013Rényi Random Graphs",
         "title": "On the Evolution of Random Graphs",
-        "authors": "Paul Erdos, Alfred Renyi",
+        "authors": "Pál Erdős, Alfréd Rényi",
         "venue": (
             "Publications of the Mathematical Institute of the Hungarian Academy of"
             " Sciences, 1960"
@@ -135,35 +135,38 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "erdos60",
-                "page": 5,
-                "label": "p. 5 · Tree Threshold (E < V/2)",
+                "page": 28,
+                "label": "Subcritical component structure (p. 28)",
             },
-            {"paper_id": "erdos60", "page": 20, "label": "p. 20 · Cycle Emergence"},
+            {"paper_id": "erdos60", "page": 40, "label": "Giant component (p. 40)"},
+            {
+                "paper_id": "psw96",
+                "page": 3,
+                "label": "Pittel, Spencer and Wormald · k-core threshold (p. 3)",
+            },
         ],
         "repos": [],
         "builds_upon": [],
         "perfecthash_links": [
             {
-                "label": "Chm01 & Chm02 2.09N Fixed Sizing",
+                "label": "Chm01 and Chm02 graph sizing",
                 "href": "#foundation-order-preserving-2graphs",
                 "jump_view": "foundations",
                 "target_id": "order-preserving-2graphs",
             },
         ],
         "summary_html": (
-            "<p>Thirty-two years before graph-based perfect hashing existed,"
-            " Erd\u0151s and R\u00e9nyi mapped out the exact"
-            f" {tip('erdos-renyi', 'phase transition')} of random graphs as edges are"
-            " added to <code>V</code> vertices. As long as edge count stays below"
-            " <code>V / 2</code> (so vertex count <code>V &gt; 2N</code>), connected"
-            " components are overwhelmingly small trees and the probability that the"
-            f" entire graph is completely {tip('acyclic', 'cycle-free')} converges to a"
-            " positive constant <code>&radic;(1 - (2N / V)^2)</code>.</p><p>Cross"
-            " <code>V = 2N</code> from above and a cyclic giant"
-            f" {tip('2-core', '2-core')} crystallizes abruptly. Every 2-graph perfect"
-            " hash algorithm from <code>CHM92</code> to PerfectHash <code>Chm01</code>"
-            " lives directly inside that subcritical <code>V &approx; 2.09N</code>"
-            " window.</p>"
+            "<p>Erdős and Rényi studied a simple graph with <code>N</code> distinct"
+            " edges chosen uniformly among <code>V</code> vertices. At a fixed density"
+            " below half an edge per vertex, each connected component is a tree or"
+            " contains just one cycle with high probability. Above that"
+            f" {tip('erdos-renyi', 'threshold')}, one component grows to contain a"
+            " positive fraction of the vertices.</p><p>Even one cycle can block leaf"
+            f" peeling. The chance of a {tip('acyclic', 'cycle-free')} draw depends on"
+            " how the edges are sampled. CHM later distinguished unrestricted,"
+            " loop-free and bipartite draws. Pittel, Spencer and Wormald studied a"
+            " different threshold, where repeated removal of vertices of degree below"
+            " <code>k</code> leaves a large core for <code>k &ge; 3</code>.</p>"
         ),
     },
     {
@@ -185,17 +188,14 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "repos": [],
         "builds_upon": [],
         "summary_html": (
-            "<p>Introduced the original"
-            f" {tip('amq-filter', 'approximate membership filter')}: instead of storing"
-            " full keys to reject misses, set <code>k</code> hashed bit positions per"
-            " key inside an <code>m</code>-bit array. Queries inspect those"
-            " <code>k</code> bits with zero false negatives and false-positive rate"
-            " <code>&epsilon;</code> using <code>~1.44 log2(1 / &epsilon;)</code>"
-            f" {tip('bpk', 'bits/key')}.</p><p>For static key sets, modern"
-            " peeling-based filters (<code>Xor</code>, <code>Ribbon</code>, and"
-            " <code>Binary Fuse8</code> filters) replace Bloom's <code>k</code>"
-            " scattered bit probes with 3 word-aligned fingerprint XORs in 25% less"
-            " memory.</p>"
+            "<p>A Bloom filter represents a set with a bit array. Inserting a key sets"
+            " <code>k</code> bits. Any clear bit at query time rules out membership."
+            " If all are set, another key may still account for each bit. With an"
+            " optimal number of hashes the filter needs about <code>1.44 log2(1 /"
+            f" &epsilon;)</code> {tip('bpk', 'bits/key')} for false-positive rate"
+            " <code>&epsilon;</code>.</p><p>For static sets, Xor8 and Binary Fuse8"
+            " query three fingerprint locations. Ribbon uses a banded system. All"
+            f" three support {tip('amq-filter', 'approximate membership')}.</p>"
         ),
     },
     {
@@ -258,7 +258,8 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " Follow-Ups)"
         ),
         "authors": (
-            "Richard J. Cichelli (with Sebesta & Taylor 1986; Sager / Fox 1985-1989)"
+            "Richard J. Cichelli, with follow-ups by Gary Haggard and Kevin Karplus,"
+            " Nick Cercone and Max Krause"
         ),
         "venue": "Communications of the ACM 23(1), 1980",
         "topic": "buckets",
@@ -272,25 +273,25 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "page": 1,
                 "label": "p. 1 · len + val(first) + val(last)",
             },
-            {"paper_id": "sebesta86", "page": 1, "label": "Sebesta 1986 (p. 1)"},
+            {
+                "paper_id": "sebesta86",
+                "page": 1,
+                "label": "Haggard and Karplus · 1986 (p. 1)",
+            },
             {
                 "paper_id": "informal89",
                 "page": 1,
-                "label": "Search Analysis 1989 (p. 1)",
+                "label": "Cercone and Krause · 1989 (p. 1)",
             },
         ],
         "repos": [],
         "builds_upon": [],
         "summary_html": (
-            "<p>Cichelli popularized practical"
-            f" {tip('mphf', 'minimal perfect hashing')} for compiler reserved words"
-            " (like the 36 Pascal keywords) using a tiny formula: <code>h(w) ="
-            " length(w) + g[first_char(w)] + g[last_char(w)]</code>, ordering words by"
-            " character frequency and searching for small integer character weights"
-            " <code>g[c]</code> via depth-first backtracking.</p><p><strong>The"
-            " catch:</strong> Whenever two words share length, first character, and"
-            " last character (or past ~50 to 60 words where backtracking blows up"
-            " exponentially), Cichelli's search stalls completely.</p>"
+            f"<p>Cichelli builds a {tip('mphf', 'minimal perfect hash')} for compiler"
+            " keywords using <code>length(w) + g[first(w)] + g[last(w)]</code>. A"
+            " backtracking search assigns small integers to the character weights. Two"
+            " words of equal length with the same first and last characters always"
+            " collide, whatever weights the search tries.</p>"
         ),
     },
     {
@@ -340,8 +341,8 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "era": "era1",
         "year": 1987,
         "short_label": "Ebert Edge-Oriented Graphs",
-        "title": "A Versatile Graph Structure for Edge-Oriented Graph Algorithms",
-        "authors": "Jurgen Ebert",
+        "title": "A Versatile Data Structure for Edge-Oriented Graph Algorithms",
+        "authors": "Jürgen Ebert",
         "venue": "Communications of the ACM 30(6), 1987",
         "topic": "graphs",
         "topic_label": "2-Graphs & Order-Preserving",
@@ -351,21 +352,26 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "ebert87",
-                "page": 2,
-                "label": "p. 2 · Flat Array Forward/Reverse Star",
+                "page": 5,
+                "label": "Signed edge identifiers and incidence chains (p. 5)",
+            },
+            {
+                "paper_id": "tarjan72",
+                "page": 1,
+                "label": "Tarjan · depth-first search (p. 1)",
             },
         ],
         "repos": [],
         "builds_upon": [],
         "summary_html": (
-            "<p>Standardized flat integer-indexed edge and incidence arrays (avoiding"
-            " heap-allocated node pointers) for fast degree tracking and traversal in"
-            " undirected graphs. Early <code>CHM92</code>, <code>CMPH</code>,"
-            " <code>nbperf v1</code>, and PerfectHash"
-            " <code>GraphImpl1</code>/<code>GraphImpl2</code> all started from flat"
-            " array-indexed adjacency lists before packed"
-            f" {tip('xor-trick', 'XOR-incidence')} arrays eliminated the per-edge link"
-            " arrays altogether.</p>"
+            "<p>Ebert assigns each edge a stable integer identifier. The sign records"
+            " the direction of traversal, and two arrays link the edges incident to"
+            " each vertex. Parallel edges retain distinct identities. A builder can"
+            " enumerate all neighbors in time proportional to the"
+            " degree.</p><p>PerfectHash <code>GraphImpl1</code> uses an offset to"
+            " distinguish the endpoints. For peeling, <code>GraphImpl3</code> only"
+            " needs to recover an edge at degree one, so it can replace the lists with"
+            f" a degree and an {tip('xor-trick', 'XOR accumulator')}.</p>"
         ),
     },
     {
@@ -435,10 +441,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "year": 1992,
         "year_display": "1990 / 1992",
         "short_label": "FCH Skewed Buckets",
-        "title": "Practical Minimal Perfect Hash Functions for Large Databases (FCH)",
+        "title": (
+            "Practical Minimal Perfect Hashing Functions for Large Databases and the"
+            " FCH family"
+        ),
         "authors": "Edward A. Fox, Lenwood S. Heath, Qi Fan Chen, Amjad M. Daoud",
         "venue": (
-            "Virginia Tech TR-90-41 (1990) & Communications of the ACM 35(1), 1992"
+            "Virginia Tech TR-90-41 (1990), Communications of the ACM and SIGIR (1992)"
         ),
         "topic": "buckets",
         "topic_label": "Bucket-Pilot & Cuckoo MPHFs",
@@ -448,10 +457,14 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "fch90",
-                "page": 8,
-                "label": "p. 8 · Mapping, Ordering, Searching",
+                "page": 9,
+                "label": "Virginia Tech report · dependency graph (p. 9)",
             },
-            {"paper_id": "fch90", "page": 14, "label": "p. 14 · 60/30 Skew Split"},
+            {
+                "paper_id": "pthash21",
+                "page": 3,
+                "label": "PTHash account of FCH · 60/30 skew (p. 3)",
+            },
         ],
         "repos": [
             {
@@ -469,16 +482,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
         ],
         "summary_html": (
-            "<p>Introduced the three-step <em>Mapping, Ordering, Searching</em>"
-            " blueprint that almost every 2021-2026 bucket-placement MPHF still"
-            " follows. FCH hashes ~60% of keys into the first ~30% of buckets"
-            f" ({tip('skew-bucketing', 'skewed heavy-first bucketing')}), sorts buckets"
-            " from largest to smallest, and searches for per-bucket displacement"
-            " offsets that slide all keys of each bucket into free slots of <code>[0,"
-            " N)</code>.</p><p><strong>The catch:</strong> Original FCH used uncached"
-            " linear displacement searches that degraded sharply below ~2.6 bits/key"
-            " until <code>CHD (2009)</code> and <code>PTHash (2021)</code> modernized"
-            " pilot search and compression.</p>"
+            "<p>The Virginia Tech report by Fox, Heath, Chen and Daoud uses a"
+            " dependency graph to schedule difficult groups early. The related"
+            " three-author FCH algorithm by Fox, Chen and Heath places the largest"
+            " buckets first.</p><p>As PTHash recounts, FCH maps about 60% of keys into"
+            f" 30% of buckets. This {tip('skew-bucketing', 'skew')} leaves many small"
+            " groups for the last few free slots. A displacement for each bucket must"
+            " place all its keys without a collision.</p>"
         ),
     },
     {
@@ -500,10 +510,49 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {"paper_id": "chm92", "page": 2, "label": "p. 2 · Acyclic 2-Graph Model"},
             {
                 "paper_id": "chm92",
-                "page": 3,
-                "label": "p. 3 · Tree Traversal Assignment",
+                "page": 4,
+                "label": "Tree traversal and assignment (p. 4)",
             },
-            {"paper_id": "chm92", "page": 5, "label": "p. 5 · V = 2.09N Probability"},
+            {
+                "paper_id": "chm92",
+                "page": 6,
+                "label": "Acyclicity in different graph models (p. 6)",
+            },
+            {
+                "paper_id": "chm92",
+                "page": 9,
+                "label": "Table 1 · Mapping, assignment and total time (p. 9)",
+            },
+            {
+                "paper_id": "tarjan79",
+                "page": 1,
+                "label": "Tarjan · path compression and path products (p. 1)",
+            },
+            {
+                "paper_id": "no03",
+                "page": 11,
+                "label": "Nieuwenhuis and Oliveras · representative offsets (p. 11)",
+            },
+            {
+                "paper_id": "no05",
+                "page": 5,
+                "label": "Nieuwenhuis and Oliveras · explaining unions (p. 5)",
+            },
+            {
+                "paper_id": "jt16",
+                "page": 6,
+                "label": "Jayanti and Tarjan · splitting (p. 6)",
+            },
+            {
+                "paper_id": "connectit21",
+                "page": 35,
+                "label": "ConnectIt · asynchronous union-find (p. 35)",
+            },
+            {
+                "paper_id": "blelloch2012",
+                "page": 8,
+                "label": "Deterministic reservations (p. 8)",
+            },
         ],
         "repos": [
             {
@@ -521,29 +570,25 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
         ],
         "summary_html": (
-            "<p>The direct theoretical foundation of PerfectHash's <code>Chm01</code>"
-            " (CPU) and <code>Chm02</code> (CUDA GPU) engines. CHM maps each key"
-            " <code>k_i</code> to an edge <code>(h1(k_i), h2(k_i))</code> in a"
-            f" {tip('2-graph', 'random 2-graph')} with <code>V &approx; 2.09N</code>"
-            f" vertices. Whenever the graph is {tip('acyclic', 'acyclic')} (~31% of"
-            " uniform random draws), a single linear-time tree walk sets root vertices"
-            " to <code>0</code> and assigns each child <code>g[child] = target_id -"
-            " g[parent]</code> so that <code>g[h1(k_i)] + g[h2(k_i)]</code> recovers"
-            " <em>any</em> caller-prescribed target value directly.</p><p>Because CHM"
-            f" is natively {tip('order-preserving', 'order-preserving')}, requires only"
-            f" two completely independent memory reads ({tip('mlp-mshr', 'MLP = 2')}),"
-            " and has zero branches or bitfield unpacking, a hardware-specialized CHM"
-            " table remains the lowest-latency prescribed-ID lookup structure known"
-            " whenever <code>2.09N</code> entries fit in L1/L2/L3 cache or GPU"
-            " shared/L2 memory.</p>"
+            f"<p>CHM maps each key to an edge in a {tip('2-graph', 'random graph')}. On"
+            " a forest, set a root to zero and assign <code>g[child] = target -"
+            " g[parent]</code> modulo the key count. Adding two independently loaded"
+            " endpoint values modulo that count recovers the prescribed ID. The"
+            f" {tip('order-preserving', 'input order')} can be arbitrary.</p><p>CHM"
+            " uses set union to detect cycles early. PerfectHash preserves the two"
+            " endpoint reads in <code>Chm01</code> and <code>Chm02</code> and can"
+            " reduce the sum with an index mask. The related work below traces how"
+            " path compression, offsets and parallel linking support other ways of"
+            " assigning the endpoint values.</p>"
         ),
         "perf": {
             "contract_label": (
                 "C2 Caller-Prescribed ID (31K to 100K keys, zero Perm[] indirection)"
             ),
             "claimed_html": (
-                "Built 524,288 keys in ~23 seconds on a 1992 Sun SPARCstation 2 at"
-                " <code>V = 2.09N</code> (~2.5 attempts average)."
+                "For 524,288 keys at <code>V = 3N</code>, CHM averaged 1.736 attempts"
+                " and 32.907 seconds on a Sun SPARCstation 2. Table 1 reports 22.493"
+                " seconds for mapping and 10.414 seconds for assignment."
             ),
             "rerun_html": (
                 "Legacy CHM implementations paid heavy division + string-hash overhead:"
@@ -587,32 +632,42 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "label": "MWHC96 (p. 3 · r-Graph Peeling)",
             },
             {"paper_id": "mwhc96", "page": 11, "label": "MWHC96 (p. 11 · c_3 = 1.23N)"},
-            {"paper_id": "hm93", "page": 1, "label": "Obstacles 1993 (p. 1)"},
+            {
+                "paper_id": "hm93",
+                "page": 8,
+                "label": "Havas and Majewski · cyclic assignments, Theorem 5 (p. 8)",
+            },
             {"paper_id": "hmwc94", "page": 1, "label": "WG 1994 (p. 1)"},
             {"paper_id": "chm97", "page": 1, "label": "1997 Survey (p. 1)"},
+            {
+                "paper_id": "chm97",
+                "page": 125,
+                "label": "CHM · cyclic assignments, Theorem 6.11 (p. 125)",
+            },
         ],
         "repos": [
             {"label": "sux-rs VFunc / MWHC", "url": "https://github.com/vigna/sux-rs"},
         ],
         "builds_upon": ["chm92"],
         "summary_html": (
-            "<p>Generalized <code>CHM92</code> from 2-graphs to"
-            f" {tip('r-hypergraph', 'r-uniform hypergraphs')} where each key connects"
-            " <code>r = 3</code> hashed vertices and is solved by greedy"
-            f" {tip('peeling', 'degree-1 hypergraph peeling')}. Increasing endpoints"
-            f" from 2 to 3 slashes the {tip('peeling-threshold', 'peeling threshold')}"
-            " from <code>V &gt; 2.00N</code> down to <code>V &approx; 1.23N</code>"
-            " (almost halving array slots).</p><p><strong>The catch:</strong> Every"
-            " lookup must issue <strong>3 random memory reads</strong> (<code>g[h1] +"
-            " g[h2] + g[h3]</code>) instead of 2 (+50% cache/DRAM bandwidth), which is"
-            " why 2-graph <code>Chm01</code> runs 2.6x to 3.8x faster at 100K keys"
-            " than modern vectorized <code>sux MWHC</code>.</p>"
+            "<p>MWHC maps each key to an"
+            f" {tip('r-hypergraph', 'edge with r endpoints')}. The builder removes an"
+            " edge at a degree-one vertex, then replays removals in reverse. Each"
+            " removed edge has a free variable that can satisfy its prescribed output."
+            f" With three endpoints the {tip('peeling-threshold', 'peeling threshold')}"
+            " is about <code>1.23N</code> vertices. Lookup needs three"
+            " reads.</p><p>For ordinary graphs, cycles can admit particular"
+            " assignments. Consider a simple bipartite graph with <code>N</code> edges"
+            " labeled by a permutation of <code>0..N-1</code>. Havas and Majewski"
+            " show it suffices for the alternating sum on every basis cycle in each"
+            " biconnected component to vanish modulo <code>N</code>. The CHM survey"
+            " gives the same condition in Theorem 6.11.</p>"
         ),
         "perf": {
             "contract_label": "C2 Caller-Prescribed 32-Bit ID (100K u32 keys)",
             "claimed_html": (
-                "Reduced order-preserving vertex ratio from <code>2.09N</code>"
-                " (2-graph) down to <code>1.23N</code> (3-hypergraph)."
+                "MWHC reports a peeling threshold near <code>1.23N</code> vertices"
+                " for three endpoints per key."
             ),
             "rerun_html": (
                 "<strong>Modern Rust <code>sux MWHC</code> (39.36 bpk):</strong> Batch"
@@ -648,6 +703,17 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "paper_id": "vcode96",
                 "page": 1,
                 "label": "p. 1 · Zero-IR In-Place Emission",
+            },
+            {"paper_id": "llvm04", "page": 3, "label": "LLVM · SSA form (p. 3)"},
+            {
+                "paper_id": "detours99",
+                "page": 1,
+                "label": "Detours · preserving the original function (p. 1)",
+            },
+            {
+                "paper_id": "mcnellis18",
+                "page": 181,
+                "label": "Windows unwind data (p. 181)",
             },
         ],
         "repos": [
@@ -696,8 +762,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "multiplyshift97",
-                "page": 3,
-                "label": "p. 3 · Lemma 2.1 ((a * x) >> (w - l))",
+                "page": 9,
+                "label": "Multiply-shift · Lemma 2.4 (p. 9)",
+            },
+            {
+                "paper_id": "schellbach09",
+                "page": 39,
+                "label": "Schellbach dissertation · multiplicative classes (p. 39)",
             },
         ],
         "repos": [],
@@ -709,21 +780,23 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "jump_view": "foundations",
                 "target_id": "hash-primitives",
             },
+            {
+                "label": "Equal sums and seeded xorshift",
+                "href": "#novel-equal-sum-xsmrx",
+                "jump_view": "novel",
+                "target_id": "equal-sum-xsmrx",
+            },
         ],
         "summary_html": (
-            "<p>Proved one of the most consequential lemmas in practical hashing: on a"
-            " <code>w</code>-bit binary CPU, multiplying an integer key <code>x</code>"
-            f" by a uniformly random {tip('odd-multiplier', 'odd w-bit seed')}"
-            " <code>a</code> modulo <code>2^w</code> and right-shifting by <code>w -"
-            " l</code> bits maps into <code>[0, 2^l)</code> with provable <code>2 /"
-            f" 2^l</code> {tip('universal-hashing', 'near-universal')} collision"
-            " probability and <strong>zero integer divisions</strong>.</p><p>This"
-            " 2-instruction primitive directly underpins PerfectHash's"
-            " <code>MultiplyShiftRX</code> (the fastest L1 hash in our 6-hash family),"
-            " though on tightly clustered keys with high"
-            f" {tip('additive-energy', 'additive energy')} a single modular multiply"
-            f" preserves {tip('equal-sum-4cycle', 'equal-sum 4-cycles')} unless paired"
-            " with pre-multiply xorshift or post-rotate multiplication.</p>"
+            f"<p>Choose a uniformly random {tip('odd-multiplier', 'odd multiplier')}"
+            " and keep the high <code>l</code> bits of the product modulo"
+            " <code>2^w</code>. Lemma 2.4 bounds the collision probability for any"
+            " distinct pair by <code>2 / 2^l</code>.</p><p>This"
+            f" {tip('universal-hashing', 'pairwise bound')} leaves open how often a"
+            " whole graph has a cycle. Schellbach's dissertation gives examples of"
+            " cuckoo placement failure for multiplicative families. PerfectHash"
+            f" measures the effect of {tip('equal-sum-4cycle', 'equal-sum quadruples')}"
+            " on address sets and adds a seeded xorshift before multiplication.</p>"
         ),
         "code_sample": {
             "title": (
@@ -868,10 +941,20 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "cuckoo01",
-                "page": 2,
-                "label": "ESA 2001 (p. 2 · 2-Choice Eviction)",
+                "page": 4,
+                "label": "ESA 2001 (p. 4 · Two-choice eviction)",
             },
             {"paper_id": "cuckoo04", "page": 1, "label": "J. Alg. 2004 (p. 1)"},
+            {
+                "paper_id": "kutzelnigg06",
+                "page": 1,
+                "label": "Kutzelnigg · bipartite random graphs (p. 1)",
+            },
+            {
+                "paper_id": "patrascu12",
+                "page": 5,
+                "label": "Simple tabulation and cuckoo hashing (p. 5)",
+            },
         ],
         "repos": [],
         "builds_upon": ["erdos60", "carter79"],
@@ -884,17 +967,14 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
         ],
         "summary_html": (
-            "<p>Showed that giving each key two independent candidate locations"
-            " <code>(h1(k), h2(k))</code> and resolving insertion collisions by"
-            f" {tip('cuckoo-eviction', 'kicking out the existing occupant')} to its"
-            " alternate location yields worst-case 2-probe parallel lookups without"
-            " FKS's serial descriptor indirection (succeeding below 50% load for"
-            " 2-choice 1-item cells, and above 95% load once generalized to multi-slot"
-            " buckets or <code>d &ge; 3</code> choices).</p><p>Two decades later,"
-            " cuckoo displacement returned inside compact MPHFs (<code>SicHash</code>,"
-            " <code>ShockHash</code>, <code>PtrHash</code>, and PerfectHash"
-            " <code>CompactPilot</code>) to pack bucket pilots to 99% slot"
-            " occupancy.</p>"
+            "<p>A key occupies one of two candidate cells. A lookup checks both"
+            " cells and compares keys. An insertion can"
+            f" {tip('cuckoo-eviction', 'displace a resident')} to its other location."
+            " If the chain grows too long, the builder rehashes.</p><p>Each key is an"
+            " edge in a bipartite graph. A component with more edges than vertices"
+            " cannot place all its keys. Trees and single-cycle components can."
+            " PtrHash and PerfectHash <code>CompactPilot</code> adapt displacement to"
+            " move entire buckets during construction.</p>"
         ),
     },
     {
@@ -979,20 +1059,29 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "bloomier04",
-                "page": 3,
-                "label": "p. 3 · Peeling + XOR Retrieval",
+                "page": 4,
+                "label": "Masked XOR retrieval (p. 4)",
+            },
+            {
+                "paper_id": "dp08",
+                "page": 13,
+                "label": "Dietzfelbinger and Pagh · Theorem 11, eq. (7) (p. 13)",
+            },
+            {
+                "paper_id": "porat09",
+                "page": 8,
+                "label": "Porat · solving binary systems (p. 8)",
             },
         ],
         "repos": [],
         "builds_upon": ["bloom70", "mwhc96"],
         "summary_html": (
-            f"<p>Formulated {tip('static-function', 'static function retrieval')} for"
-            " associating <code>r</code>-bit values with a static set of keys without"
-            " storing the keys: peel a random <code>k</code>-hypergraph and solve for"
-            " vertex words so <code>A[h1(k)] ^ ... ^ A[hk(k)]</code> equals each key's"
-            " target <code>r</code>-bit payload (or an <code>r</code>-bit fingerprint"
-            f" to double as a static {tip('amq-filter', 'AMQ filter')}, directly"
-            " anticipating 2020 <code>Xor Filters</code>).</p>"
+            "<p>A Bloomier filter encodes a"
+            f" {tip('static-function', 'function on a fixed set of keys')}. Looking up"
+            " a member combines several table entries and a mask by XOR to recover its"
+            " exact value. An unknown key usually decodes to an invalid value. Later"
+            " work by Dietzfelbinger and Pagh studies weighted retrieval over finite"
+            " fields. Porat studies binary systems.</p>"
         ),
     },
     {
@@ -1001,15 +1090,12 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "year": 2005,
         "year_display": "2004 - 2009",
         "short_label": "BMZ, BDZ & SourceForge CMPH",
-        "title": (
-            "BMZ (2004/2005), BRZ (2006), BDZ (2007) & The SourceForge CMPH Library"
-        ),
+        "title": "BMZ, external-memory construction, BDZ and the CMPH library",
         "authors": (
-            "Fabiano C. Botelho, Rasmus Pagh, Yoshiharu Kohayakawa, Davi Reis, Nivio"
-            " Ziviani"
+            "Fabiano C. Botelho, Yoshiharu Kohayakawa, Rasmus Pagh, Nivio Ziviani"
         ),
         "venue": (
-            "WEA 2005 (BMZ), ALENEX 2007 (BRZ), WADS 2007 (BDZ) & cmph.sourceforge.net"
+            "WEA 2005, 2006 external-memory manuscript, WADS 2007 and the CMPH library"
         ),
         "topic": "peeling",
         "topic_label": "Hypergraph Peeling & Linear Systems",
@@ -1029,12 +1115,12 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {
                 "paper_id": "brz06",
                 "page": 1,
-                "label": "BRZ 2006 (p. 1 · External Memory)",
+                "label": "Botelho, Kohayakawa and Ziviani · external memory (p. 1)",
             },
             {
                 "paper_id": "bdz07",
-                "page": 3,
-                "label": "BDZ 2007 (p. 3 · 1.23N 3-Graph + Rank)",
+                "page": 5,
+                "label": "BDZ · Assigning and ranking vertices (p. 5)",
             },
         ],
         "repos": [
@@ -1286,6 +1372,45 @@ CHRONOLOGY: list[dict[str, Any]] = [
         },
     },
     {
+        "id": "mmph14",
+        "era": "era2",
+        "year": 2009,
+        "short_label": "Monotone MPHFs (BBPV)",
+        "title": (
+            "Monotone Minimal Perfect Hashing: Searching a Sorted Table with O(1)"
+            " Accesses"
+        ),
+        "authors": "Djamal Belazzougui, Paolo Boldi, Rasmus Pagh, Sebastiano Vigna",
+        "venue": "ACM\u2013SIAM SODA 2009",
+        "topic": "splitting",
+        "topic_label": "RecSplit, Learned & Sub-2-Bit",
+        "contract": "c2_rank",
+        "contract_label": "Monotone Sorted Rank",
+        "paper_id": "mmph14",
+        "citations": [
+            {
+                "paper_id": "mmph14",
+                "page": 3,
+                "label": "Bucketing with longest common prefixes (p. 3)",
+            },
+        ],
+        "repos": [
+            {
+                "label": "vigna/Sux4J (LcpMonotone...)",
+                "url": "https://github.com/vigna/Sux4J",
+            },
+            {"label": "vigna/sux-rs", "url": "https://github.com/vigna/sux-rs"},
+        ],
+        "builds_upon": ["mwhc96"],
+        "summary_html": (
+            f"<p>A {tip('mmphf', 'monotone minimal perfect hash')} returns each key's"
+            " position in sorted order. Belazzougui and colleagues group consecutive"
+            " keys into buckets and use each bucket's longest common prefix to"
+            " identify it. Combining the bucket number with the key's offset gives its"
+            " global rank. A nonmember can still produce an arbitrary answer.</p>"
+        ),
+    },
+    {
         "id": "murmur3_10",
         "era": "era3",
         "year": 2010,
@@ -1370,26 +1495,28 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "contract_label": "Peelable Set-Difference Sketch",
         "paper_id": "iblt11",
         "citations": [
+            {"paper_id": "iblt11", "page": 7, "label": "Cell counts and sums (p. 7)"},
             {
                 "paper_id": "iblt11",
-                "page": 3,
-                "label": "p. 3 · (count, keySum, valueSum) Cells",
+                "page": 9,
+                "label": "Listing and peeling singletons (p. 9)",
             },
             {
-                "paper_id": "iblt11",
-                "page": 5,
-                "label": "p. 5 · Listing / Peeling Pure Cells",
+                "paper_id": "eg07",
+                "page": 8,
+                "label": "Eppstein and Goodrich · Newton's identities (p. 8)",
             },
         ],
         "repos": [],
         "builds_upon": ["bloom70", "mwhc96", "bloomier04"],
         "summary_html": (
-            "<p>Stored <code>(count, keyXorSum, valueXorSum)</code> in each hashed"
-            " bucket of a <code>k</code>-choice sketch: any bucket with <code>count =="
-            " 1</code> exposes its exact sole <code>key</code> and <code>value</code>"
-            " so it can be peeled out of its sibling buckets by XOR subtraction. Two"
-            " years later, Belazzougui, Vigna, and co-authors adapted this exact"
-            " fixed-cell XOR accumulator to speed up MPHF hypergraph peeling.</p>"
+            "<p>Goodrich and Mitzenmacher store a count, a key sum and a value sum in"
+            " each cell. In the basic table, a singleton reveals one key-value pair."
+            " Removing that pair from the other cells can expose more singletons."
+            " Listing stops when the table empties or the process"
+            " stalls.</p><p>Eppstein and Goodrich earlier showed how power sums"
+            " recover a small set of outstanding IDs. TwoEq64 uses this idea locally"
+            " to identify the two remaining edges at a bucket.</p>"
         ),
     },
     {
@@ -1485,7 +1612,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "id": "city_xxh_wy",
         "era": "era3",
         "year": 2012,
-        "year_display": "2011 - 2019",
+        "year_display": "2011 - 2023",
         "short_label": "CityHash, XXH3, wyhash & GxHash",
         "title": (
             "High-Throughput Wide-Word & AES String Hashes (CityHash, Strongly"
@@ -1519,6 +1646,21 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "exhibit_id": "hash-primitives-evolution",
                 "label": "Code Exhibit · FxHash / wyhash / GxHash",
             },
+            {
+                "paper_id": "bos11",
+                "page": 8,
+                "label": "Bos et al. · block hashing throughput (p. 8)",
+            },
+            {
+                "paper_id": "gueron10",
+                "page": 40,
+                "label": "Intel · AES round instructions (p. 40)",
+            },
+            {
+                "paper_id": "ahle20",
+                "page": 4,
+                "label": "Ahle et al. · Mersenne reduction (p. 4)",
+            },
         ],
         "repos": [
             {
@@ -1533,16 +1675,14 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "builds_upon": ["multiplyshift97", "murmur3_10"],
         "summary_html": (
-            "<p>Replaced byte-by-byte loops with 64x64-&gt;128-bit folded multiplies"
-            " (<code>wyhash</code>), SIMD stripe accumulators (<code>XXH3</code>), and"
-            " single-cycle hardware AES rounds (<code>GxHash</code>). Contemporary"
-            " 64-bit MPHFs (<code>PTHash</code>, <code>PtrHash</code>,"
-            " <code>PHastR</code>) use <code>XXH3</code>, <code>wyhash</code>,"
-            " <code>FxHash</code>, or <code>GxHash</code> to reduce variable-length"
-            " strings or 64-bit keys down to a master 64-bit hash before bucket"
-            " assignment, whereas PerfectHash <code>PhString</code> and"
-            " <code>PhPrefix</code> extract discriminative head/tail SIMD byte slices"
-            " directly without scanning interior string bytes.</p>"
+            "<p>String hashes can process many bytes at once. <code>wyhash</code>"
+            " folds a wide product, <code>XXH3</code> accumulates stripes with SIMD,"
+            " and <code>GxHash</code> uses hardware AES rounds. Their throughput on a"
+            " stream of blocks and the latency of a dependent table probe measure"
+            " different work.</p><p>PerfectHash can extract selected bytes from a"
+            " string or mix bounded 16-byte slices using two AES rounds. For"
+            " <code>CompactPilot</code> the optional AES path can mix a 128-bit key"
+            " directly.</p>"
         ),
     },
     {
@@ -1584,6 +1724,18 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "exhibit_id": "nbperf-xor-and-int32-autopsy",
                 "label": "Code Exhibit · nbperf & GraphImpl3 XOR Peeling",
             },
+            {
+                "paper_id": "dw19",
+                "page": 1,
+                "label": (
+                    "Dietzfelbinger and Walzer · dense peelable hypergraphs (p. 1)"
+                ),
+            },
+            {
+                "paper_id": "singh22",
+                "page": 6,
+                "label": "Singh and Uçar · parallel hypergraph construction (p. 6)",
+            },
         ],
         "repos": [
             {"label": "vigna/Sux4J", "url": "https://github.com/vigna/Sux4J"},
@@ -1598,60 +1750,15 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
         ],
         "summary_html": (
-            "<p><strong>The paper behind the XOR-edge peeling trick.</strong> Section"
-            f" 4.1 ({pdf('peeling14', 4, 'read p. 4 inline')}) formalized replacing"
-            " variable-length per-vertex adjacency lists during hypergraph peeling"
-            " with a single fixed-width tuple <code>(degree, xor_endpoints)</code>,"
-            ' explicitly coining the name <em>packed incidence list</em> ("the'
-            f" {tip('xor-trick', 'XOR trick')}\"). Even in their in-memory control"
-            " (<code>Standard+XOR</code>), dropping linked-list pointers halved"
-            " working memory from ~50+ bytes/key to 26.8 bytes/key and accelerated"
-            " linear-time peeling.</p><p>Sonnenberger later adopted this exact"
-            " in-memory <code>v-&gt;edges ^= edge</code> pattern in NetBSD"
-            " <code>nbperf v2</code> (Jan 2021), and PerfectHash compressed it further"
-            " into a single 32-bit word <code>(Degree8 &lt;&lt; 24) | XorEdge24</code>"
-            " with register-carried chain-following in <code>GraphImpl3</code>.</p>"
-        ),
-    },
-    {
-        "id": "mmph14",
-        "era": "era3",
-        "year": 2014,
-        "year_display": "2009 / 2014",
-        "short_label": "Monotone MPHFs (BBPV)",
-        "title": (
-            "Monotone Minimal Perfect Hashing: Searching a Sorted Table with O(1)"
-            " Accesses"
-        ),
-        "authors": "Djamal Belazzougui, Paolo Boldi, Rasmus Pagh, Sebastiano Vigna",
-        "venue": "ACM-SIAM SODA 2009 & Journal / Chapter Edition (2014)",
-        "topic": "splitting",
-        "topic_label": "RecSplit, Learned & Sub-2-Bit",
-        "contract": "c2_rank",
-        "contract_label": "Monotone Sorted Rank",
-        "paper_id": "mmph14",
-        "citations": [
-            {
-                "paper_id": "mmph14",
-                "page": 2,
-                "label": "p. 2 · Bucketing + Longest Common Prefix",
-            },
-        ],
-        "repos": [
-            {
-                "label": "vigna/Sux4J (LcpMonotone...)",
-                "url": "https://github.com/vigna/Sux4J",
-            },
-            {"label": "vigna/sux-rs", "url": "https://github.com/vigna/sux-rs"},
-        ],
-        "builds_upon": ["mwhc96"],
-        "summary_html": (
-            f"<p>Established {tip('mmphf', 'monotone minimal perfect hashing')} for"
-            " sorted string/integer tables: partition sorted keys into fixed-size"
-            " blocks, map each block's longest common prefix (or high bits) through"
-            " compact <code>MWHC</code> static retrieval tables, and resolve local"
-            " offsets in ~3 to 11 bits/key without storing the full keys (~8.5 ns/key"
-            " on modern EPYC for <code>LcpMmphf</code>).</p>"
+            f"<p>In {pdf('peeling14', 4, 'Section 4.1')}, Belazzougui and colleagues"
+            " replace each incidence list with a degree and XORs of the other"
+            " endpoints. Once the degree falls to one, the XORs identify the remaining"
+            " edge. Their <code>Standard+XOR</code> implementation used about 26.76"
+            " bytes/key compared with 34.62 bytes/key for CMPH and ran up to three"
+            " times as fast.</p><p>NetBSD <code>nbperf</code> uses the"
+            f" {tip('xor-trick', 'XOR trick')} with edge IDs. PerfectHash"
+            " <code>GraphImpl3</code> can pack the degree and an XOR of 24-bit edge"
+            " IDs into a single word.</p>"
         ),
     },
     {
@@ -1948,10 +2055,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "year": 2017,
         "year_display": "2017 / 2018",
         "short_label": "Othello Hashing",
-        "title": (
-            "Memory-Efficient and Ultra-Fast Network Lookup and Forwarding using"
-            " Othello Hashing"
-        ),
+        "title": "A Concise Forwarding Information Base and Othello Hashing",
         "authors": "Ye Yu, Djamal Belazzougui, Chen Qian, Qin Zhang",
         "venue": "IEEE ICNP 2017 & IEEE/ACM Transactions on Networking 26(3), 2018",
         "topic": "graphs",
@@ -1962,13 +2066,18 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "othello17",
-                "page": 2,
-                "label": "p. 2 · Bipartite 2-Graph A[h1] ^ B[h2]",
+                "page": 3,
+                "label": "Concise · bipartite XOR (p. 3)",
             },
             {
                 "paper_id": "othello17",
                 "page": 10,
-                "label": "p. 10 · 4-Core Packet Forwarding",
+                "label": "Concise · forwarding with four threads (p. 10)",
+            },
+            {
+                "paper_id": "othello",
+                "page": 1,
+                "label": "Othello · preprint of the journal article (p. 1)",
             },
         ],
         "repos": [
@@ -1985,14 +2094,12 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<p>Applied {tip('bipartite-graph', 'bipartite')} acyclic 2-graphs to"
             " FIB/SDN packet forwarding, combining the two vertex tables with bitwise"
             " <code>XOR</code> (<code>A[h1(k)] ^ B[h2(k)]</code>) instead of"
-            " <code>CHM92</code>'s modular addition.</p><p>In our controlled Zen 4"
-            " comparison (<code>P4</code> benchmark, identical banks and seeds),"
-            " scalar <code>+</code> and <code>^</code> tied within 0.4% to 2%, while"
-            f" PerfectHash's immediate-specialized {tip('rawdog-jit', 'RawDog SIMD')}"
-            " emitter beat the runtime C++ Othello control by 1.4x to 1.9x"
-            " (<code>1.05</code> vs. <code>2.04 ns/key</code> at 100K;"
-            " <code>120.6</code> vs. <code>142.6 ns/step</code> 50M pointer"
-            " chase).</p>"
+            " <code>CHM92</code>'s modular addition.</p><p>In our Zen 4 comparison"
+            " with identical banks and seeds, scalar <code>+</code> and"
+            " <code>^</code> differed by 0.4% to 2%. At 100K keys, PerfectHash"
+            f" {tip('rawdog-jit', 'RawDog SIMD')} took 1.05 ns/key and the runtime"
+            " C++ Othello control took 2.04 ns/key. A 50M-key pointer chase took"
+            " 120.6 and 142.6 ns/step respectively.</p>"
         ),
     },
     {
@@ -2006,12 +2113,12 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " Replace Hash Functions? (2018/2022)"
         ),
         "authors": (
-            "Saman Ashkiani, Martin Farach-Colton, John D. Owens (2018); Tim Kraska et"
-            " al. (2018); Ibrahim Sabek et al. (2022)"
+            "Farzad Khorasani et al. (2015), Saman Ashkiani, Martin Farach-Colton and"
+            " John D. Owens (2018), Tim Kraska et al. (2018), Ibrahim Sabek et al."
+            " (2022)"
         ),
         "venue": (
-            "Eurographics 2015 (Stadium), IPDPS 2018 (SlabHash), SIGMOD 2018 & PVLDB"
-            " 2022"
+            "PACT 2015 (Stadium), IPDPS 2018 (SlabHash), SIGMOD 2018 and PVLDB 2022"
         ),
         "topic": "gpu",
         "topic_label": "GPU Hash Tables & MPHFs",
@@ -2033,6 +2140,11 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "paper_id": "learned_hash22",
                 "page": 1,
                 "label": "Sabek 2022 (p. 1 · Learned vs. Classic Hash)",
+            },
+            {
+                "paper_id": "stadium2015",
+                "page": 1,
+                "label": "Stadium Hashing · PACT 2015 (p. 1)",
             },
         ],
         "repos": [
@@ -2181,7 +2293,8 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " Lorenz Hübschle-Schneider, Peter Sanders, Stefan Walzer (2021, 2022)"
         ),
         "venue": (
-            "ACM JEA 25 (2020), PVLDB 14 (2021), SEA 2022 (BuRR) & ACM JEA 27 (2022)"
+            "ACM JEA 25 (2020), Ribbon arXiv preprint (2021), SEA 2022 (BuRR) and ACM"
+            " JEA 27 (2022)"
         ),
         "topic": "retrieval",
         "topic_label": "Static Retrieval & AMQ Filters",
@@ -2207,7 +2320,12 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {
                 "paper_id": "binaryfuse22",
                 "page": 5,
-                "label": "Graf & Lemire 2022 (p. 5 · Segmented 1.125N)",
+                "label": "Graf & Lemire 2022 · Segmented 1.125N (p. 5)",
+            },
+            {
+                "paper_id": "dw19block",
+                "page": 4,
+                "label": "Two-block retrieval rows · STACS 2019 (p. 4)",
             },
         ],
         "repos": [
@@ -2452,6 +2570,11 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "page": 1,
                 "label": "Bez 2022 Thesis (p. 1 · GPU RecSplit)",
             },
+            {
+                "paper_id": "hermann2023",
+                "page": 33,
+                "label": "Hermann · randomized pilot eviction (p. 33)",
+            },
         ],
         "repos": [
             {
@@ -2517,13 +2640,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "citations": [
             {
                 "paper_id": "sichash23",
-                "page": 3,
-                "label": "SicHash (p. 3 · Mixed 4/6/8-Choice Cuckoo)",
+                "page": 5,
+                "label": "SicHash · Mixed 2/4/8-choice cuckoo hashing (p. 5)",
             },
             {
                 "paper_id": "pachash23",
-                "page": 3,
-                "label": "PaCHash (p. 3 · Contiguous Variable-Length Bins)",
+                "page": 6,
+                "label": "PaCHash · contiguous bins (p. 6)",
             },
         ],
         "repos": [
@@ -2538,14 +2661,14 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "builds_upon": ["cuckoo01", "xor_binaryfuse_ribbon"],
         "summary_html": (
-            "<p><code>SicHash</code> married"
-            f" {tip('irregular-cuckoo', 'multi-choice cuckoo hashing')} (packing keys"
-            " to ~97% load using mixed 4/6/8 choices) with compact <code>BuRR</code>"
-            " Ribbon retrieval tables that remember which cuckoo choice each key used"
-            " (~2.0-2.4 bpk, ~50-65 ns/query). Companion <code>PaCHash</code> stored"
-            " variable-length objects contiguously in external memory/NVMe blocks"
-            " using an Elias-Fano bin-threshold index so point fetches read a single"
-            " block.</p>"
+            "<p><code>SicHash</code> builds small"
+            f" {tip('irregular-cuckoo', 'irregular cuckoo tables')}. A key can have"
+            " two, four or eight choices, so its choice takes one, two or three bits"
+            " to encode. A retrieval structure supplies those bits at query"
+            " time.</p><p><code>PaCHash</code> packs variable-length objects into"
+            " contiguous bins. An in-memory index narrows a lookup to a range of"
+            " blocks. That range can include an extra block even for a small"
+            " object.</p>"
         ),
     },
     {
@@ -2559,10 +2682,10 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " Parallel GPU Hash Tables"
         ),
         "authors": (
-            "Muhammad A. Awad, Saman Ashkiani, Serban D. Porumbescu, Martin"
-            " Farach-Colton, John D. Owens (2023); Tim Hegeman et al. (2024)"
+            "Muhammad A. Awad, Saman Ashkiani, Serban D. Porumbescu, Martín"
+            " Farach-Colton and John D. Owens (2023), Steef Hegeman et al. (2024)"
         ),
-        "venue": "ACM PPoPP 2023 & Euro-Par 2024",
+        "venue": "SIAM APOCS 2023 and Euro-Par 2024",
         "topic": "gpu",
         "topic_label": "GPU Hash Tables & MPHFs",
         "contract": "c3_checked",
@@ -2572,7 +2695,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {
                 "paper_id": "bght23",
                 "page": 4,
-                "label": "PPoPP 2023 (p. 4 · 3-Choice Bucketed Cuckoo)",
+                "label": "APOCS 2023 · Bucketed cuckoo hashing (p. 4)",
             },
             {
                 "paper_id": "compact_gpu24",
@@ -2585,12 +2708,11 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "builds_upon": ["cuckoo01", "slabhash18", "warpcore20"],
         "summary_html": (
-            "<p>Proved that 3-choice cache-line-aligned bucketed cuckoo tables"
-            " (<code>BCHT</code>) outperform Robin Hood and linear probing on static"
-            " GPU key-value workloads (<code>1.39</code> average hit probes, up to"
-            " ~0.99 load factor in Hegeman et al. 2024), while still storing full keys"
-            " inside buckets (<code>~100-200+ bpk</code>) and inspecting up to 3"
-            " separate buckets on negative queries.</p>"
+            "<p>Awad and colleagues compare static GPU hash tables. Bucketed cuckoo"
+            " hashing lets builders move keys during placement. Iceberg hashing keeps"
+            " placements stable. A miss can require probing each candidate bucket."
+            " Hegeman and colleagues examine compact layouts for parallel GPU hash"
+            " tables.</p>"
         ),
     },
     {
@@ -2802,12 +2924,22 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {
                 "paper_id": "ptrhash25",
                 "page": 4,
-                "label": "p. 4 · Fixed uint8_t Pilots + Cuckoo Eviction",
+                "label": "Fixed-width pilot bytes (p. 4)",
             },
             {
                 "paper_id": "ptrhash25",
                 "page": 8,
-                "label": "p. 8 · 32-Ahead Streaming Prefetch",
+                "label": "Remapping overflow slots (p. 8)",
+            },
+            {
+                "paper_id": "ptrhash25",
+                "page": 18,
+                "label": "Streaming and batched prefetch (p. 18)",
+            },
+            {
+                "paper_id": "lipp20",
+                "page": 4,
+                "label": "Hardware context · AMD way prediction (p. 4)",
             },
         ],
         "repos": [
@@ -2826,24 +2958,16 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
         ],
         "summary_html": (
-            "<p>Asked a sharp systems question: what if we stop bit-compressing"
-            " variable-width pilots altogether, cap every bucket's"
-            f" {tip('pilot-byte', 'pilot at an uncompressed 8-bit uint8_t')}"
-            " (<code>0..255</code>), and whenever all 256 pilot bytes collide, use"
-            f" {tip('cuckoo-eviction', 'cuckoo displacement')} to kick out the lightest"
-            " colliding bucket? Combined with <code>GxHash</code>/<code>FxHash</code>"
-            " and a 32-ahead software-prefetch ring buffer"
-            " (<code>index_stream&lt;32&gt;</code>), <code>PtrHash</code> saturated"
-            " DRAM read bandwidth (~8.6 ns/key at 1B keys in 2.12-3.00"
-            f" {tip('bpk', 'bits/key')}).</p><p><strong>Where PerfectHash builds"
-            " further:</strong> <code>PtrHash</code> is CPU-only (recursive cuckoo"
-            " chains tear victim buckets if parallelized naively on GPUs), uses"
-            f" {tip('elias-fano', 'Elias-Fano')} rank/select remapping, and stops"
-            " prefetching at the slot boundary. PerfectHash adds transactional"
-            " multi-block GPU cuckoo construction (<code>PilotMphfCuda</code>), flat"
-            " <code>uint32_t Remap[]</code>, multi-ISA <code>RawDog</code> C/WASM/CUDA"
-            " views, and 3-stage fused key-verification prefetching"
-            " (<code>D32</code>).</p>"
+            f"<p>PtrHash spends one {tip('pilot-byte', 'pilot byte')} per bucket. If"
+            f" every pilot conflicts, a weighted {tip('cuckoo-eviction', 'eviction')}"
+            " cost protects larger buckets that are harder to place. Overflow slots"
+            " map into gaps through a plain array or a compact"
+            f" {tip('elias-fano', 'Elias-Fano')} representation. Streaming prefetches"
+            " pilots several queries ahead.</p><p>PerfectHash"
+            " <code>CompactPilot</code> adopts byte pilots and a plain 32-bit remap."
+            " For checked lookups the <code>D32</code> pipeline also prefetches the"
+            " stored key for verification. Independent queries can overlap these"
+            " accesses. A serial chain must wait for each returned key.</p>"
         ),
         "perf": {
             "contract_label": (
@@ -2877,7 +3001,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "short_label": "PHast (Overlapping Seed Windows)",
         "title": "PHast: Perfect Hashing Made Fast",
         "authors": "Piotr Beling, Peter Sanders",
-        "venue": "arXiv:2504.17918, 2025",
+        "venue": "ALENEX 2026, preprint arXiv:2504.17918 (2025)",
         "topic": "buckets",
         "topic_label": "Bucket-Pilot & Cuckoo MPHFs",
         "contract": "c1_slot",
@@ -2963,7 +3087,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " k-Perfect Hashing for Fast Static Hash Tables (2026)"
         ),
         "authors": (
-            "Stefan Hermann, Dimitrios Kirmayer, Ragnar Groot Koerkamp, Hans-Peter"
+            "Stefan Hermann, Sebastian Kirmayer, Ragnar Groot Koerkamp, Hans-Peter"
             " Lehmann, Peter Sanders, Stefan Walzer"
         ),
         "venue": "ESA 2025 (arXiv:2504.20001) & ESA 2026 (arXiv:2607.07257)",
@@ -3088,15 +3212,15 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "year": 2026,
         "short_label": "WarpSpeed, Cuckoo-GPU, TPDE & PerfectHash",
         "title": (
-            "2026 Systems Context: Concurrent GPU Tables (WarpSpeed, Cuckoo-GPU), Fast"
-            " Compiler Backends (TPDE) & PerfectHash"
+            "GPU Hash Tables and Filters (WarpSpeed, Cuckoo-GPU), Fast Compiler"
+            " Backends (TPDE) and PerfectHash"
         ),
         "authors": (
-            "Hunter McCoy & Prashant Pandey (ALENEX 2026); Cuckoo-GPU (2026); Tobias"
-            " Schwarz, Tobias Kamm, Alexis Engelke (CGO 2026); Trent Nelson"
-            " (PerfectHash 2018-2026)"
+            "Hunter McCoy and Prashant Pandey (WarpSpeed), Tim Dortmann, Markus Vieth"
+            " and Bertil Schmidt (Cuckoo-GPU), Tobias Schwarz, Tobias Kamm and"
+            " Alexis Engelke (TPDE), Trent Nelson (PerfectHash)"
         ),
-        "venue": "ALENEX 2026, CGO 2026 & tpn/perfecthash (Apache-2.0)",
+        "venue": "ALENEX 2026, ICPP 2026, CGO 2026 and tpn/perfecthash (Apache-2.0)",
         "topic": "gpu",
         "topic_label": "GPU Hash Tables & Micro-JIT",
         "contract": "c2_id",
@@ -3146,28 +3270,23 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "perfecthash_links": [
             {
-                "label": "Explore All 14 Novel Contributions",
+                "label": "Explore All 15 Novel Contributions",
                 "href": "#novel-equal-sum-xsmrx",
                 "jump_view": "novel",
                 "target_id": "equal-sum-xsmrx",
             },
         ],
         "summary_html": (
-            "<p>On GPUs, <code>WarpSpeed</code> (ALENEX 2026) and"
-            " <code>Cuckoo-GPU</code> pushed dynamic concurrent tag-assisted tables and"
-            " filters, while on CPUs <code>TPDE</code> (CGO 2026) highlighted the"
-            " 10x-to-20x compile-latency gap between single-pass code emission and"
-            " general LLVM passes.</p><p><strong>Where PerfectHash sits across the"
-            " entire 1960-2026 arc:</strong> Rather than chasing one scalar metric"
-            " (like squeezing 1.56 down to 1.44 bpk at 100 ns query cost), PerfectHash"
-            " pairs two complementary fixed-geometry engines,"
-            " <strong><code>Chm01</code>/<code>Chm02</code></strong> (sub-nanosecond"
-            " prescribed-ID 2-graphs with zero <code>Perm[]</code>) and"
-            " <strong><code>CompactPilot</code></strong> (<code>~2.66 bpk</code>"
-            " transactional GPU/CPU 8-bit pilot-cuckoo MPHF), compiled on demand across"
-            " x86-64, Arm64/SVE2, WebAssembly <code>SIMD128</code>, CUDA"
-            " <code>device_view</code>/PTX, Linux eBPF/XDP, and <code>II = 1</code>"
-            " SystemVerilog RTL.</p>"
+            "<p>WarpSpeed supports concurrent GPU hash tables. Cuckoo-GPU accelerates"
+            " approximate membership filters. TPDE tackles compilation from an"
+            " existing intermediate representation. A"
+            " preliminary analysis handles loops and liveness before a single"
+            " code-generation pass.</p><p>PerfectHash specializes static lookups."
+            " <code>Chm01</code>, <code>Chm02</code>, <code>Rot31</code> and"
+            " <code>TwoEq64</code> recover prescribed IDs with two table loads."
+            " <code>CompactPilot</code> stores a smaller index and lets the solver"
+            " choose slots. RawDog emits specialized probes, and CUDA device"
+            " views let a kernel query a table already in GPU memory.</p>"
         ),
     },
 ]

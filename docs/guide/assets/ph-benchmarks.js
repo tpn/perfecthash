@@ -951,7 +951,8 @@
         return;
       }
       const params = new URLSearchParams(h);
-      const t = params.get("tab");
+      const tab = params.get("tab");
+      const t = tab === "use-cases" ? "usecases" : tab;
       if (t && TABS.some((x) => x.id === t)) state.tab = t;
       const cat = params.get("cat");
       if (cat && data.sota_explorer.categories.some((c) => c.id === cat)) state.sotaCategory = cat;

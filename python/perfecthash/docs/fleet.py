@@ -17,13 +17,19 @@ RECEIPTS = resolve_repo_root() / "docs" / "benchmarks" / "fleet"
 FORBIDDEN_PUBLIC_TERMS = re.compile(
     r"\b(?:gr100|gr20\w|nvl72|sm[ _-]*10[._]7|(?:case|gal)\.tpn\.nyc)\b"
     r"|\bvera\s+\brubin\b|\bvera\s+olympus\b|\bvera_\w+\b"
+    r"|/(?:mnt/(?:gds|raid0)|home/trentn)/|\b[\w.-]+\.(?:tpn\.nyc|nvidia\.internal)\b"
+    r"|\b(?:ssh|host)\s+(?:nv[14]|bolt|volt|viper|tornado|spark|dgx|leopard|air|tiger)\b"
     r"|\bnclsc\b|\bdlcluster\b|\bperfwg\b",
     re.IGNORECASE,
 )
 
 
 FORBIDDEN_CATALOG_TERMS = re.compile(
-    FORBIDDEN_PUBLIC_TERMS.pattern + r"|\bvera\b|\brubin\b", re.IGNORECASE
+    FORBIDDEN_PUBLIC_TERMS.pattern
+    + r"|\b(?:vera|rubin|olympus|nv[14]|volt|viper|tornado|leopard)\b"
+    r"|(?<!ph )(?<!llvm[- ])\bbolt\b|\bdgx\b(?! spark\b)"
+    r"|(?<!dgx )(?<!rtx )\bspark\b|(?<!macbook )\bair\b|\btiger\b(?! lake\b)",
+    re.IGNORECASE,
 )
 
 

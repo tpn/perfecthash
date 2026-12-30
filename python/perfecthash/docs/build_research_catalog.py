@@ -72,19 +72,22 @@ def _build_section_headers(
         },
         "novel": {
             "eyebrow": (
-                "First-Party Research & Microarchitectural Engineering (No Known Prior"
-                " Art)"
+                "First-party research and engineering alongside the closest prior art"
             ),
             "title": "Novel Contributions in PerfectHash",
             "subtitle_html": (
-                "Across our survey through the "
-                + pdf("mphf_survey26", 1, "2026 ACM Computing Surveys MPHF synthesis")
-                + ", we separated the mechanisms PerfectHash <em>adapts</em> "
-                "(credited in"
-                f" What We Build Upon) from <strong>{num_novel} first-party"
-                " contributions</strong> with no identified prior art, organized into"
-                " <strong>Algorithmic &amp; Mathematical Advancements</strong> versus"
-                " <strong>Systems, Silicon &amp; Runtime Engineering</strong>."
+                "Our survey runs through the "
+                f"{pdf('mphf_survey26', 1, '2026 MPHF survey')}"
+                ". What We Build Upon credits the techniques PerfectHash adapts. Each"
+                " of"
+                " the <strong>"
+                f"{num_novel}"
+                " first-party contributions</strong> below identifies its closest"
+                " precedents. The first six cover algorithms, proofs and measurements"
+                " on"
+                " structured keys. The other nine show how hardware and runtime"
+                " constraints shaped the implementation and where those choices paid"
+                " off."
             ),
         },
         "boundaries": {
@@ -1549,16 +1552,13 @@ def _build_foundations() -> list[dict[str, Any]]:
             "id": "order-preserving-2graphs",
             "toc_label": "Order-Preserving 2-Graphs",
             "pillar_tag": "Foundation 1 · Direct Caller-ID Retrieval",
-            "subsystem": "Chm01 (CPU) & Chm02 (CUDA)",
-            "title": (
-                "From CHM92 Acyclic 2-Graphs to Sub-Nanosecond Caller-ID Lookups"
-                " Without Perm[]"
-            ),
+            "subsystem": "Chm01 (CPU), Chm02 (CUDA), Rot31 & TwoEq64",
+            "title": "From CHM92 to two-load ordinal lookup and compact slots",
             "citations": [
                 {
                     "paper_id": "erdos60",
-                    "page": 5,
-                    "label": "Erdos & Renyi 1960 (p. 5)",
+                    "page": 28,
+                    "label": "Erdős & Rényi 1960 (p. 28)",
                 },
                 {
                     "paper_id": "chm92",
@@ -1572,8 +1572,8 @@ def _build_foundations() -> list[dict[str, Any]]:
                 },
                 {
                     "paper_id": "othello17",
-                    "page": 2,
-                    "label": "Othello 2017 (p. 2 · XOR Control)",
+                    "page": 3,
+                    "label": "Concise 2017 (p. 3 · Bipartite XOR)",
                 },
             ],
             "links": [
@@ -1584,28 +1584,39 @@ def _build_foundations() -> list[dict[str, Any]]:
                 },
             ],
             "body_html": (
-                "<p>Modern MPHF literature largely focuses on squeezing"
-                f" {tip('bpk', 'bits per key')} from <code>2.6</code> toward the"
-                " <code>1.4427 bpk</code> theoretical floor when returning an"
-                " <em>arbitrary</em> solver-chosen slot in <code>0 .. N-1</code>. In"
-                " systems software (symbol resolvers, database dictionary IDs,"
-                " compiler opcode dispatch, packet routing, HFT order books), callers"
-                " frequently need key <code>k</code> to return a <strong>specific"
-                " caller-chosen ID</strong>. Attaching a <code>32 bits/key</code>"
+                "<p>Recent MPHF literature mostly works on moving "
+                f"{tip('bpk', 'bits per key')}"
+                " from <code>2.6</code> toward the <code>1.4427</code> floor for a slot"
+                " the solver chooses. Systems software often needs something else: key"
+                " <code>k</code> must return a <strong>specific caller-chosen"
+                " ID</strong>. Putting a <code>32 bits/key</code>"
                 " <code>Perm[slot]</code> array behind an arbitrary-slot MPHF adds a"
-                " dependent second memory read that cannot start until the MPHF"
-                " finishes.</p><p>PerfectHash builds on"
-                f" {pdf('chm92', 2, 'Czech, Havas, and Majewski (1992)')} because an"
-                f" {tip('order-preserving', 'order-preserving')}"
-                f" {tip('2-graph', '2-graph')} folds the target mapping directly into"
-                " the two vertex weights: <code>Assigned[v1] + Assigned[v2]</code>"
-                " returns your exact ID in a single parallel step"
-                f" ({tip('mlp-mshr', 'MLP = 2')}, zero dependent second hop, and 2"
-                " random loads instead of 3-hypergraph"
-                " <code>MWHC</code>/<code>VFunc</code>'s 3 loads). Up to ~1M-10M keys"
-                " (where <code>Assigned16</code>/<code>Assigned32</code> fits inside"
-                f" L1/L2/L3 cache or 96 MiB {tip('3d-vcache', '3D V-Cache')}), this"
-                " eliminates an entire serialized cache hop.</p>"
+                " second memory read that cannot start until the first"
+                " finishes.</p><p>PerfectHash builds on "
+                f"{pdf('chm92', 2, 'Czech, Havas and Majewski (1992)')}"
+                ". An "
+                f"{tip('order-preserving', 'order-preserving')}"
+                " "
+                f"{tip('2-graph', '2-graph')}"
+                " folds the target mapping into two vertex weights, so"
+                " <code>Assigned[v1] + Assigned[v2]</code> returns the caller's ID with"
+                " two independent loads ("
+                f"{tip('mlp-mshr', 'MLP = 2')}"
+                ") where three-vertex <code>MWHC</code> and <code>VFunc</code> need"
+                " three. While the table fits in cache, up to roughly 1M to 10M keys,"
+                " that removes a serialized cache hop.</p><p>Three engines now"
+                " complement each other. <code>Chm01</code> and <code>Chm02</code> are"
+                " the additive two-graphs on CPU and CUDA, at <code>33.6</code> or"
+                " <code>67.2 bits/key</code>. <code>Rot31</code> and"
+                " <code>TwoEq64</code> keep two loads and change the algebra to"
+                " arithmetic modulo <code>2^31 - 1</code>, which can resolve compatible"
+                " cycles or bring space down to <code>40.0 bits/key</code>."
+                " <code>CompactPilot</code> covers tables too large for either, at"
+                " about"
+                " <code>2.6 bits/key</code> for a solver-chosen slot. The default"
+                " two-graph hash in <code>v1.0</code> is <code>XorShiftMultiplyRX"
+                "</code>"
+                " with FastRange.</p>"
             ),
         },
         {
@@ -1622,7 +1633,7 @@ def _build_foundations() -> list[dict[str, Any]]:
                     "exhibit_id": "nbperf-xor-and-int32-autopsy",
                     "label": "Code Exhibit · nbperf v1/v2 & Sux4J Autopsy",
                 },
-                {"paper_id": "iblt11", "page": 3, "label": "IBLT 2011 (p. 3)"},
+                {"paper_id": "iblt11", "page": 7, "label": "IBLT 2011 (p. 7)"},
                 {
                     "paper_id": "peeling14",
                     "page": 4,
@@ -1677,8 +1688,8 @@ def _build_foundations() -> list[dict[str, Any]]:
                 + " explicitly defined the <code>(degree, xor_endpoints)</code>"
                 f" representation for hypergraph MPHF "
                 f'peeling, naming it the <em>packed incidence list</em> ("the XOR'
-                f' trick") after XOR-cell peeling '
-                f"in {pdf('iblt11', 3, 'Invertible Bloom Lookup Tables (2011)')}.</li>"
+                f' trick") after sum-based listing '
+                f"in {pdf('iblt11', 9, 'Invertible Bloom Lookup Tables (2011)')}.</li>"
                 f"<li><strong>The Java Gaussian-elimination cousin:</strong> Two years"
                 f" later, "
                 f"{pdf('gov16', 6, 'Genuzio, Ottaviano, and Vigna (SEA 2016)')} pushed"
@@ -1703,11 +1714,11 @@ def _build_foundations() -> list[dict[str, Any]]:
             "id": "hash-primitives",
             "toc_label": "Fast Seeded Mixers",
             "pillar_tag": "Foundation 3 · Word-Level Integer Mixers",
-            "subsystem": "Curated Symmetric 6-Hash Family, SplitMix64 & Philox",
-            "title": (
-                "Moving Past 'Jenkins Is Good Enough': Universal Multiply-Shift,"
-                " Marsaglia Xorshift, SplitMix64 & Philox"
+            "subsystem": (
+                "Curated Symmetric 6-Hash Family, SplitMix64, Philox"
+                " & Opt-In CPU AES"
             ),
+            "title": ("From multiply-shift and xorshift to opt-in hardware AES"),
             "citations": [
                 {
                     "exhibit_id": "hash-primitives-evolution",
@@ -1743,24 +1754,36 @@ def _build_foundations() -> list[dict[str, Any]]:
             ],
             "body_html": (
                 "<p>Classic MPHF generators (<code>CMPH</code>, <code>nbperf</code>,"
-                " early <code>CHD</code>/<code>BDZ</code>) spent 18 to 25 serial"
-                f" {tip('arx', 'ARX')} instructions in Bob Jenkins'"
-                " <code>lookup2</code>/<code>lookup3</code> on every integer lookup,"
-                " while dynamic hash tables adopted 26-cycle"
-                f" {tip('prf', 'keyed SipHash-2-4')} to defend against adversarial"
-                " hash-flooding inserts. Static perfect hashing enjoys a friendlier"
-                " threat model: the entire key set is verified collision-free before"
-                " queries begin.</p><p>PerfectHash builds directly on"
-                f" {pdf('multiplyshift97', 3, 'Dietzfelbinger Multiply-Shift (1997)')},"
-                f" {pdf('marsaglia03', 1, 'Marsaglia Xorshift (2003)')},"
-                " <code>MurmurHash3</code> /"
-                f" {pdf('splitmix14', 13, 'SplitMix64 (2014)')}, and"
-                f" {pdf('philox11', 7, 'Philox (2011)')}: <code>CompactPilot</code>"
-                " mixes 64-bit keys with <code>SplitMix64</code>, GPU"
-                " <code>Chm02</code> draws parallel candidate seeds from"
-                " <code>Philox4x32-10</code>, and 2-graph lookups use six curated"
-                " 2-to-5-instruction symmetric integer mixers that lower 1-to-1 into"
-                " SIMD vector lanes.</p>"
+                " early <code>CHD</code>/<code>BDZ</code>) spent 18 to 25 serial "
+                f"{tip('arx', 'ARX')}"
+                " instructions in Bob Jenkins' <code>lookup2</code>/<code>lookup3"
+                "</code>"
+                " on every integer lookup, while dynamic hash tables adopted 26-cycle "
+                f"{tip('prf', 'keyed SipHash-2-4')}"
+                " to defend against hash-flooding inserts. Static perfect hashing has a"
+                " friendlier threat model: the entire key set is verified"
+                " collision-free"
+                " before queries begin.</p><p>PerfectHash builds on "
+                f"{pdf('multiplyshift97', 3, 'Dietzfelbinger Multiply-Shift (1997)')}"
+                ", "
+                f"{pdf('marsaglia03', 1, 'Marsaglia Xorshift (2003)')}"
+                ", <code>MurmurHash3</code> and "
+                f"{pdf('splitmix14', 13, 'SplitMix64 (2014)')}"
+                ", and "
+                f"{pdf('philox11', 7, 'Philox (2011)')}"
+                ". Two-graph lookups use six curated symmetric mixers of 2 to 5"
+                " instructions that lower one-to-one into SIMD lanes;"
+                " <code>XorShiftMultiplyRX</code> is the <code>v1.0</code> default."
+                " <code>CompactPilot</code> mixes 64-bit keys with"
+                " <code>SplitMix64</code>, and GPU <code>Chm02</code> draws candidate"
+                " seeds from <code>Philox4x32-10</code>.</p><p>An opt-in CPU path adds"
+                " two "
+                f"{tip('prewhitened-aes', 'pre-whitened AES rounds')}"
+                " for <code>CompactPilot</code> and for long <code>PhString</code>"
+                " slices, in the tradition of aHash and GxHash. It produces identical"
+                " results on x86, Arm64 and portable C. It stays opt-in because"
+                " <code>SplitMix64</code> is what the GPU, WASM and serialized formats"
+                " share, and because AES does not help 64-bit keys on every CPU.</p>"
             ),
         },
         {
@@ -1791,24 +1814,31 @@ def _build_foundations() -> list[dict[str, Any]]:
                 },
             ],
             "body_html": (
-                "<p>Traditional CHM implementations faced an ugly trade-off: use"
-                " integer modulus <code>hash % V</code> for smooth <code>V ="
-                " ceil(2.09N)</code> sizing (paying ~20-cycle hardware"
-                " <code>div</code> instructions on every leg, as in <code>CMPH</code>"
-                " and <code>nbperf</code>), or round <code>V</code> up to a power of"
-                " two for single-cycle <code>&amp; Mask</code> masking. Power-of-two"
-                " rounding hits a <strong>4x memory cliff</strong> right at <code>N ="
-                " 32,768</code>: vertex count jumps from <code>65,536</code> to"
-                " <code>131,072</code> <em>and</em> element width doubles from"
-                " <code>uint16_t</code> to <code>uint32_t</code> (<code>128 KiB -&gt;"
-                " 512 KiB</code>).</p><p>Adopting"
-                f" {pdf('fastrange19', 2, 'Lemire FastRange32 (2019)')} across two"
-                f" disjoint {tip('bipartite-graph', 'bipartite')} banks (<code>[0,"
-                " M1)</code> and <code>[M1, M1 + M2)</code>) retired modulus masking"
-                " completely: vertex counts scale smoothly at <code>~2.10N</code> with"
-                " zero divisions, 2-byte <code>Assigned16</code> tables stay active"
-                " all the way to <code>65,536</code> keys, and literal key"
-                " <code>0</code> can never self-loop.</p>"
+                "<p>Traditional CHM implementations had two options. Integer modulus,"
+                " <code>hash % V</code>, allows smooth <code>V = ceil(2.09N)</code>"
+                " sizing and pays a roughly 20-cycle <code>div</code> on every leg, as"
+                " in <code>CMPH</code> and <code>nbperf</code>. Rounding <code>V</code>"
+                " up to a power of two allows a one-cycle mask and hits a <strong>4x"
+                " memory cliff</strong> when crossing <code>N = 32,768</code>, where"
+                " the"
+                " vertex count doubles and the element width doubles with it (<code>128"
+                " KiB -&gt; 512 KiB</code>).</p><p>"
+                f"{pdf('fastrange19', 2, 'Lemire FastRange32 (2019)')}"
+                " across two disjoint "
+                f"{tip('bipartite-graph', 'bipartite')}"
+                " banks, <code>[0, M1)</code> and <code>[M1, M1 + M2)</code>, removes"
+                " both costs. Vertex counts scale smoothly near <code>2.10N</code> with"
+                " no division, 2-byte <code>Assigned16</code> tables stay in use up to"
+                " <code>65,536</code> keys, and literal key <code>0</code> can never"
+                " self-loop.</p><p><code>XorShiftMultiplyRX</code> with FastRange is"
+                " the"
+                " <code>v1.0</code> default in the Python package, the CLI, the Rust"
+                " crate and the WASM SDK. Once Bank 1 exceeds <code>32 KiB</code> the"
+                " layout also applies the <code>+33</code>-line Bank-2 skew"
+                " automatically. Classic power-of-two sizing remains available and is a"
+                " reasonable choice for small tables where scalar latency is the only"
+                " goal, because a plain mask is cheaper than a multiply-high and a few"
+                " thousand keys are cache-resident either way.</p>"
             ),
         },
         {
@@ -1837,23 +1867,27 @@ def _build_foundations() -> list[dict[str, Any]]:
             "body_html": (
                 "<p>Once key count climbs into the tens or hundreds of millions"
                 " (<code>50M-1B</code> keys), a <code>67.2 bpk</code> 2-graph outgrows"
-                " L3 cache (<code>~420 MiB</code> at 50M keys), whereas a compact"
-                " ~2.6-bit index fits 50M keys in ~16.7 MiB (staying resident inside"
-                " L3 cache or GPU L2). PerfectHash's <code>CompactPilot</code> tier"
+                " L3 cache (<code>420 MB</code> at 50M keys), whereas a compact"
+                " 2.67-bit index fits 50M keys in 16.7 MB (within many CPUs'"
+                " L3 or GPUs' L2 caches). PerfectHash's <code>CompactPilot</code> tier"
                 f" stands directly on {pdf('fch90', 8, 'FCH')},"
                 f" {pdf('pthash21', 4, 'PTHash')}, {pdf('phobic24', 5, 'PHOBIC')}, and"
-                f" especially {pdf('ptrhash25', 4, 'PtrHash (SEA 2025)')}: it adopts"
-                " skewed heavy-first buckets, uncompressed 8-bit <code>uint8_t</code>"
+                f" especially {pdf('ptrhash25', 4, 'PtrHash (SEA 2025)')}."
+                " It uses skewed heavy-first buckets, uncompressed byte"
                 f" {tip('pilot-byte', 'pilots')},"
-                f" {tip('cuckoo-eviction', 'bucket-cuckoo eviction')}, and 32-ahead"
-                f" {tip('d32-prefetch', 'streaming software prefetch')}.</p><p>Where"
-                " <code>CompactPilot</code> diverges is cross-target simplicity and"
-                f" GPU parallelism: we replace {tip('elias-fano', 'Elias-Fano')}"
-                " rank/select bit-scans with a flat <code>uint32_t Remap[]</code>"
-                " array (~1% overflow slots) and floating-point/LUT bucket skew with"
-                " pure integer quadratic math so the identical layout executes"
-                " branchlessly in CPU SIMD, 40 KiB WebAssembly, and zero-copy CUDA"
-                " <code>device_view</code> kernels.</p>"
+                f" {tip('cuckoo-eviction', 'bucket-cuckoo eviction')} and"
+                f" {tip('d32-prefetch', '32-key software prefetch')}.</p>"
+                f"<p>{pdf('ptrhash25', 8, 'PtrHash')} describes plain and"
+                f" {tip('elias-fano', 'Elias-Fano')} remaps. CompactPilot uses"
+                " a flat <code>uint32_t Remap[]</code> array and integer quadratic"
+                " bucket skew. CPU SIMD, WebAssembly and CUDA"
+                " <code>device_view</code> kernels can share this layout.</p>"
+                "<p>On CPUs, an opt-in path uses two pre-whitened AES rounds"
+                " and a tableless pilot mix, <code>((Pilot + 1) * C) | 1</code>."
+                " A 128-bit key fits in one AES block. SplitMix64 remains the"
+                " portable default for GPU, WASM and PhDict. PtrHash DefaultFast"
+                " still leads on several 32- and 64-bit CPU workloads. See"
+                " Boundary 3.</p>"
             ),
         },
         {
@@ -1888,11 +1922,9 @@ def _build_foundations() -> list[dict[str, Any]]:
             "body_html": (
                 "<p>Generic table-driven C functions load seeds, shift counts, masks,"
                 " and base pointers out of a runtime struct and dispatch through"
-                " switch or function pointers, losing 30% to 3x throughput on hot"
-                " L1/L2 batches. Full compiler backends like LLVM OrcJIT or CUDA NVRTC"
-                " recover ahead-of-time speed, at the cost of tens of megabytes of"
-                " binary dependencies and 5 to 90 milliseconds of compile"
-                " latency.</p><p>Following"
+                " a switch or function pointers, adding overhead to hot"
+                " L1/L2 batches. LLVM OrcJIT and CUDA NVRTC can specialize the loop,"
+                " but compilation can dominate a short run.</p><p>Following"
                 f" {pdf('vcode96', 1, 'Engler VCODE (1996)')}'s direct-emission"
                 f" philosophy (and echoing {pdf('tpde26', 1, 'TPDE (CGO 2026)')}'s"
                 " critique of multi-pass compiler overhead),"
@@ -1944,9 +1976,9 @@ def _build_novel_categories() -> list[dict[str, str]]:
             "title": "Algorithmic & Mathematical Advancements",
             "toc_group": "Algorithmic & Math",
             "description_html": (
-                "Closed-form random-graph and modular-algebra laws, linearizable"
-                " lock-free GPU atomic protocols, TLB-bounded subcritical bipartite"
-                " sizing, and constant-time parallel prefix algorithms."
+                "Equal-sum cycles in address sets, two Mersenne-prime ordinal solvers,"
+                " parallel GPU construction, bank sizing within DTLB reach and"
+                " shared-graph prefix probes."
             ),
         },
         {
@@ -1955,17 +1987,16 @@ def _build_novel_categories() -> list[dict[str, str]]:
             "title": "Systems, Silicon & Runtime Engineering",
             "toc_group": "Systems & Silicon",
             "description_html": (
-                "Hardware-level optimizations and empirical search pipelines targeting"
-                " L1d way predictors, CPU Branch Target Buffers, DRAM MSHR pipelines,"
-                " W^X browser sandboxes, cross-ISA bit-permutation units, parallel"
-                " multi-predicate graph auto-tuning, and FPGA/XDP/mmap deployment."
+                "Measurements and implementations across cache and branch predictors,"
+                " SIMD instruction sets, browser sandboxes, GPU memory domains, FPGA,"
+                " XDP, memory-mapped tables and Windows unwind directories."
             ),
         },
     ]
 
 
 def _build_novel() -> list[dict[str, Any]]:
-    base_blob = "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace"
+    base_blob = "https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d"
     items: list[dict[str, Any]] = [
         # =====================================================================
         # PART I: ALGORITHMIC & MATHEMATICAL ADVANCEMENTS (6 items)
@@ -1974,183 +2005,192 @@ def _build_novel() -> list[dict[str, Any]]:
             "id": "equal-sum-xsmrx",
             "category_id": "algorithmic",
             "toc_label": "Equal-Sum 4-Cycles & XSMRX",
-            "badge": "Algorithmic 1 · Hash & Cycle Algebra",
-            "area": "Structured-Key Acyclicity",
+            "badge": "Algorithmic 1 · Seed Algebra & Structured-Key Construction",
+            "area": "Structured-Key Acyclicity & Seed Search",
             "title": (
-                "Equal-Sum 1/B^2 Four-Cycle Law & Cross-Ring Pre-Multiply Mixing"
-                " (XorShiftMultiplyRX)"
+                "Equal-sum four-cycles, odd seeds and XorShiftMultiplyRX on structured"
+                " keys"
             ),
             "closest_prior_citations": [
                 {
                     "paper_id": "multiplyshift97",
                     "page": 3,
-                    "label": "Closest: Dietzfelbinger 1997 (p. 3)",
+                    "label": "Multiply-shift (p. 3)",
+                },
+                {
+                    "paper_id": "schellbach09",
+                    "page": 39,
+                    "label": "Schellbach on dense keys (p. 39)",
+                },
+                {
+                    "paper_id": "marsaglia03",
+                    "page": 1,
+                    "label": "Xorshift (p. 1)",
+                },
+                {
+                    "paper_id": "bip_shockhash24",
+                    "page": 4,
+                    "label": "Bipartite ShockHash (p. 4)",
                 },
                 {
                     "exhibit_id": "perfecthash-curated-6hash",
-                    "label": "Code Exhibit · 6-Hash Algebra",
+                    "label": "Code Exhibit · Six integer mixers",
                 },
             ],
             "source_links": [
                 {
                     "label": "include/PerfectHash/PerfectHash.h",
-                    "url": f"{base_blob}/include/PerfectHash/PerfectHash.h#L2329-L2408",
+                    "url": f"{base_blob}/include/PerfectHash/PerfectHash.h",
                 },
                 {
                     "label": "src/PerfectHash/GraphAvxHash.hpp",
                     "url": f"{base_blob}/src/PerfectHash/GraphAvxHash.hpp",
                 },
+                {
+                    "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
+                    "url": f"{base_blob}/src/PerfectHashCuda/FixedSeed1Contraction.cu",
+                },
+                {
+                    "label": "src/PerfectHash/Graph.c",
+                    "url": f"{base_blob}/src/PerfectHash/Graph.c",
+                },
+                {
+                    "label": "src/PhTelemetry/WinHookPdata.c",
+                    "url": f"{base_blob}/src/PhTelemetry/WinHookPdata.c",
+                },
             ],
             "problem_html": (
-                "<p>Textbook hash analyses assume keys behave like uniform random"
-                " integers. Real systems integer keys rarely look like uniform,"
-                " Poisson, Gaussian, or Zipf curves: <strong>virtual addresses"
-                " (<code>VA</code>s), heap and slab pointers, aligned array or file"
-                " byte offsets, and subnet blocks</strong> share constant high-bit"
-                " region prefixes, snap low bits to power-of-two hardware alignment"
-                " grids (<code>4 B</code>, <code>8 B</code>, <code>16 B</code>,"
-                " <code>64 B</code> cache lines, <code>4 KiB</code> pages), and step"
-                " through middle bits in bursty local arithmetic strides"
-                " (<code>+16</code>, <code>+32</code>, <code>+48</code>,"
-                " <code>+64</code>) separated by cold address gaps.</p>"
-                "<p>When we fed real virtual-address tables into Dietzfelbinger's"
-                " single-multiply <code>MultiplyShiftRX</code> (the lowest-latency,"
-                " most SIMD-amenable hash in PerfectHash), classic power-of-two"
+                "<p>Textbook analyses assume keys behave like uniform random integers."
+                " Virtual addresses, RVAs, heap pointers, file offsets and subnet"
+                " blocks"
+                " do not. They share high-bit prefixes, snap low bits to <code>16"
+                " B</code>, <code>64 B</code> or <code>4 KiB</code> grids, and advance"
+                " in short arithmetic strides. Such sets are full of "
+                f"{tip('additive-energy', 'equal-sum quadruples')}"
+                " with <code>k1 + k2 == k3 + k4</code>.</p><p>With Dietzfelbinger's"
+                " single-multiply <code>MultiplyShiftRX</code>, classic power-of-two"
                 " solving took <code>31,956</code> attempts on"
-                " <code>HologramWorld-31016</code> (<code>200,385</code> on"
-                " pre-odd-seed <code>MultiplyShiftR</code>). A 20M-trial 4x B300"
-                " measurement gives odd-seed <code>MultiplyShiftRX</code> a solve"
-                " ratio of <code>p = 0.00299%</code> (<code>1 in 33,453</code>),"
-                " meaning a"
-                f" {tip('geometric-solve-bound', 'geometric 99.9% budget')} of"
-                " <code>N_99.9% = 231,082</code> draws.</p>"
-                "<p>On 283K-key <code>msedge-283263</code> (<code>V ="
-                " 1,048,576</code>, <code>8.83 &times; 10^13</code> additive"
-                " quadruples), single-node CPU search ran <code>&gt;17.2"
-                " CPU-hours</code> without solving and <code>209M</code> unbiased"
-                " random 4x B300 draws saw zero hits, yet solutions <em>do</em>"
-                " exist. Fixed-<code>Seed1</code> collision contraction across"
-                " <code>19.33B</code> candidates on 4x B200 and 4x B300 found"
-                " <strong>7 independently verified <code>MultiplyShiftRX</code>"
-                " solutions</strong> (<code>p = 3.62 &times; 10^-10</code> ="
-                " <strong>1 in 2.76 billion</strong>, <code>N_99.9% = 19.1"
-                " billion</code>), hitting the first verified solution in"
-                " <strong>24.5 to 25.0 seconds</strong>.</p>"
+                " <code>HologramWorld-31016</code>. A 20M-trial measurement on 4x"
+                " NVIDIA"
+                " B300 puts the solve ratio at <code>1 in 33,453</code>. On the"
+                " 283K-key"
+                " <code>msedge-283263</code> set, <code>209M</code> unbiased random"
+                " draws found nothing. Fixed-<code>Seed1</code> contraction later found"
+                " 7 verified solutions in <code>19.33B</code> candidates, a conditional"
+                " rate of <code>1 in 2.76 billion</code>.</p>"
             ),
             "hurts_html": (
-                "<p>Aligned, bursty arithmetic strides pack hundreds of billions to"
-                " tens of trillions of"
-                f" high-{tip('additive-energy', 'additive-energy')} equal-sum"
-                " quadruples (<code>k1 + k2 == k3 + k4</code>) into ordinary address"
-                " sets. Because mod-<code>2^32</code> multiplication distributes"
-                " linearly over integer addition, any quadruple whose multiplied"
-                " values do not carry across a bucket boundary preserves its bucket"
-                " sum on <em>both</em> hash legs simultaneously, creating"
-                f" {tip('equal-sum-4cycle', 'K_{2,2} 4-cycles')} at rate"
-                " <code>&propto; 1 / B^2</code>.</p>"
-                "<p>Splitting vertices into tight <code>2.10N</code> bipartite"
-                " FastRange banks narrows <code>B</code> (<code>2x</code> on"
-                " <code>HologramWorld-31016</code>, <code>3.53x</code> on"
-                " <code>msedge-283263</code>) and amplifies 4-cycle density"
-                " <strong>4x to 12.4x</strong>, driving <code>msedge-283263</code>"
-                " <code>2.10N</code> single-multiply <code>min &beta;_1</code> to"
-                " <code>447</code> even after <code>c2</code> sieving.</p>"
-                "<p>Think of Formula 1 lap times: once a lookup already runs at"
-                " <code>~0.5 ns/key</code>, shaving the final"
-                " <code>~0.05-0.10 ns/key</code> (one extra xorshift, 1 to 2 cycles)"
-                " hits an exponential solve-effort wall, jumping from single-digit"
-                " draws to hundreds of thousands or billions of attempts.</p>"
+                "<p>Multiplication modulo <code>2^32</code> preserves equal sums."
+                " Without a carry across a bucket boundary, each leg preserves the"
+                " bucket sum too. That makes the coincidences needed for an "
+                f"{tip('equal-sum-4cycle', 'equal-sum four-cycle')}"
+                " much more likely. The measured rate scales as <code>1/B^2</code> for"
+                " <code>B</code> buckets per leg. Dietzfelbinger and Schellbach (SODA"
+                " 2009) studied related failures for cuckoo hashing on dense key"
+                " sets.</p><p>Moving to tight FastRange banks raises the estimated"
+                " density by 4x on HologramWorld and 12.4x on msedge. Odd multipliers"
+                " have another trap. Every odd seed maps <code>0x80000000</code> to"
+                " itself modulo <code>2^32</code>. In a single vertex space with equal"
+                " shifts, that key always self-loops.</p>"
             ),
             "solution_html": (
-                "<p>This yields a crisp engineering split. For <strong>offline table"
-                " generation chasing absolute minimum lookup latency</strong> with"
-                " multi-GPU compute (4x/8x NVIDIA B200 or B300 nodes) or offline"
-                " patience, <code>MultiplyShiftRX</code> delivers the speed-of-light"
-                " 2-op/leg SIMD kernel (<code>0.043 ns/key</code> AVX-512"
-                " <code>HashKeys</code>, <code>0.363-0.417 ns/key</code> AOT"
-                " lookup). <code>HologramWorld-31016</code> solves in <code>43"
-                " ms</code> on 1x RTX 5080, and <code>msedge-283263</code> solves"
-                " end-to-end in <code>26.4 s</code> on 4x B200 via <code>Chm02"
-                " --UseFixedSeed1Contraction</code> (fastest sweep hit in"
-                " <code>24.5-25.0 s</code> on 4x B200/B300; ~<code>12.5-13.2"
-                " s</code> projected on 8x B200/B300).</p>"
-                "<p>If you are willing to pay <strong>one extra <code>GF(2)</code>"
-                " right-xorshift</strong> (<code>+2</code> native SIMD ops,"
-                " <code>1-2</code> cycles per leg, <code>0.053 ns/key</code> AVX-512"
-                " <code>HashKeys</code>), <code>XorShiftMultiplyRX</code> performs"
-                f" {tip('cross-ring-mixing', 'cross-ring mixing')} before odd"
-                " multiplication, shattering additive linearity.</p>"
-                "<p>That single pre-multiply xorshift lifts solve odds by <strong>4"
-                " to 9 orders of magnitude</strong>: from <code>1 in 33,453</code>"
-                " and <strong>1 in 2.76 billion</strong> up to <code>1 in 1.7</code>"
-                " to <code>1 in 4.6</code> on Classic Pow2"
-                " (<code>21.96%-58.10%</code>, <code>N_99.9% = 8 to 28</code>) and"
-                " <code>1 in 3.2</code> to <code>1 in 4.0</code> across symmetric and"
-                " asymmetric FastRange layouts (<code>25.25%-31.65%</code>,"
-                " <code>N_99.9% = 19 to 24</code>).</p>"
-                '<table class="ph-mini-table"><thead><tr>'
-                "<th>Dataset &amp; Layout</th><th>Hash &amp; Mode</th>"
-                "<th>Solve Ratio p</th><th>Solve Odds</th><th>N_99.9%</th>"
-                "</tr></thead><tbody>"
-                "<tr><td><code>HologramWorld-31016</code> Pow2</td>"
-                "<td><code>MultiplyShiftR</code> (raw / odd)</td>"
-                "<td><code>0.00044%</code> / <code>0.00169%</code></td>"
-                "<td><code>1 in 224,774</code> / <code>1 in 59,011</code></td>"
-                "<td><code>1.55M</code> / <code>408K</code></td></tr>"
-                "<tr><td><code>HologramWorld-31016</code> Pow2</td>"
-                "<td><code>MultiplyShiftRX</code> (odd / c2 sieve)</td>"
-                "<td><code>0.00299%</code> / <code>0.0601%</code></td>"
-                "<td><code>1 in 33,453</code> / <code>1 in 1,663</code></td>"
-                "<td><code>231K</code> / <code>11.5K</code></td></tr>"
-                "<tr><td><code>HologramWorld-31016</code> FastRange</td>"
-                "<td><code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td>"
-                "<td><code>0.00053%</code> / <code>26.85%-31.65%</code></td>"
-                "<td><code>1 in 188,725</code> / <code>1 in 3.2-3.7</code></td>"
-                "<td><code>1.30M</code> / <code>19-23</code></td></tr>"
-                "<tr><td><code>msedge-283263</code> Pow2</td>"
-                "<td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td>"
-                "<td><code>3.62e-10</code></td>"
-                "<td><strong>1 in 2.76 billion</strong></td>"
-                "<td><code>19.1B</code></td></tr>"
-                "<tr><td><code>msedge-283263</code> Pow2 / FastRange</td>"
-                "<td><code>XorShiftMultiplyRX</code></td>"
-                "<td><code>58.10%</code> / <code>25.25%-29.78%</code></td>"
-                "<td><code>1 in 1.7</code> / <code>1 in 3.4-4.0</code></td>"
-                "<td><code>8</code> / <code>20-24</code></td></tr>"
-                "</tbody></table>"
+                "<p>One right-xorshift before the odd multiply, <code>(Key ^ (Key"
+                " &gt;&gt; Shift)) * OddSeed</code>, mixes the <code>GF(2)</code> and"
+                " integer rings and disrupts the additive structure ("
+                f"{tip('cross-ring-mixing', 'cross-ring mixing')}"
+                "). It costs one to two cycles per leg. The measured solve rates for"
+                " the"
+                " two fixtures range from <code>1 in 1.7</code> to <code>1 in"
+                " 4.6</code>. <code>XorShiftMultiplyRX</code> with FastRange is the"
+                " <code>v1.0</code> default in the Python package, CLI, Rust crate and"
+                " WASM SDK.</p><p>The same family holds up outside two-graphs. The"
+                " Windows hook agent's bucket-pilot tables in"
+                " <code>WinHookPdata.c</code> hash unwind RVAs with scalar 64-bit"
+                " <code>XorShiftMultiplyRX</code> at both levels. On 64 stress sets of"
+                " 2,048 page-aligned RVAs with varying high address bits, it solved"
+                " <code>64/64</code> on the first attempt. <code>MultiplyShiftR</code>"
+                " solved <code>0/64</code> within the same <code>32 &times; 4,096"
+                "</code>"
+                " attempt budget.</p><p>When the single-multiply kernel is still wanted"
+                " for its two operations per leg, three steps keep it reachable."
+                " Normalize seeds to "
+                f"{tip('odd-multiplier', 'odd multipliers')}"
+                " with an alternating singly-even leg, which avoids the "
+                f"{tip('fixed-point-80000000', '0x80000000 fixed point')}"
+                ". A decoupled <code>O(K1 + K2)</code> "
+                f"{tip('c2-sieve', 'c2 histogram sieve')}"
+                " ranks legs in L1 before any graph is built. Fixed-<code>Seed1</code>"
+                " contraction then collapses a low-collision first leg into about 32K"
+                " spanning-star pairs.</p><p>With early rejection, candidates check"
+                " about 1,830 pairs on average, and 4x NVIDIA B200 sustain"
+                " <code>24.9M</code> candidates per second. The production <code>Chm02"
+                " --UseFixedSeed1Contraction</code> run solved"
+                " <code>msedge-283263</code> end to end in <code>26.4 s</code>. That is"
+                " four datacenter GPUs to save about <code>0.010 ns/key</code> of"
+                " vertex"
+                " hashing (<code>0.043</code> against <code>0.053 ns/key</code> on"
+                " AVX-512), which is why <code>XorShiftMultiplyRX</code> is the"
+                " default.</p><p>Marsaglia's xorshift and the MurmurHash3 and"
+                " SplitMix64"
+                " finalizers precede the mixer. Bipartite ShockHash also screens seed"
+                " pools. Here the "
+                f"{tip('c2-sieve', 'c2 score')}"
+                " counts colliding pairs per leg. On HologramWorld it raised the"
+                " observed success rate 20.1x. The table gives empirical rates and"
+                " geometric budgets assuming independent draws at each rate.</p><table"
+                ' class="ph-mini-table"><thead><tr><th>Dataset &amp; Layout</th>'
+                "<th>Hash"
+                " &amp; Mode</th><th>Solve Ratio p</th><th>Solve"
+                " Odds</th><th>N_99.9%</th></tr></thead><tbody><tr><td>"
+                "<code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftR"
+                "</code> (raw / odd)</td><td><code>0.00044%</code> / <code>0.00169%"
+                "</code></td><td><code>1 in 224,774</code> / <code>1 in 59,011</code>"
+                "</td><td><code>1.55M</code> / <code>408K</code></td></tr><tr><td>"
+                "<code>HologramWorld-31016</code> Pow2</td><td><code>MultiplyShiftRX"
+                "</code> (odd / c2 sieve)</td><td><code>0.00299%</code> / <code>0.0601%"
+                "</code></td><td><code>1 in 33,453</code> / <code>1 in 1,663</code>"
+                "</td><td><code>231K</code> / <code>11.5K</code></td></tr><tr><td>"
+                "<code>HologramWorld-31016</code> FastRange</td><td>"
+                "<code>Mulshrolate4RX</code> / <code>XorShiftMultiplyRX</code></td><td>"
+                "<code>0.00053%</code> / <code>26.85%-31.65%</code></td><td><code>1 in"
+                " 188,725</code> / <code>1 in 3.2-3.7</code></td><td><code>1.30M</code>"
+                " / <code>19-23</code></td></tr><tr><td><code>msedge-283263</code> Pow2"
+                "</td><td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code>)</td>"
+                "<td><code>3.62e-10</code></td><td><strong>1 in 2.76 billion</strong>"
+                "</td><td><code>19.1B</code></td></tr><tr><td><code>msedge-283263"
+                "</code> Pow2 / FastRange</td><td><code>XorShiftMultiplyRX</code></td>"
+                "<td><code>58.10%</code> / <code>25.25%-29.78%</code></td><td><code>1"
+                " in 1.7</code> / <code>1 in 3.4-4.0</code></td><td><code>8</code> / "
+                "<code>20-24</code></td></tr></tbody></table>"
             ),
             "applies_html": (
-                '<p class="ph-applies-intro">Any static key set with shared high-bit'
-                " prefixes, power-of-two byte/page alignment, or local arithmetic runs"
-                " exhibits elevated additive energy and benefits directly from"
-                " <code>XorShiftMultiplyRX</code>:</p>"
-                '<div class="ph-applies-grid">'
-                '<div class="ph-applies-item"><strong>Virtual Addresses &amp; Code'
-                " PCs</strong><span>JIT code-cache maps, profiler &amp;"
-                " stack-unwinder program counters, shared-library symbol offsets, and"
-                " binary relocation tables.</span></div>"
-                '<div class="ph-applies-item"><strong>Heap, Slab &amp; Arena'
+                '<p class="ph-applies-intro">When keys share prefixes, alignment or'
+                " local strides, test <code>XorShiftMultiplyRX</code>:</p><div"
+                ' class="ph-applies-grid"><div class="ph-applies-item"><strong>Virtual'
+                " Addresses &amp; Code PCs</strong><span>JIT code-cache maps, profiler"
+                " &amp; stack-unwinder program counters, shared-library symbol offsets,"
+                " and binary relocation tables.</span></div><div"
+                ' class="ph-applies-item"><strong>Heap, Slab &amp; Arena'
                 " Pointers</strong><span>Live object pointers from size-class"
-                " allocators (<code>jemalloc</code>, <code>mimalloc</code>,"
-                " <code>tcmalloc</code>), ECS game pools, and compiler AST/IR"
-                " arenas.</span></div>"
-                '<div class="ph-applies-item"><strong>GPU Buffers &amp; Paged'
+                " allocators"
+                " (<code>jemalloc</code>, <code>mimalloc</code>, <code>tcmalloc"
+                "</code>),"
+                " ECS game pools, and compiler AST/IR arenas.</span></div><div"
+                ' class="ph-applies-item"><strong>GPU Buffers &amp; Paged'
                 " KV-Caches</strong><span>CUDA device tensor slice addresses, LLM"
                 " paged-attention KV-cache block pointers, and bindless descriptor"
-                " handles.</span></div>"
-                '<div class="ph-applies-item"><strong>Storage, Columnar &amp; Mmap'
-                " Offsets</strong><span><code>mmap</code> record byte offsets,"
-                " Parquet/Arrow/Lance page &amp; row-group offsets, B-tree page IDs,"
-                " and <code>4 KiB</code> LBAs.</span></div>"
-                '<div class="ph-applies-item"><strong>Network Prefixes &amp; Hardware'
+                ' handles.</span></div><div class="ph-applies-item"><strong>Storage,'
+                " Columnar &amp; Mmap Offsets</strong><span><code>mmap</code> record"
+                " byte offsets, Parquet/Arrow/Lance page &amp; row-group offsets,"
+                " B-tree"
+                " page IDs, and <code>4 KiB</code> LBAs.</span></div><div"
+                ' class="ph-applies-item"><strong>Network Prefixes &amp; Hardware'
                 " MMIO</strong><span>Allocated IPv4/IPv6 CIDR subnet blocks, BGP route"
                 " prefixes, VLAN flow keys, and strided PCIe BAR / MMIO register"
-                " maps.</span></div>"
-                '<div class="ph-applies-item"><strong>Composite IDs &amp; Quantized'
-                " Ticks</strong><span>Bit-packed <code>(shard &lt;&lt; k) | seq</code>"
-                " primary keys, order-book price-tick ladders, and fixed-cadence"
-                " sensor timestamps.</span></div>"
-                "</div>"
+                ' maps.</span></div><div class="ph-applies-item"><strong>Composite IDs'
+                " &amp; Quantized Ticks</strong><span>Bit-packed <code>(shard &lt;&lt;"
+                " k) | seq</code> primary keys, order-book price-tick ladders, and"
+                " fixed-cadence sensor timestamps.</span></div></div>"
             ),
             "code_sample": {
                 "title": "XorShiftMultiplyRX: 3 scalar / 3 native SIMD ops per leg",
@@ -2165,178 +2205,261 @@ def _build_novel() -> list[dict[str, Any]]:
             },
             "impact": {
                 "contract_label": (
-                    "Exact Solve Ratios, Geometric N_99.9% Bounds & Blackwell GPU"
-                    " Runtimes"
+                    "First draws on HologramWorld and msedge across four" " layouts"
                 ),
                 "claimed_html": (
-                    "<code>MultiplyShiftRX</code> Classic Pow2:"
-                    " <code>HologramWorld-31016</code> <code>1 in 33,453</code>"
-                    " (<code>p = 0.00299%</code>, <code>N_99.9% = 231K</code>,"
-                    " <code>43 ms</code> 1x RTX 5080); <code>msedge-283263</code>"
-                    " <strong>1 in 2.76 billion</strong> (<code>p = 3.62e-10</code>,"
-                    " <code>N_99.9% = 19.1B</code>, solved in <strong>24.5-25.0"
-                    " s</strong> on 4x B200/B300)."
+                    "MSR, MSRX and the two Mulshrolate variants produced 0 forests in"
+                    " 320"
+                    " draws. Equal-sum witnesses appeared in 319 failures."
                 ),
                 "rerun_html": (
-                    "Paying +1 xorshift (<code>XorShiftMultiplyRX</code>, 1-2 cyc):"
-                    " <code>HologramWorld-31016</code> jumps to <code>1 in"
-                    " 3.2-4.6</code> (<code>p = 21.96%-31.65%</code>,"
-                    " <code>N_99.9% = 19-28</code>); <code>msedge-283263</code>"
-                    " hits <code>1 in 1.7</code> Pow2 (<code>58.10%</code>) /"
-                    " <code>1 in 3.4-4.0</code> FastRange (<code>N_99.9% ="
-                    " 8-24</code>)."
+                    "XSMRX and MXSMRX gave 64 forests in 160 draws. Ten of the 96"
+                    " failures"
+                    " contained an equal-sum witness."
                 ),
                 "perfecthash_html": (
-                    "13,637-table OS binary corpus solves <strong>26.8x</strong>"
-                    " faster (<code>4.15</code> draws/table); 24-table worst-case VA"
-                    " suite takes <strong>417x less CPU</strong> at"
-                    " <code>0.053 ns/key</code> SIMD hash &amp; <code>0.42-0.55"
-                    " ns/key</code> lookup."
+                    "AVX-512 vertex hashing cost 0.053 ns/key for XSMRX versus 0.043"
+                    " for"
+                    " MSRX. On 13,637 OS binary tables, solving was 26.8x faster at"
+                    " 4.15"
+                    " draws per table."
                 ),
             },
         },
         {
-            "id": "odd-seeds-and-c2-sieve",
+            "id": "mersenne31-rot31-twoeq64",
             "category_id": "algorithmic",
-            "toc_label": "Odd Seeds & c2 Histogram Sieve",
-            "badge": "Algorithmic 2 · Seed Manifold & Sieving",
-            "area": "Bijective Multipliers & L1 Histogram Screening",
-            "title": (
-                "Odd-Multiplier Bijection, 0x80000000 Fixed-Point Escape & Decoupled L1"
-                " c2 Seed Sieving"
-            ),
+            "toc_label": "Rot31 & TwoEq64 (Mersenne-31)",
+            "badge": "Algorithmic 2 · Order-Preserving Algebra Over a Mersenne Prime",
+            "area": "PerfectHashAlgebraic (Shared CPU and CUDA)",
+            "title": "Rot31 and TwoEq64 over the Mersenne prime 2³¹ - 1",
             "closest_prior_citations": [
                 {
-                    "paper_id": "bip_shockhash24",
-                    "page": 4,
-                    "label": "Closest: Bipartite ShockHash Pool (p. 4)",
+                    "exhibit_id": "perfecthash-algebraic-rot31-twoeq64",
+                    "label": "Code Exhibit · Rot31 & TwoEq64",
                 },
                 {
-                    "exhibit_id": "perfecthash-curated-6hash",
-                    "label": "Code Exhibit · Seed Normalization & Sieve",
+                    "paper_id": "chm97",
+                    "page": 125,
+                    "label": "CHM · Theorem 6.11 (p. 125)",
+                },
+                {
+                    "paper_id": "hm93",
+                    "page": 8,
+                    "label": "Havas & Majewski · Theorem 5 (p. 8)",
+                },
+                {
+                    "paper_id": "dp08",
+                    "page": 13,
+                    "label": "Dietzfelbinger & Pagh · Theorem 11 (p. 13)",
+                },
+                {
+                    "paper_id": "dw19block",
+                    "page": 4,
+                    "label": "Two-block retrieval (p. 4)",
+                },
+                {
+                    "paper_id": "psw96",
+                    "page": 3,
+                    "label": "3-core threshold (p. 3)",
+                },
+                {
+                    "paper_id": "eg07",
+                    "page": 8,
+                    "label": "Newton identities (p. 8)",
                 },
             ],
             "source_links": [
                 {
-                    "label": "src/PerfectHashCuda/FixedSeed1Contraction.cu",
+                    "label": "include/PerfectHash/PerfectHashAlgebraic.h",
+                    "url": f"{base_blob}/include/PerfectHash/PerfectHashAlgebraic.h",
+                },
+                {
+                    "label": "src/PerfectHashAlgebraic/AlgebraicRot31.h",
+                    "url": f"{base_blob}/src/PerfectHashAlgebraic/AlgebraicRot31.h",
+                },
+                {
+                    "label": "src/PerfectHashAlgebraic/AlgebraicTwoEq64.h",
+                    "url": f"{base_blob}/src/PerfectHashAlgebraic/AlgebraicTwoEq64.h",
+                },
+                {
+                    "label": "include/PerfectHash/PerfectHashAlgebraicCuda.h",
                     "url": (
-                        "https://github.com/tpn/perfecthash/blob/main/"
-                        "src/PerfectHashCuda/FixedSeed1Contraction.cu"
+                        f"{base_blob}" "/include/PerfectHash/PerfectHashAlgebraicCuda.h"
                     ),
-                },
-                {
-                    "label": "src/PerfectHash/Graph.c",
-                    "url": f"{base_blob}/src/PerfectHash/Graph.c",
-                },
-                {
-                    "label": "include/PerfectHash/PerfectHash.h",
-                    "url": f"{base_blob}/include/PerfectHash/PerfectHash.h",
                 },
             ],
             "problem_html": (
-                "<p>When drawing raw 32-bit random multipliers for ultra-minimal"
-                " 2-instruction single-multiply AOT kernels, half of all seeds are even"
-                " (destroying high key bits), and <em>every</em> odd multiplier mod"
-                " <code>2^32</code> shares a hidden algebraic fixed point at <code>x ="
-                " 0x80000000</code> (<code>(2k + 1) * 2^31 &equiv; 2^31 mod"
-                " 2^32</code>).</p>"
+                "<p>Given a member key, return its position in the input. An additive"
+                " CHM solver accepts a forest because every labeling then works. At"
+                " 2.10"
+                " vertices per key, only about 30% of draws are forests in the "
+                f"{pdf('chm92', 6, 'equal-bank random model')}"
+                ". Each failed draw costs another pass. The 32-bit table occupies 67.2"
+                " bits/key, or 420 MB for 50M keys.</p><p>Some cycles allow a"
+                " particular"
+                " labeling. In a bipartite graph without parallel edges, zero"
+                " alternating sum modulo the label count on each basis cycle suffices"
+                " under the hypotheses of "
+                f"{pdf('hm93', 8, 'Havas and Majewski (1993), Theorem 5, p. 8')}"
+                " and "
+                f"{pdf('chm97', 125, 'CHM97, Theorem 6.11, p. 125')}"
+                ". What if the edge equation itself could determine the free value in a"
+                " component?</p>"
             ),
             "hurts_html": (
-                "<p>On non-bipartite tables or equal-shift legs containing"
-                " sentinel/flag bit <code>0x80000000</code>, every odd seed"
-                " deterministically self-loops or collides across legs, while testing"
-                " <code>K1 * K2</code> candidate seed pairs via full 2-graph"
-                " construction wastes quadratic memory traffic in L2/L3 cache.</p>"
+                "<p>A compact slot map such as <code>CompactPilot+Row</code> fetches"
+                " the"
+                " prescribed row after computing the slot. That dependency matters when"
+                " the table fits in cache. Three-vertex retrieval can save space, but"
+                " each lookup reads three cells. Both solvers below read two words"
+                " independently and return the build ordinal. Callers must check"
+                " membership separately.</p>"
             ),
             "solution_html": (
-                "<p>We normalize multipliers to"
-                f" {tip('odd-multiplier', 'bijective odd seeds')} paired with an"
-                " alternating singly-even leg to escape the"
-                f" {tip('fixed-point-80000000', '0x80000000 fixed point')}, then run"
-                " a decoupled <code>O(K1 + K2)</code>"
-                f" {tip('c2-sieve', 'L1/L2 c2 pair-collision histogram sieve')}"
-                " to select sub-Poisson low-collision legs before building any"
-                " 2-graph.</p>"
-                "<p>For extreme offline <code>MultiplyShiftRX</code> targets, we"
-                " apply <strong>Fixed-<code>Seed1</code> collision"
-                " contraction</strong> (shipped in <code>Chm02"
-                " --UseFixedSeed1Contraction</code>): contracting a"
-                " low-<code>Q_2</code> Leg-1 seed's colliding buckets into ~32K"
-                " spanning-star pairs catches equal-sum 4-cycles in ~1,830 pairs per"
-                " candidate (<code>57x</code> less work than full 283K-key checking,"
-                " sustaining <code>24.9M graphs/s</code> on 4x B200 and"
-                " ~<code>50M/s</code> on 8x B200).</p>"
+                "<p>Both CPU and CUDA use <code>P = 2^31 - 1</code>. A 31-bit rotation"
+                " by <code>K</code> multiplies a canonical residue by <code>2^K</code>"
+                " modulo <code>P</code>. The all-ones pattern must reduce to zero. "
+                f"{tip('mersenne-31-rot31', 'Rot31')}"
+                " assigns each key a rotation from 1 through 30 and computes"
+                " <code>Rot31(G[a], K) - G[b]</code>. Paths compose to affine"
+                " maps.</p><p>Of 31 possible net shifts around a cycle, 30 force a"
+                " unique root. Zero shift requires zero residual. This counts shifts,"
+                " without assuming equal likelihood. All forced values in a component"
+                " must agree. Aspvall and Shiloach (1980) studied two-variable"
+                " equations. Here concurrent union-find packs a 28-bit parent, 5-bit"
+                " shift and 31-bit offset into one atomic word. All 60,000 CPU and GPU"
+                " executions on 10,000 cyclic graphs agreed with an independent"
+                " oracle.</p><p>"
+                f"{tip('twoeq64-peeling', 'TwoEq64')}"
+                " packs two residues <code>(A, B)</code> into a 64-bit bucket. A key"
+                " with slope <code>S</code> returns <code>(A1 + A2) + S * (B1 +"
+                " B2)</code> modulo <code>P</code>. Two distinct slopes give"
+                " independent"
+                " equations at a degree-two bucket. At 0.70 or 0.625 buckets/key that"
+                " costs 44.8 or 40.0 bits/key. Rot31 retains 67.2 bits/key.</p>"
+                "<p>Rot31 supports at most <code>2^28 - 1</code> vertices."
+                " TwoEq64 accepts up to <code>2^31 - 2</code> keys. Both lookups"
+                " use one 64-bit multiply-mix and two multiply-high reductions."
+                " A nonmember can produce any residue below P.</p><p>The"
+                " builder alternates banks, peeling degrees one and two. Each bucket"
+                " keeps a count, sum and sum of squares of incident ordinals. At degree"
+                " two, <code>2(x² + y²) - (x + y)² = (x - y)²</code> recovers the pair"
+                " without adjacency lists. "
+                f"{pdf('eg07', 8, 'Eppstein and Goodrich (2007)')}"
+                " use Newton identities for straggler recovery.</p><p>"
+                "Dietzfelbinger and Pagh (2008) describe weighted finite-field"
+                " retrieval in "
+                f"{pdf('dp08', 13, 'Theorem 11, eq. (7), p. 13')}"
+                ". Aumüller, Dietzfelbinger"
+                " and"
+                " Rink (ESA 2009) studied partitioning. "
+                f"{pdf('dw19block', 4, 'Dietzfelbinger and Walzer (STACS 2019)')}"
+                " describe a two-block row. Their assumptions do not give a success"
+                " bound for this slope distribution.</p><p>An empty 3-core is"
+                " necessary."
+                " The simple random graph threshold of "
+                f"{pdf('psw96', 3, 'Pittel, Spencer and Wormald (1996)')}"
+                " corresponds to about 0.597 buckets/key, a reference for this"
+                " bipartite"
+                " experiment. Across an 8,750-trial sweep, at 1.25 cells/key both 12-"
+                " and 16-bit slopes solved 100% of sampled empty-core graphs on the"
+                " first seed (200/200 at 100K and 50/50 at 1M per width).</p><p>The"
+                " minimal counterexample has keys <code>{0, 207}</code>, base seed 0"
+                " and"
+                " four buckets per bank. Both edges select endpoints (1, 7) and two-bit"
+                " slope 3. The same left-hand side would have to equal both 0 and 1."
+                " The"
+                " 3-core is empty, yet no assignment exists. With 16-bit slopes the"
+                " pair"
+                " solves.</p>"
             ),
             "code_sample": {
-                "title": (
-                    "Decoupled L1 pair-collision score c2 = sum(count * (count - 1)"
-                    " / 2)"
-                ),
-                "lang_badge": "C11 · L1-Resident Seed Sieve",
+                "title": "Two loads per lookup, arithmetic modulo P = 2^31 - 1",
+                "lang_badge": "Lookup equations · schematic",
                 "code": (
-                    "uint64_t ScoreLegPairCollisions(const uint32_t *Keys, uint32_t N,"
-                    " uint32_t Seed, uint32_t M)\n{\n    uint64_t PairCollisions = 0;\n"
-                    "    for (uint32_t i = 0; i < N; ++i) {\n        uint32_t Bucket ="
-                    " FastRange32(Keys[i] * (Seed | 1u), M);\n        PairCollisions +="
-                    " Histogram[Bucket]++;\n    }\n    return PairCollisions;\n}"
+                    "// Arithmetic modulo 2^31 - 1, with key-derived rotation and"
+                    " slope.\n"
+                    "Rot31Index = Rot31(G[Vertex1], Rotation) - G[Vertex2];\n"
+                    "\n"
+                    "Bucket1 = Table[Vertex1];\n"
+                    "Bucket2 = Table[Vertex2];\n"
+                    "TwoEq64Index = (Bucket1.A + Bucket2.A) +\n"
+                    "               Slope * (Bucket1.B + Bucket2.B);"
                 ),
             },
             "impact": {
                 "contract_label": (
-                    "Measured Solve-Probability Multipliers & Geometric N_99.9%"
-                    " Reductions (4x B200/B300)"
+                    "Resident 32-bit keys · build wall time and member" " probes"
                 ),
                 "claimed_html": (
-                    "Raw <code>MultiplyShiftR</code> on"
-                    " <code>HologramWorld-31016</code>:"
-                    " <code>p = 0.00044%</code> (<code>1 in 224,774</code>,"
-                    " <code>N_99.9% = 1.55M</code>); odd-seed + shift normalization"
-                    " lifts <code>p</code> <strong>3.81x</strong> to <code>1 in"
-                    " 59,011</code> (<code>N_99.9% = 408K</code>)."
+                    "On B200 at 1M keys, CompactPilot+Row reached 117.8 Gprobes/s. Two"
+                    " independent reads gave 128.4 for Rot31 and 129.0 for"
+                    " TwoEq64-1.25. At"
+                    " 50M the row map led, 61.4 versus 29.3 and 35.4."
                 ),
                 "rerun_html": (
-                    "GPU <code>c2</code> sieving on <code>HologramWorld-31016</code>"
-                    " <code>MultiplyShiftRX</code> lifts <code>p</code>"
-                    " <strong>20.1x</strong> (<code>1 in 33,453 -&gt; 1 in"
-                    " 1,663</code>, <code>N_99.9% = 11,483</code>; <code>315</code>"
-                    " winners in <code>1.28 s</code> on 4x B300); <code>2.10N</code>"
-                    " FastRange <code>Mulshrolate4RX</code> hits <code>p ="
-                    " 0.00053%</code> (<code>N_99.9% = 1.30M</code>, <code>0.43"
-                    " s</code> 1x RTX 5080)."
+                    "RTX 5080, 50M resident keys<br>Rot31 <strong>41.9"
+                    " ms</strong><br>TwoEq64-1.40 <strong>91.8 ms</strong>"
+                    "<br>TwoEq64-1.25"
+                    " <strong>102.5 ms</strong>"
                 ),
                 "perfecthash_html": (
-                    "Fixed-<code>Seed1</code> collision contraction"
-                    " (<code>Chm02 --UseFixedSeed1Contraction</code>) solves"
-                    " <code>HologramWorld-31016</code> in <code>69 ms</code> and"
-                    " 283K <code>msedge-283263</code> end-to-end in <strong>26.4"
-                    " s</strong> on 4x B200 (<code>24.9M/s</code>; 7 earlier"
-                    " sweep winners in <code>19.33B</code> draws, <strong>1 in"
-                    " 2.76 billion</strong>, fastest hit <code>24.5-25.0"
-                    " s</code>)."
+                    'In the separate <a href="../benchmarks/#tab=gpu">GPU fleet</a>,'
+                    " Rot31"
+                    " built 50M keys in <strong>5.47 ms</strong> on B200, <strong>4.78"
+                    " ms</strong> on B300 and <strong>5.73 ms</strong> on GB300. Host"
+                    " input"
+                    " includes staging and costs more."
                 ),
             },
         },
         {
             "id": "gpu-chm02-peeling",
             "category_id": "algorithmic",
-            "toc_label": "Carry-Free GPU Modular Atomics",
-            "badge": "Algorithmic 3 · Lock-Free GPU Peeling",
+            "toc_label": "Link64 Union-Find & GPU Peeling",
+            "badge": "Algorithmic 3 · Lock-Free GPU Two-Graph Construction",
             "area": "CUDA Chm02 Order-Preserving Solver",
-            "title": "Carry-Free Packed Modular-Sum GPU Incidence ((Edge << 32) | 1)",
+            "title": "Link64 weighted union-find, fixed-bank retries and GPU peeling",
             "closest_prior_citations": [
+                {
+                    "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
+                    "label": "Code Exhibit · GPU kernels & RawDog VA ring",
+                },
+                {
+                    "paper_id": "tarjan79",
+                    "page": 1,
+                    "label": "Path compression (p. 1)",
+                },
+                {
+                    "paper_id": "no03",
+                    "page": 11,
+                    "label": "Integer offsets (p. 11)",
+                },
+                {
+                    "paper_id": "no05",
+                    "page": 5,
+                    "label": "Proof production (p. 5)",
+                },
+                {
+                    "paper_id": "jt16",
+                    "page": 6,
+                    "label": "Concurrent linking (p. 6)",
+                },
+                {
+                    "paper_id": "connectit21",
+                    "page": 35,
+                    "label": "ConnectIt (p. 35)",
+                },
                 {
                     "paper_id": "peeling14",
                     "page": 4,
-                    "label": "Closest: CPU XOR Trick 2014 (p. 4)",
+                    "label": "Packed incidence (p. 4)",
                 },
                 {
                     "paper_id": "parpeel14",
                     "page": 1,
-                    "label": "Closest: Parallel Peeling 2014 (p. 1)",
-                },
-                {
-                    "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-                    "label": "Code Exhibit · Graph.cu Atomic Kernel",
+                    "label": "Parallel peeling (p. 1)",
                 },
             ],
             "source_links": [
@@ -2344,84 +2467,158 @@ def _build_novel() -> list[dict[str, Any]]:
                     "label": "src/PerfectHashCuda/Graph.cu",
                     "url": f"{base_blob}/src/PerfectHashCuda/Graph.cu",
                 },
+                {
+                    "label": "src/PerfectHashCuda/Link64.cu",
+                    "url": f"{base_blob}/src/PerfectHashCuda/Link64.cu",
+                },
+                {
+                    "label": "src/PerfectHashCuda/Link64Contraction.cu",
+                    "url": f"{base_blob}/src/PerfectHashCuda/Link64Contraction.cu",
+                },
             ],
             "problem_html": (
-                "<p>On a CPU, the 2014 XOR peeling trick updates <code>degree</code>"
-                " and <code>xor_edges</code> sequentially. GPU hardware has no fused"
-                " <code>atomicAdd(degree) + atomicXor(edges)</code> instruction:"
-                " parallel GPU peelers must either use two separate atomics (opening a"
-                " race window where a thread sees <code>degree == 1</code> before a"
-                " neighbor's <code>atomicXor</code> lands) or wrap a packed 64-bit word"
-                " in an <code>atomicCAS</code> retry loop.</p>"
+                "<p>A two-graph table is solved when every key's two vertices hold"
+                " values that sum to the key's index. The classic route proves the"
+                " graph"
+                " acyclic by peeling degree-one vertices round by round, then assigns"
+                " in"
+                " reverse peel order. On a GPU a round can require grid-wide"
+                " synchronization, the round count follows the longest path, and the"
+                " reverse pass needs the peel order stored.</p><p>Peeling also needs a"
+                " degree and an incidence value updated together. The CPU XOR trick of "
+                f"{pdf('peeling14', 4, 'Belazzougui et al. (2014)')}"
+                " does that sequentially. GPUs have no fused add-and-XOR atomic, so a"
+                " parallel peeler must coordinate both updates.</p>"
             ),
             "hurts_html": (
-                "<p>When thousands of GPU threads peel 1M to 10M keys concurrently,"
-                " high-degree hub vertices turn 64-bit <code>atomicCAS</code> loops"
-                " into severe SM-side compare-and-swap storms, stalling Blackwell"
-                " B200/B300 solves at <code>2,961 ms</code>.</p>"
+                "<p>High-degree vertices make threads retry competing updates. A late"
+                " cycle can waste most of a peel, and the next seed starts over. Even a"
+                " much faster kernel can leave host staging, synchronization and"
+                " retries"
+                " as the main costs of a synchronous call.</p>"
             ),
             "solution_html": (
-                "<p>We replace bitwise XOR with <strong>carry-free modular integer"
-                " addition</strong> inside one 64-bit word: <code>(uint64_t(Edge)"
-                " &lt;&lt; 32) | 1ULL</code>, updated via a single hardware"
-                f" {tip('l2-rop-atomic', 'L2 ROP fetch_add')} on insert and one"
-                " <code>fetch_sub</code> on peel.</p>"
-                "<p>Because upper-half mod-<code>2^32</code> sums cannot carry"
-                " downward and positive degrees in <code>[31:0]</code> never borrow"
-                " across bit 32, the sole thread observing the <code>2 -&gt; 1</code>"
-                " transition reads the exact remaining edge from bits"
-                " <code>[63:32]</code> linearizably with zero CAS loops.</p>"
+                "<p>The default <code>Chm02</code> solver, "
+                f"{tip('link64-wuf', 'Link64')}"
+                ", negates the potential on Bank B, so each ordinal satisfies "
+                "<code>P(a)"
+                " - P(b) = i</code>. One 64-bit word holds the parent plus one and a"
+                " 32-bit potential difference. A zero word denotes a root. A"
+                " device-scope compare-and-swap links the larger root under the"
+                " smaller."
+                " Failed links retry both walks. Equal roots signal a"
+                " cycle.</p><p>Parents strictly decrease and a linked word never"
+                " returns"
+                " to zero. On the direct bipartite graph the smaller root always"
+                " belongs"
+                " to Bank A, so Bank B vertices have no children. One kernel resolves A"
+                " by walking paths. A second reads one link and the finished A value"
+                " for"
+                " each B vertex. The stream orders the kernels. Neither pass needs an"
+                " internal barrier.</p><p>For small graphs the screen tests candidates"
+                " in shared memory. After two failed worker draws on at least 4M keys,"
+                " eligible two-bank first-winner searches can hold Bank A fixed."
+                " Subtracting successive equations at each A vertex replaces a group of"
+                " <code>d</code> edges with <code>d - 1</code> differences on B."
+                " Keeping"
+                " loops and parallel edges preserves cycle rank. A winning draw replays"
+                " the full graph.</p><p>Canonical output sets the greatest original"
+                " leaf"
+                " in each nontrivial tree to zero, matching the ascending"
+                " <code>Chm01</code> peel on all <strong>16,291/16,291</strong> modeled"
+                " forests. A hot-key profile may choose another zero.</p><p>The"
+                " retained"
+                " <code>Graph.cu</code> peeler supports diagnostics and validation."
+                " Packing a degree and modular edge sum allows one "
+                f"{tip('l2-rop-atomic', 'atomic addition')}"
+                " per incidence. A <code>k</code>-bit degree field needs <code>2N &lt;"
+                " 2^k</code> if loops count twice. Disjoint banks or screened loops"
+                " need"
+                " only <code>N &lt; 2^k</code> for that field.</p><p>"
+                f"{pdf('tarjan79', 1, 'Tarjan (1979)')}"
+                " accumulated path products. Nieuwenhuis and Oliveras describe "
+                f"{pdf('no03', 11, 'integer offsets (2003)')}"
+                " and "
+                f"{pdf('no05', 5, 'proof production (2005)')}"
+                ". "
+                f"{pdf('jt16', 6, 'Jayanti and Tarjan (2016)')}"
+                " studied randomized concurrent linking. "
+                f"{pdf('connectit21', 35, 'ConnectIt')}"
+                " compares multicore connectivity algorithms. Link64 combines ordered"
+                " linking with ordinal differences and the two-bank resolve.</p>"
             ),
             "code_sample": {
                 "title": (
-                    "Linearizable single-atomic GPU degree + edge sum (zero CAS loops)"
+                    "Retained GPU peeling path · packed degree and" " modular edge sum"
                 ),
                 "lang_badge": "CUDA C++17 · cuda::atomic_ref<uint64_t> L2 ROP",
                 "code": (
                     "// Packed 64-bit vertex state: bits [63:32] = mod-2^32 sum of"
-                    " incident Edge IDs,\n//                             bits [31:0] "
-                    " = live vertex Degree.\nusing DeviceAtomic64 ="
-                    " cuda::atomic_ref<uint64_t, cuda::thread_scope_device>;\n\n"
+                    " incident Edge IDs,\n"
+                    "//                             bits [31:0]  = live vertex Degree."
+                    "\n"
+                    "using DeviceAtomic64 = cuda::atomic_ref<uint64_t,"
+                    " cuda::thread_scope_device>;\n"
+                    "\n"
                     "__device__ __forceinline__ uint64_t PackEdgeIncidence(uint32_t"
-                    " Edge)\n{\n    return (static_cast<uint64_t>(Edge) << 32) |"
-                    " 1ULL;\n}\n\n// 1. Insert edge: one 64-bit fetch_add increments"
-                    " Degree [31:0] and adds Edge to [63:32].\n__device__"
-                    " __forceinline__ void GraphCuAddEdge(\n    uint64_t *Vertices,"
-                    " uint32_t Vertex, uint32_t Edge)\n{\n   "
-                    " DeviceAtomic64(Vertices[Vertex]).fetch_add(\n       "
-                    " PackEdgeIncidence(Edge), cuda::memory_order_relaxed);\n}\n\n//"
-                    " 2. Peel leaf edge from neighbor: one 64-bit fetch_sub decrements"
-                    " Degree and subtracts\n//    Edge without borrowing across bit"
-                    " 32. When Degree drops 2 -> 1, bits [63:32] hold\n//    the"
-                    " neighbor's sole remaining Edge ID directly.\n__device__"
-                    " __forceinline__ bool GraphCuPeelNeighbor(\n    uint64_t"
-                    " *Vertices, uint32_t Neighbor, uint32_t Edge, uint32_t"
-                    " *OutNextLeafEdge)\n{\n    const uint64_t Delta ="
-                    " PackEdgeIncidence(Edge);\n    const uint64_t NewState ="
-                    " DeviceAtomic64(Vertices[Neighbor]).fetch_sub(\n        Delta,"
-                    " cuda::memory_order_relaxed) - Delta;\n\n    if"
-                    " (static_cast<uint32_t>(NewState) == 1u) {\n       "
-                    " *OutNextLeafEdge = static_cast<uint32_t>(NewState >> 32);\n      "
-                    "  return true;\n    }\n    return false;\n}"
+                    " Edge)\n"
+                    "{\n"
+                    "    return (static_cast<uint64_t>(Edge) << 32) | 1ULL;\n"
+                    "}\n"
+                    "\n"
+                    "// 1. Insert edge: one 64-bit fetch_add increments Degree [31:0]"
+                    " and adds Edge to [63:32].\n"
+                    "__device__ __forceinline__ void GraphCuAddEdge(\n"
+                    "    uint64_t *Vertices, uint32_t Vertex, uint32_t Edge)\n"
+                    "{\n"
+                    "    DeviceAtomic64(Vertices[Vertex]).fetch_add(\n"
+                    "        PackEdgeIncidence(Edge), cuda::memory_order_relaxed);\n"
+                    "}\n"
+                    "\n"
+                    "// 2. Peel leaf edge from neighbor: one 64-bit fetch_sub"
+                    " decrements Degree and subtracts\n"
+                    "//    Edge without borrowing across bit 32. When Degree drops 2 ->"
+                    " 1, bits [63:32] hold\n"
+                    "//    the neighbor's sole remaining Edge ID directly.\n"
+                    "__device__ __forceinline__ bool GraphCuPeelNeighbor(\n"
+                    "    uint64_t *Vertices, uint32_t Neighbor, uint32_t Edge, uint32_t"
+                    " *OutNextLeafEdge)\n"
+                    "{\n"
+                    "    const uint64_t Delta = PackEdgeIncidence(Edge);\n"
+                    "    const uint64_t NewState ="
+                    " DeviceAtomic64(Vertices[Neighbor]).fetch_sub(\n"
+                    "        Delta, cuda::memory_order_relaxed) - Delta;\n"
+                    "\n"
+                    "    if (static_cast<uint32_t>(NewState) == 1u) {\n"
+                    "        *OutNextLeafEdge = static_cast<uint32_t>(NewState >> 32);"
+                    "\n"
+                    "        return true;\n"
+                    "    }\n"
+                    "    return false;\n"
+                    "}"
                 ),
             },
             "impact": {
                 "contract_label": (
-                    "CUDA Chm02 1M-10M Order-Preserving 2-Graph Construction"
+                    "Chm02 versus Graph.cu peeling · paired RTX 5080" " runs"
                 ),
                 "claimed_html": (
-                    "64-bit <code>atomicCAS</code> spin-peeling stalled at <code>2,961"
-                    " ms</code> under hub contention."
+                    "At 100K and 50M keys across 32- and 64-bit inputs, Link64 was"
+                    " <strong>2.67x-2.78x</strong> faster by summed CUPTI kernel time"
+                    " and"
+                    " <strong>1.02x-1.05x</strong> by synchronous host API wall time."
                 ),
                 "rerun_html": (
-                    "Single-instruction <code>fetch_sub</code> modular-sum cuts hub"
-                    " solves <strong>33.9x-67.6x</strong> (down to <code>67.7"
-                    " ms</code>)."
+                    "At 50M, Bank-A contraction sped up repeated forest tests by"
+                    " <strong>1.17x</strong> at 8 draws and <strong>1.54x</strong> at"
+                    " 16,"
+                    " including setup. It lost at 1-4 draws. All draws ran even after a"
+                    " success."
                 ),
                 "perfecthash_html": (
-                    "10M-key GPU peel speeds up <strong>3.76x</strong> on RTX 5080 and"
-                    " <strong>9.44x-9.52x</strong> on B200/GB300 (793 ms end-to-end 10M"
-                    " solve)."
+                    "Standalone 10M device solves in the fleet took <strong>0.640"
+                    " ms</strong> on B200, <strong>0.598 ms</strong> on B300 and"
+                    " <strong>0.675 ms</strong> on GB300. These exclude host transfers."
                 ),
             },
         },
@@ -2540,23 +2737,25 @@ def _build_novel() -> list[dict[str, Any]]:
         {
             "id": "asymmetric-bipartite-law",
             "category_id": "algorithmic",
-            "toc_label": "Asymmetric Bipartite & DTLB Law",
+            "toc_label": "Asymmetric Banks & Stream64",
             "badge": "Algorithmic 5 · Graph & TLB Phase Law",
             "area": "Two-Constraint Subcritical Sizing",
-            "title": (
-                "Two-Constraint Subcritical Asymmetric Bipartite Law (a1 * a2 >= 1.10 +"
-                " Hardware DTLB Reach)"
-            ),
+            "title": "Asymmetric banks, DTLB reach and Stream64 prefetch",
             "closest_prior_citations": [
                 {
                     "paper_id": "chm92",
-                    "page": 5,
-                    "label": "Closest: Equal-Sized CHM92 (p. 5)",
+                    "page": 6,
+                    "label": "Bipartite model (p. 6)",
                 },
                 {
                     "paper_id": "bip_shockhash24",
                     "page": 4,
-                    "label": "Closest: Equal Bipartite ShockHash (p. 4)",
+                    "label": "Bipartite ShockHash (p. 4)",
+                },
+                {
+                    "paper_id": "ptrhash25",
+                    "page": 18,
+                    "label": "Streaming prefetch (p. 18)",
                 },
             ],
             "source_links": [
@@ -2568,89 +2767,80 @@ def _build_novel() -> list[dict[str, Any]]:
                     "label": "src/PerfectHash/Graph.c",
                     "url": f"{base_blob}/src/PerfectHash/Graph.c",
                 },
+                {
+                    "label": "include/PerfectHash/PerfectHashOnlineJit.h",
+                    "url": f"{base_blob}/include/PerfectHash/PerfectHashOnlineJit.h",
+                },
             ],
             "problem_html": (
-                "<p>Every bipartite 2-graph construction in prior literature divides"
-                " vertices into two equal banks (<code>M1 = M2 &approx; 1.05N</code>)."
-                " Once a table grows past L2 or L3 cache (2M to 50M keys), both banks"
-                " spill out of cache simultaneously, forcing every lookup to pay"
-                " <em>two</em> cold LLC or DRAM misses.</p>"
+                "<p>With two equal banks, a large random lookup can miss cache twice."
+                " Can we keep the first bank hot without spending too many pages on the"
+                " second?</p>"
             ),
             "hurts_html": (
-                "<p>When we shrank Bank 1 aggressively at 1M keys (<code>M1 = 0.20N,"
-                " M2 = 5.50N</code>, pinning Bank 1 inside <code>781 KiB</code> of L2"
-                " cache while expanding Bank 2 to <code>21.0 MiB</code>), NVIDIA Grace"
-                " Neoverse-V2 unexpectedly ran <strong>1.12x slower</strong>"
-                " (<code>11.5%</code> higher time per key) under <code>4 KiB</code> OS"
-                " pages.</p>"
-                "<p>Spanning <code>~5,372</code> 4 KiB pages in Bank 2"
-                " (<code>5,580</code> across the skewed table) blew past L2"
-                f" {tip('dtlb-reach', 'DTLB page reach')}, trading one saved cache miss"
-                " for expensive multi-level page-table walks.</p>"
+                "<p>Shrinking Bank 1 is the obvious fix and it can backfire. At 1M keys"
+                " we set <code>M1 = 0.20N</code> and <code>M2 = 5.50N</code>, which"
+                " keeps Bank 1 in <code>781 KiB</code> of L2 and grows Bank 2 to"
+                " <code>21.0 MiB</code>. On NVIDIA Grace Neoverse-V2 with <code>4"
+                " KiB</code> pages the table ran <strong>1.12x slower</strong>. Bank 2"
+                " spans <code>about 5,372</code> pages, more than the L2 "
+                f"{tip('dtlb-reach', 'DTLB')}"
+                " covers, so page walks can offset a saved cache miss.</p>"
             ),
             "solution_html": (
-                "<p>We derived the joint two-constraint sizing law: random bipartite"
-                " 2-graphs stay in the subcritical regime whenever the"
-                " <em>product</em> of bank ratios satisfies"
-                " <code>&alpha;_1 &alpha;_2 = (M1 / N)(M2 / N) &ge; 1.10</code>"
-                " (giving asymptotic solve probability"
-                " <code>p_&infin; = sqrt(1 - 1 / (&alpha;_1 &alpha;_2)) = 30.15%</code>"
-                " at the <code>1.10</code> threshold, and higher above it), subject"
-                " to bounding Bank 2's byte span within hardware L2 DTLB reach.</p>"
-                "<p>Empirically with <code>XorShiftMultiplyRX</code> across"
-                " <code>HologramWorld-31016</code> and <code>msedge-283263</code>,"
-                " holding <code>&alpha;_1 &alpha;_2 = 1.10</code> preserves (and"
-                " slightly improves) the geometric solve ratio across all three"
-                " benchmarked ratio pairs:</p>"
-                "<ul>"
-                "<li><strong>Symmetric (<code>1.05N / 1.05N</code>):</strong> solves"
-                " in <code>1 in 3.7-4.0</code> draws (<code>p = 25.3%-26.9%</code>,"
-                " <code>N_99.9% = 23-24</code>).</li>"
-                "<li><strong>Moderate asymmetry (<code>0.44N / 2.50N</code>,"
-                " <code>L3</code> preset):</strong> solves in <code>1 in"
-                " 3.6-3.9</code> draws (<code>p = 25.9%-27.9%</code>,"
-                " <code>N_99.9% = 22-24</code>).</li>"
-                "<li><strong>Aggressive asymmetry (<code>0.20N /"
-                " 5.50N</code>):</strong> solves in <code>1 in 3.2-3.4</code> draws"
-                " (<code>p = 29.8%-31.7%</code>, <code>N_99.9% = 19-20</code>).</li>"
-                "</ul>"
-                "<p>On <code>4 KiB</code> pages, presets cap Bank 2 at"
-                " <code>8 MiB</code> whenever <code>1.05N</code> entries fit"
-                " (flooring Bank 1 at <code>0.44N</code> when that cap engages,"
-                " while <code>Auto</code> switches to <code>L3</code>'s"
-                " <code>0.44N / 2.50N</code> split above that threshold). When"
-                " <code>64 KiB</code> or <code>2 MiB</code> large pages expand DTLB"
-                " reach, explicit <code>0.20N / 5.50N</code> on identical Grace"
-                " silicon flips from <strong>1.12x slower</strong> to"
-                " <strong>1.15x faster</strong> than equal banks (a"
-                " <strong>1.28x speedup</strong> from page size alone).</p>"
+                "<p>In the random bipartite multigraph model, let <code>a = M1/N</code>"
+                " and <code>b = M2/N</code>. The subcritical regime is <code>ab &gt;"
+                " 1</code>, with limiting forest probability <code>sqrt(1 -"
+                " 1/(ab))</code>. The product can stay fixed while the bank sizes"
+                " change. A product of 1.10 gives a 30.15% reference probability. It is"
+                " a design margin.</p><p>With <code>XorShiftMultiplyRX</code> on"
+                " HologramWorld and msedge the measured odds were</p><ul><li>"
+                "<code>1.05N"
+                " / 1.05N</code> · 1 in 3.7 to 4.0</li><li><code>0.44N / 2.50N</code> ·"
+                " 1 in 3.6 to 3.9</li><li><code>0.20N / 5.50N</code> · 1 in 3.2 to"
+                " 3.4</li></ul><p>Keep the large bank within DTLB reach. On Grace the"
+                " 0.20/5.50 split at 1M keys went from 1.12x slower than equal banks on"
+                " 4 KiB pages to 1.15x faster on larger pages. A 0.44/2.50 split"
+                " already"
+                " costs 2.94N vertices against 2.10N. Small tables can stay"
+                " symmetric.</p><p>Like "
+                f"{pdf('ptrhash25', 18, 'PtrHash streaming')}"
+                ", <code>PhOnlineJitIndex32BatchStreaming</code> works ahead of the"
+                " query stream. Stream64 prefetches only Bank 2, 64 keys ahead, when"
+                " the"
+                " small bank is likely to remain in cache. It requires an asymmetric"
+                " FastRange layout.</p>"
             ),
             "code_sample": {
                 "title": "Product-threshold subcritical check + TLB-bounded bank split",
                 "lang_badge": "C11 · Asymmetric Bipartite Geometry",
                 "code": (
-                    "// Subcritical regime holds whenever (M1 / N) * (M2 / N) >= 1.10"
-                    " (p_inf >= 30.15%)\n// Pin Bank 1 inside fast L2/L3 cache while"
-                    " keeping Bank 2 inside L2 DTLB reach:\nuint32_t M1 ="
-                    " (uint32_t)ceil(0.44 * (double)NumberOfKeys); // Hot cache-pinned"
-                    " bank\nuint32_t M2 = (uint32_t)ceil(2.50 * (double)NumberOfKeys);"
-                    " // Cold bank (a1*a2 = 1.10)"
+                    "// The model needs a product above 1. This split targets 1.10.\n"
+                    "uint32_t M1 = (uint32_t)ceil(0.44 * (double)NumberOfKeys);\n"
+                    "uint32_t M2 = (uint32_t)ceil(2.50 * (double)NumberOfKeys);"
                 ),
             },
             "impact": {
-                "contract_label": "2M-10M Chm01 Lookups Across 18 CPU Profiles",
+                "contract_label": "Prefetch policy · 1M shuffled 32-bit member probes",
                 "claimed_html": (
-                    "Equal <code>M1 = M2 = 1.05N</code> banks incur 2 cold LLC/DRAM"
-                    " misses; unbounded asymmetry thrashes 4 KiB DTLBs."
+                    "Dual-bank prefetch warms both banks. With the 0.44/2.50 split,"
+                    " Stream64"
+                    " took 14.6% longer on Zen 4."
                 ),
                 "rerun_html": (
-                    "TLB-bounded <code>M1 = 0.44N, M2 = 2.50N</code> asymmetry wins on"
-                    " <strong>18 of 18 tested CPU hosts</strong> at 10M keys."
+                    "At 0.20/5.50, where Bank 1 fits in cache, Stream64 cut Zen 4 time"
+                    " by"
+                    " <strong>16.6%</strong> versus dual-bank prefetch. At 10M it took"
+                    " 1.7%"
+                    " longer."
                 ),
                 "perfecthash_html": (
-                    "Speeds up 10M uniform batch lookups up to <strong>1.29x</strong>"
-                    " on Zen 4 (<strong>1.25x</strong> on Cortex-X925) and skewed"
-                    " Zipf(1.2) lookups up to <strong>1.45x</strong>."
+                    "A separate Cortex-X925 comparison at 0.20/5.50 found <strong>15.6%"
+                    "</strong>"
+                    " lower"
+                    " time at 1M shuffled hits. Measure the intended split, page size"
+                    " and"
+                    " table size together."
                 ),
             },
         },
@@ -2660,10 +2850,7 @@ def _build_novel() -> list[dict[str, Any]]:
             "toc_label": "Shared-CHM Prefix (PhPrefix)",
             "badge": "Algorithmic 6 · Shared-Graph String & Prefix Indexing",
             "area": "PhString, PrefixRoots & Shared Chm01",
-            "title": (
-                "Per-Length Byte-Slice Projection (PhString), 16 KiB Length-Mask"
-                " Filtering & Shared-Chm01 Multi-Length Prefix Probing (PhPrefix)"
-            ),
+            "title": "One graph for many prefix lengths and bounded AES windows",
             "closest_prior_citations": [
                 {
                     "paper_id": "gperf90",
@@ -2682,71 +2869,100 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/src/PhString/PhString.cpp",
                 },
                 {
-                    "label": "docs/guide/strings-and-prefixes.qmd",
-                    "url": f"{base_blob}/docs/guide/strings-and-prefixes.qmd",
+                    "label": "docs/guide/user-guide/strings-and-prefixes/index.qmd",
+                    "url": (
+                        f"{base_blob}"
+                        "/docs/guide/user-guide/strings-and-prefixes/index.qmd"
+                    ),
                 },
                 {
-                    "label": "docs/guide/examples-ai-llm.qmd",
-                    "url": f"{base_blob}/docs/guide/examples-ai-llm.qmd",
+                    "label": "docs/guide/examples/ai-llm/index.qmd",
+                    "url": f"{base_blob}/docs/guide/examples/ai-llm/index.qmd",
+                },
+                {
+                    "label": "include/PerfectHash/PhString.h",
+                    "url": f"{base_blob}/include/PerfectHash/PhString.h",
+                },
+                {
+                    "label": "src/PerfectHash/PhAes.h",
+                    "url": f"{base_blob}/src/PerfectHash/PhAes.h",
                 },
             ],
             "problem_html": (
-                "<p>In-register SIMD prefix tables (such as our earlier 16-entry"
-                " NTFS <code>STRING_TABLE</code>) only fit tiny fixed dictionaries,"
-                " whereas general perfect hashes require one known key length per"
-                " query. At 30K to 250K variable-length byte strings, applications"
-                " normally fall back to pointer-chasing radix tries,"
-                " <code>ZeroTrie</code>, or Aho-Corasick automata.</p>"
+                "<p>In-register SIMD prefix tables, such as our earlier 16-entry NTFS"
+                " <code>STRING_TABLE</code>, fit only tiny fixed dictionaries, and"
+                " general perfect hashes need one known key length per query. At 30K to"
+                " 250K variable-length byte strings, applications usually fall back to"
+                " pointer-chasing radix tries, <code>ZeroTrie</code> or Aho-Corasick"
+                " automata.</p>"
             ),
             "hurts_html": (
-                "<p>Byte-at-a-time trie walks create a serial chain of data-dependent"
-                " branches and cache loads on miss-heavy scans, while probing separate"
-                " hash tables for every possible prefix length multiplies setup memory"
-                " and cache footprint by the number of distinct lengths.</p>"
+                "<p>A byte-at-a-time trie walk is a serial chain of data-dependent"
+                " branches and cache loads, which is slowest on miss-heavy scans."
+                " Probing a separate hash table for every possible prefix length"
+                " multiplies setup memory and cache footprint by the number of distinct"
+                " lengths.</p><p>For strings of 16 bytes or more, the projection has"
+                " more input to mix before the graph is probed, which matters most on"
+                " miss-heavy batches of long C++ and LLVM symbols.</p>"
             ),
             "solution_html": (
-                "<p><code>PhString</code> selects up to 8 distinguishing head/tail"
-                " byte offsets per populated length (lowering 16-byte windows to one"
-                " <code>PSHUFB</code> / <code>TBL</code> shuffle), mixes"
-                " <code>(Tag, Length)</code> into 32-bit codes, and solves"
-                " <strong>one shared bipartite <code>Chm01</code>"
-                " <code>XorShiftMultiplyRX</code> 2-graph</strong> across all lengths"
-                " (backed by sorted alias ranges and exact byte verification).</p>"
-                "<p><code>PhPrefix</code> guards that shared graph with exact"
-                " <code>L &le; 2</code> tables plus a <code>&le; 16 KiB</code>"
-                " 64-bit length-eligibility bitmap (<code>PrefixRoots</code>), skipping"
-                " the graph on <code>&gt;50%</code> of misses and gathering 8 to 16"
-                " surviving length codes in parallel across AVX-512 / SVE2 / AVX2"
-                " lanes when dense candidate lengths remain.</p>"
+                "<p><code>PhString</code> selects up to 8 distinguishing head and tail"
+                " byte offsets per populated length, which lowers a 16-byte window to"
+                " one <code>PSHUFB</code> or <code>TBL</code> shuffle. It mixes"
+                " <code>(Tag, Length)</code> into 32-bit codes and solves <strong>one"
+                " shared bipartite <code>Chm01</code> graph</strong> across all lengths"
+                " with <code>XorShiftMultiplyRX</code>, backed by sorted alias ranges"
+                " and exact byte verification.</p><p><code>PhPrefix</code> guards the"
+                " shared graph with exact tables for <code>L &le; 2</code> and a 64-bit"
+                " length-eligibility bitmap of at most <code>16 KiB</code>"
+                " (<code>PrefixRoots</code>). The bitmap lets more than half of all"
+                " misses return without touching the graph. When several candidate"
+                " lengths survive, 8 to 16 length codes are gathered in parallel across"
+                " AVX-512, SVE2 or AVX2 lanes.</p><p>For strings of 16 bytes or more,"
+                " the opt-in <code>PH_STRING_CREATE_FLAG_AES</code> projects one or two"
+                " bounded <code>16 B</code> slices through "
+                f"{tip('prewhitened-aes', 'pre-whitened hardware AES')}"
+                ". Slices stay inside <code>[0, Length)</code>, so longest-prefix and"
+                " shortest-prefix probes keep their guarantees, and strings under 16"
+                " bytes take the original path. Miss-heavy batches of C++ and LLVM"
+                " symbols ran <strong>2.02x to 2.92x</strong> faster.</p><p>The flag is"
+                " opt-in because the gain is not uniform. On the Intel Xeon E5-2698 v4,"
+                " hit and prefix probes on long symbols got slower, and short-string"
+                " controls varied by up to <code>4.30%</code>. Hosts without AES"
+                " instructions fall back to a bit-exact software round, which is"
+                " correct"
+                " and slower.</p><p>GNU gperf selects distinguishing positions for one"
+                " keyword set. Here selection happens per length. AES-based string"
+                " mixers such as aHash and GxHash provide the precedent for hashing a"
+                " bounded slice.</p>"
             ),
             "applies_label": (
                 "Candid Empirical Boundaries &middot; Where PhPrefix Wins vs. Where"
                 " Tries &amp; Tokenizers Win"
             ),
             "applies_html": (
-                '<div class="ph-applies-grid">'
-                '<div class="ph-applies-item"><strong>Wins: Miss-Heavy Flat Prefix'
-                " Dictionaries</strong><span>At 250K prefixes (95% misses),"
-                " <code>PrefixRoots</code> + shared <code>Chm01</code> runs in"
-                " <code>38.2 ns</code> on Zen 4 and <code>31.7 ns</code> on Arm GB10"
-                " (<strong>2.78x-3.20x faster</strong> than Rust"
+                '<div class="ph-applies-grid"><div class="ph-applies-item">'
+                "<strong>Wins:"
+                " Miss-Heavy Flat Prefix Dictionaries</strong><span>At 250K prefixes"
+                " (95% misses), <code>PrefixRoots</code> + shared <code>Chm01</code>"
+                " runs in <code>38.2 ns</code> on Zen 4 and <code>31.7 ns</code> on Arm"
+                " Cortex-X925 (<strong>2.78x-3.20x faster</strong> than Rust"
                 " <code>ZeroTrie</code>; <strong>3.0x-3.4x faster</strong> shuffled"
                 " table lookup than C++ <code>libphonenumber</code>"
-                " <code>std::map</code>).</span></div>"
-                '<div class="ph-applies-item"><strong>Boundary: Nested CIDR &amp;'
-                " Deep URL Trees</strong><span>Probe work still scales with surviving"
-                " populated lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by"
+                " <code>std::map</code>).</span></div><div"
+                ' class="ph-applies-item"><strong>Boundary: Nested CIDR &amp; Deep URL'
+                " Trees</strong><span>Probe work still scales with surviving populated"
+                " lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by"
                 " <code>6.6x</code>, and radix tries still lead on deep HTTP/URL"
-                " 95%-miss paths.</span></div>"
-                '<div class="ph-applies-item"><strong>Boundary: End-to-End LLM BPE'
+                " 95%-miss paths.</span></div><div"
+                ' class="ph-applies-item"><strong>Boundary: End-to-End LLM BPE'
                 " (<code>tiktoken</code>) &amp; WordPiece</strong><span>Resident GPU"
                 " SMEM <code>CompactPilot</code> piece lookup beats matched"
                 " <code>cuco</code> <strong>1.80x-1.88x</strong> (<code>0.19 vs 0.34"
-                " ms</code>), yet piece lookup is only 2%-3.5% of BPE wall time:"
-                " UTF-8 regex pre-splitting and sequential BPE pair merges dominate,"
-                " so multi-threaded Rust <code>tiktoken</code> and cached WordPiece"
-                " tries win end-to-end.</span></div>"
-                "</div>"
+                " ms</code>), yet piece lookup is only 2%-3.5% of BPE wall time: UTF-8"
+                " regex pre-splitting and sequential BPE pair merges dominate, so"
+                " multi-threaded Rust <code>tiktoken</code> and cached WordPiece tries"
+                " win end-to-end.</span></div></div>"
             ),
             "code_sample": {
                 "title": (
@@ -2772,24 +2988,22 @@ def _build_novel() -> list[dict[str, Any]]:
                 ),
             },
             "impact": {
-                "contract_label": (
-                    "250K Prefix Scans, NANPA Exchange Routing & GPU BPE Piece Kernels"
-                ),
+                "contract_label": "Prefix and symbol batches",
                 "claimed_html": (
-                    "Pointer-chasing tries branch per character; probing one MPHF per"
-                    " prefix length multiplies table footprint."
+                    "Against ZeroTrie at 250K prefixes and 95% misses, the shared graph"
+                    " was"
+                    " 2.78x-3.20x faster."
                 ),
                 "rerun_html": (
-                    "<code>PhPrefix</code> beats Rust <code>ZeroTrie</code> by"
-                    " <strong>2.78x on Zen 4</strong> (<code>38.2 vs 106.1 ns</code>)"
-                    " and <strong>3.20x on Arm GB10</strong> on 250K 95%-miss scans."
+                    "In a Zen 4 test of 1,452 symbols longer than 16 bytes, AES windows"
+                    " gave"
+                    " 1.14x on hits and 1.75x at 95% misses."
                 ),
                 "perfecthash_html": (
-                    "Beats C++ <code>libphonenumber</code> map lookup"
-                    " <strong>3.0x-3.4x</strong> shuffled; GPU SMEM"
-                    " <code>CompactPilot</code> piece lookup beats <code>cuco</code>"
-                    " <strong>1.80x-1.88x</strong> (while pre-split + merges still"
-                    " cap full BPE vs. <code>tiktoken</code>)."
+                    "The gains depend on the machine and key distribution. Keep the"
+                    " original"
+                    " path for short strings and compare tries for deeply nested"
+                    " prefixes."
                 ),
             },
         },
@@ -2799,17 +3013,19 @@ def _build_novel() -> list[dict[str, Any]]:
         {
             "id": "utag-skew-and-vcache",
             "category_id": "engineering",
-            "toc_label": "+33CL uTag & Cold-Leg-First",
+            "toc_label": "Auto +33CL uTag Skew & X3D Hints",
             "badge": "Engineering 1 · L1d Way-Predictor & MSHR Co-Design",
             "area": "+33 Cache-Line Skew, Cold-Leg-First & 3D V-Cache",
-            "title": (
-                "Zero-ALU +33 Cache-Line uTag Skew, Cold-Leg-First MSHR Issuing &"
-                " Asymmetric 3D V-Cache Steering"
-            ),
+            "title": "Automatic +33-line bank skew, cold loads and X3D affinity",
             "closest_prior_citations": [
                 {
+                    "paper_id": "lipp20",
+                    "page": 4,
+                    "label": "Lipp et al. · Take A Way (p. 4)",
+                },
+                {
                     "exhibit_id": "perfecthash-cpu-peeling-and-locality",
-                    "label": "Code Exhibit · PhChm01SkewBank & Load Order",
+                    "label": "Code Exhibit · Cache placement",
                 },
             ],
             "source_links": [
@@ -2821,68 +3037,81 @@ def _build_novel() -> list[dict[str, Any]]:
                     "label": "docs/asymmetric-bipartite-sizing.md",
                     "url": f"{base_blob}/docs/asymmetric-bipartite-sizing.md",
                 },
+                {
+                    "label": "src/PerfectHash/Chm01.h",
+                    "url": f"{base_blob}/src/PerfectHash/Chm01.h",
+                },
             ],
             "problem_html": (
-                "<p>On AMD Zen 4, page-aligned or contiguously packed bipartite banks"
-                " suffered sudden 6x load slowdowns even when total table size was well"
-                " below L1d capacity, and asymmetric tables read their small L1-hot"
-                " bank first before issuing the slow DRAM bank read.</p>"
+                "<p>Page-aligned banks can put corresponding entries in the same L1"
+                " data-cache set. With a 4 KiB alignment, a Zen 4 microbenchmark showed"
+                " loads rising from 4.00 to 25.04 cycles even with spare cache"
+                " capacity."
+                " Page-aligned <code>FindBestGraph</code> trials need protection"
+                " against"
+                " this placement effect.</p>"
             ),
             "hurts_html": (
-                "<p>Hardware performance counters traced the Zen 4 cliff to"
-                f" {tip('utag-way-predictor', 'L1d linear-address uTag aliasing')}: Zen"
-                " 4 folds virtual address bits <code>VA[19:12] ^ (VA[24:20] &lt;&lt;"
-                " 3)</code> into a single-entry way predictor, causing Bank 1 and Bank"
-                " 2 loads to evict each other on every lookup (<code>4.00 -&gt; 25.04"
-                " cycles/load</code>) while 6 of 8 L1d ways sat idle.</p>"
-                "<p>Meanwhile, reading the hot bank first delayed entering the cold"
-                f" DRAM address into an {tip('mlp-mshr', 'MSHR')}.</p>"
+                "<p>"
+                f"{pdf('lipp20', 4, 'Lipp et al. (2020)')}"
+                " describe "
+                f"{tip('utag-way-predictor', 'uTag way prediction')}"
+                " on earlier AMD cores. A collision in both set and short address tag"
+                " could explain the aligned slowdown. The timing alone cannot establish"
+                " the cause. Separately, issuing the small bank first delays allocation"
+                " of a "
+                f"{tip('mlp-mshr', 'miss status holding register')}"
+                " for the cold read.</p>"
             ),
             "solution_html": (
-                "<p>When cache skew or an asymmetric FastRange preset is active"
-                " (<code>--UseCacheSkew</code> /"
-                " <code>--FastRangeAsymmetryPreset</code>) and Bank 1 exceeds"
-                " <code>32 KiB</code>, Bank 1 pads so Bank 2's static base address"
-                " sits <code>+33</code> cache lines (<code>2,112 B mod 4,096</code>,"
-                " co-prime to L1d set counts and <code>uTag</code> folds) past a"
-                " 4 KiB boundary, adding <strong>zero extra ALU instructions</strong>"
-                " at query time.</p>"
-                "<p>Across all bipartite tables, <code>RawDog</code> and generated"
-                " C/C++17/Rust emit the colder Bank-2 load <em>first</em>"
-                " automatically, and benchmark harnesses (<code>--ccd=auto</code>)"
-                " steer 16-80 MiB working sets onto 96 MiB"
-                f" {tip('3d-vcache', '3D V-Cache CCDs')}.</p>"
+                "<p>For automatic FastRange sizing above 32 KiB of Bank 1,"
+                " <code>PhChm01SkewBank</code> grows the bank until the start of Bank 2"
+                " is 2,112 bytes modulo 4,096 from the table base. This +33CL target"
+                " separates corresponding offsets on aligned pages. It adds no lookup"
+                " instructions. Use <code>--DisableCacheSkew</code> for a control."
+                " Literal seeds and explicit table sizes can bypass automatic"
+                " sizing.</p><p>RawDog schedules the colder Bank-2 load first. Cache"
+                " padding and early loads are established techniques. The choices here"
+                " are the threshold, the offset and the affinity policy.</p><p>On"
+                " dual-CCD X3D processors such as the AMD Ryzen 9 7950X3D,"
+                " <code>PhOnlineJitQueryRecommendedCpuAffinityForSize</code> returns a"
+                " recommended CPU set for a table size and does not change the caller's"
+                " affinity. Tables up to <code>1 MiB</code> are steered to the"
+                " higher-frequency CCD and larger tables to the CCD with <code>96"
+                " MiB</code> of "
+                f"{tip('3d-vcache', '3D V-Cache')}"
+                ". <code>--TuneBestGraph</code> pins its timing trials the same way."
+                "</p>"
             ),
             "code_sample": {
-                "title": (
-                    "Compile/JIT-time base-pointer skew + Cold-Leg-First MSHR load"
-                    " schedule"
-                ),
-                "lang_badge": "C11 / RawDog Emitter",
+                "title": "Target offset for Bank 2 with 32-bit entries",
+                "lang_badge": "C · layout calculation",
                 "code": (
-                    "// Solved once at table setup: +33 cache lines (2,112 bytes)"
-                    " breaks L1d set + Zen uTag aliasing\nconst uint32_t *Bank1 ="
-                    " AssignedBase;\nconst uint32_t *Bank2 = (const uint32_t *)((const"
-                    " uint8_t *)Bank2Raw + 33u * 64u);\n\n// Hot lookup path (0 extra"
-                    " ALU ops; cold Bank 2 enters MSHR before hot Bank 1"
-                    " hit):\nuint32_t Cold = Bank2[Vertex2];\nuint32_t Hot  ="
-                    " Bank1[Vertex1];\nreturn Cold + Hot;"
+                    "// A 4 KiB page holds 1,024 entries. Line 33 starts at entry 528."
+                    "\n"
+                    "if (Bank > 8 * 1024) {\n"
+                    "    Bank += (528u - Bank) & 1023u;\n"
+                    "}"
                 ),
             },
             "impact": {
-                "contract_label": "Zen 4 uTag De-Aliasing & Dual-CCD Ryzen 9 7950X3D",
+                "contract_label": "Bank placement and core affinity",
                 "claimed_html": (
-                    "Page-aligned bipartite banks degrade from <code>4.00</code> to"
-                    " <code>25.04 cycles/load</code> under Zen 4 <code>uTag</code>"
-                    " collisions."
+                    "The aligned case showed 25.04 cycles/load versus 4.00 with skew."
+                    " Uniform fixed layouts showed no reproducible spike at offsets of"
+                    " 0 or"
+                    " 64 lines."
                 ),
                 "rerun_html": (
-                    "<code>+33CL</code> static pointer skew restores <strong>4.00-cycle"
-                    " L1d hits</strong> with zero lookup instructions."
+                    "Relative to zero, 33 lines changed uniform probe time by +0.73% at"
+                    " 100K"
+                    " and -0.25% at 1M. Automatic sizing can also change the winning"
+                    " seed."
                 ),
                 "perfecthash_html": (
-                    "Steering 10M-key <code>Chm01</code> tables onto 96 MiB 3D V-Cache"
-                    " delivers flat <strong>3.91 ns/key (2.50x speedup)</strong>."
+                    "On a Ryzen 9 7950X3D the V-Cache CCD reached 3.91 ns/key for a"
+                    " 10M-key"
+                    " Chm01 table, 2.50x the throughput of the frequency CCD."
                 ),
             },
         },
@@ -2893,8 +3122,7 @@ def _build_novel() -> list[dict[str, Any]]:
             "badge": "Engineering 2 · Microsecond Native JIT & BTB Fix",
             "area": "x86-64 / Arm64 RawDog & 17-Page VA Ring",
             "title": (
-                "Sub-60 us Multi-ISA RawDog Native Vector JIT & Co-Prime 17-Page"
-                " BTB-Safe Virtual-Address Ring"
+                "RawDog native code generation and the unified" " 17-page VA hint ring"
             ),
             "closest_prior_citations": [
                 {
@@ -2923,92 +3151,109 @@ def _build_novel() -> list[dict[str, Any]]:
                 },
             ],
             "problem_html": (
-                "<p>Interpreted struct-driven lookup functions lose 30% to 3x"
-                " throughput loading seeds and masks from memory, while LLVM OrcJIT"
-                " adds megabytes of binary dependencies and 2 to 15 ms compile"
-                " latency.</p>"
-                "<p>Worse, when our zero-dependency <code>RawDog</code> micro-JIT"
-                " compiled repeated tables on Armv9 Cortex-X925, Linux recycled the"
-                " exact same <code>mmap</code> virtual page after <code>munmap</code>,"
-                " triggering a mystifying <strong>18.4x lookup throughput"
-                " collapse</strong>.</p>"
+                "<p>Generic lookup functions may spend more time loading"
+                " seeds and masks than mixing keys. LLVM OrcJIT specializes loops at"
+                " the cost of"
+                " megabytes of dependencies and 2 to 15 ms of compile latency."
+                " <code>RawDog</code> emits machine code directly, following Engler's "
+                f"{pdf('vcode96', 1, 'VCODE (1996)')}"
+                ".</p><p>Direct emission exposed a placement effect. When"
+                " <code>RawDog</code> compiled table after table on Arm Cortex-X925,"
+                " Linux returned the same <code>mmap</code> page after each"
+                " <code>munmap</code>, and lookup throughput fell"
+                " <strong>18.4x</strong>.</p>"
             ),
             "hurts_html": (
-                "<p>Even after architectural <code>__builtin___clear_cache</code>"
-                " (<code>DC CVAU + IC IVAU + ISB</code>), Cortex-X925's"
-                f" {tip('btb-icache', 'Branch Target Buffer and micro-op predictor')}"
-                " retained stale branch target state keyed by the recycled virtual"
-                " address across rapid JIT tear-down/rebuild cycles.</p>"
+                "<p>The architectural instruction-cache flush ran correctly. Reusing a"
+                " virtual address may still expose stale "
+                f"{tip('btb-icache', 'branch predictor state')}"
+                ". The first workaround rotated only single-page Chm01 allocations."
+                " Multi-page CompactPilot code and patched templates could still reuse"
+                " the previous address.</p>"
             ),
             "solution_html": (
-                "<p><code>RawDog</code> automatically detects host vector capabilities"
-                " (<code>PerfectHashJitMaxIsaAuto</code>: x86-64"
-                " Scalar/SSE4.1/AVX2/AVX-512 via <code>CPUID + XCR0</code>, Arm64"
-                " <code>UBFX</code>/NEON/SVE2 via <code>AT_HWCAP2</code>) and emits"
-                " immediate-specialized machine loops in <strong>15 to 58"
-                " &mu;s</strong>.</p>"
-                "<p>On POSIX hosts, sub-17-page <code>Chm01</code> allocations rotate"
-                " non-fixed address hints across a 2,048-slot (or compact 64-slot"
-                " fallback) co-prime <strong>17-page-stride virtual-address hint"
-                " ring</strong>, avoiding recycled-VA BTB and VIPT I-cache tag"
-                " aliasing across consecutive JIT compilations.</p>"
+                "<p>RawDog checks CPU and OS support before choosing an x86-64"
+                " scalar, SSE4.1, AVX2 or AVX-512 path, or an Arm64 scalar,"
+                " NEON or SVE2 path. It specializes the loop in"
+                " <strong>15 to 58 &mu;s</strong>. On x64 the by-value"
+                " <code>Scalar32</code> path is 87 instructions, down from"
+                " 107.</p><p>Eligible POSIX executable allocations now request a"
+                " non-fixed address from one rotating ring of 2,048 slots spaced 17"
+                " pages apart. A slot is 17 pages wide, so any request of 1 to 16 pages"
+                " fits in one. Seventeen is co-prime to the 16 page colors, so"
+                " consecutive compilations cycle through every color and repeat a hint"
+                " after 2,048 allocations if the full ring is available. Under a tight"
+                " <code>RLIMIT_AS</code> the ring falls back to 64 slots.</p><p>The"
+                " ring"
+                " covers <code>Chm01</code>, the POSIX <code>mmap</code> paths for"
+                " <code>CompactPilot</code> (<code>D32</code>, <code>Scalar32</code>"
+                " and"
+                " AES), and the 15 sentinel-patched template blobs.</p><p>The operating"
+                " system may ignore a hint. Larger allocations bypass the ring. Direct"
+                " emission follows VCODE and shares the single-pass goal of "
+                f"{pdf('tpde26', 1, 'TPDE')}"
+                ".</p>"
             ),
             "code_sample": {
-                "title": (
-                    "Automatic 2,048-slot, 17-page-stride rotating VA hint ring"
-                    " (ChmOnline01RawDogEmit.c)"
-                ),
-                "lang_badge": "C11 · POSIX / Arm64 BTB De-Aliasing",
+                "title": "Rotate address hints for POSIX allocations of 1 to 16 pages",
+                "lang_badge": "C · schematic",
                 "code": (
-                    "// Probed once automatically via PROT_NONE VMA window (falls back"
-                    " to 64 slots under tight RLIMIT_AS):\nconst size_t Stride ="
-                    " (size_t)17u * RuntimePageSize; // Cycles PC[15:12] across all 16"
-                    " page colors\nuint32_t Slot ="
-                    " (__atomic_fetch_add(&RawDogExecHintSlot,"
-                    " 1u, __ATOMIC_RELAXED) & SlotMask) + 1u;\nvoid *HintAddress ="
-                    " (void *)(Anchor - (size_t)Slot * Stride);\nuint8_t *Code ="
-                    " (uint8_t *)VirtualAlloc(HintAddress, AllocSize, MEM_RESERVE |"
-                    " MEM_COMMIT, PAGE_READWRITE);"
+                    "Stride = 17u * RuntimePageSize;\n"
+                    "if (AllocSize < Stride) {\n"
+                    "    Slot = (__atomic_fetch_add(&RawDogExecHintSlot, 1u,\n"
+                    "                               __ATOMIC_RELAXED) & SlotMask) + 1u;"
+                    "\n"
+                    "    Hint = (void *)(Anchor - Slot * Stride);\n"
+                    "}"
                 ),
             },
             "impact": {
-                "contract_label": "20-Profile Multi-Architecture Native CPU Fleet",
+                "contract_label": "Native compilation and lookup",
                 "claimed_html": (
-                    "LLVM OrcJIT takes <code>2-15 ms</code>; recycled-VA"
-                    " <code>mmap</code> triggers an <code>18.4x</code> Cortex-X925 BTB"
-                    " stall."
+                    "Earlier LLVM OrcJIT runs took 2-15 ms. RawDog emitted code in"
+                    " 15-58 µs."
+                    " Rotating hints avoided the 18.4x Cortex-X925 slowdown seen with a"
+                    " recycled address."
                 ),
                 "rerun_html": (
-                    "<code>RawDog</code> compiles in <strong>15.4-58 &mu;s</strong>"
-                    " (<code>24x-154x</code> faster than LLVM) with zero BTB"
-                    " regressions."
+                    "In a separate Zen 4 comparison, setup took 34.47 µs for RawDog"
+                    " versus"
+                    " 5,131 µs for LLVM MCJIT."
                 ),
                 "perfecthash_html": (
-                    "Matches or beats <code>clang/gcc -O3</code> AOT on <strong>16 of"
-                    " 20</strong> CPU profiles (<code>0.417 ns/key</code> Zen 5,"
-                    " <code>0.472 ns/key</code> Apple M1)."
+                    "RawDog took 1.0074 ns/key against 0.9984 for matched precompiled"
+                    " code."
+                    " The difference fell inside the A/A range, so these measurements"
+                    " show"
+                    " no setup payback."
                 ),
             },
         },
         {
             "id": "simd-hash-abi-and-mem2reg",
             "category_id": "engineering",
-            "toc_label": "0.043 ns SIMD ABI & mem2reg",
-            "badge": "Engineering 3 · Vector Hash Algebra, C ABI & mem2reg",
+            "toc_label": "SIMD ABI, mem2reg & Bit-Exact AES",
+            "badge": "Engineering 3 · Vector Hash Algebra, C ABI, mem2reg & CPU AES",
             "area": "GraphAvxHash, Index32Batch & CUDA SROA/mem2reg",
-            "title": (
-                "0.043 ns/key SIMD Hash Co-Design, Zero-Spill Pointer-Batch ABIs &"
-                " AOT/CUDA mem2reg Register Fusion"
-            ),
+            "title": "SIMD hash co-design, register-only batches and bit-exact CPU AES",
             "closest_prior_citations": [
                 {
                     "paper_id": "multiplyshift97",
                     "page": 3,
-                    "label": "Closest: Scalar Multiply-Shift 1997 (p. 3)",
+                    "label": "Multiply-shift (p. 3)",
+                },
+                {
+                    "paper_id": "ptrhash25",
+                    "page": 4,
+                    "label": "PtrHash (p. 4)",
+                },
+                {
+                    "exhibit_id": "hash-primitives-evolution",
+                    "label": "Code Exhibit · Hash primitives & PhAes.h",
                 },
                 {
                     "exhibit_id": "perfecthash-curated-6hash",
-                    "label": "Code Exhibit · 6-Hash SIMD Algebra",
+                    "label": "Code Exhibit · Six integer mixers",
                 },
             ],
             "source_links": [
@@ -3023,49 +3268,81 @@ def _build_novel() -> list[dict[str, Any]]:
                 {
                     "label": "include/PerfectHash/PerfectHashCudaDeviceView.cuh",
                     "url": (
-                        f"{base_blob}/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
+                        f"{base_blob}"
+                        "/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
                     ),
+                },
+                {
+                    "label": "src/PerfectHash/PhAes.h",
+                    "url": f"{base_blob}/src/PerfectHash/PhAes.h",
                 },
             ],
             "problem_html": (
-                "<p>Vectorizing perfect-hash lookups across 8 to 16 SIMD lanes hits"
-                " two classic traps: (1) byte-loop or per-lane variable-shift mixers"
-                " stall vector ALUs, and (2) passing <code>N = 16</code> keys and 16"
-                " output pointers by value across a C vtable boundary (our early"
-                " 33-argument <code>Index32x16(Jit, Key1..Key16,"
-                " &amp;Out1..&amp;Out16)</code> ABI) overflows the 4 to 6 integer"
-                " argument registers of Win64 and System V x86-64.</p>"
+                "<p>Vectorizing perfect-hash lookups across 8 to 16 lanes runs into two"
+                " familiar problems. Byte-loop or per-lane variable-shift mixers stall"
+                " vector ALUs. Passing 16 keys and 16 output pointers by value, as our"
+                " early 33-argument <code>Index32x16</code> entry point did, overflows"
+                " the 4 to 6 integer argument registers of Win64 and System"
+                " V.</p><p><code>CompactPilot</code> has a third. Its default 64-bit"
+                " mixer, <code>SplitMix64</code>, needs two 64-bit multiplies. AVX2 has"
+                " no 64-bit vector multiply, and pilot mixing through a 256-entry"
+                " lookup"
+                " table costs a second gather per vector on SVE2.</p>"
             ),
             "hurts_html": (
-                "<p>Spilling 27 to 29 of those 33 C parameters onto the stack forces"
-                " <strong>60+ stack-frame memory operations per 16 keys</strong>"
-                " (caller <code>[rsp + disp]</code> stores, scalar reloads to pack one"
-                " <code>ZMM</code> vector, and 16 indirect pointer stores), drowning a"
-                " 10-instruction vector hash in stack traffic.</p>"
-                "<p>On CUDA GPUs, any un-promoted local array or descriptor struct"
-                " spills to <code>.local</code> stack memory backed by high-latency"
-                " global HBM/GDDR7.</p>"
+                "<p>Spilling 27 to 29 of 33 parameters forces more than 60 stack"
+                " operations per 16 keys, which buries a 10-instruction vector hash. On"
+                " CUDA, any local array or descriptor struct the compiler cannot"
+                " promote"
+                " spills to <code>.local</code> memory backed by device DRAM.</p><p>On"
+                " the Intel Xeon E5-2698 v4, each <code>SplitMix64</code> multiply is"
+                " emulated with three <code>vpmuludq</code> cross-products plus shifts"
+                " and adds, six <code>vpmuludq</code> per key vector in all. On Arm"
+                " Cortex-X925 the pilot table gather doubles the gather count of the"
+                " hot"
+                " loop from one to two.</p>"
             ),
             "solution_html": (
-                "<p>First, all six curated PerfectHash mixers use uniform immediate"
-                " shift distances across lanes, lowering 1-to-1 into native"
-                " <code>vpmulld + vpsrld + vpxord</code>, Arm NEON/SVE2, and WASM"
-                " <code>v128</code> instructions (reaching <strong>0.043-0.053"
-                " ns/key</strong>, or <code>18.9-23.3 Gkeys/s</code>, on AVX-512"
-                " 2-vertex generation).</p>"
-                "<p>Second, across dynamic C/JIT boundaries,"
-                " <code>Index32x16Ptr</code> and <code>Index32Batch(Jit, Keys,"
-                " Outputs, Count)</code> pass just 2 to 3 pointers in volatile GPRs"
-                " while <code>RawDog</code> hoists bank bases (<code>R10</code>,"
-                " <code>RDI</code>) and broadcast seed vectors"
-                " (<code>zmm3..zmm7</code>) once before the loop, issuing contiguous"
-                " <code>vmovdqu32</code> loads/stores without touching"
-                " <code>RSP</code>.</p>"
-                "<p>Third, in AOT C++23/Rust inline headers and CUDA"
-                " <code>__forceinline__ device_view</code> kernels, compiler"
-                f" {tip('sroa-mem2reg', 'SROA and mem2reg')} keep keys, descriptors,"
-                " and returned slots 100% inside SSA vector or warp VGPR registers"
-                " with zero intermediate memory round-trips.</p>"
+                "<p>All six curated mixers use the same immediate shift distance in"
+                " every lane, so they lower one-to-one into <code>vpmulld</code>,"
+                " <code>vpsrld</code> and <code>vpxord</code>, their NEON and SVE2"
+                " equivalents, and WASM <code>v128</code>. AVX-512 two-vertex hashing"
+                " reaches <strong>0.043 to 0.053 ns/key</strong>. Multiply-shift is "
+                f"{pdf('multiplyshift97', 3, 'Dietzfelbinger (1997)')}"
+                "; the co-design is in choosing variants that vectorize without"
+                " per-lane"
+                " shifts.</p><p>Across C and JIT boundaries, <code>Index32x16Ptr</code>"
+                " and <code>Index32Batch(Jit, Keys, Outputs, Count)</code> pass two or"
+                " three pointers in volatile registers. <code>RawDog</code> hoists bank"
+                " bases and broadcast seed vectors once before the measured AVX-512"
+                " loop, which has no stack accesses. In inline C++23 and Rust headers"
+                " and in CUDA <code>device_view</code> kernels, "
+                f"{tip('sroa-mem2reg', 'SROA and mem2reg')}"
+                " keep keys, descriptors and slots in registers.</p><p>For"
+                " <code>CompactPilot</code> on CPUs,"
+                " <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code> selects a "
+                f"{tip('prewhitened-aes', 'pre-whitened AES hash')}"
+                " from <code>PhAes.h</code>: XOR a first key, then two AES rounds."
+                " Pre-whitening is what makes it portable. x86 <code>AESENC</code> adds"
+                " its round key after the round and Arm64 <code>AESE</code> adds it"
+                " before, so <code>AESENC(X ^ K0, K1)</code> equals <code>AESE(X,"
+                " K0)</code>, <code>AESMC</code>, <code>EOR K1</code>, and both equal a"
+                " portable C Rijndael round.</p><p>The AES path also uses a tableless"
+                " pilot mix, <code>((Pilot + 1) * C) | 1</code>. That removes the"
+                " lookup-table gather on SVE2, leaving one gather per vector on"
+                " Cortex-X925, and AES-NI avoids emulating 64-bit vector multiplies on"
+                " the Xeon. <code>SplitMix64</code> remains the default, because AES"
+                " tables are CPU-only: GPU export, WASM and <code>PhDict</code>"
+                " serialization need the portable mixer.</p><p>The gain depends on key"
+                " width. Against stock <code>CompactPilot</code>, AES moved 64-bit slot"
+                " lookups by <code>0.90x</code> to <code>1.05x</code>: slightly ahead"
+                " on"
+                " the Xeon and Cortex-X925, slightly behind on both Zen 4 systems. The"
+                " larger effect is on 128-bit keys and is covered under Engineering"
+                " 6.</p><p>Hardware AES hashing follows aHash, Meow Hash and GxHash."
+                " PtrHash pairs GxHash with a tableless pilot mix. The shared round"
+                " convention here lets the same non-cryptographic CPU table work across"
+                " instruction sets.</p>"
             ),
             "code_sample": {
                 "title": (
@@ -3095,27 +3372,22 @@ def _build_novel() -> list[dict[str, Any]]:
                 ),
             },
             "impact": {
-                "contract_label": (
-                    "SIMD Vertex Hashing, C Batch ABI & Inlined AOT / CUDA Fusion"
-                ),
+                "contract_label": "Hash throughput and CPU parity",
                 "claimed_html": (
-                    "33-arg scalar C vector calls spill 27-29 args to"
-                    " <code>[rsp]</code>; un-inlined GPU structs spill to"
-                    " <code>.local</code> HBM."
+                    "Across 16 keys, the old 33-argument call spilled 27-29 arguments."
+                    " The"
+                    " RawDog batch measured 0.498-0.534 ns/key with pointer arguments."
                 ),
                 "rerun_html": (
-                    "AVX-512 <code>HashKeys</code> hits <strong>0.043 ns/key (23.3"
-                    " Gkeys/s)</strong> on <code>MSRX</code> and <strong>0.053 ns/key"
-                    " (18.9 Gkeys/s)</strong> on <code>XSMRX</code> (+0.010 ns/key"
-                    " for 4 to 9 orders of magnitude easier solving on clustered VAs;"
-                    " <strong>20x-54x</strong> over scalar)."
+                    "Inline AOT reached 0.363-0.459 ns/key. CUDA device_view reached"
+                    " 46.3-48.0 Gprobes/s."
                 ),
                 "perfecthash_html": (
-                    "Zero-spill <code>RawDog</code> batch hits <strong>0.498-0.534"
-                    " ns/key</strong>; <code>mem2reg</code>-inlined AOT hits"
-                    " <strong>0.363-0.459 ns/key</strong> and 0-spill GPU"
-                    " <code>device_view</code> hits <strong>46.3-48.0"
-                    " Gprobes/s</strong>."
+                    "Portable C, AESENC and VAESENC agreed on 1,048,576 blocks."
+                    " Software"
+                    " AES, hardware AES and D32 matched for 22.2 million member slots."
+                    " The"
+                    " Arm listing in that check was cross-compiled."
                 ),
             },
         },
@@ -3125,19 +3397,21 @@ def _build_novel() -> list[dict[str, Any]]:
             "toc_label": "RawDog-WASM & Direct PTX",
             "badge": "Engineering 4 · Browser W^X & NVRTC Bypass",
             "area": "RawDog-WASM SIMD128, RawDog PTX & device_view",
-            "title": (
-                "W^X-Safe RawDog-WASM SIMD128 Bytecode Synthesizer, Pure-C RawDog PTX &"
-                " 192-Byte CUDA device_view"
-            ),
+            "title": "RawDog WebAssembly SIMD128, the npm SDK and direct PTX emission",
             "closest_prior_citations": [
                 {
                     "paper_id": "warpcore20",
                     "page": 3,
-                    "label": "Closest: cuco Static Descriptor (p. 3)",
+                    "label": "WarpCore (p. 3)",
+                },
+                {
+                    "paper_id": "vcode96",
+                    "page": 1,
+                    "label": "VCODE (p. 1)",
                 },
                 {
                     "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-                    "label": "Code Exhibit · RawDog PTX & device_view",
+                    "label": "Code Exhibit · GPU kernels & RawDog VA ring",
                 },
             ],
             "source_links": [
@@ -3148,33 +3422,48 @@ def _build_novel() -> list[dict[str, Any]]:
                 {
                     "label": "include/PerfectHash/PerfectHashCudaDeviceView.cuh",
                     "url": (
-                        f"{base_blob}/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
+                        f"{base_blob}"
+                        "/include/PerfectHash/PerfectHashCudaDeviceView.cuh"
                     ),
+                },
+                {
+                    "label": "src/PerfectHash/PerfectHashCudaPtxEmit.c",
+                    "url": f"{base_blob}/src/PerfectHash/PerfectHashCudaPtxEmit.c",
                 },
             ],
             "problem_html": (
-                "<p>Desktop and mobile browsers (iOS Safari WebKit, Android Chrome V8,"
-                " Firefox) strictly enforce W^X sandboxing that forbids user-space"
-                " <code>PROT_EXEC</code> machine-code buffers, while on GPUs, invoking"
-                " NVIDIA's C++ runtime compiler (<code>NVRTC</code>) costs <code>31 to"
-                " 90 ms</code> per specialized table.</p>"
+                "<p>Browsers enforce W^X, so a page cannot execute a native buffer it"
+                " wrote itself. A CUDA application can compile a kernel for each table"
+                " with NVRTC, but the compile can dominate a short run.</p>"
             ),
             "hurts_html": (
-                "<p>WebAssembly applications are ordinarily stuck with generic"
-                " struct-driven AOT loops that reload hash constants from linear"
-                " memory, and interactive GPU analytics pipelines spend 2x to 5x longer"
-                " compiling NVRTC C++ templates than solving the actual graph.</p>"
+                "<p>Generic WebAssembly loops reload constants from linear memory."
+                " Specializing them once can save work on every probe. On a GPU, timing"
+                " only a reload of cached PTX conceals the cost of specializing a new"
+                " table.</p>"
             ),
             "solution_html": (
-                f"<p>In browsers, {tip('wasm-simd128', 'RawDog-WASM')} synthesizes a"
-                " valid, self-contained <code>~500-954</code> byte <code>.wasm</code>"
-                " binary module containing immediate <code>v128</code> SIMD128"
-                " constants in <code>0.2-0.8 ms</code> (compiled to native Arm NEON /"
-                " x86 AVX by the browser's own W^X engine).</p>"
-                f"<p>On GPUs, pure-C {tip('nvrtc-vs-ptx', 'RawDog PTX')} emits minimal"
-                " PTX directly without NVRTC, paired with a header-only 192-byte"
-                f" {tip('device-view', 'device_view')} handle for zero-copy inline"
-                " kernel fusion.</p>"
+                "<p>In browsers, "
+                f"{tip('wasm-simd128', 'RawDog-WASM')}"
+                " synthesizes a self-contained <code>.wasm</code> module of about 500"
+                " to"
+                " 954 bytes with the table's constants as immediate <code>v128</code>"
+                " operands, in <code>0.2 to 0.8 ms</code>. The browser's own engine"
+                " compiles it to NEON or AVX, so W^X is respected. The"
+                " <code>perfecthash</code> npm package ships this as a standalone WASM"
+                " and SIMD128 SDK, with <code>.phwasm1</code> bundles and a checked"
+                " <code>lookupExact</code>.</p><p>On GPUs, "
+                f"{tip('nvrtc-vs-ptx', 'RawDog PTX')}"
+                " follows the direct-emission approach of VCODE. Pure C emits PTX with"
+                " the table constants embedded. New constants require new code. The"
+                " driver can reuse a compiled result for identical PTX. A precompiled"
+                " kernel can instead accept the 192-byte "
+                f"{tip('device-view', 'device_view')}"
+                " handle as data.</p><p>The GPU comparison used isolated caches,"
+                " distinct PTX digests and separate priming processes. Kernel times"
+                " were"
+                " close to 0.028 ns/key in all four cases. The measured savings did not"
+                " establish a crossover against offline loading.</p>"
             ),
             "code_sample": {
                 "title": (
@@ -3191,20 +3480,21 @@ def _build_novel() -> list[dict[str, Any]]:
                 ),
             },
             "impact": {
-                "contract_label": "Browser WebAssembly & CUDA Runtime Latency",
+                "contract_label": (
+                    "RTX 5080 compile and load medians · browser throughput measured"
+                    " separately"
+                ),
                 "claimed_html": (
-                    "<code>clang -O3 -msimd128</code> AOT struct dispatch runs at ~1.71"
-                    " ns/key; NVRTC takes 31-90 ms."
+                    "Offline cubin <strong>0.10 ms</strong><br>NVRTC <strong>115.8"
+                    " ms</strong>"
                 ),
                 "rerun_html": (
-                    "<code>RawDog-WASM SIMD128</code> compiles in <code>0.3 ms</code>"
-                    " and runs <strong>2.06x faster</strong> (<code>0.83"
-                    " ns/key</code>)."
+                    "Fresh RawDog PTX <strong>22.5 ms</strong> (5.1x faster than"
+                    " NVRTC)<br>Driver-cached RawDog PTX <strong>0.14 ms</strong>"
                 ),
                 "perfecthash_html": (
-                    "Warm <code>RawDog PTX</code> loads in <strong>0.12 ms (200x-268x"
-                    " faster than NVRTC)</strong>; <code>device_view</code> eliminates"
-                    " kernel launch &amp; PCIe hops."
+                    "RawDog-WASM SIMD128 reached 0.83 ns/key versus 1.71 ns/key for AOT"
+                    " struct dispatch in the browser test."
                 ),
             },
         },
@@ -3221,12 +3511,12 @@ def _build_novel() -> list[dict[str, Any]]:
             "closest_prior_citations": [
                 {
                     "paper_id": "ptrhash25",
-                    "page": 8,
-                    "label": "Closest: 1-Stage Pilot Stream in PtrHash (p. 8)",
+                    "page": 18,
+                    "label": "PtrHash streaming (p. 18)",
                 },
                 {
                     "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-                    "label": "Code Exhibit · CheckedRow Pipeline",
+                    "label": "Code Exhibit · GPU kernels & RawDog VA ring",
                 },
             ],
             "source_links": [
@@ -3235,18 +3525,19 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/include/PerfectHash/PerfectHashOnlineJit.h",
                 },
                 {
-                    "label": "docs/guide/checked-lookups.qmd",
-                    "url": f"{base_blob}/docs/guide/checked-lookups.qmd",
+                    "label": "docs/guide/user-guide/checked-lookups/index.qmd",
+                    "url": (
+                        f"{base_blob}"
+                        "/docs/guide/user-guide/checked-lookups/index.qmd"
+                    ),
                 },
             ],
-            "problem_html": (
-                "<p>SOTA MPHF streaming loops (like"
-                " <code>PtrHash::index_stream&lt;32&gt;</code>) prefetch bucket pilots"
-                " 32 queries ahead, stopping as soon as they compute the <code>0 .."
-                " N-1</code> slot index. When callers need verified exact membership on"
-                " 50M-key tables (~400 MiB in DRAM), reading <code>Keys[slot]</code> to"
-                " verify the key hits cold DRAM unprefetched.</p>"
-            ),
+            "problem_html": "<p>SOTA MPHF streaming loops (like"
+            " <code>PtrHash::index_stream&lt;32&gt;</code>) prefetch bucket pilots"
+            " 32 queries ahead, stopping as soon as they compute the <code>0 .."
+            " N-1</code> slot index. When callers need verified exact membership on"
+            " 50M-key tables (~400 MiB in DRAM), reading <code>Keys[slot]</code> to"
+            " verify the key hits cold DRAM unprefetched.</p>",
             "hurts_html": (
                 "<p>That single unprefetched <code>Keys[slot]</code> DRAM miss doubles"
                 " 50M-key checked lookup time from ~10 ns to <code>20-32 ns/key</code>,"
@@ -3276,14 +3567,16 @@ def _build_novel() -> list[dict[str, Any]]:
                 "title": "3-stage software-pipelined D32 exact lookup ring",
                 "lang_badge": "C11 · D32 Dual-Hop Prefetch Ring",
                 "code": (
-                    "// Stage 1 (i + 32): prefetch pilot / vertex cache"
-                    " line\nPrefetchPilot(Table, MixKey(Keys[i + 32]));\n// Stage 2 (i"
-                    " + 16): resolve candidate slot & prefetch"
-                    " OrderedKeys[slot]\nuint32_t MidSlot ="
-                    " ResolveSlotFromWarmPilot(Table,"
-                    " Ring[mid]);\n__builtin_prefetch(&OrderedKeys[MidSlot], 0, 1);\n//"
-                    " Stage 3 (i): both pilot and OrderedKeys[slot] are now"
-                    " L1-resident\nOut[i] = (OrderedKeys[Slot] == Keys[i]) ? Slot :"
+                    "// Stage 1 (i + 32): prefetch pilot / vertex cache line\n"
+                    "PrefetchPilot(Table, MixKey(Keys[i + 32]));\n"
+                    "// Stage 2 (i + 16): resolve candidate slot & prefetch"
+                    " OrderedKeys[slot]\n"
+                    "uint32_t MidSlot = ResolveSlotFromWarmPilot(Table, Ring[mid]);\n"
+                    "if (MidSlot < Count) {\n"
+                    "    __builtin_prefetch(&OrderedKeys[MidSlot], 0, 1);\n"
+                    "}\n"
+                    "// Stage 3 (i): both pilot and OrderedKeys[slot] were prefetched\n"
+                    "Out[i] = (Slot < Count && OrderedKeys[Slot] == Keys[i]) ? Slot :"
                     " UINT32_MAX;"
                 ),
             },
@@ -3309,17 +3602,19 @@ def _build_novel() -> list[dict[str, Any]]:
         {
             "id": "cross-isa-downsizing",
             "category_id": "engineering",
-            "toc_label": "Cross-ISA 64/128-Bit Downsizing",
-            "badge": "Engineering 6 · Hardware Bit-Extract Kernels",
+            "toc_label": "64/128-Bit Downsizing & Native Table128",
+            "badge": "Engineering 6 · Wide-Key Kernels",
             "area": "BMI2 PEXT, Armv9 SVE2 BitPerm & Loop-Free CUDA",
-            "title": (
-                "Constant-Time Cross-ISA 64/128-Bit Injective Downsizing (BMI2 PEXT,"
-                " Armv9 SVE2 BEXT & Dual-Mode CUDA)"
-            ),
+            "title": "Injective bit extraction and native 128-bit CompactPilot lookup",
             "closest_prior_citations": [
                 {
-                    "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
-                    "label": "Code Exhibit · 6-Stage Parallel Bit Extract",
+                    "paper_id": "ptrhash25",
+                    "page": 4,
+                    "label": "PtrHash (p. 4)",
+                },
+                {
+                    "exhibit_id": "hash-primitives-evolution",
+                    "label": "Code Exhibit · Hash primitives & PhAes.h",
                 },
             ],
             "source_links": [
@@ -3331,32 +3626,67 @@ def _build_novel() -> list[dict[str, Any]]:
                     "label": "src/PerfectHash/PerfectHashCudaSourceEmit.h",
                     "url": f"{base_blob}/src/PerfectHash/PerfectHashCudaSourceEmit.h",
                 },
+                {
+                    "label": "src/PerfectHash/PhAes.h",
+                    "url": f"{base_blob}/src/PerfectHash/PhAes.h",
+                },
+                {
+                    "label": "include/PerfectHash/PerfectHashOnlineJit.h",
+                    "url": f"{base_blob}/include/PerfectHash/PerfectHashOnlineJit.h",
+                },
             ],
             "problem_html": (
-                "<p>Real systems keys are frequently sparse 64-bit pointers/handles or"
-                " 128-bit UUIDv4/IPv6 addresses that vary in &le;32 distinguishing bit"
-                " positions. Hashing wide keys"
-                f" {tip('injective-projection', 'non-injectively')} risks pre-solver"
-                " collisions, whereas portable C bit-by-bit extraction loops execute up"
-                " to 32 dependent iterations per key on Arm CPUs and GPUs lacking x86"
-                " BMI2 <code>PEXT</code>.</p>"
+                "<p>Many real keys are sparse 64-bit pointers and handles or 128-bit"
+                " UUIDs and IPv6 addresses that differ in 32 or fewer bit positions."
+                " Hashing them "
+                f"{tip('injective-projection', 'non-injectively')}"
+                " risks collisions before the solver starts. Portable bit-by-bit"
+                " extraction runs up to 32 dependent iterations per key on Arm CPUs and"
+                " GPUs, which lack x86 <code>PEXT</code>.</p><p>Projection is also work"
+                " at query time. For 128-bit keys the stock <code>CompactPilot</code>"
+                " path projects first and hashes second, and the original scalar entry"
+                " point took 160 instructions per lookup.</p>"
             ),
             "hurts_html": (
                 "<p>Scalar bit-loop downsizing spent more time extracting bits than"
-                " looking up the hash table on Arm servers, and variable-count bit"
-                f" loops caused {tip('warp-divergence', 'warp divergence')} on CUDA"
-                " GPUs.</p>"
+                " probing the table on Arm servers, and variable-count bit loops caused"
+                " "
+                f"{tip('warp-divergence', 'warp divergence')}"
+                " on CUDA. For 128-bit keys, projection plus a 64-bit mixer runs before"
+                " either table load can start.</p>"
             ),
             "solution_html": (
-                f"<p>We pair offline {tip('crit-bit', 'critical-bit mask discovery')}"
-                " with architecture-native constant-time bit gather on CPUs: 3-cycle"
-                f" x86-64 {tip('pext-bext', 'BMI2 _pext_u64')}, 4-vector unrolled"
-                " Armv9 <code>FEAT_SVE_BitPerm</code> (<code>svbext_u64 +"
-                " svuzp1_u32</code>), and two-limb 128-bit"
-                " <code>PhDownsizeKeys128</code>.</p>"
-                "<p>On CUDA GPUs, a loop-free dual-mode downsizer fuses contiguous"
-                " bit-run shift/masks for <code>&le; 8</code> runs and switches to a"
-                " 6-stage butterfly bit compress for <code>&gt; 8</code> runs.</p>"
+                "<p>For keys with a small distinguishing mask, offline "
+                f"{tip('crit-bit', 'critical-bit discovery')}"
+                " is paired with one constant-time bit gather per platform: 3-cycle "
+                f"{tip('pext-bext', 'BMI2 PEXT')}"
+                " on x86-64, four-vector unrolled <code>svbext_u64</code> on Armv9"
+                " SVE2,"
+                " two-limb <code>PhDownsizeKeys128</code>, and a loop-free CUDA"
+                " downsizer that fuses contiguous bit runs for 8 or fewer runs and uses"
+                " a 6-stage butterfly compress above that.</p><p>For keys without one,"
+                " <code>CompactPilot</code> indexes 128-bit pairs natively."
+                " <code>PhOnlineJitIndex128</code> takes both limbs by value."
+                " Python and Rust expose <code>Table128</code>. The AVX2 loop"
+                " computes shard offsets in advance. At width 16, RawDog selects"
+                " VAES-512 <code>D32</code> for direct AES pairs on supported CPUs"
+                " when pilots and remaps total at least 256 KiB.</p><p>With"
+                " <code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES</code>, a 128-bit key maps"
+                " into a single AES block and needs no projection. Median 128-bit slot"
+                " lookups ran <code>1.52x</code> faster than stock on the Intel Xeon"
+                " E5-2698 v4, <code>2.80x</code> on Arm Cortex-X925, and"
+                " <code>1.19x</code> and <code>1.75x</code> on the AMD Ryzen"
+                " Threadripper PRO 7975WX under Linux and Windows. All 336"
+                " <code>CompactPilot</code> builds in the study solved on the first"
+                " attempt, aligned 128-bit addresses included.</p><p>The comparison"
+                " with"
+                " Rust <code>PtrHash DefaultFast</code> on these wide cases is mixed."
+                " Across 48 cases the AES path won 22 on unchecked slots, 28 on exact"
+                " hits and 30 on mixed traffic, and <code>PtrHash</code> still led"
+                " every"
+                " 1M-key serial chain. The AES path is CPU-only, so GPU export of such"
+                " a"
+                " table returns <code>PH_E_NOT_IMPLEMENTED</code>.</p>"
             ),
             "code_sample": {
                 "title": (
@@ -3372,18 +3702,25 @@ def _build_novel() -> list[dict[str, Any]]:
                 ),
             },
             "impact": {
-                "contract_label": "64-Bit & 128-Bit Injective Projection Throughput",
+                "contract_label": "Direct pairs and lossless projection",
                 "claimed_html": (
-                    "Portable scalar bit-extraction loops bottleneck Arm64 and diverge"
-                    " across GPU warps."
+                    "Use PEXT or BEXT when a mask distinguishes every member. A"
+                    " projected"
+                    " hit still needs full-width verification for an exact query."
                 ),
                 "rerun_html": (
-                    "Armv9 SVE2 <code>svbext_u64</code> speeds up batch 64-bit"
-                    " downsizing <strong>13.8x to 18.6x</strong> on NVIDIA Grace."
+                    "For direct x64 pairs, passing the key by value cut the path from"
+                    " 160 to"
+                    " 86 instructions. The AES design follows earlier hardware mixers"
+                    " such"
+                    " as GxHash."
                 ),
                 "perfecthash_html": (
-                    "Dual-mode run-fused / 6-stage CUDA bit compress executes in"
-                    " constant instructions with <strong>zero warp divergence</strong>."
+                    "On Zen 4 the new 128-bit scalar slot comparison gave 1.78x-1.89x,"
+                    " but"
+                    " the dependent chain ranged from 0.93x to 1.01x. The default won"
+                    " the 1M"
+                    " mixed exact test."
                 ),
             },
         },
@@ -3393,10 +3730,7 @@ def _build_novel() -> list[dict[str, Any]]:
             "toc_label": "Multi-Graph Search & Crossovers",
             "badge": "Engineering 7 · Parallel Graph Search & Auto-Tuning",
             "area": "--FindBestGraph, 79 Predicates & --TuneBestGraph",
-            "title": (
-                "Parallel Best-Graph Search (--FindBestGraph), Multi-Predicate Workload"
-                " Crossovers & Hardware-in-the-Loop Auto-Tuning (--TuneBestGraph)"
-            ),
+            "title": "Best-graph search, hardware timing and Link64 hot-key pinning",
             "closest_prior_citations": [
                 {
                     "paper_id": "chm92",
@@ -3414,12 +3748,22 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/src/PerfectHash/GraphCoverage.cpp",
                 },
                 {
-                    "label": "docs/guide/cache-locality.qmd",
-                    "url": f"{base_blob}/docs/guide/cache-locality.qmd",
+                    "label": "docs/guide/user-guide/cache-locality/index.qmd",
+                    "url": (
+                        f"{base_blob}" "/docs/guide/user-guide/cache-locality/index.qmd"
+                    ),
                 },
                 {
                     "label": "docs/chm02-cache-search.md",
                     "url": f"{base_blob}/docs/chm02-cache-search.md",
+                },
+                {
+                    "label": "src/PerfectHashCuda/Graph.cu",
+                    "url": f"{base_blob}/src/PerfectHashCuda/Graph.cu",
+                },
+                {
+                    "label": "src/PerfectHash/GraphTune.h",
+                    "url": f"{base_blob}/src/PerfectHash/GraphTune.h",
                 },
             ],
             "hurts_label": "Why No Single Static Predicate Wins",
@@ -3432,46 +3776,54 @@ def _build_novel() -> list[dict[str, Any]]:
                 " Predicate Wins (and Inverts)"
             ),
             "problem_html": (
-                "<p>Every published 2-graph and hypergraph generator since"
-                " <code>CHM92</code> (<code>CMPH</code>, <code>nbperf</code>,"
-                " <code>sux</code>) stops on the <em>first</em> random seed that peels"
-                " acyclically (<code>--FirstGraphWins</code>).</p>"
-                "<p>Yet distinct valid seeds for the exact same key set scatter"
-                " <code>(v1(x), v2(x))</code> memory loads across noticeably different"
-                " 64B cache lines, L2 cache sets, 32B GPU sectors, and OS DTLB pages,"
-                " leaving 15% to 30%+ of steady-state lookup throughput unrealized on"
-                " build-once, query-billions static tables.</p>"
+                "<p>Two-graph and hypergraph generators since "
+                f"{pdf('chm92', 3, 'CHM92')}"
+                ", including <code>CMPH</code>, <code>nbperf</code> and"
+                " <code>sux</code>, stop at the first seed that peels. Other valid"
+                " seeds"
+                " for the same key set place the two loads on different 64 B lines, L2"
+                " sets, 32 B GPU sectors and pages. On tables that are built once and"
+                " queried billions of times, that choice left 15% to 30% or more of"
+                " lookup throughput unused.</p>"
             ),
             "hurts_html": (
-                "<p>When we built parallel multi-core CPU and GPU search harnesses to"
-                " evaluate <strong>79 candidate coverage and endpoint"
-                " predicates</strong> across <strong>18 to 23 CPU profiles</strong>, we"
-                " found that <strong>no single static mathematical objective wins"
-                " universally</strong>.</p>"
-                "<p>Optimizing sliding-window reuse for ordered scans loses on"
-                " <code>8/8</code> CPUs under uniform random queries; 4 KiB"
-                " page-packing gains vanish on 2 MiB huge pages; and at"
-                " <code>512 MiB</code>, the <em>exact same</em> solved graph speeds up"
-                " Intel CPUs while slowing down AMD Zen 4 and Arm Cortex-X925 due to"
-                " opaque L2/L3 hardware prefetcher interactions.</p>"
+                "<p>No single predicate wins everywhere. We scored <strong>79 coverage"
+                " and endpoint predicates</strong> on <strong>18 to 23 CPU"
+                " profiles</strong>. Optimizing sliding-window reuse for ordered scans"
+                " loses on <code>8/8</code> CPUs under uniform random queries. Gains"
+                " from 4 KiB page packing vanish on 2 MiB pages. At <code>512 MiB"
+                "</code>"
+                " the same solved graph is faster on Intel CPUs and slower on AMD Zen 4"
+                " and Arm Cortex-X925, which we attribute to prefetcher differences we"
+                " cannot observe directly.</p>"
             ),
             "solution_html": (
-                "<p>Rather than treating graph locality as closed by one static"
-                " formula, PerfectHash frames best-graph discovery as a parallel"
-                " empirical search pipeline. Multi-threaded"
-                " <code>--FindBestGraph</code> screens raw <code>(v1, v2)</code> load"
-                " endpoints <em>before</em> <code>Assign()</code> ("
-                + tip("tree-color-invariance", "invariant to tree-root assignment")
-                + ", skipping <code>&gt;99.8%</code> of non-improving acyclic draws"
-                " lock-free) across regime-matched objectives (<code>W256</code>,"
-                " <code>ReadConcentration</code>, <code>J_hw</code>,"
-                " <code>P256</code>, <code>--KeysSubset</code>).</p>"
-                "<p>When static predictors conflict on the deployment host,"
-                " <code>--TuneBestGraph</code> retains orthogonal predicate finalists"
-                " simultaneously and runs page-aligned <code>AB/BA</code> RawDog JIT"
-                " timing trials in place, promoting a challenger only if it improves"
-                " both paired round directions and lowers overall median time by"
-                " <code>&ge; 1.5%</code>.</p>"
+                "<p>PerfectHash treats best-graph discovery as a parallel empirical"
+                " search. Multi-threaded <code>--FindBestGraph</code> scores raw"
+                " <code>(v1, v2)</code> endpoints before <code>Assign()</code>, which"
+                " is"
+                " valid because the score is "
+                f"{tip('tree-color-invariance', 'invariant to tree-root assignment')}"
+                ", and skips more than <code>99.8%</code> of non-improving acyclic"
+                " draws. Objectives are matched to the access regime: <code>W256"
+                "</code>,"
+                " <code>ReadConcentration</code>, <code>J_hw</code>, <code>P256</code>"
+                " and <code>--KeysSubset</code>.</p><p>Adding a constant on Bank A and"
+                " subtracting it on Bank B preserves all edge sums and addresses."
+                " Across"
+                " six assignments per graph, <code>EndpointUsedLines</code>,"
+                " <code>W256</code>, <code>P256</code> and <code>J_hw</code> were"
+                " bit-identical. On 100 HologramWorld graphs at 0.20/5.50, the median"
+                " Rank ratio was 1.65x while paired lookup time shifted just"
+                " +0.006%.</p><p>Like empirical autotuners such as ATLAS and FFTW,"
+                " <code>--TuneBestGraph</code> times finalists on the deployment"
+                " machine. A challenger must beat the primary in both paired directions"
+                " and have a four-round median at least 1.5% lower.</p><p>On the GPU,"
+                " <code>--KeysSubset</code> lets Link64 pin the smallest requested"
+                " Bank-A vertex per component to zero. The opposite bank gets the"
+                " opposite shift. This changes the values, preserving the vertex"
+                " numbering. The fleet measured profiled probes separately from seed"
+                " search.</p>"
             ),
             "applies_html": (
                 '<p class="ph-applies-intro">Across 23 x86-64 and Arm64 processor'
@@ -3531,43 +3883,42 @@ def _build_novel() -> list[dict[str, Any]]:
                 ),
             },
             "impact": {
-                "contract_label": (
-                    "Parallel Multi-Predicate Graph Search Across 18-23 CPU Profiles"
-                ),
+                "contract_label": "Ordered, random and profiled probes",
                 "claimed_html": (
-                    "Prior MPHF builders stop on the first valid seed; single static"
-                    " heuristics invert across access regimes and CPU prefetchers."
+                    "The same 512 MiB graph improved Intel lookup time and lost on Zen"
+                    " 4 and"
+                    " Cortex-X925. CPU timing recovered up to 1.17x."
                 ),
                 "rerun_html": (
-                    "Pre-<code>Assign()</code> screening skips"
-                    " <strong>&gt;99.8%</strong> of losing assignments;"
-                    " <code>W256</code> wins <strong>1.18x</strong> on sorted streams"
-                    " and <code>P256</code> cuts Zen 4 L1 DTLB misses"
-                    " <strong>3.7x</strong>."
+                    "With 1% hot keys at 1M, throughput ratios for pinned versus"
+                    " baseline"
+                    " probes were 1.32x on B200, 1.29x on B300 and 1.21x on GB300."
                 ),
                 "perfecthash_html": (
-                    "<code>J_hw</code> wins on <strong>16 of 19</strong> skewed-traffic"
-                    " hosts, while <code>--TuneBestGraph</code> <code>AB/BA</code>"
-                    " timing captures up to <strong>1.17x</strong> at 512 MiB where"
-                    " static predictors invert."
+                    "At 10M keys the same comparison gave only 1.03x-1.04x. Recheck the"
+                    " target size and distribution before choosing a profile."
                 ),
             },
         },
         {
             "id": "gpu-scorer-and-tail-bounding",
             "category_id": "engineering",
-            "toc_label": "807 GB/s GPU Locality Scorer",
-            "badge": "Engineering 8 · GPU Bandwidth & Many-Core Scaling",
-            "area": "Coverage.cu, Threshold2Bitset & 64T Straggler Cutoffs",
+            "toc_label": "GPU Scoring, Die Locality & L2 Persistence",
+            "badge": "Engineering 8 · GPU Memory Topology & Bandwidth",
+            "area": "Coverage.cu, CuLocality & Persisting L2 Windows",
             "title": (
-                "807 GB/s On-GPU Spatial Scorer (Coverage.cu), Threshold2Bitset Leaf"
-                " Pruning, Single-CTA Tail Handoff & 64-Core Straggler Bounding"
+                "GPU Spatial Scoring, Dual-Die Locality Domains & L2"
+                " Pilot Persistence"
             ),
             "closest_prior_citations": [
                 {
                     "paper_id": "parpeel14",
                     "page": 1,
-                    "label": "Closest: Parallel Peeling Rounds (p. 1)",
+                    "label": "Parallel peeling (p. 1)",
+                },
+                {
+                    "exhibit_id": "perfecthash-gpu-and-rawdog-kernels",
+                    "label": "Code Exhibit · GPU kernels & RawDog VA ring",
                 },
             ],
             "source_links": [
@@ -3583,80 +3934,101 @@ def _build_novel() -> list[dict[str, Any]]:
                     "label": "src/PerfectHash/PilotMphf.cpp",
                     "url": f"{base_blob}/src/PerfectHash/PilotMphf.cpp",
                 },
+                {
+                    "label": "src/PerfectHashCuda/CuLocality.c",
+                    "url": f"{base_blob}/src/PerfectHashCuda/CuLocality.c",
+                },
             ],
             "problem_html": (
-                "<p>At multi-million-key scale, two GPU bottlenecks dominated graph"
-                " search and peeling: copying candidate GPU graphs over PCIe to score"
-                " locality choked on D2H bandwidth, and GPU peeling ran full-grid"
-                " <code>grid.sync()</code> barriers even when fewer than 256 tail"
-                " leaves remained.</p>"
-                "<p>Meanwhile, 64-thread CPU <code>CompactPilot</code> builds stalled"
-                " waiting for a single unlucky max-load binomial shard straggler.</p>"
+                "<p>Scoring candidate graphs for locality by copying them to the host"
+                " is"
+                " limited by PCIe device-to-host bandwidth. Scoring them on the device"
+                " removes the copy and exposes the next limit, which is where on the"
+                " device the work runs.</p><p>A large datacenter GPU is no longer one"
+                " uniform pool. NVIDIA B200 and GB200 are built from two dies, each"
+                " with"
+                " its own multiprocessors, its own share of the L2 cache and its own"
+                " memory. A default launch spreads threads and allocations across both,"
+                " so a solver's atomics and probes routinely cross the die boundary."
+                "</p>"
             ),
             "hurts_html": (
-                "<p>PCIe transfers, sparse 64-bit degree initialization, tail grid"
-                " barriers, and extreme-value CPU shard stragglers left 80% to 95% of"
-                " GPU memory bandwidth and CPU worker threads sitting idle at the end"
-                " of every build.</p>"
+                "<p>Splitting compute alone can leave atomics crossing the link between"
+                " dies. In one B200 two-seed test at 10M keys, splitting compute"
+                " without"
+                " matching memory placement raised time by 32%. Small tables have a"
+                " different cost. Staging the data can take longer than solving it.</p>"
             ),
             "solution_html": (
-                "<p>On GPU, we keep candidate graphs 100% device-resident while"
-                " <code>Coverage.cu</code> scores 62 cache-line,"
-                f" {tip('32b-sector', '32B GDDR sector')}, and page predicates at"
-                " <strong>807.3 GB/s</strong> (returning a 272-byte struct), and prune"
-                " ~95% of Round-0 leaves in 2 bits/vertex via"
-                " <code>Threshold2Bitset</code> before"
-                f" {tip('cooperative-grid', 'retiring all CTAs except Block 0')} for"
-                " the tail.</p>"
-                "<p>On CPU, dual eviction-chain cutoffs bound many-core"
-                " <code>CompactPilot</code> shard stragglers.</p>"
+                "<p><code>Coverage.cu</code> keeps candidate graphs on the device and"
+                " scores 62 cache-line, "
+                f"{tip('32b-sector', '32 B sector')}"
+                " and page predicates at <strong>807.3 GB/s</strong>, returning a"
+                " 272-byte result. <code>Threshold2Bitset</code> prunes about 95% of"
+                " first-round leaves in 2 bits per vertex, and the peeling tail "
+                f"{tip('cooperative-grid', 'retires all blocks except one')}"
+                " once fewer than 256 leaves remain.</p><p>On a suitable coherent host"
+                " link <code>CuLocality</code> can use host pages directly through"
+                " 16,384 keys. On supported dual-die devices, "
+                f"{tip('green-context-vmm', 'green contexts and VMM')}"
+                " pair compute resources and memory in one locality domain. The tested"
+                " placement used 2 MiB granules. The driver supplies the granularity."
+                " If"
+                " placement fails the worker can use the ordinary stream.</p><p>For"
+                " CompactPilot, <code>persist_keys</code> combines a "
+                f"{tip('l2-persist-window', 'persisting L2 window')}"
+                " over the pilots with streaming loads of the probe keys. Device limits"
+                " constrain the request. On multi-domain GPUs the full-device helper"
+                " also caps it at half of L2. The comparisons change both policies"
+                " together.</p>"
             ),
             "code_sample": {
-                "title": "Single-CTA cooperative tail handoff inside CUDA peeling loop",
-                "lang_badge": "CUDA C++17 · Graph.cu",
+                "title": "B200 · 10M keys, two-seed solve",
+                "lang_badge": "Fleet timings · ms",
                 "code": (
-                    "// Once active leaf frontier shrinks below 256, retire Blocks"
-                    " 1..G-1 and finish on SM 0:\nif (RemainingFrontier <= 256u) {\n   "
-                    " if (blockIdx.x != 0) return;\n   "
-                    " PeelResidualTailSingleCtaShared(SharedQueue, RemainingFrontier);"
-                    " // __syncthreads() only\n}"
+                    "Two streams                   1.2393\n"
+                    "Split by SM count             1.6804\n"
+                    "Domain split with placed VMM  1.4789"
                 ),
             },
             "impact": {
-                "contract_label": (
-                    "GPU Locality Search & 64-Thread Billion-Key CPU Scaling"
-                ),
+                "contract_label": "CompactPilot · 100M member probes",
                 "claimed_html": (
-                    "Host D2H graph scoring chokes on PCIe; unguarded 64-thread shard"
-                    " tails stall on binomial max-load outliers."
+                    "RTX 5080, 64-bit keys. Half and full L2 requests both clamped to"
+                    " 29,325,568 pilot bytes. The 32-bit runs fell to 0.66x baseline"
+                    " throughput."
                 ),
                 "rerun_html": (
-                    "<code>Coverage.cu</code> reaches <strong>84.2% of RTX 5080 peak"
-                    " GDDR7 bandwidth (85x-147x faster)</strong>, speeding up ordered"
-                    " GPU probes <strong>1.20x</strong> (<code>48.0 Gkeys/s</code>)."
+                    "With 64-bit keys, the combined policy gave <strong>1.22x-1.27x"
+                    "</strong>"
+                    " on RTX 5080. The separate H100 fleet run reached"
+                    " <strong>1.35x</strong> (16.63 to 22.51 Gprobes/s)."
                 ),
                 "perfecthash_html": (
-                    "CPU straggler cutoffs slash 64-thread 50M tail build time"
-                    " <strong>23.3x</strong>, solving <strong>1 billion keys in 5.38"
-                    " s</strong>."
+                    "The runs cannot isolate the window's effect. Separately, a"
+                    " 64-worker"
+                    " CPU cutoff shortened the 50M build tail 23.3x and built 1 billion"
+                    " keys"
+                    " in 5.38 s."
                 ),
             },
         },
         {
             "id": "rtl-xdp-mmap-targets",
             "category_id": "engineering",
-            "toc_label": "II=1 FPGA RTL, XDP & Mmap",
-            "badge": "Engineering 9 · Silicon, Kernel & Zero-Build Targets",
-            "area": "SystemVerilog II=1, Linux eBPF/XDP & Mmap Sidecars",
-            "title": (
-                "Cross-Target Synthesis: II = 1 Dual-Bank SystemVerilog RTL,"
-                " Verifier-Safe Linux XDP & Zero-Build Mmap Sidecars"
-            ),
+            "toc_label": "RTL, XDP, Mmap & .pdata Unwind",
+            "badge": "Engineering 9 · Silicon, Kernel, Zero-Build & Unwind Targets",
+            "area": "Static deployment and .pdata",
+            "title": "FPGA, XDP, memory-mapped tables and Windows unwind indexes",
             "closest_prior_citations": [
                 {
-                    "paper_id": "othello17",
+                    "paper_id": "othello",
                     "page": 2,
-                    "label": "Closest: Software SDN Othello 2017 (p. 2)",
+                    "label": "Othello forwarding (p. 2)",
+                },
+                {
+                    "exhibit_id": "perfecthash-unwind-and-live-hooks",
+                    "label": "Code Exhibit · Unwind and live hooks",
                 },
             ],
             "source_links": [
@@ -3665,71 +4037,92 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/docs/systemverilog-synthesis.md",
                 },
                 {
-                    "label": "docs/guide/examples-net-hft.qmd",
-                    "url": f"{base_blob}/docs/guide/examples-net-hft.qmd",
+                    "label": "docs/guide/examples/net-hft/index.qmd",
+                    "url": f"{base_blob}/docs/guide/examples/net-hft/index.qmd",
                 },
                 {
-                    "label": "docs/guide/examples-hpc-systems.qmd",
-                    "url": f"{base_blob}/docs/guide/examples-hpc-systems.qmd",
+                    "label": "docs/guide/examples/hpc-systems/index.qmd",
+                    "url": f"{base_blob}/docs/guide/examples/hpc-systems/index.qmd",
+                },
+                {
+                    "label": "examples/windows-unreal-dll-study/RESULTS.md",
+                    "url": (
+                        f"{base_blob}/examples/windows-unreal-dll-study/"
+                        "RESULTS.md#containing-unwind-ranges"
+                    ),
+                },
+                {
+                    "label": "src/PhTelemetry/WinHookPdata.c",
+                    "url": f"{base_blob}/src/PhTelemetry/WinHookPdata.c",
                 },
             ],
             "problem_html": (
-                "<p>Existing MPHF libraries stop at user-space C/C++/Rust structs. They"
-                " cannot be synthesized directly into stall-free FPGA hardware"
-                " pipelines, are rejected by the Linux kernel eBPF/XDP verifier"
-                " whenever collision loops appear, and lose to dynamic hash maps on"
-                " single-pass (<code>K = 1</code>) CLI or analytics startups if built"
-                " at process launch.</p>"
+                "<p>A fixed key set can justify a build before deployment. Windows"
+                " <code>.pdata</code> illustrates the limit. A known return address is"
+                " an exact key, while an interior program counter (PC) can fall"
+                " anywhere"
+                " in a function or in padding.</p>"
             ),
             "hurts_html": (
-                "<p>Hardware packet engines stall on single-bank RAM port arbitration,"
-                " XDP packet filters drop back to slower user-space sockets or large"
-                " tries, and Parquet/ELF loaders repeatedly rebuild identical static"
-                " dictionaries across processes.</p>"
+                "<p><code>RtlLookupFunctionEntry</code> also handles changing modules."
+                " The 600-DLL benchmark compared its null-history path with prebuilt"
+                " indexes. As with ELF unwind directories, the caller must keep those"
+                " indexes current.</p>"
             ),
             "solution_html": (
-                "<p>PerfectHash lowers solved bipartite tables directly into"
-                f" {tip('ii1-bram', 'II = 1 SystemVerilog RTL')} (mapping Bank 1 and"
-                " Bank 2 onto separate dual-port FPGA Block RAMs or 1-cycle"
-                " combinatorial <code>LUT6</code> logic with wired shifts/XORs) and"
-                " 615-instruction loop-free"
-                f" {tip('xdp-verifier', 'Linux 6.17 eBPF/XDP programs')} with live RCU"
-                " map hot-swap.</p>"
-                "<p>For storage and dynamic linking, it emits pointer-free"
-                f" {tip('mmap-sidecar', 'zero-build mmap sidecars')} for Parquet"
-                " footers and ELF <code>.ph.hash</code> symbol sections, reducing"
-                " runtime build cost to zero so <code>K* = 1</code>.</p>"
+                "<p>Like Othello forwarding tables, solved maps can move work off the"
+                " query path. Targets include "
+                f"{tip('ii1-bram', 'dual-bank FPGA RTL')}"
+                " at one lookup per clock, loop-free "
+                f"{tip('xdp-verifier', 'XDP')}"
+                " with live map replacement, and "
+                f"{tip('mmap-sidecar', 'memory-mapped sidecars')}"
+                " for Parquet and ELF.</p><p>Index known returns directly. For"
+                " arbitrary"
+                " PCs, look up a 256 B block and check ranges with SIMD. Trying the"
+                " return table first raised synthetic Linux batch time from 10.57 to"
+                " 24.11 ns/query with 10% padding misses. The Windows scalar penalty"
+                " was"
+                ' +9.97 ns.</p><p>The <a href="../blog/live-hooking-falcon-bms/">live'
+                " deployment with over 42,000 hooks</a> passes the ordinal directly"
+                " from"
+                " each detour.</p>"
             ),
             "code_sample": {
                 "title": "Synthesized II = 1 dual-BRAM SystemVerilog lookup stage",
                 "lang_badge": "SystemVerilog-2012 · II = 1 FPGA Pipeline",
                 "code": (
-                    "always_ff @(posedge clk) begin\n    // Stage 1: constant-seed"
-                    " cross-ring mix + FastRange high-multiply\n    v1_q <="
-                    " fastrange32(((key_in ^ (key_in >> SHIFT1)) * SEED1), M1);\n   "
-                    " v2_q <= fastrange32(((key_in ^ (key_in >> SHIFT2)) * SEED2),"
-                    " M2);\n    // Stage 2: independent Bank1/Bank2 BRAM reads (0 port"
-                    " conflicts, 1 key/clock)\n    id_out <= bram_bank1[v1_q] +"
-                    " bram_bank2[v2_q];\nend"
+                    "always_ff @(posedge clk) begin\n"
+                    "    // Stage 1: constant-seed cross-ring mix + FastRange"
+                    " high-multiply\n"
+                    "    v1_q <= fastrange32(((key_in ^ (key_in >> SHIFT1)) * SEED1),"
+                    " M1);\n"
+                    "    v2_q <= fastrange32(((key_in ^ (key_in >> SHIFT2)) * SEED2),"
+                    " M2);\n"
+                    "    // Stage 2: independent Bank1/Bank2 BRAM reads (0 port"
+                    " conflicts, 1 key/clock)\n"
+                    "    id_out <= bram_bank1[v1_q] + bram_bank2[v2_q];\n"
+                    "end"
                 ),
             },
             "impact": {
                 "contract_label": (
-                    "Hardware RTL, Kernel XDP & Single-Pass Mmap Deployments"
+                    "Windows · four systems versus" " RtlLookupFunctionEntry"
                 ),
                 "claimed_html": (
-                    "Single-bank RAM tables stall hardware pipelines; runtime builds"
-                    " fail <code>K = 1</code> single-pass break-even."
+                    "600 DLLs, known returns<br>Scalar <strong>7.9x-25.4x</strong>"
+                    "<br>Batch"
+                    " <strong>26.3x-81.2x</strong>"
                 ),
                 "rerun_html": (
-                    "Dual-bank RTL achieves guaranteed <strong>II = 1 (one lookup every"
-                    " clock cycle)</strong>; 5M <code>/128</code> IPv6 XDP wins"
-                    " <strong>1.42x</strong> in <strong>2.06x less RAM</strong>."
+                    "Interior PCs, 256 B blocks<br>Scalar"
+                    " <strong>3.2x-8.8x</strong><br>Batch <strong>8.1x-20.4x</strong>"
                 ),
                 "perfecthash_html": (
-                    "Zero-build <code>mmap</code> Parquet sidecars win <strong>4.02x"
-                    " even at K = 1</strong>; ELF <code>.ph.hash</code> speeds up"
-                    " late-scope <code>dlsym</code> <strong>1.36x</strong>."
+                    "2,048 dynamic 64 KiB JIT slabs at 32"
+                    " threads<br><strong>18.5x-58.7x</strong> aggregate throughput"
+                    " across"
+                    " scalar and batch paths."
                 ),
             },
         },
@@ -3927,8 +4320,8 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 },
                 {
                     "paper_id": "ptrhash25",
-                    "page": 8,
-                    "label": "PtrHash (p. 8 · Streaming Prefetch)",
+                    "page": 18,
+                    "label": "PtrHash (p. 18 · Streaming Prefetch)",
                 },
             ],
             "links": [
@@ -3939,30 +4332,39 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 },
             ],
             "body_html": (
-                "<p>Here <code>0 .. N-1</code> is the <strong>output array index"
-                " returned by the hash</strong>, not the input keys (contiguous input"
-                " integers <code>0 .. N-1</code> would just index"
-                " <code>Array[Key]</code> directly without hashing). Instead, your"
-                " inputs are <code>N</code> <strong>sparse, scattered keys</strong>"
-                " (64-bit asset GUIDs, pointers, URLs, or k-mers), and nobody outside"
-                " your lookup table cares <em>which</em> slot <code>0 .. N-1</code>"
-                " each key owns because you permute your payload array once at build"
-                " time (<code>DenseAssets[MphfSlot(Guid)] = Asset</code>) to match"
-                " whatever collision-free permutation the solver found.</p><p>When"
-                " <code>34-67 bits/key</code> fits in cache, <code>Chm01</code>"
-                " (<code>0.42-0.99 ns/key</code>) already runs <strong>1.5x-2.6x"
-                " faster</strong> than <code>PtrHash</code> while returning exact"
-                " caller IDs. Within the sub-3-bit <strong>~2.4-2.7 bits/key"
-                " tier</strong>, <code>PerfectHash CompactPilot</code> wins 100K"
-                " pipelined batch throughput on AMD Zen 4 (<code>1.563 vs 2.540"
-                " ns/key</code>) and spans C, 40 KiB WASM, 3-stage checked"
-                " <code>D32</code>, and 948 Mkeys/s GPU builds, whereas <strong>Rust"
-                " <code>PtrHash</code> wins CPU-only unchecked slot lookups on Intel"
-                " Xeon, Arm Cortex-X925, and serial dependent chains across all three"
-                " CPUs</strong> by pairing 1-round hardware AES (<code>GxHash</code>:"
-                " x86 <code>AESENC</code> / Arm <code>AESE + AESMC</code>, <code>5.4"
-                " cycles/key</code> on X925) with tableless pilot mixing and"
-                " cacheline-local Elias-Fano overflow slots.</p>"
+                "<p>Here <code>0 .. N-1</code> is the <strong>output index returned by"
+                " the hash</strong>, not the input keys. The inputs are <code>N</code>"
+                " sparse, scattered keys such as 64-bit asset GUIDs, pointers, URLs or"
+                " k-mers. Nobody outside the table cares which slot a key owns, because"
+                " the payload array is permuted once at build time"
+                " (<code>DenseAssets[MphfSlot(Guid)] = Asset</code>) to match whatever"
+                " collision-free assignment the solver found.</p><p>When <code>34 to 67"
+                " bits/key</code> fits in cache, <code>Chm01</code> at <code>0.42 to"
+                " 0.99 ns/key</code> is <strong>1.5x to 2.6x faster</strong> than"
+                " <code>PtrHash</code> and returns exact caller IDs. In the sub-3-bit"
+                " tier, <code>CompactPilot</code> wins 100K pipelined batches on AMD"
+                " Zen"
+                " 4 (<code>1.563</code> against <code>2.540 ns/key</code>) in the"
+                " original CPU panel.</p><p><strong>Rust <code>PtrHash DefaultFast"
+                "</code> still"
+                " wins CPU-only unchecked slot lookups for 32- and 64-bit keys on Intel"
+                " Xeon and Arm Cortex-X925</strong>, and it led all twelve 1M-key"
+                " serial"
+                " dependent chains in our December 2026 runs. PtrHash supports"
+                " hardware AES hashing with GxHash, tableless pilot mixing and"
+                " cache-line-local Elias-Fano overflow"
+                " slots. The fleet runs in the explorer used FxHash.</p>"
+                "<p>On 1M 128-bit keys under Linux on Zen 4, a serial PtrHash"
+                " probe took about 40 instructions against 86 for the by-value"
+                " <code>PhOnlineJitIndex128</code> path. The opt-in <code>PILOT_AES"
+                "</code> path narrows that gap"
+                " where keys are wide. On 128-bit keys it won 22 of 48 unchecked slot"
+                " cases, 28 of 48 exact-hit cases and 30 of 48 mixed cases against"
+                " <code>PtrHash DefaultFast</code>, and it solved aligned 128-bit"
+                " addresses on the first attempt where sixteen <code>PtrHash</code>"
+                " builds timed out in our harness. For 64-bit slots on Zen 4, stock"
+                " <code>SplitMix64</code> remains the faster PerfectHash"
+                " configuration.</p>"
             ),
             "code_sample": {
                 "title": (
@@ -3997,23 +4399,29 @@ def _build_boundaries() -> list[dict[str, Any]]:
             },
             "perf": {
                 "contract_label": (
-                    "100K Sparse u32 Keys -> Solver-Chosen Slot (0..N-1) · 1 Core"
+                    "CPU slot lookup · 100K sparse 32-bit batches and 1M"
+                    " dependency chains"
                 ),
-                "claimed_html": (
-                    "<strong>Constraint:</strong> Sub-3-bit Rust CPU-only"
-                    " <code>Key -&gt; [0, N)</code> MPHF (payload permuted at build;"
-                    " no GPU/WASM/C ABI needed)."
-                ),
+                "claimed_html": "<strong>Constraint:</strong> Sub-3-bit Rust CPU-only"
+                " <code>Key -&gt; [0, N)</code> MPHF (payload permuted at build;"
+                " no GPU/WASM/C ABI needed).",
                 "rerun_html": (
-                    "<code>PtrHash</code> leads Intel Xeon (<code>1.90 vs 2.19"
-                    " ns</code>), Arm X925 (<code>1.40 vs 2.57 ns</code>), 1T build"
-                    " (<code>15.7-22.8 Mk/s</code>), and all 3 serial chains."
+                    "<code>PtrHash</code> leads Intel Xeon (<code>1.90 vs 2.19 ns"
+                    "</code>),"
+                    " Arm X925 (<code>1.40 vs 2.57 ns</code>), 1T build ("
+                    "<code>15.7-22.8"
+                    " Mk/s</code>), and all 12 serial 1M-key chains."
                 ),
                 "perfecthash_html": (
                     "<strong>Recommendation:</strong> Use <code>PtrHash</code> in Rust"
-                    " for sub-3-bit CPU-only slot maps; use <code>Chm01</code>"
-                    " (<code>0.87-0.99 ns</code>) when <code>34-67 bpk</code> fits"
-                    " cache or caller IDs are fixed."
+                    " for"
+                    " sub-3-bit CPU-only slot maps on 32- and 64-bit keys; consider"
+                    " <code>CompactPilot</code> with <code>PILOT_AES</code> for 128-bit"
+                    " keys"
+                    " and aligned addresses; use <code>Chm01</code> (<code>0.87-0.99"
+                    " ns</code>) when <code>34-67 bpk</code> fits cache or caller IDs"
+                    " are"
+                    " fixed."
                 ),
             },
         },
@@ -4106,10 +4514,10 @@ def _build_boundaries() -> list[dict[str, Any]]:
         },
         {
             "id": "half-ram-static-functions",
-            "toc_label": "Half-RAM Functions & Rank",
+            "toc_label": "Below 40 bits/key & sorted rank",
             "boundary_tag": (
-                "Boundary 5 · Half-RAM Caller-ID Tables (>65K Keys) & Monotone Sorted"
-                " Rank"
+                "Boundary 5 · Caller-ID Tables Below 40 bits/key (>65K Keys) & Monotone"
+                " Sorted Rank"
             ),
             "winner_label": (
                 "SOTA Winners: sux-rs VFunc / PHunc (~34-35 bpk) & LeMonHash (Monotone"
@@ -4127,8 +4535,8 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 },
                 {
                     "paper_id": "mmph14",
-                    "page": 2,
-                    "label": "Monotone MPHF 2009/2014 (p. 2)",
+                    "page": 3,
+                    "label": "Monotone MPHF 2009 (p. 3)",
                 },
                 {
                     "paper_id": "lemonhash23",
@@ -4150,37 +4558,48 @@ def _build_boundaries() -> list[dict[str, Any]]:
             ],
             "body_html": (
                 "<p>Up to <code>65,536</code> keys, bipartite FastRange"
-                " <code>Chm01</code> stores 16-bit vertex weights (<code>~33.6"
-                " bits/key</code>). Past <code>65,536</code> keys, <code>Chm01</code>"
-                " widens each of its <code>~2.10N</code> vertices to"
-                " <code>uint32_t</code>, jumping to <strong>67.2 bits/key</strong>"
-                " (2.10 &times; 32 bits). By contrast, 3-hypergraph retrieval"
-                " (<code>VFunc</code>, <code>~1.10N</code> vertices) and MPHF + value"
-                " arrays (<code>PHunc</code> or <code>PtrHash + Perm[]</code>) stay"
-                " near <strong>34.1 to 35.4 bits/key</strong> (~half the"
-                " RAM).</p><p>Similarly, if your keys are already sorted on disk and"
-                " you want <code>rank(k)</code> without storing an explicit <code>32"
-                " bits/key</code> permutation at all, monotone minimal perfect hashes"
-                " like <code>LeMonHash</code> exploit piecewise-linear key correlations"
-                " in just ~2.5 to 4 bits/key total (at ~60-175 ns query latency).</p>"
+                " <code>Chm01</code> stores 16-bit vertex weights at about <code>33.6"
+                " bits/key</code>. Past that it widens each of its <code>2.10N</code>"
+                " vertices to 32 bits and jumps to <strong>67.2 bits/key</strong>."
+                " <code>TwoEq64</code> now bridges part of that gap inside PerfectHash:"
+                " <code>44.8 bits/key</code> by default and <strong>40.0"
+                " bits/key</strong> at <code>1.25</code> cells per key, still with two"
+                " parallel 64-bit loads.</p><p>Below <code>40.0 bits/key</code>"
+                " external"
+                " structures still win. Three-hypergraph retrieval in <code>sux-rs"
+                " VFunc</code> (<code>35.39 bpk</code>, about <code>1.10N</code>"
+                " vertices) and MPHF-plus-value arrays such as <code>PHunc</code>"
+                " (<code>34.07 bpk</code>) or <code>PtrHash + Perm[]</code> use 12% to"
+                " 15% less memory than <code>TwoEq64</code> at 1.25 cells/key, at the"
+                " cost of a third load or a dependent second hop.</p><p>If keys are"
+                " already sorted on disk and the goal is <code>rank(k)</code> with no"
+                " stored permutation, monotone minimal perfect hashes such as"
+                " <code>LeMonHash</code> exploit key correlations and need about 2.5 to"
+                " 4 bits/key in total, at roughly 60 to 175 ns per query. PerfectHash"
+                " has nothing in that range.</p>"
             ),
             "perf": {
                 "contract_label": "100K-50M Caller-Chosen 32-Bit Values & Sorted Rank",
                 "claimed_html": (
                     "<strong>Constraint:</strong> &gt;65K keys with 32-bit values under"
-                    " a tight L2/L3 byte budget, or sorted rank in &lt;5 bpk."
+                    " a"
+                    " byte budget below 40 bits/key, or sorted rank in &lt;5 bpk."
                 ),
                 "rerun_html": (
                     "<code>sux-rs PHunc</code> (<code>34.07 bpk</code>) and"
-                    " <code>VFunc</code> (<code>35.39 bpk</code>) cut"
-                    " <code>Chm01</code>'s <code>67.21 bpk</code> memory footprint"
-                    " nearly in half."
+                    " <code>VFunc</code> (<code>35.39 bpk</code>) sit below"
+                    " <code>TwoEq64</code> at 1.25 cells per key (<code>40.0 bpk"
+                    "</code>) and"
+                    " well below <code>Chm01</code> (<code>67.21 bpk</code>)."
                 ),
                 "perfecthash_html": (
-                    "<strong>Recommendation:</strong> Use <code>VFunc</code> /"
-                    " <code>PHunc</code> / <code>CompactPilot + Perm[]</code> when"
-                    " halving RAM keeps the table in L3; use <code>LeMonHash</code> for"
-                    " compact sorted rank."
+                    "<strong>Recommendation:</strong> Use <code>TwoEq64</code> when 40"
+                    " to 45"
+                    " bpk fits the budget and two loads matter; use <code>VFunc</code>"
+                    " /"
+                    " <code>PHunc</code> / <code>CompactPilot + Perm[]</code> below 40"
+                    " bpk;"
+                    " use <code>LeMonHash</code> for compact sorted rank."
                 ),
             },
         },
@@ -4221,36 +4640,44 @@ def _build_boundaries() -> list[dict[str, Any]]:
                 },
             ],
             "body_html": (
-                "<p>Engineers occasionally reach for a perfect hash table when all they"
-                " actually do with the result is check whether a key exists before"
-                " probing an expensive SSTable, disk page, or remote RPC. Storing an"
-                " MPHF plus full 32- or 64-bit keys costs <code>35 to 100"
-                " bits/key</code>, and even an unchecked 2-graph + 1-byte tag costs"
-                " <code>~42 to 75 bits/key</code>.</p><p>If a tiny ~0.38%"
-                " false-positive rate is acceptable and you do <em>not</em> use the"
-                " returned <code>0 .. N-1</code> slot index to address an array,"
-                " <strong><code>Binary Fuse8</code></strong> (<code>9.51 bpk</code>,"
-                " <code>1.61 to 2.47 ns/key</code>, <code>45 to 73 Mkeys/s</code> 1T"
-                " build) or RocksDB's <strong><code>Ribbon</code></strong> filter"
-                " (~7.7-8.6 bpk) is dramatically smaller and faster to construct.</p>"
+                "<p>Engineers sometimes reach for a perfect hash when all they do with"
+                " the result is check whether a key exists before an expensive SSTable"
+                " read, disk page or RPC. An MPHF plus full 32- or 64-bit keys costs"
+                " <code>35 to 100 bits/key</code>. An unchecked two-graph with a 1-byte"
+                " tag costs about <code>42 to 75 bits/key</code>.</p><p>The smallest"
+                " PerfectHash configuration for this job is <code>CompactPilot</code>"
+                " with an 8-bit fingerprint per slot, about <code>10.67 bits/key</code>"
+                " at a false-positive rate near 1/256. It also returns a slot index. If"
+                " the index is not needed, <strong><code>Binary Fuse8</code></strong>"
+                " at"
+                " <code>9.51 bits/key</code> (<code>1.61 to 2.47 ns/key</code>, "
+                "<code>45"
+                " to 73 Mkeys/s</code> single-thread build) and RocksDB's"
+                " <strong><code>Ribbon</code></strong> at about <code>7.7"
+                " bits/key</code> are smaller, and Binary Fuse8 is faster to build.</p>"
             ),
             "perf": {
                 "contract_label": (
-                    "100K u32 Boolean Membership Pre-Filter (~0.38% False Positives)"
+                    "100K u32 Boolean Membership Pre-Filter (~0.38%" " False Positives)"
                 ),
-                "claimed_html": (
-                    "<strong>Constraint:</strong> Pure <code>bool"
-                    " probably_contains(key)</code> check without payload indexing."
-                ),
+                "claimed_html": "<strong>Constraint:</strong> Pure <code>bool"
+                " probably_contains(key)</code> check without payload indexing.",
                 "rerun_html": (
-                    "<code>Binary Fuse8</code> is <strong>7.9x smaller</strong>"
-                    " (<code>9.51 vs 75.21 bpk</code>), <strong>26%-31% faster</strong>"
-                    " to query, and <strong>5x-6.5x faster</strong> to build."
+                    "<code>Binary Fuse8</code> (<code>9.51 bpk</code>) is 11% smaller"
+                    " than"
+                    " <code>CompactPilot</code> with an 8-bit fingerprint (about "
+                    "<code>10.67"
+                    " bpk</code>) and <strong>7.9x smaller</strong> than <code>Chm01 +"
+                    " Tag8</code> (<code>75.21 bpk</code>); <code>Ribbon</code> (about"
+                    " <code>7.7 bpk</code>) is 28% smaller than the fingerprint"
+                    " configuration."
                 ),
                 "perfecthash_html": (
                     "<strong>Recommendation:</strong> Use <code>Binary Fuse8</code>"
-                    " (speed) or <code>Ribbon</code> (minimum RAM); reserve PerfectHash"
-                    " <code>Tag8</code> for cases that also need an ID on hits."
+                    " (speed)"
+                    " or <code>Ribbon</code> (minimum RAM) for pure membership; use"
+                    " <code>CompactPilot</code> with an 8-bit fingerprint or"
+                    " <code>Tag8</code> when a hit must also return a slot or ID."
                 ),
             },
         },
@@ -4702,7 +5129,9 @@ def sync_research_catalog_files() -> tuple[Path, Path]:
 def render_research_markdown_for_llms(base_url: str) -> str:
     """Render a clean Markdown summary of all 4 Research sections for llms-full.txt."""
     catalog = build_catalog()
-    block_end_re = re.compile(r"</(?:p|li|div|ul|h[1-6])>", re.IGNORECASE)
+    block_end_re = re.compile(
+        r"</(?:p|li|div|ul|h[1-6]|td|th)>|<br\s*/?>", re.IGNORECASE
+    )
     tag_re = re.compile(r"<[^>]+>")
     ws_re = re.compile(r"[ \t]+")
 
@@ -4732,6 +5161,21 @@ def render_research_markdown_for_llms(base_url: str) -> str:
         )
         if cinfo.get("doi"):
             lines.append(f"DOI: {cinfo['doi']}")
+        for work in cinfo.get("works", []):
+            scope = work.get("count_scope")
+            edition = ""
+            if scope == "reprint":
+                edition = f" ({work['openalex_year']} reprint)"
+            elif scope == "merged_journal_record":
+                edition = f" ({work['openalex_year']} merged journal record)"
+            count = work.get("cited_by_count")
+            if count is not None:
+                label = f"{count} OpenAlex citations"
+            elif work["kind"] == "codebase":
+                label = "Codebase"
+            else:
+                label = "No verified count"
+            lines.append(f"- {work['title']}{edition} · {label}")
         lines.append(strip_html(it["summary_html"]))
         if it.get("repos"):
             repos_s = ", ".join(f"[{r['label']}]({r['url']})" for r in it["repos"])
@@ -4810,9 +5254,8 @@ def render_research_markdown_for_llms(base_url: str) -> str:
             )
         lines.append("")
 
-    lines.extend(
-        ["## Section 3: Novel Contributions in PerfectHash (No Known Prior Art)", ""]
-    )
+    lines.extend(["## Section 3: Novel Contributions in PerfectHash", ""])
+    lines.extend([strip_html(catalog["section_headers"]["novel"]["subtitle_html"]), ""])
     cat_by_id = {c["id"]: c for c in catalog["novel_categories"]}
     current_cat = None
     for nov in catalog["novel"]:
@@ -4858,7 +5301,9 @@ def render_research_markdown_for_llms(base_url: str) -> str:
 def build_research_search_entries() -> list[dict[str, Any]]:
     """Build Quarto search.json index records covering all 4 /research/ sections."""
     catalog = build_catalog()
-    block_end_re = re.compile(r"</(?:p|li|div|ul|h[1-6])>", re.IGNORECASE)
+    block_end_re = re.compile(
+        r"</(?:p|li|div|ul|h[1-6]|td|th)>|<br\s*/?>", re.IGNORECASE
+    )
     tag_re = re.compile(r"<[^>]+>")
     ws_re = re.compile(r"[ \t]+")
 

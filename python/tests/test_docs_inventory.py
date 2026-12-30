@@ -846,6 +846,11 @@ require("./ph-benchmarks.js");
 const data = global.PERFECTHASH_BENCHMARKS_DATA;
 const cards = data.hardware_catalog;
 const fleet = data.gpu.fleet;
+for (const tab of ["usecases", "use-cases"]) {
+  window.location.hash = "#tab=" + tab;
+  mount();
+  assert.match(root.innerHTML, /RtlLookupFunctionEntry/);
+}
 for (const tab of ["solving", "gpu", "sota", "sota&cat=gpu_50m_and_probe"]) {
   window.location.hash = "#tab=" + tab;
   mount();
@@ -930,6 +935,12 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
     } <= set(hw_cat)
     assert any(h["kind"] == "cpu" and h.get("release_year") for h in hw_cat.values())
     assert any(h["kind"] == "gpu" and h.get("msrp_usd") for h in hw_cat.values())
+    cases = {u["id"]: u for u in data["use_cases"]}
+    assert len(cases) == len(data["use_cases"]) == data["meta"]["usecase_count"] == 15
+    assert (
+        cases["windows-unwind-and-unreal-dlls"]["competitor"]
+        == "RtlLookupFunctionEntry"
+    )
     verdicts = {u["verdict"] for u in data["use_cases"]}
     assert verdicts == {"perfecthash-wins", "crossover", "competitor-wins"}
 
