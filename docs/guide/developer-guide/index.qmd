@@ -295,5 +295,3 @@ Update the guide in the same change as the code.
 - Keep the [CLI flags guide](../api/cli-flags/index.qmd) in sync with the usage messages in `PerfectHashErrors.mc`. The `perfecthash.cli.usage` test runs `PerfectHashCreate` without arguments. It checks the exit code and compares the embedded help, when available, with the message catalog.
 - A diagram in this guide names real functions. A rename needs a matching update in `python/perfecthash/docs/diagrams.py` followed by `uv run ph docs sync`.
 - Run `ph docs check` after rendering. It verifies links, anchors and tooltip keys.
-
-The eleven older notes under `docs/*.md` now point here. Their content lives in these chapters.

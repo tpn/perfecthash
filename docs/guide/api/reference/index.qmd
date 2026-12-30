@@ -175,19 +175,19 @@ Link to any code by symbol or by lowercase hexadecimal value: [`/api/errors/#PH_
 
 : Public headers. The [API Reference](../index.qmd) documents each interface. {#tbl-reference-headers}
 
-## Engineering notes in `docs/` {#deep-dive-engineering-notes-in-docs}
+## Developer Guide deep dives {#deep-dive-engineering-notes-in-docs}
 
-Start with the [architecture overview](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md) to locate a component, then follow the [Developer Guide](../../developer-guide/index.qmd) through its implementation. The following notes cover solver design and benchmarks.
+Start with the [Developer Guide architecture overview](../../developer-guide/index.qmd) to locate a component and trace an end-to-end table build. The following chapters cover solver design and benchmarks.
 
-- [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md): asymmetric FastRange sizing under the ratio product and DTLB reach constraints, the 33 cache line skew, and cold-leg-first benchmarks.
-- [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs` and `--CuAttemptShard=R,W` semantics.
-- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): deterministic `--FindBestGraph` GPU sector and device endpoint-locality experiments on `Chm01` and `Chm02`.
-- [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): fixed-attempt throughput benchmarking methodology.
-- [`docs/cuda-decompression.md`](https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md): compressed GPU table container checkpoints and verified device block decompression.
+- [FastRange bank sizing](../../developer-guide/solvers-and-locality/index.qmd#sec-solvers-fastrange): asymmetric FastRange sizing under the ratio product and DTLB reach constraints, the `+33` cache-line skew, and cold-leg-first benchmarks.
+- [Chm02 CUDA architecture](../../developer-guide/cuda-internals/index.qmd#sec-cuda-chm02): device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs` and `--CuAttemptShard=R,W` semantics.
+- [GPU locality search](../../developer-guide/cuda-internals/index.qmd#sec-cuda-locality): deterministic `--FindBestGraph` GPU sector and device endpoint-locality experiments on `Chm01` and `Chm02`.
+- [Fixed-size CUDA benchmarks](../../developer-guide/cuda-internals/index.qmd#sec-cuda-benchmark): fixed-attempt throughput benchmarking methodology.
+- [Compressed GPU sections](../../developer-guide/cuda-internals/index.qmd#sec-cuda-decompression): compressed GPU table container checkpoints and verified device block decompression.
 
-For generated tables, bindings and distribution, see these notes.
+For generated tables, bindings and distribution, see these chapters.
 
-- [`docs/phdict.md`](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md): the persistent memory-mapped integer dictionary format and its C and C++ usage.
-- [`docs/systemverilog-synthesis.md`](https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md): synthesizable SystemVerilog tables for `Chm01`, asymmetric banks, LUT6, reloadable block RAM and CompactPilot.
-- [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): design notes on the `ph` CLI and the `perfecthash` Python package.
-- [`docs/packaging.md`](https://github.com/tpn/perfecthash/blob/main/docs/packaging.md) and [`docs/release-process.md`](https://github.com/tpn/perfecthash/blob/main/docs/release-process.md): multi-output Conda recipes, PyPI wheel bundling and tag-driven release automation.
+- [`PhDict` images](../../developer-guide/codegen-and-rawdog/index.qmd#sec-codegen-phdict): the persistent memory-mapped integer dictionary format and its C and C++ usage.
+- [SystemVerilog targets](../../developer-guide/codegen-and-rawdog/index.qmd#sec-codegen-sv): synthesizable SystemVerilog tables for `Chm01`, asymmetric banks, LUT6, reloadable block RAM and CompactPilot.
+- [Python CLI and bindings](../../developer-guide/testing-and-release/index.qmd#sec-testing-python): native discovery order and how `ph` translates options to the native CLI.
+- [Packaging](../../developer-guide/testing-and-release/index.qmd#sec-testing-packaging) and [cutting a release](../../developer-guide/testing-and-release/index.qmd#sec-testing-release): multi-output Conda recipes, wheel bundling and tag-driven release automation.

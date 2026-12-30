@@ -24,7 +24,7 @@ Primary repo files:
 - `conda/recipe/meta.yaml`
 - `conda/recipe/build.sh`
 - `.github/workflows/conda-package.yml`
-- `docs/packaging.md`
+- `docs/guide/developer-guide/testing-and-release/index.qmd`
 
 ## Preferred Workflow
 
@@ -35,7 +35,7 @@ Primary repo files:
    - `conda build conda/recipe --output`
    - workflow YAML parse
 4. If upload is part of the task, verify the remote install path from `-c perfecthash -c conda-forge`.
-5. If the task is conda-forge-related, keep upstream/local recipe logic aligned with `docs/packaging.md`.
+5. If the task is conda-forge-related, keep upstream/local recipe logic aligned with `docs/guide/developer-guide/testing-and-release/index.qmd`.
 
 ## Local Cycle
 
@@ -86,14 +86,14 @@ When changing `.github/workflows/conda-package.yml`:
 - do not treat Anaconda.org upload as conda-forge publication
 - keep upload target configurable via `ANACONDA_UPLOAD_USER`
 
-When changing `.envrc` or auth flow:
-- prefer `direnv` plus `gpg`-decrypted token files over hardcoded plaintext tokens
+When configuring local upload credentials (`ANACONDA_API_TOKEN`, `ANACONDA_UPLOAD_USER`, default `perfecthash`):
+- prefer local `direnv` (gitignored `.envrc`) plus `gpg`-decrypted token files over hardcoded plaintext tokens
 - avoid printing secrets in command output
 - if a token is exposed in output, tell the user to rotate it
 
 ## Conda-forge Notes
 
-Use `docs/packaging.md` as the source of truth for current bootstrap status.
+Use `docs/guide/developer-guide/testing-and-release/index.qmd` as the source of truth for current bootstrap status.
 
 Important constraints:
 - conda-forge publication does not use this repo's `ANACONDA_API_TOKEN`

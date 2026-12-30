@@ -9,7 +9,7 @@ Pull requests into these branches also run macOS CI.
 
 Start with a clean checkout of the intended commit. Update `RELEASE-NOTES.md`
 and the citation metadata before tagging. Check the version and local release
-date in `CITATION.cff`. See the [release process](../docs/release-process.md).
+date in `CITATION.cff`. See [Cutting a release](https://perfecthash.trent.me/developer-guide/testing-and-release/#sec-testing-release) ([source](../docs/guide/developer-guide/testing-and-release/index.qmd)).
 
 ```bash
 ci/cut-release.sh --version 1.0.0rc0 --branch 1.0.x --dry-run
@@ -42,7 +42,7 @@ The full version goes to the CMake override so native metadata retains the RC.
 [release.yml](../.github/workflows/release.yml) verifies the tag commit
 against the published branches and prepares the notes before publication.
 A tag push builds the `full` profile across Linux, macOS and Windows.
-The [Python wheels](../docs/packaging.md#github-release-wheels) are repaired
+The [Python wheels](https://perfecthash.trent.me/developer-guide/testing-and-release/#sec-testing-wheels) are repaired
 and tested separately. Linux builds manylinux 2.28 wheels and an x86_64
 source distribution. All three platforms extract their full native archives
 and run a small solve with the packaged CLI.

@@ -2764,8 +2764,13 @@ def _build_novel() -> list[dict[str, Any]]:
             ],
             "source_links": [
                 {
-                    "label": "docs/asymmetric-bipartite-sizing.md",
-                    "url": f"{base_blob}/docs/asymmetric-bipartite-sizing.md",
+                    "label": (
+                        "docs/guide/developer-guide/solvers-and-locality/index.qmd"
+                    ),
+                    "url": (
+                        f"{base_blob}"
+                        "/docs/guide/developer-guide/solvers-and-locality/index.qmd"
+                    ),
                 },
                 {
                     "label": "src/PerfectHash/Graph.c",
@@ -3038,8 +3043,13 @@ def _build_novel() -> list[dict[str, Any]]:
                     "url": f"{base_blob}/src/PerfectHash/ChmOnline01RawDogEmit.c",
                 },
                 {
-                    "label": "docs/asymmetric-bipartite-sizing.md",
-                    "url": f"{base_blob}/docs/asymmetric-bipartite-sizing.md",
+                    "label": (
+                        "docs/guide/developer-guide/solvers-and-locality/index.qmd"
+                    ),
+                    "url": (
+                        f"{base_blob}"
+                        "/docs/guide/developer-guide/solvers-and-locality/index.qmd"
+                    ),
                 },
                 {
                     "label": "src/PerfectHash/Chm01.h",
@@ -3758,8 +3768,11 @@ def _build_novel() -> list[dict[str, Any]]:
                     ),
                 },
                 {
-                    "label": "docs/chm02-cache-search.md",
-                    "url": f"{base_blob}/docs/chm02-cache-search.md",
+                    "label": "docs/guide/developer-guide/cuda-internals/index.qmd",
+                    "url": (
+                        f"{base_blob}"
+                        "/docs/guide/developer-guide/cuda-internals/index.qmd"
+                    ),
                 },
                 {
                     "label": "src/PerfectHashCuda/Graph.cu",
@@ -4039,8 +4052,11 @@ def _build_novel() -> list[dict[str, Any]]:
             ],
             "source_links": [
                 {
-                    "label": "docs/systemverilog-synthesis.md",
-                    "url": f"{base_blob}/docs/systemverilog-synthesis.md",
+                    "label": "docs/guide/developer-guide/codegen-and-rawdog/index.qmd",
+                    "url": (
+                        f"{base_blob}"
+                        "/docs/guide/developer-guide/codegen-and-rawdog/index.qmd"
+                    ),
                 },
                 {
                     "label": "docs/guide/examples/net-hft/index.qmd",
