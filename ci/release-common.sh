@@ -30,7 +30,7 @@ ph_require_cmd() {
 }
 
 ph_run() {
-  if [ "${DRY_RUN:-0}" = "1" ]; then
+  if [[ "${DRY_RUN:-0}" == "1" ]]; then
     printf '+'
     printf ' %q' "$@"
     printf '\n'
@@ -39,12 +39,34 @@ ph_run() {
   "$@"
 }
 
-ph_rm_rf() {
-  local path="$1"
-  if [ -z "$path" ] || [ "$path" = "/" ]; then
-    ph_die "refuse to remove '$path'"
+# Called after validating the version, profile and platform. Never remove
+# the base directory, which may also contain caller-managed outputs.
+ph_release_paths() {
+  local package_name="$1" clean="$2" skip_install="$3" skip_package="$4" dir
+  build_dir="${build_dir:-$base_dir/build}"
+  install_dir="${install_dir:-$base_dir/install}"
+  dist_dir="${dist_dir:-$base_dir/dist}"
+
+  # Collect all cleanup targets before validating or removing any of them.
+  set --
+  if [[ "$clean" == 1 ]]; then
+    if [[ "$build_dir" == "$base_dir/build" ]]; then
+      set -- "$@" "$build_dir"
+    fi
+    if [[ "$skip_install" != 1 && "$install_dir" == "$base_dir/install" ]]; then
+      set -- "$@" "$install_dir"
+    fi
+    if [[ "$skip_package" != 1 && "$dist_dir" == "$base_dir/dist" ]]; then
+      set -- "$@" "$dist_dir"
+    fi
   fi
-  ph_run rm -rf "$path"
+  stage_dir="$(python3 "$PH_SCRIPT_DIR/release-stage.py" \
+    "${stage_dir:-$base_dir/stage}" "$package_name" \
+    "$build_dir" "$install_dir" "$dist_dir" "$@")" ||
+    ph_die "invalid release directories"
+  for dir in "$@"; do
+    ph_run rm -rf -- "$dir"
+  done
 }
 
 PH_VERSION_PATTERN='^v?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$'
@@ -68,7 +90,7 @@ parse_release_version() {
     conda_label=rc
   fi
   # SemVer admits only three numeric components.
-  if [ -n "$revision" ]; then
+  if [[ -n "$revision" ]]; then
     semver+="+rev.$revision"
   fi
 }
@@ -80,7 +102,7 @@ verify_release_ancestry() {
   IFS=. read -r major minor _ <<< "${1%rc*}"
   series="$major.$minor.x"
   for branch in main "$series" "release/$series"; do
-    if [ -n "$requested" ] && [ "$requested" != "$branch" ]; then
+    if [[ -n "$requested" && "$requested" != "$branch" ]]; then
       continue
     fi
     ref="refs/remotes/$remote/$branch"
@@ -90,7 +112,7 @@ verify_release_ancestry() {
       return 0
     fi
   done
-  if [ -n "$requested" ]; then
+  if [[ -n "$requested" ]]; then
     printf 'error: cannot release %s from %s/%s at %s\n' "$1" "$remote" "$requested" "$2" >&2
   fi
   printf 'Expected %s on %s/main, %s/%s or %s/release/%s\n' \
@@ -100,7 +122,7 @@ verify_release_ancestry() {
 
 ph_guess_version() {
   local version=""
-  if [ -n "${RELEASE_VERSION:-}" ]; then
+  if [[ -n "${RELEASE_VERSION:-}" ]]; then
     echo "$RELEASE_VERSION"
     return 0
   fi
@@ -110,7 +132,7 @@ ph_guess_version() {
       git -C "$PH_ROOT_DIR" describe --tags --exact-match --match 'v[0-9]*' \
         2>/dev/null || true
     )"
-    if [ -z "$version" ]; then
+    if [[ -z "$version" ]]; then
       version="$(
         git -C "$PH_ROOT_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' \
           2>/dev/null || true
@@ -118,14 +140,14 @@ ph_guess_version() {
     fi
   fi
 
-  if [ -z "$version" ]; then
+  if [[ -z "$version" ]]; then
     version="$(
       awk -F'"' '/^set\(PERFECTHASH_FALLBACK_VERSION / { print $2; exit }' \
         "$PH_ROOT_DIR/CMakeLists.txt" 2>/dev/null || true
     )"
   fi
 
-  if [ -z "$version" ]; then
+  if [[ -z "$version" ]]; then
     ph_die "unable to determine release version (set RELEASE_VERSION)"
   fi
   echo "${version#v}"
@@ -167,7 +189,7 @@ ph_copy_docs() {
   for doc in "$PH_ROOT_DIR/README.md" \
              "$PH_ROOT_DIR/LICENSE" \
              "$PH_ROOT_DIR/THIRD-PARTY-NOTICES.md"; do
-    if [ -f "$doc" ]; then
+    if [[ -f "$doc" ]]; then
       ph_run cp "$doc" "$dest_dir/"
     fi
   done
@@ -190,7 +212,7 @@ ph_smoke_test_archive() (
 
 ph_write_sha256() {
   local file="$1"
-  if [ "${DRY_RUN:-0}" = "1" ]; then
+  if [[ "${DRY_RUN:-0}" == "1" ]]; then
     ph_info "dry-run: would write checksum for $file"
     return 0
   fi

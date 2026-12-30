@@ -5,10 +5,58 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
+if __package__:
+    from .._repo import resolve_repo_root
+
+    REPO_ROOT = resolve_repo_root()
+else:
+    # CMake invokes this file directly, including with site packages disabled.
+    REPO_ROOT = Path(__file__).resolve().parents[3]
+
 MESSAGE_SYMBOL = "PerfectHashErrorsEnglishBin"
+
+
+def _cmake_artifact_dir() -> Path | None:
+    """Identify this checkout's binary directory for standalone CMake calls."""
+    cwd = Path.cwd()
+    if __package__ or cwd.name != "PerfectHash" or not (cwd / "CMakeFiles").is_dir():
+        return None
+    for parent in cwd.parents:
+        cache = parent / "CMakeCache.txt"
+        if not cache.is_file():
+            continue
+        entries = {}
+        for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, value = line.partition(":STATIC=")
+            if key in ("PerfectHash_SOURCE_DIR", "PerfectHash_BINARY_DIR") and value:
+                entries[key] = Path(value).resolve()
+        source = entries.get("PerfectHash_SOURCE_DIR")
+        binary = entries.get("PerfectHash_BINARY_DIR")
+        if binary and source in (REPO_ROOT, REPO_ROOT / "src"):
+            subdir = "src/PerfectHash" if source == REPO_ROOT else "PerfectHash"
+            if binary / subdir == cwd:
+                return cwd
+        break
+    return None
+
+
+_CMAKE_DIR = _cmake_artifact_dir()
+
+
+def _checked_path(path: Path) -> Path:
+    repo_root = os.path.realpath(REPO_ROOT)
+    resolved_path = os.path.realpath(path)
+    # The CMake rules generate files directly in the binary counterpart
+    # of src/PerfectHash, which can be outside the source checkout.
+    if _CMAKE_DIR and path.parent.resolve() == _CMAKE_DIR == Path(resolved_path).parent:
+        repo_root = os.path.realpath(_CMAKE_DIR)
+    if os.path.commonpath([repo_root, resolved_path]) != repo_root:
+        raise ValueError(f"Code generation path outside the repository: {path}")
+    return Path(resolved_path)
 
 
 def _rows(data: bytes) -> str:
@@ -27,7 +75,7 @@ def write_header(path: Path, symbol: str) -> None:
         f"extern const unsigned char {symbol}[];\n"
         f"extern const size_t {symbol}Size;\n"
     )
-    path.write_text(header, encoding="ascii")
+    _checked_path(path).write_text(header, encoding="ascii")
 
 
 def write_source(path: Path, header_name: str, symbol: str, data: bytes) -> None:
@@ -39,17 +87,20 @@ def write_source(path: Path, header_name: str, symbol: str, data: bytes) -> None
         f"{_rows(data)}}};\n"
         f"const size_t {symbol}Size = {len(data)}u;\n"
     )
-    path.write_text(source, encoding="ascii")
+    _checked_path(path).write_text(source, encoding="ascii")
 
 
 def generate_message_table(
     input_path: Path, output_c: Path, output_h: Path, symbol: str = MESSAGE_SYMBOL
 ) -> None:
-    data = input_path.read_bytes()
+    header_name = output_h.name
+    output_c = _checked_path(output_c)
+    output_h = _checked_path(output_h)
+    data = _checked_path(input_path).read_bytes()
     output_c.parent.mkdir(parents=True, exist_ok=True)
     output_h.parent.mkdir(parents=True, exist_ok=True)
     write_header(output_h, symbol)
-    write_source(output_c, output_h.name, symbol, data)
+    write_source(output_c, header_name, symbol, data)
 
 
 def emit_array(data: bytes, symbol: str) -> str:
@@ -61,7 +112,8 @@ def emit_array(data: bytes, symbol: str) -> str:
 
 
 def generate_rawdog_header(input_path: Path, output: Path, symbol: str) -> None:
-    data = input_path.read_bytes()
+    output = _checked_path(output)
+    data = _checked_path(input_path).read_bytes()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(emit_array(data, symbol), encoding="utf-8")
 

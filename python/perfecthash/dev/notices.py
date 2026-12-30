@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import tarfile
 import tempfile
@@ -22,6 +23,29 @@ else:
 
 ROOT = resolve_repo_root()
 NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES.md")
+
+
+# Approve runtime families covered by the wheel notices. Review additions
+# explicitly, even when a repair tool adds a dependency transitively.
+_WHEEL_LIBRARY = re.compile(
+    r"(?:"
+    r"(?:lib)?perfecthash(?:online(?:core)?|llvm|telemetry|hookagent|hookshim|icallpgo)?"
+    r"|functionhook|libllvm|libxml2|libzstd|libz|libffi|liblzma|libc\+\+"
+    r"|msvcp140(?:_[12]|_atomic_wait|_codecvt_ids)?|vcruntime140(?:_1)?|concrt140"
+    r")"
+    r"(?:[.-]\d+)*(?:-[0-9a-f]{8}|-[0-9a-f]{32})?"  # auditwheel / delvewheel
+    r"(?:\.so(?:\.\d+)*|\.dylib|\.dll)",
+    re.IGNORECASE,
+)
+
+
+def check_wheel_libraries(archive: Path, names: Iterable[str]) -> None:
+    for entry in names:
+        name = PurePosixPath(entry.replace("\\", "/")).name
+        if re.search(
+            r"\.(?:so(?:\.|$)|dylib$|dll$)", name, re.IGNORECASE
+        ) and not _WHEEL_LIBRARY.fullmatch(name):
+            raise SystemExit(f"{archive}: unexpected bundled library: {entry}")
 
 
 def check(archive: Path, name: str, data: bytes) -> None:
@@ -70,6 +94,8 @@ def verify(archive: Path) -> None:
                 check(archive, name, notice.read_bytes())
     elif archive.suffix in (".whl", ".zip"):
         with zipfile.ZipFile(archive) as package:
+            if archive.suffix == ".whl":
+                check_wheel_libraries(archive, package.namelist())
             for name, entry in members(archive, package.namelist()):
                 check(archive, name, package.read(entry))
     elif archive.name.endswith(".tar.gz"):

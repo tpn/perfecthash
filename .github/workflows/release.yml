@@ -45,9 +45,10 @@ jobs:
         env:
           REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
         run: |
+          set -euo pipefail
           source ci/release-common.sh
           parse_release_version "$REQUESTED"
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$(git rev-parse --verify "refs/tags/v$version^{commit}")" = "$GITHUB_SHA"
             verify_release_ancestry "$version" "$GITHUB_SHA"
           fi
@@ -60,7 +61,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Prepare release notes before publishing
-        run: ci/generate-release-notes.sh --version "${{ steps.validate.outputs.version }}" --output release-notes.generated.md
+        env:
+          RELEASE_VERSION: ${{ steps.validate.outputs.version }}
+        run: ci/generate-release-notes.sh --version "$RELEASE_VERSION" --output release-notes.generated.md
 
       - uses: actions/upload-artifact@v4
         with:
@@ -93,10 +96,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: Setup micromamba
-        uses: mamba-org/setup-micromamba@v2
+        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2.0.7
         with:
           micromamba-version: "latest"
           environment-file: ${{ matrix.env_file }}
@@ -109,11 +113,12 @@ jobs:
         run: |
           set -euo pipefail
           micromamba run -n "${{ matrix.env_name }}" python -m pip install patchelf
-          micromamba run -n "${{ matrix.env_name }}" ci/release-linux.sh --profile "${{ env.RELEASE_PROFILE }}" --clean
+          micromamba run -n "${{ matrix.env_name }}" ci/release-linux.sh --profile "$RELEASE_PROFILE" --clean
 
       - name: Build and test manylinux_2_28 Python wheel
         if: env.RELEASE_PROFILE == 'full'
         run: |
+          set -euo pipefail
           version="$RELEASE_VERSION"
           dist="out/release/$version/full/linux-${{ matrix.arch }}/dist"
           mkdir -p "$RUNNER_TEMP/wheel" "$dist"
@@ -159,10 +164,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: Setup micromamba
-        uses: mamba-org/setup-micromamba@v2
+        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2.0.7
         with:
           micromamba-version: "latest"
           environment-file: ${{ matrix.env_file }}
@@ -173,12 +179,14 @@ jobs:
       - name: Build release
         shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" ci/release-macos.sh --profile "${{ env.RELEASE_PROFILE }}" --arch "${{ matrix.arch }}" --clean
+          set -euo pipefail
+          micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" ci/release-macos.sh --profile "$RELEASE_PROFILE" --arch "${{ matrix.arch }}" --clean
 
       - name: Install Python build tooling
         if: env.RELEASE_PROFILE == 'full'
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           micromamba run -n "${{ matrix.env_name }}" python -m pip install build 'delocate>=0.13'
 
       - name: Build bundled Python wheel
@@ -219,6 +227,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: Setup Python
@@ -227,13 +236,15 @@ jobs:
           python-version: "3.12"
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
       - name: Install Ninja
         run: choco install ninja -y
 
       - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
           vsversion: "2022"
@@ -299,6 +310,7 @@ jobs:
       - name: Collect Python wheels
         shell: bash
         run: |
+          set -euo pipefail
           mkdir python-dist
           while IFS= read -r -d '' wheel; do
             cp "$wheel" python-dist/
@@ -310,13 +322,13 @@ jobs:
           ls -1 python-dist
 
       - name: Install Twine
-        run: python -m pip install twine
+        run: python -m pip install 'twine==7.0.0'
 
       - name: Validate Python distribution metadata
         run: python -m twine check python-dist/*
 
       - name: Publish Python wheels to TestPyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: python-dist/
           repository-url: https://test.pypi.org/legacy/
@@ -347,6 +359,7 @@ jobs:
       - name: Collect Python wheels
         shell: bash
         run: |
+          set -euo pipefail
           mkdir python-dist
           while IFS= read -r -d '' wheel; do
             cp "$wheel" python-dist/
@@ -358,13 +371,13 @@ jobs:
           ls -1 python-dist
 
       - name: Install Twine
-        run: python -m pip install twine
+        run: python -m pip install 'twine==7.0.0'
 
       - name: Validate Python distribution metadata
         run: python -m twine check python-dist/*
 
       - name: Publish Python wheels to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: python-dist/
 
@@ -381,7 +394,7 @@ jobs:
           path: artifacts
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           prerelease: ${{ needs.version.outputs.is_prerelease == 'true' }}
           make_latest: ${{ needs.version.outputs.is_prerelease == 'true' && 'false' || 'true' }}

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from typer.testing import CliRunner
 
 from perfecthash.dev import (
     cfg_rvas,
+    codegen,
     lint,
     notices,
     raw_cstrings,
@@ -244,15 +246,27 @@ def test_standalone_dev_modules_without_third_party_deps() -> None:
 
 @requires_repo
 def test_codegen_standalone_matches_cli_without_site_packages(
-    app: typer.Typer, tmp_path: Path
+    app: typer.Typer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The actual checkout may be read-only. Give the isolated script, module
+    # subprocess and in-process CLI the same temporary checkout.
+    script = Path("python/perfecthash/dev/codegen.py")
+    generator = tmp_path / script
+    generator.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / script, generator)
+    (tmp_path / "pyproject.toml").touch()
+    (tmp_path / "LICENSE").touch()
+    (tmp_path / "include/PerfectHash").mkdir(parents=True)
+    monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(tmp_path))
+    monkeypatch.setattr(codegen, "REPO_ROOT", tmp_path)
+
     blob = tmp_path / "blob.bin"
     blob.write_bytes(bytes(range(16)))
     source = tmp_path / "messages.c"
     header = source.with_suffix(".h")
     _standalone(
         tmp_path,
-        "python/perfecthash/dev/codegen.py",
+        str(generator),
         "gen-message-table",
         "--input",
         blob.name,
@@ -271,7 +285,7 @@ def test_codegen_standalone_matches_cli_without_site_packages(
     assert header.read_bytes() == (out / header.name).read_bytes()
     _standalone(
         tmp_path,
-        "python/perfecthash/dev/codegen.py",
+        str(generator),
         "gen-rawdog-header",
         "--input",
         blob.name,
@@ -306,6 +320,25 @@ def test_codegen_standalone_matches_cli_without_site_packages(
     assert "static const unsigned char TestBlob[]" in (out / "raw.h").read_text()
     assert (tmp_path / "raw.h").read_bytes() == (out / "raw.h").read_bytes()
     assert (tmp_path / "raw_mod.h").read_bytes() == (out / "raw.h").read_bytes()
+
+
+def test_codegen_rejects_paths_outside_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setattr(codegen, "REPO_ROOT", root)
+    blob = root / "blob.bin"
+    blob.write_bytes(b"data")
+    outside = root / ".." / "repo-other.bin"
+    outside.write_bytes(b"keep")
+    with pytest.raises(ValueError, match="outside the repository"):
+        codegen.generate_rawdog_header(outside, root / "raw.h", "Blob")
+    with pytest.raises(ValueError, match="outside the repository"):
+        codegen.generate_message_table(blob, root / "message.c", outside)
+    assert outside.read_bytes() == b"keep"
+    assert not (root / "message.c").exists()
+    assert not (root / "raw.h").exists()
 
 
 @requires_repo

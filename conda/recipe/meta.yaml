@@ -1,16 +1,19 @@
 {% set name = "perfecthash" %}
 {% set version = environ.get("PERFECTHASH_CONDA_VERSION", "0.0.0") %}
-{% set source_url = environ.get("PERFECTHASH_CONDA_SOURCE_URL", "") %}
-{% set source_sha256 = environ.get("PERFECTHASH_CONDA_SOURCE_SHA256", "") %}
+{% set source_url = environ.get("PERFECTHASH_CONDA_SOURCE_URL", "") | trim %}
+{% set source_sha256 = environ.get("PERFECTHASH_CONDA_SOURCE_SHA256", "") | trim %}
 
 package:
   name: {{ name }}-suite
   version: {{ version }}
 
 source:
-  {% if source_url %}
-  url: {{ source_url }}
-  sha256: {{ source_sha256 }}
+  {% if source_url and source_sha256 %}
+  url: {{ source_url | tojson }}
+  sha256: {{ source_sha256 | tojson }}
+  {% elif source_url or source_sha256 %}
+  {# conda-build rejects undefined variables at render time. #}
+  {{ {}["PERFECTHASH_CONDA_SOURCE_URL and PERFECTHASH_CONDA_SOURCE_SHA256 must be set together"] }}
   {% else %}
   path: ../..
   {% endif %}
@@ -200,6 +203,8 @@ outputs:
         - bash "${RECIPE_DIR}/build-python.sh"
     files:
       - bin/ph
+      - bin/tpn-perfecthash
+      - bin/perfecthash
       - lib/python*/site-packages/perfecthash/**
       - lib/python*/site-packages/tpn_perfecthash-*.dist-info/**
     requirements:
@@ -211,10 +216,12 @@ outputs:
         - {{ pin_subpackage('perfecthash-full', exact=True) }}
         - python >=3.12
         - pydantic >=2.11
-        - typer >=0.16
+        - typer >=0.19
     test:
       commands:
         - ph --version
+        - tpn-perfecthash --version
+        - perfecthash --version
         - ph create keys/example.keys out --hash-function MultiplyShiftR --dry-run
         - python -c "import perfecthash; assert perfecthash.__version__ == '{{ version }}'"
         - python -c "from pathlib import Path; import perfecthash; assert not Path(perfecthash.__file__).with_name('_native').exists()"
@@ -237,6 +244,8 @@ outputs:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
         - ph --version
+        - tpn-perfecthash --version
+        - perfecthash --version
 
 about:
   home: https://github.com/tpn/perfecthash

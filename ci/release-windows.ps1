@@ -39,7 +39,7 @@ Options:
   -SmokeTest             Run PerfectHashCreate from the full-profile ZIP
   -SkipInstall           Skip cmake --install
   -SkipPackage           Skip packaging
-  -Clean                 Remove the default output base dir before building
+  -Clean                 Clean the default build, install and distribution dirs
   -DryRun                Print commands without executing them
 "@
     exit 0
@@ -73,7 +73,6 @@ function Get-DefaultGenerator {
 
 function Get-ReleaseVersion {
     param([string]$RootDir)
-    if ($ReleaseVersion) { return $ReleaseVersion }
     if ($env:RELEASE_VERSION) { return $env:RELEASE_VERSION }
     if (Get-Command git -ErrorAction SilentlyContinue) {
         $exactTag = & git -C $RootDir describe --tags --exact-match --match "v[0-9]*" 2>$null
@@ -112,9 +111,9 @@ function Write-Sha256 {
         Write-Host "dry-run: would write checksum for $File"
         return
     }
-    $hash = Get-FileHash -Algorithm SHA256 -Path $File
+    $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $File
     "$($hash.Hash.ToLower())  $([IO.Path]::GetFileName($File))" |
-        Out-File -FilePath ("$File.sha256") -Encoding ASCII
+        Out-File -LiteralPath ("$File.sha256") -Encoding ASCII
 }
 
 if (-not $Configuration) { $Configuration = "Release" }
@@ -129,7 +128,11 @@ switch ($BuildProfile) {
     default { throw "Unsupported build profile: $BuildProfile" }
 }
 
-$version = Get-ReleaseVersion -RootDir $rootDir
+$version = if ($PSBoundParameters.ContainsKey("ReleaseVersion")) {
+    $ReleaseVersion
+} else {
+    Get-ReleaseVersion -RootDir $rootDir
+}
 if ($version -cnotmatch '^v?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?\z') {
     throw "Invalid release version: $version"
 }
@@ -140,19 +143,33 @@ $packageName = "perfecthash-$version-$BuildProfile-$platform"
 
 if (-not $BuildDir) { $BuildDir = Join-Path $baseDir "build" }
 if (-not $InstallDir) { $InstallDir = Join-Path $baseDir "install" }
-if (-not $StageDir) { $StageDir = Join-Path $baseDir "stage" }
-if ((Split-Path -Leaf $StageDir) -cne $packageName) {
-    $StageDir = Join-Path $StageDir $packageName
-}
 if (-not $DistDir) { $DistDir = Join-Path $baseDir "dist" }
-
+if (-not $StageDir) {
+    if ($PSBoundParameters.ContainsKey("StageDir")) { throw "Empty staging directory" }
+    $StageDir = Join-Path $baseDir "stage"
+}
+$defaults = @()
 if ($Clean) {
-    if (Test-Path $baseDir) {
-        if (-not $DryRun) {
-            Remove-Item -Recurse -Force $baseDir
-        } else {
-            Write-Host "+ Remove-Item -Recurse -Force $baseDir"
-        }
+    if ($BuildDir -eq (Join-Path $baseDir "build")) { $defaults += $BuildDir }
+    if (-not $SkipInstall -and $InstallDir -eq (Join-Path $baseDir "install")) { $defaults += $InstallDir }
+    if (-not $SkipPackage -and $DistDir -eq (Join-Path $baseDir "dist")) { $defaults += $DistDir }
+}
+# Decode the validated path with the same encoding Python uses for its pipe.
+$oldEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $StageDir = & python -E -X utf8 (Join-Path $scriptDir "release-stage.py") `
+        $StageDir $packageName $BuildDir $InstallDir $DistDir @defaults
+    if ($LASTEXITCODE -ne 0 -or -not $StageDir) { throw "Invalid release directories" }
+} finally {
+    [Console]::OutputEncoding = $oldEncoding
+}
+
+foreach ($dir in $defaults) {
+    if ($DryRun) {
+        Write-Host "+ Remove-Item -Recurse -Force -LiteralPath $dir"
+    } elseif (Test-Path -LiteralPath $dir) {
+        Remove-Item -Recurse -Force -LiteralPath $dir
     }
 }
 
@@ -187,11 +204,11 @@ if (-not $SkipInstall) {
 }
 
 if (-not $SkipPackage) {
-    if (Test-Path $StageDir) {
+    if (Test-Path -LiteralPath $StageDir) {
         if (-not $DryRun) {
-            Remove-Item -Recurse -Force $StageDir
+            Remove-Item -Recurse -Force -LiteralPath $StageDir
         } else {
-            Write-Host "+ Remove-Item -Recurse -Force $StageDir"
+            Write-Host "+ Remove-Item -Recurse -Force -LiteralPath $StageDir"
         }
     }
     if (-not $DryRun) {
@@ -201,7 +218,9 @@ if (-not $SkipPackage) {
     }
 
     if (-not $DryRun) {
-        Copy-Item -Recurse -Force (Join-Path $InstallDir "*") $StageDir
+        foreach ($item in Get-ChildItem -LiteralPath $InstallDir -Force) {
+            Copy-Item -Recurse -Force -LiteralPath $item.FullName -Destination $StageDir
+        }
         foreach ($doc in @("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md")) {
             $src = Join-Path $rootDir $doc
             if (Test-Path $src) {
@@ -210,37 +229,45 @@ if (-not $SkipPackage) {
         }
         New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
     } else {
-        Write-Host "+ Copy-Item -Recurse -Force $InstallDir\\* $StageDir"
+        Write-Host "+ Copy contents of $InstallDir -> $StageDir"
         Write-Host "+ Copy-Item -Force README.md LICENSE THIRD-PARTY-NOTICES.md -> $StageDir"
         Write-Host "+ New-Item -ItemType Directory -Force -Path $DistDir"
     }
 
     $zipPath = Join-Path $DistDir "$packageName.zip"
     if (-not $DryRun) {
-        if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-        Compress-Archive -Path $StageDir -DestinationPath $zipPath
-        if (-not (Test-Path $zipPath)) {
+        if (Test-Path -LiteralPath $zipPath) { Remove-Item -Force -LiteralPath $zipPath }
+        Compress-Archive -LiteralPath $StageDir -DestinationPath $zipPath
+        if (-not (Test-Path -LiteralPath $zipPath)) {
             throw "expected package archive not found: $zipPath"
         }
         Write-Sha256 -File $zipPath
     } else {
-        Write-Host "+ Compress-Archive -Path $StageDir -DestinationPath $zipPath"
+        Write-Host "+ Compress-Archive -LiteralPath $StageDir -DestinationPath $zipPath"
         Write-Host "dry-run: would write checksum for $zipPath"
     }
 
     if ($SmokeTest -and $BuildProfile -eq "full") {
-        $smoke = Join-Path $BuildDir "archive-smoke"
+        $smoke = Join-Path ([IO.Path]::GetTempPath()) ("ph-smoke-" + [IO.Path]::GetRandomFileName())
         if (-not $DryRun) {
-            if (Test-Path $smoke) { Remove-Item -Recurse -Force $smoke }
-            Expand-Archive -Path $zipPath -DestinationPath $smoke
+            New-Item -ItemType Directory -Path $smoke | Out-Null
         }
-        # Exercise the same solve as perfecthash.fast.cli.create.
-        Invoke-Run @("cmake",
-            "-DTEST_EXE=$smoke/$packageName/bin/PerfectHashCreate.exe",
-            "-DTEST_KEYS=$rootDir/keys/HologramWorld-31016.keys",
-            "-DTEST_OUTPUT=$smoke/output",
-            "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1",
-            "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10",
-            "-P", "$rootDir/tests/run_cli_test.cmake")
+        try {
+            if (-not $DryRun) {
+                Expand-Archive -LiteralPath $zipPath -DestinationPath $smoke
+            }
+            # Exercise the same solve as perfecthash.fast.cli.create.
+            Invoke-Run @("cmake",
+                "-DTEST_EXE=$smoke/$packageName/bin/PerfectHashCreate.exe",
+                "-DTEST_KEYS=$rootDir/keys/HologramWorld-31016.keys",
+                "-DTEST_OUTPUT=$smoke/output",
+                "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1",
+                "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10",
+                "-P", "$rootDir/tests/run_cli_test.cmake")
+        } finally {
+            if (-not $DryRun) {
+                Remove-Item -Recurse -Force -LiteralPath $smoke
+            }
+        }
     }
 }

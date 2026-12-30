@@ -18,18 +18,18 @@ prepare_archive_rpaths() {
   ph_require_cmd patchelf
   ph_require_cmd file
   for file in "$root"/bin/* "$root"/lib/*.so*; do
-    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    [[ -f "$file" && ! -L "$file" ]] || continue
     [[ "$(file -b "$file")" == ELF* ]] || continue
     case "$file" in
       "$root"/bin/*)
-        [ -x "$file" ] || continue
+        [[ -x "$file" ]] || continue
         expected="\$ORIGIN/../lib"
         ;;
       *) expected="\$ORIGIN" ;;
     esac
-    if [ "$(patchelf --print-rpath "$file")" != "$expected" ]; then
+    if [[ "$(patchelf --print-rpath "$file")" != "$expected" ]]; then
       patchelf --set-rpath "$expected" "$file"
-      [ "$(patchelf --print-rpath "$file")" = "$expected" ] ||
+      [[ "$(patchelf --print-rpath "$file")" == "$expected" ]] ||
         ph_die "unexpected runtime path in $file"
     fi
     # An absolute DT_NEEDED entry bypasses the runtime search path.
@@ -53,7 +53,7 @@ Options:
   --skip-tests          Skip ctest and the packaged CLI test
   --skip-install        Skip cmake --install
   --skip-package        Skip packaging
-  --clean               Remove the default output base dir before building
+  --clean               Clean the default build, install and distribution dirs
   --dry-run             Print commands without executing them
   -h, --help            Show this help
 
@@ -78,10 +78,10 @@ skip_package="${SKIP_PACKAGE:-0}"
 clean="${CLEAN:-0}"
 DRY_RUN="${DRY_RUN:-0}"
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
   case "$1" in
     --version)
-      release_version="$2"
+      release_version="${2:?--version must not be empty}"
       shift 2
       ;;
     --config)
@@ -101,7 +101,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --stage-dir)
-      stage_dir="$2"
+      stage_dir="${2:?--stage-dir must not be empty}"
       shift 2
       ;;
     --dist-dir)
@@ -138,7 +138,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$release_version" ]; then
+if [[ -z "$release_version" ]]; then
   release_version="$(ph_guess_version)"
 fi
 parse_release_version "$release_version"
@@ -156,31 +156,15 @@ esac
 platform="$(ph_platform_label)"
 base_dir="${PH_ROOT_DIR}/out/release/${release_version}/${build_profile}/${platform}"
 
-if [ -z "$build_dir" ]; then
-  build_dir="${base_dir}/build"
-fi
-if [ -z "$install_dir" ]; then
-  install_dir="${base_dir}/install"
-fi
 package_name="perfecthash-${release_version}-${build_profile}-${platform}"
-stage_dir="${stage_dir:-${base_dir}/stage}"
-if [ "$(basename "$stage_dir")" != "$package_name" ]; then
-  stage_dir="${stage_dir}/${package_name}"
-fi
-if [ -z "$dist_dir" ]; then
-  dist_dir="${base_dir}/dist"
-fi
-
-if [ "$clean" = "1" ]; then
-  ph_rm_rf "$base_dir"
-fi
+ph_release_paths "$package_name" "$clean" "$skip_install" "$skip_package"
 
 ph_require_cmd cmake
 ph_require_cmd ctest
 ph_require_cmd tar
 
 generator="${CMAKE_GENERATOR:-}"
-if [ -z "$generator" ]; then
+if [[ -z "$generator" ]]; then
   generator="$(ph_default_generator || true)"
 fi
 if grep -qi "ninja" <<< "$generator"; then
@@ -211,30 +195,30 @@ cmake_args=(
   "-DPERFECTHASH_USE_CUDA=${use_cuda}"
 )
 
-if [ -n "${CMAKE_CUDA_ARCHITECTURES:-}" ]; then
+if [[ -n "${CMAKE_CUDA_ARCHITECTURES:-}" ]]; then
   cmake_args+=("-DCMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}")
 fi
 
-if [ -n "$generator" ]; then
+if [[ -n "$generator" ]]; then
   cmake_args=(-G "$generator" "${cmake_args[@]}")
 fi
 
 ph_run cmake "${cmake_args[@]}"
 ph_run cmake --build "$build_dir" --config "$config" --parallel
 
-if [ "$skip_tests" != "1" ]; then
-  if [ ! -f "${PH_ROOT_DIR}/keys/HologramWorld-31016.keys" ]; then
+if [[ "$skip_tests" != "1" ]]; then
+  if [[ ! -f "${PH_ROOT_DIR}/keys/HologramWorld-31016.keys" ]]; then
     ph_die "missing keys/HologramWorld-31016.keys for tests"
   fi
   ph_run ctest --test-dir "$build_dir" --output-on-failure -C "$config" --timeout 300
 fi
 
-if [ "$skip_install" != "1" ]; then
+if [[ "$skip_install" != "1" ]]; then
   ph_run cmake --install "$build_dir" --config "$config"
 fi
 
-if [ "$skip_package" != "1" ]; then
-  ph_rm_rf "$stage_dir"
+if [[ "$skip_package" != "1" ]]; then
+  ph_run rm -rf -- "$stage_dir"
   ph_run mkdir -p "$stage_dir"
   ph_run cp -a "$install_dir"/. "$stage_dir"/
   ph_run prepare_archive_rpaths "$stage_dir"
@@ -243,7 +227,7 @@ if [ "$skip_package" != "1" ]; then
   tarball="${dist_dir}/${package_name}.tar.gz"
   ph_run tar -C "$(dirname "$stage_dir")" -czf "$tarball" "$package_name"
   ph_write_sha256 "$tarball"
-  if [ "$build_profile" = full ] && [ "$skip_tests" != 1 ]; then
+  if [[ "$build_profile" == full && "$skip_tests" != 1 ]]; then
     ph_run ph_smoke_test_archive "$tarball"
   fi
 fi
