@@ -576,6 +576,30 @@ def _check_guide_html(text: str, rel_html: Path) -> None:
         raise RuntimeError(f"{rel_html} needs exactly one ph-agent-source-callout.")
     if _INDEX_HTML_HREF_RE.search(text):
         raise RuntimeError(f"{rel_html} still contains an uncleaned index.html href.")
+    title_match = re.search(r"<title>(.*?)</title>", head[1], re.DOTALL)
+    page_title = html.unescape(title_match[1]).strip() if title_match else ""
+    if not page_title:
+        raise RuntimeError(f"{rel_html} is missing a non-empty <title>.")
+    if re.match(r"^index(?:\s+[\u2013\u2014|-]|$)", page_title, re.I):
+        raise RuntimeError(
+            f"{rel_html} has a placeholder index <title>: {page_title!r}."
+        )
+    if re.search(
+        r"[|\u2013\u2014-]\s*PerfectHash\s*[|\u2013\u2014-]\s*PerfectHash$",
+        page_title,
+    ):
+        raise RuntimeError(
+            f"{rel_html} has a duplicated PerfectHash suffix in <title>: "
+            f"{page_title!r}."
+        )
+    footer_blocks = re.findall(r"<footer\b[^>]*>(.*?)</footer>", text, re.DOTALL)
+    if not any(
+        '<a href="https://trent.me">Trent Nelson</a>' in block
+        for block in footer_blocks
+    ):
+        raise RuntimeError(
+            f"{rel_html} footer is missing the https://trent.me link on Trent Nelson."
+        )
 
 
 def _check_search_index_and_widget(

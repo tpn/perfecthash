@@ -1,3 +1,7 @@
+---
+pagetitle: "HPC, Game Engines & Mmap"
+---
+
 # HPC, Game Engines & Mmap
 
 Large scientific simulations, game asset pipelines, and zero-copy file formats push different limits of perfect hashing: **10M+ DRAM-bound 64-bit probes**, **cook-time 128-bit GUID packaging**, **instant `mmap` cold starts with zero allocation or JIT**, and **minimal CMake consumer integration**.

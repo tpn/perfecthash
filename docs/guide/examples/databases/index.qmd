@@ -1,3 +1,7 @@
+---
+pagetitle: "Databases & GPU Joins"
+---
+
 # Databases & GPU Joins
 
 Analytical dimension-table joins and dictionary remapping follow a common shape: a relatively compact, distinct build side ($10^3\text{--}10^7$ keys) probed repeatedly by a much larger, often skewed fact stream. PerfectHash includes six database and join workloads under `examples/` covering embedded CPU SQL engines, single-kernel CUDA dimension joins, solver/compiler matrices, and `cuCollections` / TPC-H baselines.

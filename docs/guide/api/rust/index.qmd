@@ -1,3 +1,7 @@
+---
+pagetitle: "Rust API Reference"
+---
+
 # Rust API Reference {#sec-api-rust}
 
 Two crates in the repository's `rust/` workspace expose the online runtime to Rust. Use the [safe crate]{.ph-term-tip data-ph-tip="rust-perfecthash"}, `perfecthash`, to build a table from keys your program already holds, compile its lookup code in memory, and query it from any number of threads. Use the [binding crate]{.ph-term-tip data-ph-tip="perfecthash-sys"}, `perfecthash-sys`, when you need a C entry point that the safe crate does not wrap.

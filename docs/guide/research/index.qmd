@@ -1,5 +1,5 @@
 ---
-pagetitle: "Research, Lineage & Novel Contributions | PerfectHash"
+pagetitle: "Research, Lineage & Novel Contributions"
 title-block-style: none
 sidebar: false
 toc: false

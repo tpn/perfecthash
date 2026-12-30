@@ -1,3 +1,7 @@
+---
+pagetitle: "Python API and ph CLI Reference"
+---
+
 # Python API and `ph` CLI Reference {#sec-api-python}
 
 The `perfecthash` package builds perfect hash tables inside a Python process, recommends configurations, packs tables for WebAssembly and drives the native command line tools. Every name on this page is imported from `perfecthash` unless the text gives another module.

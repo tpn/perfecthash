@@ -1,5 +1,5 @@
 ---
-pagetitle: "Benchmarks & SOTA Performance Explorer | PerfectHash"
+pagetitle: "Benchmarks & SOTA Performance Explorer"
 title-block-style: none
 sidebar: false
 toc: false

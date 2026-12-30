@@ -1,3 +1,7 @@
+---
+pagetitle: "Choosing a Graph Solver in C"
+---
+
 # Choosing a graph solver in C {#sec-api-c-core}
 
 Use [`PERFECT_HASH_TABLE::Create`](../c-compiled-and-com/index.qmd#sec-com-table) to create a table for later loading or code generation. Choose `PerfectHashChm01AlgorithmId` for a CPU solve or `PerfectHashChm02AlgorithmId` for a CUDA solve. Both return the input ordinal for each member. A result for any other key needs a separate membership check.

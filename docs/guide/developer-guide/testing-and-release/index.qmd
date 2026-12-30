@@ -1,3 +1,7 @@
+---
+pagetitle: "Devtools, Verification & Release Engineering"
+---
+
 # Devtools, Verification & Release Engineering {#sec-dev-testing-and-release}
 
 Run `ph dev` and `ph docs` from a source checkout with `uv run`. Use the

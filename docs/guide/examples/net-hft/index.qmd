@@ -1,3 +1,7 @@
+---
+pagetitle: "Networking, HFT & FPGA RTL"
+---
+
 # Networking, HFT & FPGA RTL
 
 Packet classification, low-latency market-data routing, and hardware FPGA pipelines demand **deterministic, branch-free worst-case latency**—no open-addressing probe chains, no hash-bucket linked lists, and strict full-width key verification so unknown routes or symbols never alias active entries.

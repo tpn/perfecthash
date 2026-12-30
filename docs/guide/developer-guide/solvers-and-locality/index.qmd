@@ -1,3 +1,7 @@
+---
+pagetitle: "Solvers, Seed Normalization, and Locality Search"
+---
+
 # Solvers, Seed Normalization, and Locality Search {#sec-dev-solvers}
 
 This chapter describes the code that turns keys into a solved table: the three graph implementations, the seed rules that decide which attempts can succeed, FastRange bank sizing, the coverage and tuning code behind `--FindBestGraph`, and the CompactPilot solver.

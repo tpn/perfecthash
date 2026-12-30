@@ -1,3 +1,7 @@
+---
+pagetitle: "CUDA Solver (Chm02) and Device Runtime Internals"
+---
+
 # CUDA Solver (Chm02) and Device Runtime Internals {#sec-dev-cuda}
 
 PerfectHash uses GPUs in four separate ways:

@@ -198,7 +198,7 @@ website:
               href: developer-guide/testing-and-release/index.qmd
 
   page-footer:
-    left: "Copyright (c) 2018-2026 Trent Nelson · Apache-2.0"
+    left: "Copyright (c) 2018-2026 [Trent Nelson](https://trent.me) · Apache-2.0"
     right:
       - text: "API"
         href: api/index.qmd

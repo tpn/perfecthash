@@ -1,3 +1,7 @@
+---
+pagetitle: "Algorithms and Table Layouts"
+---
+
 # Algorithms and Table Layouts {#sec-algorithms}
 
 PerfectHash provides two complementary algorithm families—2-part acyclic hypergraphs (**CHM**: `Chm01` on CPU, `Chm02` on CUDA) and bucket-pilot minimal perfect hashing (**`CompactPilot`** / `PilotMphf`)—plus three CHM vertex-sizing modes (`And`, `Bipartite`, and `FastRange`).

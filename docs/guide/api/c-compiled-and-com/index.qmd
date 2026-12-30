@@ -1,3 +1,7 @@
+---
+pagetitle: "C API: Generated Tables and the Core COM ABI"
+---
+
 # C API: Generated Tables and the Core COM ABI {#sec-api-c-compiled-and-com}
 
 This chapter covers the two oldest C surfaces in the project. They sit at opposite ends of a table's life.

@@ -1,5 +1,5 @@
 ---
-pagetitle: "PerfectHash 1.0 — Perfect hashing for static keys"
+pagetitle: "Perfect hashing for static keys"
 title-block-style: none
 sidebar: false
 toc: false

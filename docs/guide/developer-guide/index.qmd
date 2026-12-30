@@ -1,3 +1,7 @@
+---
+pagetitle: "Developer Guide: Architecture and an End-to-End Table Build"
+---
+
 # Developer Guide: Architecture and an End-to-End Table Build {#sec-dev-guide}
 
 PerfectHash turns a fixed set of integer keys into a lookup function with no collisions. The [Chm01]{.ph-term-tip data-ph-tip="chm01"} solver hashes each key to two vertices of a random graph, checks that the graph is [acyclic]{.ph-term-tip data-ph-tip="acyclic"}, and assigns one integer per vertex so that the two integers for a key add up to that key's index. A lookup is two multiplies, two table reads and one add.

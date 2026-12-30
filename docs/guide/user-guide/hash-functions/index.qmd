@@ -1,3 +1,7 @@
+---
+pagetitle: "Curated Hash Functions and Seed Rules"
+---
+
 # Curated Hash Functions and Seed Rules {#sec-hash-functions}
 
 PerfectHash standardizes on a curated family of **six** multiplicative, shift, rotate, and xorshift hash functions (`IsGoodPerfectHashHashFunctionId()` in `include/PerfectHash/PerfectHash.h`). Every member of this set is supported across offline codegen, CPU SIMD solving (`GraphImpl=3` AVX2/AVX-512 and ARM64 NEON), RawDog JIT, LLVM JIT, Python, and CUDA `Chm02`.

@@ -1,3 +1,7 @@
+---
+pagetitle: "Offline CLI and Generated Artifacts"
+---
+
 # Offline CLI and Generated Artifacts {#sec-offline-codegen}
 
 Use `ph create` when you know the keys before you ship an application.

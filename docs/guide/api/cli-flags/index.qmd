@@ -1,3 +1,7 @@
+---
+pagetitle: "CLI and Create Flags Guide"
+---
+
 # CLI and Create Flags Guide {#sec-cli-flags}
 
 Run `PerfectHashCreate` or `PerfectHashBulkCreate` without arguments to print the built-in help. This guide explains how to choose flags and which combinations the tools accept.

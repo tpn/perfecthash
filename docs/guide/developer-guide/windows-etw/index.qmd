@@ -1,3 +1,7 @@
+---
+pagetitle: "Windows ETW Tracing (xperf, logman, wpr and WPA)"
+---
+
 # Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA) {#sec-dev-etw}
 
 On Windows, `PerfectHash.dll` registers an [ETW]{.ph-term-tip data-ph-tip="etw"} provider that reports what each solver graph is doing: hashing keys, [peeling]{.ph-term-tip data-ph-tip="peeling"}, assigning, and registering solutions. Reach for it when a CSV row is too coarse. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.

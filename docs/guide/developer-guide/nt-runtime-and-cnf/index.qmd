@@ -1,3 +1,7 @@
+---
+pagetitle: "Cutler Normal Form and the Cross-Platform NT Runtime"
+---
+
 # Cutler Normal Form and the Cross-Platform NT Runtime {#sec-dev-cnf}
 
 PerfectHash began as a Windows NT library and still reads like one. Its C sources follow [Cutler Normal Form]{.ph-term-tip data-ph-tip="cutler-normal-form"}, its objects are COM-style components, and its solver calls Win32 names such as `WaitForMultipleObjects` and `VirtualAlloc` on every platform. On Linux and macOS a compatibility layer implements those names over POSIX.

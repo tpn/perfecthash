@@ -1,3 +1,7 @@
+---
+pagetitle: "API Reference"
+---
+
 # API Reference {#sec-api-index}
 
 PerfectHash has one solver and several ways to reach it. This page helps you pick an interface, shows the same small table built through six of them, and states the rules that hold across all of them: ABI versions, threading, ownership and error mapping.
