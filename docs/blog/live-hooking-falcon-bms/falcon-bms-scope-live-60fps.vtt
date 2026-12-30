@@ -1,0 +1,85 @@
+WEBVTT
+
+M1-01a
+00:00:00.400 --> 00:00:06.500 line:24% position:25% size:46% align:center
+Falcon BMS 4.38 is airborne.
+Its PDB names 44,101 of 62,129 functions.
+
+M1-01b
+00:00:06.900 --> 00:00:13.000 line:24% position:25% size:46% align:center
+A range search checks x64 padding.
+XorShiftMultiplyRX hashes .pdata starts.
+
+M1-02a
+00:00:13.400 --> 00:00:17.650 line:24% position:25% size:46% align:center
+978 Render hooks, with 26 skipped.
+
+M1-02b
+00:00:18.150 --> 00:00:24.300 line:24% position:25% size:46% align:center
+Warmer cells mean more calls per epoch.
+The threshold hides quieter activity.
+
+M1-02c
+00:00:24.750 --> 00:00:29.000 line:24% position:25% size:46% align:center
+Amber ticks mark sudden shifts
+in which functions run.
+
+M1-03a
+00:00:29.400 --> 00:00:35.500 line:24% position:25% size:46% align:center
+bp::RendererD3D11::executeFrameDrawList
+Signature shows a FrameDrawList pointer.
+
+M1-03b
+00:00:35.900 --> 00:00:41.000 line:24% position:25% size:46% align:center
+Raw shows what the linker sees.
+Qualified restores the readable name.
+
+M1-04a1
+00:00:41.250 --> 00:00:44.150 line:24% position:25% size:46% align:center
+Ring + SIMD reports ring drops
+and the last drain duration.
+
+M1-04a2
+00:00:44.500 --> 00:00:47.850 line:24% position:25% size:46% align:center
+TEB-Striped spreads threads
+across 64 counter rows.
+
+M1-04b
+00:00:48.200 --> 00:00:55.000 line:24% position:25% size:46% align:center
+Interlocked shares counters. One atomic
+change arms RDTSC shadow-stack timing.
+
+M1-05a
+00:00:55.400 --> 00:01:02.000 line:24% position:25% size:46% align:center
+Sky tracks calls per second. Amber marks
+the biggest jump over a function's EMA.
+
+M1-05b
+00:01:02.400 --> 00:01:10.000 line:24% position:25% size:46% align:center
+Mint shows active 4 KiB pages, sky the
+packed count. Their ratio is iTLB scatter.
+
+M1-06a
+00:01:10.400 --> 00:01:15.500 line:24% position:25% size:46% align:center
+Drag to zoom, capture continues.
+Peak finds the biggest visible jump.
+
+M1-06b
+00:01:15.900 --> 00:01:22.500 line:24% position:25% size:46% align:center
+Epoch 4271 ran ~69 ms, lifting
+SubPartSelectTexture::Render by +36,103.
+
+M1-06c
+00:01:22.900 --> 00:01:28.000 line:24% position:25% size:46% align:center
+Call Durations isolates single-call time,
+ranked by slowest return since arming.
+
+M1-07a
+00:01:28.400 --> 00:01:35.350 line:24% position:25% size:46% align:center
+Export raw linker names. During detach,
+PhIsHookCode tests each saved PC in O(1).
+
+M1-07b
+00:01:35.750 --> 00:01:40.000 line:24% position:25% size:46% align:center
+Both full-binary runs exceed
+42,000 live hooks.
