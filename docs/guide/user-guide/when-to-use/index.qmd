@@ -1,3 +1,7 @@
+---
+pagetitle: "When & When Not to Use PerfectHash"
+---
+
 # When & When Not to Use PerfectHash
 
 Start with two questions. **Can the set of keys stay fixed between builds?**

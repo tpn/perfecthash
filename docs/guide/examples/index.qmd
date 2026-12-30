@@ -1,3 +1,7 @@
+---
+pagetitle: "Examples Overview & Matrix"
+---
+
 # Examples Overview & Matrix {#sec-playbooks}
 
 Every preset in the [Interactive Configuration Advisor](../advisor/index.qmd) maps to a runnable, CTest-verified workload under `examples/` in the PerfectHash repository, while [`ph scope` and `ph bolt`](../user-guide/scope-and-bolt/index.qmd#sec-scope-and-bolt) apply `CompactPilot` indexing directly to live execution profiling and binary code layout. Locate the closest workload in @tbl-examples-map, then open the matching domain guide in the sidebar.

@@ -1,3 +1,7 @@
+---
+pagetitle: "Install and Build Profiles"
+---
+
 # Install and Build Profiles {#sec-install}
 
 For the `ph` command, install `tpn-perfecthash` with

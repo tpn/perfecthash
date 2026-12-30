@@ -1,5 +1,5 @@
 ---
-pagetitle: "Configuration Advisor — PerfectHash"
+pagetitle: "Configuration Advisor"
 title-block-style: none
 sidebar: false
 toc: false

@@ -1,3 +1,7 @@
+---
+pagetitle: "Pure Perfect Hash vs. Exact Membership"
+---
+
 # Pure Perfect Hash vs. Exact Membership {#sec-checked-lookups}
 
 A **perfect hash function** $f : S \to [0, M)$ guarantees no collisions among members of the build set $S$. However, $f$ is still a total arithmetic function over all $2^{32}$ or $2^{64}$ integers: **given a non-member $q \notin S$, an unchecked `Index(q)` returns whichever slot $f(q)$ computes**, aliasing a member slot or an unassigned slot.

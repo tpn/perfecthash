@@ -1,3 +1,7 @@
+---
+pagetitle: "CUDA Construction from C"
+---
+
 # CUDA construction from C {#sec-api-c-cuda}
 
 Link the CUDA plugin `PerfectHash::PerfectHashCuda` to construct a table in caller-owned buffers. Use [Chm02](../c-core/index.qmd#sec-api-c-core) for automatic retries and file output. Use a [CUDA device view](../cpp-and-cuda/index.qmd#sec-api-cuda-device-view) to query a table in a kernel.

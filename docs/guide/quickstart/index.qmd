@@ -1,3 +1,7 @@
+---
+pagetitle: "Five-Minute Quickstart"
+---
+
 # Five-Minute Quickstart {#sec-quickstart}
 
 Take five product IDs and turn them into array positions. We'll generate a C

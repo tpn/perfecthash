@@ -1,3 +1,7 @@
+---
+pagetitle: "Key Widths and Injective Downsizing"
+---
+
 # Key Widths and Injective Downsizing {#sec-key-widths}
 
 PerfectHash handles 32-bit, 64-bit, and 128-bit integer keys. Choosing the right representation depends on how many discriminative bits are needed to separate every distinct member of your build set $S$.

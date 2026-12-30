@@ -1,3 +1,7 @@
+---
+pagetitle: "C API: PerfectHashOnlineRawdog.h"
+---
+
 # C API: `PerfectHashOnlineRawdog.h` {#sec-api-c-online-rawdog}
 
 `PerfectHashOnlineRawdog.h` builds a perfect hash table over 32-bit keys at run time and compiles its lookup with the [RawDog]{.ph-term-tip data-ph-tip="rawdog-jit"} emitter. It is the smallest C entry point in the SDK: nine functions, two opaque handles, two enums and seven create flags. It never links LLVM and never touches CUDA.

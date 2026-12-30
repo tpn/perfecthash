@@ -1,3 +1,7 @@
+---
+pagetitle: "Byte Strings and Prefix Matching (PhString & PhPrefix)"
+---
+
 # Byte Strings and Prefix Matching (PhString & PhPrefix) {#sec-strings-and-prefixes}
 
 Every SDK profile installs `PerfectHash::PhString` for exact byte-string

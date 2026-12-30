@@ -1,3 +1,7 @@
+---
+pagetitle: "C API: PhTelemetry.h and .phscope v1"
+---
+
 # C API: `PhTelemetry.h` and `.phscope` v1 {#sec-api-c-telemetry}
 
 `include/PerfectHash/PhTelemetry.h` indexes function entry addresses with [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}, aggregates multi-threaded virtual-address streams into $N$-buffered fixed-period epochs, plans x64 prologue detours and relocates RIP-relative instructions, resolves Windows PE32+ `RSDS` `.pdb` symbols, drives `PerfectHashHookAgent.dll` live x64 function hooks, ingests Linux hardware branch captures, and reads or writes zero-copy `.phscope` v1 [memory-mapped]{.ph-term-tip data-ph-tip="mmap-sidecar"} execution traces. It backs the [`ph scope` and `ph bolt`](../../user-guide/scope-and-bolt/index.qmd#sec-scope-and-bolt) workflows and the Python `perfecthash._telemetry` bridge.

@@ -1,3 +1,7 @@
+---
+pagetitle: "WebAssembly Runtime, .phwasm1 Format and JavaScript SDK"
+---
+
 # WebAssembly Runtime, `.phwasm1` Format and JavaScript SDK {#sec-api-wasm}
 
 The WebAssembly runtime solves, loads and queries perfect hash tables in browsers, Web Workers, JavaScript servers and embedded WASM hosts. It has a small C core with a flat ABI and a JavaScript SDK on top. A solved table can also travel as one `.phwasm1` file.

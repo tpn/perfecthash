@@ -1,3 +1,7 @@
+---
+pagetitle: "FileWork Code Generation and the RawDog JIT"
+---
+
 # FileWork Code Generation and the RawDog JIT {#sec-dev-codegen}
 
 A solved table leaves the solver in one of two ways. Offline, the file work pipeline writes it to disk as a binary table plus generated C, C++, Rust, Python, CUDA and SystemVerilog sources. Online, a JIT backend compiles lookup functions for it in memory.

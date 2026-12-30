@@ -1,3 +1,7 @@
+---
+pagetitle: "C++17 and CUDA API Reference"
+---
+
 # C++17 and CUDA API Reference {#sec-api-cpp-and-cuda}
 
 The C++ surface is header-only wrappers and views. Nothing here solves a table by itself. The host owners wrap the C libraries from [`PhDict.h` and `PhString.h`](../c-dict-and-string/index.qmd#sec-api-c-dict-and-string). The CUDA headers read tables that [`PerfectHashOnlineJit.h`](../c-online-jit/index.qmd#sec-api-c-online-jit) built on the host or on the device.

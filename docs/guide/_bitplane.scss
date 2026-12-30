@@ -361,7 +361,7 @@ body:has(.ph-home) #quarto-content.page-layout-full > main.content.column-page {
 }
 .nav-footer { background:$nav; border-top:1px solid $border-color; color:$ph-muted; font-size:13px; padding:24px; }
 .nav-footer .nav-link, .nav-footer a { color:$shade; }
-.nav-footer .nav-link:hover { color:$link-color; }
+.nav-footer .nav-link:hover, .nav-footer a:hover, .nav-footer a:focus-visible { color:$link-color; }
 .ph-config { margin:1.75rem auto 3rem; width:min(100%,1250px); }
 .ph-config p { max-width:80ch; }
 body #quarto-content {

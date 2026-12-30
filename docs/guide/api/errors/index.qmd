@@ -1,3 +1,7 @@
+---
+pagetitle: "PH_(E|S|I)_* Status and Error Codes"
+---
+
 # `PH_(E|S|I)_*` Status and Error Codes {#sec-errors}
 
 Every PerfectHash routine that can fail returns a 32-bit [`HRESULT`]{.ph-term-tip data-ph-tip="hresult"}. This page explains how to decode one, lists the codes that callers meet most often with a cause and a fix for each, and catalogs all 466 active `PH_S_*`, `PH_I_*` and `PH_E_*` symbols from `src/PerfectHash/PerfectHashErrors.mc` and `include/PerfectHash/PerfectHashErrors.h`.

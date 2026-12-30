@@ -1,3 +1,7 @@
+---
+pagetitle: "Cache-Locality Search (\\-\\-FindBestGraph)"
+---
+
 # Cache-Locality Search (`--FindBestGraph`) {#sec-cache-locality}
 
 Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in `--FirstGraphWins` mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.

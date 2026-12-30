@@ -1,3 +1,7 @@
+---
+pagetitle: "Live Execution Waterfalls & Temporal Code Layout (ph scope & ph bolt)"
+---
+
 # Live Execution Waterfalls & Temporal Code Layout (`ph scope` & `ph bolt`) {#sec-scope-and-bolt}
 
 Flat cumulative profiles sum every sample into one lifelong total per function. That single histogram hides three effects that govern interactive latency and instruction-fetch efficiency in large binaries:

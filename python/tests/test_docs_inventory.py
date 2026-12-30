@@ -315,11 +315,16 @@ def test_html_depth_source_and_idempotence(
         else ""
     )
     html = (
-        '<head><link href="assets/ph-tooltips.css">'
+        "<head><title>Example \u2013 PerfectHash</title>"
+        '<link href="assets/ph-tooltips.css">'
         '<script src="assets/ph-url-state.js"></script></head>'
         f'<main class="content">{title}{body_html}'
         f'<a href="{prefix}user-guide/offline-codegen/index.html#sec">Guide</a>'
         "</main>"
+        '<footer class="footer"><div class="nav-footer">'
+        '<div class="nav-footer-left">'
+        '<p>Copyright (c) 2018-2026 <a href="https://trent.me">Trent Nelson</a>'
+        " · Apache-2.0</p></div></div></footer>"
     )
     actual = site._prepare_guide_html(html, rel, "https://example.org/guide/")
     assert site._prepare_guide_html(actual, rel, "https://example.org/guide/") == actual
@@ -363,6 +368,26 @@ def test_html_depth_source_and_idempotence(
         site._check_guide_html(actual.replace("ph-agent-source-callout", "other"), rel)
     with pytest.raises(RuntimeError, match="alternate"):
         site._check_guide_html(actual.replace(raw, "invalid"), rel)
+    with pytest.raises(RuntimeError, match="placeholder index <title>"):
+        site._check_guide_html(
+            actual.replace("Example \u2013 PerfectHash", "index \u2013 PerfectHash"),
+            rel,
+        )
+    with pytest.raises(RuntimeError, match="duplicated PerfectHash"):
+        site._check_guide_html(
+            actual.replace(
+                "Example \u2013 PerfectHash",
+                "Example | PerfectHash \u2013 PerfectHash",
+            ),
+            rel,
+        )
+    with pytest.raises(RuntimeError, match=re.escape("https://trent.me")):
+        site._check_guide_html(
+            actual.replace(
+                '<a href="https://trent.me">Trent Nelson</a>', "Trent Nelson"
+            ),
+            rel,
+        )
     (tmp_path / source).unlink()
     with pytest.raises(RuntimeError, match="Quarto source"):
         site._check_guide_html(actual, rel)
@@ -629,6 +654,24 @@ def test_live_demo_navbar_route() -> None:
     )
     assert 'text: "Live Demo"' in footer_match[1]
     assert "href: demo/index.qmd" in footer_match[1]
+    assert (
+        'left: "Copyright (c) 2018-2026 [Trent Nelson](https://trent.me) · Apache-2.0"'
+        in quarto_text
+    )
+
+    # Every public guide chapter must declare an explicit human-friendly
+    # title/pagetitle so directory-style index.qmd pages never render a
+    # placeholder "index" browser tab title.
+    for qmd in sorted(guide_dir.rglob("*.qmd")):
+        rel_qmd = qmd.relative_to(guide_dir)
+        if any(part.startswith((".", "_")) for part in rel_qmd.parts):
+            continue
+        text = qmd.read_text(encoding="utf-8")
+        assert text.startswith("---\n"), f"{rel_qmd} is missing YAML front matter"
+        fm = text[4:].partition("\n---")[0]
+        assert re.search(
+            r"^(?:title|pagetitle):\s*\S+", fm, re.MULTILINE
+        ), f"{rel_qmd} must define title or pagetitle in YAML front matter"
 
     sample_page = (
         '<head></head><header id="quarto-header"><nav class="navbar">'

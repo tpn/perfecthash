@@ -1,3 +1,7 @@
+---
+pagetitle: "C API: PhDict.h and PhString.h"
+---
+
 # C API: `PhDict.h` and `PhString.h` {#sec-api-c-dict-and-string}
 
 These two headers answer the question most applications ask of a hash table: "is this key present, and which row does it belong to?" Both verify the original key on every query and return `UINT32_MAX` for a miss. Neither exposes seeds, graphs or compile flags.

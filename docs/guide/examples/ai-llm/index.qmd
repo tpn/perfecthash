@@ -1,3 +1,7 @@
+---
+pagetitle: "LLM Tokenizers & Inference"
+---
+
 # LLM Tokenizers & Inference
 
 Modern LLM pipelines rely on static or semi-static dictionaries at two latency-critical boundaries: **CPU/GPU byte-piece tokenization** (`cl100k_base`, `o200k_base`) and **GPU inference block/adapter routing** (prefix KV-cache lookup, speculative-decoding draft trees, constrained-decoding DFAs, and sparse embedding remaps).

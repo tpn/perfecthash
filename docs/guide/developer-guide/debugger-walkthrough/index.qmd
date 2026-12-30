@@ -1,3 +1,7 @@
+---
+pagetitle: "Debugger and Profiling Walkthrough"
+---
+
 # Debugger and Profiling Walkthrough {#sec-dev-debugger}
 
 This chapter steps through one table build and one JIT compile in a debugger. It then lists the profiling recipes the project uses to measure lookups.

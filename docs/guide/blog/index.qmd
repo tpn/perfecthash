@@ -1,5 +1,6 @@
 ---
 title: "PerfectHash Blog"
+pagetitle: "Engineering Blog"
 subtitle: "Releases, solver benchmarks, live profiling and preprocessor archaeology."
 listing:
   id: blog-listings
