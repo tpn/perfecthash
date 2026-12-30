@@ -856,7 +856,28 @@ for (const tab of ["solving", "gpu", "sota", "sota&cat=gpu_50m_and_probe"]) {
   for (const id of links) assert(cards[id]?.cache_spec, id);
   assert(links.size >= 15, tab);
   if (tab !== "sota") for (const g of fleet) assert(links.has(g.profile_id));
-  if (tab === "gpu") assert.match(html, /data-gpu-metric="build_ms"/);
+  if (tab === "gpu") {
+    assert.match(html, /data-gpu-metric="build_ms"/);
+    assert(html.includes("GPU Fleet Summary (Peak per GPU)"));
+    const table = html.split('data-table="gpu_fleet"')[1].split("</table>")[0];
+    const rows = [...table.matchAll(/<tr data-hw-id="([^"]+)"[^>]*>(.*?)<\/tr>/gs)];
+    assert.equal(rows.length, 15);
+    assert.equal(new Set(rows.map(m => m[1])).size, 15);
+    assert.equal(new Set(rows.map(m => cards[m[1]].short_name)).size, 15);
+    assert.equal(data.gpu.pilot_fleet.length, 48);
+    for (const [, id, row] of rows) {
+      assert(row.includes(`>${cards[id].short_name}</button>`));
+      const samples = data.gpu.pilot_fleet.filter(r => r.hw_id === id);
+      const peaks = [...row.matchAll(/>([\d.]+)<\/span>\s*<span[^>]*>at (\d+)M/g)];
+      assert.equal(peaks.length, 2);
+      for (const [i, key] of ["build_mkeys_s", "probe_gprobes_s"].entries()) {
+        const best = Math.max(...samples.map(r => r[key]));
+        assert.equal(Number(peaks[i][1]), best);
+        const size = Number(peaks[i][2]) * 1e6;
+        assert(samples.some(r => r[key] === best && r.n_keys === size));
+      }
+    }
+  }
   if (tab === "solving") {
     assert.match(html, /data-fleet="buildPath"/);
     const locality = html.split('data-table="locality"')[1].split("</table>")[0];

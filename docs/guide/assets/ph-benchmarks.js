@@ -2183,16 +2183,36 @@
           ],
         }));
 
+      // Each metric can peak at a different size or on a different system.
+      const peaks = new Map();
+      for (const row of data.gpu.pilot_fleet) {
+        const id = row.hw_id;
+        if (!peaks.has(id)) {
+          peaks.set(id, {
+            ...hwCatalog[id],
+            hw_id: id,
+            gpu: hwShortName(hwCatalog, id, row.gpu),
+            build: row,
+            lookup: row,
+          });
+        }
+        const peak = peaks.get(id);
+        if (row.build_mkeys_s > peak.build.build_mkeys_s) peak.build = row;
+        if (row.probe_gprobes_s > peak.lookup.probe_gprobes_s) peak.lookup = row;
+      }
+      function peakCell(value, digits, sample, range) {
+        const style = heatStyle(value, range.min, range.max, "higher");
+        return `<span class="phb-heat" style="${style}">${fmtNum(value, digits)}</span>` +
+          `<span class="phb-cell-sub" title="${esc(sample.environment)}">at ${fmtKeys(sample.n_keys)}</span>`;
+      }
       const gpuCols = [
         {
           key: "gpu",
           label: "NVIDIA GPU",
-          render: (r) =>
-            hwNameCell(
-              r.hw_id,
-              r.gpu,
-              r.environment
-            ),
+          render: (r) => hwNameCell(r.hw_id, r.gpu, null, [
+            ["Peak build", r.build.environment],
+            ["Peak lookup", r.lookup.environment],
+          ]),
         },
         { key: "release_year", label: "Year", num: true, fmt: (v) => (v == null ? "\u2014" : String(v)) },
         {
@@ -2201,23 +2221,23 @@
           num: true,
           render: (r) => `<span title="${esc(r.msrp_scope || "")}">${esc(r.msrp_label || fmtUsd(r.msrp_usd))}</span>`,
         },
-        { key: "n_keys", label: "Keys", num: true, fmt: fmtKeys },
-        { key: "build_ms", label: "Time (ms)", num: true, heat: "lower", digits: 3 },
         {
           key: "build_mkeys_s",
-          label: "Build (Mk/s)",
+          label: "Peak Build (Mk/s)",
           num: true,
           heat: "higher",
-          digits: 1,
+          getValue: (r) => r.build.build_mkeys_s,
+          render: (r, range) => peakCell(r.build.build_mkeys_s, 1, r.build, range),
           tipTitle: "Device CompactPilot Construction",
           tipRows: [["Unit", "Million 64-bit keys/sec built on GPU (higher is faster)"]],
         },
         {
           key: "probe_gprobes_s",
-          label: "Lookup (Gp/s)",
+          label: "Peak Lookup (Gp/s)",
           num: true,
           heat: "higher",
-          digits: 2,
+          getValue: (r) => r.lookup.probe_gprobes_s,
+          render: (r, range) => peakCell(r.lookup.probe_gprobes_s, 2, r.lookup, range),
           tipTitle: "Resident GPU Lookup Throughput",
           tipRows: [["Unit", "Billion probes/sec in resident device table (higher is faster)"]],
         },
@@ -2326,11 +2346,11 @@
           <div class="phb-card">
             <div class="phb-card-hdr">
               <div>
-                <h3 class="phb-card-title">GPU Fleet Table (All Key Sizes)</h3>
-                <p class="phb-card-sub">Sortable heat-mapped measurements across ${data.meta.gpu_count} NVIDIA GPUs. Hover any GPU name for full specs &amp; narrative.</p>
+                <h3 class="phb-card-title">GPU Fleet Summary (Peak per GPU)</h3>
+                <p class="phb-card-sub">One row per GPU model. CompactPilot build and resident lookup rates peak independently across the tested systems. Each rate shows the key count that produced it.</p>
               </div>
             </div>
-            ${renderSortableTable("gpu_fleet", data.gpu.pilot_fleet, gpuCols, state.sorts)}
+            ${renderSortableTable("gpu_fleet", [...peaks.values()], gpuCols, state.sorts)}
           </div>
 
           <div class="phb-card">
