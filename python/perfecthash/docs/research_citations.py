@@ -247,7 +247,7 @@ CHRONOLOGY_CITATIONS: dict[str, dict[str, Any]] = {
         "cited_by_count": 70,
         "doi": "https://doi.org/10.1137/1.9781611976007.14",
     },
-    "xor_fuse_ribbon": {
+    "xor_binaryfuse_ribbon": {
         "kind": "openalex",
         "openalex_id": "W2995572665",
         "cited_by_count": 205,

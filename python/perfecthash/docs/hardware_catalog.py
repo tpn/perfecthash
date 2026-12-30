@@ -6,24 +6,6 @@ from __future__ import annotations
 
 from typing import Any
 
-GPU_NAME_TO_ID: dict[str, str] = {
-    "V100": "nvidia-v100",
-    "RTX A2000 Laptop": "nvidia-rtx-a2000-laptop",
-    "RTX A6000": "nvidia-rtx-a6000",
-    "GB10": "nvidia-gb10",
-    "DGX Spark GB10": "nvidia-gb10",
-    "RTX Spark N1X": "nvidia-n1x-gpu",
-    "N1X": "nvidia-n1x-gpu",
-    "RTX 5070": "nvidia-rtx-5070",
-    "RTX 5080": "nvidia-rtx-5080",
-    "RTX 5090": "nvidia-rtx-5090",
-    "B200": "nvidia-b200",
-    "B300": "nvidia-b300",
-    "GB200": "nvidia-gb200",
-    "GB300": "nvidia-gb300",
-    "Jetson Orin": "nvidia-jetson-orin",
-}
-
 CPU_PROFILES: dict[str, dict[str, Any]] = {
     "amd-epyc-9575f": {
         "name": "AMD EPYC 9575F",
@@ -97,6 +79,29 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
             "CompactPilot D32 DRAM prefetch tuning."
         ),
     },
+    "amd-ryzen-9-7950x3d": {
+        "name": "AMD Ryzen 9 7950X3D",
+        "short_name": "Ryzen 9 7950X3D",
+        "vendor": "AMD",
+        "family": "AMD x86-64",
+        "segment": "Desktop",
+        "release_year": 2023,
+        "msrp_usd": 699,
+        "msrp_label": "$699",
+        "msrp_scope": "Desktop CPU launch MSRP",
+        "architecture": "Zen 4 with 3D V-Cache",
+        "process_node": "TSMC 5nm (CCD) + 6nm (IOD)",
+        "cores_spec": "16C / 32T across two chiplets",
+        "clock_spec": "4.20 GHz base · up to 5.70 GHz boost",
+        "cache_spec": "32 KiB L1d · 1 MiB L2/core · 128 MiB L3 (96 MiB + 32 MiB)",
+        "isa_spec": "AVX-512, AVX2, BMI2, VAES",
+        "memory_tdp": "2-ch DDR5-5200 · 120W TDP",
+        "narrative": (
+            "The stacked 64 MiB of 3D V-Cache gives one eight-core chiplet "
+            "96 MiB of L3. The other has 32 MiB. The SOTA run pinned one "
+            "worker inside the WSL2 guest. Its physical chiplet is unknown."
+        ),
+    },
     "apple-m1": {
         "name": "Apple M1",
         "short_name": "Apple M1",
@@ -122,8 +127,8 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         ),
     },
     "arm-cortex-x925-n1x": {
-        "name": "NVIDIA RTX Spark N1X (ARM Cortex-X925)",
-        "short_name": "RTX Spark N1X",
+        "name": "NVIDIA RTX N1X (ARM Cortex-X925)",
+        "short_name": "RTX N1X",
         "vendor": "NVIDIA / Arm",
         "family": "ARM64",
         "segment": "AI Laptop SoC (Windows ARM64)",
@@ -155,7 +160,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "release_year": 2025,
         "msrp_usd": 3999,
         "msrp_label": "~$3,999",
-        "msrp_scope": "DGX Spark System MSRP",
+        "msrp_scope": "GB10 System MSRP",
         "architecture": "ARMv9.2 Cortex-X925 (10-wide)",
         "process_node": "TSMC 3nm",
         "cores_spec": "10x X925 P-cores (+ 10x A725 E-cores on GB10)",
@@ -164,7 +169,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "ARMv9.2 SVE2 (128-bit) + NEON",
         "memory_tdp": "128 GiB LPDDR5X UMA (273 GB/s) · ~170W system",
         "narrative": (
-            "10-wide Cortex-X925 cores inside DGX Spark hit 0.504 ns/key "
+            "10-wide Cortex-X925 cores inside GB10 hit 0.504 ns/key "
             "(1.98 Gkeys/s) and 12.67 Gkeys/s HashKeys—beating every server Xeon "
             "and Grace V2 in single-thread 31K lookup while sharing 128 GiB UMA "
             "with an integrated Blackwell GPU."
@@ -179,7 +184,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "release_year": 2025,
         "msrp_usd": 3999,
         "msrp_label": "~$3,999",
-        "msrp_scope": "DGX Spark System MSRP (E-Cluster)",
+        "msrp_scope": "GB10 System MSRP (E-Cluster)",
         "architecture": "ARMv9.2 Cortex-A725",
         "process_node": "TSMC 3nm",
         "cores_spec": "10x A725 E-cores (paired with 10x X925 on GB10)",
@@ -274,7 +279,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "msrp_usd": 556,
         "msrp_label": "~$556",
         "msrp_scope": "1KU Mobile CPU MSRP",
-        "architecture": "Tiger Lake-H (Willow Cove)",
+        "architecture": "11th Gen Core (Willow Cove)",
         "process_node": "Intel 10nm SuperFin",
         "cores_spec": "8C / 16T (paired w/ RTX A2000 Laptop GPU)",
         "clock_spec": "2.60 GHz base · 5.00 GHz boost",
@@ -282,7 +287,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "AVX-512, AVX2, BMI2, VAES",
         "memory_tdp": "DDR4-3200 · 45W TDP",
         "narrative": (
-            "Tiger Lake-H mobile workstation laptop CPU (paired with RTX A2000 "
+            "Willow Cove mobile workstation CPU (paired with RTX A2000 "
             "Laptop GPU) and one of the rare Intel mobile chips with AVX-512 "
             "enabled. Under Linux powersave EPP it lands at 1.462 ns/key "
             "(3.47 Gkeys/s HashKeys), illustrating mobile thermal/EPP "
@@ -355,8 +360,8 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "AVX2, BMI2 (no AVX-512)",
         "memory_tdp": "4-ch DDR4-2400 · 135W TDP",
         "narrative": (
-            "Our 10-year historical anchor (originally paired inside DGX-1 V100 "
-            "systems). Shows a 3.8x single-thread lookup speedup from 2016 "
+            "The Xeon E5-2698 v4 was paired with V100 GPUs in older "
+            "systems. We measured a 3.8x single-thread lookup speedup from 2016 "
             "Broadwell (1.592 ns/key) to 2024 Zen 5 (0.417 ns/key) and an 11x "
             "leap in SIMD HashKeys (2.21 -> 24.18 Gkeys/s)."
         ),
@@ -476,9 +481,9 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 7.0 · Independent Thread Scheduling",
         "memory_tdp": "16/32 GB HBM2 (900 GB/s) · 250-300W",
         "narrative": (
-            "Our 2017 Volta baseline still constructs 10M-key CompactPilot tables "
-            "at 161 Mkeys/s and probes at 42.5 Gprobes/s—highlighting a 6.3x "
-            "build speedup and 5.2x probe leap over eight years to Blackwell B300."
+            "Volta builds the 10M-key CompactPilot index at 167.9 Mkeys/s and "
+            "probes at 42.42 Gprobes/s. This GPU exposes no persisting L2 capacity, "
+            "so only the normal 100M-key probe is available."
         ),
     },
     "nvidia-rtx-a2000-laptop": {
@@ -499,11 +504,9 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 8.6",
         "memory_tdp": "4 GB GDDR6 (192 GB/s) · 35-95W Laptop",
         "narrative": (
-            "At 1M 64-bit keys (~326 KiB packed index), CompactPilot stays 100% "
-            "resident inside the mobile GPU's 2 MiB L2 at 66.9 Mkeys/s build "
-            "and 11.65 Gprobes/s lookup—and still builds 50M 64-bit keys "
-            "(15.9 MiB at 2.67 bpk) at 45.6 Mkeys/s inside a 4 GB laptop VRAM "
-            "budget."
+            "The 1M-key index fits in the 2 MiB L2. Resident lookup drops from "
+            "11.48 to 1.67 Gprobes/s as the index grows to 50M keys. All three "
+            "device builds fit in 4 GB of VRAM."
         ),
     },
     "nvidia-rtx-a6000": {
@@ -524,21 +527,69 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 8.6",
         "memory_tdp": "48 GB GDDR6 ECC (768 GB/s) · 300W",
         "narrative": (
-            "48 GB ECC GDDR6 workstation anchor delivering 181 Mkeys/s build and "
-            "47.2 Gprobes/s resident lookup at 10M keys; its 6 MiB L2 makes "
-            "~2.68 bpk CompactPilot staging especially impactful vs. global maps."
+            "At 10M keys, Link64 and peeling take nearly the same solver time. The "
+            "3.2 MiB CompactPilot index fits in the 6 MiB L2 and delivers 46.55 "
+            "Gprobes/s. At 50M keys it exceeds L2 and delivers 11.99 Gprobes/s."
+        ),
+    },
+    "nvidia-jetson-orin": {
+        "name": "NVIDIA Jetson Orin",
+        "short_name": "Jetson Orin",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "Embedded GPU (Orin Nano 8 GB)",
+        "release_year": 2023,
+        "msrp_usd": 249,
+        "msrp_label": "$249",
+        "msrp_scope": "Orin Nano Super developer kit (2024 refresh)",
+        "architecture": "Ampere (SM 8.7)",
+        "process_node": "Samsung 8nm",
+        "cores_spec": "8 SMs · 1,024 CUDA cores",
+        "clock_spec": "Up to 1.02 GHz in Super mode",
+        "cache_spec": "2 MiB L2",
+        "isa_spec": "PTX / SASS SM 8.7 · shared system memory",
+        "memory_tdp": "8 GB LPDDR5 (up to 102 GB/s) · 7-25W module",
+        "narrative": (
+            "The GPU and six Cortex-A78AE CPU cores share 8 GB of LPDDR5. "
+            "A packed CompactPilot index grows from about 326 KiB at 1M "
+            "keys to 3.2 MiB at 10M, exceeding the 2 MiB GPU L2. Probe "
+            "throughput falls from 4.26 to 1.09 Gprobes/s."
+        ),
+    },
+    "nvidia-h100": {
+        "name": "NVIDIA H100 80GB (SXM / PCIe)",
+        "short_name": "H100",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "Datacenter GPU (SXM and PCIe)",
+        "release_year": 2022,
+        "msrp_usd": 25000,
+        "msrp_label": "~$25,000",
+        "msrp_scope": "Estimated price per SXM module",
+        "architecture": "Hopper (GH100 · SM 9.0)",
+        "process_node": "TSMC 4N",
+        "cores_spec": "SXM 132 SMs (16,896 cores) · PCIe 114 SMs (14,592 cores)",
+        "clock_spec": "SXM up to 1.98 GHz",
+        "cache_spec": "256 KiB L1/SMEM per SM · 50 MiB L2",
+        "isa_spec": "PTX / SASS SM 9.0 · Tensor Memory Accelerator",
+        "memory_tdp": "SXM 80 GB HBM3 (3.35 TB/s, up to 700W) · PCIe 80 GB HBM2e",
+        "narrative": (
+            "The SXM GPU builds a 50M-key CompactPilot index at "
+            "736.8 Mkeys/s and probes it at 108.1 Gprobes/s. Historical "
+            "runtime rows used a 60 MiB L2 device. The 10M dictionary "
+            "comparison used an H100 PCIe."
         ),
     },
     "nvidia-gb10": {
-        "name": "NVIDIA DGX Spark GB10 GPU",
-        "short_name": "DGX Spark GB10",
+        "name": "NVIDIA GB10 GPU",
+        "short_name": "GB10",
         "vendor": "NVIDIA",
         "family": "NVIDIA GPU",
         "segment": "Desktop AI UMA GPU (Blackwell)",
         "release_year": 2025,
         "msrp_usd": 3999,
         "msrp_label": "~$3,999",
-        "msrp_scope": "DGX Spark System MSRP",
+        "msrp_scope": "GB10 System MSRP",
         "architecture": "Blackwell Integrated (SM 12.1)",
         "process_node": "TSMC 3nm",
         "cores_spec": "48 SMs · 6,144 CUDA Cores (paired w/ 20C Arm CPU)",
@@ -547,15 +598,14 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 12.1 · Zero-Copy Unified Memory",
         "memory_tdp": "128 GiB LPDDR5X UMA (273 GB/s) · ~170W system",
         "narrative": (
-            "Coherent 128 GiB unified memory removes PCIe copy bottlenecks, "
-            "reaching 258 Mkeys/s at 1M keys and 188 Mkeys/s at 50M keys, while "
-            "273 GB/s LPDDR5X bandwidth caps resident probing at ~18.7-33.6 "
-            "Gprobes/s—making SMEM/L2 compression essential."
+            "The GPU shares memory with 20 Arm cores. Device construction peaks at "
+            "254.6 Mkeys/s on the 1M-key case. At 100M keys the packed index alone "
+            "exceeds the 24 MiB L2."
         ),
     },
     "nvidia-n1x-gpu": {
-        "name": "NVIDIA RTX Spark N1X Laptop GPU",
-        "short_name": "RTX Spark N1X",
+        "name": "NVIDIA RTX N1X Laptop GPU",
+        "short_name": "RTX N1X",
         "vendor": "NVIDIA",
         "family": "NVIDIA GPU",
         "segment": "AI Laptop UMA GPU (Blackwell)",
@@ -571,11 +621,9 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 12.1 · Windows 11 ARM64 UMA",
         "memory_tdp": "128 GiB LPDDR5X-9400 UMA · 45-80W laptop SoC",
         "narrative": (
-            "Integrated 48-SM Blackwell laptop GPU sharing 128 GiB "
-            "LPDDR5X-9400 unified memory on native Windows 11 ARM64: reaches "
-            "172.1 Mkeys/s CompactPilot construction at 50M 64-bit keys and "
-            "28.19 Gprobes/s L2-resident lookup at 1M keys inside a thin "
-            "mobile envelope."
+            "The integrated GPU shares 128 GiB of LPDDR5X with the Arm CPU. Under "
+            "Windows on Arm, CompactPilot builds at 129.9 Mkeys/s for 1M keys and "
+            "167 Mkeys/s for 50M keys. The smaller index probes faster."
         ),
     },
     "nvidia-rtx-5070": {
@@ -596,10 +644,9 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 12.0",
         "memory_tdp": "12 GB GDDR7 (672 GB/s) · 250W",
         "narrative": (
-            "Entry-point desktop Blackwell ($549 MSRP) with a generous 48 MiB "
-            "L2 cache: holds the entire 10M-key CompactPilot table (~3.3 MiB) "
-            "in L2 at 49.36 Gprobes/s resident lookup while reaching "
-            "298.3 Mkeys/s device construction at 50M 64-bit keys."
+            "The 50M-key CompactPilot index occupies about 16 MiB, a third of the "
+            "48 MiB L2. Resident lookup stays between 47 and 51 Gprobes/s from 1M "
+            "to 50M keys."
         ),
     },
     "nvidia-rtx-5080": {
@@ -620,10 +667,9 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 12.0",
         "memory_tdp": "16 GB GDDR7 (960 GB/s) · 360W",
         "narrative": (
-            "The value monster of the GPU fleet: at $999 MSRP, RTX 5080 builds "
-            "50M 64-bit CompactPilot keys at 611 Mkeys/s, probes at 99.9 Gprobes/s "
-            "checked (143.6 Gprobes/s via 0.148 ms RawDog PTX), and demonstrates "
-            "our full K* crossover curve against cuco::static_map."
+            "This card builds the 50M-key CompactPilot index at 605 Mkeys/s. The "
+            "separate checked lookup study measures how many queries amortize setup "
+            "compared with cuco::static_map."
         ),
     },
     "nvidia-rtx-5090": {
@@ -644,10 +690,33 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "isa_spec": "PTX / SASS SM 12.0",
         "memory_tdp": "32 GB GDDR7 (1,792 GB/s) · 575W",
         "narrative": (
-            "170 Blackwell SMs, 96 MiB L2, and 1.79 TB/s GDDR7 drive "
-            "573.1 Mkeys/s device CompactPilot construction and 97.37 Gprobes/s "
-            "resident lookup at 50M 64-bit keys (90.24 Gprobes/s at 10M), plus "
-            "6.49 ms warm 10M Chm02 solving on desktop PCIe."
+            "Construction rises from 339.5 Mkeys/s at 1M keys to 612 Mkeys/s at "
+            "10M. The 96 MiB L2 also accommodates the 50M-key index, which probes "
+            "at 92.25 Gprobes/s."
+        ),
+    },
+    "nvidia-rtx-pro-6000-blackwell": {
+        "name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        "short_name": "RTX PRO 6000",
+        "vendor": "NVIDIA",
+        "family": "NVIDIA GPU",
+        "segment": "Workstation GPU",
+        "release_year": 2025,
+        "msrp_usd": 8565,
+        "msrp_label": "~$8,565",
+        "msrp_scope": "Single-board US launch listing",
+        "architecture": "Blackwell (GB202 · SM 12.0)",
+        "process_node": "TSMC 4NP",
+        "cores_spec": "188 SMs · 24,064 CUDA cores",
+        "clock_spec": "2.62 GHz boost",
+        "cache_spec": "128 KiB L1/SMEM per SM · 128 MiB L2",
+        "isa_spec": "PTX / SASS SM 12.0 · PCIe 5.0 x16",
+        "memory_tdp": "96 GB GDDR7 ECC (1,792 GB/s) · 600W",
+        "narrative": (
+            "A single die provides 128 MiB of L2, enough for the 100M-key "
+            "CompactPilot index. The persistence experiment tests whether "
+            "reserving cache for its pilot data helps while the probe "
+            "stream competes for the same cache."
         ),
     },
     "nvidia-b200": {
@@ -664,13 +733,13 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "process_node": "TSMC 4NP (dual-die NV-HBI)",
         "cores_spec": "148 SMs · 18,944 CUDA Cores",
         "clock_spec": "~1.84 GHz boost",
-        "cache_spec": "256 KiB SMEM/L1 per SM · 126 MiB L2",
+        "cache_spec": "256 KiB SMEM/L1 per SM · 126.5 MiB L2",
         "isa_spec": "PTX / SASS SM 10.0 · 10 TB/s die-to-die",
         "memory_tdp": "180-192 GB HBM3e (8.0 TB/s) · 1,000W",
         "narrative": (
-            "8 TB/s HBM3e and 126 MiB L2 drive 805 Mkeys/s CompactPilot builds "
-            "and 212 Gprobes/s resident lookup at 10M keys—a 5x jump over V100 "
-            "on both construction and probe throughput."
+            "The two GPU dies expose one CUDA device. A 10M-key CompactPilot build "
+            "reaches 990.5 Mkeys/s. The Link64 tests compare placement strategies "
+            "separately from this build."
         ),
     },
     "nvidia-gb200": {
@@ -685,15 +754,15 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "msrp_scope": "Est. Superchip Module (2x B200 + Grace)",
         "architecture": "Blackwell (SM 10.0) + Grace NVLink-C2C",
         "process_node": "TSMC 4NP",
-        "cores_spec": "2x B200 GPUs + 72C Grace CPU (per-GPU tested)",
+        "cores_spec": "152 SMs per GPU · 2 GPUs + 72-core Grace CPU",
         "clock_spec": "~1.84 GHz GPU · 900 GB/s NVLink-C2C",
-        "cache_spec": "126 MiB L2/GPU · coherent Grace host memory",
+        "cache_spec": "129.25 MiB L2 per tested GPU · coherent host memory",
         "isa_spec": "PTX / SASS SM 10.0 · NVLink-C2C",
         "memory_tdp": "192 GB HBM3e/GPU (8.0 TB/s) · 1,200W/GPU",
         "narrative": (
-            "Coherent 900 GB/s NVLink-C2C between Grace LPDDR5X and Blackwell "
-            "HBM3e lets huge 250M-key CompactPilot tables run zero-copy across "
-            "CPU/GPU while hitting 690 Mkeys/s build and 139 Gprobes/s lookup."
+            "NVLink-C2C connects the Grace CPU to two Blackwell GPUs. The per-GPU "
+            "10M-key CompactPilot build exceeds one billion keys/s with inputs "
+            "already resident. Host transfers are timed separately in Link64."
         ),
     },
     "nvidia-b300": {
@@ -708,16 +777,15 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "msrp_scope": "Est. HGX Ultra GPU Module",
         "architecture": "Blackwell Ultra (SM 10.3)",
         "process_node": "TSMC 4NP",
-        "cores_spec": "160 SMs · Blackwell Ultra Dual-Die",
+        "cores_spec": "148 SMs · Blackwell Ultra Dual-Die",
         "clock_spec": "~2.0+ GHz boost",
-        "cache_spec": "256 KiB SMEM/L1 per SM · 128+ MiB L2",
+        "cache_spec": "256 KiB SMEM/L1 per SM · 126.5 MiB L2",
         "isa_spec": "PTX / SASS SM 10.3",
         "memory_tdp": "288 GB HBM3e (8.0 TB/s) · 1,100W",
         "narrative": (
-            "Fastest table constructor ever benchmarked in PerfectHash: "
-            "1,016.5 Mkeys/s (10M 64-bit keys) and 948 Mkeys/s (50M keys) in "
-            "device CompactPilot, 217.4 Gprobes/s resident lookup, and 7.65x "
-            "warm Chm02 search scaling across an 8x B300 HGX node."
+            "A single B300 builds the 10M-key CompactPilot index at 1,005.3 "
+            "Mkeys/s. The separate eight-GPU Chm02 benchmark measures parallel seed "
+            "search across a whole node."
         ),
     },
     "nvidia-gb300": {
@@ -732,18 +800,88 @@ GPU_PROFILES: dict[str, dict[str, Any]] = {
         "msrp_scope": "Est. Superchip Module (2x B300 + Grace)",
         "architecture": "Blackwell Ultra (SM 10.3) + Grace NVLink-C2C",
         "process_node": "TSMC 4NP",
-        "cores_spec": "2x B300 GPUs + 72C Grace CPU (per-GPU tested)",
+        "cores_spec": "152 SMs per GPU · 2 GPUs + 72-core Grace CPU",
         "clock_spec": "~2.0+ GHz GPU · 900 GB/s NVLink-C2C",
-        "cache_spec": "Large Persist-L2 · 288 GB HBM3e/GPU",
+        "cache_spec": "115.5 MiB L2 on the tested Linux GPU",
         "isa_spec": "PTX / SASS SM 10.3 · NVLink-C2C",
         "memory_tdp": "288 GB HBM3e/GPU (8.0 TB/s) · 1,400W/GPU",
         "narrative": (
-            "Peak resident probe champion at 219.8 Gprobes/s and 993 Mkeys/s "
-            "build. On 24M-row joins, packed CompactPilot persists inside GB300 "
-            "L2 at 46.28 Gprobes/s (392 MB) while cuco::static_map peaks at "
-            "30.09 Gprobes/s (960 MB) and collapses to 2.30 Gprobes/s at 427 MB."
+            "The Linux GPU builds the 10M-key CompactPilot index at 1,043.1 "
+            "Mkeys/s. The workstation WSL2 measurements are a separate run. The "
+            "24M-row join study compares lookup rates at different memory budgets."
         ),
     },
+}
+
+
+# Labels shared by CPU and GPU charts resolve within the requested kind.
+# The workstation run is a second observation of the same GB300 model.
+_ALIASES: dict[str, tuple[str, ...]] = {
+    "amd-epyc-9575f": ("2x EPYC 9575F Turin",),
+    "amd-threadripper-pro-7975wx": (
+        "zen4",
+        "AMD Zen 4",
+        "AMD Threadripper PRO 7975WX",
+        "AMD Threadripper PRO 7975WX (Zen 4)",
+    ),
+    "intel-xeon-platinum-8570": ("xeon", "2x Xeon Platinum 8570"),
+    "arm-cortex-x925-gb10": (
+        "x925",
+        "GB10",
+        "Cortex-X925",
+        "Arm Cortex-X925",
+        "Arm Cortex-X925 (GB10)",
+        "Cortex-X925 (SVE2)",
+    ),
+    "arm-cortex-x925-n1x": ("N1X", "NVIDIA RTX N1X"),
+    "arm-cortex-a76-bcm2712": ("Arm Cortex-A76 (BCM2712)",),
+    "arm-cortex-a78ae-orin": (
+        "Arm Cortex-A78AE (Jetson Orin)",
+        "NVIDIA Jetson Orin",
+        "Jetson Orin",
+    ),
+    "nvidia-grace-neoverse-v2": (
+        "NVIDIA Grace Neoverse-V2",
+        "1x NVIDIA Grace",
+        "2x NVIDIA Grace",
+    ),
+    "nvidia-v100": ("NVIDIA Tesla V100 32GB",),
+    "nvidia-h100": (
+        "NVIDIA H100 80GB HBM3",
+        "nvidia-h100-pcie",
+        "NVIDIA H100 PCIe",
+        "H100 PCIe",
+        "H100 80GB HBM3",
+    ),
+    "nvidia-gb10": ("NVIDIA GB10",),
+    "nvidia-n1x-gpu": ("N1X",),
+    "nvidia-rtx-pro-6000-blackwell": (
+        "RTX PRO 6000 Blackwell",
+        "NVIDIA RTX PRO 6000 Blackwell",
+    ),
+    "nvidia-b300": ("Blackwell B300", "NVIDIA B300", "NVIDIA B300 SXM6 AC"),
+    "nvidia-gb200": ("NVIDIA GB200",),
+    "nvidia-gb300": (
+        "NVIDIA GB300",
+        "NVIDIA GB300 (Linux ARM64)",
+        "GB300 (Linux ARM64)",
+        "nvidia-gb300-workstation",
+        "NVIDIA GB300 (Workstation WSL2)",
+        "GB300 (Workstation WSL2)",
+        "GB300 (WSL2)",
+    ),
+}
+
+
+def _aliases(hw_id: str, profile: dict[str, Any]) -> list[str]:
+    labels = (hw_id, profile["name"], profile["short_name"], *_ALIASES.get(hw_id, ()))
+    return list(dict.fromkeys(labels))
+
+
+GPU_NAME_TO_ID = {
+    label: hw_id
+    for hw_id, profile in GPU_PROFILES.items()
+    for label in _aliases(hw_id, profile)
 }
 
 
@@ -783,8 +921,8 @@ def build_hardware_catalog(
     """Build unified CPU + GPU hardware catalog enriched with live metrics."""
     catalog: dict[str, dict[str, Any]] = {}
 
-    # 1) CPUs present in leaderboard
-    best_lb_by_slug: dict[str, dict[str, Any]] = {}
+    # SOTA-only CPUs have no 31K leaderboard metrics.
+    best_lb_by_slug: dict[str, dict[str, Any]] = {slug: {} for slug in CPU_PROFILES}
     oses_by_slug: dict[str, list[str]] = {}
     for row in leaderboard:
         slug = str(row.get("platform_slug", ""))
@@ -795,7 +933,7 @@ def build_hardware_catalog(
         if os_name and os_name not in oses_by_slug[slug]:
             oses_by_slug[slug].append(os_name)
         cur = best_lb_by_slug.get(slug)
-        if cur is None or (row.get("best_ns") or 999) < (cur.get("best_ns") or 999):
+        if not cur or (row.get("best_ns") or 999) < (cur.get("best_ns") or 999):
             best_lb_by_slug[slug] = row
 
     for slug, lb in best_lb_by_slug.items():
@@ -842,11 +980,11 @@ def build_hardware_catalog(
             "pilot_31k_ns": lb.get("pilot_31k_ns"),
         }
 
-    # 2) GPUs present in pilot_fleet
+    # Share peak rates across all runs of a model.
     gpu_stats: dict[str, dict[str, Any]] = {}
     for row in gpu_fleet:
-        gname = str(row.get("gpu", ""))
-        gid = GPU_NAME_TO_ID.get(gname, f"gpu-{gname.lower().replace(' ', '-')}")
+        label = str(row.get("hw_id") or row.get("gpu") or "")
+        gid = GPU_NAME_TO_ID.get(label, label)
         st = gpu_stats.setdefault(
             gid, {"best_build_mkeys_s": None, "best_probe_gprobes_s": None}
         )
@@ -886,5 +1024,12 @@ def build_hardware_catalog(
             "best_build_mkeys_s": st.get("best_build_mkeys_s"),
             "best_probe_gprobes_s": st.get("best_probe_gprobes_s"),
         }
+
+    for hw_id, entry in catalog.items():
+        aliases = _aliases(hw_id, entry)
+        model = best_lb_by_slug.get(hw_id, {}).get("cpu_model")
+        if model and model not in aliases:
+            aliases.append(model)
+        entry["aliases"] = aliases
 
     return catalog

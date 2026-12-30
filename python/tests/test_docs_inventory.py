@@ -721,6 +721,181 @@ def test_live_demo_navbar_route() -> None:
         assert demo_prepared.count("ph-nav-live-demo") == 1
 
 
+def test_rebuild_public_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from perfecthash.docs import build_benchmarks_data as builder
+    from perfecthash.docs import build_research_catalog as research
+
+    # Start without either set of generated outputs or a companion checkout.
+    sources = (
+        builder.BENCHMARKS_DATA_JSON_PATH,
+        builder.BENCHMARKS_DATA_JS_PATH,
+        builder.CATALOG_JSON_PATH,
+        research.ASSETS_DIR / "research-data.js",
+    )
+    for manifest in ("papers.json", "exhibits.json"):
+        shutil.copyfile(research.RESEARCH_DIR / manifest, tmp_path / manifest)
+    monkeypatch.setattr(research, "RESEARCH_DIR", tmp_path)
+    monkeypatch.setattr(research, "ASSETS_DIR", tmp_path)
+    monkeypatch.setattr(builder, "DEFAULT_BENCHMARKS_REPO", tmp_path / "missing")
+    monkeypatch.setattr(
+        builder, "BENCHMARKS_DATA_JSON_PATH", tmp_path / sources[0].name
+    )
+    monkeypatch.setattr(builder, "BENCHMARKS_DATA_JS_PATH", tmp_path / sources[1].name)
+    monkeypatch.setattr(builder, "CATALOG_JSON_PATH", tmp_path / sources[2].name)
+    builder.sync_benchmarks_from_repo()
+    for source in sources:
+        assert (tmp_path / source.name).read_text(encoding="utf-8") == source.read_text(
+            encoding="utf-8"
+        )
+
+
+def test_fleet_receipts_and_public_snapshots() -> None:
+    from perfecthash.docs import build_benchmarks_data as builder
+    from perfecthash.docs.fleet import (
+        FORBIDDEN_CATALOG_TERMS,
+        RECEIPTS,
+        gpu_receipts,
+        sota_receipts,
+    )
+    from perfecthash.docs.hardware_catalog import GPU_NAME_TO_ID, GPU_PROFILES
+
+    data = json.loads(builder.BENCHMARKS_DATA_JSON_PATH.read_text(encoding="utf-8"))
+    catalog = json.loads(builder.CATALOG_JSON_PATH.read_text(encoding="utf-8"))
+    assert data["sota_matrix"] == catalog["sota_matrix"]
+    assert len(data["sota_matrix"]) == data["meta"]["sota_rows"] == 1554
+    aliases = {
+        (card["kind"], alias.casefold()): card["id"]
+        for card in data["hardware_catalog"].values()
+        for alias in card["aliases"]
+    }
+    for row in data["sota_matrix"]:
+        kind = "gpu" if row["category_id"] == "gpu_50m_and_probe" else "cpu"
+        assert (
+            aliases[kind, row["machine_id"].casefold()]
+            == aliases[kind, row["hardware"].casefold()]
+        )
+    assert len(sota_receipts()) == 13
+    machines = {item["hw_id"]: item for item in gpu_receipts()}
+    assert set(machines) == {*GPU_PROFILES, "nvidia-gb300-workstation"}
+    assert len(GPU_PROFILES) == data["meta"]["gpu_count"] == 15
+    fleet = data["gpu"]["fleet"]
+    assert len(fleet) == len(machines) == 16
+    digests = {
+        1_000_000: "279d5f7d7120a2c7",
+        10_000_000: "4769771e7d9b3986",
+        50_000_000: "cf0bc92804dc2925",
+    }
+    pilots = data["gpu"]["pilot_fleet"]
+    assert len(pilots) == 48
+    for machine in fleet:
+        mid = machine["hw_id"]
+        profile = machine["profile_id"]
+        assert profile == GPU_NAME_TO_ID[mid] == GPU_NAME_TO_ID[machine["gpu_name"]]
+        assert all(machine[k] == v for k, v in machines[mid].items())
+        measured = {r["n_keys"]: r for r in pilots if r["machine_id"] == mid}
+        assert measured.keys() == digests.keys()
+        for source in machine["pilot_mphf"]:
+            row = measured[source["n_keys"]]
+            assert row["digest_fnv1a"] == digests[source["n_keys"]]
+            assert row["hw_id"] == profile
+            assert all(row[k] == v for k, v in source.items())
+            assert row["build_ms"] > 0 and row["probe_gprobes_s"] > 0
+        assert len(machine["link64"]) == 6
+        assert len(machine["algebraic_opph"]) == 15
+        runtime = machine["runtime_lookups"]
+        assert runtime["star_join_100_direct_x"] > 0
+        assert runtime["star_join_100_staged_x"] == runtime["star_join_vs_pipeline_x"]
+    assert machines["nvidia-v100"]["pilot_persist_keys"][0]["speedup_x"] is None
+
+    # Check both representations, including source receipts outside the site.
+    for path in [
+        *RECEIPTS.rglob("*.json"),
+        builder.BENCHMARKS_DATA_JS_PATH,
+        builder.BENCHMARKS_DATA_JSON_PATH,
+        builder.CATALOG_JSON_PATH,
+        ROOT / "docs/guide/assets/research-data.js",
+    ]:
+        text = path.read_text(encoding="utf-8")
+        assert not FORBIDDEN_CATALOG_TERMS.search(text), path.name
+        assert not re.search(
+            r"/(?:home|mnt)/|[A-Za-z]:[\\/]+Users[\\/]+|"
+            r"\b(?:hostname|gpu_uuid|provenance_private|ssh_target)\b",
+            text,
+            re.I,
+        ), path.name
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js required")
+def test_benchmark_tabs_render_fleet_and_hardware_links() -> None:
+    # Mount the actual browser entry point with the committed JS payload.
+    script = r"""
+const assert = require("node:assert/strict");
+const root = {querySelectorAll: () => [], querySelector: () => null};
+const window = global.window = {location: {}, addEventListener() {}};
+global.MutationObserver = class { observe() {} };
+global.document = {
+  body: {classList: {contains: () => false}},
+  documentElement: {getAttribute: () => null},
+  querySelector: s => s === "[data-ph-benchmarks-hub]" ? root : null,
+  addEventListener: (_, fn) => { global.mount = fn; },
+};
+require("./benchmarks-data.js");
+require("./ph-benchmarks.js");
+const data = global.PERFECTHASH_BENCHMARKS_DATA;
+const cards = data.hardware_catalog;
+const fleet = data.gpu.fleet;
+for (const tab of ["solving", "gpu", "sota", "sota&cat=gpu_50m_and_probe"]) {
+  window.location.hash = "#tab=" + tab;
+  mount();
+  const html = root.innerHTML;
+  assert.match(html, /<svg class="phb-svg"/);
+  assert.doesNotMatch(html, /NaN|undefined|Infinity/);
+  const links = new Set([...html.matchAll(/data-hw-jump="([^"]+)"/g)].map(m=>m[1]));
+  for (const id of links) assert(cards[id]?.cache_spec, id);
+  assert(links.size >= 15, tab);
+  if (tab !== "sota") for (const g of fleet) assert(links.has(g.profile_id));
+  if (tab === "gpu") {
+    assert.match(html, /data-gpu-metric="build_ms"/);
+    assert(html.includes("GPU Fleet Summary (Peak per GPU)"));
+    const table = html.split('data-table="gpu_fleet"')[1].split("</table>")[0];
+    const rows = [...table.matchAll(/<tr data-hw-id="([^"]+)"[^>]*>(.*?)<\/tr>/gs)];
+    assert.equal(rows.length, 15);
+    assert.equal(new Set(rows.map(m => m[1])).size, 15);
+    assert.equal(new Set(rows.map(m => cards[m[1]].short_name)).size, 15);
+    assert.equal(data.gpu.pilot_fleet.length, 48);
+    for (const [, id, row] of rows) {
+      assert(row.includes(`>${cards[id].short_name}</button>`));
+      const samples = data.gpu.pilot_fleet.filter(r => r.hw_id === id);
+      const peaks = [...row.matchAll(/>([\d.]+)<\/span>\s*<span[^>]*>at (\d+)M/g)];
+      assert.equal(peaks.length, 2);
+      for (const [i, key] of ["build_mkeys_s", "probe_gprobes_s"].entries()) {
+        const best = Math.max(...samples.map(r => r[key]));
+        assert.equal(Number(peaks[i][1]), best);
+        const size = Number(peaks[i][2]) * 1e6;
+        assert(samples.some(r => r[key] === best && r.n_keys === size));
+      }
+    }
+  }
+  if (tab === "solving") {
+    assert.match(html, /data-fleet="buildPath"/);
+    const locality = html.split('data-table="locality"')[1].split("</table>")[0];
+    assert.equal((locality.match(/<tr data-hw-id=/g) || []).length, fleet.length);
+    assert.equal((locality.match(/Registered staging/g) || []).length, 2);
+  }
+  if (tab.startsWith("sota")) assert.match(html, /data-sota-machine/);
+}
+"""
+    subprocess.run(
+        ["node", "-"],
+        input=script,
+        text=True,
+        check=True,
+        cwd=ROOT / "docs/guide/assets",
+    )
+
+
 def test_benchmarks_data_snapshot_and_search_entries() -> None:
     from perfecthash.docs import build_benchmarks_data
 
@@ -733,18 +908,15 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
     assert "paper 2" not in raw_text.lower()
 
     data = json.loads(raw_text)
-    assert data["schema_version"] == "1.1"
+    assert data["schema_version"] == "2.0"
     assert len(data["leaderboard"]) >= 21
-    assert data["meta"]["gpu_count"] >= 12
-    assert len(data["gpu"]["pilot_fleet"]) >= 32
     assert {
         "RTX 5090",
         "RTX 5070",
         "RTX A2000 Laptop",
-        "RTX Spark N1X",
+        "RTX N1X",
     } <= {r["gpu"] for r in data["gpu"]["pilot_fleet"]}
     assert len(data["solving"]["b300_multigpu_chm02"]) == 4
-    assert len(data["sota_matrix"]) >= 60
     assert len(data["boundaries"]) >= 7
     hw_cat = data["hardware_catalog"]
     assert len(hw_cat) >= 30
@@ -800,37 +972,6 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
                 f"{t['rawdog_scalar_ns']} vs {width_x1[key]}"
             )
 
-    # Supplemental GPU merge must give imported rows precedence and collapse aliases
-    merged = build_benchmarks_data._merge_supplemental_gpu_pilot_fleet(
-        [
-            {
-                "gpu": "N1X",
-                "n_keys": 1_000_000,
-                "build_mkeys_s": 199.9,
-                "probe_gprobes_s": 31.25,
-            }
-        ],
-        supplemental=(
-            {
-                "gpu": "RTX Spark N1X",
-                "n_keys": 1_000_000,
-                "build_mkeys_s": 134.9,
-                "probe_gprobes_s": 28.19,
-            },
-            {
-                "gpu": "RTX 5070",
-                "n_keys": 1_000_000,
-                "build_mkeys_s": 245.1,
-                "probe_gprobes_s": 47.67,
-            },
-        ),
-    )
-    assert len(merged) == 2
-    by_id = {r["hw_id"]: r for r in merged}
-    assert by_id["nvidia-n1x-gpu"]["build_mkeys_s"] == 199.9
-    assert by_id["nvidia-n1x-gpu"]["gpu"] == "RTX Spark N1X"
-    assert by_id["nvidia-rtx-5070"]["build_mkeys_s"] == 245.1
-
     # llms.txt intro must reflect snapshot platform & GPU counts
     llms_idx, _ = site._build_llms_txt("https://example.org")
     assert f"({data['meta']['platform_count']} platforms)" in llms_idx
@@ -851,6 +992,12 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
         script = (
             f"const hw = {json.dumps(hw_cat)};\n"
             f"{body_match[1]}\n"
+            "for (const card of Object.values(hw)) {\n"
+            "  for (const name of card.aliases) {\n"
+            "    if (resolveSotaHwId(name, hw, card.kind) !== card.id)\n"
+            "      throw new Error(name);\n"
+            "  }\n"
+            "}\n"
             "const barExplicit = renderHorizontalBarChart([\n"
             "  { label: 'RTX 5090', hwId: 'nvidia-rtx-5090',\n"
             "    value: 512.4, valueLabel: '512 Mkeys/s' }\n"
@@ -885,10 +1032,10 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
             "const ys = [...scatter.matchAll(reY)].map(m => Number(m[1]));\n"
             'const reBar = /class="phb-bar" x="([0-9.]+)"/;\n'
             "const out = {\n"
-            "  n1xCpu: resolveSotaHwId('RTX Spark N1X', hw, 'cpu'),\n"
-            "  n1xGpu: resolveSotaHwId('RTX Spark N1X', hw, 'gpu'),\n"
+            "  n1xCpu: resolveSotaHwId('RTX N1X', hw, 'cpu'),\n"
+            "  n1xGpu: resolveSotaHwId('RTX N1X', hw, 'gpu'),\n"
             "  gb10Cpu: resolveSotaHwId('Cortex-X925 (GB10)', hw, 'cpu'),\n"
-            "  gb10Gpu: resolveSotaHwId('DGX Spark GB10', hw, 'gpu'),\n"
+            "  gb10Gpu: resolveSotaHwId('GB10', hw, 'gpu'),\n"
             "  m1: resolveSotaHwId('Apple M1', hw, 'cpu'),\n"
             "  m1FalsePos: resolveSotaHwId('system10', hw, 'cpu'),\n"
             "  orinGpu: resolveSotaHwId('Jetson Orin', hw, 'gpu'),\n"
@@ -909,6 +1056,7 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
         res = json.loads(proc.stdout)
         assert res["n1xCpu"] == "arm-cortex-x925-n1x"
@@ -917,7 +1065,7 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
         assert res["gb10Gpu"] == "nvidia-gb10"
         assert res["m1"] == "apple-m1"
         assert res["m1FalsePos"] == ""
-        assert res["orinGpu"] == ""
+        assert res["orinGpu"] == "nvidia-jetson-orin"
         assert res["orinCpu"] == "arm-cortex-a78ae-orin"
         assert res["explicitPadX"] == 150
         assert res["longPadX"] >= 205

@@ -88,7 +88,7 @@ ERAS: list[dict[str, str]] = [
         "description_html": (
             "RecSplit and Consensus approaching 1.44 bits/key,"
             " PTHash/PHOBIC/PtrHash/PHastR trading bits for RAM-throughput queries,"
-            " Binary Fuse and Ribbon filters, and GPU-native hash construction."
+            " Binary Fuse8 and Ribbon filters, and GPU-native hash construction."
         ),
     },
 ]
@@ -193,7 +193,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " <code>&epsilon;</code> using <code>~1.44 log2(1 / &epsilon;)</code>"
             f" {tip('bpk', 'bits/key')}.</p><p>For static key sets, modern"
             " peeling-based filters (<code>Xor</code>, <code>Ribbon</code>, and"
-            " <code>Binary Fuse</code> filters) replace Bloom's <code>k</code>"
+            " <code>Binary Fuse8</code> filters) replace Bloom's <code>k</code>"
             " scattered bit probes with 3 word-aligned fingerprint XORs in 25% less"
             " memory.</p>"
         ),
@@ -1698,7 +1698,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             " avalanche across structured inputs, it became the workhorse 64-bit"
             " integer mixer in PerfectHash <code>CompactPilot</code>"
             " (<code>PilotMphf</code> and <code>PilotMphfCuda</code>) as well as"
-            " <code>RecSplit</code> and <code>Xor/Binary Fuse</code> filters.</p>"
+            " <code>RecSplit</code> and <code>Xor/Binary Fuse8</code> filters.</p>"
         ),
         "code_sample": {
             "title": "SplitMix64 Finalizer (Stafford Mix13, bijective on uint64_t)",
@@ -2167,13 +2167,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ),
     },
     {
-        "id": "xor_fuse_ribbon",
+        "id": "xor_binaryfuse_ribbon",
         "era": "era4",
         "year": 2020,
         "year_display": "2020 - 2022",
-        "short_label": "Xor, Ribbon & Binary Fuse Filters",
+        "short_label": "Xor, Ribbon & Binary Fuse8 Filters",
         "title": (
-            "Xor Filters (2020), Ribbon Filters & BuRR (2021-2022), and Binary Fuse"
+            "Xor Filters (2020), Ribbon Filters & BuRR (2021-2022), and Binary Fuse8"
             " Filters (2022)"
         ),
         "authors": (
@@ -2207,7 +2207,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {
                 "paper_id": "binaryfuse22",
                 "page": 5,
-                "label": "Binary Fuse 2022 (p. 5 · Segmented 1.125N)",
+                "label": "Graf & Lemire 2022 (p. 5 · Segmented 1.125N)",
             },
         ],
         "repos": [
@@ -2234,7 +2234,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "perfecthash_links": [
             {
-                "label": "Boundary: When Binary Fuse Beats PerfectHash",
+                "label": "Boundary: When Binary Fuse8 Beats PerfectHash",
                 "href": "#boundary-boolean-filters",
                 "jump_view": "boundaries",
                 "target_id": "boolean-filters",
@@ -2244,7 +2244,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<p>Modernized static {tip('amq-filter', 'approximate membership')} and"
             " 1-to-8-bit static retrieval: <code>Xor Filters</code> peel a"
             " <code>1.23N</code> 3-hypergraph of 8-bit fingerprints (~9.84 bpk);"
-            " <code>Binary Fuse Filters</code> confine each key's 3 hashes to adjacent"
+            " <code>Binary Fuse8 Filters</code> confine each key's 3 hashes to adjacent"
             " spatial segments, shrinking peeling overhead to <strong>1.125N (~9.0-9.5"
             " bpk)</strong> with better cache locality; and <code>Ribbon</code> /"
             " <code>BuRR</code> solve a narrow"
@@ -2272,7 +2272,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             "perfecthash_html": (
                 "Different contract: PerfectHash returns an exact collision-free"
                 " <code>[0, N)</code> slot/ID (our advisor explicitly recommends"
-                " <code>Binary Fuse</code> when you only need a Boolean filter)."
+                " <code>Binary Fuse8</code> when you only need a Boolean filter)."
             ),
         },
     },
@@ -2536,7 +2536,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "url": "https://github.com/ByteHamster/PaCHash",
             },
         ],
-        "builds_upon": ["cuckoo01", "xor_fuse_ribbon"],
+        "builds_upon": ["cuckoo01", "xor_binaryfuse_ribbon"],
         "summary_html": (
             "<p><code>SicHash</code> married"
             f" {tip('irregular-cuckoo', 'multi-choice cuckoo hashing')} (packing keys"

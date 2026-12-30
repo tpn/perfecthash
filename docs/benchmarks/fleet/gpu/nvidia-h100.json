@@ -1,0 +1,532 @@
+{
+  "schema_version": "2.0",
+  "commit": "40c8298942415f0a7e9971965709f95ea8eec203",
+  "measured_utc": "2026-12-30T01:26:18Z",
+  "hw_id": "nvidia-h100",
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "environment": "Linux x86_64 · CUDA 13.5",
+  "device_props": {
+    "sm": "9.0",
+    "sm_count": 132,
+    "l2_bytes": 52428800,
+    "max_persisting_l2_bytes": 32768000,
+    "vram_bytes": 85031190528,
+    "locality_domains": 1,
+    "split_by_locality_domain": false,
+    "coherent_host": false,
+    "host_page_bytes": 4096
+  },
+  "pilot_mphf": [
+    {
+      "n_keys": 1000000,
+      "key_bits": 64,
+      "bpk": 2.669312,
+      "build_ms": 2.6237,
+      "build_mkeys_s": 381.1,
+      "probe_gprobes_s": 98.62,
+      "digest_fnv1a": "279d5f7d7120a2c7"
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 64,
+      "bpk": 2.669284,
+      "build_ms": 13.8279,
+      "build_mkeys_s": 723.2,
+      "probe_gprobes_s": 107.87,
+      "digest_fnv1a": "4769771e7d9b3986"
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 64,
+      "bpk": 2.669302,
+      "build_ms": 67.8588,
+      "build_mkeys_s": 736.8,
+      "probe_gprobes_s": 108.1,
+      "digest_fnv1a": "cf0bc92804dc2925"
+    }
+  ],
+  "pilot_persist_keys": [
+    {
+      "n_keys": 100000000,
+      "key_bits": 64,
+      "pilot_bytes": 29325568,
+      "normal_gprobes_s": 16.632692,
+      "persist_gprobes_s": 22.5127065,
+      "speedup_x": 1.353546,
+      "l2_fraction": 1.0
+    }
+  ],
+  "link64": [
+    {
+      "n_keys": 4000,
+      "device_ms": 0.0342,
+      "device_mkeys_s": 116.95906432748538,
+      "host_numa_ms": 0.0438,
+      "host_staged_ms": 0.048100000000000004,
+      "host_zerocopy_ms": null,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "pair_ms": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null,
+      "device_control_ms": 0.0343
+    },
+    {
+      "n_keys": 31000,
+      "device_ms": 0.0342,
+      "device_mkeys_s": 906.4327485380117,
+      "host_numa_ms": 0.0706,
+      "host_staged_ms": 0.0883,
+      "host_zerocopy_ms": null,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "pair_ms": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null,
+      "device_control_ms": 0.0344
+    },
+    {
+      "n_keys": 100000,
+      "device_ms": 0.0356,
+      "device_mkeys_s": 2808.9887640449438,
+      "host_numa_ms": 0.1401,
+      "host_staged_ms": 0.2043,
+      "host_zerocopy_ms": null,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "pair_ms": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null,
+      "device_control_ms": 0.036
+    },
+    {
+      "n_keys": 1000000,
+      "device_ms": 0.1014,
+      "device_mkeys_s": 9861.932938856015,
+      "host_numa_ms": 0.7826000000000001,
+      "host_staged_ms": 0.9969,
+      "host_zerocopy_ms": null,
+      "create_peel_solver_ms": 0.508,
+      "create_link64_solver_ms": 0.1655,
+      "speedup_vs_peel_x": 3.0694864048338366,
+      "pair_ms": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null,
+      "device_control_ms": 0.1011
+    },
+    {
+      "n_keys": 10000000,
+      "device_ms": 1.8845999999999998,
+      "device_mkeys_s": 5306.165764618487,
+      "host_numa_ms": 9.6556,
+      "host_staged_ms": 10.3873,
+      "host_zerocopy_ms": null,
+      "create_peel_solver_ms": 3.164,
+      "create_link64_solver_ms": 1.8785,
+      "speedup_vs_peel_x": 1.6843225978174075,
+      "pair_ms": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null,
+      "device_control_ms": 1.8840999999999999
+    },
+    {
+      "n_keys": 25000000,
+      "device_ms": 5.7603,
+      "device_mkeys_s": 4340.0517334166625,
+      "host_numa_ms": 24.871599999999997,
+      "host_staged_ms": 26.9563,
+      "host_zerocopy_ms": null,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "pair_ms": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null,
+      "device_control_ms": 5.7444
+    }
+  ],
+  "contraction": [
+    {
+      "n_keys": 10000000,
+      "direct_wuf_ms": 8.544701,
+      "bank_a_contract_ms": 5.904071500000001,
+      "speedup_x": 1.4472556777132524
+    },
+    {
+      "n_keys": 25000000,
+      "direct_wuf_ms": 14.093493500000001,
+      "bank_a_contract_ms": 13.820089,
+      "speedup_x": 1.0197831215124593
+    }
+  ],
+  "hot_key_pinning": [
+    {
+      "n_keys": 1000000,
+      "hot_pct": 1.0,
+      "baseline_gprobes_s": 60.040425184,
+      "monotone_pinned_gprobes_s": 87.0621112055,
+      "speedup_x": 1.4500582055954683
+    },
+    {
+      "n_keys": 10000000,
+      "hot_pct": 1.0,
+      "baseline_gprobes_s": 53.7428226505,
+      "monotone_pinned_gprobes_s": 57.096432945000004,
+      "speedup_x": 1.0624010822116505
+    }
+  ],
+  "algebraic_opph": [
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 2.498,
+      "build_host_ms": 2.77165,
+      "build_mkeys_s": 400.3202562049639,
+      "probe_gprobes_s": 157.6845,
+      "probe_persist_gprobes_s": 157.6902,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 157.6845,
+        "half_gprobes_s": 157.58265,
+        "full_gprobes_s": 157.6902,
+        "window_05_bytes": 333664,
+        "reserved_05_bytes": 3276800,
+        "window_10_bytes": 333664,
+        "reserved_10_bytes": 3276800
+      }
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 2.48935,
+      "build_host_ms": 3.1500000000000004,
+      "build_mkeys_s": 401.7112900958081,
+      "probe_gprobes_s": 59.928650000000005,
+      "probe_persist_gprobes_s": 59.95895,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 60.8329,
+        "half_gprobes_s": 60.819649999999996,
+        "full_gprobes_s": 60.846450000000004,
+        "window_05_bytes": 333664,
+        "reserved_05_bytes": 3276800,
+        "window_10_bytes": 333664,
+        "reserved_10_bytes": 3276800
+      }
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 0.10425,
+      "build_host_ms": 0.9293499999999999,
+      "build_mkeys_s": 9592.32613908873,
+      "probe_gprobes_s": 64.08335,
+      "probe_persist_gprobes_s": 64.06989999999999,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 64.07939999999999,
+        "half_gprobes_s": 64.0552,
+        "full_gprobes_s": 64.09,
+        "window_05_bytes": 8400000,
+        "reserved_05_bytes": 9830400,
+        "window_10_bytes": 8400000,
+        "reserved_10_bytes": 9830400
+      }
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 0.53365,
+      "build_host_ms": 1.17305,
+      "build_mkeys_s": 1873.8873793685002,
+      "probe_gprobes_s": 64.3383,
+      "probe_persist_gprobes_s": 64.35615,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 64.33365,
+        "half_gprobes_s": 64.33,
+        "full_gprobes_s": 64.28960000000001,
+        "window_05_bytes": 5600000,
+        "reserved_05_bytes": 6553600,
+        "window_10_bytes": 5600000,
+        "reserved_10_bytes": 6553600
+      }
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 0.93615,
+      "build_host_ms": 1.5341,
+      "build_mkeys_s": 1068.2048816963093,
+      "probe_gprobes_s": 64.4877,
+      "probe_persist_gprobes_s": 64.4867,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 64.4125,
+        "half_gprobes_s": 64.4548,
+        "full_gprobes_s": 64.42115,
+        "window_05_bytes": 5000000,
+        "reserved_05_bytes": 6553600,
+        "window_10_bytes": 5000000,
+        "reserved_10_bytes": 6553600
+      }
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 13.29325,
+      "build_host_ms": 16.0815,
+      "build_mkeys_s": 752.2614860925657,
+      "probe_gprobes_s": 111.76920000000001,
+      "probe_persist_gprobes_s": 111.8027,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 111.76920000000001,
+        "half_gprobes_s": 111.9332,
+        "full_gprobes_s": 111.8027,
+        "window_05_bytes": 3336605,
+        "reserved_05_bytes": 6553600,
+        "window_10_bytes": 3336605,
+        "reserved_10_bytes": 6553600
+      }
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 13.604099999999999,
+      "build_host_ms": 19.27185,
+      "build_mkeys_s": 735.0725149035953,
+      "probe_gprobes_s": 41.92595,
+      "probe_persist_gprobes_s": 41.93135,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 43.058350000000004,
+        "half_gprobes_s": 43.0541,
+        "full_gprobes_s": 43.02605,
+        "window_05_bytes": 3336605,
+        "reserved_05_bytes": 6553600,
+        "window_10_bytes": 3336605,
+        "reserved_10_bytes": 6553600
+      }
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 1.794,
+      "build_host_ms": 9.7098,
+      "build_mkeys_s": 5574.136008918617,
+      "probe_gprobes_s": 19.993949999999998,
+      "probe_persist_gprobes_s": 18.1943,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 19.98845,
+        "half_gprobes_s": 24.013199999999998,
+        "full_gprobes_s": 19.985500000000002,
+        "window_05_bytes": 26214400,
+        "reserved_05_bytes": 26214400,
+        "window_10_bytes": 52428800,
+        "reserved_10_bytes": 32768000
+      }
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 7.227650000000001,
+      "build_host_ms": 13.30945,
+      "build_mkeys_s": 1383.5755743568102,
+      "probe_gprobes_s": 26.3422,
+      "probe_persist_gprobes_s": 24.39085,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 26.3277,
+        "half_gprobes_s": 33.971500000000006,
+        "full_gprobes_s": 25.5713,
+        "window_05_bytes": 26214400,
+        "reserved_05_bytes": 26214400,
+        "window_10_bytes": 52428800,
+        "reserved_10_bytes": 32768000
+      }
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 9.8921,
+      "build_host_ms": 15.93435,
+      "build_mkeys_s": 1010.9076940184592,
+      "probe_gprobes_s": 29.4517,
+      "probe_persist_gprobes_s": 27.3407,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 29.46105,
+        "half_gprobes_s": 36.1493,
+        "full_gprobes_s": 27.30885,
+        "window_05_bytes": 26214400,
+        "reserved_05_bytes": 26214400,
+        "window_10_bytes": 50000000,
+        "reserved_10_bytes": 32768000
+      }
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 65.17785,
+      "build_host_ms": 80.97145,
+      "build_mkeys_s": 767.1317786640706,
+      "probe_gprobes_s": 109.42275000000001,
+      "probe_persist_gprobes_s": 109.053,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 109.42275000000001,
+        "half_gprobes_s": 109.0237,
+        "full_gprobes_s": 109.053,
+        "window_05_bytes": 16683136,
+        "reserved_05_bytes": 19660800,
+        "window_10_bytes": 16683136,
+        "reserved_10_bytes": 19660800
+      }
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 69.0984,
+      "build_host_ms": 98.6744,
+      "build_mkeys_s": 723.6057564285136,
+      "probe_gprobes_s": 19.34355,
+      "probe_persist_gprobes_s": 22.5448,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 19.6856,
+        "half_gprobes_s": 22.95545,
+        "full_gprobes_s": 22.95,
+        "window_05_bytes": 16683136,
+        "reserved_05_bytes": 19660800,
+        "window_10_bytes": 16683136,
+        "reserved_10_bytes": 19660800
+      }
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 11.33165,
+      "build_host_ms": 51.95855,
+      "build_mkeys_s": 4412.4200800413,
+      "probe_gprobes_s": 13.76895,
+      "probe_persist_gprobes_s": 12.39375,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 13.76715,
+        "half_gprobes_s": 14.09665,
+        "full_gprobes_s": 12.8108,
+        "window_05_bytes": 26214400,
+        "reserved_05_bytes": 26214400,
+        "window_10_bytes": 52428800,
+        "reserved_10_bytes": 32768000
+      }
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 40.244299999999996,
+      "build_host_ms": 71.9663,
+      "build_mkeys_s": 1242.4119688999438,
+      "probe_gprobes_s": 14.3588,
+      "probe_persist_gprobes_s": 12.8347,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 14.3594,
+        "half_gprobes_s": 14.962050000000001,
+        "full_gprobes_s": 13.497,
+        "window_05_bytes": 26214400,
+        "reserved_05_bytes": 26214400,
+        "window_10_bytes": 52428800,
+        "reserved_10_bytes": 32768000
+      }
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 53.6653,
+      "build_host_ms": 83.66055,
+      "build_mkeys_s": 931.700745174256,
+      "probe_gprobes_s": 14.576799999999999,
+      "probe_persist_gprobes_s": 13.0002,
+      "attempts_mean": 1,
+      "l2_sweep": {
+        "normal_gprobes_s": 14.5776,
+        "half_gprobes_s": 15.3009,
+        "full_gprobes_s": 13.7533,
+        "window_05_bytes": 26214400,
+        "reserved_05_bytes": 26214400,
+        "window_10_bytes": 52428800,
+        "reserved_10_bytes": 32768000
+      }
+    }
+  ],
+  "runtime_lookups": {
+    "chm02_sym_gprobes_s": 79.485749737,
+    "chm02_asym_gprobes_s": 80.419980102,
+    "pilot_aligned32_gprobes_s": 238.869179937,
+    "pilot_aligned64_gprobes_s": 164.077144221,
+    "pilot_streaming64_gprobes_s": 116.079592815,
+    "rawdog_ptx_emit_us": 0.388,
+    "rawdog_ptx_load_ms": 12.54417,
+    "rawdog_ptx_sym_gprobes_s": 97.63277467411545,
+    "rawdog_ptx_asym_gprobes_s": 95.63808828894564,
+    "star_join_100_direct_us": 73.52000000000001,
+    "star_join_100_staged_us": 73.136,
+    "star_join_vs_pipeline_x": 2.0878555198950473,
+    "gf2_8bit_build_us": 494.8105,
+    "gf2_8bit_gprobes_s": 30.42879008,
+    "gf2_16bit_build_us": 482.60249999999996,
+    "gf2_16bit_gprobes_s": 18.165338315,
+    "shortlist_2048_ordered_ms": 6.596586,
+    "shortlist_2048_ranked_ms": 0.4896105,
+    "shortlist_2048_speedup_x": 13.519267095,
+    "star_join_100_direct_x": 2.06831286296,
+    "star_join_100_staged_x": 2.0878555198950473
+  },
+  "runtime_lookups_commit": "4b9f128ae7c4578dacff03708f8b33682287d42c",
+  "runtime_lookups_main_replay": {
+    "shortlist_2048_ordered_ms": 8.029612,
+    "shortlist_2048_ranked_ms": 0.9192830000000001,
+    "shortlist_2048_speedup_x": 8.745358285
+  },
+  "skips": {
+    "link64.create": "Compared at 1M and 10M only.",
+    "link64.partition": "Single locality domain.",
+    "link64.host_zerocopy": "Grace coherent host required."
+  }
+}

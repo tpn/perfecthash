@@ -71,9 +71,7 @@ def register_site_commands(app: typer.Typer) -> None:
     def sync_benchmarks(
         benchmarks_repo: Annotated[
             Path | None,
-            typer.Option(
-                help="Path to local perfecthash-benchmarks repository checkout."
-            ),
+            typer.Option(help="Refresh from a local perfecthash-benchmarks checkout."),
         ] = None,
         git_ref: Annotated[
             str,
@@ -85,16 +83,12 @@ def register_site_commands(app: typer.Typer) -> None:
             ),
         ] = "origin/main",
     ) -> None:
-        """Ingest datasets from perfecthash-benchmarks into benchmarks/data.json."""
-        from .build_benchmarks_data import (
-            DEFAULT_BENCHMARKS_REPO,
-            sync_benchmarks_from_repo,
-        )
+        """Rebuild both hubs from public snapshots. Supply a checkout to refresh."""
+        from .build_benchmarks_data import sync_benchmarks_from_repo
 
         with _report_errors():
-            repo = benchmarks_repo or DEFAULT_BENCHMARKS_REPO
             json_path, js_path = sync_benchmarks_from_repo(
-                repo, git_ref=git_ref or None
+                benchmarks_repo, git_ref=git_ref or None
             )
             typer.echo(f"Synced benchmarks data to {json_path} and {js_path}")
 

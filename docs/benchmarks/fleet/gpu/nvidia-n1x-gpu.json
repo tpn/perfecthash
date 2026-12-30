@@ -1,0 +1,367 @@
+{
+  "schema_version": "2.0",
+  "commit": "40c8298942415f0a7e9971965709f95ea8eec203",
+  "measured_utc": "2026-12-30T01:13:04Z",
+  "hw_id": "nvidia-n1x-gpu",
+  "gpu_name": "NVIDIA RTX N1X Laptop GPU",
+  "environment": "Windows ARM64 · CUDA 13.5",
+  "device_props": {
+    "sm": "12.1",
+    "sm_count": 48,
+    "l2_bytes": 25165824,
+    "max_persisting_l2_bytes": 18874368,
+    "vram_bytes": 117815177216,
+    "locality_domains": 1,
+    "split_by_locality_domain": false,
+    "coherent_host": false,
+    "host_page_bytes": 4096
+  },
+  "pilot_mphf": [
+    {
+      "n_keys": 1000000,
+      "key_bits": 64,
+      "bpk": 2.669312,
+      "build_ms": 7.6962,
+      "build_mkeys_s": 129.9,
+      "probe_gprobes_s": 26.87,
+      "digest_fnv1a": "279d5f7d7120a2c7"
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 64,
+      "bpk": 2.669284,
+      "build_ms": 83.5973,
+      "build_mkeys_s": 119.6,
+      "probe_gprobes_s": 20.18,
+      "digest_fnv1a": "4769771e7d9b3986"
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 64,
+      "bpk": 2.669302,
+      "build_ms": 299.3883,
+      "build_mkeys_s": 167.0,
+      "probe_gprobes_s": 17.52,
+      "digest_fnv1a": "cf0bc92804dc2925"
+    }
+  ],
+  "pilot_persist_keys": [
+    {
+      "n_keys": 100000000,
+      "key_bits": 64,
+      "pilot_bytes": 29325568,
+      "normal_gprobes_s": 1.639902,
+      "persist_gprobes_s": 1.0372865,
+      "speedup_x": 0.6325296,
+      "l2_fraction": 1.0
+    }
+  ],
+  "link64": [
+    {
+      "n_keys": 4000,
+      "device_ms": 0.0764,
+      "device_mkeys_s": 52.356021,
+      "host_numa_ms": 0.3877,
+      "host_staged_ms": 0.132,
+      "host_zerocopy_ms": 0.1961,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 31000,
+      "device_ms": 0.1465,
+      "device_mkeys_s": 211.604096,
+      "host_numa_ms": 0.3379,
+      "host_staged_ms": 0.3094,
+      "host_zerocopy_ms": 0.1451,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 100000,
+      "device_ms": 0.1208,
+      "device_mkeys_s": 827.81457,
+      "host_numa_ms": 0.1705,
+      "host_staged_ms": 0.1515,
+      "host_zerocopy_ms": 0.324,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 1000000,
+      "device_ms": 0.5027,
+      "device_mkeys_s": 1989.258007,
+      "host_numa_ms": 0.6448,
+      "host_staged_ms": 1.1173,
+      "host_zerocopy_ms": 2.3268,
+      "create_peel_solver_ms": 0.897,
+      "create_link64_solver_ms": 1.0535,
+      "speedup_vs_peel_x": 0.8514475557664926,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 10000000,
+      "device_ms": 20.1152,
+      "device_mkeys_s": 497.136494,
+      "host_numa_ms": 20.8494,
+      "host_staged_ms": 28.5729,
+      "host_zerocopy_ms": 37.2814,
+      "create_peel_solver_ms": 23.1255,
+      "create_link64_solver_ms": 18.6385,
+      "speedup_vs_peel_x": 1.2407382568339727,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    },
+    {
+      "n_keys": 25000000,
+      "device_ms": 55.3736,
+      "device_mkeys_s": 451.478683,
+      "host_numa_ms": 58.3719,
+      "host_staged_ms": 77.9932,
+      "host_zerocopy_ms": 101.5073,
+      "create_peel_solver_ms": null,
+      "create_link64_solver_ms": null,
+      "speedup_vs_peel_x": null,
+      "partition_ms": null,
+      "partition_vmm_ms": null
+    }
+  ],
+  "contraction": [
+    {
+      "n_keys": 10000000,
+      "direct_wuf_ms": 12.901121875,
+      "bank_a_contract_ms": 11.3654625,
+      "speedup_x": 1.135116312
+    }
+  ],
+  "algebraic_opph": [
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 7.9623,
+      "build_host_ms": 7.6764,
+      "build_mkeys_s": 125.591852,
+      "probe_gprobes_s": 24.87035,
+      "probe_persist_gprobes_s": 25.821,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 7.63885,
+      "build_host_ms": 8.55325,
+      "build_mkeys_s": 130.909757,
+      "probe_gprobes_s": 13.1013,
+      "probe_persist_gprobes_s": 13.10135,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 0.456,
+      "build_host_ms": 1.33135,
+      "build_mkeys_s": 2192.982456,
+      "probe_gprobes_s": 15.3878,
+      "probe_persist_gprobes_s": 15.50605,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 1.31515,
+      "build_host_ms": 1.9045,
+      "build_mkeys_s": 760.36954,
+      "probe_gprobes_s": 15.5954,
+      "probe_persist_gprobes_s": 15.58635,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 1000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 2.049,
+      "build_host_ms": 2.56325,
+      "build_mkeys_s": 488.042948,
+      "probe_gprobes_s": 15.65325,
+      "probe_persist_gprobes_s": 14.69865,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 87.28145,
+      "build_host_ms": 91.20965,
+      "build_mkeys_s": 114.571882,
+      "probe_gprobes_s": 22.1779,
+      "probe_persist_gprobes_s": 22.37245,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 89.89305,
+      "build_host_ms": 99.23105,
+      "build_mkeys_s": 111.243305,
+      "probe_gprobes_s": 3.87715,
+      "probe_persist_gprobes_s": 3.96515,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 19.89915,
+      "build_host_ms": 28.5619,
+      "build_mkeys_s": 502.534028,
+      "probe_gprobes_s": 1.7488,
+      "probe_persist_gprobes_s": 0.9251,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 42.8529,
+      "build_host_ms": 49.7852,
+      "build_mkeys_s": 233.356436,
+      "probe_gprobes_s": 1.99265,
+      "probe_persist_gprobes_s": 1.08975,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 10000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 47.01005,
+      "build_host_ms": 54.4297,
+      "build_mkeys_s": 212.720471,
+      "probe_gprobes_s": 2.10515,
+      "probe_persist_gprobes_s": 1.15915,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "CompactPilot",
+      "bpk": 2.669,
+      "build_dev_ms": 309.0727,
+      "build_host_ms": 332.7414,
+      "build_mkeys_s": 161.774236,
+      "probe_gprobes_s": 22.1642,
+      "probe_persist_gprobes_s": 22.43895,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "CompactPilot+Row",
+      "bpk": 34.669,
+      "build_dev_ms": 334.9991,
+      "build_host_ms": 413.95095,
+      "build_mkeys_s": 149.254132,
+      "probe_gprobes_s": 1.9778,
+      "probe_persist_gprobes_s": 2.5889,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "Rot31",
+      "bpk": 67.2,
+      "build_dev_ms": 113.0212,
+      "build_host_ms": 152.58085,
+      "build_mkeys_s": 442.394878,
+      "probe_gprobes_s": 1.464,
+      "probe_persist_gprobes_s": 0.6218,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "TwoEq64",
+      "bpk": 44.8,
+      "build_dev_ms": 236.6143,
+      "build_host_ms": 267.6222,
+      "build_mkeys_s": 211.314363,
+      "probe_gprobes_s": 1.51715,
+      "probe_persist_gprobes_s": 0.6366,
+      "attempts_mean": 1
+    },
+    {
+      "n_keys": 50000000,
+      "key_bits": 32,
+      "family": "TwoEq64-1.25",
+      "bpk": 40.0,
+      "build_dev_ms": 258.5361,
+      "build_host_ms": 282.9634,
+      "build_mkeys_s": 193.396589,
+      "probe_gprobes_s": 1.50705,
+      "probe_persist_gprobes_s": 0.62585,
+      "attempts_mean": 1
+    }
+  ],
+  "hot_key_pinning": [
+    {
+      "n_keys": 1000000,
+      "hot_pct": 1.0,
+      "baseline_gprobes_s": 16.415419988,
+      "monotone_pinned_gprobes_s": 24.353771818,
+      "speedup_x": 1.48359115
+    }
+  ],
+  "skips": {
+    "link64.partition": "Single locality domain.",
+    "link64.host_zerocopy_ms": "Managed memory is used for the in-place variant.",
+    "link64.host_numa_ms": "Registered staging was used. Node placement was unavailable."
+  },
+  "runtime_lookups": {
+    "chm02_sym_gprobes_s": 17.056047836,
+    "chm02_asym_gprobes_s": 16.756103601,
+    "pilot_aligned32_gprobes_s": 29.297197332,
+    "pilot_aligned64_gprobes_s": 19.995919242,
+    "pilot_streaming64_gprobes_s": 19.409987144,
+    "rawdog_ptx_emit_us": 0.3,
+    "rawdog_ptx_load_ms": 11.7335,
+    "rawdog_ptx_sym_gprobes_s": 17.456482652993277,
+    "rawdog_ptx_asym_gprobes_s": 18.347144456886898,
+    "star_join_100_direct_us": 213.00799999999998,
+    "star_join_100_staged_us": 305.968,
+    "star_join_vs_pipeline_x": 3.7349889845015394,
+    "gf2_8bit_build_us": 696.3,
+    "gf2_8bit_gprobes_s": 8.759085615,
+    "gf2_16bit_build_us": 691.3,
+    "gf2_16bit_gprobes_s": 5.858098945,
+    "shortlist_2048_ordered_ms": 20.62265,
+    "shortlist_2048_ranked_ms": 1.8623,
+    "shortlist_2048_speedup_x": 10.943483664999999,
+    "star_join_100_direct_x": 5.512226427030749,
+    "star_join_100_staged_x": 3.7349889845015394
+  },
+  "runtime_lookups_commit": "40c8298942415f0a7e9971965709f95ea8eec203"
+}

@@ -6,6 +6,7 @@ import hashlib
 import html
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from perfecthash.docs.build_research_catalog import (
     build_research_search_entries,
     render_research_markdown_for_llms,
 )
+from perfecthash.docs.fleet import gpu_receipts, sota_receipts
 from perfecthash.docs.stage_research_assets import (
     EXHIBITS_MANIFEST_PATH,
     SHA256_RE,
@@ -78,13 +80,14 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     for cat in catalog["sota_explorer"]["categories"]:
         assert cat["systems"]
         for sys_entry in cat["systems"]:
-            assert isinstance(sys_entry["bpk"], (int, float))
+            if sys_entry["system_id"] == "ph_link64":
+                assert sys_entry["bpk"] is None
+            else:
+                assert isinstance(sys_entry["bpk"], (int, float))
             assert sys_entry["runs"]
             for run in sys_entry["runs"]:
-                assert (
-                    "/" not in run["machine_label"]
-                    or "B300 / GB300" in run["machine_label"]
-                )
+                assert "/" not in run["machine_label"]
+                assert run["case_label"] and run["protocol"]
 
     # Verify symmetric backward/forward lineage links across View 1
     by_id = {item["id"]: item for item in catalog["chronology"]}
@@ -129,6 +132,125 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
         assert entry["href"].split("#", 1)[0] == "research/"
         assert entry["title"] and entry["section"] and entry["text"]
         assert FORBIDDEN_PUBLIC_TERMS.search(entry["text"]) is None
+
+
+@pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
+def test_sota_matrix_preserves_verified_measurements() -> None:
+    rows = build_catalog()["sota_matrix"]
+    receipts = sota_receipts()
+    archive = receipts.pop("gpu_sota_competitors")["gpu_50m_and_probe"]
+    by_category = {
+        "caller_id_100k": 180,
+        "minimal_slot_100k": 120,
+        "verified_exact_100k": 228,
+        "boolean_filter_100k": 48,
+        "scale_50m_dram": 426,
+    }
+    cpus = [r for r in rows if r["category_id"] in by_category]
+    assert {r["machine_id"] for r in cpus} == {*receipts, "zen4", "xeon", "x925"}
+    assert len(cpus) == sum(by_category.values()) + 60
+    for category, count in by_category.items():
+        captured = [
+            r
+            for r in cpus
+            if r["category_id"] == category and r["machine_id"] in receipts
+        ]
+        fields = (
+            "machine_id",
+            "system_id",
+            "protocol",
+            "output",
+            "key_bits",
+            "miss_pct",
+            "bpk",
+            "batch_ns",
+            "chain_ns",
+            "cycles",
+            "build_mkeys_s",
+        )
+        assert len(captured) == count
+        assert Counter(tuple(r[k] for k in fields) for r in captured) == Counter(
+            tuple(r[k] for k in fields)
+            for receipt in receipts.values()
+            for r in receipt[category]
+        )
+        for row in captured:
+            assert row["pinned"] is receipts[row["machine_id"]]["pinned"]
+    nbperf = [row for row in cpus if row["system_id"].startswith("nbperf")]
+    assert {r["machine_id"] for r in nbperf} == {*receipts, "zen4", "xeon", "x925"}
+    assert all(r["build_boundary"] == "source_generation" for r in nbperf)
+    for row in cpus:
+        if row["system_id"].startswith("nbperf"):
+            assert (
+                "Compilation excluded" in row["notes_html"]
+                or "C emission" in row["notes_html"]
+            )
+        elif row["protocol"].startswith("p5") and row["machine_id"] in receipts:
+            assert row["build_boundary"] == "build_with_jit_and_layout"
+    fp_rates = [
+        r["fpr_pct"]
+        for r in cpus
+        if r["category_id"] == "boolean_filter_100k" and r["machine_id"] in receipts
+    ]
+    assert (min(fp_rates), max(fp_rates)) == (0.275, 0.457)
+    assert all(
+        r["miss_pct"] == 0
+        for r in cpus
+        if r["category_id"] == "verified_exact_100k" and r["machine_id"] not in receipts
+    )
+
+    gpus = [r for r in rows if r["category_id"] == "gpu_50m_and_probe"]
+    pcie = [r for r in gpus if r["machine_id"] == "nvidia-h100-pcie"]
+    assert len(pcie) == 7
+    assert all(r["hardware"] == "NVIDIA H100 PCIe" for r in pcie)
+    assert all(
+        r["hardware"] != "NVIDIA H100 PCIe"
+        for r in gpus
+        if r["machine_id"] == "nvidia-h100"
+    )
+    protocols = {r["protocol"] for r in archive}
+    historical = [r for r in gpus if r["protocol"] in protocols]
+    gpu_fields = (
+        "source_commit",
+        "system_id",
+        "protocol",
+        "input_group",
+        "n_keys",
+        "device_sample",
+        "requested_load",
+        "build_boundary",
+        "build_mkeys_s",
+        "probe_gprobes_s",
+    )
+    assert len(historical) == len(archive) == 156
+    assert Counter(tuple(r.get(k) for k in gpu_fields) for r in historical) == Counter(
+        tuple(r.get(k) for k in gpu_fields) for r in archive
+    )
+    setup = {
+        r["system_id"]: round(r["build_mkeys_s"], 3)
+        for r in historical
+        if r.get("input_group") == "hologram"
+    }
+    assert setup["ph_chm02_exact_gpu"] == 0.868
+    assert setup["cuco_static_map_gpu"] == 2.303
+    for gpu in gpu_receipts():
+        mid = gpu["hw_id"]
+        for protocol in ("pilot_mphf", "algebraic_opph", "link64"):
+            expected = [s for s in gpu[protocol] if s["n_keys"] >= 1_000_000]
+            actual = [
+                r for r in gpus if r["protocol"] == protocol and r["machine_id"] == mid
+            ]
+            assert Counter(
+                (r["n_keys"], r["build_mkeys_s"], r.get("probe_gprobes_s"))
+                for r in actual
+            ) == Counter(
+                (
+                    s["n_keys"],
+                    s.get("build_mkeys_s", s.get("device_mkeys_s")),
+                    s.get("probe_gprobes_s"),
+                )
+                for s in expected
+            )
 
 
 @pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
