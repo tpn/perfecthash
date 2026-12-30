@@ -1,11 +1,10 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
-// Paint the light once. CSS moves three independent sheets on the compositor.
+// Paint the light once when visual effects are enabled. CSS moves three independent sheets on the compositor.
 (() => {
   const sky = document.createElement("div");
   sky.className = "ph-aurora";
   sky.setAttribute("aria-hidden", "true");
-  document.body.prepend(sky);
 
   function curtain(hue, color, level, slope, phase, reach) {
     const plane = document.createElement("canvas");
@@ -43,14 +42,21 @@
     sky.append(plane);
   }
 
-  function paint() {
-    if (document.documentElement.classList.contains("ph-calm") || sky.childElementCount) return;
+  function sync() {
+    const root = document.documentElement;
+    if (root.classList.contains("ph-calm") || root.dataset.phCalm !== "false") {
+      sky.replaceChildren();
+      sky.remove();
+      return;
+    }
+    if (!sky.isConnected) document.body.prepend(sky);
+    if (sky.childElementCount) return;
     curtain("#444ade", "#8960ff", 345, -400, 1.8, 450);
     curtain("#196afd", "#1df5ff", 462, -530, 4.2, 380);
     curtain("#0374ed", "#0affc6", 820, -290, 2.6, 345);
   }
-  new MutationObserver(paint).observe(document.documentElement, {attributeFilter: ["data-ph-calm"]});
-  paint();
+  new MutationObserver(sync).observe(document.documentElement, {attributeFilter: ["data-ph-calm"]});
+  sync();
 
   for (const tbl of document.querySelectorAll("main table.table")) {
     if (tbl.closest("figure.quarto-float-tbl > div[aria-describedby], .callout-body, .ph-table-scroll")) continue;
