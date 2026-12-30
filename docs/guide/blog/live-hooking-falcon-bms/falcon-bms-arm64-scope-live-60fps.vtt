@@ -1,0 +1,45 @@
+WEBVTT
+
+M2-01a
+00:00:00.400 --> 00:00:06.500 line:15% position:20% size:38% align:center
+This header says AMD64.
+Where's the native Arm code?
+
+M2-01b
+00:00:06.900 --> 00:00:13.000 line:15% position:20% size:38% align:center
+On ARM64EC, the CodeMap identifies
+which ranges contain Arm code.
+
+M2-02a
+00:00:13.400 --> 00:00:19.950 line:15% position:20% size:38% align:center
+988 hooks. Each 4-byte B imm26 branch
+replaces one Arm instruction.
+
+M2-02b
+00:00:20.350 --> 00:00:27.000 line:15% position:20% size:38% align:center
+Switch to Raw. The $$h tag marks
+the ARM64EC version of this same method.
+
+M2-03a
+00:00:27.400 --> 00:00:33.050 line:15% position:20% size:38% align:center
+TEB-Striped separates threads. NEON adds
+four counters at a time.
+
+M2-03b
+00:00:33.450 --> 00:00:39.650 line:15% position:20% size:38% align:center
+CNTVCT_EL0 counts at a nominal 1 GHz.
+Each hook depth gets its own exit pad.
+
+M2-03c
+00:00:40.050 --> 00:00:45.150 line:15% position:20% size:38% align:center
+Count Spikes ranks one epoch.
+Call Durations spans all timed calls.
+
+M2-04a
+00:00:45.450 --> 00:00:49.350 line:15% position:20% size:38% align:center
+The linker gets that same $$h marker.
+
+M2-04b
+00:00:49.750 --> 00:00:54.000 line:15% position:20% size:38% align:center
+The agent unloads,
+and Falcon keeps flying.

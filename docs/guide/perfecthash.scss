@@ -1142,6 +1142,11 @@ html[data-bs-theme="dark"] .ph-agent-roast-card {
     height: auto;
     border-radius: 8px;
     display: block;
+
+    &::cue {
+      font-size: 55%;
+      background-color: rgba(5, 7, 11, 0.82);
+    }
   }
 }
 
