@@ -148,21 +148,21 @@ if (-not $StageDir) {
     if ($PSBoundParameters.ContainsKey("StageDir")) { throw "Empty staging directory" }
     $StageDir = Join-Path $baseDir "stage"
 }
-$StageDir = & python (Join-Path $scriptDir "release-stage.py") `
-    $StageDir $packageName $BuildDir $InstallDir $DistDir
-if ($LASTEXITCODE -ne 0 -or -not $StageDir) { throw "Invalid staging directory" }
-
+$defaults = @()
 if ($Clean) {
-    $defaults = @()
     if ($BuildDir -eq (Join-Path $baseDir "build")) { $defaults += $BuildDir }
     if (-not $SkipInstall -and $InstallDir -eq (Join-Path $baseDir "install")) { $defaults += $InstallDir }
     if (-not $SkipPackage -and $DistDir -eq (Join-Path $baseDir "dist")) { $defaults += $DistDir }
-    foreach ($dir in $defaults) {
-        if ($DryRun) {
-            Write-Host "+ Remove-Item -Recurse -Force -LiteralPath $dir"
-        } elseif (Test-Path -LiteralPath $dir) {
-            Remove-Item -Recurse -Force -LiteralPath $dir
-        }
+}
+$StageDir = & python (Join-Path $scriptDir "release-stage.py") `
+    $StageDir $packageName $BuildDir $InstallDir $DistDir @defaults
+if ($LASTEXITCODE -ne 0 -or -not $StageDir) { throw "Invalid release directories" }
+
+foreach ($dir in $defaults) {
+    if ($DryRun) {
+        Write-Host "+ Remove-Item -Recurse -Force -LiteralPath $dir"
+    } elseif (Test-Path -LiteralPath $dir) {
+        Remove-Item -Recurse -Force -LiteralPath $dir
     }
 }
 

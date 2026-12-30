@@ -42,25 +42,31 @@ ph_run() {
 # Called after validating the version, profile and platform. Never remove
 # the base directory, which may also contain caller-managed outputs.
 ph_release_paths() {
-  local package_name="$1" clean="$2" skip_install="$3" skip_package="$4"
+  local package_name="$1" clean="$2" skip_install="$3" skip_package="$4" dir
   build_dir="${build_dir:-$base_dir/build}"
   install_dir="${install_dir:-$base_dir/install}"
   dist_dir="${dist_dir:-$base_dir/dist}"
-  stage_dir="$(python3 "$PH_SCRIPT_DIR/release-stage.py" \
-    "${stage_dir:-$base_dir/stage}" "$package_name" "$build_dir" "$install_dir" "$dist_dir")" ||
-    ph_die "invalid staging directory"
 
+  # Collect all cleanup targets before validating or removing any of them.
+  set --
   if [[ "$clean" == 1 ]]; then
     if [[ "$build_dir" == "$base_dir/build" ]]; then
-      ph_run rm -rf -- "$build_dir"
+      set -- "$@" "$build_dir"
     fi
     if [[ "$skip_install" != 1 && "$install_dir" == "$base_dir/install" ]]; then
-      ph_run rm -rf -- "$install_dir"
+      set -- "$@" "$install_dir"
     fi
     if [[ "$skip_package" != 1 && "$dist_dir" == "$base_dir/dist" ]]; then
-      ph_run rm -rf -- "$dist_dir"
+      set -- "$@" "$dist_dir"
     fi
   fi
+  stage_dir="$(python3 "$PH_SCRIPT_DIR/release-stage.py" \
+    "${stage_dir:-$base_dir/stage}" "$package_name" \
+    "$build_dir" "$install_dir" "$dist_dir" "$@")" ||
+    ph_die "invalid release directories"
+  for dir in "$@"; do
+    ph_run rm -rf -- "$dir"
+  done
 }
 
 PH_VERSION_PATTERN='^v?(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$'

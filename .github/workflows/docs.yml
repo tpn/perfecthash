@@ -97,7 +97,7 @@ jobs:
 
       - name: Verify advisor, research catalog, and docs inventory schemas
         run: >-
-          env -u PYTHONPATH uv run pytest --basetemp=build-pytest
+          env -u PYTHONPATH uv run pytest
           python/tests/test_advisor.py
           python/tests/test_code_viewer.py
           python/tests/test_research_docs.py

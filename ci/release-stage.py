@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 
 
-def staging_path(request: str, package: str, *outputs: str) -> Path:
+def staging_path(
+    request: str, package: str, build: str, install: str, dist: str, *cleanup: str
+) -> Path:
     if not request.strip():
         sys.exit("empty staging directory")
     if Path(package).name != package:
@@ -19,19 +21,34 @@ def staging_path(request: str, package: str, *outputs: str) -> Path:
     if leaf.is_symlink() or leaf.resolve() != stage:
         sys.exit(f"refusing redirected package directory: {leaf}")
 
-    root = Path(__file__).resolve().parent.parent
-    # A link within a directory about to be cleaned must survive too.
-    paths = {requested.absolute(), requested.resolve(), stage}
-    destinations = {
-        p for out in map(Path, outputs) for p in (out.absolute(), out.resolve())
-    }
-    for path in paths:
+    checkout = Path(__file__).absolute().parent.parent
+    root = checkout.resolve()
+    # Check both the link itself and its destination against cleanup targets.
+    outputs = {"build": Path(build), "install": Path(install), "dist": Path(dist)}
+    destinations = [
+        (name, path)
+        for name, out in outputs.items()
+        for path in {out.absolute(), out.resolve()}
+    ]
+    for path in (requested.absolute(), requested.resolve(), stage):
         for protected in (root, Path.home().resolve(), Path.cwd().resolve()):
             if path == path.parent or path == protected or path in protected.parents:
                 sys.exit(f"unsafe staging directory: {path}")
-        for other in destinations:
+        for _, other in destinations:
             if path == other or path in other.parents or other in path.parents:
                 sys.exit(f"overlapping staging and output directories: {path}, {other}")
+
+    # A redirected base can make otherwise disjoint defaults belong to a
+    # different project. A custom or skipped output can also live inside one.
+    for target in map(Path, cleanup):
+        resolved = target.resolve()
+        if resolved != root / target.relative_to(checkout):
+            sys.exit(f"refusing redirected cleanup directory: {target}")
+        for name, other in destinations:
+            if name == target.name.lower():
+                continue
+            if any(t == other or t in other.parents for t in (target, resolved)):
+                sys.exit(f"cleanup would remove the {name} directory: {target}")
     return stage
 
 

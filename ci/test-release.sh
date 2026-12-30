@@ -30,6 +30,9 @@ expect_failure() {
   ln -s ../source-other outside
   python3 -I -S "$generator" gen-message-table --input blob.bin --output-c message.c
   [[ -s message.c && -s message.h ]]
+  ln -s message.h alias.h
+  python3 -I -S "$generator" gen-message-table --input blob.bin --output-c alias.c
+  grep -Fxq '#include "alias.h"' alias.c
   expect_failure python3 -I -S "$generator" gen-message-table --input blob.bin \
     --output-c should-not-exist.c --output-h ../source-other/header.h
   expect_failure python3 -I -S "$generator" gen-rawdog-header --input blob.bin \
@@ -112,6 +115,22 @@ echo /out/ >> .git/info/exclude
     chmod +x "$scratch/bin/$tool"
   done
 
+  check_default_cleanup() {
+    local base="$PWD/out/release/2.0.0/full/$1"
+    shift
+    mkdir -p "$base/build/prefix"
+    touch "$base/build/prefix/keep"
+    INSTALL_DIR="$base/build/prefix" expect_failure "$@"
+    grep -q 'cleanup would remove the install directory' "$scratch/errors"
+    [[ -f "$base/build/prefix/keep" ]]
+
+    mv "$base" "$base-redirected"
+    ln -s "$base-redirected" "$base"
+    expect_failure "$@"
+    grep -q 'refusing redirected cleanup directory' "$scratch/errors"
+    [[ -f "$base-redirected/build/prefix/keep" ]]
+  }
+
   for os in linux macos; do
     script="ci/release-$os.sh"
     expect_failure "$script" --dry-run --clean --version ../bad
@@ -123,6 +142,7 @@ echo /out/ >> .git/info/exclude
 
     platform="$os-$(uname -m)"
     platform="${platform/%aarch64/arm64}"
+    check_default_cleanup "$platform" "$script" --version 2.0.0 --clean --skip-tests --skip-install
     base="$PWD/out/release/1.0.0/full/$platform"
     stage="$base/custom stage"
     package="perfecthash-1.0.0-full-$platform"
@@ -146,6 +166,7 @@ echo /out/ >> .git/info/exclude
     win=(pwsh -NoProfile -File ci/release-windows.ps1)
     expect_failure "${win[@]}" -DryRun -Clean -ReleaseVersion ../bad
     expect_failure "${win[@]}" -DryRun -ReleaseVersion 1.0.0 -StageDir "$INSTALL_DIR"
+    check_default_cleanup windows-x86_64 "${win[@]}" -ReleaseVersion 2.0.0 -Clean -SkipTests -SkipInstall
     stage="$scratch/custom stage"
     package=perfecthash-1.0.0-full-windows-x86_64
     mkdir -p "$stage/$package"

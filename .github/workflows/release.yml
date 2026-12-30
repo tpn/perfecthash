@@ -121,12 +121,11 @@ jobs:
           set -euo pipefail
           version="$RELEASE_VERSION"
           dist="out/release/$version/full/linux-${{ matrix.arch }}/dist"
-          # Code generation fixtures need writable scratch inside the checkout.
-          mkdir -p build-wheel "$RUNNER_TEMP/wheel" "$dist"
+          mkdir -p "$RUNNER_TEMP/wheel" "$dist"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
-            -v "$RUNNER_TEMP/wheel:/src/build-wheel" \
+            -v "$RUNNER_TEMP/wheel:/work" \
             "quay.io/pypa/manylinux_2_28_$(uname -m)" \
-            ci/build-manylinux-wheel.sh "$version" /src/build-wheel
+            ci/build-manylinux-wheel.sh "$version" /work
           cp "$RUNNER_TEMP/wheel/dist/"* "$dist/"
 
       - name: Check packaged notices

@@ -20,32 +20,40 @@ else:
 MESSAGE_SYMBOL = "PerfectHashErrorsEnglishBin"
 
 
+def _cmake_artifact_dir() -> Path | None:
+    """Identify this checkout's binary directory for standalone CMake calls."""
+    cwd = Path.cwd()
+    if __package__ or cwd.name != "PerfectHash" or not (cwd / "CMakeFiles").is_dir():
+        return None
+    for parent in cwd.parents:
+        cache = parent / "CMakeCache.txt"
+        if not cache.is_file():
+            continue
+        entries = {}
+        for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, value = line.partition(":STATIC=")
+            if key in ("PerfectHash_SOURCE_DIR", "PerfectHash_BINARY_DIR") and value:
+                entries[key] = Path(value).resolve()
+        source = entries.get("PerfectHash_SOURCE_DIR")
+        binary = entries.get("PerfectHash_BINARY_DIR")
+        if binary and source in (REPO_ROOT, REPO_ROOT / "src"):
+            subdir = "src/PerfectHash" if source == REPO_ROOT else "PerfectHash"
+            if binary / subdir == cwd:
+                return cwd
+        break
+    return None
+
+
+_CMAKE_DIR = _cmake_artifact_dir()
+
+
 def _checked_path(path: Path) -> Path:
     repo_root = os.path.realpath(REPO_ROOT)
     resolved_path = os.path.realpath(path)
-
-    # Out-of-tree CMake builds run this script in the binary counterpart
-    # of src/PerfectHash. Bind that directory to this checkout via the
-    # cache, and only accept artifacts directly in the working directory.
-    cwd = Path.cwd()
-    if (
-        __name__ == "__main__"
-        and cwd.parts[-2:] == ("src", "PerfectHash")
-        and path.absolute().parent == cwd == Path(resolved_path).parent
-        and (cwd / "CMakeFiles").is_dir()
-    ):
-        for parent in cwd.parents:
-            cache = parent / "CMakeCache.txt"
-            if cache.is_file():
-                lines = cache.read_text(encoding="utf-8", errors="replace").splitlines()
-                if (
-                    f"PerfectHash_SOURCE_DIR:STATIC={REPO_ROOT.as_posix()}" in lines
-                    and f"PerfectHash_BINARY_DIR:STATIC={cwd.parents[1].as_posix()}"
-                    in lines
-                ):
-                    repo_root = os.path.realpath(cwd)
-                break
-
+    # The CMake rules generate files directly in the binary counterpart
+    # of src/PerfectHash, which can be outside the source checkout.
+    if _CMAKE_DIR and path.parent.resolve() == _CMAKE_DIR == Path(resolved_path).parent:
+        repo_root = os.path.realpath(_CMAKE_DIR)
     if os.path.commonpath([repo_root, resolved_path]) != repo_root:
         raise ValueError(f"Code generation path outside the repository: {path}")
     return Path(resolved_path)
@@ -85,13 +93,14 @@ def write_source(path: Path, header_name: str, symbol: str, data: bytes) -> None
 def generate_message_table(
     input_path: Path, output_c: Path, output_h: Path, symbol: str = MESSAGE_SYMBOL
 ) -> None:
+    header_name = output_h.name
     output_c = _checked_path(output_c)
     output_h = _checked_path(output_h)
     data = _checked_path(input_path).read_bytes()
     output_c.parent.mkdir(parents=True, exist_ok=True)
     output_h.parent.mkdir(parents=True, exist_ok=True)
     write_header(output_h, symbol)
-    write_source(output_c, output_h.name, symbol, data)
+    write_source(output_c, header_name, symbol, data)
 
 
 def emit_array(data: bytes, symbol: str) -> str:

@@ -118,12 +118,5 @@ sha256sum --check perfecthash-1.0.0-full-linux-x86_64.tar.gz.sha256
 tar -xzf perfecthash-1.0.0-full-linux-x86_64.tar.gz
 ```
 
-The developer CLI tests generate sources and headers. Give pytest a fresh
-temporary directory under the checkout so the generators can enforce
-repository boundaries. For example, run
-`uv run pytest --basetemp="$(mktemp -d ./build-pytest.XXXXXXXX)" python/tests`.
-The manylinux workflow mounts writable wheel scratch under the read-only
-source tree for the same reason.
-
 Run `ci/test-release.sh` on Linux to test release mechanics using a
 temporary Git repository and local remote.
