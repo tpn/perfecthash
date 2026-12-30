@@ -34,6 +34,7 @@
     "col-batch-ns": { title: "Pipelined batch lookup time (ns/key)", html: "<p>Elapsed batch query time divided by query count when independent lookups overlap across out-of-order execution and cache misses.</p>" },
     "col-chain-ns": { title: "Serial pointer-chase latency (ns/step)", html: "<p>Time per lookup when each output feeds the next input key, exposing full load-to-use latency without out-of-order overlap.</p>" },
     "col-cycles": { title: "CPU cycles per batch lookup", html: "<p>Hardware core cycles consumed per pipelined batch lookup on the measured processor.</p>" },
+    "col-fpr": { title: "Observed false-positive rate (%)", html: "<p>The percentage of absent keys a filter reports as present. The twelve new CPU samples test 100,000 absent keys separately from the timed member queries.</p>" },
     "col-build-rate": { title: "Table construction throughput (Mkeys/s)", html: "<p>Millions of distinct keys solved and finalized per second during static index construction.</p>" },
     "openalex-citations": { title: "OpenAlex academic citation count", html: "<p>Citation total recorded in the OpenAlex scholarly graph for the milestone's canonical published paper. Pure software repositories without a paper are labeled Codebase.</p>" },
 

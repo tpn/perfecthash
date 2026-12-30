@@ -229,7 +229,10 @@
           ? "timeline"
           : (hashRoute && hashRoute.chronMode) || "timeline";
 
-    const readerOpenByDefault = !window.matchMedia("(max-width: 1050px)").matches;
+    // A direct matrix link needs the full width unless a paper is requested.
+    const directMatrix = window.location.hash === "#sota-cross-hardware-matrix"
+      && !params.has("doc") && !params.has("exhibit");
+    const readerOpenByDefault = !directMatrix && !window.matchMedia("(max-width: 1050px)").matches;
     const startWithPrimedReader =
       params.get("reader") === "open" ||
       (readerOpenByDefault && params.get("reader") !== "closed");
@@ -260,7 +263,8 @@
         : sotaCats.length
           ? sotaCats[0].id
           : "caller_id_100k",
-      sotaMachine: "all",
+      sotaMachine: params.get("machine") || "all",
+      sotaCase: params.get("workload") || "all",
       sotaGroupMode: "grouped", // "grouped" (machine subrows) | "flat"
       sotaSortKey: "batch_ns",
       sotaSortDir: "asc",
@@ -414,6 +418,8 @@
       set("contract", !foundations && state.contract !== "all" && state.contract);
       set("timelineContract", foundations && state.contract !== "all" && state.contract);
       set("sota", activeSotaCat || (state.sotaContract !== "all" && state.sotaContract));
+      set("machine", foundations && state.sotaMachine !== "all" && state.sotaMachine);
+      set("workload", foundations && state.sotaCase !== "all" && state.sotaCase);
       set("pillar", state.pillar !== "all" && state.pillar);
       set("q", state.query.trim());
 
@@ -805,7 +811,7 @@
       slabhash18: "SlabHash GPU",
       fastrange19: "FastRange",
       recsplit20: "RecSplit",
-      xor_fuse_ribbon: "BinaryFuse",
+      xor_binaryfuse_ribbon: "BinaryFuse",
       warpcore20: "WarpCore/cuco",
       pthash21: "PTHash",
       simdrecsplit23: "SIMDRecSplit",
@@ -1326,20 +1332,32 @@
         : (runCols[0] && runCols[0].key) || "bpk";
       const sortColMeta = cols.find((c) => c.key === sortKey) || cols[0];
 
-      // Build peer value distributions for accurate log-normalized per-category heat-mapping
-      const bpkPeers = activeCat.systems
-        .map((s) => s.bpk)
-        .filter((v) => typeof v === "number" && !Number.isNaN(v));
+      const machineRows = activeCat.systems.map((sys) => ({
+        ...sys,
+        runs: sys.runs.filter((run) => activeMachine === "all" || run.machine_id === activeMachine),
+      })).filter((sys) => sys.runs.length);
+      const cases = new Set(machineRows.map((sys) => sys.runs[0].case_label));
+      state.sotaMachine = activeMachine;
+      if (!cases.has(state.sotaCase)) state.sotaCase = "all";
+      const systems = machineRows.filter(
+        (sys) => state.sotaCase === "all" || sys.runs[0].case_label === state.sotaCase
+      );
+      const rowCount = systems.reduce((n, sys) => n + sys.runs.length, 0);
+
+      // Build, setup and export rates can cover different phases even in a
+      // matched probe workload. Keep their heat scales separate.
+      function peerKey(run, key) {
+        const boundary = key === "build_mkeys_s" ? run.build_boundary : "";
+        return [run.machine_id, run.case_label, boundary, key].join("::");
+      }
 
       const peerPool = Object.create(null);
-      for (const rc of runCols) {
-        for (const sys of activeCat.systems) {
-          for (const run of sys.runs) {
-            const v = run[rc.key];
-            if (typeof v === "number" && !Number.isNaN(v)) {
-              const pKey = `${run.machine_id}::${rc.key}`;
-              if (!peerPool[pKey]) peerPool[pKey] = [];
-              peerPool[pKey].push(v);
+      for (const sys of systems) {
+        for (const run of sys.runs) {
+          for (const col of cols) {
+            const value = col.key === "bpk" ? sys.bpk : run[col.key];
+            if (Number.isFinite(value)) {
+              (peerPool[peerKey(run, col.key)] ??= []).push(value);
             }
           }
         }
@@ -1366,14 +1384,16 @@
         };
       }
 
-      function renderNumCell(val, colMeta, peers, extraCls = "") {
-        if (val === null || val === undefined) {
-          return `<td class="num ph-na-cell ${extraCls}">&mdash;</td>`.replace("&mdash;", "n/a");
+      function renderNumCell(val, colMeta, run) {
+        const name = escapeHtml(`${colMeta.label} (${colMeta.unit})`);
+        if (val == null) {
+          return `<td class="num ph-na-cell" data-name="${name}">n/a</td>`;
         }
+        const peers = peerPool[peerKey(run, colMeta.key)];
         const { style, isBest } = evalHeat(val, peers, colMeta.better);
         const formatted = Number(val).toFixed(colMeta.decimals ?? 2);
-        return `<td class="num ph-heat-cell ${isBest ? "is-best-cell" : ""} ${extraCls}" style="${style}">${
-          isBest ? '<span class="ph-best-star" aria-label="Category best">&#9733;</span>' : ""
+        return `<td class="num ph-heat-cell ${isBest ? "is-best-cell" : ""}" data-name="${name}" style="${style}">${
+          isBest ? '<span class="ph-best-star" aria-label="Best among peers">&#9733;</span>' : ""
         }${escapeHtml(formatted)}</td>`;
       }
 
@@ -1386,19 +1406,19 @@
         )
         .join("");
 
-      const hwPillsHtml = [
-        { id: "all", short: "All Hardware" },
-        ...(activeCat.machines || []),
-      ]
-        .map(
-          (m) =>
-            `<button type="button" class="ph-filter-pill" data-phr-sota-hw="${escapeHtml(
-              m.id
-            )}" aria-pressed="${activeMachine === m.id}">${escapeHtml(
-              m.short || m.label
-            )}</button>`
-        )
-        .join("");
+      function option(value, label, current) {
+        return `<option value="${escapeHtml(value)}"${value === current ? " selected" : ""}>${escapeHtml(label)}</option>`;
+      }
+      const hwOptions = [
+        option("all", "All hardware", activeMachine),
+        ...activeCat.machines.map((m) => option(m.id, m.label, activeMachine)),
+      ].join("");
+      const caseOptions = [
+        option("all", "All workloads", state.sotaCase),
+        ...[...cases].sort().map((c) => option(c, c, state.sotaCase)),
+      ].join("");
+      const protocol = state.sotaCase !== "all" && systems[0].runs[0].protocol;
+      const protocolText = protocol && activeCat.protocols?.[protocol];
 
       const highlightsHtml = (activeCat.highlights || [])
         .map(
@@ -1446,119 +1466,48 @@
         return state.sotaSortDir === "asc" ? a - b : b - a;
       }
 
-      let tbodyHtml = "";
       const useGrouped = state.sotaGroupMode === "grouped" && activeMachine === "all";
+      const groups = useGrouped ? systems : systems.flatMap((sys) =>
+        sys.runs.map((run) => ({ ...sys, runs: [run] }))
+      );
+      const ranked = groups.map((sys) => {
+        const values = sys.runs.map((run) => sortKey === "bpk" ? sys.bpk : run[sortKey])
+          .filter(Number.isFinite).sort((a, b) => a - b);
+        const mid = Math.floor(values.length / 2);
+        const median = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+        return { sys, median };
+      });
+      ranked.sort((a, b) => compareNums(a.median, b.median));
 
-      if (useGrouped) {
-        // Sort systems by their representative metric across visible runs
-        const systemsWithRep = activeCat.systems.map((sys) => {
-          const runs = sys.runs.filter(
-            (r) => activeMachine === "all" || r.machine_id === activeMachine
-          );
-          let repVal = null;
-          if (sortKey === "bpk") {
-            repVal = sys.bpk;
-          } else {
-            const vals = runs
-              .map((r) => r[sortKey])
-              .filter((v) => typeof v === "number" && !Number.isNaN(v))
-              .sort((x, y) => x - y);
-            if (vals.length) {
-              repVal = vals[Math.floor(vals.length / 2)];
-            }
-          }
-          return { sys, runs, repVal };
-        });
-
-        systemsWithRep.sort((a, b) => compareNums(a.repVal, b.repVal));
-
-        for (const { sys, runs } of systemsWithRep) {
-          if (!runs.length) continue;
-          const span = runs.length;
-          runs.forEach((run, rIdx) => {
-            const isLast = rIdx === span - 1;
-            const runCells = runCols
-              .map((rc) =>
-                renderNumCell(run[rc.key], rc, peerPool[`${run.machine_id}::${rc.key}`])
-              )
-              .join("");
-
-            if (rIdx === 0) {
-              tbodyHtml += `
-                <tr class="${isLast ? "ph-sota-group-end" : ""}">
-                  <td rowspan="${span}" class="ph-sota-sys-cell ${
-                    sys.is_perfecthash ? "is-ph-sys" : ""
-                  }">
-                    <div class="ph-sota-sys-name">${sys.system_html}</div>
-                    ${
-                      sys.subtitle
-                        ? `<div class="ph-sota-sys-sub">${escapeHtml(sys.subtitle)}</div>`
-                        : ""
-                    }
-                    <div class="ph-sota-sys-note">${sys.notes_html}</div>
-                  </td>
-                  ${
-                    bpkCol
-                      ? renderNumCell(sys.bpk, bpkCol, bpkPeers, "ph-sota-bpk-cell").replace(
-                          "<td ",
-                          `<td rowspan="${span}" `
-                        )
-                      : ""
-                  }
-                  <td class="ph-sota-hw-cell">${escapeHtml(run.machine_label)}</td>
-                  ${runCells}
-                </tr>
-              `;
-            } else {
-              tbodyHtml += `
-                <tr class="${isLast ? "ph-sota-group-end" : ""}">
-                  <td class="ph-sota-hw-cell">${escapeHtml(run.machine_label)}</td>
-                  ${runCells}
-                </tr>
-              `;
-            }
-          });
-        }
-      } else {
-        // Flat sortable rows (1 machine per row, every cell independently sorted)
-        const flatRows = [];
-        for (const sys of activeCat.systems) {
-          for (const run of sys.runs) {
-            if (activeMachine !== "all" && run.machine_id !== activeMachine) continue;
-            const sVal = sortKey === "bpk" ? sys.bpk : run[sortKey];
-            flatRows.push({ sys, run, sVal });
-          }
-        }
-        flatRows.sort((a, b) => compareNums(a.sVal, b.sVal));
-
-        tbodyHtml = flatRows
-          .map(({ sys, run }) => {
-            const runCells = runCols
-              .map((rc) =>
-                renderNumCell(run[rc.key], rc, peerPool[`${run.machine_id}::${rc.key}`])
-              )
-              .join("");
-            return `
-              <tr>
-                <td class="ph-sota-sys-cell ${sys.is_perfecthash ? "is-ph-sys" : ""}">
-                  <div class="ph-sota-sys-name">${sys.system_html}</div>
-                  <div class="ph-sota-sys-note">${sys.notes_html}</div>
-                </td>
-                ${bpkCol ? renderNumCell(sys.bpk, bpkCol, bpkPeers, "ph-sota-bpk-cell") : ""}
-                <td class="ph-sota-hw-cell">${escapeHtml(run.machine_label)}</td>
-                ${runCells}
-              </tr>
-            `;
-          })
-          .join("");
-      }
+      const tbodyHtml = ranked.map(({ sys }) => {
+        const systemCell = `
+          <td rowspan="${sys.runs.length}" class="ph-sota-sys-cell ${sys.is_perfecthash ? "is-ph-sys" : ""}">
+            <div class="ph-sota-sys-name">${sys.system_html}</div>
+            <div class="ph-sota-sys-sub">${escapeHtml(sys.subtitle)}</div>
+            ${sys.notes_html ? `<div class="ph-sota-sys-note">${sys.notes_html}</div>` : ""}
+          </td>`;
+        return sys.runs.map((run, i) => {
+          const affinity = run.pinned === false ? " · unpinned"
+            : run.pinned && run.environment?.includes("WSL2") ? " · guest pin" : "";
+          return `
+            <tr class="${i === sys.runs.length - 1 ? "ph-sota-group-end" : ""}">
+              ${i === 0 ? systemCell : ""}
+              <td class="ph-sota-hw-cell">
+                ${i ? `<span class="ph-sota-continuation" aria-hidden="true">${sys.system_html} · ${escapeHtml(run.case_label)}</span>` : ""}
+                ${escapeHtml(run.machine_label + affinity)}
+              </td>
+              ${bpkCol ? renderNumCell(sys.bpk, bpkCol, run) : ""}
+              ${runCols.map((c) => renderNumCell(run[c.key], c, run)).join("")}
+            </tr>`;
+        }).join("");
+      }).join("");
 
       return `
         <section class="ph-sota-matrix-wrap" id="sota-cross-hardware-matrix" data-phr-spy-id="sota-cross-hardware-matrix">
           <div class="ph-sota-matrix-hdr">
             <div class="ph-sota-hdr-top">
-              <h2 class="ph-sota-matrix-title">Cross-Hardware Apples-to-Apples SOTA Benchmark Explorer</h2>
-              <span class="ph-sota-matrix-sub">Sorted by <strong>${escapeHtml(
+              <h2 class="ph-sota-matrix-title">Cross-Hardware SOTA Benchmark Explorer</h2>
+              <span class="ph-sota-matrix-sub" aria-live="polite">${rowCount} rows · Sorted by ${useGrouped ? "median " : ""}<strong>${escapeHtml(
                 sortColMeta ? sortColMeta.label : "Batch"
               )}</strong></span>
             </div>
@@ -1570,12 +1519,15 @@
             <div class="ph-sota-takeaway-q">${activeCat.question_html}</div>
             <div class="ph-sota-takeaway-body">${activeCat.takeaway_html}</div>
             <div class="ph-sota-highlights">${highlightsHtml}</div>
+            <div class="ph-sota-method">${activeCat.method_html}</div>
           </div>
           <div class="ph-sota-controls-bar">
-            <div class="ph-sota-ctrl-group">
-              <span class="ph-filter-lbl">Hardware:</span>
-              ${hwPillsHtml}
+            <div class="ph-sota-selectors">
+              <label>Hardware<select data-phr-sota-hw>${hwOptions}</select></label>
+              <label>Workload<select data-phr-sota-case>${caseOptions}</select></label>
             </div>
+            ${protocolText ? `<div class="ph-sota-protocol">${escapeHtml(protocolText)}</div>` : ""}
+            ${activeMachine === "all" ? `
             <div class="ph-sota-ctrl-group">
               <span class="ph-filter-lbl">Rows:</span>
               <button type="button" class="ph-filter-pill" data-phr-sota-layout="grouped" aria-pressed="${
@@ -1584,13 +1536,13 @@
               <button type="button" class="ph-filter-pill" data-phr-sota-layout="flat" aria-pressed="${
                 state.sotaGroupMode === "flat"
               }">Flat Sortable</button>
-              <span class="ph-heat-legend" title="Colors compare peers on the same processor inside this task category">
-                <span class="ph-heat-bar"></span>
-                <span>Mint = Best &middot; Sky / Lavender = Mid &middot; Rose = Highest Cost</span>
-              </span>
-            </div>
+            </div>` : ""}
+            <span class="ph-heat-legend">
+              <span class="ph-heat-bar"></span>
+              <span>Best to worst on the same hardware and workload</span>
+            </span>
           </div>
-          <div class="ph-sota-table-scroll">
+          <div class="ph-sota-table-scroll" role="region" aria-label="Benchmark results" tabindex="0">
             <table class="ph-sota-table">
               <thead>
                 <tr>
@@ -1600,13 +1552,13 @@
                       <span role="button" tabindex="0" class="ph-th-tip ph-term-tip" data-ph-tip="col-system" aria-expanded="false" aria-label="Explain System column">?</span>
                     </div>
                   </th>
-                  ${bpkCol ? renderSortableTh(bpkCol) : ""}
                   <th>
                     <div class="ph-th-inner">
                       <span>Hardware</span>
                       <span role="button" tabindex="0" class="ph-th-tip ph-term-tip" data-ph-tip="col-hardware" aria-expanded="false" aria-label="Explain Hardware column">?</span>
                     </div>
                   </th>
+                  ${bpkCol ? renderSortableTh(bpkCol) : ""}
                   ${runCols.map(renderSortableTh).join("")}
                 </tr>
               </thead>
@@ -2832,6 +2784,7 @@
           if (!nextCatId || nextCatId === state.sotaCatId) return;
           state.sotaCatId = nextCatId;
           state.sotaMachine = "all";
+          state.sotaCase = "all";
           const nextCat = sotaCats.find((c) => c.id === nextCatId);
           if (nextCat && nextCat.columns) {
             const pref =
@@ -2847,12 +2800,16 @@
         });
       });
 
-      viewBody.querySelectorAll("[data-phr-sota-hw]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.sotaMachine = btn.getAttribute("data-phr-sota-hw") || "all";
+      for (const [selector, field] of [
+        ["[data-phr-sota-hw]", "sotaMachine"],
+        ["[data-phr-sota-case]", "sotaCase"],
+      ]) {
+        viewBody.querySelector(selector)?.addEventListener("change", (event) => {
+          state[field] = event.target.value;
           updateViewDom(false);
+          viewBody.querySelector(selector)?.focus({ preventScroll: true });
         });
-      });
+      }
 
       viewBody.querySelectorAll("[data-phr-sota-layout]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -3138,7 +3095,12 @@
       if (changed) {
         updateViewDom(false);
       }
-      const targetEl = document.getElementById(window.location.hash.slice(1));
+      // Older links shortened the BinaryFuse algorithm name.
+      const filterId = "entry-xor_binaryfuse_ribbon";
+      const targetId = window.location.hash.slice(1);
+      const targetEl = document.getElementById(
+        targetId === filterId.replace("binary", "") ? filterId : targetId
+      );
       if (targetEl) {
         setTimeout(() => targetEl.scrollIntoView({ block: "start" }), 60);
       }

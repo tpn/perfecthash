@@ -326,7 +326,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 @media (max-width: 560px) {
   .phb-kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -442,7 +442,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 @media (max-width: 1080px) {
   .phb-grid-2 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -672,7 +672,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   padding: 0.62rem 0.85rem;
   font-size: 0.76rem;
   line-height: 1.42;
-  max-width: 390px;
+  max-width: min(390px, calc(100vw - 16px));
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
   opacity: 0;
   transform: translateY(4px);
@@ -737,6 +737,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
  * ============================================================================ */
 
 .phb-table-wrap {
+  container-type: inline-size;
   width: 100%;
   overflow-x: auto;
   border: 1px solid var(--phb-border);
@@ -760,7 +761,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   color: var(--phb-text);
   font-weight: 700;
   font-size: 0.69rem;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.03em;
   padding: 0.46rem 0.56rem;
   border-bottom: 1px solid var(--phb-border);
@@ -956,7 +957,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 .phb-boundaries-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
   gap: 0.95rem;
 }
 
@@ -1014,7 +1015,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 .phb-usecase-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: 0.95rem;
   margin-bottom: 1.25rem;
 }
@@ -1039,6 +1040,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 }
 
 .phb-uc-top {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -1076,7 +1078,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 @media (max-width: 560px) {
   .phb-uc-compare {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1158,7 +1160,7 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
 
 .phb-hw-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(370px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr));
   gap: 0.9rem;
 }
 
@@ -1264,5 +1266,210 @@ html[data-bs-theme="dark"] [data-ph-benchmarks-hub] {
   .phb-tab-btn {
     padding: 0.46rem 0.62rem;
     font-size: 0.78rem;
+  }
+}
+
+/* Fleet comparisons share a ranked plot and a numeric view. */
+.phb-card,
+.phb-card-hdr > *,
+.phb-uc-card,
+.phb-hw-card,
+.phb-controls > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.phb-fleet-controls {
+  margin-top: 0.85rem;
+}
+
+.phb-build-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.phb-build-comparison h4 {
+  font-size: 0.92rem;
+  font-weight: 700;
+  margin: 0 0 0.35rem;
+}
+
+.phb-build-comparison p,
+.phb-reading-note {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--phb-muted);
+}
+
+.phb-reading-note {
+  margin: 0.85rem 0;
+  padding: 0.65rem 0.9rem;
+  border-inline-start: 3px solid var(--phb-accent);
+  background: var(--phb-panel-alt);
+}
+
+.phb-reading-note strong {
+  color: var(--phb-text);
+}
+
+.phb-select-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: var(--phb-muted);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.phb-select,
+.phb-select-label {
+  max-width: 100%;
+}
+
+.phb-select-label .phb-select {
+  min-width: 0;
+  max-width: min(34rem, 100%);
+  text-overflow: ellipsis;
+}
+
+.phb-card-sub + .phb-table-wrap {
+  margin-top: 0.75rem;
+}
+
+.phb-reading {
+  display: block;
+  min-width: 3.4rem;
+}
+
+.phb-reading svg {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 0.22rem;
+  background: var(--phb-chart-grid);
+}
+
+.phb-table tbody tr[data-hw-jump] {
+  cursor: pointer;
+}
+
+.phb-sota-notes {
+  display: block;
+  min-width: 13rem;
+  color: var(--phb-muted);
+}
+
+.phb-table-wrap[data-table="sota"],
+.phb-table-wrap[data-table="runtime"] {
+  max-height: 70vh;
+}
+
+@media (max-width: 1080px) {
+  .phb-build-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .phb-card {
+    padding: 0.8rem;
+  }
+
+  .phb-pill {
+    white-space: normal;
+  }
+
+  .phb-hw-card-top {
+    flex-wrap: wrap;
+  }
+}
+
+.phb-build-comparison:has(.phb-table-wrap) {
+  align-items: start;
+}
+
+.phb-build-comparison .phb-cell-sub {
+  min-width: 8ch;
+}
+
+@media (max-width: 1340px) {
+  .phb-tabs {
+    flex-wrap: wrap;
+  }
+
+  .phb-tab-count {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .phb-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .phb-tab-btn {
+    white-space: normal;
+    justify-content: center;
+    align-self: stretch;
+    padding-inline: 0.2rem;
+  }
+}
+
+@container (max-width: 1280px) {
+  .phb-table thead th {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Keep a compact sort bar and repeat metric labels beside each reading. */
+@container (max-width: 590px) {
+  .phb-table,
+  .phb-table thead,
+  .phb-table tbody {
+    display: block;
+  }
+
+  .phb-table thead {
+    position: sticky;
+    top: 0;
+    background: var(--phb-panel-alt);
+    z-index: 1;
+  }
+
+  .phb-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .phb-table thead th {
+    position: static;
+    padding: 0.32rem;
+    white-space: normal;
+  }
+
+  .phb-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 50%), 1fr));
+  }
+
+  .phb-table tbody td {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .phb-table tbody td:not(.is-num) {
+    grid-column: 1 / -1;
+  }
+
+  .phb-table td.is-num::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--phb-muted);
+    font-size: 0.7rem;
   }
 }
