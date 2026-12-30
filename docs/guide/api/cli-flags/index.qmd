@@ -328,7 +328,7 @@ Presets also respect an 8 MiB limit. On hosts with 4 KiB pages, when a symmetric
 
 Large pages lift that limit. With `--TryLargePagesForTableData`, a preset probes for a large page first and, when the probe succeeds, sizes Bank 2 without the 8 MiB limit. CUDA attempt shards always use the 4 KiB rule so that every process searches identical dimensions.
 
-For the measurements behind the presets, see [Cache Locality](../../user-guide/cache-locality/index.qmd#sec-quarter-table-vs-asymmetric) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md).
+For the measurements behind the presets, see [Cache Locality](../../user-guide/cache-locality/index.qmd#sec-quarter-table-vs-asymmetric) and [FastRange bank sizing](../../developer-guide/solvers-and-locality/index.qmd#sec-solvers-fastrange).
 
 ## Solver, concurrency, RNG and seeds {#sec-flags-solver}
 
@@ -931,7 +931,7 @@ PerfectHashCreate ./keys/Ids.keys ./out-shard2 Chm02 MultiplyShiftRX And 1 \
     --DisableCsvOutputFile
 ```
 
-Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. When `--MaxSolveTimeInSeconds` is set, Chm02 retains cooperative GPU batching while keeping waves capped at 32 candidates so solve deadlines trigger promptly. Details are in [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md).
+Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. When `--MaxSolveTimeInSeconds` is set, Chm02 retains cooperative GPU batching while keeping waves capped at 32 candidates so solve deadlines trigger promptly. Details are in [Chm02 architecture](../../developer-guide/cuda-internals/index.qmd#sec-cuda-chm02).
 
 The online API replaces all of these flags with one call. `PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)` defaults to device 0, one worker and 128 attempts, and no CPU solvers take part.
 

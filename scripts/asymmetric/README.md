@@ -95,7 +95,7 @@ translation unit with the prefetch intrinsic disabled. Use
 `policy_vs_none` to measure prefetching on the same asymmetric table and
 `policy_vs_repeat` to estimate noise. The checker also accepts historical
 series where `policy` prefetched only Bank 2 and `both` was a separate
-control. See the [sizing guide](../../docs/asymmetric-bipartite-sizing.md)
+control. See the [sizing guide](../../docs/guide/developer-guide/solvers-and-locality/index.qmd#sec-solvers-fastrange)
 for the distinction between portable and native batches.
 
 ## CUDA

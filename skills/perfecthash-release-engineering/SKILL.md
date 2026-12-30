@@ -1,6 +1,6 @@
 ---
 name: perfecthash-release-engineering
-description: Cut, validate, publish, or document PerfectHash releases. Use when working on `CITATION.cff`, `scripts/save_software_heritage.py`, `ci/cut-release.sh`, `.github/workflows/release.yml`, `docs/release-process.md`, `ci/README.md`, or `RELEASE-NOTES.md`, or when the user asks to prepare a release tag, dry-run a release, audit release automation, or update release-process documentation.
+description: Cut, validate, publish, or document PerfectHash releases. Use when working on `CITATION.cff`, `scripts/save_software_heritage.py`, `ci/cut-release.sh`, `.github/workflows/release.yml`, `docs/guide/developer-guide/testing-and-release/index.qmd`, `ci/README.md`, or `RELEASE-NOTES.md`, or when the user asks to prepare a release tag, dry-run a release, audit release automation, or update release-process documentation.
 ---
 
 # PerfectHash Release Engineering
@@ -17,7 +17,7 @@ Primary repo files:
 - `ci/release-macos.sh`
 - `ci/release-windows.ps1`
 - `.github/workflows/release.yml`
-- `docs/release-process.md`
+- `docs/guide/developer-guide/testing-and-release/index.qmd`
 - `ci/README.md`
 - `RELEASE-NOTES.md`
 
@@ -103,7 +103,7 @@ ci/cut-release.sh --version X.Y.Z --dry-run
 ```
 
 If release docs changed, re-read:
-- `docs/release-process.md`
+- `docs/guide/developer-guide/testing-and-release/index.qmd`
 - `ci/README.md`
 - `RELEASE-NOTES.md`
 

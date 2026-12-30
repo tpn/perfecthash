@@ -13,7 +13,7 @@ PerfectHash treats **where you solve the table** and **where you probe the table
 | **Zero-copy GPU build + fused kernel join / remap** (32-, 64-, or 128-bit device columns) | `PhOnlineJitCreateTableFromDeviceKeys{32,64,128}Ex` (CUB + `cudaMallocAsync`, zero PCIe key/table copies) | `PerfectHashCudaDeviceView.cuh` (`perfecthash::cuda::static_mphf_ref`) inside your own `__global__` kernel | `examples/cpp-cuda-device-view-join-remap`, `examples/llm-inference-kernels` |
 | **Host online table + precompiled CUDA batch lookup** (no runtime NVRTC compilation) | `PhOnlineJitCreateTable*Ex` (CPU `Chm01`, GPU `CUDA_SOLVE` `Chm02`, or `COMPACT_PILOT`) | `PerfectHashOnlineJitCudaRuntime.cuh` (`perfecthash::cuda::Prepare` + `Launch`) | `examples/cpp-console-online-cuda-nvrtc` |
 | **Table-specialized PTX / LTO codegen** (immediates baked into SASS) | `PhOnlineJitGetCudaSourceEx` + `PhOnlineJitGetCudaTableData` | NVRTC / `nvJitLink` compiled `index_kernel` or `index_smem_kernel` | `examples/cpp-console-online-cuda-nvrtc` |
-| **Massive offline multi-GPU CHM search** | `PerfectHashCreate ... Chm02` with `--CuConcurrency` & `--CuAttemptShard=R,W` | CPU AOT/JIT or CUDA kernels | `docs/chm02-cuda-mainline.md` |
+| **Massive offline multi-GPU CHM search** | `PerfectHashCreate ... Chm02` with `--CuConcurrency` & `--CuAttemptShard=R,W` | CPU AOT/JIT or CUDA kernels | [Multi-process sharding](../../developer-guide/cuda-internals/index.qmd#sec-cuda-shard) |
 
 ## 1. Zero-copy device `CompactPilot` and `static_mphf_ref`
 
@@ -92,4 +92,4 @@ CUDA_VISIBLE_DEVICES=0 PerfectHashCreate "$PWD/keys.keys" "$PWD/out0" \
 
 Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.
 
-- **Device-native `--FindBestGraph` locality search**: `Chm02` evaluates both 32-byte GPU sector objectives (`HighestGpuSectorScore`, `LowestGpuSectorsThenCacheLines`) and all 16 endpoint-true cache/page/DTLB/concentration predicates (`IDs 63..78`, including `--KeysSubset`) directly on GPU vertex pairs before `Assign()`, and supports wide-batch 128-candidate/GPU screening on FastRange graphs up to 32,768 vertices (see [Cache-Locality Search](../cache-locality/index.qmd) and [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md)).
+- **Device-native `--FindBestGraph` locality search**: `Chm02` evaluates both 32-byte GPU sector objectives (`HighestGpuSectorScore`, `LowestGpuSectorsThenCacheLines`) and all 16 endpoint-true cache/page/DTLB/concentration predicates (`IDs 63..78`, including `--KeysSubset`) directly on GPU vertex pairs before `Assign()`, and supports wide-batch 128-candidate/GPU screening on FastRange graphs up to 32,768 vertices (see [Cache-Locality Search](../cache-locality/index.qmd) and [GPU Locality Search](../../developer-guide/cuda-internals/index.qmd#sec-cuda-locality)).
