@@ -482,12 +482,13 @@ NO_AUTOLINK_SYMBOLS = frozenset(
 )
 
 _SAL_TOKEN_RE = re.compile(
-    r"^_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|"
+    r"^(?:_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|"
     r"Enum_is_bitflag|Field|Frees_ptr|Guarded_by|In|Inout|Interlocked_operand|"
     r"Must_inspect_result|No_competing_thread|Null|NullNull_terminated|Out|"
     r"Outptr|Post|Pre|Printf_format_string|Readable_elements|Releases|Requires|"
     r"Reserved|Ret|Return_type_success|Struct_size_bytes|Success|"
-    r"Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_$"
+    r"Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_|"
+    r"__drv_[A-Za-z0-9_]+)$"
 )
 
 _C_BANNER_RE = re.compile(
@@ -682,6 +683,10 @@ _TRIVIAL_STUB_RET_RE = re.compile(
     r"^return(?:\s+\(?\s*(?:PH_E_NOT_IMPLEMENTED|E_NOTIMPL|"
     r"PH_TELEMETRY_NOT_IMPLEMENTED|E_FAIL|S_OK|FALSE|0|0u|NULL|nullptr)\s*\)?)?$"
 )
+_UNREF_PARAM_STMT_RE = re.compile(
+    r"^(?:UNREFERENCED_PARAMETER\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)|"
+    r"\(\s*void\s*\)\s*[A-Za-z_][A-Za-z0-9_]*)$"
+)
 
 
 def _strip_c_comments(text: str) -> str:
@@ -702,11 +707,7 @@ def _is_c_stub_function(
     if "{" in no_cmt and "}" in no_cmt and len(span) <= 45:
         body_inner = no_cmt.split("{", 1)[1].rsplit("}", 1)[0]
         stmts = [st.strip() for st in body_inner.split(";") if st.strip()]
-        non_unref = [
-            st
-            for st in stmts
-            if not st.startswith(("UNREFERENCED_PARAMETER", "(void)"))
-        ]
+        non_unref = [st for st in stmts if not _UNREF_PARAM_STMT_RE.match(st)]
         has_unref_cast = len(non_unref) < len(stmts)
         if has_unref_cast or _is_stub_path(rel_path) or _is_compat_path(rel_path):
             if len(non_unref) == 0:
@@ -2205,6 +2206,22 @@ class RepoCodeIndex:
                     prev = symbol_jump.get(nm)
                     if prev is None or _jump_rank(entry_jump) > _jump_rank(prev):
                         symbol_jump[nm] = entry_jump
+
+        # If a historical revision bucket contains only a stub or prototype for
+        # a symbol whose real definition exists only at HEAD, upgrade that jump
+        # to the real global definition rather than settling on the stub.
+        for rev_bucket in symbols_by_rev.values():
+            for nm, rev_entry in list(rev_bucket.items()):
+                if rev_entry.get("is_stub", False) or not rev_entry.get(
+                    "is_def", False
+                ):
+                    glob = symbol_jump.get(nm)
+                    if (
+                        glob is not None
+                        and glob.get("is_def", False)
+                        and not glob.get("is_stub", False)
+                    ):
+                        rev_bucket[nm] = glob
 
         for blob_id, rec in sorted(self._used_blobs.items()):
             enriched_outline = []

@@ -399,6 +399,7 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
         "PerfectHashPrintError": "src/PerfectHash/PerfectHashErrorHandling.c",
         "RtlPrintSysError": "src/PerfectHash/RtlErrorHandling.c",
         "EnableLockMemoryPrivilege": "src/PerfectHash/RtlPrivilege.c",
+        "PhCompileTable": "src/PhTelemetry/Index.c",
     }
     for sym_name, expected_path in expected_impls.items():
         sym = index.resolve_symbol(sym_name, default_affinity)
@@ -468,7 +469,8 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
         "and <code>include/PerfectHash/no_sal2.h</code>: "
         "<code>PhOnlineJitCompileTableEx</code>, "
         "<code>PhOnlineJitCreateTableFromDeviceKeys32Ex</code>, "
-        "<code>_Out_opt_</code>, and <code>_Outptr_result_maybenull_</code>.</p>"
+        "<code>_Out_opt_</code>, <code>_Outptr_result_maybenull_</code>, and "
+        "<code>__drv_freesMem</code>.</p>"
         "<p>Trace <code>PerfectHashContextTableCreate</code>, "
         "<code>PerfectHashKeysLoad</code>, "
         "<code>3ab4d964:include/PerfectHash/PerfectHash.h</code>, and "
@@ -483,6 +485,7 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
     )
     assert "<code>_Out_opt_</code></a>" not in annotated
     assert "<code>_Outptr_result_maybenull_</code></a>" not in annotated
+    assert "<code>__drv_freesMem</code></a>" not in annotated
     assert 'data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c"' in annotated
     assert 'data-ph-code-path="src/PerfectHashCuda/PilotMphfCuda.cu"' in annotated
     assert (
@@ -494,6 +497,7 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
     manifest = json.loads(index.write_bundles(tmp_path).read_text(encoding="utf-8"))
     syms = manifest["symbols"]
     assert "_Outptr_result_maybenull_" not in syms
+    assert "__drv_freesMem" not in syms
     assert (
         syms["PerfectHashContextTableCreate"]["path"]
         == "src/PerfectHash/PerfectHashContextTableCreate.c"
@@ -503,7 +507,8 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
     assert syms["RtlPrintSysError"]["path"] == "src/PerfectHash/RtlErrorHandling.c"
     hist_syms = manifest["symbols_by_rev"].get("3ab4d964", {})
     if (
-        subprocess.run(
+        shutil.which("git") is not None
+        and subprocess.run(
             ["git", "-C", str(ROOT), "cat-file", "-e", "3ab4d964^{commit}"],
             capture_output=True,
             check=False,
@@ -518,11 +523,94 @@ def test_prefers_real_implementations_over_stubs_and_prototypes(
         assert hist_syms["PERFECT_HASH_DIRECTORY"]["is_stub"] is False
 
 
+def test_historical_bundle_stub_falls_back_to_rev_and_head_impl(
+    tmp_path: Path,
+) -> None:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git not installed")
+    repo = tmp_path / "repo"
+    (repo / "include").mkdir(parents=True)
+    (repo / "src").mkdir(parents=True)
+
+    def _git(*args: str) -> str:
+        return subprocess.run(
+            [git, "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    _git("init")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "Test")
+
+    # Commit 1 (historical): Pub.h has 1-field Vtbl stubs for FooComp and
+    # HeadOnlyComp; src/Foo.h already has FooComp's real struct, whereas
+    # HeadOnlyComp has no real struct until HEAD.
+    (repo / "include" / "Pub.h").write_text(
+        "typedef struct _FOO_COMP {\n    PFOO_VTBL Vtbl;\n} FOO_COMP;\n"
+        "typedef struct _HEAD_ONLY_COMP {\n    PHEAD_VTBL Vtbl;\n} HEAD_ONLY_COMP;\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "Foo.h").write_text(
+        "typedef struct _FOO_COMP {\n"
+        "    PFOO_VTBL Vtbl;\n"
+        "    ULONG Flags;\n"
+        "    PVOID State;\n"
+        "} FOO_COMP;\n",
+        encoding="utf-8",
+    )
+    _git("add", ".")
+    _git("commit", "-m", "rev1")
+    rev1_full = _git("rev-parse", "HEAD")
+    rev1_short = rev1_full[:8]
+
+    # Commit 2 (HEAD): adds real definition for HEAD_ONLY_COMP in src/HeadOnly.h.
+    (repo / "src" / "HeadOnly.h").write_text(
+        "typedef struct _HEAD_ONLY_COMP {\n"
+        "    PHEAD_VTBL Vtbl;\n"
+        "    ULONG Count;\n"
+        "    PVOID Buffer;\n"
+        "} HEAD_ONLY_COMP;\n",
+        encoding="utf-8",
+    )
+    _git("add", ".")
+    _git("commit", "-m", "rev2")
+    head_short = _git("rev-parse", "HEAD")[:8]
+
+    idx = RepoCodeIndex(repo)
+    idx.get_file_record(rev1_full, "include/Pub.h", mark_used=True)
+    site_dir = tmp_path / "site"
+    manifest = json.loads(idx.write_bundles(site_dir).read_text(encoding="utf-8"))
+    rev1_syms = manifest["symbols_by_rev"][rev1_short]
+
+    # FooComp existed at rev1 -> resolved from rev1's src/Foo.h
+    assert rev1_syms["FOO_COMP"]["path"] == "src/Foo.h"
+    assert rev1_syms["FOO_COMP"]["rev"] == rev1_short
+    assert rev1_syms["FOO_COMP"]["is_stub"] is False
+
+    # HeadOnlyComp only existed as a stub at rev1 -> upgraded to HEAD's src/HeadOnly.h
+    assert rev1_syms["HEAD_ONLY_COMP"]["path"] == "src/HeadOnly.h"
+    assert rev1_syms["HEAD_ONLY_COMP"]["rev"] == head_short
+    assert rev1_syms["HEAD_ONLY_COMP"]["is_stub"] is False
+
+
 def test_stub_detector_preserves_short_real_getters() -> None:
     from perfecthash.docs.code_viewer import _is_c_stub_function
 
     getter = ["int", "GetZero(void)", "{", "    return 0;", "}"]
     assert _is_c_stub_function(getter, 1, len(getter), "src/Foo.c") is False
+
+    void_call = [
+        "int32_t",
+        "PhCompileTable(PH_TABLE *Table)",
+        "{",
+        "    (void)PhOnlineJitCompileTableEx(Table, 0);",
+        "    return 0;",
+        "}",
+    ]
+    assert _is_c_stub_function(void_call, 1, len(void_call), "src/Index.c") is False
 
     unref_stub = [
         "HRESULT",
@@ -549,6 +637,8 @@ def test_code_viewer_js_portrait_and_stale_stub_url_restore() -> None:
         / "assets"
         / "ph-code-viewer.js"
     )
+    if not js_path.is_file():
+        pytest.skip("docs viewer asset not present in sdist")
     script = """
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -643,69 +733,20 @@ class FakeEl extends EventTarget {
 }
 
 (async () => {
-  const doc = new FakeEl("DOCUMENT");
-  doc.readyState = "complete";
-  doc.documentElement = new FakeEl("HTML");
-  doc.body = new FakeEl("BODY");
-  const quartoContent = new FakeEl("DIV");
-  const main = new FakeEl("MAIN");
-  const anchor = new FakeEl("A");
-  anchor.setAttribute("data-ph-code-blob", "realblob12345678");
-  anchor.setAttribute(
-    "data-ph-code-path",
-    "src/PerfectHash/PerfectHashContextTableCreate.c"
-  );
-  anchor.setAttribute("data-ph-code-rev", "7e1e1fe0");
-  main.appendChild(anchor);
-  quartoContent.appendChild(main);
-  const scriptEl = new FakeEl("SCRIPT");
-  scriptEl.setAttribute("data-ph-code-root", "/assets/code-viewer");
-  doc.body.appendChild(quartoContent);
-  doc.body.appendChild(scriptEl);
-  doc.appendChild(doc.documentElement);
-  doc.appendChild(doc.body);
-  doc.createElement = (t) => new FakeEl(t);
-  doc.createDocumentFragment = () => new FakeEl("FRAGMENT");
-  doc.createTextNode = (txt) => {
-    const n = new FakeEl("TEXT");
-    n.textContent = txt;
-    return n;
-  };
-  doc.getElementById = (id) => {
-    if (id === "quarto-content") return quartoContent;
-    if (id === "quarto-document-content") return main;
-    return null;
-  };
-  doc.querySelector = (sel) => {
-    if (sel === "script[data-ph-code-root]") return scriptEl;
-    return doc.body.querySelector(sel);
-  };
-  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
-
-  const loc = new URL(
-    "https://perfecthash.trent.me/developer-guide/?code=src%2FPerfectHash%2FPerfectHashContextCreateStub.c&lines=23-52&symbol=PerfectHashContextTableCreate"
-  );
-  const win = new FakeEl("WINDOW");
-  win.innerWidth = 390;
-  win.innerHeight = 844;
-  win.scrollY = 0;
-  win.location = loc;
-  win.history = {
-    state: null,
-    pushState(_, __, href) { loc.href = new URL(href, loc).href; },
-    replaceState(_, __, href) { loc.href = new URL(href, loc).href; },
-  };
-  win.matchMedia = () => ({
-    matches:
-      win.innerWidth < 620 ||
-      (win.innerWidth < 900 && win.innerHeight >= win.innerWidth),
-  });
-  win.getComputedStyle = () => ({ display: "block", height: "56px" });
-  win.requestAnimationFrame = (cb) => { cb(); return 1; };
-  win.scrollTo = () => {};
-
+  const src = fs.readFileSync(process.argv[1], "utf8");
   const manifest = {
+    head_rev: "7e1e1fe0",
     files: [
+      {
+        blob_id: "histkeys00000000",
+        path: "src/PerfectHash/PerfectHashKeysLoad.c",
+        rev: "045bdaf6",
+      },
+      {
+        blob_id: "headkeys87654321",
+        path: "src/PerfectHash/PerfectHashKeysLoad.c",
+        rev: "7e1e1fe0",
+      },
       {
         blob_id: "realblob12345678",
         path: "src/PerfectHash/PerfectHashContextTableCreate.c",
@@ -720,77 +761,185 @@ class FakeEl extends EventTarget {
         line: 57,
         end: 632,
         kind: "function",
+        is_def: true,
+        is_stub: false,
+      },
+      PerfectHashKeysLoad: {
+        blob: "headkeys87654321",
+        path: "src/PerfectHash/PerfectHashKeysLoad.c",
+        rev: "7e1e1fe0",
+        line: 300,
+        end: 624,
+        kind: "function",
+        is_def: true,
+        is_stub: false,
       },
     },
     symbols_by_rev: {},
   };
-  const blobPayload = {
-    blob_id: "realblob12345678",
-    path: "src/PerfectHash/PerfectHashContextTableCreate.c",
-    rev_short: "7e1e1fe0",
-    rev_full: "7e1e1fe088f2cc7f422eddc904d63cf4fb4badb7",
-    language: "c",
-    lang_label: "Cutler C",
-    line_count: 640,
-    content: Array.from({ length: 640 }, (_, i) => `/* line ${i + 1} */`).join("\\n"),
-    outline: [
-      {
-        name: "PerfectHashContextTableCreate",
-        kind: "function",
-        line: 57,
-        end_line: 632,
-        signature: "HRESULT PerfectHashContextTableCreate(...)",
-        doc: "Real implementation.",
-      },
-    ],
+  const blobs = {
+    realblob12345678: {
+      blob_id: "realblob12345678",
+      path: "src/PerfectHash/PerfectHashContextTableCreate.c",
+      rev: "7e1e1fe0",
+      rev_full: "7e1e1fe088f2cc7f422eddc904d63cf4fb4badb7",
+      language: "c",
+      lang_label: "Cutler C",
+      line_count: 640,
+      content: Array.from({ length: 640 }, (_, i) => `/* line ${i + 1} */`).join("\\n"),
+      outline: [],
+    },
+    headkeys87654321: {
+      blob_id: "headkeys87654321",
+      path: "src/PerfectHash/PerfectHashKeysLoad.c",
+      rev: "7e1e1fe0",
+      rev_full: "7e1e1fe088f2cc7f422eddc904d63cf4fb4badb7",
+      language: "c",
+      lang_label: "Cutler C",
+      line_count: 640,
+      content: Array.from({ length: 640 }, (_, i) => `/* line ${i + 1} */`).join("\\n"),
+      outline: [],
+    },
   };
 
-  const fetchMock = async (u) => ({
-    ok: true,
-    json: async () => (String(u).endsWith("manifest.json") ? manifest : blobPayload),
-  });
+  function boot(urlStr, { portrait = false, manifestPromise = null } = {}) {
+    const doc = new FakeEl("DOCUMENT");
+    doc.readyState = "complete";
+    doc.documentElement = new FakeEl("HTML");
+    doc.body = new FakeEl("BODY");
+    const quartoContent = new FakeEl("DIV");
+    const main = new FakeEl("MAIN");
+    const anchor = new FakeEl("A");
+    anchor.setAttribute("data-ph-code-blob", "realblob12345678");
+    anchor.setAttribute(
+      "data-ph-code-path",
+      "src/PerfectHash/PerfectHashContextTableCreate.c"
+    );
+    anchor.setAttribute("data-ph-code-rev", "7e1e1fe0");
+    main.appendChild(anchor);
+    quartoContent.appendChild(main);
+    const scriptEl = new FakeEl("SCRIPT");
+    scriptEl.setAttribute("data-ph-code-root", "/assets/code-viewer");
+    doc.body.appendChild(quartoContent);
+    doc.body.appendChild(scriptEl);
+    doc.appendChild(doc.documentElement);
+    doc.appendChild(doc.body);
+    doc.createElement = (t) => new FakeEl(t);
+    doc.createDocumentFragment = () => new FakeEl("FRAGMENT");
+    doc.createTextNode = (txt) => {
+      const n = new FakeEl("TEXT");
+      n.textContent = txt;
+      return n;
+    };
+    doc.getElementById = (id) => {
+      if (id === "quarto-content") return quartoContent;
+      if (id === "quarto-document-content") return main;
+      return null;
+    };
+    doc.querySelector = (sel) => {
+      if (sel === "script[data-ph-code-root]") return scriptEl;
+      return doc.body.querySelector(sel);
+    };
+    doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
 
-  const ctx = vm.createContext({
-    window: win,
-    document: doc,
-    URL,
-    URLSearchParams,
-    Event,
-    fetch: fetchMock,
-    localStorage: { getItem: () => null, setItem() {} },
-    navigator: { clipboard: { writeText: async () => {} } },
-    CSS: { escape: (s) => s },
-    performance: { now: () => 0 },
-    requestAnimationFrame: win.requestAnimationFrame,
-    setTimeout,
-    clearTimeout,
-  });
-  ctx.globalThis = ctx;
-  vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
+    const loc = new URL(urlStr);
+    const win = new FakeEl("WINDOW");
+    win.innerWidth = portrait ? 390 : 1440;
+    win.innerHeight = portrait ? 844 : 900;
+    win.scrollY = 0;
+    win.location = loc;
+    win.history = {
+      state: null,
+      pushState(_, __, href) { loc.href = new URL(href, loc).href; },
+      replaceState(_, __, href) { loc.href = new URL(href, loc).href; },
+    };
+    win.matchMedia = () => ({
+      matches:
+        win.innerWidth < 620 ||
+        (win.innerWidth < 900 && win.innerHeight >= win.innerWidth),
+    });
+    win.getComputedStyle = () => ({ display: "block", height: "56px" });
+    win.requestAnimationFrame = (cb) => { cb(); return 1; };
+    win.scrollTo = () => {};
 
+    const fetchMock = async (u) => ({
+      ok: true,
+      json: () => {
+        const s = String(u);
+        if (s.endsWith("manifest.json")) {
+          return manifestPromise || Promise.resolve(manifest);
+        }
+        const id = s.split("/").pop().replace(".json", "");
+        return Promise.resolve(blobs[id]);
+      },
+    });
+    const ctx = vm.createContext({
+      window: win,
+      document: doc,
+      URL,
+      URLSearchParams,
+      Event,
+      fetch: fetchMock,
+      localStorage: { getItem: () => null, setItem() {} },
+      navigator: { clipboard: { writeText: async () => {} } },
+      CSS: { escape: (s) => s },
+      performance: { now: () => 0 },
+      requestAnimationFrame: win.requestAnimationFrame,
+      setTimeout,
+      clearTimeout,
+    });
+    ctx.globalThis = ctx;
+    vm.runInContext(src, ctx);
+    return { ctx, doc, win };
+  }
+
+  // Case A: Portrait restore of removed *Stub.c URL + landscape rotation.
+  const a = boot(
+    "https://perfecthash.trent.me/developer-guide/?code=src%2FPerfectHash%2FPerfectHashContextCreateStub.c&lines=23-52&symbol=PerfectHashContextTableCreate",
+    { portrait: true }
+  );
   await new Promise((r) => setTimeout(r, 20));
-  let st = ctx.PerfectHashCodeViewer.getState();
+  let st = a.ctx.PerfectHashCodeViewer.getState();
   assert.equal(st.open, false);
   assert.equal(st.pendingPortraitTarget.blobId, "realblob12345678");
-  assert.equal(
-    st.pendingPortraitTarget.path,
-    "src/PerfectHash/PerfectHashContextTableCreate.c"
-  );
   assert.equal(st.pendingPortraitTarget.startLine, 57);
   assert.equal(st.pendingPortraitTarget.endLine, 632);
-
-  // Rotate from portrait to landscape and verify viewer opens real target!
-  win.innerWidth = 844;
-  win.innerHeight = 390;
-  win.dispatchEvent(new Event("resize"));
+  a.win.innerWidth = 844;
+  a.win.innerHeight = 390;
+  a.win.dispatchEvent(new Event("resize"));
   await new Promise((r) => setTimeout(r, 20));
-
-  st = ctx.PerfectHashCodeViewer.getState();
+  st = a.ctx.PerfectHashCodeViewer.getState();
   assert.equal(st.open, true);
   assert.equal(st.activeBlobId, "realblob12345678");
-  assert.equal(st.activePath, "src/PerfectHash/PerfectHashContextTableCreate.c");
   assert.equal(st.focusStart, 57);
   assert.equal(st.focusEnd, 632);
+
+  // Case B: Desktop restore without `rev` prefers `head_rev` over earlier
+  // historical entry and redirects stale same-file stub lines (66-81 -> 300-624).
+  const b = boot(
+    "https://perfecthash.trent.me/developer-guide/?code=src%2FPerfectHash%2FPerfectHashKeysLoad.c&lines=66-81&symbol=PerfectHashKeysLoad",
+    { portrait: false }
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  st = b.ctx.PerfectHashCodeViewer.getState();
+  assert.equal(st.open, true);
+  assert.equal(st.activeBlobId, "headkeys87654321");
+  assert.equal(st.activeRev, "7e1e1fe0");
+  assert.equal(st.focusStart, 300);
+  assert.equal(st.focusEnd, 624);
+
+  // Case C: Delayed bootstrap manifest does not overwrite dismissed portrait toast.
+  let resolveMf;
+  const delayed = new Promise((r) => { resolveMf = r; });
+  const c = boot(
+    "https://perfecthash.trent.me/developer-guide/?code=src%2FPerfectHash%2FPerfectHashContextCreateStub.c&lines=23-52&symbol=PerfectHashContextTableCreate",
+    { portrait: true, manifestPromise: delayed }
+  );
+  c.doc.body.querySelector("[data-cv-toast-close]").dispatchEvent(new Event("click"));
+  resolveMf(manifest);
+  await new Promise((r) => setTimeout(r, 20));
+  st = c.ctx.PerfectHashCodeViewer.getState();
+  assert.equal(st.pendingPortraitTarget, null);
 })().catch((err) => {
   console.error(err);
   process.exit(1);

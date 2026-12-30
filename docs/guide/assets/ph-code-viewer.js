@@ -57,7 +57,7 @@
   ]);
 
   const SAL_RE =
-    /^_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|Enum_is_bitflag|Field|Frees_ptr|Guarded_by|In|Inout|Interlocked_operand|Must_inspect_result|No_competing_thread|Null|NullNull_terminated|Out|Outptr|Post|Pre|Printf_format_string|Readable_elements|Releases|Requires|Reserved|Ret|Return_type_success|Struct_size_bytes|Success|Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_$/;
+    /^(?:_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|Enum_is_bitflag|Field|Frees_ptr|Guarded_by|In|Inout|Interlocked_operand|Must_inspect_result|No_competing_thread|Null|NullNull_terminated|Out|Outptr|Post|Pre|Printf_format_string|Readable_elements|Releases|Requires|Reserved|Ret|Return_type_success|Struct_size_bytes|Success|Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_|__drv_[A-Za-z0-9_]+)$/;
 
   const PY_KEYWORDS = new Set([
     "False", "None", "True", "and", "as", "assert", "async", "await", "break",
@@ -899,6 +899,7 @@
 
     let toastTimer = null;
     function showPortraitToast(target) {
+      state.openReqSeq += 1;
       state.pendingPortraitTarget = target;
       const pf = target.blobId ? pageFilesMap.get(target.blobId) : null;
       const dispPath = target.path || (pf && pf.path) || "Source";
@@ -920,6 +921,7 @@
     }
 
     els.toastClose.addEventListener("click", () => {
+      state.openReqSeq += 1;
       toast.hidden = true;
       clearTimeout(toastTimer);
       state.pendingPortraitTarget = null;
@@ -2282,39 +2284,48 @@
               return;
             }
           }
-          if (initCode) {
-            const f =
-              (initRev &&
-                files.find(
-                  (it) => it.path === initCode && it.rev === initRev
-                )) ||
-              files.find((it) => it.path === initCode);
-            if (f) {
-              deliverInitialTarget({
-                blobId: f.blob_id,
-                path: f.path,
-                rev: f.rev,
-                startLine: l1,
-                endLine: l2,
-                symbol: initSym,
-              });
-              return;
-            }
-          }
           const symMap =
             (initRev &&
               mf.symbols_by_rev &&
               mf.symbols_by_rev[initRev]) ||
             mf.symbols;
-          if (initSym && symMap && symMap[initSym]) {
-            const s = symMap[initSym];
-            const samePath = !initCode || s.path === initCode;
+          const symEntry = initSym && symMap ? symMap[initSym] : null;
+          if (initCode) {
+            const targetRev = initRev || mf.head_rev || "";
+            const f =
+              (targetRev &&
+                files.find(
+                  (it) => it.path === initCode && it.rev === targetRev
+                )) ||
+              files.find((it) => it.path === initCode);
+            if (f) {
+              const staleSymRange = Boolean(
+                symEntry &&
+                  symEntry.path === f.path &&
+                  symEntry.is_def !== false &&
+                  !symEntry.is_stub &&
+                  l1 > 0 &&
+                  (l2 < symEntry.line || l1 > symEntry.end)
+              );
+              deliverInitialTarget({
+                blobId: f.blob_id,
+                path: f.path,
+                rev: f.rev,
+                startLine: staleSymRange ? symEntry.line : l1,
+                endLine: staleSymRange ? symEntry.end : l2,
+                symbol: initSym,
+              });
+              return;
+            }
+          }
+          if (symEntry) {
+            const samePath = !initCode || symEntry.path === initCode;
             deliverInitialTarget({
-              blobId: s.blob,
-              path: s.path,
-              rev: s.rev || initRev,
-              startLine: (samePath && l1) || s.line,
-              endLine: (samePath && l2) || s.end,
+              blobId: symEntry.blob,
+              path: symEntry.path,
+              rev: symEntry.rev || initRev,
+              startLine: (samePath && l1) || symEntry.line,
+              endLine: (samePath && l2) || symEntry.end,
               symbol: initSym,
             });
             return;
