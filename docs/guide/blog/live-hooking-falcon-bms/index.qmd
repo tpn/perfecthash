@@ -26,19 +26,19 @@ Flat cumulative profilers collapse an entire run into one total per function. St
   </div>
   <div class="ph-blog-stat-card ph-stat-butter">
     <div class="ph-blog-stat-value">82.6 ms</div>
-    <div class="ph-blog-stat-label">Warm subsystem attach via Studio's validated <code>SymbolCache</code> and in-agent <code>XorShiftMultiplyRX</code> unwind indexing</div>
+    <div class="ph-blog-stat-label">Warm <code>*OTW*</code> attach via Studio's validated in-memory <code>SymbolCache</code>, avoiding repeated <code>.pdb</code> parses</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-coral">
-    <div class="ph-blog-stat-value">3.7 ns</div>
-    <div class="ph-blog-stat-label"><code>O(1)</code> <code>PhIsHookCode</code> slab and hotpatch-pad lookup guarding first-chance exception retraction and live detach</div>
+    <div class="ph-blog-stat-value">O(1)</div>
+    <div class="ph-blog-stat-label">In-agent <code>XorShiftMultiplyRX</code> <code>PhIsHookCode</code> slab-granule and hotpatch-pad filter guarding exception retraction and detach</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-peach">
     <div class="ph-blog-stat-value">2.57 bpk</div>
-    <div class="ph-blog-stat-label"><code>CompactPilot</code> <code>.phtbl</code> entry index paired with a <code>4 KiB</code> page directory resolving up to <code>61.6M</code> interior PCs/s</div>
+    <div class="ph-blog-stat-label"><code>CompactPilot</code> <code>.phtbl</code> entry index paired with a <code>4 KiB</code> page directory for vectorized mid-function PC lookup</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-lavender">
     <div class="ph-blog-stat-value">95.8%</div>
-    <div class="ph-blog-stat-label">Single-instruction 4-byte <code>B imm26</code> prologue hookability across <code>59,852</code> hybrid <code>ARM64EC</code> extents</div>
+    <div class="ph-blog-stat-label">Offline 4-byte <code>B imm26</code> prologue eligibility across <code>59,852</code> <code>ARM64EC</code> extents, with <code>42,303</code> live detours armed</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-rose">
     <div class="ph-blog-stat-value">3 Modes</div>
@@ -71,7 +71,7 @@ The `100`-second `60 FPS` recording below walks through a live `ph scope studio`
 </figure>
 ```
 
-Use `⤢ Expand / 1:1 Zoom` or `⛶ Fullscreen` above any video, screenshot, or diagram to inspect at native resolution, press `Z` or `Ctrl`+wheel to zoom `1:1` and `2×` pixels, and click any highlighted C or Python identifier to open its implementation in the inline source viewer.
+Use `⤢ Theater / Zoom` on the video, `⤢ Expand / 1:1 Zoom` on screenshots, `⤢ Pop Out Diagram` on architecture diagrams, or `⛶ Fullscreen` on any figure to inspect at native resolution, press `Z` or `Ctrl`+wheel to zoom `1:1` and `2×` pixels, and click any highlighted C or Python identifier to open its implementation in the inline source viewer.
 
 ### Reading the Panels and Charts in `Scope Studio`
 
@@ -115,7 +115,7 @@ Every panel in [`ph scope studio`](../../user-guide/scope-and-bolt/index.qmd#sec
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">8</span>
-    <div><strong>Inspect a Spike:</strong> Drag across columns to brush-zoom while capture continues in the background, <code>Shift</code>+drag to pan, or click <code>Peak</code> and <code>&larr;</code>/<code>&rarr;</code>. <code>Count Spikes</code> ranks the selected epoch by <code>+&Delta;</code> and <code>&sigma;</code>; <code>Call Durations</code> ranks all timed calls by descending maximum duration.</div>
+    <div><strong>Inspect a Spike:</strong> Drag across columns to brush-zoom while capture continues in the background, <code>Shift</code>+drag to pan, or click <code>Peak</code> and <code>&larr;</code>/<code>&rarr;</code>. <code>Count Spikes</code> ranks the selected epoch by positive <code>+&Delta;</code> with <code>&sigma;</code> displayed; <code>Call Durations</code> lists the top <code>25</code> functions across the capture by descending maximum duration.</div>
   </div>
 </div>
 ```
@@ -126,8 +126,8 @@ Retail Windows C++ binaries export almost nothing from their PE export table: `F
 
 PerfectHash drives three distinct layers of the telemetry and live-hooking stack, turning dynamic address and unwind queries into deterministic array reads:
 
-1. *In-agent `XorShiftMultiplyRX` unwind and slab indexing.* Before `PerfectHashHookAgent.dll` patches a function on Windows, `WinHookPdata.c` validates unwind metadata against PE `.pdata` or CHPEv2 `ExtraRFETable`. On x64, `PhPdataPad` also verifies that five `0xCC` or `0x90` bytes preceding an entry point are genuine inter-function padding rather than immediate bytes at the tail of the previous function. Calling `ntdll!RtlLookupFunctionEntry` across every candidate and backward byte offset in a large game binary would trigger hundreds of thousands of OS unwind lookups. Instead, `PhBuildPilot` constructs a self-contained two-level 64-bit `XorShiftMultiplyRX` pilot table directly over the mapped unwind directory, reducing OS unwind calls during attach to zero. Once trampoline slabs and x64 pre-pads are placed, `PhBuildCodeIndex` builds matching `XorShiftMultiplyRX` tables over `64 KiB` slab granules and `16`-byte hotpatch lines so `PhIsHookCode` filters first-chance exceptions and detach stack scans in `O(1)`.
-2. *`CompactPilot` entry bijections and `4 KiB`-page containment batches.* For zero-patch PC sampling via Linux `perf_event_open` or Windows `PssCaptureSnapshot`, `PhTelemetryOpenOrCreateCachedIndex64` builds an ASLR-normalized [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} minimal perfect hash cached by ELF Build-ID or PE `RSDS` GUID+Age at `2.57` [bits per key]{.ph-term-tip data-ph-tip="bpk"}. Because sampled program counters routinely land mid-function, `Index.c` pairs the exact entry table with a `CompactPilot` and [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"} directory over occupied `4 KiB` virtual pages and cross-page `Carry` links. `PhTelemetryResolveContainingBatch64` resolves `256`-lane batches of arbitrary interior PCs at tens of millions of lookups per second across hundreds of ASLR modules.
+1. *In-agent `XorShiftMultiplyRX` unwind and slab indexing.* Before `PerfectHashHookAgent.dll` patches a function on Windows, `WinHookPdata.c` validates unwind metadata against PE `.pdata` or CHPEv2 `ExtraRFETable`. On x64, `PhPdataPad` also verifies that five `0xCC` or `0x90` bytes preceding an entry point are genuine inter-function padding rather than immediate bytes at the tail of the previous function. Calling `ntdll!RtlLookupFunctionEntry` across every candidate and backward byte offset in a large game binary would trigger hundreds of thousands of OS unwind lookups. Instead, `PhBuildPdata` parses the mapped unwind directory into a 256-byte RVA block directory for bounded `PhPredecessor` range checks and calls `PhSolvePilot` to build a two-level 64-bit `XorShiftMultiplyRX` pilot table over exact unwind starts, eliminating OS unwind lookups for indexed images while retaining `RtlLookupFunctionEntry` as a fallback. Once trampoline slabs and x64 pre-pads are placed, `PhBuildCodeIndex` uses `PhBuildPilot` to index `64 KiB` slab granules and `16`-byte hotpatch lines so `PhIsHookCode` filters first-chance exceptions and detach stack scans in `O(1)`.
+2. *`CompactPilot` entry bijections and `4 KiB`-page containment batches.* For zero-patch PC sampling via Linux `perf_event_open` or Windows `PssCaptureSnapshot`, `PhTelemetryOpenOrCreateCachedIndex64` builds an ASLR-normalized [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} minimal perfect hash cached by ELF Build-ID or PE `RSDS` GUID+Age at `2.57` [bits per key]{.ph-term-tip data-ph-tip="bpk"}. Because sampled program counters routinely land mid-function, `Index.c` pairs the exact entry table with a `CompactPilot` and [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"} directory over occupied `4 KiB` virtual pages and cross-page `Carry` links. `PhTelemetryResolveContainingBatch64` resolves arbitrary interior PCs in vectorized `256`-lane batches across ASLR modules.
 3. *Inline trampoline ordinals, live counter banks, and `10 ms` sparse epochs.* Once a live detour is armed, runtime hashing disappears from the hot call path altogether. `WinHookPatch.c` writes each hooked routine's 32-bit ordinal straight into its trampoline `PH_SLOT` metadata. Each call joins the current `10 ms` epoch via a 1-bit parity store on a private cache line in `PhBeginWrite` and updates whichever counter engine is selected in `PhControl->Config`.
 
 ::: {.panel-tabset .ph-code-tabset}
@@ -259,15 +259,15 @@ PhTelemetryResolveContainingBatch64(
 ```
 :::
 
-Why use `XorShiftMultiplyRX` rather than a bare multiply-shift hash inside `WinHookPdata.c`? Function entry RVAs and `64 KiB`-aligned virtual slab bases share structured low bits and clustered high ASLR bits. Folding `Key ^ (Key >> XorShift)` with a seed-derived shift before multiplying by `Seed | 1` breaks both periodic RVA strides and page-aligned high-bit collisions, solving both the `46,550`-entry x64 `.pdata` table and the `45,945`-entry `ARM64EC` `ExtraRFETable` of `Falcon BMS.exe` on the first outer seed.
+Why use `XorShiftMultiplyRX` rather than a bare multiply-shift hash inside `WinHookPdata.c`? Function entry RVAs and `64 KiB`-aligned virtual slab bases share structured low bits and clustered high ASLR bits. Folding `Key ^ (Key >> XorShift)` with a seed-derived shift before multiplying by `Seed | 1` breaks both periodic RVA strides and page-aligned high-bit collisions across the `46,550`-entry x64 `.pdata` table, the `45,945`-entry `ARM64EC` `ExtraRFETable`, and live trampoline slab granules.
 
 {{< include ../../assets/diagrams/_winhook-counter-engines.qmd >}}
 
-Having all three counter engines pre-allocated in shared memory lets `Scope Studio` match the counter layout to the workload live:
+Pre-provisioning the shared epoch banks alongside the agent's private stripe table and per-thread rings lets `Scope Studio` switch counter layouts live without reallocating buffers:
 
-- *`Immediate Interlocked`* updates one compact shared array, roughly `166 KiB` across `42,443` live hooks. It never drops events and keeps the smallest cache footprint, paying coherence traffic only when multiple cores hit the same cache line.
-- *`TEB-Striped`* hashes each thread's page-aligned Windows TEB pointer into `64` private rows allocated directly via `VirtualAlloc` in `PhRegisterThread` so a hook never re-enters a locked CRT heap. Exclusive row owners issue plain unlocked increments that `PhAddLanes` folds every `10 ms` with AVX2 or Arm NEON.
-- *`Per-Thread Ring + SIMD`* appends `Ordinal | (Epoch << 31)` into a `16,384`-slot thread-local SPSC ring drained asynchronously into four partial histograms, reporting any ring overflow non-blockingly in Studio's `Drops` counter.
+- *`Immediate Interlocked`* updates one compact shared epoch bank in the controller-agent shared section, roughly `166 KiB` across `42,443` live hooks. It cannot incur ring-overflow drops and keeps the smallest active producer cache footprint, paying coherence traffic only when multiple cores hit the same cache line.
+- *`TEB-Striped`* pre-allocates `64` agent-private stripe rows during `PhInitialize` and hashes each thread's page-aligned Windows TEB pointer to claim a row when `PhRegisterThread` allocates per-thread state via `VirtualAlloc` (tracking any thread-registration failure separately in `RegistrationDrops`). Exclusive row owners issue plain unlocked increments that `PhAddLanes` folds every `10 ms` with AVX2 or Arm NEON.
+- *`Per-Thread Ring + SIMD`* appends `Ordinal | (Epoch << 31)` into the thread record's `16,384`-slot SPSC ring drained asynchronously into four partial histograms, reporting any ring-full overflow non-blockingly in Studio's `Drops` counter.
 
 ## Unwind-Safe Live Detours Across x64 and Hybrid `ARM64EC`
 
@@ -283,8 +283,8 @@ Patching more than `42,000` C++ routines inside a running combat flight simulato
 On disk, `Bin\arm64\Falcon BMS.exe` carries `FileHeader.Machine == 0x8664` rather than `0xAA64`: it is a hybrid CHPEv2 `ARM64EC` executable whose `CHPEMetadataPointer` publishes `45,945` ARM64 unwind records in `ExtraRFETable` alongside a `CodeMap` separating pure `ARM64` CRT code, `ARM64EC` A64 machine code with `$$h`-decorated C++ symbols, and `AMD64` export thunks. Supporting both pure `ARM64` and `ARM64EC` targets seamlessly rests on three pieces:
 
 - *Universal `/MACHINE:ARM64X` hook agent:* `PerfectHashHookAgent.dll` links pure-ARM64 and `ARM64EC` thunks into a single binary. Because Windows presents different export RVAs to pure-ARM64 versus `ARM64EC` processes, [`WinInject.c`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinInject.c#L204-L286) resolves remote entry points from the target process's in-memory PE Export Directory, and [`PhAllocateSlab`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPatch.c#L145-L173) reserves `ARM64EC` trampoline slabs via `VirtualAlloc2` with `MEM_EXTENDED_PARAMETER_EC_CODE` so interrupted trampolines never resume in the x64 emulator.
-- *Single-instruction 4-byte `B imm26` patches:* Fixed-width 32-bit A64 instructions let `PhTelemetryPlanArm64PrologueHook` detour `95.8%` of `Falcon BMS.exe` extents with one aligned 4-byte `B imm26` branch, eliminating multi-instruction split-PC hazards while preserving leading `BTI` landing pads and relocating `ADR`, `ADRP`, conditional branches, and literal loads.
-- *Unwind fragment filtering and 256 per-depth exit pads:* [`PhWalkArm64Unwind`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPatch.c#L513-L603) and `PhUnwindPrefixArm64` reject shrink-wrapped interior basic-block fragments and stack-shifting security-cookie millicode, leaving `42,303` callable entries that run both `Entry Counts` and `1 GHz` `CNTVCT_EL0` timing with zero faults. Because A64 callers frequently cache `LR` in callee-saved registers `X19..X28` or `ARM64EC` home space, `PhPrepareArm64Exits` allocates `256` distinct `BTI c; B` exit pads so live detach restores every frame's exact return address without parent-child ambiguity.
+- *Single-instruction 4-byte `B imm26` patches:* Fixed-width 32-bit A64 instructions let `PhTelemetryPlanArm64PrologueHook` plan one aligned 4-byte `B imm26` branch across `95.8%` of `Falcon BMS.exe` extents offline, eliminating multi-instruction split-PC hazards while preserving leading `BTI` landing pads and relocating `ADR`, `ADRP`, conditional branches, and literal loads.
+- *Unwind fragment filtering and 256 per-depth exit pads:* At attach time, [`PhWalkArm64Unwind`](https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPatch.c#L513-L603) and `PhUnwindPrefixArm64` reject shrink-wrapped interior basic-block fragments and stack-shifting security-cookie millicode, arming `42,303` live callable entries (`70.7%` of all extents) that run both `Entry Counts` and `1 GHz` `CNTVCT_EL0` timing with zero faults. Because A64 callers frequently cache `LR` in callee-saved registers `X19..X28` or `ARM64EC` home space, `PhPrepareArm64Exits` allocates `256` distinct `BTI c; B` exit pads so live detach restores every frame's exact return address without parent-child ambiguity.
 
 | Metric in Live 3D `Falcon BMS 4.38` Flight | Core i9-14900K + RTX 5090 | Ryzen 9 7950X3D + RTX 4090 | 72-Core Neoverse V2 + RTX PRO 6000 |
 |:---|---:|---:|---:|
@@ -299,9 +299,9 @@ On disk, `Bin\arm64\Falcon BMS.exe` carries `FileHeader.Machine == 0x8664` rathe
 | Timed `Entry + Exit` Shadow-Stack Rate | `25.02M/s` &middot; `11.1K` hooks | `13.47M/s` &middot; `11.1K` hooks | `8.68M/s` &middot; `42.3K` hooks |
 | 5s `*Render*` Mean `4 KiB` Page Scatter | `2.87×` | `3.32×` | `2.35×` |
 
-: Cross-architecture live 3D `Falcon BMS 4.38` measurements across Windows 11 x64, 3D V-Cache, and CHPEv2 `ARM64EC`, with zero dropped events and zero simulator faults across all full-binary runs. {#tbl-falcon-bms-trifecta}
+: Cross-architecture live 3D `Falcon BMS 4.38` measurements across Windows 11 x64, 3D V-Cache, and CHPEv2 `ARM64EC`, with zero ring drops across all full-binary `Interlocked` and `TEB-Striped` runs and zero simulator faults across every run. {#tbl-falcon-bms-trifecta}
 
-On `Ryzen 9 7950X3D`, `Interlocked` mode topped `69.14 million calls/sec` across all `42,443` armed detours, edging out `TEB-Striped`'s `59.16M/s`. Both counter structures remain allocated in shared memory, so the producer difference is active cache footprint: `Interlocked` touches one `166 KiB` live array whereas `64`-row `TEB-Striped` spans `10.4 MiB`. Inside the `96 MB` [3D V-Cache]{.ph-term-tip data-ph-tip="3d-vcache"} CCD, `Falcon BMS.exe`'s `13.8 MB` `.text` section, trampoline slabs, and compact shared counter array stay cache-resident together while hot DirectX 11 draw calls concentrate on the render thread.
+On `Ryzen 9 7950X3D`, `Interlocked` mode topped `69.14 million calls/sec` across all `42,443` armed detours, edging out `TEB-Striped`'s `59.16M/s`. A plausible working-set hypothesis, consistent with the buffer sizes though unconfirmed by hardware cache-miss counters, is active cache footprint: `Interlocked` touches one `166 KiB` shared array whereas `64`-row `TEB-Striped` spans `10.4 MiB`. Inside the `96 MB` [3D V-Cache]{.ph-term-tip data-ph-tip="3d-vcache"} CCD, `Falcon BMS.exe`'s `13.8 MB` `.text` section, trampoline slabs, and compact shared counter array fit comfortably together while hot DirectX 11 draw calls concentrate on the render thread.
 
 ```{=html}
 <figure class="ph-blind-figure">
@@ -348,7 +348,7 @@ Running `Scope Studio` against live 3D flights across `x64` and hybrid `ARM64EC`
 </div>
 ```
 
-1. *DirectX 11 frame pipeline timings and single-frame draw-list stalls.* Arming `Entry + Exit` on `*OTW*` and `*Render*` ranks every hooked C++ method by descending maximum duration across all timed calls. Steady per-frame passes such as `OTWDriverClass::DoRenderFrame`, `bp::RendererD3D11::presentFrameDrawList`, `RenderOTW::DrawSceneFromViewpoint`, and the sub-millisecond F-16 cockpit display pass `OTWDriverClass::VCock_RenderDisplaysToTexture` line up cleanly alongside single-frame `bp::RendererD3D11::executeFrameDrawList` stalls reaching `9.0` to `28.1 ms` on x64 and `22.8` to `52.6 ms` under 4K capture on `ARM64EC` that vanish in flat averages.
+1. *DirectX 11 frame pipeline timings and single-frame draw-list stalls.* Arming `Entry + Exit` on `*OTW*` and `*Render*` surfaces the top `25` functions across the capture by descending maximum duration. Steady per-frame passes such as `OTWDriverClass::DoRenderFrame`, `bp::RendererD3D11::presentFrameDrawList`, `RenderOTW::DrawSceneFromViewpoint`, and the sub-millisecond F-16 cockpit display pass `OTWDriverClass::VCock_RenderDisplaysToTexture` line up cleanly alongside single-frame `bp::RendererD3D11::executeFrameDrawList` stalls reaching `9.0` to `28.1 ms` on x64 and `22.8` to `52.6 ms` under 4K capture on `ARM64EC` that vanish in flat averages.
 2. *Background procedural forest generation and archive workers.* Widening the hook budget beyond the renderer surfaced off-thread stalls without guessing which worker threads existed. On x64, `TreesManager::GenerateSingleSector` and `TreesManager::CreateForestSector` averaged roughly `415 ms` per procedural tree sector build as the aircraft crossed terrain boundaries, while full-binary `ARM64EC` timing caught `96.6 ms` mean `zip_source_read` and `crc_read` asset decompression alongside `TacviewRecorder::WriterThreadImpl` telemetry flushes.
 3. *Campaign bubble surges and an engine hash table working overtime.* Across all `42,443` x64 hooks, 60-epoch EMA tracking pinpointed `44.7σ` bursts in `FalconSessionEntity::InSessionBubble` and `17.8σ` combat bursts in `CampBaseClass::ApplyDamage`. In one retired `22.6 ms` poll, Falcon's Virtual Universe entity table spiked `VuHashTable::Find` to `9,801` calls while `VuHashIterator::GetNext` ran `43,059` times: a classic chained hash table working overtime while our profiler's ordinals sat precomputed in trampolines.
 4. *Quantifying `4 KiB` code-page scatter and exporting `MSVC /ORDER`.* Across five-second `*Render*` captures, active functions touched `2.35×` to `3.32×` more `4 KiB` virtual pages per epoch than their ideal contiguous footprint. Clicking `MSVC /ORDER` clusters active functions by dominant temporal phase and downloads raw decorated C++ symbol lists, including `$$h`-tagged `ARM64EC` symbols, ready for `link.exe /ORDER:@symbols.txt` on `/Gy` builds.
@@ -401,7 +401,7 @@ Running `Scope Studio` against live 3D flights across `x64` and hybrid `ARM64EC`
 </div>
 ```
 
-A live profiler shouldn't ask the operating system `395,000` unwind questions before its first sample, and it shouldn't walk `166` slabs on every exception. `WinHookPdata.c` builds two-level `XorShiftMultiplyRX` pilot tables inside the injected agent: one over PE `.pdata` or CHPEv2 `ExtraRFETable` unwind starts so x64 five-byte pre-pads verify against the preceding function's `EndAddress` without calling `RtlLookupFunctionEntry`, and another over `64 KiB` slab granules and `16`-byte pre-pad lines so `PhIsHookCode` answers in `O(1)`.
+A live profiler shouldn't ask the operating system hundreds of thousands of unwind questions before its first sample, and it shouldn't walk trampoline slab lists on every exception. `WinHookPdata.c` builds an in-agent `XorShiftMultiplyRX` pilot table over PE `.pdata` or CHPEv2 `ExtraRFETable` unwind starts alongside a 256-byte RVA block directory so x64 five-byte pre-pads verify against the preceding function's `EndAddress` without calling `RtlLookupFunctionEntry`, and builds matching `XorShiftMultiplyRX` tables over `64 KiB` slab granules and `16`-byte pre-pad lines so `PhIsHookCode` answers in `O(1)`.
 
 Once a detour is armed, its 32-bit ordinal sits right inside the trampoline slot. `Scope Studio` demangles `26,000+` MSVC and `ARM64EC` `$$h` names into readable C++ classes and signatures in the browser while keeping raw linker spellings intact on disk. Click `Unhook & Detach`, the slabs clear, and the F-16 keeps flying.
 :::
@@ -424,7 +424,8 @@ Everything shown above runs from [`main`](https://github.com/tpn/perfecthash) an
 
 ```bash
 # Launch the interactive 60 FPS WebGL2 Scope Studio on Windows x64, Windows 11 ARM64/ARM64EC, or Linux
-PYTHON_GIL=0 ph scope studio
+# (free-threaded CPython 3.14t/3.15t runs GIL-free by default; or pass python -X gil=0 -m perfecthash.cli ...)
+ph scope studio
 
 # Attach live detours to C++ Render methods (--symbol-filter matches demangled and raw names;
 # prefix with [?] when exporting to ph bolt order so plain-C symbols with spaces are excluded)
