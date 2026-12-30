@@ -49,8 +49,8 @@ Flat cumulative profilers collapse an entire run into one total per function. St
     <div class="ph-blog-stat-label">Single-frame <code>executeFrameDrawList</code> DirectX 11 stall isolated against a <code>3.1 ms</code> mean by shadow-stack timing</div>
   </div>
   <div class="ph-blog-stat-card ph-stat-orchid">
-    <div class="ph-blog-stat-value">0.027 B</div>
-    <div class="ph-blog-stat-label">Saved <code>.phscope</code> v1 trace cost per call across multi-million-event render flights</div>
+    <div class="ph-blog-stat-value">&le; 0.051 B</div>
+    <div class="ph-blog-stat-label">Saved <code>.phscope</code> v1 trace cost per call, spanning <code>0.024</code> to <code>0.051 B</code> across render flights</div>
   </div>
 </div>
 ```
@@ -115,7 +115,7 @@ Every panel in [`ph scope studio`](../../user-guide/scope-and-bolt/index.qmd#sec
   </div>
   <div class="ph-ui-callout-item">
     <span class="ph-ui-callout-num">8</span>
-    <div><strong>Inspect a Spike:</strong> Drag across columns to brush-zoom while capture continues in the background, <code>Shift</code>+drag to pan, or click <code>Peak</code> and <code>&larr;</code>/<code>&rarr;</code>. <code>Count Spikes</code> ranks the selected epoch by positive <code>+&Delta;</code> with <code>&sigma;</code> displayed; <code>Call Durations</code> lists the top <code>25</code> functions across the capture by descending maximum duration.</div>
+    <div><strong>Inspect a Spike:</strong> Drag across columns to brush-zoom while capture continues in the background, <code>Shift</code>+drag to pan, or click <code>Peak</code> and <code>&larr;</code>/<code>&rarr;</code>. <code>Count Spikes</code> ranks active functions in the selected epoch by descending <code>Count - PriorEma</code> delta with <code>&sigma;</code> displayed; <code>Call Durations</code> lists the top <code>25</code> functions across the capture by descending maximum duration.</div>
   </div>
 </div>
 ```
@@ -127,7 +127,7 @@ Retail Windows C++ binaries export almost nothing from their PE export table: `F
 PerfectHash drives three distinct layers of the telemetry and live-hooking stack, turning dynamic address and unwind queries into deterministic array reads:
 
 1. *In-agent `XorShiftMultiplyRX` unwind and slab indexing.* Before `PerfectHashHookAgent.dll` patches a function on Windows, `WinHookPdata.c` validates unwind metadata against PE `.pdata` or CHPEv2 `ExtraRFETable`. On x64, `PhPdataPad` also verifies that five `0xCC` or `0x90` bytes preceding an entry point are genuine inter-function padding rather than immediate bytes at the tail of the previous function. Calling `ntdll!RtlLookupFunctionEntry` across every candidate and backward byte offset in a large game binary would trigger hundreds of thousands of OS unwind lookups. Instead, `PhBuildPdata` parses the mapped unwind directory into a 256-byte RVA block directory for bounded `PhPredecessor` range checks and calls `PhSolvePilot` to build a two-level 64-bit `XorShiftMultiplyRX` pilot table over exact unwind starts, eliminating OS unwind lookups for indexed images while retaining `RtlLookupFunctionEntry` as a fallback. Once trampoline slabs and x64 pre-pads are placed, `PhBuildCodeIndex` uses `PhBuildPilot` to index `64 KiB` slab granules and `16`-byte hotpatch lines so `PhIsHookCode` filters first-chance exceptions and detach stack scans in `O(1)`.
-2. *`CompactPilot` entry bijections and `4 KiB`-page containment batches.* For zero-patch PC sampling via Linux `perf_event_open` or Windows `PssCaptureSnapshot`, `PhTelemetryOpenOrCreateCachedIndex64` builds an ASLR-normalized [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} minimal perfect hash cached by ELF Build-ID or PE `RSDS` GUID+Age at `2.57` [bits per key]{.ph-term-tip data-ph-tip="bpk"}. Because sampled program counters routinely land mid-function, `Index.c` pairs the exact entry table with a `CompactPilot` and [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"} directory over occupied `4 KiB` virtual pages and cross-page `Carry` links. `PhTelemetryResolveContainingBatch64` resolves arbitrary interior PCs in vectorized `256`-lane batches across ASLR modules.
+2. *`CompactPilot` entry bijections and `4 KiB`-page containment batches.* For zero-patch PC sampling via Linux `perf_event_open` or Windows `PssCaptureSnapshot`, `PhTelemetryOpenOrCreateCachedIndex64` builds an ASLR-normalized [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} minimal perfect hash cached by ELF Build-ID or PE `RSDS` GUID+Age at `2.57` [bits per key]{.ph-term-tip data-ph-tip="bpk"}. Because sampled program counters routinely land mid-function, `Index.c` pairs the exact entry table with a `CompactPilot` and optional width-16 [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"} directory over occupied `4 KiB` virtual pages and cross-page `Carry` links. `PhTelemetryResolveContainingBatch64` processes chunks of up to `256` interior PCs with per-PC extent verification across ASLR modules.
 3. *Inline trampoline ordinals, live counter banks, and `10 ms` sparse epochs.* Once a live detour is armed, runtime hashing disappears from the hot call path altogether. `WinHookPatch.c` writes each hooked routine's 32-bit ordinal straight into its trampoline `PH_SLOT` metadata. Each call joins the current `10 ms` epoch via a 1-bit parity store on a private cache line in `PhBeginWrite` and updates whichever counter engine is selected in `PhControl->Config`.
 
 ::: {.panel-tabset .ph-code-tabset}
@@ -265,7 +265,7 @@ Why use `XorShiftMultiplyRX` rather than a bare multiply-shift hash inside `WinH
 
 Pre-provisioning the shared epoch banks alongside the agent's private stripe table and per-thread rings lets `Scope Studio` switch counter layouts live without reallocating buffers:
 
-- *`Immediate Interlocked`* updates one compact shared epoch bank in the controller-agent shared section, roughly `166 KiB` across `42,443` live hooks. It cannot incur ring-overflow drops and keeps the smallest active producer cache footprint, paying coherence traffic only when multiple cores hit the same cache line.
+- *`Immediate Interlocked`* updates one compact shared epoch bank in the controller-agent shared section, `242.7 KiB` per bank across all `62,129` `Falcon BMS.exe` candidate ordinals. It cannot incur ring-overflow drops and touches the fewest distinct cache lines, paying coherence traffic only when multiple cores hit the same line.
 - *`TEB-Striped`* pre-allocates `64` agent-private stripe rows during `PhInitialize` and hashes each thread's page-aligned Windows TEB pointer to claim a row when `PhRegisterThread` allocates per-thread state via `VirtualAlloc` (tracking any thread-registration failure separately in `RegistrationDrops`). Exclusive row owners issue plain unlocked increments that `PhAddLanes` folds every `10 ms` with AVX2 or Arm NEON.
 - *`Per-Thread Ring + SIMD`* appends `Ordinal | (Epoch << 31)` into the thread record's `16,384`-slot SPSC ring drained asynchronously into four partial histograms, reporting any ring-full overflow non-blockingly in Studio's `Drops` counter.
 
@@ -301,7 +301,7 @@ On disk, `Bin\arm64\Falcon BMS.exe` carries `FileHeader.Machine == 0x8664` rathe
 
 : Cross-architecture live 3D `Falcon BMS 4.38` measurements across Windows 11 x64, 3D V-Cache, and CHPEv2 `ARM64EC`, with zero ring drops across all full-binary `Interlocked` and `TEB-Striped` runs and zero simulator faults across every run. {#tbl-falcon-bms-trifecta}
 
-On `Ryzen 9 7950X3D`, `Interlocked` mode topped `69.14 million calls/sec` across all `42,443` armed detours, edging out `TEB-Striped`'s `59.16M/s`. A plausible working-set hypothesis, consistent with the buffer sizes though unconfirmed by hardware cache-miss counters, is active cache footprint: `Interlocked` touches one `166 KiB` shared array whereas `64`-row `TEB-Striped` spans `10.4 MiB`. Inside the `96 MB` [3D V-Cache]{.ph-term-tip data-ph-tip="3d-vcache"} CCD, `Falcon BMS.exe`'s `13.8 MB` `.text` section, trampoline slabs, and compact shared counter array fit comfortably together while hot DirectX 11 draw calls concentrate on the render thread.
+On `Ryzen 9 7950X3D`, `Interlocked` mode topped `69.14 million calls/sec` across all `42,443` armed detours, edging out `TEB-Striped`'s `59.16M/s`. A plausible working-set hypothesis, consistent with the allocated bank sizes though unconfirmed by hardware cache-miss counters, is cache-line footprint: `Interlocked` touches one `242.7 KiB` shared bank across `62,129` candidate ordinals whereas `64`-row `TEB-Striped` allocates `15.17 MiB` per bank. Inside the `96 MB` [3D V-Cache]{.ph-term-tip data-ph-tip="3d-vcache"} CCD, `Falcon BMS.exe`'s `13.8 MB` `.text` section, trampoline slabs, and single shared counter bank fit comfortably together while hot DirectX 11 draw calls concentrate on the render thread.
 
 ```{=html}
 <figure class="ph-blind-figure">
@@ -424,8 +424,7 @@ Everything shown above runs from [`main`](https://github.com/tpn/perfecthash) an
 
 ```bash
 # Launch the interactive 60 FPS WebGL2 Scope Studio on Windows x64, Windows 11 ARM64/ARM64EC, or Linux
-# (free-threaded CPython 3.14t/3.15t runs GIL-free by default; or pass python -X gil=0 -m perfecthash.cli ...)
-ph scope studio
+python -X gil=0 -m perfecthash scope studio
 
 # Attach live detours to C++ Render methods (--symbol-filter matches demangled and raw names;
 # prefix with [?] when exporting to ph bolt order so plain-C symbols with spaces are excluded)
