@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>From a program counter to a Windows unwind record | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --accent-hover: #075969;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --accent-hover: #7dd3fc;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    a, a:visited {
+      color: var(--accent);
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 0.16em;
+    }
+    a:hover, a:focus-visible {
+      color: var(--accent-hover);
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover {
+      color: var(--accent-hover);
+      text-decoration: underline;
+    }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">First-Party Code Exhibit · Windows telemetry</div>
+    <div class="ex-top-row">
+      <h1>From a program counter to a Windows unwind record</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/RESULTS.md#containing-unwind-ranges" target="_blank" rel="noopener noreferrer">Unwind study and results &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>The benchmark resolves program counters to ordinals in a fixed set of unwind records. Its 600 test DLLs contain 76,800 records. Known return addresses support exact lookup, while arbitrary samples require a range check. The live hook agent uses a separate index over function starts.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. The Windows baseline returns a pointer</h2>
+      <span class="ex-meta">examples/windows-unreal-dll-study/unwind_windows.cpp @ 4f8e0bb5 · lines 257–276</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/unwind_windows.cpp#L257-L276" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>The benchmark calls <code>RtlLookupFunctionEntry</code> with either NULL or a worker-local history table. Timings include the conversion from a returned pointer to the same global ordinal that the indexed methods produce. They exclude registration and stack walking.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">257</span><span class="t-ty">uint32_t</span> NativeCursor<span class="t-op">::</span><span class="t-fn">operator</span><span class="t-op">()(</span><span class="t-ty">uint64_t</span> pc<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">258</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">259</span>    <span class="t-cn">DWORD64</span> base<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">260</span>    <span class="t-kw">auto</span> entry <span class="t-op">=</span> state<span class="t-op">.</span><span class="t-fn">lookup</span><span class="t-op">(</span>pc<span class="t-op">,</span> <span class="t-op">&amp;</span>base<span class="t-op">,</span> history <span class="t-op">?</span> <span class="t-op">&amp;</span>cache <span class="t-op">:</span> <span class="t-kw">nullptr</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">261</span>    <span class="t-kw">if</span> <span class="t-op">(!</span>entry<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">262</span>        <span class="t-kw">return</span> <span class="t-cn">UINT32_MAX</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">263</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">264</span>    Table table<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">265</span>    <span class="t-kw">if</span> <span class="t-op">(</span>state<span class="t-op">.</span>functions<span class="t-op">.</span><span class="t-fn">empty</span><span class="t-op">())</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">266</span>        table <span class="t-op">=</span> state<span class="t-op">.</span>tables<span class="t-op">.</span><span class="t-fn">at</span><span class="t-op">(</span>base<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">267</span>    <span class="t-op">}</span> <span class="t-kw">else</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">268</span>        <span class="t-fn">check</span><span class="t-op">(</span>base <span class="t-op">==</span> <span class="t-op">(</span>pc <span class="t-op">&amp;</span> <span class="t-op">~(</span>granule <span class="t-op">-</span> <span class="t-num">1</span><span class="t-op">)),</span> <span class="t-str">"incorrect native slab base"</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">269</span>        table <span class="t-op">=</span> <span class="t-op">{</span>reinterpret_cast<span class="t-op">&lt;</span><span class="t-ty">uint64_t</span><span class="t-op">&gt;(</span>state<span class="t-op">.</span>functions<span class="t-op">.</span><span class="t-fn">data</span><span class="t-op">()),</span></span><span class="ex-line"><span class="ex-ln">270</span>                 static_cast<span class="t-op">&lt;</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;(</span>state<span class="t-op">.</span>functions<span class="t-op">.</span><span class="t-fn">size</span><span class="t-op">()),</span> <span class="t-num">0</span><span class="t-op">};</span></span><span class="ex-line"><span class="ex-ln">271</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">272</span>    <span class="t-kw">const</span> <span class="t-kw">auto</span> delta <span class="t-op">=</span> reinterpret_cast<span class="t-op">&lt;</span><span class="t-ty">uint64_t</span><span class="t-op">&gt;(</span>entry<span class="t-op">)</span> <span class="t-op">-</span> table<span class="t-op">.</span>address<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">273</span>    <span class="t-fn">check</span><span class="t-op">(</span>delta <span class="t-op">%</span> <span class="t-kw">sizeof</span><span class="t-op">(*</span>entry<span class="t-op">)</span> <span class="t-op">==</span> <span class="t-num">0</span> <span class="t-op">&amp;&amp;</span> delta <span class="t-op">/</span> <span class="t-kw">sizeof</span><span class="t-op">(*</span>entry<span class="t-op">)</span> <span class="t-op">&lt;</span> table<span class="t-op">.</span>count<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">274</span>          <span class="t-str">"incorrect native function pointer"</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">275</span>    <span class="t-kw">return</span> table<span class="t-op">.</span>first <span class="t-op">+</span> static_cast<span class="t-op">&lt;</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;(</span>delta <span class="t-op">/</span> <span class="t-kw">sizeof</span><span class="t-op">(*</span>entry<span class="t-op">));</span></span><span class="ex-line"><span class="ex-ln">276</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. Check the full return address before accepting the slot</h2>
+      <span class="ex-meta">examples/windows-unreal-dll-study/unwind_index.hpp @ 4f8e0bb5 · lines 116–140</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/unwind_index.hpp#L116-L140" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>A CompactPilot slot can belong to another address, so the table retains the full virtual address as a tag. A miss falls back to the block index. On a Threadripper PRO 7975WX, this order raised scalar interior-PC time from 18.02 to 27.99 ns.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">116</span><span class="t-kw">class</span> Returns <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">117</span>    <span class="t-kw">struct</span> Site <span class="t-op">{</span> <span class="t-ty">uint64_t</span> va<span class="t-op">;</span> <span class="t-ty">uint32_t</span> ordinal<span class="t-op">;</span> <span class="t-op">};</span></span><span class="ex-line"><span class="ex-ln">118</span>    Pilot<span class="t-op">&lt;</span>Site<span class="t-op">,</span> <span class="t-num">0</span><span class="t-op">&gt;</span> index<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">119</span>    <span class="t-kw">const</span> Blocks<span class="t-op">&amp;</span> blocks<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">120</span>    CheckLeaf check<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">121</span></span><span class="ex-line"><span class="ex-ln">122</span>    <span class="t-kw">static</span> <span class="t-ty">uint32_t</span> <span class="t-fn">exact</span><span class="t-op">(</span><span class="t-kw">const</span> Site<span class="t-op">&amp;</span> site<span class="t-op">,</span> <span class="t-ty">uint64_t</span> pc<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">123</span>    <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">124</span>        <span class="t-kw">return</span> site<span class="t-op">.</span>va <span class="t-op">==</span> pc <span class="t-op">?</span> site<span class="t-op">.</span>ordinal <span class="t-op">:</span> miss<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">125</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">126</span></span><span class="ex-line"><span class="ex-ln">127</span><span class="t-kw">public</span><span class="t-op">:</span></span><span class="ex-line"><span class="ex-ln">128</span>    <span class="t-fn">Returns</span><span class="t-op">(</span><span class="t-kw">const</span> Directory<span class="t-op">&amp;</span> data<span class="t-op">,</span> <span class="t-kw">const</span> Blocks<span class="t-op">&amp;</span> fallback<span class="t-op">,</span> CheckLeaf simd<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">129</span>    <span class="t-ty">uint32_t</span> <span class="t-fn">probe</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> pc<span class="t-op">)</span> <span class="t-kw">const</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-fn">exact</span><span class="t-op">(</span>index<span class="t-op">.</span><span class="t-fn">get</span><span class="t-op">(</span>pc<span class="t-op">),</span> pc<span class="t-op">);</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">130</span>    <span class="t-ty">void</span> <span class="t-fn">probe_batch</span><span class="t-op">(</span><span class="t-kw">const</span> <span class="t-ty">uint64_t</span><span class="t-op">*</span> pcs<span class="t-op">,</span> <span class="t-ty">size_t</span> n<span class="t-op">,</span> <span class="t-ty">uint32_t</span><span class="t-op">*</span> out<span class="t-op">)</span> <span class="t-kw">const</span></span><span class="ex-line"><span class="ex-ln">131</span>    <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">132</span>        index<span class="t-op">.</span><span class="t-fn">batch</span><span class="t-op">(</span>pcs<span class="t-op">,</span> n<span class="t-op">,</span> out<span class="t-op">,</span> exact<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">133</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">134</span>    <span class="t-ty">uint32_t</span> <span class="t-fn">lookup</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> pc<span class="t-op">)</span> <span class="t-kw">const</span></span><span class="ex-line"><span class="ex-ln">135</span>    <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">136</span>        <span class="t-kw">const</span> <span class="t-kw">auto</span> result <span class="t-op">=</span> <span class="t-fn">probe</span><span class="t-op">(</span>pc<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">137</span>        <span class="t-kw">return</span> result <span class="t-op">==</span> miss <span class="t-op">?</span> blocks<span class="t-op">.</span><span class="t-fn">lookup</span><span class="t-op">(</span>pc<span class="t-op">,</span> check<span class="t-op">)</span> <span class="t-op">:</span> result<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">138</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">139</span>    <span class="t-ty">void</span> <span class="t-fn">batch</span><span class="t-op">(</span><span class="t-kw">const</span> <span class="t-ty">uint64_t</span><span class="t-op">*</span> pcs<span class="t-op">,</span> <span class="t-ty">size_t</span> n<span class="t-op">,</span> <span class="t-ty">uint32_t</span><span class="t-op">*</span> out<span class="t-op">)</span> <span class="t-kw">const</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">140</span><span class="t-op">};</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. Check disjoint ranges in each 256-byte block</h2>
+      <span class="ex-meta">examples/windows-unreal-dll-study/unwind_index.cpp @ 4f8e0bb5 · lines 140–159</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/examples/windows-unreal-dll-study/unwind_index.cpp#L140-L159" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>The block key drops eight low address bits. Each occupied block lists all intersecting runs, including functions that begin in earlier blocks. A SIMD leaf checks up to eight ranges and returns a bit mask. A set bit selects the owning ordinal. A gap returns a miss.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">140</span><span class="t-ty">uint32_t</span> Blocks<span class="t-op">::</span><span class="t-fn">resolve</span><span class="t-op">(</span><span class="t-kw">const</span> Slice<span class="t-op">&amp;</span> slice<span class="t-op">,</span> <span class="t-ty">uint64_t</span> pc<span class="t-op">,</span> CheckLeaf check<span class="t-op">)</span> <span class="t-kw">const</span></span><span class="ex-line"><span class="ex-ln">141</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">142</span>    <span class="t-kw">if</span> <span class="t-op">(</span>slice<span class="t-op">.</span>key <span class="t-op">!=</span> <span class="t-op">(</span>pc <span class="t-op">&gt;&gt;</span> <span class="t-num">8</span><span class="t-op">))</span> <span class="t-kw">return</span> miss<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">143</span>    <span class="t-kw">const</span> <span class="t-kw">auto</span> rva <span class="t-op">=</span> static_cast<span class="t-op">&lt;</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;(</span>pc <span class="t-op">-</span> slice<span class="t-op">.</span>base<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">144</span>    <span class="t-kw">for</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span> i <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">;</span> i <span class="t-op">&lt;</span> slice<span class="t-op">.</span>count<span class="t-op">;</span> i <span class="t-op">+=</span> <span class="t-num">8</span><span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">145</span>        <span class="t-kw">const</span> <span class="t-kw">auto</span> group <span class="t-op">=</span> slice<span class="t-op">.</span>first <span class="t-op">+</span> i <span class="t-op">/</span> <span class="t-num">8</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">146</span>        <span class="t-kw">const</span> <span class="t-kw">auto</span> mask <span class="t-op">=</span> <span class="t-fn">check</span><span class="t-op">(</span>leaves<span class="t-op">[</span>group<span class="t-op">],</span> rva<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">147</span>        <span class="t-kw">if</span> <span class="t-op">(</span>mask<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">148</span>            <span class="t-cmt">// A single bit can match in the disjoint runs.</span></span><span class="ex-line"><span class="ex-ln">149</span><span class="t-pp">#ifdef</span> _MSC_VER</span><span class="ex-line"><span class="ex-ln">150</span>            <span class="t-ty">unsigned</span> <span class="t-ty">long</span> lane<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">151</span>            <span class="t-fn">_BitScanForward</span><span class="t-op">(&amp;</span>lane<span class="t-op">,</span> mask<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">152</span><span class="t-pp">#else</span></span><span class="ex-line"><span class="ex-ln">153</span>            <span class="t-kw">const</span> <span class="t-kw">auto</span> lane <span class="t-op">=</span> <span class="t-fn">__builtin_ctz</span><span class="t-op">(</span>mask<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">154</span><span class="t-pp">#endif</span></span><span class="ex-line"><span class="ex-ln">155</span>            <span class="t-kw">return</span> owners<span class="t-op">[</span>group<span class="t-op">][</span>lane<span class="t-op">];</span></span><span class="ex-line"><span class="ex-ln">156</span>        <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">157</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">158</span>    <span class="t-kw">return</span> miss<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">159</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>4. Live hooks index function starts in .pdata</h2>
+      <span class="ex-meta">src/PhTelemetry/WinHookPdata.c @ 4f8e0bb5 · lines 519–538</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PhTelemetry/WinHookPdata.c#L519-L538" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>The agent uses <code>XorShiftMultiplyRX</code> bucket pilots for function-start RVAs. On a miss, it searches for the preceding start and checks the exclusive end. The record size is eight bytes for Arm64 and twelve for x64.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">519</span><span class="t-kw">const</span> <span class="t-ty">void</span> <span class="t-op">*</span></span><span class="ex-line"><span class="ex-ln">520</span><span class="t-fn">PhLookupPdata</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">521</span>    _In_ <span class="t-cn">PCPH_PDATA_INDEX</span> Index<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">522</span>    _In_ <span class="t-ty">uint32_t</span> Rva</span><span class="ex-line"><span class="ex-ln">523</span>    <span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">524</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">525</span>    <span class="t-ty">uint32_t</span> Ordinal<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">526</span></span><span class="ex-line"><span class="ex-ln">527</span>    <span class="t-kw">if</span> <span class="t-op">(</span>Rva <span class="t-op">&gt;=</span> Index<span class="t-op">-&gt;</span>Size<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">528</span>        <span class="t-kw">return</span> <span class="t-cn">NULL</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">529</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">530</span>    Ordinal <span class="t-op">=</span> <span class="t-fn">PhLookupPilot</span><span class="t-op">(&amp;</span>Index<span class="t-op">-&gt;</span>Starts<span class="t-op">,</span> Rva<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">531</span>    <span class="t-kw">if</span> <span class="t-op">(</span>Ordinal <span class="t-op">==</span> <span class="t-cn">UINT32_MAX</span><span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">532</span>        Ordinal <span class="t-op">=</span> <span class="t-fn">PhPredecessor</span><span class="t-op">(</span>Index<span class="t-op">,</span> Rva<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">533</span>        <span class="t-kw">if</span> <span class="t-op">(</span>Ordinal <span class="t-op">==</span> <span class="t-cn">UINT32_MAX</span> <span class="t-op">||</span> Rva <span class="t-op">&gt;=</span> Index<span class="t-op">-&gt;</span>Ends<span class="t-op">[</span>Ordinal<span class="t-op">])</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">534</span>            <span class="t-kw">return</span> <span class="t-cn">NULL</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">535</span>        <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">536</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">537</span>    <span class="t-kw">return</span> Index<span class="t-op">-&gt;</span>Records <span class="t-op">+</span> Ordinal <span class="t-op">*</span> <span class="t-op">(</span>Index<span class="t-op">-&gt;</span>Arm64 <span class="t-op">?</span> <span class="t-num">8</span> <span class="t-op">:</span> <span class="t-num">12</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">538</span><span class="t-op">}</span></span></code></pre>
+</section>
+</body>
+</html>

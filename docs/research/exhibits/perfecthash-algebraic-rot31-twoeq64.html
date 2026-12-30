@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>How Rot31 and TwoEq64 recover a prescribed ordinal | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --accent-hover: #075969;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --accent-hover: #7dd3fc;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    a, a:visited {
+      color: var(--accent);
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 0.16em;
+    }
+    a:hover, a:focus-visible {
+      color: var(--accent-hover);
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover {
+      color: var(--accent-hover);
+      text-decoration: underline;
+    }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">First-Party Code Exhibit · CPU and CUDA</div>
+    <div class="ex-top-row">
+      <h1>How Rot31 and TwoEq64 recover a prescribed ordinal</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h" target="_blank" rel="noopener noreferrer">PerfectHashAlgebraic.h on GitHub &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>Both solvers use the prime <code>P = 2^31 − 1</code>. A query reads two independent table words and recovers the member’s position in the input. Rot31 stores one residue per vertex. TwoEq64 packs two residues into a bucket and can peel a pair of edges at once. Callers must check membership separately.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. A rotation supplies the multiplier</h2>
+      <span class="ex-meta">include/PerfectHash/PerfectHashAlgebraic.h @ 4f8e0bb5 · lines 220–229</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h#L220-L229" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Since <code>2^31 ≡ 1</code> modulo <code>P</code>, wrapping the high bits around multiplies a canonical residue by <code>2^Shift</code>. A pattern of 31 ones rotates to itself. Reducing that representation of zero is a separate operation.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">220</span><span class="t-cn">PH_ALGEBRAIC_INLINE</span></span><span class="ex-line"><span class="ex-ln">221</span><span class="t-ty">uint32_t</span></span><span class="ex-line"><span class="ex-ln">222</span><span class="t-fn">PhAlgebraicRot31</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">223</span>    _In_ <span class="t-ty">uint32_t</span> Value<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">224</span>    _In_ <span class="t-ty">uint32_t</span> Shift</span><span class="ex-line"><span class="ex-ln">225</span>    <span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">226</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">227</span>    <span class="t-kw">return</span> <span class="t-op">((</span>Value <span class="t-op">&lt;&lt;</span> Shift<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>Value <span class="t-op">&gt;&gt;</span> <span class="t-op">(</span><span class="t-num">31</span> <span class="t-op">-</span> Shift<span class="t-op">)))</span> <span class="t-op">&amp;</span></span><span class="ex-line"><span class="ex-ln">228</span>           <span class="t-cn">PH_ALGEBRAIC_MERSENNE31</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">229</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. A cycle can fix the root value</h2>
+      <span class="ex-meta">src/PerfectHashAlgebraic/AlgebraicRot31.h @ 4f8e0bb5 · lines 391–416</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicRot31.h#L391-L416" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>A cycle with zero net shift cancels its root and requires a zero constant. For any of the other 30 shifts, <code>2^NetShift − 1</code> has an inverse. The solver checks the resulting value against an existing pin or tries to install it atomically. A shift field of 31 marks a pinned root.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">391</span>            Root <span class="t-op">=</span> Path1<span class="t-op">.</span>Root<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">392</span>            NetShift <span class="t-op">=</span> <span class="t-fn">PhRot31SubShift</span><span class="t-op">(</span>LeftShift<span class="t-op">,</span> Path2<span class="t-op">.</span>Shift<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">393</span>            <span class="t-kw">if</span> <span class="t-op">(</span>NetShift <span class="t-op">==</span> <span class="t-num">0</span><span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">394</span>                <span class="t-kw">return</span> <span class="t-op">(</span>Constant <span class="t-op">==</span> <span class="t-num">0</span> <span class="t-op">?</span></span><span class="ex-line"><span class="ex-ln">395</span>                        PhRot31EdgeRedundant <span class="t-op">:</span> PhRot31EdgeInconsistent<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">396</span>            <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">397</span></span><span class="ex-line"><span class="ex-ln">398</span>            PinValue <span class="t-op">=</span> <span class="t-fn">PhAlgebraicRot31</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">399</span>                <span class="t-fn">PhAlgebraicMulP</span><span class="t-op">(</span>Constant<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">400</span>                                <span class="t-fn">PhRot31InverseOfPowerMinusOne</span><span class="t-op">(</span>NetShift<span class="t-op">)),</span></span><span class="ex-line"><span class="ex-ln">401</span>                <span class="t-fn">PhRot31SubShift</span><span class="t-op">(</span><span class="t-num">0</span><span class="t-op">,</span> Path2<span class="t-op">.</span>Shift<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">402</span>            <span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">403</span></span><span class="ex-line"><span class="ex-ln">404</span>            <span class="t-kw">if</span> <span class="t-op">(</span>Path1<span class="t-op">.</span>Pinned <span class="t-op">||</span> Path2<span class="t-op">.</span>Pinned<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">405</span>                Left <span class="t-op">=</span> <span class="t-op">(</span>Path1<span class="t-op">.</span>Pinned <span class="t-op">?</span></span><span class="ex-line"><span class="ex-ln">406</span>                        Path1<span class="t-op">.</span>PinnedValue <span class="t-op">:</span> Path2<span class="t-op">.</span>PinnedValue<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">407</span>                <span class="t-kw">return</span> <span class="t-op">(</span>Left <span class="t-op">==</span> PinValue <span class="t-op">?</span></span><span class="ex-line"><span class="ex-ln">408</span>                        PhRot31EdgeChecked <span class="t-op">:</span> PhRot31EdgeInconsistent<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">409</span>            <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">410</span></span><span class="ex-line"><span class="ex-ln">411</span>            OpenWord <span class="t-op">=</span> <span class="t-fn">PhRot31PackWord</span><span class="t-op">(</span>Root<span class="t-op">,</span> <span class="t-num">0</span><span class="t-op">,</span> <span class="t-num">0</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">412</span>            NewWord <span class="t-op">=</span> <span class="t-fn">PhRot31PackWord</span><span class="t-op">(</span>Root<span class="t-op">,</span> <span class="t-cn">PH_ROT31_PINNED</span><span class="t-op">,</span> PinValue<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">413</span>            OldWord <span class="t-op">=</span> <span class="t-cn">PH_ROT31_CAS64</span><span class="t-op">(&amp;</span>Words<span class="t-op">[</span>Root<span class="t-op">],</span> OpenWord<span class="t-op">,</span> NewWord<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">414</span>            <span class="t-kw">if</span> <span class="t-op">(</span>OldWord <span class="t-op">==</span> OpenWord<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">415</span>                <span class="t-kw">return</span> PhRot31EdgePinned<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">416</span>            <span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. Two power sums recover both remaining edges</h2>
+      <span class="ex-meta">src/PerfectHashAlgebraic/AlgebraicTwoEq64.h @ 4f8e0bb5 · lines 88–113</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicTwoEq64.h#L88-L113" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>At degree two, <code>Sum = x + y</code> and <code>SumSquares = x² + y²</code>. The discriminant is <code>(x − y)²</code>. Integer comparisons correct the floating-point square root before the decoder obtains the smaller and larger edge ordinals.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">88</span><span class="t-cn">PH_TWOEQ64_INLINE</span></span><span class="ex-line"><span class="ex-ln">89</span><span class="t-ty">void</span></span><span class="ex-line"><span class="ex-ln">90</span><span class="t-fn">PhTwoEq64DecodePair</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">91</span>    _In_ <span class="t-ty">uint32_t</span> Sum<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">92</span>    _In_ <span class="t-ty">uint64_t</span> SumSquares<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">93</span>    _Out_ <span class="t-ty">uint32_t</span> <span class="t-op">*</span>Edge1<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">94</span>    _Out_ <span class="t-ty">uint32_t</span> <span class="t-op">*</span>Edge2</span><span class="ex-line"><span class="ex-ln">95</span>    <span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">96</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">97</span>    <span class="t-ty">uint64_t</span> Discriminant<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">98</span>    <span class="t-ty">uint64_t</span> Root<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">99</span></span><span class="ex-line"><span class="ex-ln">100</span>    Discriminant <span class="t-op">=</span> <span class="t-num">2</span> <span class="t-op">*</span> SumSquares <span class="t-op">-</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>Sum <span class="t-op">*</span> Sum<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">101</span>    Root <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span><span class="t-fn">sqrt</span><span class="t-op">((</span><span class="t-ty">double</span><span class="t-op">)</span>Discriminant<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">102</span></span><span class="ex-line"><span class="ex-ln">103</span>    <span class="t-kw">while</span> <span class="t-op">(</span>Root <span class="t-op">*</span> Root <span class="t-op">&gt;</span> Discriminant<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">104</span>        Root<span class="t-op">--;</span></span><span class="ex-line"><span class="ex-ln">105</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">106</span></span><span class="ex-line"><span class="ex-ln">107</span>    <span class="t-kw">while</span> <span class="t-op">((</span>Root <span class="t-op">+</span> <span class="t-num">1</span><span class="t-op">)</span> <span class="t-op">*</span> <span class="t-op">(</span>Root <span class="t-op">+</span> <span class="t-num">1</span><span class="t-op">)</span> <span class="t-op">&lt;=</span> Discriminant<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">108</span>        Root<span class="t-op">++;</span></span><span class="ex-line"><span class="ex-ln">109</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">110</span></span><span class="ex-line"><span class="ex-ln">111</span>    <span class="t-op">*</span>Edge1 <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)((</span>Sum <span class="t-op">-</span> Root<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> <span class="t-num">1</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">112</span>    <span class="t-op">*</span>Edge2 <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)((</span>Sum <span class="t-op">+</span> Root<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> <span class="t-num">1</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">113</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>4. The two slopes must differ</h2>
+      <span class="ex-meta">src/PerfectHashAlgebraic/AlgebraicTwoEq64.h @ 4f8e0bb5 · lines 152–170</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/src/PerfectHashAlgebraic/AlgebraicTwoEq64.h#L152-L170" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>The bucket solves <code>A + Slope × B = Residual</code> twice by subtracting the equations. Equal slopes make this step singular. With base seed 0, four buckets per bank and two slope bits, keys <code>{0, 207}</code> both select vertices 1 and 7 with slope 3. Identical left sides would have to yield both 0 and 1, even though the 3-core is empty.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">152</span><span class="t-cn">PH_TWOEQ64_INLINE</span></span><span class="ex-line"><span class="ex-ln">153</span><span class="t-cn">PH_TWOEQ64_BUCKET</span></span><span class="ex-line"><span class="ex-ln">154</span><span class="t-fn">PhTwoEq64SolveTwo</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">155</span>    _In_ <span class="t-ty">uint32_t</span> Residual1<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">156</span>    _In_ <span class="t-ty">uint32_t</span> Slope1<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">157</span>    _In_ <span class="t-ty">uint32_t</span> Residual2<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">158</span>    _In_ <span class="t-ty">uint32_t</span> Slope2</span><span class="ex-line"><span class="ex-ln">159</span>    <span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">160</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">161</span>    <span class="t-cn">PH_TWOEQ64_BUCKET</span> Bucket<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">162</span></span><span class="ex-line"><span class="ex-ln">163</span>    Bucket<span class="t-op">.</span>B <span class="t-op">=</span> <span class="t-fn">PhAlgebraicMulP</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">164</span>        <span class="t-fn">PhAlgebraicSubP</span><span class="t-op">(</span>Residual1<span class="t-op">,</span> Residual2<span class="t-op">),</span></span><span class="ex-line"><span class="ex-ln">165</span>        <span class="t-fn">PhAlgebraicInverseP</span><span class="t-op">(</span><span class="t-fn">PhAlgebraicSubP</span><span class="t-op">(</span>Slope1<span class="t-op">,</span> Slope2<span class="t-op">))</span></span><span class="ex-line"><span class="ex-ln">166</span>    <span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">167</span>    Bucket<span class="t-op">.</span>A <span class="t-op">=</span> <span class="t-fn">PhAlgebraicSubP</span><span class="t-op">(</span>Residual1<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">168</span>                               <span class="t-fn">PhAlgebraicMulP</span><span class="t-op">(</span>Slope1<span class="t-op">,</span> Bucket<span class="t-op">.</span>B<span class="t-op">));</span></span><span class="ex-line"><span class="ex-ln">169</span>    <span class="t-kw">return</span> Bucket<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">170</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>5. Two bucket loads feed one packed addition</h2>
+      <span class="ex-meta">include/PerfectHash/PerfectHashAlgebraic.h @ 4f8e0bb5 · lines 402–419</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/4f8e0bb5240ec0c63aa875c32d2ff7d7815cdd4d/include/PerfectHash/PerfectHashAlgebraic.h#L402-L419" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Each half stores a residue below <code>P</code>, so adding the low halves cannot carry into the high halves. The low sum gives the constant term and the high sum gives the coefficient of the key’s slope. With at most 16 slope bits, one fold at bit 31 and one conditional subtraction suffice.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">402</span><span class="t-cn">PH_ALGEBRAIC_INLINE</span></span><span class="ex-line"><span class="ex-ln">403</span><span class="t-ty">uint32_t</span></span><span class="ex-line"><span class="ex-ln">404</span><span class="t-fn">PhTwoEq64Combine</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">405</span>    _In_ <span class="t-ty">uint64_t</span> Word1<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">406</span>    _In_ <span class="t-ty">uint64_t</span> Word2<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">407</span>    _In_ <span class="t-ty">uint32_t</span> Slope</span><span class="ex-line"><span class="ex-ln">408</span>    <span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">409</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">410</span>    <span class="t-ty">uint64_t</span> Sums <span class="t-op">=</span> Word1 <span class="t-op">+</span> Word2<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">411</span>    <span class="t-ty">uint64_t</span> Wide<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">412</span>    <span class="t-ty">uint32_t</span> Result<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">413</span></span><span class="ex-line"><span class="ex-ln">414</span>    Wide <span class="t-op">=</span> <span class="t-op">(</span>Sums <span class="t-op">&amp;</span> <span class="t-num">0xffffffffull</span><span class="t-op">)</span> <span class="t-op">+</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>Slope <span class="t-op">*</span> <span class="t-op">(</span>Sums <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">415</span>    Result <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)(</span>Wide <span class="t-op">&amp;</span> <span class="t-cn">PH_ALGEBRAIC_MERSENNE31</span><span class="t-op">)</span> <span class="t-op">+</span></span><span class="ex-line"><span class="ex-ln">416</span>             <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)(</span>Wide <span class="t-op">&gt;&gt;</span> <span class="t-num">31</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">417</span>    <span class="t-kw">return</span> <span class="t-op">(</span>Result <span class="t-op">&gt;=</span> <span class="t-cn">PH_ALGEBRAIC_MERSENNE31</span> <span class="t-op">?</span></span><span class="ex-line"><span class="ex-ln">418</span>            Result <span class="t-op">-</span> <span class="t-cn">PH_ALGEBRAIC_MERSENNE31</span> <span class="t-op">:</span> Result<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">419</span><span class="t-op">}</span></span></code></pre>
+</section>
+</body>
+</html>
