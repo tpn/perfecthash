@@ -17,7 +17,7 @@
     // Lookup guarantees and measurements
     "phf": { title: "Perfect hash function (PHF)", html: "<p>Each key in a fixed set gets a different slot. The table may have spare slots. An unknown key can land on a member's slot.</p>" },
     "mphf": { title: "Minimal perfect hash function (MPHF)", html: "<p>Maps N distinct build keys to the N integers from 0 through N &minus; 1, using every slot exactly once. The mapping alone cannot tell you whether a query belongs to the set.</p>" },
-    "order-preserving": { title: "Order-preserving perfect hash", html: "<p>Each build key gets its prescribed position. For example, a CHM table built in sorted order can return each key's rank directly, without a second array of row IDs.</p>" },
+    "order-preserving": { title: "Order-preserving perfect hash", html: "<p>Each member maps to its zero-based position in the build input. For sorted input, that position is its rank. Arbitrary payloads still need a separate array indexed by that position.</p>" },
     "mmphf": { title: "Monotone minimal perfect hash", html: "<p>Returns the sorted rank of each build key. For keys 7, 20 and 42, the answers must be 0, 1 and 2 respectively.</p>" },
     "static-function": { title: "Static retrieval function", html: "<p>Stores a fixed association between keys and values. Members return their assigned values, which may repeat. Queries outside the set have no guaranteed answer.</p>" },
     "amq-filter": { title: "Approximate membership filter", html: "<p>A negative answer rules out membership. A positive answer can be a false positive, so an exact dictionary checks the full key before accepting a hit.</p>" },

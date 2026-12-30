@@ -1551,7 +1551,7 @@ def _build_foundations() -> list[dict[str, Any]]:
         {
             "id": "order-preserving-2graphs",
             "toc_label": "Order-Preserving 2-Graphs",
-            "pillar_tag": "Foundation 1 · Direct Caller-ID Retrieval",
+            "pillar_tag": "Foundation 1 · Direct Ordinal Lookup",
             "subsystem": "Chm01 (CPU), Chm02 (CUDA), Rot31 & TwoEq64",
             "title": "From CHM92 to two-load ordinal lookup and compact slots",
             "citations": [
@@ -1598,9 +1598,9 @@ def _build_foundations() -> list[dict[str, Any]]:
                 f"{tip('order-preserving', 'order-preserving')}"
                 " "
                 f"{tip('2-graph', '2-graph')}"
-                " folds the target mapping into two vertex weights, so"
-                " <code>Assigned[v1] + Assigned[v2]</code> returns that ordinal with"
-                " two independent loads ("
+                " folds the ordinal into two vertex weights. In Chm01,"
+                " <code>(Assigned[v1] + Assigned[v2]) &amp; IndexMask</code>"
+                " recovers the ordinal with two independent loads ("
                 f"{tip('mlp-mshr', 'MLP = 2')}"
                 ") where three-vertex <code>MWHC</code> and <code>VFunc</code> need"
                 " three. While the table fits in cache, up to roughly 1M to 10M keys,"
@@ -2342,8 +2342,9 @@ def _build_novel() -> list[dict[str, Any]]:
                 " costs 44.8 or 40.0 bits/key. Rot31 retains 67.2 bits/key.</p>"
                 "<p>Rot31 supports at most <code>2^28 - 1</code> vertices."
                 " TwoEq64 accepts up to <code>2^31 - 2</code> keys. Both return the"
-                " input ordinal using one 64-bit multiply-mix and two multiply-high"
-                " reductions."
+                " input ordinal. Each uses one 64-bit multiply-mix and two"
+                " multiply-high reductions for the endpoints. Rot31 uses another"
+                " multiply-high reduction to select a rotation from 1 through 30."
                 " A nonmember can produce any residue below P.</p><p>The"
                 " builder alternates banks, peeling degrees one and two. Each bucket"
                 " keeps a count, sum and sum of squares of incident ordinals. At degree"

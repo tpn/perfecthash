@@ -31,18 +31,15 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         ),
     },
     "order-preserving": {
-        "eyebrow": "Lookup Contract C2 · Direct Caller-Prescribed IDs",
-        "title": "Order-Preserving / Prescribed-ID Perfect Hash",
+        "eyebrow": "Lookup Contract C2 · Input Ordinals",
+        "title": "Order-preserving perfect hash",
         "html": (
-            "<p>Most compact MPHFs assign each key an <em>arbitrary</em> slot"
-            " determined by the solver; if you want key <code>k</code> to return your"
-            " own row ID or enum value, you must pay an extra <code>32 bits/key</code>"
-            " and a dependent memory read into a side <code>Perm[slot]</code>"
-            " array.</p><p>An <strong>order-preserving</strong> construction (such as"
-            " <code>CHM92</code> and PerfectHash <code>Chm01</code>/<code>Chm02</code>)"
-            " solves directly for your target IDs inside the vertex table so"
-            " <code>(Assigned[v1] + Assigned[v2])</code> returns the exact prescribed"
-            " ID immediately, with no secondary <code>Perm[]</code> array.</p>"
+            "<p>Each member maps to its zero-based position in the build input."
+            " For sorted input, that position is its rank. Chm01 recovers it as"
+            " <code>(Assigned[v1] + Assigned[v2]) &amp; IndexMask</code> without a"
+            " permutation array.</p><p>Repeated values and sparse offsets still"
+            " need a separate array. A 32-bit payload adds 32 bits/key and a"
+            " dependent read indexed by the ordinal.</p>"
         ),
     },
     "mmphf": {
