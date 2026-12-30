@@ -56,7 +56,15 @@ def _key(name: str) -> str:
 def _routines(root: Path) -> dict[str, Item]:
     result: dict[str, Item] = {}
     for directory in (root / "include/PerfectHash", root / "src"):
-        for path in sorted(directory.rglob("*")):
+        paths = sorted(
+            directory.rglob("*"),
+            key=lambda p: (
+                p.stem.endswith("Stub"),
+                p.stem.endswith("Compat"),
+                p,
+            ),
+        )
+        for path in paths:
             if path.suffix not in {".c", ".h", ".cpp", ".hpp", ".cu", ".cuh"}:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")

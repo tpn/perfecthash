@@ -408,10 +408,12 @@ NO_AUTOLINK_SYMBOLS = frozenset(
         "NumberOfKeys",
         "NumberOfModules",
         "Offset",
+        "Options",
         "OrderedKeys",
         "Ordinal",
         "Output",
         "OutputMacro",
+        "Packed",
         "Parameter",
         "Paranoid",
         "Path",
@@ -470,9 +472,23 @@ NO_AUTOLINK_SYMBOLS = frozenset(
         "Words",
         "Workers",
         "Wraps",
+        "check",
+        "create",
         "index",
         "index_many",
+        "prepare",
+        "summary",
     }
+)
+
+_SAL_TOKEN_RE = re.compile(
+    r"^(?:_(?:Acquires|Always|Analysis|At|Benign|COM_Outptr|Check_return|Deref|"
+    r"Enum_is_bitflag|Field|Frees_ptr|Guarded_by|In|Inout|Interlocked_operand|"
+    r"Must_inspect_result|No_competing_thread|Null|NullNull_terminated|Out|"
+    r"Outptr|Post|Pre|Printf_format_string|Readable_elements|Releases|Requires|"
+    r"Reserved|Ret|Return_type_success|Struct_size_bytes|Success|"
+    r"Use_decl_annotations|When|Writable_elements|drv)(?:_[A-Za-z0-9_]+)*_|"
+    r"__drv_[A-Za-z0-9_]+)$"
 )
 
 _C_BANNER_RE = re.compile(
@@ -512,6 +528,7 @@ class SymbolRecord:
     signature: str = ""
     doc: str = ""
     is_definition: bool = True
+    is_stub: bool = False
     decl_path: str = ""
     decl_line: int = 0
     decl_end_line: int = 0
@@ -656,6 +673,82 @@ _C_NON_FUNC_NAMES = frozenset(
 )
 
 
+_NOT_IMPL_TOKEN_RE = re.compile(
+    r"\b(?:PH_E_NOT_IMPLEMENTED|E_NOTIMPL|PH_TELEMETRY_NOT_IMPLEMENTED)\b"
+)
+_ONLY_NOT_IMPL_RET_RE = re.compile(
+    r"^\(?\s*(?:PH_E_NOT_IMPLEMENTED|E_NOTIMPL|PH_TELEMETRY_NOT_IMPLEMENTED)\s*\)?$"
+)
+_TRIVIAL_STUB_RET_RE = re.compile(
+    r"^return(?:\s+\(?\s*(?:PH_E_NOT_IMPLEMENTED|E_NOTIMPL|"
+    r"PH_TELEMETRY_NOT_IMPLEMENTED|E_FAIL|S_OK|FALSE|0|0u|NULL|nullptr)\s*\)?)?$"
+)
+_UNREF_PARAM_STMT_RE = re.compile(
+    r"^(?:UNREFERENCED_PARAMETER\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)|"
+    r"\(\s*void\s*\)\s*[A-Za-z_][A-Za-z0-9_]*)$"
+)
+
+
+def _strip_c_comments(text: str) -> str:
+    no_block = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    return re.sub(r"//.*$", "", no_block, flags=re.M)
+
+
+def _is_c_stub_function(
+    lines: list[str], start_ln: int, end_ln: int, rel_path: str = ""
+) -> bool:
+    span = lines[max(0, start_ln - 1) : end_ln]
+    no_cmt = _strip_c_comments("\n".join(span))
+    rets = [r.strip() for r in re.findall(r"\breturn\s+([^;]+);", no_cmt)]
+    if rets and all(_ONLY_NOT_IMPL_RET_RE.match(r) for r in rets):
+        return True
+    if not rets and len(span) <= 25 and _NOT_IMPL_TOKEN_RE.search(no_cmt):
+        return True
+    if "{" in no_cmt and "}" in no_cmt and len(span) <= 45:
+        body_inner = no_cmt.split("{", 1)[1].rsplit("}", 1)[0]
+        stmts = [st.strip() for st in body_inner.split(";") if st.strip()]
+        non_unref = [st for st in stmts if not _UNREF_PARAM_STMT_RE.match(st)]
+        has_unref_cast = len(non_unref) < len(stmts)
+        if has_unref_cast or _is_stub_path(rel_path) or _is_compat_path(rel_path):
+            if len(non_unref) == 0:
+                return True
+            if len(non_unref) == 1 and _TRIVIAL_STUB_RET_RE.match(non_unref[0]):
+                return True
+    return False
+
+
+def _is_c_opaque_vtbl_struct(lines: list[str], start_ln: int, end_ln: int) -> bool:
+    if (end_ln - start_ln + 1) > 7:
+        return False
+    no_cmt = _strip_c_comments("\n".join(lines[max(0, start_ln - 1) : end_ln]))
+    if "{" not in no_cmt or "}" not in no_cmt:
+        return False
+    body_inner = no_cmt.split("{", 1)[1].rsplit("}", 1)[0]
+    fields = [f.strip() for f in body_inner.split(";") if f.strip()]
+    if not fields or not re.search(r"\bVtbl$", fields[0]):
+        return False
+    if len(fields) == 1:
+        return True
+    return len(fields) == 2 and bool(re.match(r"^SRWLOCK\s+\w+$", fields[1]))
+
+
+def _is_stub_path(rel_path: str) -> bool:
+    return Path(rel_path).stem.endswith("Stub")
+
+
+def _is_compat_path(rel_path: str) -> bool:
+    return not rel_path.endswith((".h", ".hpp", ".cuh")) and Path(
+        rel_path
+    ).stem.endswith("Compat")
+
+
+def _is_aux_tree_path(rel_path: str) -> bool:
+    return (
+        rel_path.startswith(("examples/", "tests/", "scripts/"))
+        or "/tests/" in rel_path
+    )
+
+
 def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
     lines = _split_lines(text)
     n = len(lines)
@@ -682,7 +775,11 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
             while end_i < n and lines[end_i].rstrip().endswith("\\"):
                 end_i += 1
             end_ln = min(n, end_i + 1)
-            if not name.startswith("_PERFECT_HASH_") and not name.endswith("_H"):
+            if (
+                not name.startswith("_PERFECT_HASH_")
+                and not name.endswith("_H")
+                and not (rel_path.endswith("no_sal2.h") and _SAL_TOKEN_RE.match(name))
+            ):
                 doc = _extract_preceding_slash_comment(lines, i)
                 span_lines = end_ln - start_ln + 1
                 sig = (
@@ -712,8 +809,10 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
         line = lines[i]
         m = re.match(
             r"^\s*(?:template\s*<[^>{;]+>\s*)?(typedef\s+)?(class|struct|union|enum)"
-            r"(?:\s+class)?\s+(?:_[A-Za-z0-9_]+_?\s+)?([A-Za-z_][A-Za-z0-9_]*)?\s*"
-            r"(?::[^{;]+)?\{",
+            r"(?:\s+class)?"
+            r"(?:\s+(?:(?:_Struct_size_bytes_|_Return_type_success_|DECLSPEC_ALIGN|alignas|__attribute__)\s*\([^;{]*?\)|_[A-Za-z][A-Za-z0-9_]*_))*"
+            r"(?:\s+([A-Za-z_][A-Za-z0-9_]*))?"
+            r"(?:\s+final)?\s*(?::[^{;=]+)?\{",
             line,
         )
         if m:
@@ -794,8 +893,18 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                 if a.strip()
             ]
             aliases = [a for a in aliases if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", a)]
-            primary = aliases[0] if (is_typedef and aliases) else tag_name
+            if (
+                not is_typedef
+                and not aliases
+                and re.fullmatch(r"_[A-Z][A-Z0-9_]{2,}", tag_name)
+            ):
+                primary = tag_name[1:]
+            else:
+                primary = aliases[0] if (is_typedef and aliases) else tag_name
             if primary:
+                struct_is_stub = kind == "struct" and _is_c_opaque_vtbl_struct(
+                    lines, start_ln, end_ln
+                )
                 td_prefix = "typedef " if is_typedef else ""
                 sig = f"{td_prefix}{kind} {tag_name or primary}".strip()
                 records.append(
@@ -808,6 +917,7 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                         signature=sig,
                         doc=doc,
                         is_definition=True,
+                        is_stub=struct_is_stub,
                     )
                 )
                 extra_names = [tag_name, *aliases]
@@ -825,6 +935,7 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                                 signature=f"{sig} ({extra})",
                                 doc=doc,
                                 is_definition=True,
+                                is_stub=struct_is_stub,
                             )
                         )
                 for n_kind, n_name, n_l1, n_l2, n_sig in nested_items:
@@ -939,14 +1050,14 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
 
                     while scan < n and not lines[scan].strip():
                         scan += 1
-                    if scan < n and lines[scan].lstrip().startswith("/*++"):
+                    if scan < n and lines[scan].lstrip().startswith("/*"):
                         b_start = scan
-                        while scan < n and "--*/" not in lines[scan]:
+                        while scan < n and "*/" not in lines[scan]:
                             scan += 1
                         raw_banner = "\n".join(lines[b_start : min(n, scan + 1)])
                         rd = re.search(
                             r"Routine Description:\s*([\s\S]*?)"
-                            r"(?:Arguments:|Return Value:|--\*/)",
+                            r"(?:Arguments:|Return Value:|--\*/|\*/)",
                             raw_banner,
                         )
                         if rd:
@@ -980,6 +1091,7 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                                     break
                                 end_body += 1
                         end_ln = min(n, end_body + 1)
+                        fn_start_ln = start_i + 1
                         doc = banner_doc or _extract_preceding_slash_comment(
                             lines, start_i
                         )
@@ -988,11 +1100,14 @@ def _parse_c_like_symbols(rel_path: str, text: str) -> list[SymbolRecord]:
                                 name=fn_name,
                                 kind="function",
                                 path=rel_path,
-                                line=start_i + 1,
+                                line=fn_start_ln,
                                 end_line=end_ln,
                                 signature=signature.rstrip("{").strip(),
                                 doc=doc,
                                 is_definition=True,
+                                is_stub=_is_c_stub_function(
+                                    lines, fn_start_ln, end_ln, rel_path
+                                ),
                             )
                         )
                         i = max(i + 1, end_body + 1)
@@ -1269,6 +1384,11 @@ def _parse_rust_symbols(rel_path: str, text: str) -> tuple[str, list[SymbolRecor
         if m_item:
             kind, name = m_item.group(1), m_item.group(2)
             end_ln = _find_brace_end(lines, i)
+            rust_opaque_stub = (
+                kind == "struct"
+                and (end_ln - i) <= 6
+                and "_private: [u8; 0]" in "\n".join(lines[i:end_ln])
+            )
             records.append(
                 SymbolRecord(
                     name=name,
@@ -1279,6 +1399,7 @@ def _parse_rust_symbols(rel_path: str, text: str) -> tuple[str, list[SymbolRecor
                     signature=line.strip().rstrip("{").strip(),
                     doc=_extract_preceding_slash_comment(lines, i, "///"),
                     is_definition=True,
+                    is_stub=rust_opaque_stub,
                 )
             )
             i = max(i + 1, end_ln)
@@ -1614,6 +1735,7 @@ class RepoCodeIndex:
                     signature=item.get("signature", ""),
                     doc=item.get("doc", ""),
                     is_definition=item.get("is_definition", True),
+                    is_stub=item.get("is_stub", False),
                 )
                 self.symbols_by_name.setdefault(sym.name, []).append(sym)
                 for alias in item.get("aliases", []):
@@ -1626,18 +1748,40 @@ class RepoCodeIndex:
                         signature=sym.signature,
                         doc=sym.doc,
                         is_definition=sym.is_definition,
+                        is_stub=sym.is_stub,
                     )
                     self.symbols_by_name.setdefault(alias, []).append(asym)
 
         # Cross-link C/C++/CUDA header declarations <-> native implementations
         for sym_list in self.symbols_by_name.values():
-            defs = [
-                s
-                for s in sym_list
-                if s.is_definition
-                and not s.path.endswith((".h", ".hpp", ".cuh", ".rs", ".py", ".mjs"))
-            ]
-            decls = [s for s in sym_list if s.path.endswith((".h", ".hpp", ".cuh"))]
+            defs = sorted(
+                (
+                    s
+                    for s in sym_list
+                    if s.is_definition
+                    and not s.path.endswith(
+                        (".h", ".hpp", ".cuh", ".rs", ".py", ".mjs")
+                    )
+                ),
+                key=lambda s: (
+                    _is_aux_tree_path(s.path),
+                    s.is_stub,
+                    _is_stub_path(s.path),
+                    s.path.startswith("rust/perfecthash-sys/"),
+                    _is_compat_path(s.path),
+                    s.path,
+                    s.line,
+                ),
+            )
+            decls = sorted(
+                (s for s in sym_list if s.path.endswith((".h", ".hpp", ".cuh"))),
+                key=lambda s: (
+                    _is_aux_tree_path(s.path),
+                    not s.path.startswith("include/"),
+                    s.path,
+                    s.line,
+                ),
+            )
             if defs and decls:
                 primary_def = defs[0]
                 primary_decl = decls[0]
@@ -1702,6 +1846,7 @@ class RepoCodeIndex:
                     "signature": s.signature,
                     "doc": s.doc,
                     "is_definition": s.is_definition,
+                    "is_stub": s.is_stub,
                     "aliases": [],
                 }
             elif s.name != by_line[lkey]["name"]:
@@ -1772,7 +1917,11 @@ class RepoCodeIndex:
         if not m_q:
             return None
         name = m_q.group(1)
-        if len(name) < 5 or name in NO_AUTOLINK_SYMBOLS:
+        if (
+            len(name) < 5
+            or name in NO_AUTOLINK_SYMBOLS
+            or _SAL_TOKEN_RE.match(name) is not None
+        ):
             return None
 
         cands = self.symbols_by_name.get(name)
@@ -1789,7 +1938,9 @@ class RepoCodeIndex:
                 or self.symbols_by_name.get(tail2_py)
                 or (
                     self.symbols_by_name.get(parts[-1])
-                    if parts[-1] not in NO_AUTOLINK_SYMBOLS and len(parts[-1]) >= 5
+                    if parts[-1] not in NO_AUTOLINK_SYMBOLS
+                    and _SAL_TOKEN_RE.match(parts[-1]) is None
+                    and len(parts[-1]) >= 5
                     else None
                 )
             )
@@ -1803,13 +1954,46 @@ class RepoCodeIndex:
             if not core_cands:
                 return None
             cands = core_cands
+        # Native-only chapters (`include/` / `src/` affinity) must not fall back to
+        # unrelated Python, Rust, or JavaScript identifiers on generic token names.
+        if affinity_prefixes and all(
+            p.startswith(("include/", "src/")) for p in affinity_prefixes
+        ):
+            native_cands = [
+                s for s in cands if not s.path.endswith((".py", ".rs", ".mjs", ".js"))
+            ]
+            if not native_cands:
+                return None
+            cands = native_cands
 
-        def _score(s: SymbolRecord) -> tuple[int, int, int, int, int]:
+        rust_primary = bool(
+            affinity_prefixes and affinity_prefixes[0].startswith("rust/")
+        )
+        aux_affinity_prefixes = tuple(
+            p
+            for p in affinity_prefixes
+            if p.startswith(("examples/", "tests/", "scripts/"))
+        )
+
+        def _score(
+            s: SymbolRecord,
+        ) -> tuple[int, int, int, int, int, int, int, int]:
+            in_explicit_aux = (preferred_path == s.path) or (
+                bool(aux_affinity_prefixes) and s.path.startswith(aux_affinity_prefixes)
+            )
+            not_aux = 1 if (in_explicit_aux or not _is_aux_tree_path(s.path)) else 0
+            real_def = (2 if not s.is_stub else 1) if s.is_definition else 0
+            not_stub_file = 0 if _is_stub_path(s.path) else 1
             in_pref_file = 1 if (preferred_path and s.path == preferred_path) else 0
             in_affinity = (
                 1 if (affinity_prefixes and s.path.startswith(affinity_prefixes)) else 0
             )
-            is_def = 1 if s.is_definition else 0
+            not_ffi_sys = (
+                0
+                if s.path.startswith("rust/perfecthash-sys/native/")
+                or (s.path.startswith("rust/perfecthash-sys/") and not rust_primary)
+                else 1
+            )
             # Prefer implementation files for functions, and headers for types/macros.
             impl_pref = (
                 1
@@ -1820,8 +2004,17 @@ class RepoCodeIndex:
                 or s.kind in {"struct", "union", "enum", "macro", "trait"}
                 else 0
             )
-            not_example = 0 if s.path.startswith(("examples/", "tests/")) else 1
-            return (in_pref_file, in_affinity, not_example, is_def, impl_pref)
+            not_compat = 0 if _is_compat_path(s.path) else 1
+            return (
+                not_aux,
+                real_def,
+                not_stub_file,
+                in_pref_file,
+                in_affinity,
+                not_ffi_sys,
+                impl_pref,
+                not_compat,
+            )
 
         ranked = sorted(cands, key=_score, reverse=True)
         best = ranked[0]
@@ -1829,25 +2022,36 @@ class RepoCodeIndex:
         same_file_defs = [
             s
             for s in cands
-            if s.path == best.path and s.is_definition and s.kind == best.kind
+            if s.path == best.path
+            and s.is_definition
+            and s.kind == best.kind
+            and s.is_stub == best.is_stub
         ]
         if len(same_file_defs) > 1:
             lo = min(s.line for s in same_file_defs)
             hi = max(s.end_line for s in same_file_defs)
             if hi - lo <= 120:
-                return SymbolRecord(
-                    name=best.name,
-                    kind=best.kind,
-                    path=best.path,
-                    line=lo,
-                    end_line=hi,
-                    signature=best.signature,
-                    doc=best.doc,
-                    is_definition=True,
-                    decl_path=best.decl_path,
-                    decl_line=best.decl_line,
-                    decl_end_line=best.decl_end_line,
+                frec = self.get_file_record("HEAD", best.path)
+                has_intervening_other = frec is not None and any(
+                    lo < it["line"] < hi
+                    and best.name not in {it["name"], *it.get("aliases", [])}
+                    for it in frec.outline
                 )
+                if not has_intervening_other:
+                    return SymbolRecord(
+                        name=best.name,
+                        kind=best.kind,
+                        path=best.path,
+                        line=lo,
+                        end_line=hi,
+                        signature=best.signature,
+                        doc=best.doc,
+                        is_definition=True,
+                        is_stub=best.is_stub,
+                        decl_path=best.decl_path,
+                        decl_line=best.decl_line,
+                        decl_end_line=best.decl_end_line,
+                    )
         return best
 
     def lookup_symbol_at_rev(
@@ -1863,19 +2067,64 @@ class RepoCodeIndex:
         if not matches:
             return 0, 0, None
         defs = [it for it in matches if it.get("is_definition", True)]
-        chosen = defs if defs else matches
+        non_stub_defs = [it for it in defs if not it.get("is_stub", False)]
+        chosen = non_stub_defs or defs or matches
         primary = chosen[0]
         if len(chosen) > 1:
             lo = min(it["line"] for it in chosen)
             hi = max(it["end_line"] for it in chosen)
             if hi - lo <= 120:
-                return lo, hi, primary
+                allowed = {name, short}
+                has_intervening_other = any(
+                    lo < it["line"] < hi
+                    and not (allowed & {it["name"], *it.get("aliases", [])})
+                    for it in rec.outline
+                )
+                if not has_intervening_other:
+                    return lo, hi, primary
         return primary["line"], primary["end_line"], primary
 
     def write_bundles(self, site_out: Path) -> Path:
         out_dir = site_out / "assets" / "code-viewer"
         blobs_dir = out_dir / "blobs"
         blobs_dir.mkdir(parents=True, exist_ok=True)
+
+        # Ensure intra-code symbol jumps never settle on a stub when a real
+        # implementation exists in another unreferenced core module (matching
+        # historical bundle revisions first, falling back to HEAD).
+        for rec in list(self._used_blobs.values()):
+            for item in rec.outline:
+                if not item.get("is_stub", False) and not _is_stub_path(rec.path):
+                    continue
+                for cand in self.symbols_by_name.get(item["name"], ()):
+                    if (
+                        cand.is_definition
+                        and not cand.is_stub
+                        and not _is_stub_path(cand.path)
+                        and not _is_aux_tree_path(cand.path)
+                        and not cand.path.startswith("rust/perfecthash-sys/native/")
+                    ):
+                        loaded = None
+                        if rec.rev_full != self.head_full:
+                            hist_rec = self.get_file_record(
+                                rec.rev_full, cand.path, mark_used=False
+                            )
+                            if hist_rec is not None:
+                                l1, _, hit_it = self.lookup_symbol_at_rev(
+                                    hist_rec, item["name"]
+                                )
+                                if (
+                                    l1 > 0
+                                    and hit_it is not None
+                                    and hit_it.get("is_definition", True)
+                                    and not hit_it.get("is_stub", False)
+                                ):
+                                    loaded = self.get_file_record(
+                                        rec.rev_full, cand.path, mark_used=True
+                                    )
+                        if loaded is None:
+                            self.get_file_record("HEAD", cand.path, mark_used=True)
+                        break
 
         used_by_rev_path: dict[tuple[str, str], FileRecord] = {
             (rec.rev_full, rec.path): rec for rec in self._used_blobs.values()
@@ -1887,6 +2136,38 @@ class RepoCodeIndex:
         ):
             used_by_path.setdefault(rec.path, []).append(rec)
 
+        def _jump_rank(
+            entry: dict[str, Any],
+        ) -> tuple[int, int, int, int, int, int, int]:
+            epath = entry["path"]
+            ekind = entry["kind"]
+            not_aux = 0 if _is_aux_tree_path(epath) else 1
+            real_def = (
+                (2 if not entry.get("is_stub", False) else 1) if entry["is_def"] else 0
+            )
+            not_stub_file = 0 if _is_stub_path(epath) else 1
+            head_pref = 1 if entry.get("is_head", False) else 0
+            not_ffi_sys = 0 if epath.startswith("rust/perfecthash-sys/") else 1
+            impl_pref = (
+                1
+                if (
+                    ekind in {"function", "proc", "class"}
+                    and not epath.endswith((".h", ".hpp", ".cuh"))
+                )
+                or ekind in {"struct", "union", "enum", "macro", "trait"}
+                else 0
+            )
+            not_compat = 0 if _is_compat_path(epath) else 1
+            return (
+                not_aux,
+                real_def,
+                not_stub_file,
+                head_pref,
+                not_ffi_sys,
+                impl_pref,
+                not_compat,
+            )
+
         symbol_jump: dict[str, dict[str, Any]] = {}
         symbols_by_rev: dict[str, dict[str, dict[str, Any]]] = {}
         for rec in sorted(
@@ -1897,9 +2178,14 @@ class RepoCodeIndex:
             for item in rec.outline:
                 names = [item["name"], *item.get("aliases", [])]
                 for nm in names:
-                    if len(nm) < 4 or nm in NO_AUTOLINK_SYMBOLS:
+                    if (
+                        len(nm) < 4
+                        or nm in NO_AUTOLINK_SYMBOLS
+                        or _SAL_TOKEN_RE.match(nm) is not None
+                    ):
                         continue
                     is_def = bool(item.get("is_definition", True))
+                    is_stub = bool(item.get("is_stub", False))
                     is_head = rec.rev_full == self.head_full
                     entry_jump = {
                         "blob": rec.blob_id,
@@ -1909,35 +2195,56 @@ class RepoCodeIndex:
                         "end": item["end_line"],
                         "kind": item["kind"],
                         "is_def": is_def,
+                        "is_stub": is_stub,
                         "is_head": is_head,
                     }
                     prev_rev = rev_bucket.get(nm)
-                    if prev_rev is None or (is_def and not prev_rev["is_def"]):
+                    if prev_rev is None or _jump_rank(entry_jump) > _jump_rank(
+                        prev_rev
+                    ):
                         rev_bucket[nm] = entry_jump
                     prev = symbol_jump.get(nm)
-                    if (
-                        prev is None
-                        or (is_def and not prev["is_def"])
-                        or (
-                            is_def == prev["is_def"]
-                            and is_head
-                            and not prev.get("is_head", False)
-                        )
-                    ):
+                    if prev is None or _jump_rank(entry_jump) > _jump_rank(prev):
                         symbol_jump[nm] = entry_jump
+
+        # If a historical revision bucket contains only a stub or prototype for
+        # a symbol whose real definition exists only at HEAD, upgrade that jump
+        # to the real global definition rather than settling on the stub.
+        for rev_bucket in symbols_by_rev.values():
+            for nm, rev_entry in list(rev_bucket.items()):
+                if rev_entry.get("is_stub", False) or not rev_entry.get(
+                    "is_def", False
+                ):
+                    glob = symbol_jump.get(nm)
+                    if (
+                        glob is not None
+                        and glob.get("is_def", False)
+                        and not glob.get("is_stub", False)
+                    ):
+                        rev_bucket[nm] = glob
 
         for blob_id, rec in sorted(self._used_blobs.items()):
             enriched_outline = []
             for item in rec.outline:
                 entry = dict(item)
                 peers = []
-                peer_list = self.symbols_by_name.get(item["name"], [])
+                peer_list = sorted(
+                    self.symbols_by_name.get(item["name"], []),
+                    key=lambda c: (
+                        _is_aux_tree_path(c.path),
+                        _is_stub_path(c.path),
+                        c.is_stub and not c.path.endswith((".h", ".hpp", ".cuh")),
+                        c.path.startswith("rust/perfecthash-sys/"),
+                        c.path,
+                    ),
+                )
                 seen_peer_paths: set[str] = set()
                 for cand in peer_list:
                     if (
                         cand.path != rec.path
                         and cand.path in used_by_path
                         and cand.path not in seen_peer_paths
+                        and (not _is_stub_path(cand.path) or _is_stub_path(rec.path))
                     ):
                         seen_peer_paths.add(cand.path)
                         peer_rec = (
@@ -2084,6 +2391,7 @@ def _infer_page_context(rel_posix: str, main_html: str) -> tuple[str, tuple[str,
         affinity = (
             "include/PerfectHash/PerfectHashOnlineJit.h",
             "src/PerfectHash/",
+            "src/PerfectHashCuda/",
         )
     elif "c-dict-and-string" in rel_posix or "strings-and-prefixes" in rel_posix:
         affinity = (
@@ -2180,6 +2488,19 @@ def annotate_page_html(
                 best_rev = f_rev
         return best_path, best_rev
 
+    def _local_preceding_file(pos: int) -> str | None:
+        best_pos = -1
+        best_path: str | None = None
+        for f_pos, f_path, _ in seen_file_refs:
+            if best_pos < f_pos < pos:
+                best_pos = f_pos
+                best_path = f_path
+        if best_path is None:
+            return None
+        if re.search(r"</h[1-6]\s*>", main_body[best_pos:pos], re.IGNORECASE):
+            return None
+        return best_path
+
     # Pass 1: Upgrade existing GitHub blob/tree links to `tpn/perfecthash`
     for m in _ANCHOR_TAG_RE.finditer(main_body):
         a_start, a_end = m.start(), m.end()
@@ -2230,7 +2551,12 @@ def annotate_page_html(
                 if l1 == 0:
                     l1, l2 = s_lo, s_hi
                 for peer in index.symbols_by_name.get(clean_sym, []):
-                    if peer.path != rec.path:
+                    if (
+                        peer.path != rec.path
+                        and not _is_aux_tree_path(peer.path)
+                        and not _is_stub_path(peer.path)
+                        and not peer.path.startswith("rust/perfecthash-sys/native/")
+                    ):
                         index.get_file_record(default_rev, peer.path, mark_used=True)
 
         lines_attr = f"{l1}-{l2}" if l1 > 0 else ""
@@ -2304,7 +2630,8 @@ def annotate_page_html(
 
         # Case C: PerfectHash function, struct, union, enum, class, trait, or macro
         if target_rec is None and _IDENT_OR_QUAL_RE.match(raw_token):
-            sym = index.resolve_symbol(raw_token, affinity, preferred_path=prev_path)
+            local_pref = _local_preceding_file(c_start)
+            sym = index.resolve_symbol(raw_token, affinity, preferred_path=local_pref)
             if sym is not None:
                 target_rec = index.get_file_record(
                     default_rev, sym.path, mark_used=True
@@ -2325,8 +2652,11 @@ def annotate_page_html(
                     sym_name = sym.name
                     sym_kind = sym.kind
                     for sib in index.symbols_by_name.get(sym.name, []):
-                        if sib.path != sym.path and not sib.path.startswith(
-                            "examples/"
+                        if (
+                            sib.path != sym.path
+                            and not _is_aux_tree_path(sib.path)
+                            and not _is_stub_path(sib.path)
+                            and not sib.path.startswith("rust/perfecthash-sys/native/")
                         ):
                             index.get_file_record(default_rev, sib.path, mark_used=True)
 
