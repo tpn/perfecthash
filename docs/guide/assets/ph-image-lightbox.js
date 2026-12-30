@@ -957,7 +957,11 @@
           return t.mode;
         }
       );
-      inlineVid.pause();
+      for (const cand of items) {
+        if (cand.kind === "video" && cand.el && !cand.el.paused) {
+          cand.el.pause();
+        }
+      }
 
       nativeWidth = inlineVid.videoWidth || 2560;
       nativeHeight = inlineVid.videoHeight || 1440;
@@ -985,26 +989,22 @@
       videoEl.playbackRate = rate;
       videoEl.muted = muted;
       videoEl.volume = volume;
-      const syncLightboxTrackModes = function () {
-        const lbTracks = videoEl.textTracks || [];
-        for (
-          let i = 0;
-          i < inlineTrackModes.length && i < lbTracks.length;
-          i += 1
-        ) {
-          try {
-            lbTracks[i].mode = inlineTrackModes[i];
-          } catch (_) {}
-        }
-      };
-      syncLightboxTrackModes();
+      const lbTracks = videoEl.textTracks || [];
+      for (
+        let i = 0;
+        i < inlineTrackModes.length && i < lbTracks.length;
+        i += 1
+      ) {
+        try {
+          lbTracks[i].mode = inlineTrackModes[i];
+        } catch (_) {}
+      }
       rawLink.href = vSrc;
       rawLink.hidden = !vSrc;
 
       pendingVideoMetaHandler = function () {
         pendingVideoMetaHandler = null;
         activeVideoReady = true;
-        syncLightboxTrackModes();
         if (resumeAt > 0 && resumeAt < (videoEl.duration || Infinity)) {
           try {
             videoEl.currentTime = resumeAt;
@@ -1058,6 +1058,11 @@
 
     const el = ensureOverlay();
     el.hidden = false;
+    for (const cand of items) {
+      if (cand.kind === "video" && cand.el && !cand.el.paused) {
+        cand.el.pause();
+      }
+    }
     setBackgroundInert(true);
     document.documentElement.classList.add("ph-lightbox-open");
     if (startFullscreen) {
@@ -1168,6 +1173,13 @@
           }
         });
       } else if (item.kind === "video") {
+        el.addEventListener("play", function () {
+          for (const cand of items) {
+            if (cand.kind === "video" && cand.el !== el && !cand.el.paused) {
+              cand.el.pause();
+            }
+          }
+        });
         const frame = el.closest(".ph-video-frame") || el.parentElement;
         if (frame) {
           frame.classList.add("ph-has-lightbox");
