@@ -1164,7 +1164,7 @@ GraphSetThreadName (
     size_t Length;
     pthread_t Thread;
 
-    Length = snprintf(Buf, ARRAYSIZE(Buf), "Graph-%d", Graph->Index);
+    Length = snprintf(Buf, ARRAYSIZE(Buf), "Graph-%u", Graph->Index);
     ASSERT(Buf[Length] == '\0');
 
     Thread = pthread_self();

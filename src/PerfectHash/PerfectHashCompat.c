@@ -387,7 +387,8 @@ OutputDebugStringA(
 // 369 years between 1601 and 1970, 89 leap days between 1601 and 1970.
 //
 
-#define DAYS_BETWEEN_EPOCHS ((ULONGLONG)(((369 * 365) + 89)))
+#define DAYS_BETWEEN_EPOCHS ((369 * 365) + 89)
+#define FILETIME_TICKS_PER_SECOND 10000000ULL
 
 //
 // 86400 seconds in a day.
@@ -407,20 +408,12 @@ ConvertStructTimevalToFileTime(
     _Out_ LPFILETIME FileTime
     )
 {
-    ULONGLONG Time;
     ULARGE_INTEGER Quad;
+    LONGLONG Seconds;
 
-    Time = (Timeval->tv_sec + SECONDS_IN_DAYS_BETWEEN_EPOCHS) * 1e9;
-
-    //
-    // Instead of doing the following, just multiply by 10:
-    //
-    //  Time += ((Timeval->tv_usec * 1000) / 100);
-    //
-
-    Time += Timeval->tv_usec * 10;
-
-    Quad.QuadPart = Time;
+    Seconds = Timeval->tv_sec + SECONDS_IN_DAYS_BETWEEN_EPOCHS;
+    Quad.QuadPart = Seconds * FILETIME_TICKS_PER_SECOND +
+                    Timeval->tv_usec * 10ULL;
     FileTime->dwLowDateTime = Quad.LowPart;
     FileTime->dwHighDateTime = Quad.HighPart;
 }
@@ -515,197 +508,109 @@ GetLocalTime(
     return;
 }
 
-//
-// Convert a FILETIME to SYSTEMTIME.  Thanks ChatGPT!
-//
-
 _Success_(return != FALSE)
 BOOL
 FileTimeToSystemTime(
-    _In_ CONST FILETIME* FileTime,
+    _In_ CONST FILETIME *FileTime,
     _Out_ LPSYSTEMTIME SystemTime
     )
 {
-    ULONGLONG Days;
-    ULONGLONG Seconds;
-    ULONGLONG Interval;
+    struct tm Utc;
+    struct timeval Timeval;
+    LONGLONG Seconds;
     ULARGE_INTEGER Quad;
-    ULONGLONG SecondsIntoDay;
-    ULONGLONG DaysSinceLeapYear;
-    DWORD Year;
-    DWORD Month;
-    DWORD YearDay;
-    DWORD DayOfWeek;
-    DWORD LeapYears;
-    DWORD DayOfMonth;
 
-    if (FileTime == NULL || SystemTime == NULL) {
+    if (!FileTime || !SystemTime || (FileTime->dwHighDateTime & 0x80000000)) {
         SetLastError(E_INVALIDARG);
         return FALSE;
     }
 
     //
-    // Convert the FILETIME value to the number of 100-nanosecond intervals
-    // since January 1, 1601.
+    // Subtract the epoch offset in signed seconds for dates before 1970.
     //
 
     Quad.LowPart = FileTime->dwLowDateTime;
     Quad.HighPart = FileTime->dwHighDateTime;
-    Interval = Quad.QuadPart;
-
-    //
-    // Calculate the number of seconds since January 1, 1970 (Unix epoch).
-    //
-
-    Seconds = Interval / 10000000ULL - SECONDS_IN_DAYS_BETWEEN_EPOCHS;
-
-    //
-    // Calculate the number of seconds into the current day.
-    //
-
-    SecondsIntoDay = Seconds % 86400;
-
-    //
-    // Calculate the number of days since January 1, 1970.
-    //
-
-    Days = Seconds / 86400;
-
-    //
-    // Calculate the day of the week (0=Sunday, 1=Monday, etc.).
-    //
-
-    DayOfWeek = (DWORD)((Days + 1) % 7);
-
-    //
-    // Calculate the year, month, and day of the month.
-    //
-
-    LeapYears = (DWORD)((Days - 1) / 1461);
-    Year = (DWORD)(1970 + 4 * LeapYears);
-    DaysSinceLeapYear = Days - LeapYears * 1461;
-    if (DaysSinceLeapYear >= 366) {
-        LeapYears++;
-        Year++;
-        DaysSinceLeapYear -= 366;
-    }
-    YearDay = (DWORD)DaysSinceLeapYear;
-    for (Month = 1; Month <= 12; Month++) {
-        DWORD DaysInMonth = 31;
-        if (Month == 4 || Month == 6 || Month == 9 || Month == 11) {
-            DaysInMonth = 30;
-        } else if (Month == 2) {
-            DaysInMonth = Year % 4 == 0 && (
-                Year % 100 != 0 || Year % 400 == 0
-            ) ? 29 : 28;
-        }
-        if (YearDay < DaysInMonth) {
-            DayOfMonth = YearDay + 1;
-            break;
-        }
-        YearDay -= DaysInMonth;
+    Seconds = (LONGLONG)(Quad.QuadPart / FILETIME_TICKS_PER_SECOND) -
+              SECONDS_IN_DAYS_BETWEEN_EPOCHS;
+    Timeval.tv_sec = (time_t)Seconds;
+    Timeval.tv_usec = (suseconds_t)((Quad.QuadPart %
+                                     FILETIME_TICKS_PER_SECOND) / 10);
+    if (Timeval.tv_sec != Seconds || !gmtime_r(&Timeval.tv_sec, &Utc)) {
+        SetLastError(E_INVALIDARG);
+        return FALSE;
     }
 
-    //
-    // Set the fields in the SYSTEMTIME structure.
-    //
-
-    SystemTime->wYear = (WORD)Year;
-    SystemTime->wMonth = (WORD)Month;
-    SystemTime->wDayOfWeek = (WORD)DayOfWeek;
-    SystemTime->wDay = (WORD)DayOfMonth;
-    SystemTime->wHour = (WORD)(SecondsIntoDay / 3600);
-    SystemTime->wMinute = (WORD)((SecondsIntoDay % 3600) / 60);
-    SystemTime->wSecond = (WORD)(SecondsIntoDay % 60);
-    SystemTime->wMilliseconds = (WORD)(Interval % 10000);
-
+    ConvertUnixTimeToSystemTime(&Utc, &Timeval, SystemTime);
     return TRUE;
 }
 
-//
-// Convert SYSTEMTIME to FILETIME.  Thanks ChatGPT!
-//
 
 _Success_(return != FALSE)
 BOOL
 SystemTimeToFileTime(
-    _In_ CONST SYSTEMTIME* SystemTime,
+    _In_ CONST SYSTEMTIME *SystemTime,
     _Out_ LPFILETIME FileTime
     )
 {
+    struct tm Utc = { 0 };
+    struct timeval Timeval;
     ULONGLONG Seconds;
-    ULONGLONG Interval;
-    DWORD Year;
-    DWORD Month;
-    DWORD DayOfWeek;
-    DWORD LeapYears;
-    DWORD DayOfMonth;
-    DWORD DaysInMonth;
-    DWORD DaysSince1970;
-    DWORD DaysSinceLeapYear;
+    INT Year;
 
-    if (SystemTime == NULL || FileTime == NULL)
-    {
-        PH_RAISE(E_INVALIDARG);
+    if (!SystemTime || !FileTime || SystemTime->wYear < 1601 ||
+        SystemTime->wMilliseconds >= 1000) {
+        SetLastError(E_INVALIDARG);
         return FALSE;
     }
 
     //
-    // Calculate the number of seconds since January 1, 1970 (Unix epoch).
+    // Some timegm implementations reject years before 1900. Move
+    // pre-epoch dates forward one Gregorian cycle, which also avoids
+    // confusing 1969-12-31 23:59:59 with the error return of -1.
     //
 
     Year = SystemTime->wYear;
-    Month = SystemTime->wMonth;
-    DayOfMonth = SystemTime->wDay;
-    LeapYears = (Year - 1969) / 4 - (Year - 1901) / 100 + (Year - 1601) / 400;
-    DaysSince1970 = (Year - 1970) * 365 + LeapYears;
-    switch (Month)
-    {
-        case 12:
-            DaysSince1970 += 30;
-        case 11:
-            DaysSince1970 += 31;
-        case 10:
-            DaysSince1970 += 30;
-        case 9:
-            DaysSince1970 += 31;
-        case 8:
-            DaysSince1970 += 31;
-        case 7:
-            DaysSince1970 += 30;
-        case 6:
-            DaysSince1970 += 31;
-        case 5:
-            DaysSince1970 += 30;
-        case 4:
-            DaysSince1970 += 31;
-        case 3:
-            DaysSince1970 += Year % 4 == 0 && (
-                Year % 100 != 0 || Year % 400 == 0
-            ) ? 29 : 28;
-        case 2:
-            DaysSince1970 += 31;
-        case 1:
-        default:
-            break;
+    if (Year < 1970) {
+        Year += 400;
     }
 
-    DaysSince1970 += DayOfMonth - 1;
-    DayOfWeek = (DWORD)((DaysSince1970 + 4) % 7);
-    Seconds = DaysSince1970 * 86400ULL +
-        SystemTime->wHour * 3600ULL +
-        SystemTime->wMinute * 60ULL +
-        SystemTime->wSecond;
+    Utc.tm_year = Year - 1900;
+    Utc.tm_mon = SystemTime->wMonth - 1;
+    Utc.tm_mday = SystemTime->wDay;
+    Utc.tm_hour = SystemTime->wHour;
+    Utc.tm_min = SystemTime->wMinute;
+    Utc.tm_sec = SystemTime->wSecond;
 
     //
-    // Convert the number of seconds to a FILETIME value.
+    // Reject dates normalized by timegm (e.g. February 29 in a common
+    // year) and counts that would set the high bit of the FILETIME.
     //
 
-    Interval = Seconds + SECONDS_IN_DAYS_BETWEEN_EPOCHS;
-    Interval *= 10000000ULL;
-    FileTime->dwLowDateTime = (DWORD)Interval;
-    FileTime->dwHighDateTime = (DWORD)(Interval >> 32);
+    Timeval.tv_sec = timegm(&Utc);
+    if (Timeval.tv_sec == (time_t)-1 ||
+        Utc.tm_year != Year - 1900 ||
+        Utc.tm_mon != SystemTime->wMonth - 1 ||
+        Utc.tm_mday != SystemTime->wDay ||
+        Utc.tm_hour != SystemTime->wHour ||
+        Utc.tm_min != SystemTime->wMinute ||
+        Utc.tm_sec != SystemTime->wSecond) {
+        SetLastError(E_INVALIDARG);
+        return FALSE;
+    }
 
+    if (SystemTime->wYear < 1970) {
+        Timeval.tv_sec -= 146097LL * 86400;
+    }
+    Timeval.tv_usec = SystemTime->wMilliseconds * 1000;
+    Seconds = Timeval.tv_sec + SECONDS_IN_DAYS_BETWEEN_EPOCHS;
+    if (Seconds > (INT64_MAX - Timeval.tv_usec * 10ULL) /
+                  FILETIME_TICKS_PER_SECOND) {
+        SetLastError(E_INVALIDARG);
+        return FALSE;
+    }
+
+    ConvertStructTimevalToFileTime(&Timeval, FileTime);
     return TRUE;
 }
 
@@ -2833,6 +2738,11 @@ HeapAlloc(
     PPH_HEAP_ALLOCATION Allocation;
     SIZE_T TotalSize;
 
+    if (SizeInBytes > SIZE_MAX - sizeof(*Allocation)) {
+        SetLastError(ENOMEM);
+        return NULL;
+    }
+
     PerfectHeap = GetPerfectHashHeap(Heap);
     if (PerfectHeap) {
         TotalSize = sizeof(*Allocation) + SizeInBytes;
@@ -2890,6 +2800,11 @@ HeapReAlloc(
     SIZE_T TotalSize;
     SIZE_T OldSize;
 
+    if (SizeInBytes > SIZE_MAX - sizeof(*Allocation)) {
+        SetLastError(ENOMEM);
+        return NULL;
+    }
+
     PerfectHeap = GetPerfectHashHeap(Heap);
     if (PerfectHeap) {
         if (!Mem) {
@@ -2907,53 +2822,35 @@ HeapReAlloc(
 
         AcquireSRWLockExclusive(&PerfectHeap->Lock);
 
-        if (Allocation->Prev) {
-            Allocation->Prev->Next = Allocation->Next;
-        } else {
-            PerfectHeap->Head = Allocation->Next;
-        }
-        if (Allocation->Next) {
-            Allocation->Next->Prev = Allocation->Prev;
-        }
-
-        ReleaseSRWLockExclusive(&PerfectHeap->Lock);
+        //
+        // Keep the node linked until realloc succeeds.  Its neighbors
+        // cannot move under the lock, even if realloc moves this node.
+        //
 
         NewAllocation = (PPH_HEAP_ALLOCATION)realloc(Allocation, TotalSize);
         if (!NewAllocation) {
-            AcquireSRWLockExclusive(&PerfectHeap->Lock);
-
-            Allocation->Next = PerfectHeap->Head;
-            Allocation->Prev = NULL;
-            if (PerfectHeap->Head) {
-                PerfectHeap->Head->Prev = Allocation;
-            }
-            PerfectHeap->Head = Allocation;
-
             ReleaseSRWLockExclusive(&PerfectHeap->Lock);
-
             SetLastError(ENOMEM);
             return NULL;
         }
 
-        NewAllocation->Heap = PerfectHeap;
+        if (NewAllocation->Prev) {
+            NewAllocation->Prev->Next = NewAllocation;
+        } else {
+            PerfectHeap->Head = NewAllocation;
+        }
+        if (NewAllocation->Next) {
+            NewAllocation->Next->Prev = NewAllocation;
+        }
         NewAllocation->Size = SizeInBytes;
+
+        ReleaseSRWLockExclusive(&PerfectHeap->Lock);
 
         if ((Flags & HEAP_ZERO_MEMORY) != 0 && SizeInBytes > OldSize) {
             memset((PBYTE)(NewAllocation + 1) + OldSize,
                    0,
                    SizeInBytes - OldSize);
         }
-
-        AcquireSRWLockExclusive(&PerfectHeap->Lock);
-
-        NewAllocation->Next = PerfectHeap->Head;
-        NewAllocation->Prev = NULL;
-        if (PerfectHeap->Head) {
-            PerfectHeap->Head->Prev = NewAllocation;
-        }
-        PerfectHeap->Head = NewAllocation;
-
-        ReleaseSRWLockExclusive(&PerfectHeap->Lock);
 
         return (LPVOID)(NewAllocation + 1);
     }
@@ -4339,46 +4236,36 @@ CommandLineArgvAToStringW(
     )
 {
     INT Index;
-    INT Inner;
-    CHAR Char;
     PWCHAR Wide;
     PSTR Source;
+    PWSTR String;
     SIZE_T Length;
-    PWCHAR String;
-    SIZE_T TotalSizeInBytes;
+    SIZE_T Count = 1;
 
-    TotalSizeInBytes = 0;
+    //
+    // Include separators between arguments and one final terminator.
+    //
 
     for (Index = 0; Index < NumberOfArguments; Index++) {
-        TotalSizeInBytes += strlen(ArgvA[Index]) + 1;
+        Length = strlen(ArgvA[Index]);
+        if (Length >= (SIZE_MAX / sizeof(WCHAR)) - Count) {
+            return NULL;
+        }
+        Count += Length + (Index != 0);
     }
 
-    //
-    // Account for space and trailing \0.
-    //
-
-    TotalSizeInBytes += NumberOfArguments + 1;
-
-    //
-    // Account for char -> wchar_t.
-    //
-
-    TotalSizeInBytes *= sizeof(WCHAR);
-
-    String = (PWCHAR)calloc(1, TotalSizeInBytes);
+    String = (PWCHAR)calloc(Count, sizeof(WCHAR));
     if (!String) {
         return NULL;
     }
 
-    Wide = (PWCHAR)String;
-
+    Wide = String;
     for (Index = 0; Index < NumberOfArguments; Index++) {
-        Source = ArgvA[Index];
-        Length = strlen(Source);
-
-        for (Inner = 0; Inner < Length; Inner++) {
-            Char = Source[Inner];
-            *Wide++ = WidenPosixByte(Char);
+        if (Index != 0) {
+            *Wide++ = L' ';
+        }
+        for (Source = ArgvA[Index]; *Source; Source++) {
+            *Wide++ = WidenPosixByte(*Source);
         }
     }
 

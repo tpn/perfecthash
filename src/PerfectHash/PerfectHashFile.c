@@ -170,7 +170,7 @@ Return Value:
     // Close the file if necessary.
     //
 
-    if (!IsFileClosed(File)) {
+    if (IsFileOpen(File)) {
 
         //
         // Issue a close with 0 for end-of-file, indicating the file should

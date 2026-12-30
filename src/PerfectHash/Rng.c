@@ -306,7 +306,7 @@ Arguments:
     Rng - Supplies a pointer to the RNG instance.
 
     SizeOfBufferInBytes - Supplies the size of the Buffer parameter in bytes.
-        Must be a multiple of 4 (i.e. sizeof(ULONG)).
+        Must be a nonzero multiple of 4 representable by an ULONG.
 
     Buffer - Supplies a pointer to a buffer that will receive the number of
         random bytes indicated by the SizeOfBufferInBytes parameter.
@@ -318,7 +318,7 @@ Return Value:
     E_POINTER - Rng or Buffer was NULL.
 
     PH_E_RNG_GENERATE_RANDOM_BYTES_INVALID_BUFFER_SIZE - An invalid buffer size
-        was supplied (i.e. not a multiple of 4).
+        was supplied.
 
     PH_E_RNG_NOT_INITIALIZED - The RNG has not been initialized yet.
 
@@ -339,8 +339,13 @@ Return Value:
         return PH_E_RNG_NOT_INITIALIZED;
     }
 
-    if ((SizeOfBufferInBytes <= 0) ||
-        (SizeOfBufferInBytes >= ULONG_MAX) ||
+    //
+    // ULONG is 32 bits even where unsigned long is 64 bits. Validate the
+    // full request before clearing the buffer or narrowing the count.
+    //
+
+    if ((SizeOfBufferInBytes == 0) ||
+        (SizeOfBufferInBytes > UINT32_MAX) ||
         ((SizeOfBufferInBytes % 4) != 0)) {
         return PH_E_RNG_GENERATE_RANDOM_BYTES_INVALID_BUFFER_SIZE;
     }

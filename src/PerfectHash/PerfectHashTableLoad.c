@@ -72,7 +72,10 @@ IsValidAndTableLayout(
         ULONG IndexMask = Info->Flags.UsingAssigned16 ? 0xffffu : 0xffffffffu;
         BOOLEAN Asymmetric = (Info->Bank1Elements != Info->Bank2Elements);
 
-        return (Info->Flags.UsingAsymmetricBipartite == Asymmetric &&
+        return (Info->Flags.UsingBipartite &&
+                Info->HashShift == 0 && Info->IndexShift == 0 &&
+                Info->HashFold == 0 && Info->IndexFold == 0 &&
+                Info->Flags.UsingAsymmetricBipartite == Asymmetric &&
                 Info->Bank1Elements >= 16 && Info->Bank2Elements >= 16 &&
                 (ULONGLONG)Info->Bank1Elements + Info->Bank2Elements ==
                     Vertices &&
@@ -208,7 +211,8 @@ Return Value:
 --*/
 {
     HRESULT Result = S_OK;
-    LARGE_INTEGER ExpectedEndOfFile;
+    ULONG AssignedSize;
+    ULONGLONG ExpectedEndOfFile;
     ULONGLONG NumberOfKeys;
     ULONGLONG NumberOfTableElements;
     LARGE_INTEGER EndOfFile;
@@ -345,6 +349,8 @@ Return Value:
         goto Error;
     }
 
+    Table->TableInfoStream = InfoStream;
+
     //
     // We don't need large pages for the :Info stream.
     //
@@ -361,8 +367,6 @@ Return Value:
         PH_ERROR(PerfectHashTableLoad, Result);
         goto Error;
     }
-
-    Table->TableInfoStream = InfoStream;
 
     if (EndOfFile.QuadPart < sizeof(*TableInfoOnDisk)) {
 
@@ -407,11 +411,12 @@ Return Value:
     }
 
     //
-    // Verify the size of the struct reported by the header is at least as
-    // large as our header structure size.
+    // The stream must contain the entire declared header, including any
+    // algorithm-specific fields beyond the common prefix.
     //
 
-    if (TableInfoOnDisk->SizeOfStruct < sizeof(*TableInfoOnDisk)) {
+    if (TableInfoOnDisk->SizeOfStruct < sizeof(*TableInfoOnDisk) ||
+        TableInfoOnDisk->SizeOfStruct > EndOfFile.QuadPart) {
         Result = PH_E_INVALID_INFO_HEADER_SIZE;
         goto Error;
     }
@@ -549,7 +554,20 @@ Return Value:
         goto Error;
     }
 
-    Table->TableInfoOnDisk = TableInfoOnDisk;
+    //
+    // The layout check bounds the vertex count by the 32-bit HashSize.
+    // Each vertex has one assignment. Legacy headers omit its width.
+    //
+
+    AssignedSize = (TableInfoOnDisk->Flags.UsingAssigned16 ?
+                    (ULONG)sizeof(USHORT) : (ULONG)sizeof(ULONG));
+    if (TableInfoOnDisk->AssignedElementSizeInBytes != 0 &&
+        TableInfoOnDisk->AssignedElementSizeInBytes != AssignedSize) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        goto Error;
+    }
+
+    ExpectedEndOfFile = NumberOfTableElements * AssignedSize;
 
     //
     // We've completed our validation of the :Info stream.  Proceed with the
@@ -566,6 +584,8 @@ Return Value:
         PH_ERROR(PerfectHashFileCreateInstance, Result);
         goto Error;
     }
+
+    Table->TableFile = File;
 
     //
     // Reset the end of file and initialize load flags.
@@ -585,75 +605,13 @@ Return Value:
         goto Error;
     }
 
-    Table->TableFile = File;
-
-    //
-    // We can determine the expected file size by multipling the number of
-    // table elements by the key size; both of which are available in the
-    // :Info header.
-    //
-
-    {
-        const ULONG ExpectedAssignedElemBytes =
-            (TableInfoOnDisk->Flags.UsingAssigned16 != FALSE)
-                ? (ULONG)sizeof(USHORT)
-                : (ULONG)sizeof(ULONG);
-        if (TableInfoOnDisk->AssignedElementSizeInBytes != 0 &&
-            TableInfoOnDisk->AssignedElementSizeInBytes !=
-                ExpectedAssignedElemBytes) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PerfectHashTableLoad, Result);
-            goto Error;
-        }
-
-        ExpectedEndOfFile.QuadPart = (
-            NumberOfTableElements *
-            (TableInfoOnDisk->AssignedElementSizeInBytes
-                ? TableInfoOnDisk->AssignedElementSizeInBytes
-                : ExpectedAssignedElemBytes)
-        );
-    }
-
-    //
-    // Sanity check that the expected end of file is not 0.
-    //
-
-    if (ExpectedEndOfFile.QuadPart <= 0) {
-        Result = PH_E_INVARIANT_CHECK_FAILED;
-        PH_ERROR(PerfectHashTableLoad, Result);
-        goto Error;
-    }
-
-    //
-    // Compare the expected value to the actual on-disk file size.  They should
-    // be identical.  If they're not, abort.
-    //
-
-    if (EndOfFile.QuadPart != ExpectedEndOfFile.QuadPart) {
-
-        //
-        // Sizes don't match, abort.
-        //
-
+    if ((ULONGLONG)EndOfFile.QuadPart != ExpectedEndOfFile) {
         Result = PH_E_EXPECTED_EOF_ACTUAL_EOF_MISMATCH;
         goto Error;
     }
 
-    //
-    // Copy load flags.
-    //
-
+    Table->TableInfoOnDisk = TableInfoOnDisk;
     Table->TableLoadFlags.AsULong = TableLoadFlags.AsULong;
-
-    //
-    // Create the values array.
-    //
-
-    Result = PerfectHashTableCreateValuesArray(Table, 0);
-    if (FAILED(Result)) {
-        PH_ERROR(PerfectHashTableCreateValuesArray, Result);
-        goto Error;
-    }
 
     //
     // Copy the enumeration IDs back into the table structure.
@@ -663,10 +621,7 @@ Return Value:
     Table->MaskFunctionId = MaskFunctionId;
     Table->HashFunctionId = TableInfoOnDisk->HashFunctionId;
     Table->State.UsingAssigned16 = TableInfoOnDisk->Flags.UsingAssigned16;
-    Table->State.UsingBipartite = (
-        TableInfoOnDisk->Flags.UsingBipartite ||
-        TableInfoOnDisk->Flags.UsingFastRange
-    );
+    Table->State.UsingBipartite = TableInfoOnDisk->Flags.UsingBipartite;
     Table->State.UsingFastRange = TableInfoOnDisk->Flags.UsingFastRange;
     Table->State.UsingAsymmetricBipartite =
         TableInfoOnDisk->Flags.UsingAsymmetricBipartite;
@@ -693,19 +648,18 @@ Return Value:
     }
 
     //
-    // We're done!  Indicate success and finish up.
+    // Allocate values last so a failed loader leaves no array on retry.
     //
+
+    Result = PerfectHashTableCreateValuesArray(Table, 0);
+    if (FAILED(Result)) {
+        PH_ERROR(PerfectHashTableCreateValuesArray, Result);
+        goto Error;
+    }
 
     Table->State.Valid = TRUE;
     Table->Flags.Loaded = TRUE;
-    if (TableInfoOnDisk->AssignedElementSizeInBytes) {
-        Table->Flags.AssignedElementSizeInBits =
-            TableInfoOnDisk->AssignedElementSizeInBytes;
-    } else if (Table->State.UsingAssigned16) {
-        Table->Flags.AssignedElementSizeInBits = 2; // 16 bits
-    } else {
-        Table->Flags.AssignedElementSizeInBits = 4; // 32 bits
-    }
+    Table->Flags.AssignedElementSizeInBits = AssignedSize;
     Table->TableDataBaseAddress = Table->TableFile->BaseAddress;
     Table->TableDataSizeInBytes = Table->TableFile->FileInfo.EndOfFile.QuadPart;
 
@@ -721,6 +675,7 @@ Error:
     // Release file and :Info stream references if applicable.
     //
 
+    Table->TableInfoOnDisk = NULL;
     RELEASE(Table->TableFile);
     RELEASE(Table->TableInfoStream);
 

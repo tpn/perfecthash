@@ -175,6 +175,20 @@ target_link_libraries(perfecthash_component_callbacks PRIVATE PerfectHash)
 add_test(NAME perfecthash.component.callbacks COMMAND perfecthash_component_callbacks)
 set_tests_properties(perfecthash.component.callbacks PROPERTIES LABELS fast)
 
+add_executable(perfecthash_native_safety_tests NativeAllocatorSafety.cpp)
+perfecthash_apply_common_definitions(perfecthash_native_safety_tests)
+target_compile_features(perfecthash_native_safety_tests PRIVATE cxx_std_17)
+target_link_libraries(perfecthash_native_safety_tests PRIVATE
+    PerfectHash GTest::gtest_main)
+if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
+    target_sources(perfecthash_native_safety_tests PRIVATE
+        NativeCompatSafety.cpp NativeTableSafety.cpp)
+    set_source_files_properties(NativeCompatSafety.cpp NativeTableSafety.cpp
+        PROPERTIES COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD)
+endif()
+add_test(NAME perfecthash.native.safety COMMAND perfecthash_native_safety_tests)
+set_tests_properties(perfecthash.native.safety PROPERTIES LABELS fast)
+
 add_executable(perfecthash_unit_tests
     ContextTest.c
     PerfectHashArgvTests.cpp

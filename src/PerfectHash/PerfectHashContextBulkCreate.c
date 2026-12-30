@@ -2400,6 +2400,7 @@ Return Value:
 
     ArgvW = CommandLineArgvAToArgvW(NumberOfArguments, ArgvA);
     if (!ArgvW) {
+        FREE_PTR(&CommandLineW);
         return E_OUTOFMEMORY;
     }
 

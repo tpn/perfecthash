@@ -274,8 +274,8 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
                 raise AssertionError(f"{exe} wrote output for a multiline remark")
 
     if sys.platform != "win32":
-        # Exercise quote expansion near the saved command limit. POSIX
-        # records the concatenation of the original argument bytes.
+        # Exercise quote expansion near the saved command limit. Count
+        # the space between each pair of POSIX arguments.
         output = root / "large-remark"
         prefix = '\u0100\U0001f600'
         size = 16382 - len(f"--Remark={prefix}".encode())
@@ -285,9 +285,9 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         flags = ["--NoFileIo", f"--Remark={remark}"]
         args = [create, quoted, output, "Chm01", "MultiplyShiftR", "And",
                 "1", "--Quiet", *flags]
-        size = 32766 - len("".join(map(str, args)).encode())
-        padding = ["--Quiet"] * (size // len("--Quiet"))
-        command = "".join(map(str, [*args, *padding]))
+        size = 32766 - len(" ".join(map(str, args)).encode())
+        padding = ["--Quiet"] * (size // len(" --Quiet"))
+        command = " ".join(map(str, [*args, *padding]))
         solve(create, quoted, output, *flags, *padding,
               csv_fields={"Remark": remark, "CommandLineW": command})
 

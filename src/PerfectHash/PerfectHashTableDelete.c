@@ -34,11 +34,8 @@ Routine Description:
     returning 0 as the previous value.  That is, a caller can safely issue
     deletes of keys regardless of whether or not said keys were inserted first.
 
-    N.B. If Key did not appear in the original set the hash table was created
-         from, the behavior of this routine is undefined.  (In practice, the
-         key will hash to either an existing key's location or an empty slot,
-         so there is potential to corrupt the table in the sense that a
-         previously inserted value for an unrelated, valid key will be cleared.)
+    Key must be a member of the original set. A non-member can still
+    alias another key even when its slot is within bounds.
 
 Arguments:
 
@@ -52,9 +49,8 @@ Arguments:
 
 Return Value:
 
-    S_OK in all normal operating conditions.  E_FAIL may be returned in some
-    cases when passed a key not in the original input set.  The PreviousValue
-    parameter, if non-NULL, will be cleared in this case.
+    S_OK on success. An invalid slot or failed Index returns an error.
+    PreviousValue, if supplied, is cleared on failure.
 
 --*/
 {
@@ -66,7 +62,7 @@ Return Value:
     // Obtain the index for this key.
     //
 
-    Result = Table->Vtbl->Index(Table, Key, &Index);
+    Result = PerfectHashTableGetValueIndex(Table, Key, &Index);
 
     if (FAILED(Result)) {
 
@@ -78,7 +74,7 @@ Return Value:
             *PreviousValue = 0;
         }
 
-        return E_FAIL;
+        return Result;
     }
 
     //

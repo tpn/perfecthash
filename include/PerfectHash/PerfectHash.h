@@ -1002,6 +1002,14 @@ VOID
 typedef ALLOCATOR_FREE_UNICODE_STRING_BUFFER
       *PALLOCATOR_FREE_UNICODE_STRING_BUFFER;
 
+//
+// Alignment must be a power of two at least as large as sizeof(void *).
+// Offset variants align the returned address plus Offset.  Passing NULL to
+// an aligned resize allocates a new buffer.  A successful resize preserves
+// the common prefix, and ReCalloc zeros newly added bytes.  On failure the
+// original buffer remains valid.
+//
+
 typedef
 _Must_inspect_result_
 _Success_(return != 0)
@@ -4862,6 +4870,14 @@ HRESULT
     _Out_opt_ PULONG PreviousValue
     );
 typedef PERFECT_HASH_TABLE_INSERT *PPERFECT_HASH_TABLE_INSERT;
+
+//
+// Lookup, Insert and Delete require a key from the original set. COM
+// checks the value slot, but a non-member can still alias another key.
+// Compiled tables omit this bounds branch for throughput and may access
+// memory outside the values array. Check membership externally before
+// using untrusted keys with either API.
+//
 
 typedef
 HRESULT

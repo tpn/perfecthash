@@ -8,6 +8,13 @@ SPDX-License-Identifier: Apache-2.0
 
 #ifndef CPH_INDEX_ONLY
 
+//
+// Compiled Lookup, Insert, Delete and InterlockedIncrement require a key
+// from the original set. They use Index without a bounds branch. A miss
+// can alias another key or access memory beyond the values array. Check
+// membership externally before passing untrusted keys to these routines.
+//
+
 DECLARE_LOOKUP_ROUTINE()
 {
     CPHINDEX Index;

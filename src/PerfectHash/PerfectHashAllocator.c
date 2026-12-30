@@ -15,8 +15,6 @@ Abstract:
 
 #include "stdafx.h"
 
-#define PTR_SZ 8
-
 ALLOCATOR_MALLOC AllocatorMalloc;
 
 _Use_decl_annotations_
@@ -40,11 +38,7 @@ AllocatorCalloc(
     SIZE_T ElementSize
     )
 {
-    SIZE_T Size = NumberOfElements * ElementSize;
-    PVOID Address;
-
-    Address = HeapAlloc(Allocator->HeapHandle, HEAP_ZERO_MEMORY, Size);
-    return Address;
+    return AllocatorReCalloc(Allocator, NULL, NumberOfElements, ElementSize);
 }
 
 
@@ -80,14 +74,18 @@ AllocatorReCalloc(
     SIZE_T ElementSize
     )
 {
-    PVOID NewAddress;
+    SIZE_T Size;
 
-    NewAddress = HeapReAlloc(Allocator->HeapHandle,
-                             HEAP_ZERO_MEMORY,
-                             Address,
-                             NumberOfElements * ElementSize);
+    if (ElementSize && NumberOfElements > SIZE_MAX / ElementSize) {
+        return NULL;
+    }
 
-    return NewAddress;
+    Size = NumberOfElements * ElementSize;
+    if (!Address) {
+        return HeapAlloc(Allocator->HeapHandle, HEAP_ZERO_MEMORY, Size);
+    }
+
+    return HeapReAlloc(Allocator->HeapHandle, HEAP_ZERO_MEMORY, Address, Size);
 }
 
 
@@ -170,53 +168,25 @@ AllocatorFreeUnicodeStringBuffer(
 }
 
 //
-// Base aligned offset allocation routine.
+// Keep the requested payload size separately from the alignment padding.
+// An offset allocation can start between pointer boundaries, so place the
+// header immediately before the preceding pointer boundary.
 //
 
-_Must_inspect_result_
-_Success_(return != 0)
-_Ret_maybenull_
-_Post_writable_byte_size_(Size)
-PVOID
-AlignedOffsetAllocBase(
-    _In_ PALLOCATOR Allocator,
-    _In_ SIZE_T Size,
-    _In_ SIZE_T Alignment,
-    _In_ SIZE_T Offset,
-    _In_ BOOLEAN ZeroMemory
+typedef struct _ALIGNED_ALLOCATION {
+    SIZE_T Size;
+    PVOID Raw;
+} ALIGNED_ALLOCATION;
+typedef ALIGNED_ALLOCATION *PALIGNED_ALLOCATION;
+
+static
+PALIGNED_ALLOCATION
+AlignedAllocationHeader(
+    _In_ PVOID Address
     )
 {
-    ULONG Flags = 0;
-    ULONG_PTR Buffer;
-    ULONG_PTR Padding;
-    ULONG_PTR ReturnAddress;
-    ULONG_PTR AddressPointer;
-    SIZE_T Overhead;
-    SIZE_T AllocSize;
-    SIZE_T Align;
-
-    if (ZeroMemory) {
-        Flags = HEAP_ZERO_MEMORY;
-    }
-
-    Align = (Alignment > PTR_SZ ? Alignment : PTR_SZ) - 1;
-
-    Padding = (0 - Offset) & (PTR_SZ - 1);
-    Overhead = (PTR_SZ + Padding + Align);
-    AllocSize = Overhead + Size;
-
-    Buffer = (ULONG_PTR)HeapAlloc(Allocator->HeapHandle, Flags, AllocSize);
-    if (!Buffer) {
-        return NULL;
-    }
-
-    ReturnAddress = ((Buffer + Overhead + Offset) & ~Align) - Offset;
-    AddressPointer = (ReturnAddress - Padding) - sizeof(ULONG_PTR);
-    ((ULONG_PTR *)(ReturnAddress - Padding))[-1] = Buffer;
-
-    return (PVOID)ReturnAddress;
+    return (PALIGNED_ALLOCATION)ALIGN_DOWN_POINTER(Address) - 1;
 }
-
 
 _Must_inspect_result_
 _Ret_maybenull_
@@ -231,44 +201,88 @@ AlignedOffsetReAllocBase(
     _In_ BOOLEAN ZeroMemory
     )
 {
-    ULONG Flags = 0;
-    ULONG_PTR Buffer;
-    ULONG_PTR Padding;
-    ULONG_PTR ReturnAddress;
-    ULONG_PTR AddressPointer;
-    ULONG_PTR PreviousAddress;
-    SIZE_T Overhead;
-    SIZE_T AllocSize;
-    SIZE_T Align;
+    PALIGNED_ALLOCATION Header;
+    PBYTE Raw;
+    PBYTE Address;
+    SIZE_T Mask;
+    SIZE_T RawSize;
+    SIZE_T Padding;
+    SIZE_T Delta;
+    SIZE_T OldDelta = 0;
+    SIZE_T CopyBytes = 0;
 
-    if (ZeroMemory) {
-        Flags = HEAP_ZERO_MEMORY;
-    }
-
-    Align = (Alignment > PTR_SZ ? Alignment : PTR_SZ) - 1;
-
-    Padding = (0 - Offset) & (PTR_SZ - 1);
-    Overhead = (PTR_SZ + Padding + Align);
-    AllocSize = Overhead + Size;
-
-    PreviousAddress = (ULONG_PTR)Previous;
-    PreviousAddress = (PreviousAddress & ~(PTR_SZ - 1)) - PTR_SZ;
-    PreviousAddress = *((ULONG_PTR *)PreviousAddress);
-
-    Buffer = (ULONG_PTR)HeapReAlloc(Allocator->HeapHandle,
-                                    Flags,
-                                    (PVOID)PreviousAddress,
-                                    AllocSize);
-
-    if (!Buffer) {
+    if (Alignment < sizeof(PVOID) || !IsPowerOfTwo(Alignment)) {
         return NULL;
     }
 
-    ReturnAddress = ((Buffer + Overhead + Offset) & ~Align) - Offset;
-    AddressPointer = (ReturnAddress - Padding) - sizeof(ULONG_PTR);
-    ((ULONG_PTR *)(ReturnAddress - Padding))[-1] = Buffer;
+    Mask = Alignment - 1;
+    if (Size > SIZE_MAX - sizeof(*Header) - Mask) {
+        return NULL;
+    }
+    RawSize = sizeof(*Header) + Mask + Size;
 
-    return (PVOID)ReturnAddress;
+    if (!Previous) {
+        Raw = HeapAlloc(Allocator->HeapHandle,
+                        ZeroMemory ? HEAP_ZERO_MEMORY : 0,
+                        RawSize);
+    } else {
+        Header = AlignedAllocationHeader(Previous);
+        OldDelta = (ULONG_PTR)Previous - (ULONG_PTR)Header->Raw;
+        CopyBytes = min(Header->Size, Size);
+
+        //
+        // A smaller alignment could truncate the old payload before
+        // we can move it.  Keep its common prefix inside the raw block.
+        //
+
+        RawSize = max(RawSize, OldDelta + CopyBytes);
+        Raw = HeapReAlloc(Allocator->HeapHandle, 0, Header->Raw, RawSize);
+    }
+
+    if (!Raw) {
+        return NULL;
+    }
+
+    Padding = ((ULONG_PTR)Raw + sizeof(*Header) + (Offset & Mask)) & Mask;
+    Delta = sizeof(*Header) + ((Alignment - Padding) & Mask);
+    Address = Raw + Delta;
+
+    //
+    // The new header can overlap the old payload.  Install it last.
+    //
+
+    if (CopyBytes && Delta != OldDelta) {
+        memmove(Address, Raw + OldDelta, CopyBytes);
+    }
+    if (OldDelta && ZeroMemory && Size > CopyBytes) {
+        memset(Address + CopyBytes, 0, Size - CopyBytes);
+    }
+
+    Header = AlignedAllocationHeader(Address);
+    Header->Size = Size;
+    Header->Raw = Raw;
+    return Address;
+}
+
+_Must_inspect_result_
+_Success_(return != 0)
+_Ret_maybenull_
+_Post_writable_byte_size_(Size)
+PVOID
+AlignedOffsetAllocBase(
+    _In_ PALLOCATOR Allocator,
+    _In_ SIZE_T Size,
+    _In_ SIZE_T Alignment,
+    _In_ SIZE_T Offset,
+    _In_ BOOLEAN ZeroMemory
+    )
+{
+    return AlignedOffsetReAllocBase(Allocator,
+                                    NULL,
+                                    Size,
+                                    Alignment,
+                                    Offset,
+                                    ZeroMemory);
 }
 
 //
@@ -304,11 +318,11 @@ AllocatorAlignedCalloc(
     SIZE_T Alignment
     )
 {
-    return AlignedOffsetAllocBase(Allocator,
-                                  NumberOfElements * ElementSize,
-                                  Alignment,
-                                  0,
-                                  TRUE);
+    return AllocatorAlignedOffsetCalloc(Allocator,
+                                        NumberOfElements,
+                                        ElementSize,
+                                        Alignment,
+                                        0);
 }
 
 
@@ -344,12 +358,12 @@ AllocatorAlignedReCalloc(
     SIZE_T Alignment
     )
 {
-    return AlignedOffsetReAllocBase(Allocator,
-                                    Address,
-                                    NumberOfElements * ElementSize,
-                                    Alignment,
-                                    0,
-                                    TRUE);
+    return AllocatorAlignedOffsetReCalloc(Allocator,
+                                          Address,
+                                          NumberOfElements,
+                                          ElementSize,
+                                          Alignment,
+                                          0);
 }
 
 
@@ -362,20 +376,9 @@ AllocatorAlignedFree(
     PVOID Buffer
     )
 {
-    ULONG_PTR Address;
-
-    if (!Buffer) {
-        return;
+    if (Buffer) {
+        AllocatorFree(Allocator, AlignedAllocationHeader(Buffer)->Raw);
     }
-
-    Address = (ULONG_PTR)Buffer;
-    Address = (Address & ~(PTR_SZ - 1)) - PTR_SZ;
-    Address = *((ULONG_PTR *)Address);
-
-    ASSERT(Address != 0);
-
-    AllocatorFree(Allocator, (PVOID)Address);
-    return;
 }
 
 
@@ -438,6 +441,10 @@ AllocatorAlignedOffsetCalloc(
     SIZE_T Offset
     )
 {
+    if (ElementSize && NumberOfElements > SIZE_MAX / ElementSize) {
+        return NULL;
+    }
+
     return AlignedOffsetAllocBase(Allocator,
                                   NumberOfElements * ElementSize,
                                   Alignment,
@@ -480,6 +487,10 @@ AllocatorAlignedOffsetReCalloc(
     SIZE_T Offset
     )
 {
+    if (ElementSize && NumberOfElements > SIZE_MAX / ElementSize) {
+        return NULL;
+    }
+
     return AlignedOffsetReAllocBase(Allocator,
                                     Address,
                                     NumberOfElements * ElementSize,
