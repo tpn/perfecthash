@@ -444,6 +444,7 @@ test("wavy aurora background is disabled by default and toggles cleanly via calm
   const fresh = runWithStorage();
   assert.equal(fresh.documentElement.classList.contains("ph-calm"), true);
   assert.equal(fresh.documentElement.dataset.phCalm, "true");
+  assert.equal(fresh.calmBtn.getAttribute("aria-label"), "Calm mode");
   assert.equal(fresh.calmBtn.getAttribute("aria-pressed"), "true");
   assert.equal(fresh.bodyChildren.length, 0);
   assert.equal(fresh.getCreatedCanvases(), 0);

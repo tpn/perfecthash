@@ -8,11 +8,9 @@
   function updateCalmTooltip(on, btn = document.querySelector(".ph-calm-toggle")) {
     if (!btn) return;
     btn.setAttribute("aria-pressed", String(on));
-    const tip = on
+    btn.title = on
       ? "Visual effects: off (Calm mode) — click to enable animated aurora background"
       : "Visual effects: on (animated aurora background) — click to disable (Calm mode)";
-    btn.title = tip;
-    btn.setAttribute("aria-label", tip);
   }
   function setCalm(on) {
     root.classList.toggle("ph-calm", on);
@@ -53,6 +51,7 @@
     const calm = document.createElement("button");
     calm.className = "ph-calm-toggle";
     calm.type = "button";
+    calm.setAttribute("aria-label", "Calm mode");
     calm.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M2 8C6 8 6 4 10 4s4 4 8 4q2 0 4-2M2 14c4 0 4-4 8-4s4 4 8 4q2 0 4-2M2 20c4 0 4-4 8-4s4 4 8 4q2 0 4-2"/>

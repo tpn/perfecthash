@@ -205,7 +205,7 @@ html:not(.ph-calm) body.quarto-light #quarto-header .navbar .nav-link:is(.active
 #quarto-header .quarto-navbar-tools {
   padding-bottom:5px; align-items:center;
 }
-#quarto-header .quarto-navbar-tools button:hover, #quarto-header .ph-calm-toggle[aria-pressed=true] {
+#quarto-header .quarto-navbar-tools button:hover, #quarto-header .ph-calm-toggle[aria-pressed=false] {
   background:var(--ice); color:var(--lit);
 }
 #quarto-header #quarto-search { padding-bottom:5px; }
